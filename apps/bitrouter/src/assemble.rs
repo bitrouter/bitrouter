@@ -866,7 +866,11 @@ async fn assemble_app(
         None => metering_store,
     };
     let metering_store_for_policy = metering_store.clone();
-    let metering_store_for_recorder = metering_store.clone();
+    let metering_store_for_recorder = metering_store.clone().with_sqlite_writer(
+        continuation_registry
+            .as_ref()
+            .and_then(ContinuationRegistry::sqlite_writer),
+    );
     let pricing_for_recorder = pricing.clone();
     #[cfg(feature = "multi-instance")]
     let shared_policies = shared.map(|inputs| PolicyStore::from_policies(inputs.policies.clone()));

@@ -14,6 +14,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, Weak};
 use std::time::Duration;
 
+use crate::db::sqlite_writes;
 use crate::gateway::error::{BitrouterError, Result as PipelineResult};
 use crate::gateway::model::protocol::responses::{
     AssistantTurnCommitment, CausalPrefixCommitment, CausalPrefixPlan,
@@ -39,7 +40,9 @@ use hmac::{Hmac, KeyInit, Mac};
 use ring::aead::{AES_256_GCM, Aad, LessSafeKey, Nonce, UnboundKey};
 use ring::rand::{SecureRandom, SystemRandom};
 use sea_orm::entity::prelude::*;
-use sea_orm::{ActiveValue::Set, DatabaseConnection, QueryOrder, QuerySelect};
+use sea_orm::{
+    ActiveValue::Set, DatabaseConnection, QueryOrder, QuerySelect, QueryTrait, Statement,
+};
 use serde::{Deserialize, Serialize};
 use sha2::Sha256;
 
@@ -58,9 +61,12 @@ const PUBLICATION_INSTANCE_BYTES: usize = 16;
 const PUBLICATION_LEASE_SECONDS: i64 = 30;
 const PUBLICATION_RECONCILIATION_LEASE_SECONDS: i64 = 1;
 const MAX_PENDING_PUBLICATIONS: usize = 256;
+const MAX_WAITING_PUBLICATIONS: usize = MAX_PENDING_PUBLICATIONS * 4;
+const PUBLICATION_CAPACITY_TIMEOUT: Duration = Duration::from_millis(750);
 const RECONCILIATION_BATCH_SIZE: usize = 32;
 const RECONCILIATION_BASE_DELAY: Duration = Duration::from_millis(25);
 const RECONCILIATION_MAX_DELAY: Duration = Duration::from_secs(5);
+const LOCAL_PRUNE_INTERVAL: Duration = Duration::from_secs(1);
 const RECONCILIATION_SHUTDOWN_GRACE: Duration = Duration::from_secs(2);
 const RECONCILIATION_DRAIN_BATCH_TIMEOUT: Duration = Duration::from_secs(30);
 const PUBLICATION_PROVISIONAL: &str = "provisional";
@@ -346,6 +352,7 @@ struct ContinuationRegistryInner {
     prune_batch_size: u64,
     instance_id: String,
     pending_capacity: usize,
+    sqlite_writer: Option<sqlite_writes::Writer>,
     /// Process-local index from delivery attempts to the random generation
     /// authenticated in each durable row. The row's `publication_state` and
     /// `publication_generation` are the durable ownership authority; this map
@@ -356,6 +363,8 @@ struct ContinuationRegistryInner {
     /// intentionally documented at-least-once delivery exception: there is no
     /// process left to perform the compensating delete.
     pending_publications: Arc<Mutex<HashMap<u64, PendingPublication>>>,
+    publication_waiters: tokio::sync::Semaphore,
+    publication_slot_released: tokio::sync::Notify,
     pending_bind_locks: Arc<Mutex<HashMap<String, Weak<tokio::sync::Mutex<()>>>>>,
     reconciler: ReconcilerControl,
     #[cfg(test)]
@@ -529,6 +538,7 @@ impl ContinuationRegistry {
                 tenant: None,
                 #[cfg(feature = "multi-instance")]
                 shared: None,
+                sqlite_writer: sqlite_writes::Writer::for_local_pool(&db),
                 db,
                 keys,
                 retention,
@@ -536,6 +546,8 @@ impl ContinuationRegistry {
                 instance_id: publication_instance_id()?,
                 pending_capacity: MAX_PENDING_PUBLICATIONS,
                 pending_publications: Arc::new(Mutex::new(HashMap::new())),
+                publication_waiters: tokio::sync::Semaphore::new(MAX_WAITING_PUBLICATIONS),
+                publication_slot_released: tokio::sync::Notify::new(),
                 pending_bind_locks: Arc::new(Mutex::new(HashMap::new())),
                 reconciler: ReconcilerControl {
                     notify: Arc::new(tokio::sync::Notify::new()),
@@ -627,7 +639,27 @@ impl ContinuationRegistry {
         &self.inner.db
     }
 
+    async fn write_publication(&self, statement: Statement) -> Result<u64, sea_orm::DbErr> {
+        if let Some(writer) = self.inner.sqlite_writer.as_ref() {
+            writer.execute(statement).await
+        } else {
+            self.inner
+                .db
+                .execute(statement)
+                .await
+                .map(|result| result.rows_affected())
+        }
+    }
+
+    pub(crate) fn sqlite_writer(&self) -> Option<sqlite_writes::Writer> {
+        self.inner.sqlite_writer.clone()
+    }
+
     pub(crate) fn start_reconciler(&self) {
+        self.ensure_reconciler(true);
+    }
+
+    fn ensure_reconciler(&self, wake_running: bool) {
         if self
             .inner
             .tenant
@@ -649,7 +681,9 @@ impl ContinuationRegistry {
             .as_ref()
             .is_some_and(|running| !running.handle.is_finished())
         {
-            self.inner.reconciler.notify.notify_one();
+            if wake_running {
+                self.inner.reconciler.notify.notify_one();
+            }
             return;
         }
         let _ = task.take();
@@ -664,6 +698,7 @@ impl ContinuationRegistry {
         let inner = Arc::downgrade(&self.inner);
         let handle = tokio::spawn(async move {
             let mut delay = RECONCILIATION_BASE_DELAY;
+            let mut next_prune = tokio::time::Instant::now() + LOCAL_PRUNE_INTERVAL;
             loop {
                 if task_cancelled.load(Ordering::Acquire) {
                     return;
@@ -672,7 +707,20 @@ impl ContinuationRegistry {
                     return;
                 };
                 let registry = ContinuationRegistry { inner };
-                let had_error = registry.reconcile_pass(Utc::now()).await;
+                let now = Utc::now();
+                let had_error = registry.reconcile_pass(now).await;
+                let local = registry.inner.reconciler.owned.is_none();
+                if local && tokio::time::Instant::now() >= next_prune {
+                    let interval = match registry.prune_local_batch(Utc::now()).await {
+                        Ok((_, true)) => RECONCILIATION_BASE_DELAY,
+                        Ok((_, false)) => LOCAL_PRUNE_INTERVAL,
+                        Err(error) => {
+                            tracing::warn!(%error, "pruning expired provider continuations failed");
+                            LOCAL_PRUNE_INTERVAL
+                        }
+                    };
+                    next_prune = tokio::time::Instant::now() + interval;
+                }
                 let has_pending = registry.has_pending_publications();
                 drop(registry);
                 delay = if has_pending {
@@ -682,11 +730,16 @@ impl ContinuationRegistry {
                 } else {
                     RECONCILIATION_MAX_DELAY
                 };
+                let sleep_for = if local {
+                    delay.min(next_prune.saturating_duration_since(tokio::time::Instant::now()))
+                } else {
+                    delay
+                };
                 tokio::select! {
                     () = task_notify.notified() => {
                         delay = RECONCILIATION_BASE_DELAY;
                     }
-                    () = tokio::time::sleep(delay) => {}
+                    () = tokio::time::sleep(sleep_for) => {}
                 }
             }
         });
@@ -1066,11 +1119,24 @@ impl ContinuationRegistry {
         let Some(publication) = publication else {
             return Ok(());
         };
+        self.rollback_publication(delivery_attempt_id, receipt, &publication)
+            .await
+    }
+
+    async fn rollback_publication(
+        &self,
+        delivery_attempt_id: u64,
+        receipt: Option<&RequiredFinalizationReceipt>,
+        publication: &PendingPublication,
+    ) -> Result<()> {
         // Serialize only the same owner-bound continuation identity. Unrelated
         // callers and request ids retain full DB concurrency.
         let identity_lock = self.pending_identity_lock(&publication.continuation_identity);
         let _bind_guard = identity_lock.lock().await;
-        let Some(publication) = self.pending_publication(delivery_attempt_id, receipt) else {
+        let Some(publication) = self
+            .pending_publication(delivery_attempt_id, receipt)
+            .filter(|current| current.generation == publication.generation)
+        else {
             return Ok(());
         };
         let publication = match self
@@ -1144,7 +1210,59 @@ impl ContinuationRegistry {
             })
         {
             publications.remove(&delivery_attempt_id);
+            drop(publications);
+            self.inner.publication_slot_released.notify_one();
         }
+    }
+
+    async fn reserve_pending_publication<'a>(
+        &self,
+        identity_lock: &'a tokio::sync::Mutex<()>,
+        delivery_attempt_id: u64,
+        publication: PendingPublication,
+    ) -> Result<tokio::sync::MutexGuard<'a, ()>> {
+        let reserve = || -> Result<bool> {
+            let mut publications = match self.inner.pending_publications.lock() {
+                Ok(publications) => publications,
+                Err(poisoned) => poisoned.into_inner(),
+            };
+            anyhow::ensure!(
+                !publications.contains_key(&delivery_attempt_id),
+                "duplicate continuation delivery attempt id"
+            );
+            if publications.len() >= self.inner.pending_capacity {
+                return Ok(false);
+            }
+            publications.insert(delivery_attempt_id, publication.clone());
+            Ok(true)
+        };
+        let guard = identity_lock.lock().await;
+        if reserve()? {
+            return Ok(guard);
+        }
+        drop(guard);
+        // A short, bounded queue absorbs simultaneous successful terminals.
+        // No durable row is written while waiting for reconciliation capacity.
+        let _waiter = self
+            .inner
+            .publication_waiters
+            .try_acquire()
+            .context("continuation reconciliation capacity exhausted")?;
+        tokio::time::timeout(PUBLICATION_CAPACITY_TIMEOUT, async {
+            loop {
+                let released = self.inner.publication_slot_released.notified();
+                tokio::pin!(released);
+                released.as_mut().enable();
+                let guard = identity_lock.lock().await;
+                if reserve()? {
+                    return Ok(guard);
+                }
+                drop(guard);
+                released.await;
+            }
+        })
+        .await
+        .context("continuation reconciliation capacity exhausted")?
     }
 
     fn update_pending_phase(
@@ -1406,84 +1524,43 @@ impl ContinuationRegistry {
                 .await
                 .map_err(anyhow::Error::from);
         };
-        {
-            let identity_lock = self.pending_identity_lock(&publication.continuation_identity);
-            let _identity_guard = identity_lock.lock().await;
-            let publication = self
-                .pending_publication(delivery_attempt_id, receipt)
-                .ok_or_else(|| anyhow::anyhow!("provisional continuation ownership disappeared"))?;
-            let publication = self
-                .renew_publication_lease(delivery_attempt_id, &publication, Utc::now())
-                .await
-                .map_err(OwnershipFailure::into_error)?;
-            let key = self.inner.keys.load()?;
-            let row = continuation_entity::Entity::find_by_id(&publication.continuation_identity)
-                .filter(operator_continuation_scope())
-                .one(&self.inner.db)
-                .await?
-                .ok_or_else(|| {
-                    anyhow::anyhow!("provisional continuation disappeared before activation")
-                })?;
-            if !publication_owns_row(&publication, &row) {
-                anyhow::bail!("provisional continuation fencing ownership changed");
-            }
-            match row.publication_state.as_str() {
-                PUBLICATION_PROVISIONAL => {
-                    self.transition_publication_state(&key, &row, PUBLICATION_DELIVERING)
-                        .await?;
-                }
-                PUBLICATION_DELIVERING => {
-                    decrypt_row(&key, &row)?;
-                }
-                PUBLICATION_ACTIVE => anyhow::bail!(
-                    "continuation publication was already active before delivery acknowledgement"
-                ),
-                state => anyhow::bail!("unsupported continuation publication state '{state}'"),
-            }
-        }
-
+        // The acknowledgement only confirms that downstream can return the
+        // terminal. The durable row can stay provisional until the activation
+        // CAS, since downstream waits for activation before returning it.
         let delivery_result = delivery.wait_for_delivery_acknowledgement().await;
         if delivery_result.as_ref().is_ok_and(|delivered| *delivered) {
-            let activation = {
+            let activation = async {
                 let identity_lock = self.pending_identity_lock(&publication.continuation_identity);
                 let _identity_guard = identity_lock.lock().await;
-                let publication = self
+                let pending = self
                     .pending_publication(delivery_attempt_id, receipt)
-                    .ok_or_else(|| {
-                        anyhow::anyhow!("delivering continuation ownership disappeared")
-                    });
-                match publication {
-                    Ok(publication) => {
-                        let publication = self
-                            .renew_publication_lease(delivery_attempt_id, &publication, Utc::now())
-                            .await
-                            .map_err(OwnershipFailure::into_error)?;
-                        let row = continuation_entity::Entity::find_by_id(
-                            &publication.continuation_identity,
-                        )
-                        .filter(operator_continuation_scope())
-                        .one(&self.inner.db)
-                        .await?
-                        .ok_or_else(|| {
-                            anyhow::anyhow!("delivering continuation disappeared before activation")
-                        })?;
-                        if !publication_owns_row(&publication, &row) {
-                            Err(anyhow::anyhow!(
-                                "delivering continuation fencing ownership changed"
-                            ))
-                        } else if row.publication_state != PUBLICATION_DELIVERING {
-                            Err(anyhow::anyhow!(
-                                "continuation left delivering state before activation"
-                            ))
-                        } else {
-                            let key = self.inner.keys.load()?;
-                            self.transition_publication_state(&key, &row, PUBLICATION_ACTIVE)
-                                .await
-                        }
-                    }
-                    Err(error) => Err(error),
-                }
-            };
+                    .filter(|pending| pending.generation == publication.generation)
+                    .context("continuation publication ownership disappeared before activation")?;
+                let pending = self
+                    .renew_publication_lease(delivery_attempt_id, &pending, Utc::now())
+                    .await
+                    .map_err(OwnershipFailure::into_error)?;
+                let row = continuation_entity::Entity::find_by_id(&pending.continuation_identity)
+                    .filter(operator_continuation_scope())
+                    .one(&self.inner.db)
+                    .await?
+                    .context("continuation publication disappeared before activation")?;
+                anyhow::ensure!(
+                    publication_owns_row(&pending, &row),
+                    "continuation publication fencing ownership changed"
+                );
+                anyhow::ensure!(
+                    matches!(
+                        row.publication_state.as_str(),
+                        PUBLICATION_PROVISIONAL | PUBLICATION_DELIVERING
+                    ),
+                    "continuation publication is no longer pending"
+                );
+                let key = self.inner.keys.load()?;
+                self.transition_publication_state(&key, &row, PUBLICATION_ACTIVE)
+                    .await
+            }
+            .await;
             match activation {
                 Ok(_) => {
                     let activation_observed = delivery.complete_activation(Ok(()));
@@ -1495,11 +1572,14 @@ impl ContinuationRegistry {
                         );
                         return Ok(true);
                     }
-                    self.rollback_pending(delivery_attempt_id, receipt).await?;
+                    self.rollback_publication(delivery_attempt_id, receipt, &publication)
+                        .await?;
                     return Ok(false);
                 }
                 Err(activation_error) => {
-                    let compensation = self.rollback_pending(delivery_attempt_id, receipt).await;
+                    let compensation = self
+                        .rollback_publication(delivery_attempt_id, receipt, &publication)
+                        .await;
                     let error = match compensation {
                         Ok(()) => activation_error,
                         Err(compensation_error) => anyhow::anyhow!(
@@ -1514,7 +1594,10 @@ impl ContinuationRegistry {
             }
         }
 
-        match self.rollback_pending(delivery_attempt_id, receipt).await {
+        match self
+            .rollback_publication(delivery_attempt_id, receipt, &publication)
+            .await
+        {
             Ok(()) => {
                 if delivery.complete_activation(Ok(())) {
                     let _ = delivery.wait_for_terminal_commit().await;
@@ -1560,7 +1643,7 @@ impl ContinuationRegistry {
             &row.publication_lease_until,
         ]);
         let (ciphertext, nonce) = encrypt(key, &plaintext, &aad)?;
-        let updated = continuation_entity::Entity::update_many()
+        let update = continuation_entity::Entity::update_many()
             .filter(operator_continuation_scope())
             .col_expr(
                 continuation_entity::Column::PublicationState,
@@ -1574,10 +1657,14 @@ impl ContinuationRegistry {
                 continuation_entity::Column::Nonce,
                 sea_orm::sea_query::Expr::value(nonce.clone()),
             )
-            .filter(continuation_snapshot_condition(row))
-            .exec(&self.inner.db)
-            .await?;
-        if updated.rows_affected != 1 {
+            .filter(continuation_snapshot_condition(row));
+        let updated = if next_state == PUBLICATION_ACTIVE {
+            self.write_publication(update.build(self.inner.db.get_database_backend()))
+                .await?
+        } else {
+            update.exec(&self.inner.db).await?.rows_affected
+        };
+        if updated != 1 {
             anyhow::bail!("continuation publication state changed concurrently");
         }
         let mut updated_row = row.clone();
@@ -1676,38 +1763,21 @@ impl ContinuationRegistry {
         let instance_id = self.inner.instance_id.clone();
         let lease_until = publication_lease_until(now)?;
         let identity_lock = self.pending_identity_lock(&continuation_identity);
-        let _bind_guard = identity_lock.lock().await;
-        {
-            let mut publications = match self.inner.pending_publications.lock() {
-                Ok(publications) => publications,
-                Err(poisoned) => poisoned.into_inner(),
-            };
-            if publications.len() >= self.inner.pending_capacity
-                && !publications.contains_key(&delivery_attempt_id)
-            {
-                anyhow::bail!("continuation reconciliation capacity exhausted");
-            }
-            match publications.entry(delivery_attempt_id) {
-                std::collections::hash_map::Entry::Vacant(entry) => {
-                    entry.insert(PendingPublication {
-                        tenant: None,
-                        continuation_identity: continuation_identity.clone(),
-                        generation: generation.clone(),
-                        instance_id: instance_id.clone(),
-                        lease_until: lease_until.clone(),
-                        receipt: receipt.clone(),
-                        phase: PendingPublicationPhase::Reserved,
-                    });
-                }
-                std::collections::hash_map::Entry::Occupied(_) => {
-                    anyhow::bail!("duplicate continuation delivery attempt id");
-                }
-            }
-        }
-        if let Err(error) = self.prune(now).await {
-            self.clear_pending_publication(delivery_attempt_id, &generation, receipt.as_ref());
-            return Err(error.context("pruning provider continuations"));
-        }
+        let _bind_guard = self
+            .reserve_pending_publication(
+                &identity_lock,
+                delivery_attempt_id,
+                PendingPublication {
+                    tenant: None,
+                    continuation_identity: continuation_identity.clone(),
+                    generation: generation.clone(),
+                    instance_id: instance_id.clone(),
+                    lease_until: lease_until.clone(),
+                    receipt: receipt.clone(),
+                    phase: PendingPublicationPhase::Reserved,
+                },
+            )
+            .await?;
         let result = self
             .bind_inner(
                 owner_user_id,
@@ -1730,7 +1800,9 @@ impl ContinuationRegistry {
                     receipt.as_ref(),
                     PendingPublicationPhase::Prepared,
                 );
-                self.start_reconciler();
+                // Healthy publications need lease checks only on the worker's
+                // regular schedule. Failed writes wake it for reconciliation.
+                self.ensure_reconciler(false);
                 Ok(true)
             }
             Ok(BindOutcome::ExistingActive) => {
@@ -1852,10 +1924,16 @@ impl ContinuationRegistry {
             publication_instance_id: Set(instance_id.clone()),
             publication_lease_until: Set(lease_until.clone()),
         };
-        let insert_result = model.insert(&self.inner.db).await;
+        let insert =
+            continuation_entity::Entity::insert(model).build(self.inner.db.get_database_backend());
+        let insert_result = self.write_publication(insert).await.and_then(|inserted| {
+            (inserted == 1)
+                .then_some(())
+                .ok_or(sea_orm::DbErr::RecordNotInserted)
+        });
         #[cfg(test)]
         let insert_result = match insert_result {
-            Ok(model) => {
+            Ok(()) => {
                 let fault = match self.inner.ambiguous_insert_fault.lock() {
                     Ok(mut fault) => fault.take(),
                     Err(poisoned) => poisoned.into_inner().take(),
@@ -1875,13 +1953,13 @@ impl ContinuationRegistry {
                         "injected ambiguous insert result after commit".to_owned(),
                     ))
                 } else {
-                    Ok(model)
+                    Ok(())
                 }
             }
             Err(error) => Err(error),
         };
         match insert_result {
-            Ok(_) => Ok(BindOutcome::Inserted),
+            Ok(()) => Ok(BindOutcome::Inserted),
             Err(insert_error) => {
                 let existing = continuation_entity::Entity::find_by_id(&continuation_identity).filter(operator_continuation_scope())
                     .one(&self.inner.db)
@@ -2020,6 +2098,12 @@ impl ContinuationRegistry {
         if self.inner.shared.is_some() {
             return self.shared_prune().await;
         }
+        self.prune_local_batch(now)
+            .await
+            .map(|(deleted, _)| deleted)
+    }
+
+    async fn prune_local_batch(&self, now: DateTime<Utc>) -> Result<(u64, bool)> {
         let now = timestamp(now);
         let expired = continuation_entity::Entity::find()
             .filter(operator_continuation_scope())
@@ -2029,6 +2113,7 @@ impl ContinuationRegistry {
             .limit(self.inner.prune_batch_size)
             .all(&self.inner.db)
             .await?;
+        let may_have_more_expired = expired.len() as u64 == self.inner.prune_batch_size;
         for row in expired {
             self.scrub_expired(&row).await?;
         }
@@ -2040,6 +2125,7 @@ impl ContinuationRegistry {
             .limit(self.inner.prune_batch_size)
             .all(&self.inner.db)
             .await?;
+        let may_have_more_purgeable = purge_rows.len() as u64 == self.inner.prune_batch_size;
         #[cfg(test)]
         self.wait_at_maintenance_snapshot(MaintenanceFaultKind::Purge)
             .await;
@@ -2052,7 +2138,10 @@ impl ContinuationRegistry {
                 .await?;
             rows_affected += result.rows_affected;
         }
-        Ok(rows_affected)
+        Ok((
+            rows_affected,
+            may_have_more_expired || may_have_more_purgeable,
+        ))
     }
 
     async fn scrub_expired(&self, row: &continuation_entity::Model) -> Result<bool> {
@@ -4631,6 +4720,16 @@ mod tests {
         ready_rx.await??;
 
         let public_id = encode_gateway_continuation_id("cross-registry-ready")?;
+        let identity = observer_registry
+            .inner
+            .keys
+            .load()?
+            .continuation_identity("owner", &public_id)?;
+        let prepared = continuation_entity::Entity::find_by_id(identity)
+            .one(observer_registry.database())
+            .await?
+            .context("publication missing at delivery readiness")?;
+        assert_eq!(prepared.publication_state, PUBLICATION_PROVISIONAL);
         assert_eq!(
             observer_registry
                 .resolve("owner", &public_id, Utc::now())
@@ -4655,6 +4754,48 @@ mod tests {
             "negative acknowledgement must leave no resolvable publication"
         );
         Ok(())
+    }
+
+    #[tokio::test]
+    async fn local_worker_prunes_expired_continuations_without_traffic() -> anyhow::Result<()> {
+        let registry = registry(54).await?;
+        let now = Utc::now();
+        let target = target("credential");
+        let authority = static_authority("credential");
+        for (id, age) in [("expired-id", 40), ("purged-id", 70)] {
+            registry
+                .bind_fixture(
+                    "owner",
+                    id,
+                    "provider-id",
+                    &target,
+                    &authority,
+                    now - TimeDelta::days(age),
+                )
+                .await?;
+        }
+        let key = registry.inner.keys.load()?;
+        let expired = key.continuation_identity("owner", "expired-id")?;
+        let purged = key.continuation_identity("owner", "purged-id")?;
+        registry.start_reconciler();
+        tokio::time::timeout(Duration::from_secs(5), async {
+            loop {
+                let scrubbed = continuation_entity::Entity::find_by_id(&expired)
+                    .one(registry.database())
+                    .await?
+                    .is_some_and(|row| row.ciphertext.is_none() && row.nonce.is_none());
+                let removed = continuation_entity::Entity::find_by_id(&purged)
+                    .one(registry.database())
+                    .await?
+                    .is_none();
+                if scrubbed && removed {
+                    return Ok::<_, sea_orm::DbErr>(());
+                }
+                tokio::time::sleep(Duration::from_millis(25)).await;
+            }
+        })
+        .await??;
+        registry.stop_reconciler().await
     }
 
     #[tokio::test]
@@ -5800,6 +5941,42 @@ mod tests {
             .ok_or_else(|| anyhow::anyhow!("continuation count missing"))?;
         assert_eq!(row.try_get::<i64>("", "count")?, 1);
         runtime.rollback(&first).await?;
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn a_waiting_publication_does_not_block_the_current_owner() -> anyhow::Result<()> {
+        let mut registry = registry(75).await?;
+        Arc::get_mut(&mut registry.inner)
+            .context("registry unexpectedly shared before configuration")?
+            .pending_capacity = 1;
+        let runtime =
+            ContinuationRuntime::with_auth_appliers(registry.clone(), AuthAppliers::new());
+        let first = finalization_context("waiting-owner", 800, "provider-first");
+        let second = finalization_context("waiting-owner", 801, "provider-second");
+        runtime.finalize(&first).await?;
+
+        let preparing = tokio::spawn({
+            let runtime = runtime.clone();
+            let second = second.clone();
+            async move { runtime.finalize(&second).await }
+        });
+        tokio::time::timeout(PUBLICATION_CAPACITY_TIMEOUT, async {
+            while registry.inner.publication_waiters.available_permits() == MAX_WAITING_PUBLICATIONS
+            {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await?;
+        assert_eq!(pending_publication_count(&registry), 1);
+        runtime.rollback(&first).await?;
+        preparing.await??;
+        assert!(
+            registry
+                .pending_publication(second.delivery_attempt_id, None)
+                .is_some()
+        );
+        runtime.rollback(&second).await?;
         Ok(())
     }
 
@@ -10528,7 +10705,8 @@ mod tests {
                 "DROP TABLE provider_continuations".to_owned(),
             ))
             .await?;
-        assert_finalizer_failure_precedes_terminal(registry, "pruning provider continuations").await
+        assert_finalizer_failure_precedes_terminal(registry, "inserting provider continuation")
+            .await
     }
 
     #[tokio::test]

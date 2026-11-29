@@ -18,9 +18,10 @@ use std::sync::{Arc, OnceLock};
 use chrono::{DateTime, Datelike, Duration, TimeZone, Utc};
 use sea_orm::{
     ColumnTrait, Condition, ConnectionTrait, DatabaseConnection, DbBackend, EntityTrait,
-    PaginatorTrait, QueryFilter, QueryOrder, QuerySelect, Set, Statement,
+    PaginatorTrait, QueryFilter, QueryOrder, QuerySelect, QueryTrait, Set, Statement,
 };
 
+use crate::db::sqlite_writes;
 use crate::gateway::error::{BitrouterError, Result};
 
 use crate::metering::db::RequestMetric;
@@ -187,6 +188,7 @@ fn summarize(charges: Vec<(i64, String)>) -> SpendSummary {
 pub struct MeteringStore {
     pub(super) db: DatabaseConnection,
     storage_budget: Option<Arc<OnceLock<crate::tenancy::storage::Budget>>>,
+    sqlite_writer: Option<sqlite_writes::Writer>,
 }
 
 impl MeteringStore {
@@ -196,7 +198,13 @@ impl MeteringStore {
         Self {
             db,
             storage_budget: None,
+            sqlite_writer: None,
         }
+    }
+
+    pub(crate) fn with_sqlite_writer(mut self, writer: Option<sqlite_writes::Writer>) -> Self {
+        self.sqlite_writer = writer;
+        self
     }
 
     /// Attach the owned database's shared budget before cloning the store.
@@ -558,8 +566,20 @@ impl MeteringStore {
         if let Some(charge) = &mut charge {
             charge.start();
         }
-        match requests::Entity::insert(row.clone()).exec(&self.db).await {
-            Ok(_) => {}
+        let insert = requests::Entity::insert(row.clone());
+        let inserted = match &self.sqlite_writer {
+            Some(writer) => writer
+                .execute(insert.build(DbBackend::Sqlite))
+                .await
+                .and_then(|rows| {
+                    (rows == 1)
+                        .then_some(())
+                        .ok_or(sea_orm::DbErr::RecordNotInserted)
+                }),
+            None => insert.exec(&self.db).await.map(|_| ()),
+        };
+        match inserted {
+            Ok(()) => {}
             Err(error)
                 if matches!(
                     error.sql_err(),

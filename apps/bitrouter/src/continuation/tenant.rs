@@ -22,7 +22,10 @@ impl ContinuationRegistry {
                 prune_batch_size: port.state.prune as u64,
                 instance_id: port.state.producer.clone(),
                 pending_capacity: MAX_PENDING_PUBLICATIONS,
+                sqlite_writer: None,
                 pending_publications: port.state.pending.clone(),
+                publication_waiters: tokio::sync::Semaphore::new(0),
+                publication_slot_released: tokio::sync::Notify::new(),
                 pending_bind_locks: Arc::new(Mutex::new(HashMap::new())),
                 reconciler: ReconcilerControl {
                     notify: port.state.notify.clone(),

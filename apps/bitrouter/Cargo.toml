@@ -102,6 +102,7 @@ uuid = { workspace = true }
 serde-saphyr.workspace = true
 sea-orm.workspace = true
 sea-orm-migration.workspace = true
+sea-query-binder = { version = "0.7", default-features = false, features = ["sqlx-sqlite"] }
 tokio = { workspace = true, features = ["full"] }
 tracing.workspace = true
 tracing-subscriber.workspace = true
