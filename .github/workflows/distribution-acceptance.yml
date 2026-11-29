@@ -8,7 +8,8 @@ name: Distribution acceptance
     - v*
 permissions:
   contents: read
-  checks: read
+  actions: read
+  pull-requests: read
 concurrency:
   group: distribution-acceptance-${{ github.ref }}
   cancel-in-progress: false
@@ -23,18 +24,15 @@ jobs:
     name: behavior-evidence
     runs-on: ubuntu-latest
     steps:
-      - name: Require live behavior for tag releases
+      - uses: actions/checkout@v6
+        if: github.event_name == 'push'
+        with:
+          persist-credentials: false
+      - name: Verify release PR and its test results
         if: github.event_name == 'push'
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          matches="$(gh api \
-            "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/check-runs?per_page=100" \
-            --jq '[.check_runs[] | select(.name == "behavior-live" and .conclusion == "success")] | length')"
-          if [[ "$matches" -lt 1 ]]; then
-            echo "::error::No successful behavior-live check exists for $GITHUB_SHA"
-            exit 1
-          fi
+          GH_TOKEN: ${{ github.token }}
+        run: bash .github/scripts/verify-release-pr.sh
       - name: Scheduled/manual acceptance is not a publication gate
         if: github.event_name != 'push'
         run: echo "No tag release is being published for this run."

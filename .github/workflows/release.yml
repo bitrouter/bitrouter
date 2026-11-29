@@ -17,7 +17,8 @@
 name: Release
 permissions:
   contents: read
-  checks: read
+  actions: read
+  pull-requests: read
 
 # This task will run whenever you push a git tag that looks like a version
 # like "1.0.0", "v0.1.0-prerelease.1", "my-app/0.1.0", "releases/v1.0.0", etc.
@@ -63,17 +64,8 @@ jobs:
         with:
           persist-credentials: false
           submodules: recursive
-      - name: Verify live behavior passed for this commit
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          matches="$(gh api \
-            "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/check-runs?per_page=100" \
-            --jq '[.check_runs[] | select(.name == "behavior-live" and .conclusion == "success")] | length')"
-          if [[ "$matches" -lt 1 ]]; then
-            echo "::error::No successful behavior-live check exists for $GITHUB_SHA"
-            exit 1
-          fi
+      - name: Verify release PR and its test results
+        run: bash .github/scripts/verify-release-pr.sh
       - uses: oven-sh/setup-bun@v2
       - name: Install dist
         # we specify bash to get pipefail; it guards against the `curl` command

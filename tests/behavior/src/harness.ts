@@ -4,7 +4,7 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import { createRequire } from "node:module";
+import { fileURLToPath } from "node:url";
 
 export const CALL_ID = "call_behavior_1";
 export const TOOL_MARKER = "BITROUTER_BEHAVIOR_TOOL_OK";
@@ -127,10 +127,11 @@ function upstreamBinary(): string {
 }
 
 function piEntrypoint(): string {
-  const require = createRequire(import.meta.url);
-  const packagePath = require.resolve(
-    "@earendil-works/pi-coding-agent/package.json",
+  const modulePath = fileURLToPath(
+    import.meta.resolve("@earendil-works/pi-coding-agent"),
   );
+  // Pi exports dist/index.js and keeps its package.json private.
+  const packagePath = resolve(dirname(modulePath), "../package.json");
   const packageJson = JSON.parse(
     readFileSync(packagePath, "utf8"),
   ) as { bin?: { pi?: string } };
