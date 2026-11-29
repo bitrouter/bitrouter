@@ -14,7 +14,7 @@ credential for local and hosted gateways.
 | `crates/bitrouter-sdk` | HTTP/SSE clients for inference, control, tenancy and Eval |
 | `crates/bitrouter-registry` | Registry types and source-bound catalog handling |
 | `extensions/regex-checker` | Separately selectable request-check implementation |
-| `helpers/bitrouter-build`, `helpers/bitrouter-update` | Build provenance and product-owned release updates |
+| `helpers/bitrouter-build`, `crates/bitrouter-update` | Build provenance and product-owned release updates |
 | `helpers/bitrouter-skills` | Shared Agent Skills frontmatter and bounded inspection used by gateway MCP and local BRO |
 | `helpers/dist-helper` | Contributor registry, schema and distribution tools |
 
