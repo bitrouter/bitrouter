@@ -514,7 +514,7 @@ jobs:
         chmod +x "$BITROUTER_TEST_BEHAVIOR_UPSTREAM"
         bun install --frozen-lockfile --ignore-scripts
         export BITROUTER_TEST_NODE="$(command -v node)"
-        bun run --bun test:behavior
+        bun run test:behavior
     - name: Install the BRO process-test sandbox
       id: sandbox
       if: "!cancelled() && steps.archives.outcome == 'success'"

@@ -116,4 +116,4 @@ jobs:
           DEEPSEEK_BEHAVIOR_API_KEY: ${{ secrets.DEEPSEEK_BEHAVIOR_API_KEY }}
         run: |
           export BITROUTER_TEST_NODE="$(command -v node)"
-          bun run --bun test:behavior:live
+          bun run test:behavior:live

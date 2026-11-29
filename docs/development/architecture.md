@@ -547,7 +547,7 @@ cargo build -p bitrouter -p bitrouter-behavior-upstream
 BITROUTER_TEST_NODE="$(command -v node)" \
 BITROUTER_TEST_GATEWAY_BINARY="$PWD/target/debug/bitrouter" \
 BITROUTER_TEST_BEHAVIOR_UPSTREAM="$PWD/target/debug/bitrouter-behavior-upstream" \
-  bun run --bun test:behavior
+  bun run test:behavior
 ```
 
 The deterministic matrix drives Pi and the Vercel AI SDK through streaming
@@ -567,7 +567,8 @@ Release-plz publishes from main after verifying the merged tree against the
 tested release PR. Tag Release and tag Distribution acceptance use the same
 verification. The live workflow reads the `DEEPSEEK_BEHAVIOR_API_KEY` repository
 secret. To run locally, set that variable along with `BITROUTER_TEST_NODE` and
-`BITROUTER_TEST_GATEWAY_BINARY`, then run `bun run --bun test:behavior:live`.
+`BITROUTER_TEST_GATEWAY_BINARY`, then run `bun run test:behavior:live` with
+Node.js on your path.
 
 ### HTTP/2 feature isolation
 
