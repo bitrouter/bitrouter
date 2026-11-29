@@ -4,6 +4,9 @@ on:
   push:
     branches: [main]
 
+env:
+  RELEASE_PLZ_VERSION: '0.4.3'
+
 jobs:
   release-pr-evidence:
     name: Verify release PR and its test results
@@ -55,6 +58,7 @@ jobs:
         uses: release-plz/action@v0.5
         with:
           command: release
+          version: ${{ env.RELEASE_PLZ_VERSION }}
         env:
           GITHUB_TOKEN: ${{ steps.generate-token.outputs.token }}
 
@@ -76,19 +80,41 @@ jobs:
       - *checkout
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
+      - uses: oven-sh/setup-bun@v2
+      - name: Install cargo-semver-checks
+        uses: taiki-e/install-action@1919c4a95903d2c33e4a221102edca87309fc14b # v2.89.0
+        with:
+          tool: cargo-semver-checks@0.51
+      - uses: cargo-bins/cargo-binstall@851112458b5f28a29e5bc14a690c3d283d9dcc6f # v1.26.2
+        env:
+          BINSTALL_VERSION: '1.26.2'
+      - name: Install release-plz
+        run: cargo-binstall "release-plz@$RELEASE_PLZ_VERSION" --force --strategies=crate-meta-data,compile --no-confirm
+      - name: Prepare published baselines for the current versions
+        id: baseline
+        run: |
+          baseline_dir="$(mktemp -d "$RUNNER_TEMP/release-baselines.XXXXXX")"
+          bun .github/scripts/release-baselines.ts "$baseline_dir"
+          echo "manifest=$baseline_dir/Cargo.toml" >> "$GITHUB_OUTPUT"
       - name: Generate GitHub token
         uses: actions/create-github-app-token@v2
         id: generate-token
         with:
           app-id: ${{ secrets.APP_ID }}
           private-key: ${{ secrets.APP_PRIVATE_KEY }}
-      - name: Run release-plz
-        id: release-plz
-        uses: release-plz/action@v0.5
-        with:
-          command: release-pr
+      - name: Configure release bot Git identity
+        uses: release-plz/git-config@59144859caf016f8b817a2ac9b051578729173c4
         env:
           GITHUB_TOKEN: ${{ steps.generate-token.outputs.token }}
+      - name: Run release-plz
+        id: release-plz
+        env:
+          GIT_TOKEN: ${{ steps.generate-token.outputs.token }}
+          REGISTRY_MANIFEST: ${{ steps.baseline.outputs.manifest }}
+        run: |
+          result="$(release-plz release-pr --registry-manifest-path "$REGISTRY_MANIFEST" \
+            --repo-url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" --output json)"
+          echo "pr=$(jq -c '.prs[0] // empty' <<< "$result")" >> "$GITHUB_OUTPUT"
 
       - name: Bump schema $id to match release version
         if: steps.release-plz.outputs.pr != '' && steps.release-plz.outputs.pr != 'null'
