@@ -33,22 +33,23 @@ Azure's per-deployment naming maps onto BitRouter's `models[]` list. Credentials
 ```yaml
 providers:
   azure:
-    api_base: "https://YOUR_RESOURCE.openai.azure.com"
-    api_key: "${AZURE_OPENAI_KEY}"
+    api_base: "https://YOUR_RESOURCE.openai.azure.com/openai/v1"
+    api_key: "${AZURE_OPENAI_API_KEY}"
     models:
       - { id: "gpt-4o",        upstream_id: "gpt4-deployment" }
       - { id: "gpt-4o-mini",   upstream_id: "gpt4-mini-deployment" }
-      - { id: "text-embedding-3-large", upstream_id: "embedding-deployment" }
 ```
 
 Then:
 
 ```python
 client = OpenAI(base_url="http://localhost:4356/v1", api_key="unused")
-client.chat.completions.create(model="azure/gpt-4o", messages=[...])
+client.chat.completions.create(model="azure:gpt-4o", messages=[...])
 ```
 
-> Azure's `api-version` query parameter and per-region routing aren't covered by the BitRouter v1 schema in detail — confirm against the live docs at <https://bitrouter.ai> if your setup needs them.
+This uses Azure's OpenAI-compatible `/openai/v1` surface. The provider does not
+construct classic deployment-path URLs or inject an `api-version` query parameter.
+Use the deployment's actual model ID and a concrete resource endpoint.
 
 ## C) Together / Groq / Fireworks / Perplexity / DeepInfra
 

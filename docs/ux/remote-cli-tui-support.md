@@ -45,27 +45,12 @@ The implementation is complete only when both remote headless and interactive
 paths work, including bounded reconnection. Intermediate PRs may expose a
 disabled-by-default preview, but remote read actions alone are not completion.
 
-## 2. Verified starting state
+## 2. Historical starting state
 
-The source files below, rather than earlier proposed specs' status labels, are
-the baseline. The parity progress ledger records completion on the current
-merged stack; some descriptions in `docs/README.md` still say proposed.
-
-| Existing component | Verified behavior and remote gap |
-| --- | --- |
-| [`daemon.rs`](../../apps/bitrouter/src/daemon.rs), `DaemonCommand`, `send_command` | Status, models, route preview, reload, stop, observation, and ACP lease/spend operations use local control IPC. Its owner-trusted inputs include an API principal, controller ID, and reload environment overrides; this enum is not a safe public API. |
-| `server.rs` | Inference is HTTP; the usual local endpoint is `127.0.0.1:4356`. A remote inference URL does not move an agent process or provide client management. |
-| [`acp_cli.rs`](../../apps/bitrouter/src/acp_cli.rs), `serve`, `chat`, `prompt` | Resolves local config and agent commands, applies endpoint wiring, and launches a local agent. `chat` and `acp serve` establish a local controller route/cost binding. The one-shot path must not be assumed to have equivalent attribution today. |
-| `LocalControllerBinding::open` in the same file | An explicit `--base-url` disables the binding, including for an explicitly written local URL. It advertises neither route controls nor router-attributed cost. `--base-url` remains an inference endpoint option. |
-| `controller.rs` | One controller owns one harness connection carrying native session IDs. The controller forwards native lifecycle and callbacks; manager disconnect tears down the harness and live route state. No durable BitRouter conversation store exists. |
-| `client.rs`, `AcpClient::connect` | Already accepts `ConnectTo<Client>` instead of requiring stdio. It owns ACP handshake, permission resolution, cancellation, raw and translated updates, and route capability probing. File/terminal tooling capabilities are off. `terminal_auth` is caller-selected and must be false remotely. Update broadcasts currently filter lag errors: reliable network replay alone cannot make a lagging consumer lossless. |
-| `config/agent.rs`, `AcpTransport` | Configures upstream agents over stdio only. The new client-to-host connection does not require adding remote upstream agents to this enum. |
-| [`actions/mod.rs`](https://github.com/bitrouter/bitrouter/blob/b1cd8f334b68999df7354071327afcc4c8188592/crates/bitrouter-mcp/src/actions/mod.rs) | `ACTIONS` inventories CLI/MCP/TUI mappings, report schemas, effect/inverse, requirements, and `Reach`. Shared read reports/ports live here; implementation and human rendering remain app-side. |
-| [`actions/session.rs`](../../apps/bitrouter/src/actions/session.rs), `SessionPorts` | Bundles status/models/route ports and renders their shared reports for the TUI. Today `open` selects local implementations and `run` uses default local caller auth. |
-| [`actions/status.rs`](../../apps/bitrouter/src/actions/status.rs) | `DaemonStatus` ignores `CallerAuth`; spend is host-wide. Exposing this implementation under a personal-looking read scope would leak other callers' data. |
-| [`actions/models.rs`](../../apps/bitrouter/src/actions/models.rs), [`actions/route.rs`](../../apps/bitrouter/src/actions/route.rs) | Prefer daemon answers and can fall back to local config. The models fallback includes older daemons rejecting the command. Remote failure must never cause client A's config to answer for B. Live route preview does not simulate prompt-dependent policy: retain that limitation honestly. |
-| [`bitrouter-mcp/server.rs`](https://github.com/bitrouter/bitrouter/blob/b1cd8f334b68999df7354071327afcc4c8188592/crates/bitrouter-mcp/src/server.rs), `http_profile` | `/mcp-control` offers only backend-provided `status`/`list_models`. Its local unauthenticated profile refuses non-loopback; the cloud profile forwards caller credentials. Presence-only bearer middleware is not local token validation. Existing Portable-only guards must remain intact. |
-| [`chat/session.rs`](https://github.com/bitrouter/bitrouter/blob/54c822a34d4dbfd75d484ca35e108b497048efef/apps/bitrouter/src/chat/session.rs), [`bitrouter-tui`](https://github.com/bitrouter/bitrouter/blob/54c822a34d4dbfd75d484ca35e108b497048efef/crates/bitrouter-tui/src/lib.rs) | The app drives asynchronous effects; the renderer draws. The renderer has no app dependency or async runtime. The chat driver must not acquire daemon report/storage knowledge. |
+This proposal predates the gateway/BRO split and the removal of the first-party
+TUI. Its former implementation inventory is no longer a map of current source.
+Remote host inspection remains distinct from local ACP execution; current
+ownership and entry points are defined in the maintained guides below.
 
 Read alongside [shared action guide](../development/architecture.md#shared-actions),
 [ACP controller guide](../development/agent-runtime.md#external-acp-controller),

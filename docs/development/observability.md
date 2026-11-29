@@ -4,7 +4,7 @@ This development guide follows the current implementation. Update it with
 changes to ownership, adapters and runtime behavior. Format compatibility is
 maintained in the [specification index](../specs/README.md).
 
-The machine-readable [observation schema](../../crates/bitrouter-ai/span-schema.json)
+The machine-readable [observation schema](../../apps/bitrouter/span-schema.json)
 defines span names and kinds, parent relationships, attribute names, value
 types, conditions, events, metrics and extension restrictions. Its scope name
 is `io.bitrouter.observe`. Resource attributes include `service.name` and
@@ -26,8 +26,8 @@ must respect the schema's reserved prefixes and declared value restrictions.
 
 ## Exporter and host boundaries
 
-The application owns OTLP transport and lifecycle. The AI crate owns the
-observation declaration; the SDK carries service data without owning an
+The application owns the observation declaration, OTLP transport and lifecycle.
+The AI crate carries shared DTOs; the SDK carries service data without owning an
 exporter. Use the exporter instance's tracer and meter. Do not implicitly
 install a global provider: a tracer captured from globals before initialization
 can remain a no-op, while replacing globals can interfere with another host
@@ -39,7 +39,7 @@ to retain parentage. ACP context-window occupancy is not per-turn token usage;
 keep occupancy attributes separate from usage counters. Unknown metrics and
 incomplete span lifecycles must not become successful billing facts.
 
-The [committed schema](../../crates/bitrouter-ai/span-schema.json) is the single
+The [committed schema](../../apps/bitrouter/span-schema.json) is the single
 field/name/units catalog. Collector dashboards depend on those names: update the
 schema declaration, committed artifact and consuming tests together and review
 compatibility before renaming them. A second prose specification would duplicate

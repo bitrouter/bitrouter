@@ -157,9 +157,11 @@ for exact fields and semantics.
 
 The current SQLite tenant baseline uses a format-6 authority header and a
 persistent admission index. Publication and import record the index witnesses
-with the resource revisions. Startup authenticates all retained definitions
-and checks their witnesses through read-only validation before readiness. A
-missing or inconsistent witness prevents startup.
+with the resource revisions. Normal startup checks the publication header and
+durable accounting; runtime reads authenticate selected definitions and their
+witnesses. Full offline restore and supported format upgrades validate retained
+content. A missing or inconsistent selected witness refuses that operation and
+invalidates held authority views.
 
 Use `observe_rate_group_id` only for an explicit same-owner read-only association.
 It can expose a measured shared count while `rate:null` remains uncharged;
@@ -312,7 +314,7 @@ bitrouter context add workstation \
   --token-env WORKSTATION_CONTROL_TOKEN
 bitrouter --context workstation status
 bitrouter --context workstation models
-bitrouter --context workstation code
+bitrouter --context workstation route bitrouter/coding
 ```
 
 Plain HTTP is accepted only for a loopback URL, such as an SSH port-forward.

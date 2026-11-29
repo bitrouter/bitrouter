@@ -6,10 +6,12 @@ The user chose **BitRouter Cloud** (managed proxy at `api.bitrouter.ai`, one bil
 
 Fastest demo path. Send the user here:
 
-1. Visit <https://bitrouter.ai>.
-2. Sign up (email / OAuth — handled by the console's better-auth).
+1. Visit <https://cloud.bitrouter.ai>.
+2. Sign up or sign in to the console.
 3. Top up credits via Stripe checkout on the console's billing page.
-4. Use the in-browser playground to send chat requests against any supported model.
+4. Open the workspace playground and choose an available model. Playground
+   availability and its model selection depend on the hosted configuration; a
+   model in the public catalog does not guarantee playground access.
 
 No SDK, no local daemon, no API key. Stop here if the user just wants to evaluate or run one-off prompts.
 
@@ -19,7 +21,7 @@ This is the path agents should default to for any "I want to call BitRouter from
 
 ### Mint a key
 
-1. <https://bitrouter.ai> → Dashboard → API Keys.
+1. <https://cloud.bitrouter.ai> → Workspace → API Keys.
 2. Click "Create key", give it a device name (e.g. `laptop`, `prod-worker`).
 3. Copy the `brk_…` string immediately — it is shown once and only a server-side verifier is retained.
 
@@ -33,7 +35,7 @@ client = OpenAI(
     api_key="brk_...",
 )
 client.chat.completions.create(
-    model="openai/gpt-4o",
+    model="openai/gpt-5.6-sol",
     messages=[{"role": "user", "content": "hi"}],
 )
 ```
@@ -48,11 +50,14 @@ client = Anthropic(
     api_key="brk_...",
 )
 client.messages.create(
-    model="anthropic/claude-sonnet-4-5",
+    model="anthropic/claude-sonnet-4.5",
     max_tokens=256,
     messages=[{"role": "user", "content": "hi"}],
 )
 ```
+
+Use a model ID returned by `GET /v1/models` for the account and deployment.
+The examples above illustrate the two SDK request shapes.
 
 ### Operate the key
 
@@ -156,19 +161,30 @@ Runs an RFC 7009 best-effort revoke at the AS, then deletes the local credential
 
 - **No provider keys to manage.** One `brk_*` instead of `OPENAI_API_KEY` + `ANTHROPIC_API_KEY` + `GEMINI_API_KEY` + …
 - **One bill.** A prepaid account balance with centralized billing instead of reconciling upstream invoices.
-- **Curated registry.** Cloud uses a pinned public registry baked into the deploy image, so model availability and protocol routing match what the playground previews.
+- **Managed catalog.** Discover the hosted model catalog with `GET /v1/models`
+  and provider metadata with `GET /v1/providers`. Availability and permissions
+  are checked for each request.
 - **No daemon to keep alive.** No `bitrouter status`, no `~/.bitrouter/`, no log rotation.
 
 ## What Local does for the user that Cloud doesn't
 
-- **No third party in the request path.** Latency, privacy, audit trail all stay on the user's machine.
-- **Custom providers.** Local can target Ollama, Azure OpenAI deployments, internal endpoints — Cloud's registry is fixed.
-- **MCP / ACP wiring.** `mcp_servers:` and `agents:` in `bitrouter.yaml` are a Local-only feature today.
-- **No usage cost above what the upstream charges.** BYOK is at-cost; Cloud adds the platform's margin.
+- **Gateway ownership.** Run the gateway and keep its configuration and usage
+  history on your own host. Remote model providers still receive the requests
+  routed to them.
+- **Custom providers.** Configure Ollama, Azure OpenAI deployments or internal
+  endpoints on a self-managed gateway. Hosted BYOK operates within its supported
+  provider catalog; it does not accept arbitrary local endpoints.
+- **MCP and local agents.** Configure upstream `mcp_servers:` on your gateway.
+  BRO runs ACP adapters and workspace tools separately; the gateway does not
+  load an `agents:` block from `bitrouter.yaml`.
+- **Direct upstream billing.** A self-managed gateway uses your provider accounts.
+  Hosted usage and BYOK follow the service's published pricing and billing terms.
 
 ## Switching between Local and Cloud
 
-The SDK base URL is the only thing that changes — model identifiers and SDK code are identical:
+Set the base URL and credential for the selected gateway, then choose a model
+from that gateway's catalog. A local named router or provider pin is not a
+hosted model ID:
 
 ```python
 # Local
@@ -178,7 +194,7 @@ client = OpenAI(base_url="http://localhost:4356/v1", api_key="unused")
 client = OpenAI(base_url="https://api.bitrouter.ai/v1", api_key="brk_...")
 
 # both:
-client.chat.completions.create(model="openai/gpt-4o", messages=[...])
+client.chat.completions.create(model="openai/gpt-5.6-sol", messages=[...])
 ```
 
-A user can run both side-by-side (different base URLs in different environments) — Cloud for production, Local for offline development, no code branching needed.
+A user can run both side-by-side (different base URLs in different environments) — Cloud for production, Local for self-managed development, no code branching needed.

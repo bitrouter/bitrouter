@@ -184,13 +184,9 @@ None` arm drops `Plan` and every variant above.
 
 This is the central architectural claim of the spec.
 
-BitRouter already terminates **both** ACP roles: `up.rs` speaks the Client role
-to the spawned agent, `down.rs` re-exposes the session as a vanilla Agent over
-stdio for *"a manager (GUI / CLI / orchestrating agent)"*
-([`down.rs:4`](https://github.com/bitrouter/bitrouter/blob/d97924e78c7dab7c6fdf93c779014583e079b97e/crates/bitrouter-sdk/src/acp/down.rs#L4)). A working
-end-to-end ACP client already exists in the test suite —
-[`tests/acp.rs`](../../apps/bitrouter/tests/acp.rs) drives `initialize` →
-`session/new` → `session/prompt` → `session/update` over raw JSON-RPC.
+The design separates the ACP Client role toward a spawned agent from the Agent
+role exposed over stdio to a manager. This lets third-party ACP clients consume
+the same protocol improvements without a BitRouter-specific renderer.
 
 Therefore: **invest in the agent endpoint, and every client gets better —
 including clients BitRouter does not write.** Zed becomes a BitRouter frontend
@@ -570,8 +566,7 @@ forwards `unstable_auth_methods`, `unstable_elicitation`,
 `unstable_llm_providers`, `unstable_nes`, or `unstable_plan_operations`. So
 `providers/*` is **types-only** today: depend on
 `agent-client-protocol-schema` with `unstable_llm_providers` for the serde
-structs, and dispatch the three methods as raw JSON-RPC, as
-[`tests/acp.rs`](../../apps/bitrouter/tests/acp.rs) already does.
+structs, and dispatch the three methods as raw JSON-RPC.
 
 Accept that this capability is marked *"not part of the spec yet, and may be
 removed or changed at any point."* Implementing it early is how BitRouter gets
@@ -633,8 +628,7 @@ look broken in ways that read as its own bug.
 Unlike its predecessor, this spec's gate contains no manual, per-harness,
 per-release step. That is the point.
 
-1. **Protocol conformance is automated.** Extend
-   [`tests/acp.rs`](../../apps/bitrouter/tests/acp.rs)'s raw JSON-RPC driver:
+1. **Protocol conformance is automated.** A raw JSON-RPC driver should verify:
    `providers/list` returns the catalog; `providers/set` changes the effective
    route; `UsageUpdate` carries a non-null `cost` after a settled turn;
    forwarded variants survive `translate` round-trip.

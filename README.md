@@ -137,7 +137,7 @@ the same deterministic priority order rather than live price or latency scoring.
 </p>
 
 **Bring your own key** to any of them, or use one **BitRouter Cloud** account with
-no keys at all. Frontier models from OpenAI, Anthropic, Google, and xAI also route
+no per-provider keys. Frontier models from OpenAI, Anthropic, Google, and xAI also route
 over a subscription sign-in (Claude Pro/Max, GitHub Copilot, ChatGPT Codex)
 instead of a key.
 

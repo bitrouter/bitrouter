@@ -198,12 +198,11 @@ All commands honor --config and normal config precedence. Add can create a missi
 
 Saving validates a private candidate (including static MCP/host and policy rules); unset variables may use validation placeholders. It neither installs nor starts MCP processes, contacts upstreams, reloads nor restarts. Receipts say saved_only/running unknown and explain startup restart requirements. Use `bitrouter status` for target-owned evidence and explicitly restart after active work; route reload does not replace native MCP bindings. Check/tools/gateway/relay retain existing behavior. Hidden `mcp search QUERY` remains separate registry discovery. Versioned skill installation is not implemented by these commands.
 
-Native tool errors and execution denials remain typed in the durable journal.
-Model prompts represent them as JSON containing an explicit `status` and the
-original typed `output`, so Chat Completions and Responses preserve the failure
-meaning without a protocol-native error flag. Prompt byte limits include this
-representation.
-
+BRO retains typed tool outcomes and approval decisions in its local checkpoints.
+Its Chat Completions context renders text/error text directly, JSON/error JSON
+as JSON text, and execution denials as their reason. Inspect the checkpoint for
+the original typed outcome; model-visible text alone is not a durable success
+or failure receipt. The complete serialized request is bounded to 512 KiB.
 
 ### Local DB-only offline evidence
 

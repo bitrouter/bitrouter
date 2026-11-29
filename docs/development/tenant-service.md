@@ -116,12 +116,13 @@ preserve the witness and original revision. Immutable rules let one
 authenticated witness validate a rotation without loading every member of
 the group.
 
-Under exclusive startup custody, the service authenticates all retained
-resource revisions in bounded pages and verifies their admission witnesses,
-immutable rules and managed profile heads. These read-only checks refuse
-missing or mismatched witnesses before startup imports resources or publishes
-readiness. The index relies on the same database transaction integrity as
-persisted heads and grants.
+Normal startup validates the small publication header and durable accounting
+without enumerating retained resource revisions. Runtime reads authenticate the
+selected revisions, admission witnesses and current heads. Full retained-content
+validation runs during offline restore and supported format upgrades. Missing or
+mismatched witnesses refuse the affected operation and invalidate held authority
+views. The index relies on the same database transaction integrity as persisted
+heads and grants.
 
 Resource publication and import retain each new revision, its admission
 witnesses and its lifecycle metadata in the same transaction. Managed
@@ -334,13 +335,10 @@ unchanged or temporarily increase writes. Admission uses a fresh volume free-spa
 probe plus outstanding physical write estimates; maintenance retains its own
 write custody and cannot manufacture free-space credit from a predicted ratio.
 
-With tenancy enabled, the native execution journal shares the database's physical
-write budget. Journal appends use ordinary capacity; a refused append retains
-recovery responsibility and cannot establish a clean stopped owner. Recording a
-valid stopped-owner proof uses maintenance capacity. Native terminal appends have
-no separate completion reservation guarantee. Gateway receipt completion retains
-its existing protected maintenance path. Without tenancy, native storage keeps
-its existing behavior.
+BRO's native thread checkpoints live in its own local home and do not share the
+gateway database or its receipt storage reservations. Gateway receipt completion
+retains its protected maintenance path; a BRO checkpoint cannot establish a
+gateway transaction outcome.
 
 The database lease excludes cooperating writers to that database, not other
 users of the filesystem. Concurrent external consumption, filesystem metadata,

@@ -20,7 +20,7 @@ providers:
   custom:
     api_base: https://provider.example/v1
     api_key: ${CUSTOM_API_KEY}
-    api_protocol: openai
+    api_protocol: [{ "*": chat_completions }]
     models:
       - id: example-model
         pricing:

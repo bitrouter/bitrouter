@@ -42,7 +42,7 @@ model="anthropic/claude-3.5-sonnet"
 
 # new: same form, but routed locally and only billed once
 model="openai/gpt-4o"
-model="anthropic/claude-sonnet-4-5"
+model="anthropic/claude-sonnet-4.5"
 ```
 
 ## Client switch
@@ -87,7 +87,7 @@ models:
   gpt-4o:
     upstream_id: "openai/gpt-4o"
   claude-sonnet:
-    upstream_id: "anthropic/claude-sonnet-4-5"
+    upstream_id: "anthropic/claude-sonnet-4.5"
 ```
 
 Then your application code keeps requesting `gpt-4o` / `claude-sonnet`, and you've stripped the cloud aggregator off the path without touching the client.

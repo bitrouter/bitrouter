@@ -3,12 +3,12 @@
 This directory groups extension implementations by ownership. A capability is
 a host contract (such as request-check); an extension supplies an implementation. Each
 extension keeps its related Cargo packages, developer entry point and usage
-documentation together. Shared host contracts stay in `crates/`; product hosts
-stay in `apps/`.
+documentation together. Shared wire DTOs stay in `crates/`; request-check callback contracts and
+product hosts stay in `apps/`.
 
 | Extension | Packages | Delivery |
 | --- | --- | --- |
-| [Regex checker](regex-checker/README.md) | `bitrouter-guardrails` | Compiled request-check callback; legacy host adapters are optional application modules |
+| [Regex checker](regex-checker/README.md) | `bitrouter-guardrails` | Compiled, router-bound input request-check callback |
 
 Beta extensions are linked explicitly into a trusted custom Rust host. Adding
 or updating extension code requires rebuilding that host. There is no remote
@@ -38,14 +38,10 @@ Capability inputs and decisions live separately in
 Extensions may call external services internally, without a host-managed remote
 extension transport.
 
-`gateway::assembly::{Plugin, AppBuilder}` and the optional application
-`gateway::extensions::guardrails::plugin::GuardrailsPlugin` retain legacy
-custom-host global/output and migration semantics. Their old SDK/matcher import
-paths are retired by this alpha breaking migration; the new HTTP SDK does not
-assemble a server. New request-check implementations use the bounded AI contract
-and the application registrar. `PluginId` metadata ownership,
-`Config::plugins`, typed Context `extensions`, and external agent-plugin manifest
-formats keep their existing purposes and names.
+Gateway builders, global hooks and output-hook assembly are private application
+implementation details. The public custom-host API exposes request-check
+registration, not those internal interfaces. Callback types live in the
+application; shared AI DTOs do not provide host registration authority.
 
 The workspace includes packages at `extensions/<extension>/<package>/`. Keep
 Cargo package names stable when moving source, and verify dependency isolation

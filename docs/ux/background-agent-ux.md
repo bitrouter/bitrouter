@@ -1,5 +1,9 @@
 # inline multi-agent control deck for BitRouter Code
 
+> Historical first-party UI interfaces described here have been removed.
+> Current commands and execution entry points are documented in the
+> [CLI reference](../CLI.md).
+
 Status: **implemented; locally verified** · Revision 3 · Date: 2026-09-20
 
 Current Code presentation: [Codex-style navigation spec](code-tui-codex-navigation.md)

@@ -1,46 +1,25 @@
 # Harness: Hermes Agent
 
-Wire Hermes Agent to route its model calls through BitRouter at `http://localhost:4356`.
+Use Hermes' custom OpenAI-compatible endpoint configuration. See the official
+[provider guide](https://hermes-agent.nousresearch.com/docs/integrations/providers)
+and [environment reference](https://hermes-agent.nousresearch.com/docs/reference/environment-variables).
 
-> **Cloud users:** swap `http://localhost:4356/v1` → `https://api.bitrouter.ai/v1` (or drop `/v1` for the Anthropic shape) and use a `brk_*` key instead of `"unused"`. No daemon to install. See `references/cloud-setup.md`.
+Start the local gateway and choose a selector from `bitrouter models`:
 
-## Prerequisites
-
-- BitRouter installed and running (`bitrouter status` shows green).
-- Whichever provider Hermes targets is `active` in `bitrouter providers list`.
-- Hermes Agent installed.
-
-## Configuration
-
-> **TODO:** fill in everything below — this stub exists so the routing exists in the skill index, but it has not been validated.
->
-> Specifics to capture:
-> - Hermes' canonical project home / install command (link to repo).
-> - The env var or config field that overrides the model endpoint base URL.
-> - Whether Hermes speaks OpenAI Chat Completions, OpenAI Responses, or Anthropic Messages on the wire — BitRouter supports all three but the harness has to send something it expects.
-> - Auth header convention when `skip_auth: true` is on.
-> - Any model-id normalization Hermes does before sending the request.
-
-```bash
-# placeholder — replace with the verified env vars / config edits
-# export HERMES_LLM_BASE_URL="http://localhost:4356/v1"
-# export HERMES_LLM_API_KEY="unused"
+```sh
+export OPENAI_BASE_URL=http://127.0.0.1:4356/v1
+export OPENAI_API_KEY=unused
+hermes model
 ```
 
-## Model selection
+In Hermes' model setup, select the custom endpoint and the exact gateway model
+ID. Use the gateway's client credential instead of `unused` when authentication
+is enabled. `bitrouter/auto` requires a configured local `auto` router.
 
-> **TODO:** add the `models:` aliases that match Hermes' expected model identifiers, e.g.
+For hosted inference, use `https://api.bitrouter.ai/v1`, a `brk_*` credential
+and a model from the hosted catalog. See [Cloud setup](cloud-setup.md).
 
-```yaml
-models:
-  # hermes-default:
-  #   upstream_id: "anthropic/claude-sonnet-4-5"
-```
-
-## Verify
-
-> **TODO:** one-line smoke test that triggers a single LLM call and lets the user confirm via `tail -n 20 ~/.bitrouter/bitrouter.log` that it landed.
-
-## Notes & gotchas
-
-> **TODO:** anything Hermes-specific you learn while wiring it.
+Run a small prompt, then inspect `bitrouter requests` on the local gateway to
+confirm the actual provider/model. Hermes owns its workspace tools and approvals.
+Endpoint configuration alone does not establish compatibility with every model
+or tool feature.

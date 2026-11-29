@@ -26,11 +26,11 @@ model_list:
       api_key: ${OPENAI_API_KEY}
   - model_name: claude
     litellm_params:
-      model: anthropic/claude-sonnet-4-5
+      model: anthropic/claude-sonnet-4.5
       api_key: ${ANTHROPIC_API_KEY}
   - model_name: fast
     litellm_params:
-      model: anthropic/claude-haiku-4-5
+      model: anthropic/claude-haiku-4.5
 ```
 
 **New `bitrouter.yaml`**
@@ -48,9 +48,9 @@ models:
   gpt-4:
     upstream_id: "openai/gpt-4o"
   claude:
-    upstream_id: "anthropic/claude-sonnet-4-5"
+    upstream_id: "anthropic/claude-sonnet-4.5"
   fast:
-    upstream_id: "anthropic/claude-haiku-4-5"
+    upstream_id: "anthropic/claude-haiku-4.5"
 
 inherit_defaults: true
 ```
@@ -100,27 +100,10 @@ pkill -f 'litellm' || true
 
 For richer routing (`derives`, multi-account, per-pattern `api_protocol`), see `providers.md`.
 
-## Docker Compose
+## Container deployments
 
-```yaml
-# old
-services:
-  litellm:
-    image: ghcr.io/berriai/litellm:latest
-    ports: ["8000:8000"]
-
-# new — pin a tag in production
-services:
-  bitrouter:
-    image: ghcr.io/bitrouter/bitrouter:latest    # TODO: confirm image path
-    ports: ["4356:4356"]
-    volumes:
-      - ~/.bitrouter:/root/.bitrouter
-    environment:
-      - OPENAI_API_KEY
-      - ANTHROPIC_API_KEY
-      - GEMINI_API_KEY
-      - OPENROUTER_API_KEY
-```
+Build and publish your own image from a reviewed checkout if you need a
+container. Install the `bitrouter` service package inside the image, persist the selected configuration/database
+and explicitly configure listener exposure and inbound authentication.
 
 If anything fails verification, see `diagnose.md`.

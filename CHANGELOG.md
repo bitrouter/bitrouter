@@ -93,10 +93,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   lightweight public contracts, and `bitrouter-sdk` is the HTTP/streaming service
   client. ACP host consumers use `bitrouter::harness::acp` under `harness`;
   agent configuration lives in `bitrouter::config::agent`. Existing YAML, wire
-  behavior and full-product CLI commands are preserved. See
-  [the AI migration notes](crates/bitrouter-ai/README.md#alpha-api-migration)
-  and [SDK guide](crates/bitrouter-sdk/README.md) for replacement imports and
-  the independent gateway profile.
+  behavior and full-product CLI commands are preserved. The current [AI contracts guide](crates/bitrouter-ai/README.md)
+  and [SDK guide](crates/bitrouter-sdk/README.md) describe the supported public
+  boundary.
 
 - **Breaking:** remove native Gemini Generate Content HTTP endpoints, upstream codec, and Rust protocol variant. Metered `google` now uses the official Chat Completions endpoint with bearer `GEMINI_API_KEY`.
 - Retire `google-ai` subscription inference, Vertex Express, and bundled Gemini CLI routing. Active native configs fail with migration guidance; older catalogs quarantine retired entries. Saved credentials and historical records remain intact, with unsupported replay rejected. No automatic subscription-to-metered billing migration occurs.

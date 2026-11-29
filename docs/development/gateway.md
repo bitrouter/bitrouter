@@ -62,8 +62,8 @@ canonicalization, recovery and a compatibility vector.
 
 ## Owned tenant service
 
-The opt-in [tenant service](tenant-service.md) uses an exclusively owned local
-SQLite database and a protected control listener. It supports immutable resource
+The opt-in [tenant service](tenant-service.md) uses an exclusively owned SQLite
+or PostgreSQL database and a protected control listener. It supports immutable resource
 publication, revision-bound SDK dispatch and durable execution receipts with
 separate native usage evidence. Its ownership and recovery model is distinct
 from shared gateway mode; the two profiles cannot be enabled together.
@@ -100,7 +100,7 @@ and their consuming tests define the supported conversion shapes.
 
 ## Provider model-list check
 
-`bro providers check <provider>` reads one provider already present in
+`bitrouter providers check <provider>` reads one provider already present in
 configuration and requests its model catalog. Local HTTP and online HTTPS use
 that same check. It resolves `api_base`, an account's endpoint override,
 `protocol_endpoints`, and `${VAR}` credential references the way config load

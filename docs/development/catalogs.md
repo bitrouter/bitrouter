@@ -9,14 +9,18 @@ routing behavior. Runtime sources in `registry/runtimes/` describe available
 agent invocations. Build output includes `dist/registry/agents.json` and
 `dist/registry/runtimes.json`, each with a `data` array. Agent IDs are bare;
 `runtime/agent` addresses an agent via a runtime, and `local/` may be elided.
+These are source-catalog addresses, not additional BRO CLI selectors.
 An agent's presence in the catalog alone does not mean a runtime can launch it.
 Runtime entries may include agents outside the curated agent catalog.
 
 Current runtime entries use stdio transport with a command and arguments. The catalog can cause a process to run with user privileges: a
 consumer must treat catalog source and command selection as security-sensitive,
 not execute unfamiliar routing kinds, and validate input before launch. Routing
-kinds and templates are a closed set in the implementation; they are data
-selecting reviewed behavior, not arbitrary executable expressions. A direct
+kinds and templates are a closed set in the contributor validator. BRO builds
+its catalog from package-local snapshots and permits gateway-bound launches only
+for the exact adapter/version contracts recognized by its
+[generator](../../apps/bro/build_catalog.rs). It does not fetch an agent launch
+catalog at runtime. Use `bro acp list` and its bare adapter names. A direct
 binary declares `requires_binary`; an unpinned package runner is advisory, but
 an `acp_compat_1` conformance record requires a pinned invocation.
 

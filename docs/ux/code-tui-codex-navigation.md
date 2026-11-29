@@ -286,21 +286,12 @@ Separate manual terminal/theme observations, PTY results and hosted CI. The
 existing Unix-only PTY suite does not establish Windows interactive acceptance.
 Credentialed adapter verification is separate from this menu implementation.
 
-When implemented, update CLI/development docs, affected UX specs and a progress
-ledger. Any CLI/default configuration/harness wiring change also requires
+When implemented, update CLI/development docs, affected UX specs in the same change. Any CLI/default configuration/harness wiring change also requires
 `skills/bitrouter/` and applicable plugin-manifest lockstep under repo rules.
 Until then, shipped skills continue describing the currently available CLI.
 
 ## 11. Source references
 
-Inspection baseline: BitRouter `d93ed73be2411992cc44e3234b6e7b11df1effb2`;
-Codex main `d91294c39edb93d204926b33f21310dc968edc34`.
-
-- [Conversation state/view](https://github.com/bitrouter/bitrouter/blob/54c822a34d4dbfd75d484ca35e108b497048efef/crates/bitrouter-tui/src/code.rs),
-  [agent deck](https://github.com/bitrouter/bitrouter/blob/54c822a34d4dbfd75d484ca35e108b497048efef/crates/bitrouter-tui/src/agents.rs),
-  [writer](https://github.com/bitrouter/bitrouter/blob/54c822a34d4dbfd75d484ca35e108b497048efef/crates/bitrouter-tui/src/writer.rs),
-  [driver](https://github.com/bitrouter/bitrouter/blob/54c822a34d4dbfd75d484ca35e108b497048efef/apps/bitrouter/src/chat/code.rs),
-  [supervisor mapping](../../apps/bitrouter/src/agent_sessions.rs).
 - [Codex composer navigation](https://github.com/openai/codex/blob/d91294c39edb93d204926b33f21310dc968edc34/codex-rs/tui/src/bottom_pane/chat_composer/agents_navigation.rs).
 - [Codex Agents layout](https://github.com/openai/codex/blob/d91294c39edb93d204926b33f21310dc968edc34/codex-rs/tui/src/app/agent_center/render.rs).
 - [Codex Agents state](https://github.com/openai/codex/blob/d91294c39edb93d204926b33f21310dc968edc34/codex-rs/tui/src/app/agents_overview.rs).

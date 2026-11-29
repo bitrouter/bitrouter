@@ -88,14 +88,12 @@ Import callback, fragment and coverage types from
 `bitrouter::gateway::extensions::request_check`. They belong to the gateway
 application; AI contains shared wire DTOs and the SDK contains HTTP clients.
 
-Global stream/output block and redact hooks use the application adapter in
-`bitrouter::gateway::extensions::guardrails`, enabled by the application's
-`guardrails` feature. A custom host explicitly installs `plugin::GuardrailsPlugin`
-or individual `hooks`. A Cargo feature makes the adapter available but does not
-activate protection. Input request checks and global output hooks have different
-coverage; configure and verify the intended scope.
+The public host API exposes input request-check registration. Global pipeline
+and stream/output hooks are private application implementation details, so a
+custom host cannot install them through the published registration API. The
+matcher's redaction primitives alone do not activate output protection.
 
 The matcher library owns `config` and `rules` without a gateway or SDK dependency.
-The gateway adapter converts matcher results into callback values and pipeline
-hooks. The official gateway rejects `plugins.bitrouter-guardrails` configuration;
-use a custom host with explicit assembly for global hooks.
+The gateway adapter converts matcher results into callback values. The official
+gateway rejects `plugins.bitrouter-guardrails` configuration; use the custom-host
+registration above for router-bound input checks.

@@ -130,9 +130,9 @@ there is no id/filename-stem rule.
 exists because a provider lists it. A runtime **may list agents beyond the
 curated catalog**; like non-curated provider models, those are *advisories*.
 
-**Pin every invocation.** The registry is fetched over the network and names
-commands BitRouter spawns with the user's privileges, so a floating tag
-(`@latest`) means the fetched document chooses which code runs. Unpinned
+**Pin every invocation.** Catalog entries name commands a consumer may spawn
+with the user's privileges. A floating tag (`@latest`) can change the code run
+by an unchanged invocation. Unpinned
 package-runner specs are advisories today and become errors once an entry
 carries a conformance record — a record has to name the `agent_version` it
 exercised, which a floating tag cannot. A command that is **not** a package
@@ -140,11 +140,14 @@ runner must declare `requires_binary:`: the user installs it, and that
 expectation should be stated rather than left to `$PATH`.
 
 **Routing.** `routing.kind` is one of `env` (set variables on the child),
-`args` (append config-override arguments), or `config_file` (write a config
+`codex_args` (Codex-specific compiled overrides), or `config_file` (write a config
 into a per-launch directory and point the harness at it). Editing these changes
-what a launched harness actually receives — `apps/bitrouter/build.rs` generates
-the compiled catalog from `dist/registry/agents.json`, so no Rust change is
-needed to add or re-route an agent.
+the source declaration. BRO's [catalog generator](../apps/bro/build_catalog.rs)
+reads package-local `apps/bro/registry-dist/{agents,runtimes}.json` snapshots.
+Its gateway-bound launches support only the explicitly reviewed adapter and
+version combinations. A data edit does not implement a new endpoint contract;
+`bro acp list` reports which bundled entries have headless routing support.
+Rebuild snapshots with `cargo run -p dist-helper -- registry build`.
 
 A `config_file` entry carries a JSON `skeleton` plus knobs with **closed sets
 of values**: `models.shape` (`map_of_empty` / `array_of_id` /
@@ -152,8 +155,7 @@ of values**: `models.shape` (`map_of_empty` / `array_of_id` /
 `model_then_catalog`), `default_model.format` (`bare` /
 `provider_prefixed`), and `mcp.entry` (`opencode_typed` /
 `command_args_or_url`). Nothing is evaluated — a registry entry selects among
-behaviours reviewed in this repo, which is why a fetched catalog cannot
-introduce new ones. See the [agent catalog profile](../docs/development/catalogs.md).
+behaviours reviewed in this repo, so source data cannot introduce arbitrary executable expressions. See the [agent catalog profile](../docs/development/catalogs.md).
 
 Placeholders are context-specific, because they resolve at different moments:
 `{base_url_v1}` and `{auth}` in the skeleton's string leaves; `{dir}`,
@@ -182,11 +184,9 @@ suite observed for that (agent, runtime) pair:
         as_of: 2026-09-06
 ```
 
-Produce it with `bro agents conformance <runtime>/<harness>`, which
-prints the block to paste. The suite needs **no provider credentials** — the
-agent is launched with its own routing pointed at an ephemeral loopback gateway
-that records what arrived — so it runs on a pull request. It does spawn the
-agent, so the package or binary has to be installed.
+These records retain measurements for an exact invocation. The current CLI
+does not provide an `agents conformance` command. Do not mark an untested
+invocation as passing or infer current compatibility from an older record.
 
 Conformance is to an agent what pricing is to a model: a property of the pair,
 which is why it lives here and not in `registry/agents/`. An agent can route

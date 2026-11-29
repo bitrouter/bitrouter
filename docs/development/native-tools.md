@@ -24,8 +24,8 @@ Arguments are validated before approval or execution. A model's assertion that
 a shell command is read-only never changes its resource or permission class.
 
 `read_only` advertises and permits only `read`, `glob`, and `grep`, and rejects
-forged calls to effectful tools. `ask` and `allow_effects` advertise all six and
-apply the runtime spec's approval rules. Verification remains a separate
+forged calls to effectful tools. The default `coding` mode advertises all six;
+each effectful call requires its own recorded approval. Verification remains a separate
 runtime action using the shell executor, not a seventh model tool.
 
 ## Read files and directories

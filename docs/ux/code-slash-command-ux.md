@@ -1,5 +1,9 @@
 # Code slash-command and hotkey UX
 
+> Historical first-party UI interfaces described here have been removed.
+> Current commands and execution entry points are documented in the
+> [CLI reference](../CLI.md).
+
 **Status:** implemented locally; all-features tests, Clippy, and formatting passed.
 
 ## 1. Scope and existing behavior

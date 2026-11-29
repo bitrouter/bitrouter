@@ -173,7 +173,7 @@ Most targets are Rust module paths (`bitrouter`, `bitrouter_sdk`, …), so `RUST
 
 These use `::` separators (not `_`) precisely because they are not module paths: they are stable selectors that survive the code moving between crates. Two consequences for operators:
 
-- **`RUST_LOG=bitrouter_observe=debug` selects nothing at all.** There is no `bitrouter-observe` crate; the exporter lives in application telemetry, so that is a dead selector rather than a narrower one — and the module-path fallback would be `bitrouter::telemetry::…`, which is exactly what the pins below exist to make irrelevant. The pinned `bitrouter::observe::*` targets below are the stable way to reach this instrumentation: use `RUST_LOG=bitrouter::observe::http=debug` (or a plain `info` default, which includes it).
+- **`RUST_LOG=bitrouter_observe=debug` selects nothing at all.** There is no `bitrouter-observe` crate; the exporter lives in application telemetry. Use `RUST_LOG=info,bitrouter::observe::http=debug` to include the pinned ingress diagnostics. The plain `info` default excludes those DEBUG messages.
 - **Turn on `bitrouter::observe::span_attributes` when a forwarded attribute does not appear on a span.** A deployment can attach its own attributes to the root `chat` span, but the span schema reserves its own vocabulary: keys under `bitrouter.` or `gen_ai.`, and any key the schema already declares (`$screen_name`, `error.type`, `server.address`, …), are **dropped rather than stamped**, so one deployment cannot redefine what an attribute means for everyone else. The drop is deliberate and per-request, hence DEBUG rather than WARN: `RUST_LOG=info,bitrouter::observe::span_attributes=debug` names each dropped key. The full reserved region is `apps/bitrouter/span-schema.json`.
 - **`RUST_LOG` no longer affects tracing.** This used to be the opposite, and the reversal is worth stating because the old advice is still in circulation: the ingress span was a `tracing` span bridged into OpenTelemetry, so a filter that dropped `bitrouter::observe::http` at INFO also dropped the SERVER span, and every `chat` span exported as an orphan root with no error reported anywhere. A blanket `RUST_LOG=warn` was enough to do it. The ingress span is now an OpenTelemetry span in its own right and never passes through the `tracing` subscriber, so **no filter can suppress it**. Set `RUST_LOG` for the logs you want; traces are unaffected either way.
 
@@ -270,8 +270,8 @@ The control handshake requires protocol 2 and compatible action descriptors;
 Policy show/status use descriptor version 2. Unsupported peers are rejected
 before an action, without legacy action-name fallback.
 
-`agents list` is a catalog read only. `agents list --remote`, agent checks and
-launches, ACP sessions, and native execution commands stay local. The
+`agents list` is a catalog read only. Use `bro acp list` and BRO's ACP commands
+to inspect and launch local adapters; remote control does not run them. The
 remote host mutation is the explicit `reload` action; it reloads server-owned
 files and never uploads config or forwards the client's environment. The separate
 `tenancy` command group prepares and activates typed tenant configuration through
@@ -421,8 +421,11 @@ scope alongside it.
 
 `control:tenancy` grants installation resource management independently of host
 read/reload authority. The opt-in `tenancy.enabled` service uses this credential
-on the same protected listener. It currently requires a Unix host, local gateway
-state, authenticated ingress and a literal SQLite file URL. Tenancy configuration
+on the same protected listener. It requires local gateway state and authenticated
+ingress. Storage is a literal SQLite file on Unix, or PostgreSQL with
+`db-postgres`. PostgreSQL holds a database-scoped advisory lock on one physical
+session; use a direct or session-affine endpoint. Session loss fences dispatch
+until restart. Tenancy configuration
 is restart-only. Use `bitrouter-sdk`'s `TenancyClient` for these operations;
 host reload operations use separate IDs. Inspect the tenancy capabilities before
 requesting revision-bound dispatch.
@@ -443,7 +446,8 @@ resource contains its qualified `reference` and typed `definition`. Routes retai
 their routing source, literal selector and explicit provider/account credential
 references. Routing Policies retain the public model-only `policy::Document`
 and its exact selected name. The importer accepts static API-key credentials
-with generation zero. The manifest is
+with generation zero and explicit Claude Code OAuth seeds under the
+[owned OAuth profile](development/tenancy-auxiliary.md). The manifest is
 privileged secret-bearing input: tenant configuration requests only name
 references and cannot supply provider endpoints, keys, files or executables.
 

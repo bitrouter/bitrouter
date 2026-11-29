@@ -1,7 +1,7 @@
 # `bro` onboarding — a guided CLI wizard over existing verbs
 
 > Historical onboarding proposal. Current behavior is described in the
-> [CLI reference](../CLI.md#bro-init-onboarding-wizard) and
+> [CLI reference](../CLI.md#bitrouter-init) and
 > [CLI and skills guide](../development/cli-and-skills.md).
 
 Status: **superseded; retained as a historical proposal** · Author: Claude (with Spikel) ·

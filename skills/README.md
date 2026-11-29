@@ -24,9 +24,9 @@ skills/bitrouter/
     └── harness-*.md
 ```
 
-A CLI-only activation runbook: probe, install, drive `bro init --yes`,
-resolve credentials, wire the harness with `bro launch`, verify a routed
-request. Deeper CLI surface, cloud onboarding, provider config, migration off
+A CLI-only activation runbook: probe, install, run `bitrouter init --yes`,
+configure gateway credentials, start the service and verify a routed request.
+Use the separate BRO task and ACP commands for local harness execution. Deeper CLI surface, cloud onboarding, provider config, migration off
 other gateways, diagnostics, and durable per-harness wiring live in `references/`.
 
 ### `/run-bitrouter-benchmark`, at [`run-bitrouter-benchmark/`](run-bitrouter-benchmark/)
@@ -62,19 +62,19 @@ specific skill explicitly because the source exposes more than one `SKILL.md`.
 
 To give an external agent the BitRouter skill, use the generic skills CLI,
 a plugin marketplace, or copy the directory; its host loads the skill and
-invokes `bro` directly. Acquisition belongs to external installers such as
+invokes `bitrouter` and `bro` directly. Acquisition belongs to external installers such as
 `npx skills`; `bro skills list/show/read/write` inspects and edits existing local
-directories. Native tasks and supervised ACP runs use explicit `--skill`
+directories. Native tasks use explicit `--skill`
 selectors, without automatic workflow selection or a BRO version store.
 BitRouter does not originate local filesystem skills over MCP.
 
 ```bash
 # Generic skills CLI — discovers skills/ automatically. Always pass --skill:
 # without it the CLI installs all three (or prompts, on an interactive TTY).
-npx skills add bitrouter/bro --skill bitrouter
-npx skills add bitrouter/bro --skill run-bitrouter-benchmark
-npx skills add bitrouter/bro --skill evaluating-bitrouter-routes
-npx skills add bitrouter/bro --list          # see what the repo exposes
+npx skills add bitrouter/bitrouter --skill bitrouter
+npx skills add bitrouter/bitrouter --skill run-bitrouter-benchmark
+npx skills add bitrouter/bitrouter --skill evaluating-bitrouter-routes
+npx skills add bitrouter/bitrouter --list          # see what the repo exposes
 
 # Claude Code / Codex — add this repo as a plugin marketplace, which ships
 # skills/ verbatim (see .claude-plugin/ and .agents/plugins/).
@@ -85,7 +85,7 @@ cp -r skills/run-bitrouter-benchmark      ~/.claude/skills/
 cp -r skills/evaluating-bitrouter-routes  ~/.claude/skills/
 ```
 
-Once installed, the agent host can follow the skill to operate `bro` directly;
+Once installed, the agent host can follow the skill to operate the gateway and BRO directly;
 `bro skills list` discovers existing directories. Skills exposed by configured
 upstream MCP servers remain available through the independent MCP gateway.
 
@@ -94,6 +94,5 @@ upstream MCP servers remain available through the independent MCP gateway.
 - Keep each `SKILL.md` under ~200 lines; deep detail goes in `references/`.
 - Each reference file is independently consumable — don't assume a sibling was loaded.
 - When you change a CLI flag, port, env var, or harness step in the code, update
-  the matching fact here in the same change. See the "Facts that are easy to get
-  wrong" section in the repo's agent guidance.
+  the matching fact here in the same change. See the Agent Skill section in the repo's agent guidance.
 - Validate with the [skills-ref](https://github.com/agentskills/agentskills/tree/main/skills-ref) library: `skills-ref validate ./skills/bitrouter`, `skills-ref validate ./skills/run-bitrouter-benchmark`, and `skills-ref validate ./skills/evaluating-bitrouter-routes`.
