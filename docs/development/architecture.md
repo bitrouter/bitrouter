@@ -556,8 +556,11 @@ complete a tool loop. The suite uses `helpers/behavior-upstream` for the
 stateful wiremock model endpoint. CI supplies the prebuilt gateway and fixture
 from `build-gateway`.
 
-Release-plz opens or updates a release PR after changes land on main. The
-release PR runs `cargo package --workspace` and builds the candidate gateway
+Release-plz opens or updates a release PR after changes land on main. For
+each crate, PR generation uses the latest non-yanked crates.io version at or
+below the workspace crate's version as its comparison baseline. This keeps
+older release lines with higher version numbers out of beta version analysis.
+The release PR runs `cargo package --workspace` and builds the candidate gateway
 for Pi and Vercel AI SDK live tests against DeepSeek's official Responses and
 Messages APIs using `deepseek-flash`. Review and squash merge the release PR
 after both checks pass. If main changes the candidate tree, update the release
