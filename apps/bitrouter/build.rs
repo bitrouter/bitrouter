@@ -23,13 +23,14 @@ fn main() -> Result<(), Box<dyn Error>> {
         Err(std::env::VarError::NotPresent) => None,
         Err(error) => return Err(error.into()),
     };
-    let revision = bitrouter_build::source_revision(&manifest, explicit_revision.as_deref())?;
-    for path in revision.rerun_paths {
-        println!("cargo::rerun-if-changed={}", path.display());
+    let vcs_path = manifest.join(".cargo_vcs_info.json");
+    if vcs_path.try_exists()? {
+        println!("cargo::rerun-if-changed={}", vcs_path.display());
     }
+    let revision = build_artifact::source_revision(&vcs_path, explicit_revision.as_deref())?;
     let metadata = build_artifact::BuildMetadata {
         version: std::env::var("CARGO_PKG_VERSION")?,
-        source_revision: revision.value,
+        source_revision: revision,
         target: std::env::var("TARGET")?,
         selection: build_artifact::FeatureSelection::from_manifest(
             &std::fs::read_to_string(manifest_path)?,

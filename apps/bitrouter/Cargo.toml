@@ -140,14 +140,12 @@ winapi-util = "0.1"
 rustix = { workspace = true, features = ["process", "event", "termios", "fs"] }
 
 [build-dependencies]
-bitrouter-build.workspace = true
 # Reads committed registry artifacts and generates service build metadata.
 serde_json.workspace = true
 # Derives artifact capabilities from this package's manifest, including archives.
 toml.workspace = true
 
 [dev-dependencies]
-bitrouter-build.workspace = true
 bitrouter-sdk.workspace = true
 http-body-util = "0.1"
 criterion = { version = "0.8", features = ["async_tokio"] }

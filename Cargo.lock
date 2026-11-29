@@ -597,7 +597,6 @@ dependencies = [
  "axum-test",
  "base64 0.22.1",
  "bitrouter-ai",
- "bitrouter-build",
  "bitrouter-guardrails",
  "bitrouter-registry",
  "bitrouter-sdk",
@@ -704,7 +703,6 @@ dependencies = [
  "anyhow",
  "atomicwrites",
  "bitrouter-ai",
- "bitrouter-build",
  "bitrouter-sdk",
  "bitrouter-skills",
  "bitrouter-update",
@@ -729,13 +727,6 @@ dependencies = [
  "url",
  "uuid",
  "windows-sys 0.61.2",
-]
-
-[[package]]
-name = "bitrouter-build"
-version = "1.0.0-beta.1"
-dependencies = [
- "serde_json",
 ]
 
 [[package]]

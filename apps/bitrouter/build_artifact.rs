@@ -3,6 +3,32 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::error::Error;
 
+pub fn source_revision(
+    metadata_path: &std::path::Path,
+    explicit: Option<&str>,
+) -> Result<Option<String>, Box<dyn Error>> {
+    let revision = match explicit {
+        Some(value) => value.to_owned(),
+        None => {
+            let contents = match std::fs::read(metadata_path) {
+                Ok(contents) => contents,
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+                Err(error) => return Err(error.into()),
+            };
+            let vcs: serde_json::Value = serde_json::from_slice(&contents)?;
+            vcs["git"]["sha1"]
+                .as_str()
+                .ok_or("packaged VCS information has no Git revision")?
+                .to_owned()
+        }
+    };
+    if !(7..=64).contains(&revision.len()) || !revision.bytes().all(|byte| byte.is_ascii_hexdigit())
+    {
+        return Err("build revision must contain 7 to 64 hexadecimal characters".into());
+    }
+    Ok(Some(revision.to_ascii_lowercase()))
+}
+
 pub struct FeatureSelection {
     pub features: Vec<String>,
     /// Rust variant name used when generating the typed contract expression.

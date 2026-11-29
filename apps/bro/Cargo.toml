@@ -56,4 +56,3 @@ windows-sys = { version = "0.61", features = ["Wdk_Foundation", "Wdk_Storage_Fil
 
 [build-dependencies]
 serde_json.workspace = true
-bitrouter-build.workspace = true

@@ -18,7 +18,6 @@ changelog_include = [           # Include SDK and extension changes in the bitro
     "bitrouter-sdk",
     "bitrouter-guardrails",
     "bitrouter-bro",
-    "bitrouter-build",
     "bitrouter-skills",
     "bitrouter-update",
 ]
