@@ -6,7 +6,8 @@ OpenRouter is a cloud aggregator; BitRouter is a local proxy. You don't have to 
 
 ## Path A: keep OpenRouter as a fallback (recommended)
 
-Direct providers in front (faster, cheaper, no markup); OpenRouter behind for models you don't have direct access to.
+Configure direct providers alongside OpenRouter. Canonical requests use the
+configured provider order and retry rules; an explicit alias pins a provider.
 
 ```yaml
 server:
@@ -22,18 +23,22 @@ providers:
 models:
   # alias OpenRouter-only models so client code stays clean
   llama-70b:
-    upstream_id: "openrouter/meta-llama/llama-3.1-70b-instruct"
+    endpoints:
+      - { provider: openrouter, service_id: meta-llama/llama-3.1-70b-instruct }
   qwen-72b:
-    upstream_id: "openrouter/qwen/qwen-2.5-72b-instruct"
+    endpoints:
+      - { provider: openrouter, service_id: qwen/qwen-2.5-72b-instruct }
 
 inherit_defaults: true
 ```
 
-Once direct providers are credentialed, point your code at the BitRouter alias (`gpt-4o`, `claude-sonnet-4-5`, etc.) and OpenRouter only gets hit when you ask for an OpenRouter-specific model.
+The `llama-70b` and `qwen-72b` aliases explicitly select OpenRouter. Use a
+canonical model ID to allow configured fallback, or a `provider:model` pin to
+select a direct provider. Copy current IDs from `bitrouter models`.
 
 ## Path B: replace OpenRouter entirely
 
-If you only used OpenRouter for first-party models (OpenAI, Anthropic, Google), drop `openrouter` from `providers:` and credential the direct providers instead. Code-side, swap the model identifiers:
+If you only used OpenRouter for first-party models (OpenAI, Anthropic, Google), set `providers.openrouter.active: false` and credential the direct providers instead. Removing an empty stub alone does not disable an environment-enabled registry provider. Code-side, swap the model identifiers:
 
 ```python
 # old: OpenRouter prefixes everything with the upstream
@@ -61,33 +66,37 @@ client = OpenAI(
 )
 ```
 
-If you used OpenRouter's stat-tracking headers (`HTTP-Referer`, `X-Title`), they pass through unchanged when you keep the `openrouter` provider in BitRouter — the daemon forwards request headers untouched.
+For OpenRouter attribution headers such as `HTTP-Referer` and `X-Title`,
+configure explicit provider header defaults or permitted passthrough rules.
+The gateway does not forward arbitrary inbound headers unchanged.
 
 ## Verify
 
 ```bash
 bitrouter start
 bitrouter providers list                  # openrouter should show active: yes
-bitrouter route openrouter/meta-llama/llama-3.1-70b-instruct
-bitrouter route openai/gpt-4o             # direct, not via openrouter
+bitrouter route openrouter:meta-llama/llama-3.1-70b-instruct
+bitrouter route openai:gpt-4o             # explicit direct-provider pin
 
 curl http://localhost:4356/v1/chat/completions \
   -H "Content-Type: application/json" \
   -d '{"model":"llama-70b","messages":[{"role":"user","content":"ping"}],"max_tokens":5}'
 ```
 
-## Cost-aware aliasing
+## Direct-provider aliasing
 
-A common reason to migrate is to stop paying OpenRouter's markup on models you can hit directly. The pattern:
+To keep a client-facing alias while explicitly selecting a direct provider:
 
 ```yaml
 models:
   # client asks for "gpt-4o" — bitrouter hits openai directly,
   # not openrouter/openai/gpt-4o
   gpt-4o:
-    upstream_id: "openai/gpt-4o"
+    endpoints:
+      - { provider: openai, service_id: gpt-4o }
   claude-sonnet:
-    upstream_id: "anthropic/claude-sonnet-4.5"
+    endpoints:
+      - { provider: anthropic, service_id: claude-sonnet-4-5 }
 ```
 
 Then your application code keeps requesting `gpt-4o` / `claude-sonnet`, and you've stripped the cloud aggregator off the path without touching the client.

@@ -203,8 +203,8 @@ Per-account `api_base` is allowed for multi-region setups — empty inherits the
 providers:
   openai:
     rate_limits:
-      "gpt-4*":      { requests_per_minute: 60,  tokens_per_minute: 90000 }
-      "gpt-4o-mini": { requests_per_minute: 200, tokens_per_minute: 200000 }
+      - "gpt-4*":      { requests_per_minute: 60,  tokens_per_minute: 90000 }
+      - "gpt-4o-mini": { requests_per_minute: 200, tokens_per_minute: 200000 }
 ```
 
 Glob-prefix patterns, same precedence as `api_protocol`. Each `(provider, pattern)` bucket gets an independent window.
@@ -281,18 +281,21 @@ providers:
 
 ## Virtual models
 
-The top-level `models:` block defines named models that don't map 1:1 to a single provider. The full schema is broader than this skill covers — see `apps/bitrouter/src/config/mod.rs::VirtualModel`. The pattern that 90% of users want is a simple alias:
+The top-level `models:` block defines named models that don't map 1:1 to a single provider. The full schema is broader than this skill covers — see `apps/bitrouter/src/config/mod.rs::VirtualModel`. A single endpoint creates an explicit provider alias:
 
 ```yaml
 models:
   fast:
-    # routes to whichever provider declares this id first
-    upstream_id: "claude-haiku-4-5"
+    endpoints:
+      - { provider: anthropic, service_id: claude-haiku-4-5 }
   cheap-coder:
-    upstream_id: "opencode-go/glm-5.1"
+    endpoints:
+      - { provider: opencode-go, service_id: glm-5.1 }
 ```
 
-For richer routing (priority chains, splits), check the v1 docs at <https://bitrouter.ai> — the schema is richer than what was previously documented in the agent-skills repo.
+Copy provider and service IDs from your configured catalog. `strategy: priority`
+(the default) preserves endpoint order for fallback; `cascade` applies the
+request's provider filters and ordering. See the generated schema for fields.
 
 ## MCP servers
 
