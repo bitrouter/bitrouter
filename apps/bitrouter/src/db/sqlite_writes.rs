@@ -110,7 +110,11 @@ async fn commit_on(
     connection: &mut SqliteConnection,
     batch: &[Write],
 ) -> Result<Vec<u64>, WriteFailure> {
-    let mut transaction = connection.begin().await?;
+    // Acknowledging a released savepoint as a durable commit would let the
+    // caller publish success while the enclosing transaction can roll back.
+    // An explicit BEGIN makes SQLx reject a nested transaction.
+    // https://docs.rs/sqlx/0.8.6/sqlx/trait.Connection.html#method.begin_with
+    let mut transaction = connection.begin_with("BEGIN").await?;
     let mut affected = Vec::with_capacity(batch.len());
     for (index, write) in batch.iter().enumerate() {
         // Check after acquiring the single SQLite connection. If the caller
@@ -177,8 +181,12 @@ async fn flush(pool: &SqlitePool, batch: &mut Vec<Write>) {
                     // even if one member conflicts with an existing row.
                     commit(pool, std::slice::from_ref(&write))
                         .await
-                        .map(|affected| affected[0])
                         .map_err(|failure| failure.error)
+                        .and_then(|affected| {
+                            affected.into_iter().next().ok_or_else(|| {
+                                DbErr::Custom("SQLite batch write has no result".to_owned())
+                            })
+                        })
                 };
                 drop(write.reply.send(result));
             }
@@ -198,6 +206,25 @@ async fn flush(pool: &SqlitePool, batch: &mut Vec<Write>) {
 mod tests {
     use super::*;
     use sea_orm::{ConnectionTrait, DatabaseBackend::Sqlite};
+
+    #[tokio::test]
+    async fn a_batch_requires_a_top_level_transaction() -> anyhow::Result<()> {
+        let db = crate::db::connect("sqlite::memory:").await?;
+        let mut connection = db.get_sqlite_connection_pool().acquire().await?;
+        let mut enclosing = connection.begin().await?;
+        let result = commit_on(&mut enclosing, &[]).await;
+        assert!(matches!(
+            result,
+            Err(WriteFailure {
+                error: DbErr::Exec(RuntimeErr::SqlxError(
+                    sqlx::Error::InvalidSavePointStatement
+                )),
+                rolled_back_at: None,
+            })
+        ));
+        enclosing.rollback().await?;
+        Ok(())
+    }
 
     #[tokio::test]
     async fn a_failed_statement_preserves_unrelated_writes_and_skips_cancelled_writes()
