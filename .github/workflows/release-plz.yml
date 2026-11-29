@@ -1,18 +1,33 @@
 name: Release-plz
 
 on:
-  workflow_call:
-    secrets:
-      APP_ID:
-        required: true
-      APP_PRIVATE_KEY:
-        required: true
+  push:
+    branches: [main]
 
 jobs:
+  release-pr-evidence:
+    name: Verify release PR and its test results
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: read
+      pull-requests: read
+    outputs:
+      ready: ${{ steps.evidence.outputs.ready }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - id: evidence
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash .github/scripts/verify-release-pr.sh --allow-ordinary-push
 
-  # Release unpublished packages.
+  # Publish the verified candidate when its release PR reaches main.
   release-plz-release:
     name: Release-plz release
+    needs: release-pr-evidence
+    if: needs.release-pr-evidence.outputs.ready == 'true'
     runs-on: ubuntu-latest
     concurrency:
       group: release-plz-release-${{ github.ref }}
@@ -28,8 +43,7 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - &install-rust
-        name: Install Rust toolchain
+      - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
       - name: Generate GitHub token
         uses: actions/create-github-app-token@v2
@@ -48,7 +62,10 @@ jobs:
   release-plz-pr:
     name: Release-plz PR
     runs-on: ubuntu-latest
-    needs: release-plz-release
+    needs: [release-pr-evidence, release-plz-release]
+    if: >-
+      !cancelled() && needs.release-pr-evidence.result == 'success' &&
+      (needs.release-plz-release.result == 'success' || needs.release-pr-evidence.outputs.ready == 'false')
     permissions:
       contents: write
       pull-requests: write
@@ -57,7 +74,8 @@ jobs:
       cancel-in-progress: false
     steps:
       - *checkout
-      - *install-rust
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
       - name: Generate GitHub token
         uses: actions/create-github-app-token@v2
         id: generate-token

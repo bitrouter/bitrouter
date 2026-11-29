@@ -16,6 +16,12 @@ env:
   CARGO_PROFILE_TEST_DEBUG: '0'
 jobs:
   changes:
+    # 267229870 is the bitrouter-automation GitHub App bot user.
+    if: &ordinary-pr >-
+      ${{ !(github.event.pull_request.base.ref == 'main' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.user.id == 267229870 &&
+      startsWith(github.event.pull_request.head.ref, 'release-plz/')) }}
     runs-on: ubuntu-24.04
     outputs:
       bro: ${{ steps.paths.outputs.bro }}
@@ -78,6 +84,7 @@ jobs:
           "cargo-args=${cargo_args[*]}" >> "$GITHUB_OUTPUT"
   repository-hygiene:
     name: repository-hygiene
+    if: *ordinary-pr
     runs-on: ubuntu-latest
     steps:
     - uses: actions/checkout@v6
@@ -101,6 +108,7 @@ jobs:
         fi
   fmt:
     name: fmt
+    if: *ordinary-pr
     runs-on: ubuntu-latest
     steps:
     - uses: actions/checkout@v6
@@ -110,6 +118,7 @@ jobs:
     - run: cargo fmt --all -- --check
   agent-plugin:
     name: agent-plugin
+    if: *ordinary-pr
     runs-on: ubuntu-latest
     steps:
     - uses: actions/checkout@v6
@@ -805,7 +814,7 @@ jobs:
     if: needs.changes.outputs.cargo-args != ''
   test-ubuntu:
     name: test (ubuntu-latest)
-    if: always()
+    if: always() && needs.changes.result != 'skipped'
     needs:
     - changes
     - repository-hygiene

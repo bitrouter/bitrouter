@@ -1,4 +1,5 @@
 [workspace]
+release_always = false            # Publish only after a release PR is merged
 changelog_update = false          # Disable changelog for all packages by default
 git_release_enable = false        # Disable git releases for all packages by default
 git_tag_enable = false            # Disable git tags for all packages by default

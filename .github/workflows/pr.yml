@@ -12,6 +12,11 @@ permissions:
 jobs:
   pr-title:
     name: validate title
+    if: >-
+      ${{ !(github.event.pull_request.base.ref == 'main' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.user.id == 267229870 &&
+      startsWith(github.event.pull_request.head.ref, 'release-plz/')) }}
     runs-on: ubuntu-latest
     steps:
       - uses: ytanikin/pr-conventional-commits@1.4.2

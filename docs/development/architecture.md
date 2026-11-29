@@ -556,13 +556,18 @@ complete a tool loop. The suite uses `helpers/behavior-upstream` for the
 stateful wiremock model endpoint. CI supplies the prebuilt gateway and fixture
 from `build-gateway`.
 
-The `behavior-live` workflow on main builds the revision once and runs Pi and
-Vercel AI SDK against DeepSeek's official Responses and Messages APIs using
-`deepseek-flash`. A successful `behavior-live` check for the commit is required
-before release-plz, tag Release, and tag Distribution acceptance can proceed.
-The workflow reads the `DEEPSEEK_BEHAVIOR_API_KEY` repository secret. To run
-locally, set the same environment variable along with `BITROUTER_TEST_NODE`
-and `BITROUTER_TEST_GATEWAY_BINARY`, then run `bun run --bun test:behavior:live`.
+Release-plz opens or updates a release PR after changes land on main. The
+release PR runs `cargo package --workspace` and builds the candidate gateway
+for Pi and Vercel AI SDK live tests against DeepSeek's official Responses and
+Messages APIs using `deepseek-flash`. Review and squash merge the release PR
+after both checks pass. If main changes the candidate tree, update the release
+branch and run the checks again before merging.
+
+Release-plz publishes from main after verifying the merged tree against the
+tested release PR. Tag Release and tag Distribution acceptance use the same
+verification. The live workflow reads the `DEEPSEEK_BEHAVIOR_API_KEY` repository
+secret. To run locally, set that variable along with `BITROUTER_TEST_NODE` and
+`BITROUTER_TEST_GATEWAY_BINARY`, then run `bun run --bun test:behavior:live`.
 
 ### HTTP/2 feature isolation
 
