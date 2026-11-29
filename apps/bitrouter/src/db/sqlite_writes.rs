@@ -112,9 +112,13 @@ async fn commit_on(
 ) -> Result<Vec<u64>, WriteFailure> {
     // Acknowledging a released savepoint as a durable commit would let the
     // caller publish success while the enclosing transaction can roll back.
-    // An explicit BEGIN makes SQLx reject a nested transaction.
-    // https://docs.rs/sqlx/0.8.6/sqlx/trait.Connection.html#method.begin_with
-    let mut transaction = connection.begin_with("BEGIN").await?;
+    // SQLx opens a savepoint when this connection already has a transaction.
+    // The exclusive borrow keeps its transaction depth stable until begin.
+    // https://docs.rs/sqlx/0.8.6/sqlx/trait.Connection.html#method.begin
+    if connection.is_in_transaction() {
+        return Err(sqlx::Error::InvalidSavePointStatement.into());
+    }
+    let mut transaction = connection.begin().await?;
     let mut affected = Vec::with_capacity(batch.len());
     for (index, write) in batch.iter().enumerate() {
         // Check after acquiring the single SQLite connection. If the caller
