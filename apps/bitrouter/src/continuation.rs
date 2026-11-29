@@ -3154,14 +3154,13 @@ mod tests {
     }
 
     pub(super) async fn registry(secret: u8) -> anyhow::Result<ContinuationRegistry> {
+        registry_with_key(ContinuationKey::from_bytes([secret; 32])?).await
+    }
+
+    async fn registry_with_key(key: ContinuationKey) -> anyhow::Result<ContinuationRegistry> {
         let db = crate::db::connect("sqlite::memory:").await?;
         crate::db::run_migrations(&db).await?;
-        ContinuationRegistry::new(
-            db,
-            ContinuationKeySource::fixed(ContinuationKey::from_bytes([secret; 32])?),
-            30,
-            10,
-        )
+        ContinuationRegistry::new(db, ContinuationKeySource::fixed(key), 30, 10)
     }
 
     async fn independent_file_registries(
@@ -4758,7 +4757,7 @@ mod tests {
 
     #[tokio::test]
     async fn local_worker_prunes_expired_continuations_without_traffic() -> anyhow::Result<()> {
-        let registry = registry(54).await?;
+        let registry = registry_with_key(ContinuationKey::from_bytes(rand::random())?).await?;
         let now = Utc::now();
         let target = target("credential");
         let authority = static_authority("credential");
@@ -5946,7 +5945,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_waiting_publication_does_not_block_the_current_owner() -> anyhow::Result<()> {
-        let mut registry = registry(75).await?;
+        let mut registry = registry_with_key(ContinuationKey::from_bytes(rand::random())?).await?;
         Arc::get_mut(&mut registry.inner)
             .context("registry unexpectedly shared before configuration")?
             .pending_capacity = 1;
