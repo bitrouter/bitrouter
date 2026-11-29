@@ -125,7 +125,26 @@ pub(super) fn run(root: &Path, options: &PackageOptions) -> Result<()> {
         .prefix("bitrouter-package-build-")
         .tempdir()
         .context("creating isolated package build directory")?;
-    let output = build_command(root, options, build.path())
+    let mut command = build_command(root, options, build.path());
+    if std::env::var_os("BITROUTER_BUILD_REVISION").is_none() {
+        ensure!(
+            root.join(".git").try_exists()?,
+            "set BITROUTER_BUILD_REVISION when packaging without a Git checkout"
+        );
+        let git = Command::new("git")
+            .current_dir(root)
+            .args(["rev-parse", "--verify", "HEAD^{commit}"])
+            .output()
+            .context("reading archive source revision from Git")?;
+        ensure!(
+            git.status.success(),
+            "cannot resolve the archive source revision: {}",
+            String::from_utf8_lossy(&git.stderr).trim()
+        );
+        let revision = std::str::from_utf8(&git.stdout)?.trim();
+        command.env("BITROUTER_BUILD_REVISION", revision);
+    }
+    let output = command
         .output()
         .context("building the selected application")?;
     ensure!(

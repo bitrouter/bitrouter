@@ -60,7 +60,8 @@ freezing evidence preserves the active Policy until an authorized activation.
 `bitrouter build-info` reports the service version, source revision, target,
 effective features and distribution profile. `bro build-info`
 reports BRO's product, source revision, version, target and features. Both work
-without a running gateway.
+without a running gateway. A local build without release or Cargo package
+metadata reports an unknown source revision.
 
 ## Output format
 

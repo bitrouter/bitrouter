@@ -2,6 +2,8 @@
 
 Use `bitrouter update` for the service and `bro update` for the local harness. The managed shell installers write independent receipts for the two executables. On a joint release the BRO PowerShell installer installs both products with separate receipts. Use `-BroOnly` to install just BRO. Check `bitrouter --json build-info` or `bro --json build-info` for the product, version, target and source revision.
 
+Local builds without release or Cargo package metadata report an unknown source revision.
+
 - `--check` resolves the release inventory and reports availability.
 - The default channel includes prereleases. Use `--stable` to select stable releases.
 - `--tag TAG` selects the exact tag, for that product. A package-scoped tag applies to that package. Use `-y` to skip confirmation.

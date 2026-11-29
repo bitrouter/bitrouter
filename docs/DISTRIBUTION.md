@@ -175,9 +175,9 @@ The default `--cargo-profile dist` uses the release distribution settings.
 are intended for integration tests. Cargo-dist owns default service and BRO
 installers and uses each product's own package name, binary and feature defaults.
 
-The packager requires a source revision from the Git checkout, packaged VCS
-metadata or explicit `BITROUTER_BUILD_REVISION`. CI supplies the checked-out
-revision. The artifact identity describes that source revision and compiled
+The packager passes the Git checkout revision to Cargo unless an explicit
+`BITROUTER_BUILD_REVISION` is set. Cargo source packages use their packaged VCS
+metadata when no revision is supplied. Ordinary local builds can omit it. The artifact identity describes that source revision and compiled
 capabilities; archive and binary hashes identify the exact bytes. A local dirty
 checkout is not a reproducible release merely because its base revision is known.
 
