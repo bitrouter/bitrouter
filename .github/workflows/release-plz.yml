@@ -81,10 +81,15 @@ jobs:
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
       - uses: oven-sh/setup-bun@v2
-      - name: Install release tools
+      - name: Install cargo-semver-checks
         uses: taiki-e/install-action@1919c4a95903d2c33e4a221102edca87309fc14b # v2.89.0
         with:
-          tool: release-plz@${{ env.RELEASE_PLZ_VERSION }},cargo-semver-checks@0.51
+          tool: cargo-semver-checks@0.51
+      - uses: cargo-bins/cargo-binstall@851112458b5f28a29e5bc14a690c3d283d9dcc6f # v1.26.2
+        env:
+          BINSTALL_VERSION: '1.26.2'
+      - name: Install release-plz
+        run: cargo-binstall "release-plz@$RELEASE_PLZ_VERSION" --force --strategies=crate-meta-data,compile --no-confirm
       - name: Prepare published baselines for the current versions
         id: baseline
         run: |
