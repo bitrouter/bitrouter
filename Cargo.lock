@@ -643,6 +643,7 @@ dependencies = [
  "schemars 1.2.1",
  "sea-orm",
  "sea-orm-migration",
+ "sea-query-binder",
  "semver",
  "serde",
  "serde-saphyr",

@@ -1,9 +1,8 @@
 //! Database layer: connection handling and schema migrations.
 //!
-//! bitrouter talks to its database exclusively through `sea-orm`, the
-//! high-level ORM abstraction. SQLite pool construction additionally retains
-//! file ownership through its underlying driver's lifecycle hook. That buys two
-//! things:
+//! BitRouter builds its queries through `sea-orm`. SQLite pool construction
+//! retains file ownership through the underlying driver's lifecycle hook,
+//! and the batch writer uses that driver to retire an uncertain connection.
 //!
 //! 1. **Selectable backends.** SQLite is always available. The default product
 //!    also enables PostgreSQL and MySQL; reduced builds select `db-postgres`
@@ -22,6 +21,7 @@ mod migration_atomicity;
 mod postgres;
 mod sqlite;
 mod sqlite_schema;
+pub(crate) mod sqlite_writes;
 pub(crate) mod store_format;
 
 use sea_orm::{ConnectOptions, ConnectionTrait, Database, DatabaseBackend, DatabaseConnection};
