@@ -232,16 +232,19 @@ async fn named_receipt_write_failure_closes_sse_with_native_output_already_deliv
         anyhow::bail!("expected first named execution");
     };
     ensure!(matches!(
-        tokio::time::timeout(TIMEOUT, stream.next()).await?,
+        tokio::time::timeout(TIMEOUT, stream.next()).await.context("waiting for native output")?,
         Some(Ok(Event::Output(output))) if output.terminal.is_some()
     ));
     ensure!(matches!(
-        tokio::time::timeout(TIMEOUT, stream.next()).await?,
+        tokio::time::timeout(TIMEOUT, stream.next())
+            .await
+            .context("waiting for premature EOF")?,
         Some(Err(_))
     ));
     ensure!(
         tokio::time::timeout(TIMEOUT, stream.next())
-            .await?
+            .await
+            .context("waiting for the closed stream")?
             .is_none()
     );
     h.fixture

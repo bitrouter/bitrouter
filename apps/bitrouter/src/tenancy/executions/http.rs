@@ -358,19 +358,26 @@ async fn submit(
             };
         }
     };
+    let receipt_owner = execution
+        .receipt_owner()
+        .map_err(|_| unavailable())?
+        .clone();
     let (output, mut receiver) = OutputChannel::new(
         protocol,
         Duration::from_secs(service.execution_settings.stream_idle_timeout_secs),
         owner.clone(),
         id.clone(),
-        execution.receipt_owner().map_err(|_| unavailable())?,
+        &receipt_owner,
     );
     let output = Arc::new(output);
     execution.set_named_output(output.clone())?;
     let original = id.clone();
     let run_service = service.clone();
     let headers = wire::native_headers(&headers, protocol);
+    let finished = tokio_util::sync::CancellationToken::new();
+    let finish = finished.clone().drop_guard();
     tasks.spawn_execution(async move {
+        let _finish = finish;
         if let Err(error) = crate::gateway::http::drive_named_execution(
             &execution, pipeline, headers, inbound, input,
         ).await {
@@ -391,6 +398,8 @@ async fn submit(
 
     });
     let stream = async_stream::stream! {
+        let failed = receipt_owner.wait_failure();
+        tokio::pin!(failed);
         loop {
             tokio::select! {
                 biased;
@@ -398,10 +407,18 @@ async fn submit(
                     Some(bytes) => yield Ok::<_, Infallible>(bytes),
                     None => break,
                 },
+                () = finished.cancelled() => break,
+                _ = &mut failed => break,
                 () = tokio::time::sleep(Duration::from_secs(15)) => {
                     yield Ok(Bytes::from_static(b": keepalive\n\n"));
                 }
             }
+        }
+        // The last send can race the polling of a completion signal. Close
+        // the channel to new frames, then keep frames already accepted by it.
+        receiver.close();
+        while let Some(bytes) = receiver.recv().await {
+            yield Ok(bytes);
         }
     };
     let observed = HeaderValue::from_str(&accepted_at.to_rfc3339()).map_err(|_| unavailable())?;

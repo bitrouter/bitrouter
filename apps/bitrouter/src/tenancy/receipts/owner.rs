@@ -484,7 +484,7 @@ impl Owner {
             }
         }
     }
-    async fn wait_failure(&self) -> ErrorCode {
+    pub(in crate::tenancy) async fn wait_failure(&self) -> ErrorCode {
         loop {
             let notified = self.changed.notified();
             tokio::pin!(notified);
