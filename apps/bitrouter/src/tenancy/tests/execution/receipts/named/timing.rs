@@ -132,3 +132,66 @@ fn percentiles(values: impl Iterator<Item = Duration>) -> Value {
         |percent: usize| values[(values.len() * percent).div_ceil(100) - 1].as_secs_f64() * 1000.;
     json!({"p50": at(50), "p95": at(95), "p99": at(99)})
 }
+
+#[tokio::test]
+async fn named_chat_releases_capacity_with_the_response_body_unpolled() -> Result<()> {
+    use tower::ServiceExt as _;
+
+    let provider_gate = Arc::new(Semaphore::new(0));
+    let mut h = Harness::with_reply(
+        PROTOCOL,
+        StatusCode::OK,
+        wire::chat_stream(full_usage(PROTOCOL), true)?,
+        true,
+        Some(provider_gate.clone()),
+    )
+    .await?;
+    h.fixture
+        .service
+        .execution_settings
+        .stream_idle_timeout_secs = 1;
+    let service = &h.fixture.service;
+    let router = crate::tenancy::http::inference_router(Router::new(), service.clone());
+    let secret = h.credential.secret.as_deref().context("test credential")?;
+    let request = axum::http::Request::put(format!("/v1beta/executions/{TEST_ID}"))
+        .header("authorization", format!("Bearer {secret}"))
+        .header("content-type", "application/json")
+        .header("accept", "text/event-stream")
+        .body(axum::body::Body::from(serde_json::to_vec(&json!({
+            "spec_version": "executions/1.0.0-beta.1",
+            "routing": {"policy": h.revision.revision_id},
+            "input": {"protocol": PROTOCOL, "body": h.request}
+        }))?))?;
+    let response = tokio::time::timeout(TIMEOUT, router.oneshot(request)).await??;
+    ensure!(response.status() == StatusCode::CREATED);
+    tokio::time::timeout(TIMEOUT, h.received.recv())
+        .await?
+        .context("upstream request")?;
+
+    let drain = service.admission.wait_drained();
+    tokio::pin!(drain);
+    ensure!(futures::poll!(drain.as_mut()).is_pending());
+    let start = Instant::now();
+    provider_gate.add_permits(1);
+    // Keep the body alive and unpolled so the application output queue can
+    // hold just its first frame while the next write hits the idle deadline.
+    tokio::time::timeout(TIMEOUT, drain).await?;
+    let occupied = start.elapsed();
+
+    let client = GatewayClient::new(&h.base, Some(secret))?;
+    let execution = client.get_execution(TEST_ID).await?;
+    let receipt = execution.receipt.context("durable original receipt")?;
+    ensure!(execution.state == State::Succeeded && receipt.attempts.len() == 1);
+    ensure!(h.calls.load(Ordering::SeqCst) == 1);
+    let bytes =
+        tokio::time::timeout(TIMEOUT, axum::body::to_bytes(response.into_body(), 4096)).await??;
+    let original = std::str::from_utf8(&bytes)?;
+    ensure!(original.matches("event: output\n").count() == 1);
+    ensure!(!original.contains("[DONE]") && !original.contains("event: receipt\n"));
+    service.shutdown().await?;
+    println!(
+        "named unread-body capacity released in {:.3} ms",
+        occupied.as_secs_f64() * 1000.
+    );
+    Ok(())
+}
