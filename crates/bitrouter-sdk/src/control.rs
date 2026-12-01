@@ -381,8 +381,20 @@ pub fn normalize_endpoint(endpoint: &str) -> Result<String> {
 }
 
 fn parsed_endpoint(endpoint: &str) -> Result<Url> {
-    let mut url =
-        Url::parse(endpoint).map_err(|_| Error::Options("invalid control endpoint URL"))?;
+    let mut url = control_origin(endpoint)?;
+    match url.path().trim_end_matches('/') {
+        "" | "/v1beta/control" | "/control/v1" => url.set_path("/v1beta/control/"),
+        _ => {
+            return Err(Error::Options(
+                "remote control endpoint path must be empty or /v1beta/control",
+            ));
+        }
+    }
+    Ok(url)
+}
+
+pub(crate) fn control_origin(endpoint: &str) -> Result<Url> {
+    let url = Url::parse(endpoint).map_err(|_| Error::Options("invalid control endpoint URL"))?;
     if !url.username().is_empty() || url.password().is_some() {
         return Err(Error::Options(
             "remote control endpoint must not contain user information",
@@ -402,14 +414,6 @@ fn parsed_endpoint(endpoint: &str) -> Result<Url> {
             ));
         }
         _ => return Err(Error::Options("unsupported remote control URL scheme")),
-    }
-    match url.path().trim_end_matches('/') {
-        "" | "/v1beta/control" | "/control/v1" => url.set_path("/v1beta/control/"),
-        _ => {
-            return Err(Error::Options(
-                "remote control endpoint path must be empty or /v1beta/control",
-            ));
-        }
     }
     Ok(url)
 }

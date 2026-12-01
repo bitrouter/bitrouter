@@ -23,7 +23,7 @@ jobs:
       matrix:
         # Include adds each native runner to both profile/target combinations.
         # https://docs.github.com/en/actions/using-jobs/using-a-matrix-for-your-jobs
-        profile: [gateway, gateway-shared]
+        profile: [gateway]
         target:
           - aarch64-apple-darwin
           - x86_64-unknown-linux-gnu
@@ -101,7 +101,6 @@ jobs:
           candidate="$root/bitrouter$suffix"
           "$candidate" --json build-info > "$PACKAGE_OUTPUT/build-info.json"
           features='[]'
-          if [[ "$PACKAGE_DISTRIBUTION" == 'gateway-shared' ]]; then features='["db-postgres","multi-instance"]'; fi
           jq -e --arg profile "$PACKAGE_DISTRIBUTION" --arg target "$PACKAGE_TARGET" \
             --arg revision "$BITROUTER_BUILD_REVISION" --argjson features "$features" \
             '.profile == $profile and .target == $target and .source_revision == $revision and .features == $features' \
@@ -155,103 +154,3 @@ jobs:
           name: artifacts-${{ matrix.profile }}-${{ matrix.target }}
           if-no-files-found: error
           path: target/gateway-release/
-
-  shared-postgres-processes:
-    name: packaged shared gateway (PostgreSQL processes)
-    needs: gateway
-    if: contains(fromJson(inputs.plan).releases.*.app_name, 'bitrouter')
-    runs-on: ubuntu-22.04
-    timeout-minutes: 90
-    env:
-      CARGO_INCREMENTAL: "0"
-      CARGO_BUILD_JOBS: "2"
-      CARGO_PROFILE_DEV_DEBUG: "0"
-      CARGO_PROFILE_TEST_DEBUG: "0"
-      BITROUTER_BUILD_REVISION: ${{ github.sha }}
-      BITROUTER_TEST_DATABASE_URL: postgres://fixture:fixture-password@127.0.0.1:5432/bitrouter_shared_test
-    # The official image creates this disposable superuser with CREATEDB. The
-    # blank-database campaigns create/drop only their UUID-owned databases.
-    # https://docs.github.com/en/actions/use-cases-and-examples/using-containerized-services/creating-postgresql-service-containers
-    # https://hub.docker.com/_/postgres
-    services:
-      postgres:
-        image: postgres:17
-        env:
-          POSTGRES_USER: fixture
-          POSTGRES_PASSWORD: fixture-password
-          POSTGRES_DB: bitrouter_shared_test
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U fixture -d bitrouter_shared_test"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 30
-    steps:
-      - uses: actions/checkout@v6
-        with:
-          persist-credentials: false
-      - name: Select isolated shared test build directory
-        # runner context is unavailable in job-level env; use a runner step.
-        # https://docs.github.com/en/actions/reference/workflows-and-actions/contexts#context-availability
-        shell: bash
-        run: printf 'CARGO_TARGET_DIR=%s/shared-gateway-tests\n' "$RUNNER_TEMP" >> "$GITHUB_ENV"
-      - uses: actions-rust-lang/setup-rust-toolchain@v1
-        with:
-          toolchain: "1.97.0"
-      - uses: taiki-e/install-action@nextest
-      - uses: actions/download-artifact@v7
-        with:
-          name: artifacts-gateway-shared-x86_64-unknown-linux-gnu
-          path: ${{ runner.temp }}/shared-gateway-package
-      - name: Unpack the already verified shared artifact
-        shell: bash
-        run: |
-          cd "$RUNNER_TEMP/shared-gateway-package"
-          sha256sum -c *.sha256
-          mkdir unpacked
-          tar -xzf bitrouter-gateway-shared-x86_64-unknown-linux-gnu.tar.gz -C unpacked
-          candidate="$PWD/unpacked/bitrouter-gateway-shared-x86_64-unknown-linux-gnu/bitrouter"
-          "$candidate" --json build-info > build-info.json
-          jq -e --slurpfile actual build-info.json \
-            --arg revision "$BITROUTER_BUILD_REVISION" \
-            '.package == "bitrouter" and .package == $actual[0].product and
-             .identity == ($actual[0] | del(.product)) and
-             .identity.profile == "gateway-shared" and .identity.features == ["db-postgres", "multi-instance"] and
-             .identity.source_revision == $revision' \
-            unpacked/bitrouter-gateway-shared-x86_64-unknown-linux-gnu/manifest.json
-          printf 'BITROUTER_TEST_GATEWAY_BINARY=%s\n' "$candidate" >> "$GITHUB_ENV"
-      - name: Validate shared distribution contracts and updater boundaries
-        shell: bash
-        run: |
-          cargo test --locked -p dist-helper distribution::tests
-          cargo test --locked -p bitrouter-ai --all-features --test artifact_contracts
-          cargo test --locked -p bitrouter --no-default-features --features multi-instance --lib tests::artifact_build_metadata::
-          cargo nextest run --locked -p bitrouter --no-default-features --features multi-instance --lib --test-threads 2 \
-            -E 'test(update::tests::) | test(cli::tests::update_) | test(output::reports::artifact::tests::)'
-      - name: Run actual shared PostgreSQL process campaigns against the archive
-        shell: bash
-        run: |
-          # The test executable may compile, but the service child always comes from
-          # the archive above; no workspace debug binary is substituted.
-          cargo nextest run --locked -p bitrouter --no-default-features --features multi-instance \
-            --lib --run-ignored only --test-threads 2 --no-fail-fast --no-tests fail \
-            -E 'test(gateway::shared::runtime::process_tests::)'
-      - name: Run shared PostgreSQL authority and persistence regressions
-        shell: bash
-        run: |
-          # Include the native-continuation and writer-isolation modules, while
-          # keeping external-adapter acceptance and the process suite separate.
-          cargo nextest run --locked -p bitrouter --all-features --lib \
-            --run-ignored only --test-threads 2 --retries 0 --no-fail-fast --no-tests fail \
-            -E '(test(gateway::shared::) & not test(gateway::shared::runtime::process_tests::)) | test(continuation::shared::) | test(assemble::writers_tests::shared::)'
-      - name: Preserve failed shared gateway child logs
-        if: failure()
-        uses: actions/upload-artifact@v6
-        with:
-          name: shared-postgres-child-logs-${{ github.run_id }}-${{ github.run_attempt }}
-          retention-days: 7
-          if-no-files-found: warn
-          path: |
-            /tmp/bitrouter-process-cleanup-failure-*.log
-            ${{ runner.temp }}/shared-gateway-package/build-info.json

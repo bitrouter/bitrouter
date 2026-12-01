@@ -212,19 +212,6 @@ impl OtelExporter {
         )
     }
 
-    #[cfg(feature = "multi-instance")]
-    pub(super) fn new_owned(
-        config: OtelConfig,
-        workers: Arc<super::owned::Workers>,
-    ) -> Result<Self, Box<dyn std::error::Error>> {
-        Self::build(
-            config,
-            #[cfg(feature = "otel-http")]
-            None,
-            || ProcessorRuntime::owned(workers.clone()),
-        )
-    }
-
     fn build(
         config: OtelConfig,
         #[cfg(feature = "otel-http")] bearer: Option<Arc<dyn TelemetryBearer>>,

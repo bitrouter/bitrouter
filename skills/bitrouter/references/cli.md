@@ -81,7 +81,7 @@ through `TenancyClient`, not host reload operation commands.
 
 Configuration status uses the target-owned optional `config_state`: saved input availability, running `in_sync/reload_required/restart_required/mixed/unknown`, safe changed-field categories, and separate model-policy/access-policy evidence. Missing evidence from an older daemon stays unknown. Code inspectors consume this same report. Live responses never combine a client's alternate config with the daemon's source. A source-specific local locator preserves access to the running endpoint after socket edits or invalid/deleted YAML, and validates its daemon instance; `--socket` overrides it. `init` and `policy init` report `config_activation: saved_only`, not runtime activation.
 
-Use the owning service manager to restart a foreground or shared gateway.
+Use the owning service manager to restart a foreground gateway.
 After restart, check the running version with `bitrouter status` for a local
 daemon.
 

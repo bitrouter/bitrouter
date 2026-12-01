@@ -168,10 +168,7 @@ impl HttpExecutor {
         let url = transport.endpoint_url(&target.model_target(), true);
         let trace_headers = ctx.take_outbound_trace_headers();
 
-        let (client, _) = self.client_for(
-            target,
-            super::shared::has_admission(ctx) || super::tenancy::has_execution(ctx),
-        );
+        let (client, _) = self.client_for(target, super::tenancy::has_execution(ctx));
 
         let mut http_source = if target.api_protocol == ApiProtocol::Responses {
             HttpSource::new(prompt, ctx)
@@ -179,7 +176,7 @@ impl HttpExecutor {
             None
         };
         let mut attempted_auth_refresh = false;
-        let (response, mut shared_attempt, mut tenant_attempt) = loop {
+        let (response, mut tenant_attempt) = loop {
             let mut body =
                 self.render_execution_request(adapter.as_ref(), target, prompt, ctx, true)?;
 
@@ -209,8 +206,6 @@ impl HttpExecutor {
                 .build_authenticated_request(&request_input)
                 .await
                 .map_err(|error| error_scrubber.scrub_error(error))?;
-            let mut shared_attempt =
-                super::shared::Attempt::begin(self.shared_authority, &applied, target, ctx).await?;
             let tenant_binding = applied.tenant_binding();
             let (mut request, authority, mut tenant_attempt) = applied.into_parts();
             if let Some(source) = &mut http_source {
@@ -280,9 +275,8 @@ impl HttpExecutor {
                     let mut source = capture.source();
                     source.scrubber = Some(error_scrubber.clone());
                 }
-                break (response, shared_attempt, tenant_attempt);
+                break (response, tenant_attempt);
             }
-            shared_attempt.rejected(status.as_u16()).await?;
             let text = response_body::read(response, ctx)
                 .await
                 .map_err(|error| error_scrubber.scrub_error(error))?;
@@ -350,12 +344,7 @@ impl HttpExecutor {
                         match decoder.decode(&sse) {
                             Ok(parts) => {
                                 if let Err(error) = receipt::batch(&tenant_attempt, &parts, held_terminal.is_some()).and_then(|()| receipt::event(&mut tenant_attempt, &protocol, &sse)) { drop(tenant_attempt.take()); yield Err(error); return; }
-                                if let Err(error) = shared_attempt.observe_batch(&parts, held_terminal.is_some()) {
-                                    drop(tenant_attempt.take()); yield Err(error);
-                                    return;
-                                }
                                 if let Some(part) = decoder.pending_terminal() {
-                                    shared_attempt.observe(&part);
                                     // The decoder accepted these counters even
                                     // while completion awaits transport EOF.
                                     if let StreamPart::ResponseCompleted { usage: Some(usage), .. } = part {
@@ -379,7 +368,7 @@ impl HttpExecutor {
                                     if let Some(turn) = &mut tool_turn { turn.observe(&p); }
                                     if let Some(source) = &mut http_source { source.delivered.observe(&p); }
                                     terminal |= p.is_terminal();
-                                    if (shared_attempt.is_shared() || tenant_attempt.is_some() || http_source.is_some()) && p.is_terminal() {
+                                    if (tenant_attempt.is_some() || http_source.is_some()) && p.is_terminal() {
                                         // Received usage has independent custody from
                                         // the EOF/ACK-gated successful terminal.
                                         if let StreamPart::ResponseCompleted { usage: Some(usage), .. } = &p {
@@ -394,8 +383,7 @@ impl HttpExecutor {
                                 // Retain valid counts from this same event before
                                 // persisting its failure or yielding to a caller.
                                 let reported = error_event_usage(&protocol, &sse, &e);
-                                if let Some(usage) = &reported {
-                                    shared_attempt.observe(&StreamPart::Usage { usage: usage.clone() });
+                                if reported.is_some() {
                                     // The same qualified source observation must
                                     // reach tenant evidence before its canonical
                                     // projection. Invalid content still leaves
@@ -404,12 +392,6 @@ impl HttpExecutor {
                                         drop(tenant_attempt.take()); yield Err(error);
                                         return;
                                     }
-                                }
-                                if matches!(&e, crate::gateway::model::error::ModelError::Provider { .. } | crate::gateway::model::error::ModelError::PolicyViolation { .. })
-                                    && let Err(error) = shared_attempt.failed_stream().await
-                                {
-                                    drop(tenant_attempt.take()); yield Err(error);
-                                    return;
                                 }
                                 if matches!(&e, crate::gateway::model::error::ModelError::Provider { .. } | crate::gateway::model::error::ModelError::PolicyViolation { .. })
                                     && let Err(error) = (if reported.is_none() { receipt::event(&mut tenant_attempt, &protocol, &sse) } else { Ok(()) }).and_then(|()| receipt::complete(&mut tenant_attempt, false))
@@ -450,16 +432,12 @@ impl HttpExecutor {
             match decoder.finish() {
                 Ok(parts) => {
                     if let Err(error) = receipt::batch(&tenant_attempt, &parts, held_terminal.is_some()) { drop(tenant_attempt.take()); yield Err(error); return; }
-                    if let Err(error) = shared_attempt.observe_batch(&parts, held_terminal.is_some()) {
-                        drop(tenant_attempt.take()); yield Err(error);
-                        return;
-                    }
                     for p in parts {
                         #[cfg(feature = "server-tools")]
                         if let Some(turn) = &mut tool_turn { turn.observe(&p); }
                         if let Some(source) = &mut http_source { source.delivered.observe(&p); }
                         terminal |= p.is_terminal();
-                        if (shared_attempt.is_shared() || tenant_attempt.is_some() || http_source.is_some()) && p.is_terminal() {
+                        if (tenant_attempt.is_some() || http_source.is_some()) && p.is_terminal() {
                                         // Received usage has independent custody from
                                         // the EOF/ACK-gated successful terminal.
                                         if let StreamPart::ResponseCompleted { usage: Some(usage), .. } = &p {
@@ -486,7 +464,6 @@ impl HttpExecutor {
                 yield Err(error);
                 return;
             }
-            if let Err(error) = shared_attempt.finish_stream().await { drop(tenant_attempt.take()); yield Err(error); return; }
             // Receipt completion is evidence, not publication authority. Preserve
             // 034's original terminal/EOF proof and raw replayability before the
             // exact actual-send permit leaves its producer.

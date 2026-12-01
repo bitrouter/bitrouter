@@ -63,15 +63,6 @@ pub enum Error {
         #[source]
         source: Box<Error>,
     },
-    #[error("shared operator request rejected ({0:?})")]
-    OperatorRejected(bitrouter_ai::gateway::operator::ErrorCode),
-    #[error("operator outcome is unknown; query operation {operation_id} before retrying")]
-    OperatorUnknown {
-        /// The only retained mutation input; secret-bearing commands are never stored here.
-        operation_id: String,
-        #[source]
-        source: Box<Error>,
-    },
     #[error(
         "remote control protocol version {server} is incompatible with client version {client}"
     )]

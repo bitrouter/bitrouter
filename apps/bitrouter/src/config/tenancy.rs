@@ -238,13 +238,6 @@ impl TenancyConfig {
             "tenancy requires server.skip_auth=false"
         );
         ensure!(
-            matches!(
-                config.gateway_state,
-                super::gateway_state::GatewayStateConfig::Local {}
-            ),
-            "tenancy requires gateway_state.mode=local; distributed tenant authority is not enabled"
-        );
-        ensure!(
             config.control.enabled
                 && config
                     .control

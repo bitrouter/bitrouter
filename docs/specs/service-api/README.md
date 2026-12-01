@@ -236,9 +236,7 @@ extending credential lifetime or gaining new targets.
 Each admitted invocation has a fresh execution ID. For this tenant profile,
 the response `x-bitrouter-request-id` contains that execution ID, not the
 submitted correlation ID. It can be absent on preadmission failure and MUST NOT
-be reconstructed from provider output. This differs from the
-[shared gateway identity profile](#shared-request-identity); its separate
-idempotency/202 behavior does not apply here. Repeating a correlation ID or
+be reconstructed from provider output. Repeating a correlation ID or
 reusing a dispatch binding does not deduplicate inference.
 
 The [scoped SDK adapter](../../../crates/bitrouter-sdk/src/gateway/tenancy.rs)
@@ -334,7 +332,7 @@ failure does not establish capability or evidence absence.
 
 ### Resource provisioning
 
-`Definition::Policy.document` and shared publication's `model_policy` use
+`Definition::Policy.document` uses
 the typed [Policy Document](../policy/README.md). The resource revision,
 HTTP namespace and source contract are independent. Unknown or duplicate
 fields and unsupported source fail before mutation.
@@ -1584,90 +1582,6 @@ not schema validation alone.
     delivery is recovered by reading the original execution, without treating
     a missing receipt or provisional stream frame as a terminal outcome.
 
-## Shared operator API
-
-The operator listener is explicitly configured and authenticates a separate
-bearer credential before parsing queries or bodies. Inference and host
-control credentials do not authorize it. Its grants are `read`, `policy_write`,
-`credential_write`, `publish`, `rotate_correlation`, `resolve_execution` and
-`global_principal_write`. A write grant does not imply unrelated authority.
-Actor identity is configuration-owned; requests do not select their own actor
-or namespace. The operator listener binds to loopback; remote access requires an
-authenticated protected tunnel or proxy. All responses have
-`Cache-Control: no-store`.
-
-| Method/path | Query or body |
-| --- | --- |
-| POST `/operator/v1/mutations` | JSON `Mutation` with `operation_id` and `command` |
-| GET `/operator/v1/operations` | `operation_id` |
-| GET `/operator/v1/revision` | No query parameters |
-| GET `/operator/v1/tenants`, `/resources`, `/principals`, `/executions` | `id` |
-| GET `/operator/v1/credentials` | `provider`, `account` |
-
-For example, a synthetic resource mutation is:
-
-```json
-{
-  "operation_id": "create-pool-1",
-  "command": {
-    "action": "put_resource",
-    "input": {
-      "resource_pool_id": "provider-account-1",
-      "expected_revision": null,
-      "concurrent_attempts": 8
-    }
-  }
-}
-```
-
-The tagged command has `action` and `input`; supported actions are
-`put_tenant`, `put_resource`, `put_principal`, `import_credential`, `publish`,
-`rotate_correlation` and `resolve_execution`. Fields, revisions and result
-shapes are defined by the [public DTOs](../../../crates/bitrouter-ai/src/gateway/operator.rs).
-The request body is limited to 2 MiB, requires JSON, and rejects content
-encoding and unknown fields. Reads return metadata, never credential plaintext.
-Publication uses an expected configuration generation. Principal updates
-require their separately granted database-wide authority.
-
-A mutation's caller-chosen `operation_id` is bound to actor and command. An
-identical replay under the same actor returns the stored receipt; a conflicting
-reuse is rejected. A timeout on a write is `unknown`, not proof of rollback.
-The client SHOULD query the same operation as the same actor, and MUST NOT
-resubmit it with a different ID merely because the response was lost. A receipt
-can remain `unresolved`; successful lookup is not proof of failure or rollback.
-Mutations do not themselves dispatch inference.
-
-Errors are JSON `{ "code": "...", "operation_id": ... }`, with nullable
-operation ID: 400 `invalid_input`, 401 `unauthorized`, 403 `forbidden`, 404
-`not_found`, 409 `conflict`, and 503 `unavailable` or `unknown`. A client MUST
-handle unfamiliar error codes as failures. Query and mutation shapes reject
-unknown fields; do not assume future commands or enum values can be executed.
-See the [operator guide](../../../skills/bitrouter/references/shared-gateway.md#operator-listener).
-
-### Shared model-policy publication
-
-`Publication.format` is exactly 2. Optional `model_policy` is a typed public
-Policy Document; when absent no model Policy is installed. Unknown fields and unsupported formats return
-400 `invalid_input` before mutation or head publication. ACL `policies` and principal `policy_id`
-retain their independent access-control meaning and grants. Expected-generation
-CAS, actor-bound replay, encrypted retained source, immutable generation and
-current recovery guarantees remain required.
-
-### Shared Operator API compatibility cases
-
-1. An inference or host-control token cannot authenticate the operator
-   listener. Insufficient grants fail before a mutation is applied.
-2. Unknown query/body fields, non-JSON or encoded mutation bodies and oversized
-   input are rejected. Responses include `Cache-Control: no-store`.
-3. An exact actor/operation replay returns the original receipt without applying
-   the command twice; changed input with the same identity conflicts.
-4. A timed-out mutation remains unknown until a same-actor receipt resolves it;
-   an unresolved receipt is not reported as rollback or successful execution.
-5. Credential read projections do not disclose imported credential plaintext.
-6. Reject unsupported publication formats and unknown fields before mutation.
-   Typed source round-trips through the SDK, operator API, storage and restart.
-   ACL policies stay independent.
-
 ## Eval exchange API
 
 The [Eval specification](../eval/README.md) defines subjects, results and
@@ -1743,125 +1657,3 @@ truncating the collection. Eight leases bound concurrent operations, including
 body custody. Work has a five-second absolute deadline including queue time.
 Precommit cleanup gets one additional second. Uncertain cleanup or commit
 fences new authority while the actor owns the transaction.
-
-## Shared request identity
-
-This section applies to the shared gateway profile. The exclusively owned local
-[tenant dispatch profile](#strict-tenant-dispatch-binding) has its own execution
-response identity and does not acquire these idempotency semantics.
-
-Client correlation IDs, durable execution IDs, provider-attempt IDs and public
-continuation IDs remain distinct. Shared execution/attempt IDs are generated by
-the service. Reusing `x-bitrouter-request-id` does not overwrite another request's
-metering or imply idempotency.
-
-`Idempotency-Key` is optional and bounded. The durable binding is scoped to the
-cluster and authenticated tenant, and binds the operation, authenticated
-principal identity and canonical request fingerprint. Fingerprint version 1 uses
-the validated ingress JSON before configurable prompt transforms, preset/default
-expansion or route selection, with object keys sorted recursively. It includes
-the endpoint and an explicit allowlist of execution-affecting headers. It
-excludes mutable auth/config revisions, transient trace/correlation IDs and raw
-authorization credentials. Admission revisions are stored separately. Duplicate
-lookup requires fresh current authorization and the same principal identity;
-it never recomputes the prior execution under a newer routing configuration.
-Key reuse with a
-different fingerprint or operation returns 409 before dispatch. A duplicate
-returns 202 with the same durable execution status and a query location, rather
-than replaying inference or pretending to resume a stream. Ordinary first
-submissions retain their protocol response/SSE behavior.
-
-Version 1 uses the following fixed lowercase header names, in this order:
-
-```text
-anthropic-beta
-anthropic-workspace-id
-chatgpt-account-id
-openai-organization
-openai-project
-session-id
-thread-id
-user-agent
-x-bitrouter-acp-session-id
-x-bitrouter-benchmark-run-id
-x-bitrouter-controller-id
-x-bitrouter-harness
-x-bitrouter-parent-session-id
-x-bitrouter-trial-id
-x-bitrouter-workflow-session
-x-claude-code-agent-id
-x-claude-code-parent-agent-id
-x-claude-code-session-id
-x-codex-turn-metadata
-x-goog-user-project
-x-session-id
-x-smithers-node-id
-x-smithers-workflow-id
-```
-
-The SHA-256 input is the compact UTF-8 JSON array
-`["gateway-request-v1", endpoint, [[name, [raw_value_bytes, ...]], ...], body]`.
-Each header value is an array of byte integers. Duplicate value order and
-multiplicity are retained, including empty values; an absent header has no
-values. JSON object keys are sorted recursively, while array order and scalar
-values are preserved. No body serialization is retained alongside the parsed
-body. This encoding and header set cannot change silently across replicas.
-Publication rejects resolved provider passthrough rules outside this set;
-static provider headers remain supported. Shared session context does not use
-process-local ACP route leases.
-
-A compatibility vector uses `/v1/responses`, `openai-project` values `p1`, `p2`
-in that order, one empty `session-id`, all other listed headers absent, and body
-`{"seed":7,"model":"fixture","input":["雪",{"z":null,"a":false}]}`.
-Its digest is
-`b8140196b302d60f648816e372820e1c133e96d73d6158df89b172b557972777`.
-
-Shared Responses accepts ordinary inference only. Any `BitRouter-Beta` header,
-any top-level `bitrouter` field, or `multi_agent.enabled: true` is rejected with
-`unsupported_capability` before admission or duplicate lookup. Capacity is
-reserved before inspecting either headers or the bounded JSON body.
-`multi_agent.enabled: false` alone does not select the managed profile.
-
-`GET /v1/gateway/executions/{id}` returns a bounded, tenant-authorized status
-projection. Every response after acceptance, including an error response, exposes
-`x-bitrouter-execution-id` and the query location in addition to the existing
-correlation header. Recovering after loss of the entire response requires an
-idempotency key, because the client may never have learned the generated ID.
-An admission storage failure may leave the commit outcome unconfirmed. That 503
-also exposes the candidate execution ID and status location; these headers
-permit investigation and do not assert that acceptance committed. A query can
-return 404 if no execution committed. The caller's correlation ID remains
-separate from the execution ID used by pipeline hooks, metering and public
-continuation handles. Duplicate responses echo the current request correlation
-in their header while retaining the original correlation in the execution DTO.
-The SDK explicitly distinguishes
-an existing execution from a model response. Unknown executions are queryable;
-the service does not promise provider-side exactly-once execution.
-
-The SDK's additive `gateway::execution` surface provides `SubmissionOptions`,
-`ExecutionMetadata`, `Submission<T>` and `GatewayClient::execution(id)`. The four
-`submit_*` JSON methods and three `submit_stream_*` methods require shared
-metadata and distinguish 200 output from 202 status before protocol decoding.
-Original model methods remain local-compatible and reject 202 with its HTTP
-metadata retained. No new SDK feature or service dependency is required.
-
-Options accept only the fixed semantic header set above, preserving duplicate
-values; authentication and framing overrides are rejected locally.
-Generation methods reject an extension-map `stream` field before sending, so it
-cannot override the typed stream mode during serialization. Original correlation
-in a 202 execution DTO is independently validated as normalized 1–256 ASCII bytes;
-it need not equal the current response correlation. Successful response
-Content-Type must be one complete media type with valid parameter syntax.
-New submission methods use a stable default `bitrouter-sdk` User-Agent so an SDK
-version string alone does not change the request fingerprint. Explicit caller
-values remain semantic. This does not promise serialization stability across
-arbitrary SDK upgrades.
-
-Status URLs are constructed from the client's configured origin and proxy prefix
-with one encoded execution-ID segment. Validated Location is evidence, never a
-credential-routing authority. Shared response metadata survives malformed,
-oversized or truncated 200/202 responses in the existing `Error::Service`
-container with the actual wire status and a `body_error`. Calling a shared-only
-submission method against a local server may execute inference before missing
-metadata is detected; the SDK never probes, retries or falls back automatically.
-See the [SDK usage and recovery contract](../../../crates/bitrouter-sdk/README.md).

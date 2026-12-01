@@ -1341,8 +1341,6 @@ async fn handle(
         input,
         request_id,
         client_request_id,
-        #[cfg(feature = "multi-instance")]
-        None,
     )
     .await
 }
@@ -1391,28 +1389,6 @@ pub(crate) fn parse_input(inbound: &ApiProtocol, body: serde_json::Value) -> Res
     }
 }
 
-#[cfg(feature = "multi-instance")]
-pub(crate) async fn handle_shared(
-    state: AppState,
-    mut headers: HeaderMap,
-    inbound: ApiProtocol,
-    input: PipelineInput,
-    correlation_id: String,
-    admission: Arc<crate::gateway::shared::admitted::SharedAdmission>,
-) -> Response {
-    add_inbound_protocol_hint(&mut headers, &inbound);
-    execute_input(
-        state,
-        headers,
-        inbound,
-        input,
-        correlation_id,
-        false,
-        Some(admission),
-    )
-    .await
-}
-
 async fn execute_input(
     state: AppState,
     headers: HeaderMap,
@@ -1420,9 +1396,6 @@ async fn execute_input(
     input: PipelineInput,
     request_id: String,
     client_request_id: bool,
-    #[cfg(feature = "multi-instance")] admission: Option<
-        Arc<crate::gateway::shared::admitted::SharedAdmission>,
-    >,
 ) -> Response {
     let (input, original_model) = match input {
         PipelineInput::GenerateContent(_) => {
@@ -1488,10 +1461,6 @@ async fn execute_input(
     // same-protocol upstream — a faithful round-trip instead of a lossy
     // cross-protocol translation.
     req.inbound_protocol = Some(inbound.clone());
-    #[cfg(feature = "multi-instance")]
-    if let Some(admission) = &admission {
-        admission.attach(&mut req);
-    }
 
     render_execution(
         state.language_model.clone(),

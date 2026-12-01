@@ -325,7 +325,7 @@ impl Transport {
         }
     }
 
-    #[cfg(any(feature = "multi-instance", test))]
+    #[cfg(test)]
     pub async fn drain_until(&self, deadline: Instant) -> Result<Report> {
         self.stop(deadline)?;
         let waiter = self.waiter()?;
@@ -356,7 +356,7 @@ impl Transport {
         }
     }
 
-    #[cfg(any(feature = "multi-instance", test))]
+    #[cfg(test)]
     pub async fn join_forced(&self) -> Result<Report> {
         ensure!(
             self.connections.lock().forced,

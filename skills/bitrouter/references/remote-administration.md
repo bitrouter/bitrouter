@@ -381,7 +381,7 @@ means the outcome is unknown, not that the earlier reload did not happen.
 
 On the service host, use `bitrouter update` to install the new executable.
 Then run `bitrouter restart` or use the owning service manager for a foreground
-or shared gateway. Shutdown drains in-flight requests before the replacement
+gateway. Shutdown drains in-flight requests before the replacement
 starts. Inspect the running version or the server's reported artifact after
 restart.
 

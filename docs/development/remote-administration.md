@@ -41,9 +41,7 @@ one after a timeout.
 [Configuration-state comparison](configuration-state.md) describes saved,
 running and restart-required evidence. Authentication scopes, endpoint formats,
 operation keys and retry behavior are defined once in the
-[service API](../specs/control/README.md). Shared gateway
-administration has its own actor and credential boundary within that same
-specification; neither host-control nor inference tokens implicitly authorize it.
+[service API](../specs/control/README.md).
 
 The separate [tenant service](tenant-service.md) uses the protected control
 listener for generic resource provisioning and evidence reads. Its resource

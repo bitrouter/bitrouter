@@ -12,7 +12,6 @@ pub(super) fn paired(target: &RoutingTarget) -> bool {
 pub(super) struct Opened {
     pub(super) response: reqwest::Response,
     pub(super) tenant: Option<crate::tenancy::receipts::journal::AttemptPermit>,
-    pub(super) shared: shared::Attempt,
     pub(super) scrubber: UpstreamErrorScrubber,
     pub(super) started: Instant,
     technical: Option<super::super::provider_technical::Guard>,
@@ -96,8 +95,6 @@ impl HttpExecutor {
             })
             .await
             .map_err(|error| scrubber.scrub_error(error))?;
-        let mut shared =
-            shared::Attempt::begin(self.shared_authority, &request, target, ctx).await?;
         let binding = request.tenant_binding();
         let (mut request, _, mut tenant) = request.into_parts();
         scrubber.capture_request_credentials(&request, target);
@@ -115,7 +112,6 @@ impl HttpExecutor {
         let retry_after = parse_retry_after(response.headers().get(reqwest::header::RETRY_AFTER));
         receipt::status(&mut tenant, status.as_u16(), retry_after)?;
         if !status.is_success() {
-            shared.rejected(status.as_u16()).await?;
             let text = response_body::read(response, ctx)
                 .await
                 .map_err(|error| scrubber.scrub_error(error))?;
@@ -138,7 +134,6 @@ impl HttpExecutor {
         Ok(Opened {
             response,
             tenant,
-            shared,
             scrubber,
             started,
             technical,
@@ -157,7 +152,6 @@ impl HttpExecutor {
         let Opened {
             response,
             mut tenant,
-            mut shared,
             scrubber,
             started,
             technical,
@@ -197,7 +191,6 @@ impl HttpExecutor {
                 .map_err(|_| BitrouterError::UpstreamUnavailable)?;
         }
         receipt::complete(&mut tenant, true)?;
-        shared.complete(true, result.usage()).await?;
         let elapsed = started.elapsed().as_millis().min(u128::from(u64::MAX)) as u64;
         if let Some(technical) = &technical {
             technical.completed();
@@ -226,7 +219,6 @@ impl HttpExecutor {
         let Opened {
             response,
             mut tenant,
-            mut shared,
             scrubber,
             ..
         } = self
@@ -254,51 +246,50 @@ impl HttpExecutor {
             .and_then(|permit| permit.operational())
             .cloned();
         let stream = async_stream::stream! {
-            let events=async_stream::try_stream! {
-                futures::pin_mut!(byte_stream);
-                let mut framing=native::framing::Framing::new(bitrouter_ai::tenancy::generate_content::MAX_REQUEST_BYTES);
-                while let Some(chunk)=byte_stream.next().await {
-                    for byte in chunk? {
-                        if let Some(event)=framing.push(byte).map_err(BitrouterError::from)? {yield event;}
-                    }
-                }
-                framing.finish().map_err(BitrouterError::from)?;
-            };
-            futures::pin_mut!(events);
-            loop {
-                let event=tokio::select! {biased;
-                    ()=cancellation.cancelled()=>{drop(tenant.take());yield Err(BitrouterError::UpstreamUnavailable);return;},
-                    event=events.next()=>event,
-                };
-                let Some(event)=event else {break};
-                match event {
-                    Ok(event)=>{
-                        let (body,parts)=match decoder.event(&event){Ok(parts)=>parts,Err(error)=>{drop(tenant.take());yield Err(scrubber.scrub_error(error.into()));return;}};
-                        if let Err(error)=receipt::native(&mut tenant,Source::GenerateContentChunk,&body)
-                            .and_then(|()|receipt::batch(&tenant,&parts,false))
-                            .and_then(|()|shared.observe_batch(&parts,false)) {
-                            drop(tenant.take());yield Err(error);return;
-                        }
-                        if let Err(error)=decoder.accepted() {
-                            drop(tenant.take());yield Err(scrubber.scrub_error(error.into()));return;
-                        }
-                        for part in parts {yield Ok(part);}
-                    }
-                    Err(error)=>{
-                        if let Some(hop)=&operational {if cancellation.is_cancelled(){hop.dropped();}else{hop.transport_failed(matches!(error,BitrouterError::UpstreamTimeout));}}
-                        drop(tenant.take());yield Err(scrubber.scrub_error(error));return;
-                    }
-                }
-            }
-            let parts=match decoder.finish(){Ok(parts)=>parts,Err(error)=>{drop(tenant.take());yield Err(scrubber.scrub_error(error.into()));return;}};
-            if let Err(error)=receipt::batch(&tenant,&parts,false).and_then(|()|shared.observe_batch(&parts,false)) {
-                drop(tenant.take());yield Err(error);return;
-            }
-            let Some(part)=parts.into_iter().next() else {drop(tenant.take());yield Err(BitrouterError::UpstreamUnavailable);return;};
-            if let Err(error)=receipt::complete(&mut tenant,receipt::successful(&part)) {drop(tenant.take());yield Err(error);return;}
-            if let Err(error)=shared.finish_stream().await {drop(tenant.take());yield Err(error);return;}
-            drop(tenant.take());yield Ok(part);
-        };
+                   let events=async_stream::try_stream! {
+                       futures::pin_mut!(byte_stream);
+                       let mut framing=native::framing::Framing::new(bitrouter_ai::tenancy::generate_content::MAX_REQUEST_BYTES);
+                       while let Some(chunk)=byte_stream.next().await {
+                           for byte in chunk? {
+                               if let Some(event)=framing.push(byte).map_err(BitrouterError::from)? {yield event;}
+                           }
+                       }
+                       framing.finish().map_err(BitrouterError::from)?;
+                   };
+                   futures::pin_mut!(events);
+                   loop {
+                       let event=tokio::select! {biased;
+                           ()=cancellation.cancelled()=>{drop(tenant.take());yield Err(BitrouterError::UpstreamUnavailable);return;},
+                           event=events.next()=>event,
+                       };
+                       let Some(event)=event else {break};
+                       match event {
+                           Ok(event)=>{
+                               let (body,parts)=match decoder.event(&event){Ok(parts)=>parts,Err(error)=>{drop(tenant.take());yield Err(scrubber.scrub_error(error.into()));return;}};
+                               if let Err(error)=receipt::native(&mut tenant,Source::GenerateContentChunk,&body)
+                                   .and_then(|()|receipt::batch(&tenant,&parts,false))
+        {
+                                   drop(tenant.take());yield Err(error);return;
+                               }
+                               if let Err(error)=decoder.accepted() {
+                                   drop(tenant.take());yield Err(scrubber.scrub_error(error.into()));return;
+                               }
+                               for part in parts {yield Ok(part);}
+                           }
+                           Err(error)=>{
+                               if let Some(hop)=&operational {if cancellation.is_cancelled(){hop.dropped();}else{hop.transport_failed(matches!(error,BitrouterError::UpstreamTimeout));}}
+                               drop(tenant.take());yield Err(scrubber.scrub_error(error));return;
+                           }
+                       }
+                   }
+                   let parts=match decoder.finish(){Ok(parts)=>parts,Err(error)=>{drop(tenant.take());yield Err(scrubber.scrub_error(error.into()));return;}};
+                   if let Err(error)=receipt::batch(&tenant,&parts,false) {
+                       drop(tenant.take());yield Err(error);return;
+                   }
+                   let Some(part)=parts.into_iter().next() else {drop(tenant.take());yield Err(BitrouterError::UpstreamUnavailable);return;};
+                   if let Err(error)=receipt::complete(&mut tenant,receipt::successful(&part)) {drop(tenant.take());yield Err(error);return;}
+                   drop(tenant.take());yield Ok(part);
+               };
         Ok(Box::pin(stream))
     }
 }

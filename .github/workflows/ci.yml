@@ -170,8 +170,8 @@ jobs:
           production-features: '["", "http2"]'
         - profile: default
           production-features: '["eval-publication", "guardrails"]'
-        - profile: shared
-          production-features: '["db-postgres", "multi-instance", "multi-instance,http2", "db-mysql"]'
+        - profile: databases
+          production-features: '["db-postgres", "db-postgres,http2", "db-mysql"]'
         - profile: grpc
           production-features: '["otel-http", "otel-grpc", "otel-http,otel-grpc"]'
     defaults:
@@ -208,7 +208,7 @@ jobs:
         # Only the minimal gateway distributions promise an h2-free
         # production closure. Other features (such as otel-grpc) may need h2.
         case "$PROFILE_FEATURES" in
-          ''|multi-instance)
+          '')
             if grep -Eq '^h2 v' profile-tree.txt; then
               echo '::error::minimal HTTP/1 gateway profile pulled h2'; exit 1
             fi ;;
@@ -240,7 +240,7 @@ jobs:
              fi ;;
         esac
         case ",$PROFILE_FEATURES," in
-          *,db-postgres,*|*,multi-instance,*) ;;
+          *,db-postgres,*) ;;
           *) if grep -Eq '^sqlx-postgres v' profile-tree.txt; then
                echo '::error::profile without PostgreSQL pulled its driver'; exit 1
              fi ;;
@@ -259,7 +259,7 @@ jobs:
           full) ;; # The full binary is linked by build-gateway.
           minimal) cargo build --locked -p bitrouter --no-default-features --bin bitrouter ;;
           default) cargo build --locked -p bitrouter --bin bitrouter ;;
-          shared) cargo build --locked -p bitrouter --no-default-features --features multi-instance,http2 --bin bitrouter ;;
+          databases) cargo build --locked -p bitrouter --no-default-features --features db-postgres,http2 --bin bitrouter ;;
           grpc) cargo build --locked -p bitrouter --no-default-features --features otel-grpc --bin bitrouter ;;
           *) exit 1 ;;
         esac
@@ -291,7 +291,7 @@ jobs:
       run: cargo metadata --locked --manifest-path apps/bitrouter/tests/fixtures/sdk_consumer/Cargo.toml --format-version 1 > /dev/null
     - name: Check gateway build and test dependency boundaries
       run: |
-        for flags in '' '--no-default-features' '--no-default-features --features multi-instance,http2' '--all-features'; do
+        for flags in '' '--no-default-features' '--no-default-features --features db-postgres,http2' '--all-features'; do
           cargo tree --locked -p bitrouter $flags -e normal,build,dev --prefix none > service-tree.txt
           if grep -E '^(bitrouter-bro|agent-client-protocol[^ ]*) v' service-tree.txt; then
             echo '::error::The service test or build closure includes BRO/ACP'; exit 1

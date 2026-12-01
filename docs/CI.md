@@ -39,5 +39,4 @@ an archived suite locally.
 
 Pushing a version tag runs the Release workflow to build and publish the
 supported distribution targets. Its reusable gateway workflow checks reduced
-profiles and independent SDK consumers. See [distribution profiles](DISTRIBUTION.md)
-and [shared gateway process validation](SHARED_GATEWAY_DISTRIBUTION.md).
+profiles and independent SDK consumers. See [distribution profiles](DISTRIBUTION.md).

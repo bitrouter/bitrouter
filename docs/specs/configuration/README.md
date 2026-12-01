@@ -273,26 +273,6 @@ and explicitly select a new resource/configuration revision for new weights.
 The [tenant routing guide](../../development/tenant-routing.md) describes
 dispatch ordering, rate limits, health and fallback.
 
-## Shared-process profile
-
-`gateway_state.mode: shared` must be selected literally before process-local
-configuration discovery. A database URL or environment interpolation does not
-implicitly select that mode. The selected process YAML has a narrower format
-than ordinary application YAML: it accepts `server` (`listen`, `log_level`,
-`skip_auth`), `database.url`, `gateway_state`, optional `telemetry` and
-`operator`, plus explicit `inherit_defaults: false` and
-`registry: {enabled: false}`. Provider routing, policies and credential authority
-are published independently; they cannot be injected as extra process keys.
-This profile is enforced by the
-[shared-process parser](../../../apps/bitrouter/src/config/shared_process.rs),
-not by treating the full application schema as sufficient validation.
-
-Environment references in shared YAML must be quoted string values. Bounds
-remain literal numbers. Shared-mode selection and field names cannot be
-substituted. The deployment key is an environment-variable reference, not its
-secret value. The [shared gateway guide](../../../skills/bitrouter/references/shared-gateway.md)
-contains a complete deployment example and current feature restrictions.
-
 ## Service policy source
 
 Local files and managed requests use the [Policy contract](../policy/README.md).

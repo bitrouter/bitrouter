@@ -85,6 +85,18 @@ async fn inspect_marker(db: &impl ConnectionTrait, marker: &str) -> Result<State
             "SELECT TABLE_NAME AS name,TABLE_TYPE AS type FROM information_schema.tables WHERE TABLE_SCHEMA=DATABASE()"
         }
     };
+    if backend == DatabaseBackend::Postgres {
+        let shared = db
+            .query_one(Statement::from_string(
+                backend,
+                format!("SELECT 1 FROM ({catalog}) AS catalog WHERE starts_with(name, 'gateway_shared_') LIMIT 1"),
+            ))
+            .await?;
+        ensure!(
+            shared.is_none(),
+            "database contains a retired shared gateway store; select a single-instance database"
+        );
+    }
     if db
         .query_one(Statement::from_string(
             backend,

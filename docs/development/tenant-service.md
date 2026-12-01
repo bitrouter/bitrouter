@@ -13,8 +13,7 @@ database-scoped session advisory lock on one physical connection; losing that
 session fences dispatch until restart. Transaction-pooling endpoints cannot
 retain this ownership. It requires authenticated inference, an
 enabled control listener and an explicit `control:tenancy` operator credential.
-[Shared gateway](../SHARED_GATEWAY_DISTRIBUTION.md) uses a separate PostgreSQL
-authority profile. Startup validates the configuration and obtains ownership before
+Startup validates the configuration and obtains ownership before
 opening listeners; decoding public types does not enable these capabilities.
 The [configuration validator](../../apps/bitrouter/src/config/tenancy.rs) and
 [database owner](../../apps/bitrouter/src/tenancy/ownership.rs) enforce eligibility.

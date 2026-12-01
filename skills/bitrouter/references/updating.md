@@ -15,7 +15,7 @@ Homebrew and npm installations delegate to the package manager. A Cargo installa
 
 If your global npm prefix already has the standalone `bitrouter` package, run `npm uninstall -g bitrouter` before `npm install -g bitrouter-bro`. The current joint package owns both command shims.
 
-After `bitrouter update` installs the replacement, run `bitrouter restart`. Restart closes admission and drains in-flight requests, including streams, before starting the new process. Use the owning service manager for a foreground or shared gateway. Check `bitrouter status` to verify the running version. Start a new BRO invocation after `bro update`.
+After `bitrouter update` installs the replacement, run `bitrouter restart`. Restart closes admission and drains in-flight requests, including streams, before starting the new process. Use the owning service manager for a foreground gateway. Check `bitrouter status` to verify the running version. Start a new BRO invocation after `bro update`.
 
 `bitrouter status` can show a cached release nudge for the full service profile. Set `BITROUTER_NO_UPDATE_CHECK=1` to disable it.
 

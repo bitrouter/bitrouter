@@ -53,8 +53,7 @@ fn policy_contract_identity_is_independent_of_package_versions()
 }
 
 #[test]
-fn resource_and_publication_wrappers_use_the_same_policy_reader()
--> Result<(), Box<dyn std::error::Error>> {
+fn resource_wrapper_uses_the_policy_reader() -> Result<(), Box<dyn std::error::Error>> {
     let source = json!({"spec_version":SPEC_VERSION,"policies":{"auto":{
         "tiers":{"default":{"model":"fixture:small"}},"default_tier":"default"
     }}});
@@ -64,61 +63,12 @@ fn resource_and_publication_wrappers_use_the_same_policy_reader()
             source["spec_version"] = json!("policy/1.0.0-beta.2");
         }
         let resource = json!({"kind":"policy","document":source,"name":"auto","dependencies":[]});
-        let publication =
-            json!({"format":2,"routing":{},"policies":[],"model_policy":source,"credentials":[]});
         assert_eq!(
             serde_json::from_value::<bitrouter_ai::tenancy::resources::Definition>(resource)
                 .is_ok(),
             !invalid
         );
-        assert_eq!(
-            serde_json::from_value::<bitrouter_ai::gateway::operator::Publication>(publication)
-                .is_ok(),
-            !invalid
-        );
     }
-    Ok(())
-}
-
-#[test]
-fn publication_format_and_source_are_closed_before_service_mutation()
--> Result<(), Box<dyn std::error::Error>> {
-    use bitrouter_ai::gateway::operator::Publication;
-    let raw = r#"{"format":2,"routing":{},"policies":[{"id":"acl-independent"}],"model_policy":{"spec_version":"policy/1.0.0-beta.1","policies":{"auto":{"tiers":{"strong":{"model":"fixture:strong"}},"default_tier":"strong"}}},"credentials":[]}"#;
-    let publication: Publication = serde_json::from_str(raw)?;
-    let source: &Document = publication.model_policy.as_ref().ok_or("missing source")?;
-    assert_eq!(
-        source.policies["auto"].tiers["strong"].model,
-        "fixture:strong"
-    );
-    assert_eq!(publication.policies, [json!({"id":"acl-independent"})]);
-    for changed in [
-        raw.replace("\"format\":2,", ""),
-        raw.replace("\"format\":2", "\"format\":1"),
-        raw.replace("\"format\":2", "\"format\":3"),
-        raw.replace("\"format\":2", "\"format\":2,\"format\":1"),
-        raw.replace("\"model_policy\":", "\"policy_lock\":"),
-        raw.replace(
-            "\"model_policy\":",
-            "\"policy_lock\":null,\"model_policy\":",
-        ),
-        raw.replace(
-            "\"model\":\"fixture:strong\"",
-            "\"model\":\"fixture:strong\",\"context\":\"evidence\"",
-        ),
-        raw.replace(
-            "\"strong\":{\"model\":\"fixture:strong\"}",
-            "\"strong\":{\"model\":\"fixture:strong\"},\"strong\":{\"model\":\"fixture:other\"}",
-        ),
-    ] {
-        assert!(
-            serde_json::from_str::<Publication>(&changed).is_err(),
-            "{changed}"
-        );
-    }
-    let policy_free: Publication =
-        serde_json::from_str(r#"{"format":2,"routing":{},"credentials":[]}"#)?;
-    assert!(policy_free.model_policy.is_none());
     Ok(())
 }
 
@@ -162,48 +112,13 @@ fn typed_resource_writes_preserve_literal_names_and_reject_duplicate_source_keys
     Ok(())
 }
 
-#[test]
-fn old_publication_reader_and_current_reader_select_distinct_formats()
--> Result<(), Box<dyn std::error::Error>> {
-    use bitrouter_ai::gateway::operator::Publication;
-    // Frozen old reader's field catalog, including the old format-one service
-    // guard. This peer never learns the new field or guesses a source version.
-    #[derive(serde::Deserialize)]
-    #[serde(deny_unknown_fields)]
-    struct FormatOnePublication {
-        format: u32,
-        routing: serde_json::Value,
-        policy_lock: Option<serde_json::Value>,
-        credentials: Vec<serde_json::Value>,
-    }
-    let old = r#"{"format":1,"routing":{},"policy_lock":{"lockfileVersion":4},"credentials":[]}"#;
-    let current = r#"{"format":2,"routing":{},"model_policy":{"spec_version":"policy/1.0.0-beta.1","policies":{"auto":{"tiers":{"strong":{"model":"fixture/strong"}},"default_tier":"strong"}}},"credentials":[]}"#;
-    let old_reader: FormatOnePublication = serde_json::from_str(old)?;
-    assert_eq!(old_reader.format, 1);
-    assert!(old_reader.routing.is_object());
-    assert_eq!(
-        old_reader.policy_lock.ok_or("old source")?["lockfileVersion"],
-        4
-    );
-    assert!(old_reader.credentials.is_empty());
-    assert!(serde_json::from_str::<FormatOnePublication>(current).is_err());
-    assert!(serde_json::from_str::<Publication>(old).is_err());
-    assert_eq!(serde_json::from_str::<Publication>(current)?.format, 2);
-    Ok(())
-}
-
 #[cfg(feature = "schema")]
 #[test]
 fn wrapper_schemas_describe_the_required_policy_contract() -> Result<(), Box<dyn std::error::Error>>
 {
-    for schema in [
-        serde_json::to_value(schemars::schema_for!(
-            bitrouter_ai::tenancy::resources::ResourcePut
-        ))?,
-        serde_json::to_value(schemars::schema_for!(
-            bitrouter_ai::gateway::operator::Publication
-        ))?,
-    ] {
+    for schema in [serde_json::to_value(schemars::schema_for!(
+        bitrouter_ai::tenancy::resources::ResourcePut
+    ))?] {
         assert_eq!(
             schema["$defs"]["SpecVersion"]["oneOf"][0]["const"],
             SPEC_VERSION

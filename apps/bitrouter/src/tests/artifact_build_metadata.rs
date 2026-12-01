@@ -120,38 +120,10 @@ fn metadata(features: &[&str]) -> Result<BuildMetadata, Box<dyn Error>> {
 }
 
 #[test]
-fn shared_gateway_has_exact_capabilities_and_a_distinct_wire_identity() -> Result<(), Box<dyn Error>>
-{
-    use bitrouter_ai::artifact::{ArtifactIdentity, DistributionProfile};
-
-    for roots in [
-        vec!["multi-instance"],
-        vec!["db-postgres", "multi-instance"],
-    ] {
-        let selected = selection(MANIFEST, &roots)?;
-        assert_eq!(selected.features, ["db-postgres", "multi-instance"]);
-        assert_eq!(selected.profile, "GatewayShared");
-        assert_eq!(selected.wire_profile, "gateway-shared");
-        let built = metadata(&roots)?;
-        let identity: ArtifactIdentity = serde_json::from_value(built.artifact_json())?;
-        assert_eq!(identity.profile, DistributionProfile::GatewayShared);
-        assert_eq!(identity.features, selected.features);
-        assert!(
-            built
-                .render()
-                .contains("DistributionProfile::GatewayShared")
-        );
-        assert_ne!(built.artifact_json(), metadata(&[])?.artifact_json());
-    }
-    for roots in [
-        vec!["db-postgres"],
-        vec!["multi-instance", "eval-publication"],
-        vec!["multi-instance", "otel"],
-        vec!["multi-instance", "db-mysql"],
-        vec!["multi-instance", "default"],
-    ] {
-        assert_eq!(selection(MANIFEST, &roots)?.profile, "Custom");
-    }
+fn retired_shared_feature_is_refused_and_postgres_can_be_enabled_locally()
+-> Result<(), Box<dyn Error>> {
+    assert!(selection(MANIFEST, &["multi-instance"]).is_err());
+    assert_eq!(selection(MANIFEST, &["db-postgres"])?.profile, "Custom");
     Ok(())
 }
 
@@ -198,7 +170,6 @@ fn generated_identity_agrees_with_compiled_capabilities() -> Result<(), Box<dyn 
         ("guardrails", cfg!(feature = "guardrails")),
         ("otel-http", cfg!(feature = "otel-http")),
         ("otel-grpc", cfg!(feature = "otel-grpc")),
-        ("multi-instance", cfg!(feature = "multi-instance")),
         ("db-postgres", cfg!(feature = "db-postgres")),
         ("db-mysql", cfg!(feature = "db-mysql")),
     ] {

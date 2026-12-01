@@ -4,11 +4,6 @@ use std::path::{Path, PathBuf};
 #[cfg(test)]
 use std::sync::Arc;
 
-#[path = "shared_operator.rs"]
-mod shared_operator;
-#[cfg(test)]
-#[path = "shared_tests.rs"]
-mod shared_tests;
 #[path = "../commands/tenancy.rs"]
 mod tenancy;
 use crate::tracing_filter::resolve_env_filter;
@@ -102,38 +97,9 @@ impl From<AfterSetup> for crate::onboarding::AfterAction {
 }
 
 #[derive(Subcommand)]
-enum SharedAction {
-    #[command(flatten)]
-    Operator(shared_operator::Action),
-    /// Atomically seed a new shared namespace; requires multi-instance.
-    Init {
-        /// Explicit shared process configuration; no discovery fallback.
-        #[arg(long)]
-        config: PathBuf,
-        /// Bounded JSON seed plan, or '-' to read stdin.
-        #[arg(long)]
-        plan: PathBuf,
-        /// Stable audit identity for this explicitly privileged local operation.
-        #[arg(long)]
-        operator_id: String,
-        /// Caller-owned ID; retain this and the identical plan after uncertainty.
-        #[arg(long)]
-        operation_id: String,
-        /// Permit creating database-wide virtual principals from the seed plan.
-        #[arg(long)]
-        global_principals: bool,
-    },
-}
-
-#[derive(Subcommand)]
 enum Command {
     /// Report this executable's compiled features, profile and source identity.
     BuildInfo,
-    /// Explicit shared-gateway initialization and administration.
-    Shared {
-        #[command(subcommand)]
-        action: SharedAction,
-    },
     /// Manage tenant configuration over explicit HTTP or inspect local DB evidence.
     Tenancy {
         #[command(subcommand)]
@@ -945,16 +911,6 @@ fn emit_command_error(error: &anyhow::Error, output: &Output) {
 }
 
 async fn run(cli: Cli, output: &crate::output::Output) -> Result<()> {
-    #[cfg(not(feature = "multi-instance"))]
-    if matches!(&cli.command, Some(Command::Shared { .. })) {
-        anyhow::bail!("shared administration requires the multi-instance feature");
-    }
-    if matches!(&cli.command, Some(Command::Shared { .. })) {
-        anyhow::ensure!(
-            cli.context.is_none(),
-            "shared administration requires explicit targets and does not use named contexts"
-        );
-    }
     #[cfg(not(feature = "mcp"))]
     if matches!(
         &cli.command,
@@ -991,7 +947,7 @@ async fn run(cli: Cli, output: &crate::output::Output) -> Result<()> {
         )
         .into());
     }
-    let remote_context = if matches!(&command, Command::Shared { .. } | Command::Tenancy { .. }) {
+    let remote_context = if matches!(&command, Command::Tenancy { .. }) {
         None
     } else if matches!(&command, Command::Context { .. }) {
         if cli.context.as_deref().is_some_and(|name| name != "local") {
@@ -1012,7 +968,6 @@ async fn run(cli: Cli, output: &crate::output::Output) -> Result<()> {
     validate_remote_invocation(&command, remote_context.is_some())?;
 
     match command {
-        Command::Shared { action } => run_shared(action, output).await,
         Command::Tenancy { action } => tenancy::run(&action, cli.context.as_deref(), output).await,
         Command::BuildInfo => {
             output.emit(&crate::output::reports::artifact::BuildInfo {
@@ -1591,36 +1546,6 @@ async fn resolve_client_socket_from(
 
 fn reject_remote_local_target_flags(config: Option<&Path>, socket: Option<&Path>) -> Result<()> {
     crate::administration_target::reject_remote_local_flags(config, socket)
-}
-
-async fn run_shared(action: SharedAction, output: &Output) -> Result<()> {
-    #[cfg(not(feature = "multi-instance"))]
-    {
-        let _ = (action, output);
-        anyhow::bail!("shared administration requires the multi-instance feature");
-    }
-    #[cfg(feature = "multi-instance")]
-    match action {
-        SharedAction::Operator(action) => shared_operator::run(action, output).await,
-        SharedAction::Init {
-            config,
-            plan,
-            operator_id,
-            operation_id,
-            global_principals,
-        } => {
-            let receipt = crate::host::initialize_shared(
-                &config,
-                &plan,
-                &operator_id,
-                &operation_id,
-                global_principals,
-            )
-            .await?;
-            output.emit(&receipt)?;
-            Ok(())
-        }
-    }
 }
 
 fn emit_operation_result(output: &Output, report: &OperationReport) -> Result<()> {

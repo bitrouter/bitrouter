@@ -1201,13 +1201,6 @@ pub(crate) async fn load_selected_configuration_baseline(
         mut config,
         document,
     } = *selected;
-    anyhow::ensure!(
-        matches!(
-            config.gateway_state,
-            crate::config::gateway_state::GatewayStateConfig::Local {}
-        ),
-        "local startup cannot consume shared authority"
-    );
     crate::policy_source::apply_defaults(&mut config, Some(path));
     crate::assemble::validate_host_configuration(&config)?;
     let (unclassified_fields, unclassified_values) = unclassified_config(&document);

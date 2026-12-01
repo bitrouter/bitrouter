@@ -352,18 +352,6 @@ async fn shared_composition(
         db.get_database_backend() == DatabaseBackend::Postgres,
         "foreign tables in ordinary server schema"
     );
-    #[cfg(feature = "multi-instance")]
-    {
-        let (tables, sequences) = crate::gateway::shared::schema::validated_tables(db).await?;
-        Ok((
-            tables.into_iter().map(str::to_owned).collect(),
-            sequences
-                .into_iter()
-                .map(|(table, column)| (table.to_owned(), column.to_owned()))
-                .collect(),
-        ))
-    }
-    #[cfg(not(feature = "multi-instance"))]
     anyhow::bail!("shared schema composition requires the shared gateway profile")
 }
 fn kind(backend: DatabaseBackend, column: &Column) -> String {

@@ -9,15 +9,14 @@ mod server;
 use std::{error::Error as StdError, time::Duration};
 
 use axum::http::Version;
-use bitrouter_ai::gateway::operator::OperationLookup;
 use bitrouter_sdk::{
     gateway::{GatewayClient, HttpVersion, TransportOptions},
-    operator::{OperatorClient, OperatorOptions},
+    tenancy::{TenancyClient, TenancyOptions},
 };
 use serde_json::json;
 
 type TestResult<T = ()> = Result<T, Box<dyn StdError + Send + Sync>>;
-const TOKEN: &str = "fixture-operator-token-0123456789abcdef";
+const TOKEN: &str = "fixture-tenancy-token-0123456789abcdef";
 const BUDGET: Duration = Duration::from_secs(5);
 
 fn transport_options(http_version: HttpVersion) -> TransportOptions {
@@ -30,8 +29,8 @@ fn transport_options(http_version: HttpVersion) -> TransportOptions {
     }
 }
 
-fn operator_options(http_version: HttpVersion) -> OperatorOptions {
-    OperatorOptions {
+fn tenancy_options(http_version: HttpVersion) -> TenancyOptions {
+    TenancyOptions {
         http_version,
         connect_timeout: BUDGET,
         request_timeout: BUDGET,
@@ -40,7 +39,7 @@ fn operator_options(http_version: HttpVersion) -> OperatorOptions {
 }
 
 #[tokio::test]
-async fn auto_and_http1_only_use_http1_on_cleartext_for_gateway_and_operator() -> TestResult {
+async fn auto_and_http1_only_use_http1_on_cleartext_for_gateway_and_tenancy() -> TestResult {
     // This runs under --no-default-features as well as with reqwest/http2 unified
     // externally, without naming the feature-gated prior-knowledge variant.
     for version in [HttpVersion::Auto, HttpVersion::Http1Only] {
@@ -49,7 +48,7 @@ async fn auto_and_http1_only_use_http1_on_cleartext_for_gateway_and_operator() -
             vec![
                 Some(server::json(json!({"status":"ok"}))?),
                 Some(server::json(
-                    json!({"status":"unresolved","operation_id":"op"}),
+                    json!({"contract_version":1,"installation_id":"installation-a","instance_id":"instance-a","capability_revision":"revision-a","revision_bound_dispatch":true,"strict_receipts":true,"dispatch_enabled":true}),
                 )?),
             ],
         )
@@ -60,22 +59,16 @@ async fn auto_and_http1_only_use_http1_on_cleartext_for_gateway_and_operator() -
             transport_options(version),
         )?;
         assert_eq!(gateway.health().await?.status, "ok");
-        let operator = OperatorClient::with_options(
-            &format!("{}/prefix/operator/v1", server.endpoint),
-            TOKEN,
-            operator_options(version),
-        )?;
-        assert!(matches!(
-            operator.operation("op").await?,
-            OperationLookup::Unresolved { operation_id } if operation_id == "op"
-        ));
+        let tenancy =
+            TenancyClient::with_options(&server.endpoint, TOKEN, tenancy_options(version))?;
+        assert_eq!(
+            tenancy.capabilities().await?.installation_id.as_str(),
+            "installation-a"
+        );
         let records = server.records.lock().await;
         assert_eq!(records.len(), 2);
         assert_eq!(records[0].path, "/prefix/health");
-        assert_eq!(
-            records[1].path,
-            "/prefix/operator/v1/operations?operation_id=op"
-        );
+        assert_eq!(records[1].path, "/control/v1/tenancy/capabilities");
         for record in records.iter() {
             assert_eq!(record.version, Version::HTTP_11);
             assert_eq!(record.method, "GET");

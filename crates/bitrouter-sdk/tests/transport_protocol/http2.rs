@@ -3,10 +3,10 @@ use std::{convert::Infallible, sync::Arc};
 use axum::{body::Body, response::Response};
 use bitrouter_ai::{
     decisions::DecisionRequest,
-    gateway::operator::{Command, CredentialImport, CredentialInput, Mutation},
     protocol::{
         chat_completions::ChatRequest, messages::MessagesRequest, responses::ResponsesRequest,
     },
+    tenancy::authority::{TenantPut, TenantState},
 };
 use bitrouter_sdk::{
     error::Error,
@@ -240,14 +240,14 @@ async fn h2c_multiplexes_incremental_streams_and_a_read_on_one_connection() -> T
 }
 
 #[tokio::test]
-async fn h2c_lost_mutations_are_not_retried_and_operator_lookup_is_explicit() -> TestResult {
+async fn h2c_lost_mutations_are_not_retried_and_tenancy_lookup_is_explicit() -> TestResult {
     let server = server::serve(
         Version::HTTP_2,
         vec![
             None,
             None,
             Some(server::json(
-                json!({"status":"unresolved","operation_id":"op"}),
+                json!({"status":"pending","operation_id":"op","authority_revision":null,"resource_revision":null,"resource_id":null,"error":null}),
             )?),
         ],
     )
@@ -258,39 +258,35 @@ async fn h2c_lost_mutations_are_not_retried_and_operator_lookup_is_explicit() ->
             .await,
         Err(Error::Transport(_))
     ));
-    let operator = OperatorClient::with_options(
-        &format!("{}/prefix/operator/v1", server.endpoint),
+    let tenancy = TenancyClient::with_options(
+        &server.endpoint,
         TOKEN,
-        operator_options(HttpVersion::Http2PriorKnowledge),
+        tenancy_options(HttpVersion::Http2PriorKnowledge),
     )?;
-    let mutation = Mutation {
-        operation_id: "op".into(),
-        command: Command::ImportCredential(CredentialImport {
-            provider: "fixture".into(),
-            account: "default".into(),
-            resource_pool_id: "pool".into(),
-            expected_version: None,
-            credential: CredentialInput::ApiKey {
-                value: "secret".into(),
-            },
-        }),
+    let mutation = TenantPut {
+        operation_id: "op".try_into()?,
+        expected_revision: None,
+        state: TenantState::Active,
+        installation_id: "installation-a".try_into()?,
     };
-    assert!(matches!(operator.apply(&mutation).await,
-        Err(Error::OperatorUnknown { operation_id, .. }) if operation_id == "op"));
+    assert!(
+        matches!(tenancy.put_tenant(&"tenant-a".try_into()?, &mutation).await,
+        Err(Error::TenancyUnknown { operation_id, .. }) if operation_id.as_str() == "op")
+    );
     assert_eq!(
         server.records.lock().await.len(),
         2,
         "no replay after lost replies"
     );
-    assert!(matches!(
-        operator.operation("op").await?,
-        OperationLookup::Unresolved { .. }
-    ));
+    let operation = tenancy
+        .operation(&mutation.installation_id, &mutation.operation_id)
+        .await?;
+    assert_eq!(operation.operation_id, mutation.operation_id);
     let records = server.records.lock().await;
     assert_eq!(records.len(), 3);
     assert!(records.iter().all(|r| r.version == Version::HTTP_2));
-    assert_eq!(records[1].method, "POST");
-    assert_eq!(records[1].path, "/prefix/operator/v1/mutations");
+    assert_eq!(records[1].method, "PUT");
+    assert_eq!(records[1].path, "/control/v1/tenants/tenant-a");
     assert_eq!(
         records[1].headers["authorization"],
         format!("Bearer {TOKEN}")

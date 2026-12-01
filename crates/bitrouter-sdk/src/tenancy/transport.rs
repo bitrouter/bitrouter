@@ -20,8 +20,15 @@ pub(super) fn build(
     credential: &str,
     options: TenancyOptions,
 ) -> Result<TenancyClient> {
-    let endpoint = url::Url::parse(&crate::control::normalize_endpoint(endpoint)?)
-        .map_err(|_| Error::Options("invalid tenancy endpoint"))?;
+    let mut endpoint = crate::control::control_origin(endpoint)?;
+    match endpoint.path().trim_end_matches('/') {
+        "" | "/control/v1" => endpoint.set_path("/control/v1/"),
+        _ => {
+            return Err(Error::Options(
+                "tenancy endpoint path must be empty or /control/v1",
+            ));
+        }
+    }
     // Bearer credentials use RFC 6750's b64token alphabet, without whitespace.
     // https://www.rfc-editor.org/rfc/rfc6750#section-2.1
     let bare = credential.trim_end_matches('=');
