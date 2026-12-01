@@ -341,7 +341,7 @@ async fn compiled_host_shares_inference_management_reload_and_shutdown() -> Resu
         .error_for_status()?
         .json()
         .await?;
-    ensure!(capabilities["protocol"] == "bitrouter-control");
+    ensure!(capabilities["spec_version"] == "control/1.0.0-beta.1");
 
     write_config(home.path(), inference, control, &upstream.uri(), "rules-v2")?;
     let reload = daemon::send_command(

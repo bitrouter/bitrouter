@@ -924,7 +924,7 @@ async fn protected_http_and_sdk_share_real_authority_without_dispatch_eligibilit
     )?;
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
     let endpoint = format!("http://{}", listener.local_addr()?);
-    let router = super::http::router(fixture.service.clone(), operator);
+    let router = super::http::legacy_router(fixture.service.clone(), operator);
     let stop = tokio_util::sync::CancellationToken::new();
     let _cleanup = stop.clone().drop_guard();
     let shutdown = stop.clone();

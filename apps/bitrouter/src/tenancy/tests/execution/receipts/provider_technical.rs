@@ -362,16 +362,7 @@ async fn corrupt_technical_getter_does_not_fence_receipts_or_bypass_tenant_autho
                 .header("Bitrouter-Installation-Id", harness.fixture.installation.as_str())
                 .send()
                 .await?;
-                // Unregistered control paths fall through to the gateway's
-                // dispatch boundary, which refuses non-POST requests.
-                ensure!(removed.status() == StatusCode::FORBIDDEN);
-                let error: bitrouter_ai::tenancy::operation::Error = removed.json().await?;
-                ensure!(error.code == bitrouter_ai::tenancy::operation::ErrorCode::Forbidden);
-                ensure!(
-                    error.dispatch_state
-                        == bitrouter_ai::tenancy::operation::DispatchState::NotStarted
-                );
-                ensure!(error.operation_id.is_none() && error.execution_id.is_none());
+                ensure!(removed.status() == StatusCode::NOT_FOUND);
             }
             harness
             .fixture

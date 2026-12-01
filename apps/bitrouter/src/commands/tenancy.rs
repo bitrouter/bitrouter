@@ -184,6 +184,18 @@ async fn execute(
     let token = lookup(&target.token_env).ok_or_else(|| {
         BitrouterError::Unauthorized("tenancy token environment variable is unavailable".into())
     })?;
+    let bearer = token.trim_end_matches('=');
+    if !(1..=4096).contains(&token.len())
+        || bearer.is_empty()
+        || !bearer
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || b"-._~+/".contains(&byte))
+    {
+        return Err(BitrouterError::bad_request(
+            "tenancy credentials must contain Bearer-compatible bytes",
+        )
+        .into());
+    }
     let client = ControlClient::with_options(
         &target.endpoint,
         &token,
