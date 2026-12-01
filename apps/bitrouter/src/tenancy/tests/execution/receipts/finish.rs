@@ -218,3 +218,58 @@ async fn responses_terminal_status_reaches_evidence_for_json_and_sse() -> Result
     }
     Ok(())
 }
+
+/// An HTTP 200 Chat error finish is selected terminal work: it is not retried,
+/// and the client receives the provider's content with `finish_reason: "error"`.
+#[tokio::test]
+async fn chat_error_finish_is_delivered_once_without_fallback() -> Result<()> {
+    for stream in [false, true] {
+        let body = if stream {
+            chat_stream(Some("error"), false)?
+        } else {
+            chat_json("error")?
+        };
+        let harness =
+            Harness::with_reply("chat_completions", StatusCode::OK, body, stream, None).await?;
+        let result: Result<()> = async {
+            let client = Harness::client(false)?;
+            let response = harness.send(&client).send().await?;
+            ensure!(response.status() == StatusCode::OK, "stream={stream}");
+            let id = execution_id(&response)?;
+            let text = response.text().await?;
+            if stream {
+                let finishes = text
+                    .lines()
+                    .filter_map(|line| line.strip_prefix("data: "))
+                    .filter_map(|data| serde_json::from_str::<Value>(data).ok())
+                    .filter_map(|chunk| {
+                        chunk["choices"][0]["finish_reason"]
+                            .as_str()
+                            .map(str::to_owned)
+                    })
+                    .collect::<Vec<_>>();
+                ensure!(
+                    text.contains("partial") && text.contains("[DONE]"),
+                    "{text}"
+                );
+                ensure!(finishes == ["error"], "{text}");
+            } else {
+                let json: Value = serde_json::from_str(&text)?;
+                ensure!(json["choices"][0]["finish_reason"] == "error", "{text}");
+                ensure!(
+                    json["choices"][0]["message"]["content"] == "receipt reply",
+                    "{text}"
+                );
+            }
+            let receipt = harness.receipt(&client, &id).await?;
+            ensure!(receipt.attempts.len() == 1 && receipt.attempts[0].outcome == Outcome::Failed);
+            ensure!(harness.calls.load(Ordering::SeqCst) == 1);
+            Ok(())
+        }
+        .await;
+        let stopped = harness.fixture.service.shutdown().await;
+        result?;
+        stopped?;
+    }
+    Ok(())
+}
