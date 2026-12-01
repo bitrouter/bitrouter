@@ -48,9 +48,33 @@ pub enum Event {
 /// Response to a named submission.
 pub enum Submitted {
     /// First admission. Continue reading after native output ends to get its receipt.
-    Opened(ExecutionStream),
+    Opened(Opened),
     /// The same execution already exists. Query its original ID for status and facts.
     Existing,
+}
+
+/// First submission stream with optional lifecycle admission metadata.
+pub struct Opened {
+    events: ExecutionStream,
+    accepted_at: Option<String>,
+}
+
+impl Opened {
+    /// Original admission decision time, when the service exposes lifecycle evidence.
+    pub fn accepted_at(&self) -> Option<&str> {
+        self.accepted_at.as_deref()
+    }
+}
+
+impl Stream for Opened {
+    type Item = Result<Event>;
+
+    fn poll_next(
+        mut self: Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<Option<Self::Item>> {
+        self.events.as_mut().poll_next(cx)
+    }
 }
 
 /// Material HTTP fields in a Messages submission.
@@ -125,14 +149,33 @@ impl GatewayClient {
                 ClientError::Response("execution submission requires text/event-stream").into(),
             );
         }
-        Ok(Submitted::Opened(decode(
-            response,
-            id.to_owned(),
-            submission.input.protocol,
-            stream,
-            self.options.max_event_bytes,
-            self.options.max_response_bytes,
-        )))
+        let mut values = response
+            .headers()
+            .get_all(bitrouter_ai::executions::lifecycle::ACCEPTED_AT_HEADER)
+            .iter();
+        let accepted_at = values
+            .next()
+            .map(|value| {
+                value
+                    .to_str()
+                    .map(str::to_owned)
+                    .map_err(|_| ClientError::Response("invalid execution admission timestamp"))
+            })
+            .transpose()?;
+        if values.next().is_some() {
+            return Err(ClientError::Response("ambiguous execution admission timestamp").into());
+        }
+        Ok(Submitted::Opened(Opened {
+            accepted_at,
+            events: decode(
+                response,
+                id.to_owned(),
+                submission.input.protocol,
+                stream,
+                self.options.max_event_bytes,
+                self.options.max_response_bytes,
+            ),
+        }))
     }
 
     /// Get the latest state of a named execution using current read authority.

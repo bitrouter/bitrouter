@@ -4,6 +4,9 @@ use serde::{Deserialize, Serialize};
 
 use super::{Outcome, State, View};
 
+/// Optional first-admission observation on a successful execution response.
+pub const ACCEPTED_AT_HEADER: &str = "bitrouter-execution-accepted-at";
+
 /// Version of the independently authorized lifecycle read.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 pub enum Version {

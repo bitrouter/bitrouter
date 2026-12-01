@@ -27,3 +27,9 @@ prove upstream termination.
 The path uses the same error envelope and access rules as the execution view.
 A deployment that supports the base API can omit this additional read, in which
 case the read is unavailable.
+
+On first admission, a supporting service also sends
+`BitRouter-Execution-Accepted-At` on the `201` response. It contains the same
+original decision time so a trusted relay can account for acceptance without
+a second request on the output path. Replays recover the time by the lifecycle
+read.
