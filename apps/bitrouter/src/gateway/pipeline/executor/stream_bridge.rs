@@ -344,12 +344,10 @@ impl HttpExecutor {
                         match decoder.decode(&sse) {
                             Ok(parts) => {
                                 if let Err(error) = receipt::batch(&tenant_attempt, &parts, held_terminal.is_some()).and_then(|()| receipt::event(&mut tenant_attempt, &protocol, &sse)) { drop(tenant_attempt.take()); yield Err(error); return; }
-                                if let Some(part) = decoder.pending_terminal() {
-                                    // The decoder accepted these counters even
-                                    // while completion awaits transport EOF.
-                                    if let StreamPart::ResponseCompleted { usage: Some(usage), .. } = part {
-                                        yield Ok(StreamPart::Usage { usage });
-                                    }
+                                // The decoder accepted these counters even
+                                // while completion awaits transport EOF.
+                                if let Some(StreamPart::ResponseCompleted { usage: Some(usage), .. }) = decoder.pending_terminal() {
+                                    yield Ok(StreamPart::Usage { usage });
                                 }
                                 if let Some(capture) = &capture
                                     && let Err(error) = capture.terminal(&sse) {
