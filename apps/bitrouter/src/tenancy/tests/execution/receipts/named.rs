@@ -311,6 +311,53 @@ async fn named_responses_and_messages_preserve_native_output_and_receipts() -> R
 }
 
 #[tokio::test]
+async fn named_retired_id_refuses_late_submission_and_all_reads() -> Result<()> {
+    use sea_orm::{ConnectionTrait as _, DatabaseBackend, Statement};
+
+    let h = Harness::new(PROTOCOL, StatusCode::OK, json!({})).await?;
+    // Model the persisted tombstone left by a retention policy. No receipt or
+    // request payload remains for this ID.
+    let fixture = &h.fixture;
+    let inserted = fixture.db.execute(Statement::from_sql_and_values(
+        DatabaseBackend::Sqlite,
+        "INSERT INTO tenancy_named_executions (installation_id, tenant_id, principal_id, caller_id, state) VALUES (?, ?, ?, ?, 2)",
+        [
+            fixture.installation.as_str().into(),
+            fixture.tenant.as_str().into(),
+            fixture.principal.as_str().into(),
+            TEST_ID.into(),
+        ],
+    )).await?;
+    ensure!(inserted.rows_affected() == 1);
+    let client = Harness::client(false)?;
+    let bearer = h.credential.secret.as_deref().context("test bearer")?;
+    let resource = format!("{}/v1beta/executions/{TEST_ID}", h.base);
+    let submit = json!({
+        "spec_version": "executions/1.0.0-beta.1",
+        "routing": {"policy": h.revision.revision_id},
+        "input": {"protocol": PROTOCOL, "body": h.request}
+    });
+    let fence = json!({"spec_version": "executions/1.0.0-beta.1"});
+    for request in [
+        client
+            .put(&resource)
+            .header("accept", "text/event-stream")
+            .json(&submit),
+        client.get(&resource),
+        client.get(format!("{resource}/lifecycle")),
+        client.put(format!("{resource}/fence")).json(&fence),
+    ] {
+        let response = request.bearer_auth(bearer).send().await?;
+        ensure!(response.status() == StatusCode::GONE);
+        let error: bitrouter_ai::executions::ApiError = response.json().await?;
+        ensure!(error.error.code == "execution_retired");
+    }
+    ensure!(h.calls.load(Ordering::SeqCst) == 0);
+    fixture.service.shutdown().await?;
+    Ok(())
+}
+
+#[tokio::test]
 async fn named_lost_admission_response_keeps_a_queryable_cancellation() -> Result<()> {
     use tower::ServiceExt as _;
 
