@@ -3,8 +3,10 @@
 
 use super::{ApiProtocol, BitrouterError, Result, SseEvent, StreamPart};
 use crate::tenancy::receipts::{evidence::Protocol, journal::AttemptPermit};
-use bitrouter_ai::tenancy::usage_evidence::Source;
+use bitrouter_ai::tenancy::usage_evidence::{Finish, Source};
 use serde_json::Value;
+
+mod finish;
 
 fn unavailable() -> BitrouterError {
     BitrouterError::Forbidden("tenant receipt evidence is unavailable".into())
@@ -45,6 +47,16 @@ pub(super) fn json(
             None => permit.incomplete_usage(),
         }
         .map_err(|_| unavailable())?;
+        let finish = match wire {
+            ApiProtocol::ChatCompletions => finish::chat(body),
+            ApiProtocol::Responses => finish::responses(body),
+            ApiProtocol::Messages => finish::messages(body),
+            _ => None,
+        };
+        // A complete JSON body without a finish reason asserts its absence.
+        permit
+            .observe_finish(finish.unwrap_or(Finish::Absent))
+            .map_err(|_| unavailable())?;
     }
     Ok(())
 }
@@ -96,19 +108,24 @@ pub(super) fn event(
     let Ok(body) = serde_json::from_str::<Value>(&event.data) else {
         return Ok(());
     };
-    if let Some((source, usage)) = event_usage(wire, event.event.as_deref(), &body) {
+    let label = event.event.as_deref();
+    if let Some((source, usage)) = event_usage(wire, label, &body) {
         permit
             .observe_usage_frame(protocol(wire)?, source, usage)
             .map_err(|_| unavailable())?;
     }
+    if let Some(finish) = event_finish(wire, label, &body) {
+        permit.observe_finish(finish).map_err(|_| unavailable())?;
+    }
     Ok(())
 }
 
-fn event_usage<'a>(
+/// The qualified event kind, or `None` when the SSE label contradicts it.
+fn event_kind<'a>(
     wire: &ApiProtocol,
-    label: Option<&str>,
+    label: Option<&'a str>,
     body: &'a Value,
-) -> Option<(Source, &'a Value)> {
+) -> Option<Option<&'a str>> {
     let kind = body.get("type").and_then(Value::as_str);
     // Messages requires named events, whereas Responses also accepts the SSE
     // default event. A JSON usage key must never turn an ignored ping into usage.
@@ -125,7 +142,35 @@ fn event_usage<'a>(
     {
         return None;
     }
-    let kind = kind.or(explicit);
+    Some(kind.or(explicit))
+}
+
+/// Finish facts from the same eligible terminal-bearing events as usage.
+fn event_finish(wire: &ApiProtocol, label: Option<&str>, body: &Value) -> Option<Finish> {
+    let kind = event_kind(wire, label, body)?;
+    match wire {
+        ApiProtocol::ChatCompletions => finish::chat(body),
+        ApiProtocol::Responses
+            if matches!(
+                kind,
+                Some("response.completed" | "response.incomplete" | "response.failed")
+            ) =>
+        {
+            finish::responses(body.get("response")?)
+        }
+        ApiProtocol::Messages if kind == Some("message_delta") => {
+            finish::messages(body.get("delta")?)
+        }
+        _ => None,
+    }
+}
+
+fn event_usage<'a>(
+    wire: &ApiProtocol,
+    label: Option<&str>,
+    body: &'a Value,
+) -> Option<(Source, &'a Value)> {
+    let kind = event_kind(wire, label, body)?;
     let (source, usage) = match wire {
         ApiProtocol::ChatCompletions => (Source::ChatChunk, body.get("usage")),
         ApiProtocol::Responses
@@ -206,6 +251,11 @@ pub(super) fn native(
             None => permit.incomplete_usage(),
         }
         .map_err(|_| unavailable())?;
+        if source != Source::HttpError
+            && let Some(finish) = finish::generate_content(body)
+        {
+            permit.observe_finish(finish).map_err(|_| unavailable())?;
+        }
     }
     Ok(())
 }

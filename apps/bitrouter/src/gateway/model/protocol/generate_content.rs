@@ -569,7 +569,7 @@ fn render_grounding_chunks(result: &GenerateResult) -> Vec<serde_json::Value> {
         .collect()
 }
 
-fn finish_reason(s: &str) -> Option<FinishReason> {
+pub(crate) fn finish_reason(s: &str) -> Option<FinishReason> {
     match s {
         "" | "FINISH_REASON_UNSPECIFIED" => None,
         "STOP" => Some(FinishReason::Stop),

@@ -241,3 +241,122 @@ fn unavailable_capture_is_distinct_and_cannot_claim_observations() -> TestResult
     }
     Ok(())
 }
+
+fn with_finish(outcome: &str, terminal: bool, finish: &str) -> Value {
+    let mut value = document();
+    value["attempts"][0]["outcome"] = json!(outcome);
+    value["attempts"][0]["terminal_observed"] = json!(terminal);
+    value["attempts"][0]["finish"] = json!(finish);
+    value
+}
+
+#[test]
+fn documents_without_finish_keep_their_exact_bytes() -> TestResult {
+    // Receipts captured before finish capture omit the field on every attempt.
+    let legacy = serde_json::to_string(&document())?;
+    let decoded: ExecutionUsageEvidence = serde_json::from_str(&legacy)?;
+    assert!(
+        decoded
+            .attempts
+            .iter()
+            .all(|attempt| attempt.finish.is_none())
+    );
+    assert_eq!(decoded.to_validated_json()?, legacy);
+    let mut completed = document();
+    completed["attempts"][0]["outcome"] = json!("completed");
+    completed["attempts"][0]["terminal_observed"] = json!(true);
+    let legacy = serde_json::to_string(&completed)?;
+    let decoded: ExecutionUsageEvidence = serde_json::from_str(&legacy)?;
+    assert_eq!(decoded.to_validated_json()?, legacy);
+    Ok(())
+}
+
+#[test]
+fn finish_is_a_closed_wire_enum_that_round_trips() -> TestResult {
+    use bitrouter_ai::tenancy::usage_evidence::Finish;
+    for (wire, finish) in [
+        ("stop", Finish::Stop),
+        ("length", Finish::Length),
+        ("tool_calls", Finish::ToolCalls),
+        ("content_filter", Finish::ContentFilter),
+        ("error", Finish::Error),
+        ("other", Finish::Other),
+        ("absent", Finish::Absent),
+    ] {
+        let raw = serde_json::to_string(&with_finish("completed", true, wire))?;
+        let decoded: ExecutionUsageEvidence = serde_json::from_str(&raw)?;
+        assert_eq!(decoded.attempts[0].finish, Some(finish), "{wire}");
+        assert_eq!(decoded.to_validated_json()?, raw, "{wire}");
+    }
+    for invalid in ["end_turn", "STOP", "", "tool_use"] {
+        let raw = serde_json::to_string(&with_finish("completed", true, invalid))?;
+        assert!(serde_json::from_str::<ExecutionUsageEvidence>(&raw).is_err());
+    }
+    let mut non_string = with_finish("completed", true, "stop");
+    non_string["attempts"][0]["finish"] = json!(null);
+    assert!(serde_json::from_value::<ExecutionUsageEvidence>(non_string).is_err());
+    Ok(())
+}
+
+#[test]
+fn finish_is_bound_to_the_validated_terminal_and_outcome() {
+    // Only a validated terminal commits a finish.
+    assert!(valid(with_finish("unknown", false, "absent")));
+    assert!(valid(with_finish("completed", false, "absent")));
+    for finish in ["stop", "length", "error", "other"] {
+        assert!(!valid(with_finish("unknown", false, finish)), "{finish}");
+        assert!(!valid(with_finish("failed", false, finish)), "{finish}");
+    }
+    // Every validated failure is a provider error terminal.
+    assert!(valid(with_finish("failed", true, "error")));
+    for finish in [
+        "stop",
+        "length",
+        "tool_calls",
+        "content_filter",
+        "other",
+        "absent",
+    ] {
+        assert!(!valid(with_finish("failed", true, finish)), "{finish}");
+    }
+    // Completed terminals keep the reported finish, including none (Decisions).
+    for finish in [
+        "stop",
+        "length",
+        "tool_calls",
+        "content_filter",
+        "other",
+        "absent",
+    ] {
+        assert!(valid(with_finish("completed", true, finish)), "{finish}");
+    }
+}
+
+#[test]
+fn finish_capture_cannot_be_mixed_within_a_document() {
+    let mut mixed = with_finish("unknown", false, "absent");
+    let mut legacy = document()["attempts"][0].clone();
+    legacy["attempt_id"] = json!("legacy");
+    if let Some(attempts) = mixed["attempts"].as_array_mut() {
+        attempts.push(legacy.clone());
+    }
+    assert!(!valid(mixed));
+    let mut both = with_finish("unknown", false, "absent");
+    legacy["finish"] = json!("absent");
+    if let Some(attempts) = both["attempts"].as_array_mut() {
+        attempts.push(legacy);
+    }
+    assert!(valid(both));
+}
+
+#[test]
+fn capabilities_advertise_finish_capture_as_schema_version_two() -> TestResult {
+    let capabilities = UsageEvidenceCapabilities::new("installation".try_into()?);
+    assert_eq!(capabilities.schema_version, 2);
+    capabilities.validate()?;
+    let mut previous = serde_json::to_value(&capabilities)?;
+    previous["schema_version"] = json!(1);
+    let previous: UsageEvidenceCapabilities = serde_json::from_value(previous)?;
+    assert!(previous.validate().is_err());
+    Ok(())
+}

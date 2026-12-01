@@ -134,6 +134,18 @@
           },
           "terminal_observed": {
             "type": "boolean"
+          },
+          "finish": {
+            "$comment": "Omitted only by documents captured before finish capture; current producers always write it, and a document either omits it on every attempt or writes it on every attempt.",
+            "enum": [
+              "stop",
+              "length",
+              "tool_calls",
+              "content_filter",
+              "error",
+              "other",
+              "absent"
+            ]
           }
         },
         "allOf": [
@@ -152,6 +164,41 @@
                     "completed",
                     "failed"
                   ]
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "terminal_observed": {
+                  "const": false
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "finish": {
+                  "const": "absent"
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "terminal_observed": {
+                  "const": true
+                },
+                "outcome": {
+                  "const": "failed"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "finish": {
+                  "const": "error"
                 }
               }
             }

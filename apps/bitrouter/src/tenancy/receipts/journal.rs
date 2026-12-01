@@ -12,6 +12,7 @@ use bitrouter_ai::tenancy::{
     execution::{Attempt, Outcome, Target, Usage},
     identity::{AttemptId, ExecutionId, InstallationId},
     operation::DispatchState,
+    usage_evidence::Finish,
     validation::Validate,
 };
 use sha2::{Digest, Sha256};
@@ -213,6 +214,9 @@ struct Entry {
     status: Option<u16>,
     evidence: Evidence,
     terminal_observed: bool,
+    /// Latest finish read from an original provider payload; committed only
+    /// with a validated terminal when the usage evidence document is built.
+    finish: Finish,
     live: bool,
     ordinal: Option<u16>,
 }
@@ -385,6 +389,7 @@ impl Journal {
             status: None,
             evidence: Evidence::default(),
             terminal_observed: false,
+            finish: Finish::Absent,
             live: true,
             ordinal: stamp.ordinal,
         });
@@ -493,6 +498,12 @@ impl Journal {
             .flatten()
             .filter(|entry| entry.terminal_observed)
             .map(|entry| entry.id.clone())
+            .collect();
+        usage_evidence.finishes = state
+            .slots
+            .iter()
+            .flatten()
+            .map(|entry| (entry.id.clone(), entry.finish))
             .collect();
         Ok(Frozen {
             owner: self.owner.clone(),
@@ -651,6 +662,17 @@ impl AttemptPermit {
             .usage_evidence
             .observe(&id, protocol, source, original);
         Ok(())
+    }
+
+    /// Record a finish read from an original provider payload. A validated
+    /// terminal is final: later payloads cannot rewrite its finish.
+    pub(crate) fn observe_finish(&mut self, finish: Finish) -> Result<(), Error> {
+        self.edit(|entry| {
+            if !entry.terminal_observed {
+                entry.finish = finish;
+            }
+            Ok(())
+        })
     }
 
     /// The adapter must call this if its available raw payload was filtered or

@@ -98,6 +98,7 @@ fn terminal(intent: &Intent) -> Result<Terminal> {
             target: a.target.clone(),
             outcome: a.outcome,
             terminal_observed: true,
+            finish: None,
         })
         .collect();
     Ok(Terminal::Ordered(Arc::new(CandidateV2::new(

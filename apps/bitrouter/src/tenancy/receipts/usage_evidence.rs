@@ -5,7 +5,7 @@ use bitrouter_ai::tenancy::{
     identity::{AttemptId, AuthorityRevision},
     usage_evidence::EvidenceBudget,
     usage_evidence::{
-        AttemptEvidence, Capture, Dimension, Estimation, ExecutionUsageEvidence, Frame,
+        AttemptEvidence, Capture, Dimension, Estimation, ExecutionUsageEvidence, Finish, Frame,
         MAX_ATTEMPT_FRAMES, Protocol, Quantity, Semantics, Source,
     },
     validation::ValidationError,
@@ -25,6 +25,8 @@ pub(crate) struct Snapshot {
     bytes: usize,
     dropped: u64,
     pub(crate) terminals: Vec<AttemptId>,
+    /// Latest original-payload finish per attempt, committed only with its terminal.
+    pub(crate) finishes: Vec<(AttemptId, Finish)>,
     pub(crate) estimator_seen: bool,
     pub(crate) estimate: Option<bitrouter_ai::tenancy::usage_evidence::Estimate>,
     pub(crate) parent: Option<bitrouter_ai::tenancy::identity::ExecutionId>,
@@ -143,16 +145,28 @@ impl Snapshot {
             attempts: receipt
                 .attempts
                 .iter()
-                .map(|a| AttemptEvidence {
-                    attempt_id: a.attempt_id.clone(),
-                    target: a.target.clone(),
-                    outcome: a.outcome,
-                    terminal_observed: self.terminals.contains(&a.attempt_id)
-                        && matches!(
-                            a.outcome,
-                            bitrouter_ai::tenancy::execution::Outcome::Completed
-                                | bitrouter_ai::tenancy::execution::Outcome::Failed
-                        ),
+                .map(|a| {
+                    use bitrouter_ai::tenancy::execution::Outcome;
+                    let terminal_observed = self.terminals.contains(&a.attempt_id)
+                        && matches!(a.outcome, Outcome::Completed | Outcome::Failed);
+                    // Every validated failure is a provider error terminal. A
+                    // successful terminal keeps the finish its payload reported.
+                    let finish = match (terminal_observed, a.outcome) {
+                        (false, _) => Finish::Absent,
+                        (true, Outcome::Failed) => Finish::Error,
+                        (true, _) => self
+                            .finishes
+                            .iter()
+                            .find(|(id, _)| id == &a.attempt_id)
+                            .map_or(Finish::Absent, |(_, finish)| *finish),
+                    };
+                    AttemptEvidence {
+                        attempt_id: a.attempt_id.clone(),
+                        target: a.target.clone(),
+                        outcome: a.outcome,
+                        terminal_observed,
+                        finish: Some(finish),
+                    }
                 })
                 .collect(),
             frames: self.frames,

@@ -6,8 +6,8 @@ use bitrouter_ai::tenancy::{
         OrderedCapabilities, OrderedDispatchBinding,
     },
     usage_evidence::{
-        AttemptEvidence, Capture, Dimension, Estimation, Frame, Protocol, Quantity, Semantics,
-        Source,
+        AttemptEvidence, Capture, Dimension, Estimation, Finish, Frame, Protocol, Quantity,
+        Semantics, Source,
     },
     usage_evidence::{EvidenceBudget, ExecutionUsageEvidence},
     validation::Validate,
@@ -103,6 +103,7 @@ fn evidence(receipt: &ExecutionReceipt) -> ExecutionUsageEvidence {
                 target: a.target.clone(),
                 outcome: a.outcome,
                 terminal_observed: false,
+                finish: Some(Finish::Absent),
             })
             .collect(),
         frames: vec![],

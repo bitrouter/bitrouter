@@ -112,6 +112,16 @@ wire_enum! { /// Numeric units are encoded in each closed dimension name.
         CacheWriteFiveMinuteTokens, /// One-hour cache creation tokens.
         CacheWriteOneHourTokens }
 }
+wire_enum! { /// Closed provider finish reason of one physical attempt; never a provider string.
+    Finish { /// Natural stop, including a matched stop sequence.
+        Stop, /// Output token limit reached.
+        Length, /// Stopped to emit client tool calls.
+        ToolCalls, /// Provider content filter or refusal.
+        ContentFilter, /// Provider-reported error terminal, including a mid-stream error event.
+        Error, /// A provider reason outside this closed set.
+        Other, /// No provider finish reason was observed for this attempt.
+        Absent }
+}
 wire_enum! { /// Evidence retention, independent of invocation outcome.
     Capture { /// Capture was installed for this execution.
         Captured, /// Capture was installed, but original observations were lost at recovery.
@@ -240,6 +250,10 @@ pub struct AttemptEvidence {
     pub outcome: Outcome,
     /// Whether the protocol completion boundary was observed.
     pub terminal_observed: bool,
+    /// Provider finish reason, recorded only with a validated terminal. Omitted
+    /// only by documents captured before finish capture, never by a current producer.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub finish: Option<Finish>,
 }
 
 /// Original observations bound to the immutable receipt and its dispatch.
@@ -486,10 +500,26 @@ pub(super) fn validate_observations(
     attempts: &[AttemptEvidence],
     frames: &[Frame],
 ) -> Result<(), ValidationError> {
+    require(
+        attempts.iter().all(|a| a.finish.is_some()) || attempts.iter().all(|a| a.finish.is_none()),
+        "attempt finish capture",
+    )?;
     for attempt in attempts {
         if let Some(target) = &attempt.target {
             target.validate()?;
         }
+        // A finish is committed only with a validated terminal, and every validated
+        // failure is a provider error terminal. Completion does not constrain the
+        // finish beyond that; current producers record `error` only with failure.
+        require(
+            attempt.finish.is_none_or(|finish| {
+                (attempt.terminal_observed || finish == Finish::Absent)
+                    && (!attempt.terminal_observed
+                        || attempt.outcome != Outcome::Failed
+                        || finish == Finish::Error)
+            }),
+            "attempt finish terminal",
+        )?;
         require(
             !attempt.terminal_observed
                 || matches!(attempt.outcome, Outcome::Completed | Outcome::Failed),
@@ -560,7 +590,7 @@ pub(super) fn validate_observations(
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct UsageEvidenceCapabilities {
-    /// Contract version, exactly one.
+    /// Contract version, exactly two: every attempt records its provider finish.
     pub schema_version: u8,
     /// Bound installation.
     pub installation_id: InstallationId,
@@ -583,7 +613,7 @@ impl UsageEvidenceCapabilities {
     /// Describe the bounded extractor and its absolute dispatch limits.
     pub fn new(installation_id: InstallationId) -> Self {
         Self {
-            schema_version: 1,
+            schema_version: 2,
             installation_id,
             max_bytes: MAX_BYTES as u64,
             max_frames: MAX_FRAMES as u64,
@@ -598,7 +628,7 @@ impl UsageEvidenceCapabilities {
 impl Validate for UsageEvidenceCapabilities {
     fn validate(&self) -> Result<(), ValidationError> {
         require(
-            self.schema_version == 1
+            self.schema_version == 2
                 && self.max_bytes == MAX_BYTES as u64
                 && self.max_frames == MAX_FRAMES as u64
                 && self.max_attempt_frames == MAX_ATTEMPT_FRAMES as u64

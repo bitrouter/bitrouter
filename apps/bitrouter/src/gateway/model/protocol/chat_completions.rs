@@ -1526,12 +1526,17 @@ fn render_message(m: &Message) -> Result<Vec<serde_json::Value>> {
     Ok(vec![serde_json::Value::Object(obj)])
 }
 
-fn parse_finish_reason(s: &str) -> Option<FinishReason> {
+pub(crate) fn parse_finish_reason(s: &str) -> Option<FinishReason> {
     match s {
         "stop" | "end_turn" => Some(FinishReason::Stop),
         "length" | "max_tokens" => Some(FinishReason::Length),
         "tool_calls" | "function_call" => Some(FinishReason::ToolCalls),
         "content_filter" => Some(FinishReason::ContentFilter),
+        // OpenAI-compatible gateways report an upstream failure inside an
+        // HTTP 200 body this way; it is an error terminal, not a success.
+        "error" => Some(FinishReason::Error(
+            "chat completions finish_reason error".to_string(),
+        )),
         other => Some(FinishReason::Other(other.to_string())),
     }
 }
@@ -1543,7 +1548,7 @@ fn finish_reason_str(r: &FinishReason) -> String {
         FinishReason::ToolCalls => "tool_calls".to_string(),
         FinishReason::ContentFilter => "content_filter".to_string(),
         FinishReason::Other(s) => s.clone(),
-        FinishReason::Error(_) => "stop".to_string(),
+        FinishReason::Error(_) => "error".to_string(),
     }
 }
 

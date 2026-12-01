@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Usage evidence records each attempt's provider finish reason as a closed
+  `finish` value (`stop`, `length`, `tool_calls`, `content_filter`, `error`,
+  `other`, `absent`). `UsageEvidenceCapabilities.schema_version` is now `2`.
+  Documents captured earlier omit `finish` and keep their exact bytes.
+
+### Changed
+
+- A Chat Completions `finish_reason: "error"` in an HTTP 200 response is now an
+  error terminal: the attempt outcome is `failed`, not `completed`.
+
 ## [1.0.0-beta.1]
 
 ### Changed
