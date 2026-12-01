@@ -10,6 +10,7 @@ compatibility consequences. Admission and review follow the
 | Application configuration | [Configuration formats](configuration/README.md), `configuration/1.0.0-beta.5` | Existing YAML files, defaults, startup tenancy, routing weights and strict readers |
 | Portable model-routing policy | [Policy](policy/README.md), `policy/1.0.0-beta.1` | Independently authored policy files, SDK submissions, retained source and model-only execution semantics |
 | BitRouter-owned service messages and APIs | [Service API](service-api/README.md), `service-api/1.0.0-beta.6` | Independently updated clients/services, authentication and instance binding, resource revisions, usage evidence, errors, replay, cursors and persistent identities |
+| Caller-addressed executions | [Executions](executions/README.md), proposed `executions/1.0.0-beta.1` | Independent submitters and receipt readers rely on scoped caller IDs, immutable routing intent, durable replay and versioned facts |
 | Routing evaluation artifacts | [Eval](eval/README.md), `eval/1.0.0-beta.1` | Subjects, results and frozen snapshots retained independently by external evaluators and offline learners |
 
 ## Contract identifiers and revision dimensions

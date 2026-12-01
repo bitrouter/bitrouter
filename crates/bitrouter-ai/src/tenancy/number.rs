@@ -35,10 +35,22 @@ fn exact_integer(raw: &str) -> Option<u64> {
     bounded_integer(raw, AuthorityRevision::MAX, 16)
 }
 
-pub(super) fn full_integer<'de, D: Deserializer<'de>>(deserializer: D) -> Result<u64, D::Error> {
+pub(crate) fn full_integer<'de, D: Deserializer<'de>>(deserializer: D) -> Result<u64, D::Error> {
     let raw = Box::<RawValue>::deserialize(deserializer)?;
     bounded_integer(raw.get(), u64::MAX, 20)
         .ok_or_else(|| D::Error::custom("expected an exact nonnegative u64 integer"))
+}
+
+pub(crate) fn nullable_full_integer<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<u64>, D::Error> {
+    Option::<Box<RawValue>>::deserialize(deserializer)?
+        .map(|raw| {
+            bounded_integer(raw.get(), u64::MAX, 20).ok_or_else(|| {
+                D::Error::custom("expected null or an exact nonnegative u64 integer")
+            })
+        })
+        .transpose()
 }
 
 pub(super) fn signed_integer<'de, D: Deserializer<'de>>(deserializer: D) -> Result<i64, D::Error> {

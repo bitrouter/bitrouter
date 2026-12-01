@@ -22,7 +22,7 @@ pub mod usage_evidence;
 pub mod validation;
 
 mod json;
-mod number;
+pub(crate) mod number;
 
 #[cfg(feature = "schema")]
 mod schema;

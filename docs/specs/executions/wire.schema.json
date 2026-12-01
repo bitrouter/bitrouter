@@ -1,0 +1,172 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Caller-addressed executions, beta.1",
+  "description": "Structural contracts for the Executions API. Validate the definition selected by the HTTP operation. Authorization, native protocol validation, identity and ordering are additional requirements of the specification.",
+  "oneOf": [
+    {"$ref": "#/$defs/Submission"},
+    {"$ref": "#/$defs/OutputEvent"},
+    {"$ref": "#/$defs/FenceRequest"},
+    {"$ref": "#/$defs/View"},
+    {"$ref": "#/$defs/Receipt"},
+    {"$ref": "#/$defs/Page"},
+    {"$ref": "#/$defs/ApiError"}
+  ],
+  "$defs": {
+    "Version": {"const": "executions/1.0.0-beta.1"},
+    "Protocol": {"enum": ["chat_completions", "responses", "messages"]},
+    "ExecutionId": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"},
+    "Reference": {"type": "string", "minLength": 1},
+    "Outcome": {"enum": ["succeeded", "failed", "cancelled", "unknown"]},
+    "Submission": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["spec_version", "input"],
+      "properties": {
+        "spec_version": {"$ref": "#/$defs/Version"},
+        "routing": {"$ref": "#/$defs/Routing"},
+        "limits": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "accept_before": {"type": "string", "format": "date-time", "pattern": "Z$"}
+          }
+        },
+        "input": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["protocol", "body"],
+          "properties": {
+            "protocol": {"$ref": "#/$defs/Protocol"},
+            "body": {
+              "type": "object",
+              "required": ["model"],
+              "properties": {"model": {"type": "string", "minLength": 1}}
+            }
+          }
+        }
+      }
+    },
+    "OutputEvent": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["data"],
+      "properties": {
+        "event": {"type": "string", "not": {"pattern": "[\\r\\n]"}},
+        "id": {"type": "string", "not": {"pattern": "[\\u0000\\r\\n]"}},
+        "data": {"oneOf": [{"type": "object"}, {"const": "[DONE]"}]},
+        "terminal": {"const": true}
+      },
+      "if": {"properties": {"data": {"const": "[DONE]"}}},
+      "then": {"required": ["terminal"]}
+    },
+    "CompleteOutputEvent": {
+      "description": "Output for a non-streaming model request: one complete native JSON object.",
+      "$ref": "#/$defs/OutputEvent",
+      "required": ["terminal"],
+      "properties": {
+        "data": {"type": "object"},
+        "event": false,
+        "id": false
+      }
+    },
+    "Routing": {
+      "type": "object",
+      "additionalProperties": false,
+      "oneOf": [{"required": ["policy"]}, {"required": ["targets"]}],
+      "properties": {
+        "policy": {"$ref": "#/$defs/Reference"},
+        "targets": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 64,
+          "uniqueItems": true,
+          "items": {"$ref": "#/$defs/Reference"}
+        }
+      }
+    },
+    "FenceRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["spec_version"],
+      "properties": {"spec_version": {"$ref": "#/$defs/Version"}}
+    },
+    "View": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["spec_version", "execution_id", "state", "receipt"],
+      "properties": {
+        "spec_version": {"$ref": "#/$defs/Version"},
+        "execution_id": {"$ref": "#/$defs/ExecutionId"},
+        "state": {"enum": ["accepted", "running", "fenced", "succeeded", "failed", "cancelled", "unknown"]},
+        "receipt": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/Receipt"}]}
+      },
+      "if": {"properties": {"state": {"enum": ["accepted", "running", "fenced"]}}},
+      "then": {"properties": {"receipt": {"type": "null"}}},
+      "else": {"properties": {"receipt": {"$ref": "#/$defs/Receipt"}}}
+    },
+    "Receipt": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["spec_version", "execution_id", "revision", "state", "attempts"],
+      "properties": {
+        "spec_version": {"$ref": "#/$defs/Version"},
+        "execution_id": {"$ref": "#/$defs/ExecutionId"},
+        "revision": {"type": "integer", "minimum": 1},
+        "state": {"$ref": "#/$defs/Outcome"},
+        "attempts": {"type": "array", "items": {"$ref": "#/$defs/Attempt"}}
+      },
+      "if": {"properties": {"state": {"const": "succeeded"}}},
+      "then": {"properties": {"attempts": {"contains": {"properties": {"outcome": {"const": "succeeded"}}}}}}
+    },
+    "Attempt": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["attempt_id", "deployment", "outcome", "usage"],
+      "properties": {
+        "attempt_id": {"$ref": "#/$defs/Reference"},
+        "deployment": {"$ref": "#/$defs/Reference"},
+        "outcome": {"$ref": "#/$defs/Outcome"},
+        "usage": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/Usage"}]}
+      }
+    },
+    "Count": {"type": ["integer", "null"], "minimum": 0},
+    "Usage": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["source", "uncached_input_tokens", "cached_input_tokens", "output_tokens"],
+      "properties": {
+        "source": {"enum": ["provider", "measured"]},
+        "uncached_input_tokens": {"$ref": "#/$defs/Count"},
+        "cached_input_tokens": {"$ref": "#/$defs/Count"},
+        "output_tokens": {"$ref": "#/$defs/Count"}
+      }
+    },
+    "Page": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["spec_version", "items", "next_cursor"],
+      "properties": {
+        "spec_version": {"$ref": "#/$defs/Version"},
+        "items": {"type": "array", "maxItems": 100, "items": {"$ref": "#/$defs/Receipt"}},
+        "next_cursor": {"type": "string", "minLength": 1}
+      }
+    },
+    "ApiError": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["spec_version", "error"],
+      "properties": {
+        "spec_version": {"$ref": "#/$defs/Version"},
+        "error": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["code", "message"],
+          "properties": {
+            "code": {"type": "string", "minLength": 1},
+            "message": {"type": "string"}
+          }
+        }
+      }
+    }
+  }
+}
