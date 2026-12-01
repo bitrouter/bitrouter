@@ -26,6 +26,18 @@ impl<'de> Deserialize<'de> for Version {
     }
 }
 
+/// Authenticated namespace of the original execution.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Owner {
+    /// Persistent service installation.
+    pub installation_id: crate::tenancy::identity::InstallationId,
+    /// Owning tenant.
+    pub tenant_id: crate::tenancy::identity::TenantId,
+    /// Stable principal, independent of bearer rotation.
+    pub principal_id: crate::tenancy::identity::PrincipalId,
+}
+
 /// Durable observations on the original named execution. Times use UTC RFC 3339.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -34,6 +46,8 @@ pub struct Facts {
     pub spec_version: Version,
     /// Owner-scoped beta execution and its latest receipt.
     pub execution: View,
+    /// Original authenticated namespace.
+    pub owner: Owner,
     /// Core's first-admission decision time. This does not certify provider start.
     #[serde(deserialize_with = "super::nullable")]
     pub accepted_at: Option<String>,
