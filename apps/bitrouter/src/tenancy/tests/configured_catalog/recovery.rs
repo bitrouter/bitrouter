@@ -89,6 +89,7 @@ async fn original_configured_intent_recovers_unknown_after_catalog_and_key_chang
         execution: execution.clone(),
         correlation: "configured-recovery-correlation".try_into()?,
         revision: original_revision.clone(),
+        named: false,
         ordered: Some((
             selection.clone(),
             harness

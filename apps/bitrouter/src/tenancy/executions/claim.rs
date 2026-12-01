@@ -195,6 +195,14 @@ impl Worker {
             if control.check_read().is_err() || Instant::now() >= job.deadline {
                 return Err(ErrorCode::AuthorityUnavailable.into());
             }
+            if let Action::Admit { execution, .. } = &job.action
+                && lookup_terminal(&tx, key.installation, key.tenant, execution)
+                    .await
+                    .map_err(|_| storage())?
+                    .is_some()
+            {
+                return Err(ErrorCode::AuthorityUnavailable.into());
+            }
             let now = Utc::now();
             let claim = match &job.action {
                 Action::Admit { accept_before, .. }

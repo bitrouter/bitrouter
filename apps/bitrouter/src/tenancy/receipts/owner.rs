@@ -19,7 +19,14 @@ pub(in crate::tenancy) struct Identity {
     pub execution: ExecutionId,
     pub correlation: CorrelationId,
     pub revision: RevisionId,
+    pub named: bool,
     pub ordered: Option<(bitrouter_ai::tenancy::ordered::AcceptedSelection, u8)>,
+}
+
+#[derive(Default)]
+pub(in crate::tenancy) struct NamedLifecycle {
+    pub first_output_at: std::sync::OnceLock<chrono::DateTime<chrono::Utc>>,
+    pub terminal_at: std::sync::OnceLock<chrono::DateTime<chrono::Utc>>,
 }
 
 enum Phase {
@@ -36,9 +43,7 @@ enum Phase {
 
 pub(crate) struct Owner {
     pub(in crate::tenancy) identity: Identity,
-    pub(in crate::tenancy) named_output:
-        std::sync::OnceLock<Arc<crate::tenancy::executions::output::OutputChannel>>,
-    pub(in crate::tenancy) named_terminal_at: std::sync::OnceLock<chrono::DateTime<chrono::Utc>>,
+    pub(in crate::tenancy) named_lifecycle: Option<NamedLifecycle>,
     pub(in crate::tenancy) intent: std::sync::OnceLock<Arc<super::ordered::intent::Intent>>,
     pub(in crate::tenancy) intent_ready: std::sync::atomic::AtomicBool,
     pub(in crate::tenancy) observation: crate::telemetry::receipt_latency::Timing,
@@ -82,9 +87,8 @@ impl Owner {
     ) -> Arc<Self> {
         let (deadline, cancelled, settings, observation) = observed_deadline;
         Arc::new(Self {
+            named_lifecycle: identity.named.then(NamedLifecycle::default),
             identity,
-            named_output: std::sync::OnceLock::new(),
-            named_terminal_at: std::sync::OnceLock::new(),
             intent: std::sync::OnceLock::new(),
             intent_ready: std::sync::atomic::AtomicBool::new(false),
             observation,
@@ -698,8 +702,9 @@ impl Owner {
             matches!(*phase, Phase::Queued(_)),
             "receipt terminal phase conflict"
         );
-        if self.named_output.get().is_some() {
-            self.named_terminal_at
+        if let Some(lifecycle) = &self.named_lifecycle {
+            lifecycle
+                .terminal_at
                 .set(terminal_at)
                 .map_err(|_| anyhow::anyhow!("named terminal already prepared"))?;
         }

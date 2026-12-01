@@ -143,6 +143,116 @@ async fn named_chat_writes_original_terminal_before_committed_receipt() -> Resul
     Ok(())
 }
 
+#[tokio::test]
+async fn named_lost_admission_response_keeps_a_queryable_cancellation() -> Result<()> {
+    use tower::ServiceExt as _;
+
+    let h = Harness::new(PROTOCOL, StatusCode::OK, json!({})).await?;
+    let service = &h.fixture.service;
+    let route = crate::tenancy::http::inference_router(Router::new(), service.clone());
+    let secret = h.credential.secret.as_deref().context("test bearer")?;
+    let request = axum::http::Request::put(format!("/v1beta/executions/{TEST_ID}"))
+        .header("authorization", format!("Bearer {secret}"))
+        .header("content-type", "application/json")
+        .body(axum::body::Body::from(serde_json::to_vec(&json!({
+            "spec_version": "executions/1.0.0-beta.1",
+            "routing": {"policy":h.revision.revision_id},
+            "input":{"protocol":PROTOCOL,"body":h.request}
+        }))?))?;
+    let gate = service
+        .cleanup
+        .hold(crate::tenancy::transaction::Phase::Committing);
+    let commit = ReleaseCommit(service.clone());
+    let response = tokio::spawn(route.oneshot(request));
+    tokio::time::timeout(TIMEOUT, gate.entered.notified()).await?;
+    response.abort();
+    ensure!(response.await.is_err_and(|error| error.is_cancelled()));
+    drop(commit);
+
+    let client = GatewayClient::new(&h.base, Some(secret))?;
+    let lifecycle = tokio::time::timeout(TIMEOUT, async {
+        loop {
+            match client.execution_lifecycle(TEST_ID).await {
+                Ok(facts) if facts.execution.state != State::Accepted => return Ok(facts),
+                Ok(_) => {}
+                Err(ExecutionError::Service(error)) if error.status == 404 => {}
+                Err(error) => return Err(error),
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+    })
+    .await??;
+    ensure!(lifecycle.execution.state == State::Cancelled);
+    let receipt = lifecycle
+        .execution
+        .receipt
+        .as_ref()
+        .context("durable receipt")?;
+    ensure!(receipt.attempts.is_empty() && lifecycle.first_output_at.is_none());
+    let accepted = lifecycle
+        .accepted_at
+        .as_deref()
+        .context("acceptance time")?;
+    let ended = lifecycle.ended_at.as_deref().context("terminal time")?;
+    ensure!(
+        chrono::DateTime::parse_from_rfc3339(accepted)?
+            <= chrono::DateTime::parse_from_rfc3339(ended)?
+    );
+    ensure!(client.fence_execution(TEST_ID).await? == lifecycle.execution);
+    ensure!(h.calls.load(Ordering::SeqCst) == 0);
+    service.shutdown().await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn named_receipt_write_failure_closes_sse_with_native_output_already_delivered() -> Result<()>
+{
+    use sea_orm::ConnectionTrait as _;
+
+    let h = Harness::new(
+        PROTOCOL,
+        StatusCode::OK,
+        json_response(PROTOCOL, full_usage(PROTOCOL))?,
+    )
+    .await?;
+    h.fixture
+        .db
+        .execute_unprepared(
+            "CREATE TRIGGER named_receipt_refusal BEFORE INSERT ON tenancy_execution_receipts \
+         BEGIN SELECT RAISE(ABORT, 'named receipt fixture refusal'); END",
+        )
+        .await?;
+    let client = GatewayClient::new(&h.base, h.credential.secret.as_deref())?;
+    let request = serde_json::from_value(json!({
+        "spec_version": "executions/1.0.0-beta.1",
+        "routing": {"policy":h.revision.revision_id},
+        "input":{"protocol":PROTOCOL,"body":h.request}
+    }))?;
+    let Submitted::Opened(mut stream) = client.put_execution(TEST_ID, &request, None).await? else {
+        anyhow::bail!("expected first named execution");
+    };
+    ensure!(matches!(
+        tokio::time::timeout(TIMEOUT, stream.next()).await?,
+        Some(Ok(Event::Output(output))) if output.terminal.is_some()
+    ));
+    ensure!(matches!(
+        tokio::time::timeout(TIMEOUT, stream.next()).await?,
+        Some(Err(_))
+    ));
+    ensure!(
+        tokio::time::timeout(TIMEOUT, stream.next())
+            .await?
+            .is_none()
+    );
+    h.fixture
+        .db
+        .execute_unprepared("DROP TRIGGER named_receipt_refusal")
+        .await?;
+    h.fixture.service.shutdown().await?;
+    ensure!(h.calls.load(Ordering::SeqCst) == 1);
+    Ok(())
+}
+
 #[cfg(unix)]
 #[tokio::test]
 #[ignore = "invoked only by the named execution crash test"]

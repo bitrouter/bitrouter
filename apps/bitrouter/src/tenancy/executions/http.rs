@@ -363,7 +363,7 @@ async fn submit(
         Duration::from_secs(service.execution_settings.stream_idle_timeout_secs),
         owner.clone(),
         id.clone(),
-        accepted_at,
+        execution.receipt_owner().map_err(|_| unavailable())?,
     );
     let output = Arc::new(output);
     execution.set_named_output(output.clone())?;

@@ -1,7 +1,7 @@
 //! Bounded native delivery independent from durable terminal ownership.
 use std::{
     sync::{
-        Arc,
+        Arc, Weak,
         atomic::{AtomicBool, Ordering},
     },
     time::Duration,
@@ -12,9 +12,8 @@ use super::{
     claim::{self, Action, Disposition},
     projection,
     routing::protocols,
-    store,
 };
-use crate::tenancy::{Service, execution::TenantExecution};
+use crate::tenancy::{Service, execution::TenantExecution, receipts::owner::Owner as ReceiptOwner};
 use axum::body::Bytes;
 use bitrouter_ai::{
     executions::{
@@ -29,12 +28,11 @@ pub(crate) struct OutputChannel {
     sender: mpsc::Sender<Bytes>,
     owner: Arc<Owner>,
     id: String,
-    accepted_at: chrono::DateTime<chrono::Utc>,
+    receipt_owner: Weak<ReceiptOwner>,
     protocol: Protocol,
     idle: Duration,
     failed: AtomicBool,
     terminal: AtomicBool,
-    first_output: std::sync::OnceLock<chrono::DateTime<chrono::Utc>>,
     complete_json: std::sync::Mutex<Option<String>>,
 }
 
@@ -44,7 +42,7 @@ impl OutputChannel {
         idle: Duration,
         owner: Arc<Owner>,
         id: String,
-        accepted_at: chrono::DateTime<chrono::Utc>,
+        receipt_owner: &Arc<ReceiptOwner>,
     ) -> (Self, mpsc::Receiver<Bytes>) {
         let (sender, receiver) = mpsc::channel(1);
         (
@@ -52,12 +50,11 @@ impl OutputChannel {
                 sender,
                 owner,
                 id,
-                accepted_at,
+                receipt_owner: Arc::downgrade(receipt_owner),
                 protocol,
                 idle,
                 failed: AtomicBool::new(false),
                 terminal: AtomicBool::new(false),
-                first_output: std::sync::OnceLock::new(),
                 complete_json: std::sync::Mutex::new(None),
             },
             receiver,
@@ -139,28 +136,6 @@ impl OutputChannel {
         }
     }
 
-    pub(in crate::tenancy) async fn persist_lifecycle(
-        &self,
-        transaction: &sea_orm::DatabaseTransaction,
-        execution: &bitrouter_ai::tenancy::identity::ExecutionId,
-        terminal_at: chrono::DateTime<chrono::Utc>,
-    ) -> anyhow::Result<()> {
-        let first = self.first_output.get().copied();
-        let terminal_at = terminal_at.max(first.unwrap_or(self.accepted_at));
-        anyhow::ensure!(
-            store::record_lifecycle(
-                transaction,
-                &self.owner.key(&self.id),
-                execution,
-                first,
-                terminal_at
-            )
-            .await?,
-            "original named lifecycle missing or changed"
-        );
-        Ok(())
-    }
-
     pub(crate) fn capture_json(&self, data: &str) -> crate::gateway::error::Result<()> {
         let mut slot = self
             .complete_json
@@ -215,8 +190,11 @@ impl OutputChannel {
             self.failed.store(true, Ordering::Release);
             return;
         }
-        self.first_output
-            .get_or_init(|| chrono::Utc::now().max(self.accepted_at));
+        if let Some(owner) = self.receipt_owner.upgrade()
+            && let Some(lifecycle) = &owner.named_lifecycle
+        {
+            lifecycle.first_output_at.get_or_init(chrono::Utc::now);
+        }
         if self.frame("output", &output).await && output.terminal.is_some() {
             self.terminal.store(true, Ordering::Release);
         }

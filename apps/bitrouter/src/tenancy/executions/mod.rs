@@ -7,6 +7,6 @@ mod identity;
 pub(crate) mod output;
 mod projection;
 mod routing;
-mod store;
+pub(super) mod store;
 
 mod wire;

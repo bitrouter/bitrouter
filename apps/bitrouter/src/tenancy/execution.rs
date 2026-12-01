@@ -149,6 +149,7 @@ pub(crate) struct TenantExecution {
     #[cfg(feature = "eval-publication")]
     observation: std::sync::OnceLock<Arc<super::eval::observation::RequiredObservation>>,
     receipt: std::sync::OnceLock<Arc<super::receipts::owner::Owner>>,
+    named_output: std::sync::OnceLock<Arc<super::executions::output::OutputChannel>>,
     receipt_ticket: std::sync::OnceLock<lifecycle::AdmissionTicket>,
 }
 
@@ -570,6 +571,7 @@ impl Service {
             #[cfg(feature = "eval-publication")]
             observation: std::sync::OnceLock::new(),
             receipt: std::sync::OnceLock::new(),
+            named_output: std::sync::OnceLock::new(),
             receipt_ticket: std::sync::OnceLock::new(),
         });
         execution
@@ -587,6 +589,7 @@ impl Service {
                 execution: execution.id.clone(),
                 correlation: execution.submission.binding.correlation_id.clone(),
                 revision: execution.submission.binding.execution_revision.clone(),
+                named: execution.submission.named,
                 ordered: execution
                     .route
                     .accepted_selection(
@@ -763,16 +766,13 @@ impl TenantExecution {
         &self,
         output: Arc<super::executions::output::OutputChannel>,
     ) -> Result<(), ErrorCode> {
-        self.receipt
-            .get()
-            .ok_or(ErrorCode::StorageUnavailable)?
-            .named_output
+        self.named_output
             .set(output)
             .map_err(|_| ErrorCode::CapabilityMismatch)
     }
 
     pub(crate) fn named_output(&self) -> Option<&Arc<super::executions::output::OutputChannel>> {
-        self.receipt.get()?.named_output.get()
+        self.named_output.get()
     }
 
     /// Persist the actual armed attempts of a caller-addressed execution.

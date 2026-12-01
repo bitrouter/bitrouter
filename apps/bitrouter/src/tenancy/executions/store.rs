@@ -14,6 +14,7 @@ use sea_orm::{
 use super::identity::Fingerprint;
 
 use crate::db::migration::named_executions::TABLE;
+use crate::tenancy::receipts::owner::{Identity, NamedLifecycle};
 
 const KEY: [&str; 4] = ["installation_id", "tenant_id", "principal_id", "caller_id"];
 const MAX_POSSIBLE_ATTEMPTS_BYTES: usize = 256 * 1024;
@@ -158,34 +159,62 @@ pub(super) async fn insert(
         == 1)
 }
 
-pub(super) async fn record_lifecycle(
+pub(in crate::tenancy) async fn record_lifecycle(
     db: &impl ConnectionTrait,
-    key: &Key<'_>,
-    execution: &ExecutionId,
-    first_output: Option<DateTime<Utc>>,
-    terminal: DateTime<Utc>,
-) -> Result<bool, DbErr> {
-    let terminal = terminal.to_rfc3339();
+    identity: &Identity,
+    lifecycle: &NamedLifecycle,
+) -> anyhow::Result<()> {
+    let key = Key {
+        installation: &identity.installation,
+        tenant: &identity.tenant,
+        principal: &identity.principal,
+        id: identity.correlation.as_str(),
+    };
+    let binding = || {
+        key.condition()
+            .add(Expr::col(Alias::new("internal_id")).eq(identity.execution.as_str()))
+    };
+    let backend = db.get_database_backend();
+    let query = Query::select()
+        .from(Alias::new(TABLE))
+        .column(Alias::new("observed_at"))
+        .cond_where(binding())
+        .to_owned();
+    let first = lifecycle.first_output_at.get().copied();
+    let Some(row) = db.query_one(backend.build(&query)).await? else {
+        // The underlying execution may finish without winning admission.
+        anyhow::ensure!(first.is_none(), "named output without an admission");
+        return Ok(());
+    };
+    let accepted: String = row.try_get("", "observed_at")?;
+    let accepted = DateTime::parse_from_rfc3339(&accepted)?.with_timezone(&Utc);
+    let first = first.map(|at| at.max(accepted));
+    let terminal = lifecycle
+        .terminal_at
+        .get()
+        .copied()
+        .ok_or_else(|| anyhow::anyhow!("named terminal observation missing"))?
+        .max(first.unwrap_or(accepted))
+        .to_rfc3339();
     let update = Query::update()
         .table(Alias::new(TABLE))
         .value(
             Alias::new("first_output_at"),
-            first_output.map(|at| at.to_rfc3339()),
+            first.map(|at| at.to_rfc3339()),
         )
         .value(Alias::new("terminal_at"), terminal.clone())
-        .cond_where(key.condition())
-        .and_where(Expr::col(Alias::new("internal_id")).eq(execution.as_str()))
+        .cond_where(binding())
         .cond_where(
             Condition::any()
                 .add(Expr::col(Alias::new("terminal_at")).is_null())
                 .add(Expr::col(Alias::new("terminal_at")).eq(terminal)),
         )
         .to_owned();
-    Ok(db
-        .execute(db.get_database_backend().build(&update))
-        .await?
-        .rows_affected()
-        == 1)
+    anyhow::ensure!(
+        db.execute(backend.build(&update)).await?.rows_affected() == 1,
+        "original named lifecycle missing or changed"
+    );
+    Ok(())
 }
 
 /// Reserve receipt revision one for the recorded uncertainty when the original
