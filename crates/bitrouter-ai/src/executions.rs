@@ -3,6 +3,8 @@
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::value::RawValue;
 
+pub mod deployment;
+
 macro_rules! strict_strings {
     ($name:ident, $($wire:pat => $variant:ident),+ $(,)?) => {
         impl<'de> Deserialize<'de> for $name {
@@ -410,25 +412,23 @@ impl Output {
                     ),
                     Protocol::ChatCompletions => false,
                 };
-                if let (Some(event), Some(kind)) = (self.event.as_deref(), kind) {
-                    if (is_terminal(event) || is_terminal(kind)) && event != kind {
-                        return false;
-                    }
+                if let (Some(event), Some(kind)) = (self.event.as_deref(), kind)
+                    && (is_terminal(event) || is_terminal(kind))
+                    && event != kind
+                {
+                    return false;
                 }
                 let event = self.event.as_deref().or(kind);
-                if let (Protocol::Responses, Some(kind)) = (protocol, event) {
-                    if let Some(status) =
+                if let (Protocol::Responses, Some(kind)) = (protocol, event)
+                    && let Some(status) =
                         kind.strip_prefix("response.").filter(|_| is_terminal(kind))
-                    {
-                        if field
-                            .response
-                            .as_ref()
-                            .and_then(|response| response.status.as_deref())
-                            != Some(status)
-                        {
-                            return false;
-                        }
-                    }
+                    && field
+                        .response
+                        .as_ref()
+                        .and_then(|response| response.status.as_deref())
+                        != Some(status)
+                {
+                    return false;
                 }
                 event.is_some_and(is_terminal)
             }
