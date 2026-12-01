@@ -125,6 +125,14 @@ async fn named_chat_writes_original_terminal_before_committed_receipt() -> Resul
                 && lifecycle.accepted_at.is_some()
                 && lifecycle.ended_at.is_some()
         );
+        let time = |value: Option<&str>| -> Result<_> {
+            Ok(chrono::DateTime::parse_from_rfc3339(
+                value.context("lifecycle timestamp")?,
+            )?)
+        };
+        let first_output = time(lifecycle.first_output_at.as_deref())?;
+        ensure!(time(lifecycle.accepted_at.as_deref())? <= first_output);
+        ensure!(first_output <= time(lifecycle.ended_at.as_deref())?);
         ensure!(client.fence_execution(TEST_ID).await? == queried);
         ensure!(client.fence_execution("preempted").await?.state == State::Fenced);
         let refused = client.put_execution("preempted", &request, None).await;

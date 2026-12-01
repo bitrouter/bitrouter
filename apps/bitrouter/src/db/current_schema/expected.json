@@ -2348,6 +2348,14 @@
         "binary": false,
         "automatic": false,
         "default": null
+      },
+      {
+        "name": "terminal_at",
+        "kind": "varchar(48)",
+        "nullable": true,
+        "binary": false,
+        "automatic": false,
+        "default": null
       }
     ],
     "primary": [

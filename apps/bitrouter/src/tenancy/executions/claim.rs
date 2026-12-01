@@ -41,10 +41,6 @@ pub(super) enum Action {
         configuration: RevisionId,
     },
     Fence,
-    ObserveOutput {
-        execution: ExecutionId,
-        at: DateTime<Utc>,
-    },
     ObserveUncertainty {
         execution: ExecutionId,
         current_instance: InstanceId,
@@ -67,15 +63,12 @@ impl Action {
         match self {
             Self::Admit { .. } | Self::RecordPossibleAttempts { .. } => Operation::Submit,
             Self::Fence => Operation::Fence,
-            Self::ObserveOutput { .. } | Self::ObserveUncertainty { .. } => Operation::Read,
+            Self::ObserveUncertainty { .. } => Operation::Read,
         }
     }
 
     fn safety(&self) -> bool {
-        matches!(
-            self,
-            Self::Fence | Self::ObserveOutput { .. } | Self::ObserveUncertainty { .. }
-        )
+        matches!(self, Self::Fence | Self::ObserveUncertainty { .. })
     }
 }
 
@@ -159,15 +152,6 @@ impl Worker {
                 }
                 return Err(storage());
             }
-            if let Action::ObserveOutput { execution, at } = &job.action {
-                if store::observe_output(&tx, &key, execution, *at)
-                    .await
-                    .map_err(|_| storage())?
-                {
-                    return Ok(Disposition::Observed);
-                }
-                return Err(storage());
-            }
             if let Action::ObserveUncertainty {
                 execution,
                 current_instance,
@@ -229,14 +213,13 @@ impl Worker {
                     execution: execution.clone(),
                     accepted_at: now,
                     first_output_at: None,
+                    terminal_at: None,
                     admitted_instance: instance.clone(),
                     configuration_revision: configuration.clone(),
                     uncertainty_observed_at: None,
                     possible_attempts: Vec::new(),
                 },
-                Action::ObserveOutput { .. }
-                | Action::ObserveUncertainty { .. }
-                | Action::RecordPossibleAttempts { .. } => {
+                Action::ObserveUncertainty { .. } | Action::RecordPossibleAttempts { .. } => {
                     return Err(storage());
                 }
                 Action::Fence => Claim::Fenced { fenced_at: now },

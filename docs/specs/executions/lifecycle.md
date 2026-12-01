@@ -18,13 +18,12 @@ The object contains exactly these required fields.
 | `ended_at` | UTC RFC 3339 timestamp when Core prepared the terminal observation, or null while work is pending, fenced, or unknown. |
 | `fenced_at` | UTC RFC 3339 timestamp of the successful first-admission fence decision, or null for admitted work. |
 
-A successful read only returns already committed decisions and the observation
-timestamp covered by the committed receipt. The admission timestamp is taken at
-the decision before any provider send. The end timestamp records Core's
-observation. It does not give the provider's wall clock time, the first response
-time, or proof of delivery to the external client. Core can return this timestamp
-for failed work with qualified terminal evidence. An unknown outcome does not
-prove upstream termination.
+Core records admission at the decision before any provider send. It commits its
+precise output and terminal observation timestamps in the same transaction as the
+terminal receipt. These times describe Core's observations. Provider wall-clock
+time and external client delivery require their own evidence. Core can return an
+end timestamp for failed work with qualified terminal evidence. An unknown
+outcome leaves upstream termination unproven.
 
 The path uses the same error envelope and access rules as the execution view.
 A deployment that supports the base API can omit this additional read, in which

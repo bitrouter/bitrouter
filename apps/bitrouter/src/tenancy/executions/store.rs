@@ -34,6 +34,7 @@ pub(in crate::tenancy) enum Claim {
         execution: ExecutionId,
         accepted_at: DateTime<Utc>,
         first_output_at: Option<DateTime<Utc>>,
+        terminal_at: Option<DateTime<Utc>>,
         admitted_instance: InstanceId,
         configuration_revision: RevisionId,
         uncertainty_observed_at: Option<DateTime<Utc>>,
@@ -74,6 +75,7 @@ pub(super) async fn get(db: &impl ConnectionTrait, key: &Key<'_>) -> Result<Opti
                 "internal_id",
                 "observed_at",
                 "first_output_at",
+                "terminal_at",
                 "admitted_instance",
                 "configuration_revision",
                 "uncertainty_observed_at",
@@ -156,18 +158,28 @@ pub(super) async fn insert(
         == 1)
 }
 
-pub(super) async fn observe_output(
+pub(super) async fn record_lifecycle(
     db: &impl ConnectionTrait,
     key: &Key<'_>,
     execution: &ExecutionId,
-    observed: DateTime<Utc>,
+    first_output: Option<DateTime<Utc>>,
+    terminal: DateTime<Utc>,
 ) -> Result<bool, DbErr> {
+    let terminal = terminal.to_rfc3339();
     let update = Query::update()
         .table(Alias::new(TABLE))
-        .value(Alias::new("first_output_at"), observed.to_rfc3339())
+        .value(
+            Alias::new("first_output_at"),
+            first_output.map(|at| at.to_rfc3339()),
+        )
+        .value(Alias::new("terminal_at"), terminal.clone())
         .cond_where(key.condition())
         .and_where(Expr::col(Alias::new("internal_id")).eq(execution.as_str()))
-        .and_where(Expr::col(Alias::new("first_output_at")).is_null())
+        .cond_where(
+            Condition::any()
+                .add(Expr::col(Alias::new("terminal_at")).is_null())
+                .add(Expr::col(Alias::new("terminal_at")).eq(terminal)),
+        )
         .to_owned();
     Ok(db
         .execute(db.get_database_backend().build(&update))
@@ -239,6 +251,7 @@ fn decode(row: QueryResult) -> Result<Claim, DbErr> {
     let execution: Option<String> = row.try_get("", "internal_id")?;
     let at: Option<String> = row.try_get("", "observed_at")?;
     let first: Option<String> = row.try_get("", "first_output_at")?;
+    let terminal: Option<String> = row.try_get("", "terminal_at")?;
     let instance: Option<String> = row.try_get("", "admitted_instance")?;
     let revision: Option<String> = row.try_get("", "configuration_revision")?;
     let uncertain: Option<String> = row.try_get("", "uncertainty_observed_at")?;
@@ -269,6 +282,7 @@ fn decode(row: QueryResult) -> Result<Claim, DbErr> {
                 execution: execution.try_into().map_err(|_| invalid())?,
                 accepted_at: time(&at)?,
                 first_output_at: first.as_deref().map(time).transpose()?,
+                terminal_at: terminal.as_deref().map(time).transpose()?,
                 admitted_instance: instance.try_into().map_err(|_| invalid())?,
                 configuration_revision: revision.try_into().map_err(|_| invalid())?,
                 uncertainty_observed_at: uncertain.as_deref().map(time).transpose()?,
@@ -276,14 +290,20 @@ fn decode(row: QueryResult) -> Result<Claim, DbErr> {
             })
         }
         (1, None, None, Some(at), None, None)
-            if first.is_none() && uncertain.is_none() && attempts.is_none() =>
+            if first.is_none()
+                && terminal.is_none()
+                && uncertain.is_none()
+                && attempts.is_none() =>
         {
             Ok(Claim::Fenced {
                 fenced_at: time(&at)?,
             })
         }
         (2, None, None, None, None, None)
-            if first.is_none() && uncertain.is_none() && attempts.is_none() =>
+            if first.is_none()
+                && terminal.is_none()
+                && uncertain.is_none()
+                && attempts.is_none() =>
         {
             Ok(Claim::Retired)
         }
@@ -317,6 +337,7 @@ mod tests {
             execution: ExecutionId::try_from("internal")?,
             accepted_at: at,
             first_output_at: None,
+            terminal_at: None,
             admitted_instance: "instance".try_into()?,
             configuration_revision: "configuration".try_into()?,
             uncertainty_observed_at: None,
@@ -415,6 +436,7 @@ async fn postgres_upgrade_and_concurrent_claims_use_the_same_catalog() -> anyhow
             execution: ExecutionId::try_from("internal")?,
             accepted_at: at,
             first_output_at: None,
+            terminal_at: None,
             admitted_instance: "instance".try_into()?,
             configuration_revision: "configuration".try_into()?,
             uncertainty_observed_at: None,

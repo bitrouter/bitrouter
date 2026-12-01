@@ -144,7 +144,6 @@ pub(crate) struct TenantExecution {
     rejection: Mutex<Option<ErrorCode>>,
     hop: Mutex<Option<Arc<super::operational::Hop>>>,
     google_chat: google_chat::Contexts,
-    named_output: std::sync::OnceLock<Arc<super::executions::output::OutputChannel>>,
     preparation_claimed: AtomicBool,
     entered: AtomicBool,
     #[cfg(feature = "eval-publication")]
@@ -566,7 +565,6 @@ impl Service {
             rejection: Mutex::new(None),
             hop: Mutex::new(None),
             google_chat: Default::default(),
-            named_output: std::sync::OnceLock::new(),
             preparation_claimed: AtomicBool::new(false),
             entered: AtomicBool::new(false),
             #[cfg(feature = "eval-publication")]
@@ -765,13 +763,16 @@ impl TenantExecution {
         &self,
         output: Arc<super::executions::output::OutputChannel>,
     ) -> Result<(), ErrorCode> {
-        self.named_output
+        self.receipt
+            .get()
+            .ok_or(ErrorCode::StorageUnavailable)?
+            .named_output
             .set(output)
             .map_err(|_| ErrorCode::CapabilityMismatch)
     }
 
     pub(crate) fn named_output(&self) -> Option<&Arc<super::executions::output::OutputChannel>> {
-        self.named_output.get()
+        self.receipt.get()?.named_output.get()
     }
 
     /// Persist the actual armed attempts of a caller-addressed execution.

@@ -363,6 +363,7 @@ async fn submit(
         Duration::from_secs(service.execution_settings.stream_idle_timeout_secs),
         owner.clone(),
         id.clone(),
+        accepted_at,
     );
     let output = Arc::new(output);
     execution.set_named_output(output.clone())?;
@@ -376,14 +377,6 @@ async fn submit(
             tracing::debug!(execution_id = %execution.id(), %error, "named execution finished without a delivery permit");
             if let Err(error) = execution.terminal_receipt(Outcome::Failed).await {
                 tracing::debug!(%error, "named execution terminal facts await recovery");
-            }
-        }
-        if let Some(at) = output.first_output() {
-            let recorded = claim::execute(&run_service, owner.clone(), original.clone(), Action::ObserveOutput {
-                execution: execution.id().clone(), at,
-            }).await;
-            if recorded.is_err() {
-                tracing::debug!(execution_id=%execution.id(), "named execution output time unavailable");
             }
         }
         if owner.check(&run_service.authority, Operation::Read).is_ok()
@@ -457,7 +450,8 @@ async fn view(
         Claim::Admitted {
             execution,
             accepted_at,
-            first_output_at,
+            mut first_output_at,
+            mut terminal_at,
             admitted_instance,
             configuration_revision,
             uncertainty_observed_at,
@@ -491,6 +485,21 @@ async fn view(
                         }
                     }
                     _ => return Err(unavailable()),
+                }
+            }
+            if terminal.is_some() && terminal_at.is_none() {
+                // The canonical receipt can commit after the initial claim
+                // read. Its named lifecycle was written in the same transaction.
+                if let Some(Claim::Admitted {
+                    first_output_at: observed,
+                    terminal_at: ended,
+                    uncertainty_observed_at,
+                    ..
+                }) = lookup(service, owner, id).await?
+                {
+                    first_output_at = observed;
+                    terminal_at = ended;
+                    uncertain |= uncertainty_observed_at.is_some();
                 }
             }
             let accepted_at = Some(accepted_at.to_rfc3339());
@@ -551,8 +560,11 @@ async fn view(
                         facts.revision = 2;
                     }
                     let state = State::from(facts.state);
-                    let ended_at =
-                        (state != State::Unknown).then(|| source.recorded_at.as_str().to_owned());
+                    let ended_at = if state == State::Unknown {
+                        None
+                    } else {
+                        Some(terminal_at.ok_or_else(unavailable)?.to_rfc3339())
+                    };
                     (
                         state,
                         Some(facts),

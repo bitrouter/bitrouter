@@ -12,6 +12,7 @@ use super::{
     claim::{self, Action, Disposition},
     projection,
     routing::protocols,
+    store,
 };
 use crate::tenancy::{Service, execution::TenantExecution};
 use axum::body::Bytes;
@@ -28,6 +29,7 @@ pub(crate) struct OutputChannel {
     sender: mpsc::Sender<Bytes>,
     owner: Arc<Owner>,
     id: String,
+    accepted_at: chrono::DateTime<chrono::Utc>,
     protocol: Protocol,
     idle: Duration,
     failed: AtomicBool,
@@ -42,6 +44,7 @@ impl OutputChannel {
         idle: Duration,
         owner: Arc<Owner>,
         id: String,
+        accepted_at: chrono::DateTime<chrono::Utc>,
     ) -> (Self, mpsc::Receiver<Bytes>) {
         let (sender, receiver) = mpsc::channel(1);
         (
@@ -49,6 +52,7 @@ impl OutputChannel {
                 sender,
                 owner,
                 id,
+                accepted_at,
                 protocol,
                 idle,
                 failed: AtomicBool::new(false),
@@ -135,8 +139,26 @@ impl OutputChannel {
         }
     }
 
-    pub(super) fn first_output(&self) -> Option<chrono::DateTime<chrono::Utc>> {
-        self.first_output.get().copied()
+    pub(in crate::tenancy) async fn persist_lifecycle(
+        &self,
+        transaction: &sea_orm::DatabaseTransaction,
+        execution: &bitrouter_ai::tenancy::identity::ExecutionId,
+        terminal_at: chrono::DateTime<chrono::Utc>,
+    ) -> anyhow::Result<()> {
+        let first = self.first_output.get().copied();
+        let terminal_at = terminal_at.max(first.unwrap_or(self.accepted_at));
+        anyhow::ensure!(
+            store::record_lifecycle(
+                transaction,
+                &self.owner.key(&self.id),
+                execution,
+                first,
+                terminal_at
+            )
+            .await?,
+            "original named lifecycle missing or changed"
+        );
+        Ok(())
     }
 
     pub(crate) fn capture_json(&self, data: &str) -> crate::gateway::error::Result<()> {
@@ -193,7 +215,8 @@ impl OutputChannel {
             self.failed.store(true, Ordering::Release);
             return;
         }
-        self.first_output.get_or_init(chrono::Utc::now);
+        self.first_output
+            .get_or_init(|| chrono::Utc::now().max(self.accepted_at));
         if self.frame("output", &output).await && output.terminal.is_some() {
             self.terminal.store(true, Ordering::Release);
         }

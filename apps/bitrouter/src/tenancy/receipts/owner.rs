@@ -36,6 +36,9 @@ enum Phase {
 
 pub(crate) struct Owner {
     pub(in crate::tenancy) identity: Identity,
+    pub(in crate::tenancy) named_output:
+        std::sync::OnceLock<Arc<crate::tenancy::executions::output::OutputChannel>>,
+    pub(in crate::tenancy) named_terminal_at: std::sync::OnceLock<chrono::DateTime<chrono::Utc>>,
     pub(in crate::tenancy) intent: std::sync::OnceLock<Arc<super::ordered::intent::Intent>>,
     pub(in crate::tenancy) intent_ready: std::sync::atomic::AtomicBool,
     pub(in crate::tenancy) observation: crate::telemetry::receipt_latency::Timing,
@@ -80,6 +83,8 @@ impl Owner {
         let (deadline, cancelled, settings, observation) = observed_deadline;
         Arc::new(Self {
             identity,
+            named_output: std::sync::OnceLock::new(),
+            named_terminal_at: std::sync::OnceLock::new(),
             intent: std::sync::OnceLock::new(),
             intent_ready: std::sync::atomic::AtomicBool::new(false),
             observation,
@@ -594,6 +599,10 @@ impl Owner {
         } else {
             ReceiptState::Incomplete
         };
+        let terminal_at = chrono::Utc::now();
+        let recorded_at = terminal_at
+            .to_rfc3339_opts(chrono::SecondsFormat::Secs, true)
+            .try_into()?;
         let terminal = if let Some((selection, attempt_limit)) = &self.identity.ordered {
             anyhow::ensure!(auxiliary.is_empty(), "ordered receipt auxiliary work");
             anyhow::ensure!(
@@ -640,9 +649,7 @@ impl Owner {
                 outcome: if unknown { Outcome::Unknown } else { outcome },
                 attempts,
                 usage: frozen.usage,
-                recorded_at: chrono::Utc::now()
-                    .to_rfc3339_opts(chrono::SecondsFormat::Secs, true)
-                    .try_into()?,
+                recorded_at,
             };
             let document = frozen.usage_evidence.document(&receipt);
             Terminal::Ordered(Arc::new(super::ordered::CandidateV2::new(
@@ -667,9 +674,7 @@ impl Owner {
                 outcome,
                 attempts: frozen.attempts,
                 usage: frozen.usage,
-                recorded_at: chrono::Utc::now()
-                    .to_rfc3339_opts(chrono::SecondsFormat::Secs, true)
-                    .try_into()?,
+                recorded_at,
             };
             Terminal::Strict(Arc::new(
                 Candidate::captured(
@@ -693,6 +698,11 @@ impl Owner {
             matches!(*phase, Phase::Queued(_)),
             "receipt terminal phase conflict"
         );
+        if self.named_output.get().is_some() {
+            self.named_terminal_at
+                .set(terminal_at)
+                .map_err(|_| anyhow::anyhow!("named terminal already prepared"))?;
+        }
         *phase = Phase::Prepared(candidate.clone());
         Ok(candidate)
     }
