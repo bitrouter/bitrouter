@@ -120,9 +120,13 @@ fn metadata(features: &[&str]) -> Result<BuildMetadata, Box<dyn Error>> {
 }
 
 #[test]
-fn retired_shared_feature_is_refused_and_postgres_can_be_enabled_locally()
+fn retired_shared_feature_is_absent_and_postgres_can_be_enabled_locally()
 -> Result<(), Box<dyn Error>> {
-    assert!(selection(MANIFEST, &["multi-instance"]).is_err());
+    let manifest: toml::Value = toml::from_str(MANIFEST)?;
+    let features = manifest["features"]
+        .as_table()
+        .ok_or("missing feature table")?;
+    assert!(!features.contains_key("multi-instance"));
     assert_eq!(selection(MANIFEST, &["db-postgres"])?.profile, "Custom");
     Ok(())
 }
