@@ -7,6 +7,8 @@ use bitrouter_sdk::gateway::{
 };
 use futures::StreamExt;
 
+mod timing;
+
 const TEST_ID: &str = "ex_named_receipt";
 const PROTOCOL: &str = "chat_completions";
 #[cfg(unix)]
