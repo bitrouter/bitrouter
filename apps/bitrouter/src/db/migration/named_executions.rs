@@ -20,7 +20,7 @@ pub(crate) async fn available(db: &impl ConnectionTrait) -> Result<bool, DbErr> 
         .is_some())
 }
 
-pub(super) async fn install(db: &impl ConnectionTrait) -> Result<(), DbErr> {
+pub(crate) async fn install(db: &impl ConnectionTrait) -> Result<(), DbErr> {
     let backend = db.get_database_backend();
     if backend == DatabaseBackend::MySql || available(db).await? {
         return Ok(());
