@@ -2242,6 +2242,93 @@
     "indexes": []
   },
   {
+    "name": "tenancy_named_executions",
+    "owned_only": true,
+    "columns": [
+      {
+        "name": "installation_id",
+        "kind": "varchar(128)",
+        "nullable": false,
+        "binary": true,
+        "automatic": false,
+        "default": null
+      },
+      {
+        "name": "tenant_id",
+        "kind": "varchar(128)",
+        "nullable": false,
+        "binary": true,
+        "automatic": false,
+        "default": null
+      },
+      {
+        "name": "principal_id",
+        "kind": "varchar(128)",
+        "nullable": false,
+        "binary": true,
+        "automatic": false,
+        "default": null
+      },
+      {
+        "name": "caller_id",
+        "kind": "varchar(128)",
+        "nullable": false,
+        "binary": true,
+        "automatic": false,
+        "default": null
+      },
+      {
+        "name": "state",
+        "kind": "varchar(16)",
+        "nullable": false,
+        "binary": true,
+        "automatic": false,
+        "default": null
+      },
+      {
+        "name": "fingerprint",
+        "kind": "varchar(64)",
+        "nullable": true,
+        "binary": true,
+        "automatic": false,
+        "default": null
+      },
+      {
+        "name": "internal_id",
+        "kind": "varchar(128)",
+        "nullable": true,
+        "binary": true,
+        "automatic": false,
+        "default": null
+      },
+      {
+        "name": "observed_at",
+        "kind": "varchar(48)",
+        "nullable": true,
+        "binary": false,
+        "automatic": false,
+        "default": null
+      }
+    ],
+    "primary": [
+      "installation_id",
+      "tenant_id",
+      "principal_id",
+      "caller_id"
+    ],
+    "unique": [
+      [
+        "installation_id",
+        "internal_id"
+      ]
+    ],
+    "foreign": [],
+    "checks": [
+      "((\"state\" = 'admitted' AND \"fingerprint\" IS NOT NULL AND \"internal_id\" IS NOT NULL AND \"observed_at\" IS NOT NULL) OR (\"state\" = 'fenced' AND \"fingerprint\" IS NULL AND \"internal_id\" IS NULL AND \"observed_at\" IS NOT NULL) OR (\"state\" = 'retired' AND \"fingerprint\" IS NULL AND \"internal_id\" IS NULL AND \"observed_at\" IS NULL))"
+    ],
+    "indexes": []
+  },
+  {
     "name": "tenancy_oauth_slots",
     "columns": [
       {

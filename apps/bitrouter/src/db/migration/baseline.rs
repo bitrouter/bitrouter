@@ -50,6 +50,14 @@ pub(super) async fn open(connection: SchemaManagerConnection<'_>) -> Result<(), 
             super::capacity::upgrade(&tx)
                 .await
                 .map_err(|error| DbErr::Custom(format!("capacity upgrade: {error:#}")))?;
+            super::named_executions::install(&tx).await?;
+            return validate(&tx).await;
+        }
+        if state == State::PreExecutions {
+            if tx.get_database_backend() != DatabaseBackend::Sqlite {
+                crate::db::current_schema::validate_pre_executions(&tx).await?;
+            }
+            super::named_executions::upgrade(&tx).await?;
             return validate(&tx).await;
         }
         if tx.get_database_backend() == DatabaseBackend::Sqlite {

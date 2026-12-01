@@ -13,6 +13,8 @@ mod directory;
 mod error;
 pub(crate) mod eval;
 pub(crate) mod execution;
+#[cfg(test)]
+mod executions;
 pub(crate) mod http;
 mod model;
 mod mutation;
