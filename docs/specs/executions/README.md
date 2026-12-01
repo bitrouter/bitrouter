@@ -97,7 +97,10 @@ For example, send the following body to `PUT /v1beta/executions/ex_781` with
   `routing.policy` selects an immutable policy revision. `routing.targets`
   selects an ordered list of 1–64 distinct immutable deployments. These two
   alternatives are exclusive. A singleton authorizes only that deployment.
-  Every target must support the requested model, protocol and required features.
+  The targets must belong to one published configuration and route revision,
+  with the same admission mode. Every target must support the requested model,
+  protocol and required features. An incompatible list fails before dispatch
+  with `422 unsupported_input`.
   Fallback to a later entry requires evidence that the prior attempt can safely
   be replaced, within the authorized limits and before incompatible public
   output or tool effects. Ambiguous dispatch MUST NOT trigger fallback.
