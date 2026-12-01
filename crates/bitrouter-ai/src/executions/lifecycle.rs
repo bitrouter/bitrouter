@@ -37,6 +37,9 @@ pub struct Facts {
     /// Core's first-admission decision time. This does not certify provider start.
     #[serde(deserialize_with = "super::nullable")]
     pub accepted_at: Option<String>,
+    /// Time Core first observed valid native output, if recorded.
+    #[serde(deserialize_with = "super::nullable")]
+    pub first_output_at: Option<String>,
     /// Core's observation time for a settled terminal. Unknown work has no ended time.
     #[serde(deserialize_with = "super::nullable")]
     pub ended_at: Option<String>,

@@ -13,6 +13,7 @@ The object contains exactly these required fields.
 | `spec_version` | The exact string `executions-lifecycle/1.0.0-beta.1`. |
 | `execution` | The full `executions/1.0.0-beta.1` view for the same ID. |
 | `accepted_at` | UTC RFC 3339 timestamp of Core's first admission decision, or null when a fence prevented admission. |
+| `first_output_at` | UTC RFC 3339 time Core first observed valid native output, or null if this milestone is unavailable. It proves that work had begun by that time. |
 | `ended_at` | UTC RFC 3339 timestamp when Core prepared the terminal observation, or null while work is pending, fenced, or unknown. |
 | `fenced_at` | UTC RFC 3339 timestamp of the successful first-admission fence decision, or null for admitted work. |
 
