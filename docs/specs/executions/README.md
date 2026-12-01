@@ -231,6 +231,9 @@ authorize the caller to use a different ID for a replacement.
 
 ## Execution facts and receipt feed
 
+The separately versioned [lifecycle read](lifecycle.md) can expose durable
+observation times to an authorized execution reader.
+
 A `View` has `accepted` or `running` while work is pending, `fenced` when first
 admission was prevented, and `succeeded`, `failed`, `cancelled` or `unknown`
 when reporting an observed outcome or uncertainty. Pending and fenced views

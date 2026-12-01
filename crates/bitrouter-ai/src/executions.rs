@@ -4,6 +4,7 @@ use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::value::RawValue;
 
 pub mod deployment;
+pub mod lifecycle;
 
 macro_rules! strict_strings {
     ($name:ident, $($wire:pat => $variant:ident),+ $(,)?) => {

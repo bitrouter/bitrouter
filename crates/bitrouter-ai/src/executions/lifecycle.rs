@@ -1,0 +1,67 @@
+//! Separately versioned lifecycle evidence for caller-addressed executions.
+
+use serde::{Deserialize, Serialize};
+
+use super::{Outcome, State, View};
+
+/// Version of the independently authorized lifecycle read.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+pub enum Version {
+    /// Initial durable observation contract.
+    #[serde(rename = "executions-lifecycle/1.0.0-beta.1")]
+    Beta1,
+}
+impl<'de> Deserialize<'de> for Version {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        if String::deserialize(d)? == "executions-lifecycle/1.0.0-beta.1" {
+            Ok(Self::Beta1)
+        } else {
+            Err(serde::de::Error::custom(
+                "unsupported execution lifecycle version",
+            ))
+        }
+    }
+}
+
+/// Durable observations on the original named execution. Times use UTC RFC 3339.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Facts {
+    /// Exact lifecycle evidence contract.
+    pub spec_version: Version,
+    /// Owner-scoped beta execution and its latest receipt.
+    pub execution: View,
+    /// Core's first-admission decision time. This does not certify provider start.
+    #[serde(deserialize_with = "super::nullable")]
+    pub accepted_at: Option<String>,
+    /// Core's observation time for a settled terminal. Unknown work has no ended time.
+    #[serde(deserialize_with = "super::nullable")]
+    pub ended_at: Option<String>,
+    /// Core's decision time to durably prevent first admission.
+    #[serde(deserialize_with = "super::nullable")]
+    pub fenced_at: Option<String>,
+}
+
+impl Facts {
+    /// Check versioned receipt linkage and the state-specific evidence shape.
+    pub fn matches(&self, id: &str) -> bool {
+        self.execution.matches(id)
+            && match self.execution.state {
+                State::Fenced => {
+                    self.fenced_at.is_some()
+                        && self.accepted_at.is_none()
+                        && self.ended_at.is_none()
+                }
+                _ => {
+                    self.accepted_at.is_some()
+                        && self.fenced_at.is_none()
+                        && (self.ended_at.is_some()
+                            == self
+                                .execution
+                                .receipt
+                                .as_ref()
+                                .is_some_and(|receipt| receipt.state != Outcome::Unknown))
+                }
+            }
+    }
+}
