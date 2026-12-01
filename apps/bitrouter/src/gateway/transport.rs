@@ -1,7 +1,7 @@
 //! Bounded HTTP transport, separate from execution custody.
 //!
-//! Shared HTTP/1 connections serve one request. Local tenancy preserves reuse,
-//! admitting the next request only after the previous response has flushed.
+//! Local tenancy reuses connections and admits the next HTTP/1 request after
+//! the previous response has flushed.
 //! Optional HTTP/2 multiplexes bounded streams through the same Router.
 
 mod body;

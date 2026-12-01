@@ -188,10 +188,6 @@ async fn validate_inner(db: &impl ConnectionTrait, legacy: bool) -> Result<()> {
         expected.iter().all(|table| names.contains(&table.name)),
         "missing current table"
     );
-    let ordinary = expected
-        .iter()
-        .map(|table| table.name.as_str())
-        .collect::<BTreeSet<_>>();
     let optional_names = [
         "tenancy_provider_technical_facts",
         "tenancy_provider_technical_schema",
@@ -209,27 +205,22 @@ async fn validate_inner(db: &impl ConnectionTrait, legacy: bool) -> Result<()> {
             .map(str::to_owned)
             .collect::<BTreeSet<_>>()
     };
-    let extra = names
-        .iter()
-        .any(|name| !ordinary.contains(name.as_str()) && !optional_tables.contains(name.as_str()));
-    let (mut shared_tables, shared_sequences) = shared_composition(db, extra).await?;
-    shared_tables.extend(optional_tables);
     ensure!(
-        names.len() == expected.len() + shared_tables.len()
-            && shared_tables.iter().all(|name| names.contains(name)),
-        "foreign table outside validated composition"
+        names.len() == expected.len() + optional_tables.len()
+            && optional_tables.iter().all(|name| names.contains(name)),
+        "foreign table in single-instance server schema"
     );
     let mut columns: BTreeMap<String, Vec<QueryResult>> = BTreeMap::new();
     for row in rows(db, catalog::columns(backend)).await? {
         let table: String = row.try_get("", "table_name")?;
-        if !shared_tables.contains(&table) {
+        if !optional_tables.contains(&table) {
             columns.entry(table).or_default().push(row);
         }
     }
     let mut indexes: BTreeMap<String, BTreeMap<String, ObservedIndex>> = BTreeMap::new();
     for row in rows(db, catalog::indexes(backend)).await? {
         let table: String = row.try_get("", "table_name")?;
-        if shared_tables.contains(&table) {
+        if optional_tables.contains(&table) {
             continue;
         }
         let name: String = row.try_get("", "index_name")?;
@@ -246,7 +237,7 @@ async fn validate_inner(db: &impl ConnectionTrait, legacy: bool) -> Result<()> {
     let mut constraints: BTreeMap<String, BTreeMap<String, Constraint>> = BTreeMap::new();
     for row in rows(db, catalog::constraints(backend)).await? {
         let table: String = row.try_get("", "table_name")?;
-        if shared_tables.contains(&table) {
+        if optional_tables.contains(&table) {
             continue;
         }
         let name: String = row.try_get("", "constraint_name")?;
@@ -327,9 +318,6 @@ async fn validate_inner(db: &impl ConnectionTrait, legacy: bool) -> Result<()> {
                 row.try_get::<String>("", "table_name")?,
                 row.try_get::<String>("", "column_name")?,
             );
-            if shared_sequences.contains(&identity) {
-                continue;
-            }
             ensure!(
                 row.try_get::<String>("", "compatible")? == "yes",
                 "invalid sequence definition"
@@ -341,19 +329,6 @@ async fn validate_inner(db: &impl ConnectionTrait, legacy: bool) -> Result<()> {
     Ok(())
 }
 
-async fn shared_composition(
-    db: &impl ConnectionTrait,
-    extra: bool,
-) -> Result<(BTreeSet<String>, BTreeSet<(String, String)>)> {
-    if !extra {
-        return Ok(Default::default());
-    }
-    ensure!(
-        db.get_database_backend() == DatabaseBackend::Postgres,
-        "foreign tables in ordinary server schema"
-    );
-    anyhow::bail!("shared schema composition requires the shared gateway profile")
-}
 fn kind(backend: DatabaseBackend, column: &Column) -> String {
     if backend == DatabaseBackend::Postgres {
         return column.kind.replacen("varchar", "character varying", 1);

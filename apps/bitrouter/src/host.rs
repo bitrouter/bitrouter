@@ -173,7 +173,6 @@ pub(crate) async fn serve_cli(
 
 /// Reject cold shared startup before a local launcher creates files or children.
 /// A verified running local owner can be reused without parsing saved edits.
-/// Shared services use foreground serve.
 pub(crate) async fn validate_local_daemon_source(
     source: &crate::paths::ConfigSource,
 ) -> Result<()> {

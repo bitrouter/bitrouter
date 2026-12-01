@@ -112,6 +112,12 @@ fn local_input(text: &str, lookup: impl Fn(&str) -> Option<String>) -> Result<Lo
     );
     let document: serde_json::Value = serde_saphyr::from_str(&resolved)
         .map_err(|_| anyhow::anyhow!("invalid expanded local configuration"))?;
+    if let Some(state) = document.get("gateway_state") {
+        ensure!(
+            state.get("mode").and_then(serde_json::Value::as_str) == Some("local"),
+            "environment substitution must preserve local gateway mode"
+        );
+    }
     Ok(LocalInput {
         config: super::parse_resolved(&resolved)?,
         document,
@@ -147,13 +153,13 @@ mod tests {
             "database: {url: 'postgres://localhost/fixture'}\nserver:\n  listen: ${LISTEN}\n";
         let injected = "127.0.0.1:4356\ngateway_state:\n  mode: shared\n  namespace: injected\n  deployment_key_env: INJECTED_KEY\n";
         let expanded = super::super::substitute_with(text, |_| Some(injected.into()))?;
-        super::super::parse_resolved(&expanded)?;
+        assert!(super::super::parse_resolved(&expanded).is_err());
         let error = parse_with(text, |_| Some(injected.into()))
             .err()
             .context("injected shared mode was accepted")?;
         assert_eq!(
             error.to_string(),
-            "environment substitution cannot select shared gateway mode"
+            "environment substitution must preserve local gateway mode"
         );
         Ok(())
     }

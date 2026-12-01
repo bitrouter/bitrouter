@@ -76,7 +76,7 @@ pub struct Config {
     pub upstream: UpstreamConfig,
     /// Database connection settings.
     pub database: DatabaseConfig,
-    /// Explicit local or shared gateway authority. A database URL does not opt in.
+    /// Single-instance gateway authority mode. Defaults to local.
     pub gateway_state: gateway_state::GatewayStateConfig,
     /// Generic evaluation exchange authorities and admission scopes.
     pub eval: EvalConfig,
