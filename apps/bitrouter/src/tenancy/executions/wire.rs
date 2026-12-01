@@ -76,7 +76,7 @@ pub(super) fn accepts_events(headers: &HeaderMap) -> bool {
     }
     // More specific media ranges override wildcards, including an explicit q=0.
     // https://www.rfc-editor.org/rfc/rfc9110.html#section-12.5.1
-    let mut candidates = [None::<bool>; 3];
+    let mut candidates = [None::<bool>; 6];
     for value in values {
         let Ok(value) = value.to_str() else {
             return false;
@@ -94,25 +94,32 @@ pub(super) fn accepts_events(headers: &HeaderMap) -> bool {
                 continue;
             };
             let mut accepted = true;
+            let mut charset = false;
+            let mut matches = true;
             for parameter in parts {
                 let Some((name, value)) = parameter.split_once('=') else {
-                    accepted = false;
+                    matches = false;
                     break;
                 };
                 if name.trim().eq_ignore_ascii_case("q") {
                     accepted = quality(value.trim()).is_some_and(|value| value > 0);
                     break;
                 }
-                // Core advertises UTF-8 and no other media parameters.
+                // SSE is UTF-8. A nonmatching media parameter does not block
+                // a less specific range from accepting this representation.
                 if !name.trim().eq_ignore_ascii_case("charset")
                     || !value.trim().trim_matches('"').eq_ignore_ascii_case("utf-8")
+                    || charset
                 {
-                    accepted = false;
+                    matches = false;
                     break;
                 }
+                charset = true;
             }
-            let current = candidates[index].get_or_insert(false);
-            *current |= accepted;
+            if matches {
+                let current = candidates[2 * index + usize::from(charset)].get_or_insert(false);
+                *current |= accepted;
+            }
         }
     }
     candidates
@@ -155,6 +162,11 @@ mod tests {
             ("*/*, text/event-stream;q=0", false),
             ("text/event-stream; charset=utf-8; q=0.1", true),
             ("text/event-stream;q=1.001", false),
+            ("text/event-stream;charset=iso-8859-1, */*;q=1", true),
+            (
+                "text/event-stream;q=1,text/event-stream;charset=utf-8;q=0",
+                false,
+            ),
         ] {
             headers.insert(header::ACCEPT, value.parse()?);
             assert_eq!(accepts_events(&headers), accepted, "{value}");

@@ -2324,7 +2324,7 @@
     ],
     "foreign": [],
     "checks": [
-      "((\"state\" = 'admitted' AND \"fingerprint\" IS NOT NULL AND \"internal_id\" IS NOT NULL AND \"observed_at\" IS NOT NULL) OR (\"state\" = 'fenced' AND \"fingerprint\" IS NULL AND \"internal_id\" IS NULL AND \"observed_at\" IS NOT NULL) OR (\"state\" = 'retired' AND \"fingerprint\" IS NULL AND \"internal_id\" IS NULL AND \"observed_at\" IS NULL))"
+      "(\"state\" IN ('admitted', 'fenced', 'retired'))"
     ],
     "indexes": []
   },
