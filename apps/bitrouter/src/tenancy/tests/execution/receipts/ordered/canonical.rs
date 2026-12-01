@@ -4,36 +4,6 @@ use bitrouter_ai::tenancy::generation_defaults::{
     ConfigurationDefaults, ENVELOPE_BODY_MEMBER, GenerationDefaultsEnvelope,
 };
 
-pub(super) fn provider_stream(protocol: &str, usage: Value) -> Result<String> {
-    let events = match protocol {
-        "messages" => vec![
-            json!({"type":"message_start","message":{"id":"msg_receipts","type":"message","role":"assistant","model":"model-0","content":[],"stop_reason":null,"stop_sequence":null,"usage":usage}}),
-            json!({"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}),
-            json!({"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"receipt reply"}}),
-            json!({"type":"content_block_stop","index":0}),
-            json!({"type":"message_delta","delta":{"stop_reason":"end_turn","stop_sequence":null},"usage":{"output_tokens":7}}),
-            json!({"type":"message_stop"}),
-        ],
-        "responses" => vec![
-            json!({"type":"response.created","response":{"id":"resp_receipts","status":"in_progress"}}),
-            json!({"type":"response.output_text.delta","delta":"receipt reply"}),
-            json!({"type":"response.completed","response":json_response(protocol,usage)?}),
-        ],
-        _ => return super::super::wire::chat_stream(usage, true),
-    };
-    events
-        .iter()
-        .map(|event| {
-            Ok(format!(
-                "event: {}\ndata: {}\n\n",
-                event["type"].as_str().context("event type")?,
-                serde_json::to_string(event)?
-            ))
-        })
-        .collect::<Result<Vec<_>>>()
-        .map(|events| events.concat())
-}
-
 fn defaults() -> Result<GenerationDefaultsEnvelope> {
     envelope(json!({"schema_version":1,"temperature":0.7,"top_p":0.8,
         "max_tokens":23,"reasoning_effort":"high","top_k":40,"seed":7,"stop":["END"],

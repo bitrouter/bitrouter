@@ -3,7 +3,7 @@ use super::*;
 use bitrouter_ai::executions::{State, Submission};
 use bitrouter_sdk::gateway::{
     GatewayClient,
-    executions::{Error as ExecutionError, Event, Submitted},
+    executions::{Error as ExecutionError, Event, MessagesHeaders, Submitted},
 };
 use futures::StreamExt;
 
@@ -139,6 +139,171 @@ async fn named_chat_writes_original_terminal_before_committed_receipt() -> Resul
         ensure!(matches!(refused, Err(ExecutionError::Service(error)) if error.status == 409));
         ensure!(h.calls.load(Ordering::SeqCst) == 1);
         h.fixture.service.shutdown().await?;
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn named_responses_and_messages_preserve_native_output_and_receipts() -> Result<()> {
+    for (protocol, terminator, uncached) in [
+        ("responses", "response.completed", 8),
+        ("messages", "message_stop", 13),
+    ] {
+        for (streaming, failed) in [(false, false), (true, false), (true, true), (false, true)] {
+            if protocol == "messages" && failed && !streaming {
+                continue;
+            }
+            let (body, terminator) = if failed {
+                let (event, native) = if protocol == "messages" {
+                    (
+                        "error",
+                        json!({"type":"error","error":{"type":"overloaded_error","message":"fixture error"}}),
+                    )
+                } else {
+                    let mut native = json_response(protocol, Value::Null)?;
+                    native["status"] = json!("failed");
+                    native["output"] = json!([]);
+                    native["error"] = json!({"code":"server_error","message":"fixture error"});
+                    if streaming {
+                        (
+                            "response.failed",
+                            json!({"type":"response.failed","response":native}),
+                        )
+                    } else {
+                        ("response.failed", native)
+                    }
+                };
+                let body = if streaming {
+                    format!("event: {event}\nid: native-end\ndata: {native}\n\n")
+                } else {
+                    native.to_string()
+                };
+                (body, event)
+            } else if streaming {
+                let stream = provider_stream(protocol, full_usage(protocol))?;
+                (
+                    stream.replace(
+                        &format!("event: {terminator}\n"),
+                        &format!("event: {terminator}\nid: native-end\n"),
+                    ),
+                    terminator,
+                )
+            } else {
+                (
+                    serde_json::to_string(&json_response(protocol, full_usage(protocol))?)?,
+                    terminator,
+                )
+            };
+            let expected = if streaming {
+                body.trim_end()
+                    .split("\n\n")
+                    .map(|frame| {
+                        let field =
+                            |prefix| frame.lines().find_map(|line| line.strip_prefix(prefix));
+                        let data = field("data: ").context("fixture native frame data")?;
+                        Ok((
+                            field("event: ").map(str::to_owned),
+                            field("id: ").map(str::to_owned),
+                            serde_json::from_str::<Value>(data)?,
+                        ))
+                    })
+                    .collect::<Result<Vec<_>>>()?
+            } else {
+                vec![(None, None, serde_json::from_str(&body)?)]
+            };
+            let h = Harness::with_reply(protocol, StatusCode::OK, body, streaming, None).await?;
+            let client = GatewayClient::new(&h.base, h.credential.secret.as_deref())?;
+            let submission: Submission = serde_json::from_value(json!({
+                "spec_version": "executions/1.0.0-beta.1",
+                "routing": {"policy":h.revision.revision_id},
+                "input":{"protocol":protocol,"body":h.request}
+            }))?;
+            let headers = (protocol == "messages").then(|| MessagesHeaders {
+                version: Some("2023-06-01".into()),
+                beta: vec!["fixture-beta-a".into(), "fixture-beta-b".into()],
+            });
+            if let Some(headers) = &headers {
+                let mut invalid = headers.clone();
+                invalid.version = Some("2020-01-01".into());
+                let result = client
+                    .put_execution(TEST_ID, &submission, Some(&invalid))
+                    .await;
+                ensure!(
+                    matches!(result, Err(ExecutionError::Service(error)) if error.status == 422)
+                );
+                ensure!(h.calls.load(Ordering::SeqCst) == 0);
+            }
+            let Submitted::Opened(mut stream) = client
+                .put_execution(TEST_ID, &submission, headers.as_ref())
+                .await?
+            else {
+                anyhow::bail!("expected first named {protocol} execution");
+            };
+            for (index, (event, id, expected_data)) in expected.iter().enumerate() {
+                let Some(Ok(Event::Output(frame))) =
+                    tokio::time::timeout(TIMEOUT, stream.next()).await?
+                else {
+                    anyhow::bail!("missing native {protocol} output {index}, failed={failed}");
+                };
+                let bitrouter_ai::executions::OutputData::Json(body) = frame.data else {
+                    anyhow::bail!("expected native {protocol} JSON");
+                };
+                let data: Value = serde_json::from_str(body.as_json())?;
+                ensure!(&frame.event == event && &frame.id == id && &data == expected_data);
+                ensure!(frame.terminal.is_some() == (index + 1 == expected.len()));
+                if streaming && frame.terminal.is_some() {
+                    ensure!(frame.event.as_deref() == Some(terminator));
+                }
+            }
+            let Some(Ok(Event::Receipt(receipt))) =
+                tokio::time::timeout(TIMEOUT, stream.next()).await?
+            else {
+                anyhow::bail!("missing durable {protocol} receipt");
+            };
+            let view = client.get_execution(TEST_ID).await?;
+            ensure!(view.receipt.as_ref() == Some(&receipt));
+            ensure!(receipt.attempts.len() == 1);
+            if failed {
+                ensure!(view.state == State::Failed);
+            } else {
+                ensure!(view.state == State::Succeeded);
+                let usage = receipt.attempts[0]
+                    .usage
+                    .as_ref()
+                    .context("provider usage")?;
+                ensure!(usage.uncached_input_tokens == Some(uncached));
+                ensure!(usage.cached_input_tokens == Some(3) && usage.output_tokens == Some(7));
+            }
+            ensure!(
+                tokio::time::timeout(TIMEOUT, stream.next())
+                    .await?
+                    .is_none()
+            );
+            if let Some(mut changed) = headers {
+                {
+                    let received = h.received_messages_headers.lock().await;
+                    let beta = received
+                        .get_all("anthropic-beta")
+                        .iter()
+                        .map(|header| header.to_str())
+                        .collect::<std::result::Result<Vec<_>, _>>()?;
+                    ensure!(
+                        received
+                            .get("anthropic-version")
+                            .is_some_and(|header| header == "2023-06-01")
+                    );
+                    ensure!(beta == ["fixture-beta-a", "fixture-beta-b"]);
+                }
+                changed.beta.reverse();
+                let result = client
+                    .put_execution(TEST_ID, &submission, Some(&changed))
+                    .await;
+                ensure!(matches!(result, Err(ExecutionError::Service(error))
+                    if error.status == 409 && error.body.as_ref().is_some_and(|body| body.error.code == "id_conflict")));
+            }
+            ensure!(h.calls.load(Ordering::SeqCst) == 1);
+            h.fixture.service.shutdown().await?;
+        }
     }
     Ok(())
 }

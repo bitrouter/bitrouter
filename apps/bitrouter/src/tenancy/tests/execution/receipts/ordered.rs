@@ -148,7 +148,7 @@ async fn ordered_provider(
             Ok(mut gate) => gate.take(),
             Err(_) => return StatusCode::SERVICE_UNAVAILABLE.into_response(),
         };
-        return match canonical::provider_stream(protocol, usage) {
+        return match provider_stream(protocol, usage) {
             Ok(body) => {
                 if let Some(gate) = gate {
                     let Some((first, rest)) = body.split_once("\n\n") else {
