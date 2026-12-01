@@ -4,7 +4,8 @@
 #
 #   rustup toolchain install nightly-2026-05-05 --profile minimal
 #   cargo install cargo-public-api --locked --version 0.52.0
-#   cargo +nightly-2026-05-05 public-api -p PACKAGE --all-features --simplified
+#   cargo +nightly-2026-05-05 public-api -p bitrouter-ai --all-features --simplified
+#   cargo +nightly-2026-05-05 public-api -p bitrouter-sdk --features http2 --simplified
 #
 # Extract foreign path roots as in .github/workflows/ci.yml, excluding the
 # package itself, core/std/alloc and built-in primitive type paths; update that
