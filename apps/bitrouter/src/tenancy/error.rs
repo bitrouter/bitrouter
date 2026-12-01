@@ -65,29 +65,33 @@ impl Failure {
     }
 
     pub(super) fn into_control_response(self) -> Response {
+        crate::remote_control::ControlError::from(self).into_response()
+    }
+}
+
+impl From<Failure> for crate::remote_control::ControlError {
+    fn from(failure: Failure) -> Self {
         use bitrouter_ai::control::{
             Version,
             error::{ErrorBody, ErrorEnvelope},
         };
-        let status = self.status();
-        let error = self.0;
-        // ErrorCode serializes as a closed snake-case string.
+        let status = failure.status();
+        let error = failure.0;
         let code = match serde_json::to_value(error.code) {
             Ok(serde_json::Value::String(code)) => code,
             _ => "internal_error".into(),
         };
-        (
+        Self::with_body(
             status,
-            Json(ErrorEnvelope {
+            ErrorEnvelope {
                 spec_version: Version::Beta1,
                 operation_id: error.operation_id,
                 error: ErrorBody {
                     code,
                     message: error.message,
                 },
-            }),
+            },
         )
-            .into_response()
     }
 }
 

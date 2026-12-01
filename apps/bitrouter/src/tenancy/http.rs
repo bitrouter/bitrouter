@@ -15,7 +15,7 @@ use bitrouter_ai::{
 };
 
 use super::{Service, error::Failure, model::Caller, store::StoredResponse};
-use crate::remote_control::auth::ControlAuth;
+use crate::remote_control::{ControlError, auth::ControlAuth};
 
 #[cfg(test)]
 use {
@@ -444,17 +444,14 @@ pub(crate) async fn control_discovery(
     service: &Service,
     headers: &HeaderMap,
     operator: Option<&crate::remote_control::auth::ControlCaller>,
-) -> Result<bitrouter_ai::control::TenantManagement, Response> {
-    let discovery = async {
-        let caller = control_actor(service, headers, operator).await?;
-        let resources = service.resource_capabilities(&caller).await?;
-        Ok(bitrouter_ai::control::TenantManagement {
-            installation_id: resources.installation_id,
-            installation_admin: operator.is_some(),
-            upstream_credential_provisioning: resources.provisioning_enabled,
-        })
-    };
-    discovery.await.map_err(Failure::into_control_response)
+) -> Result<bitrouter_ai::control::TenantManagement, ControlError> {
+    let caller = control_actor(service, headers, operator).await?;
+    let resources = service.resource_capabilities(&caller).await?;
+    Ok(bitrouter_ai::control::TenantManagement {
+        installation_id: resources.installation_id,
+        installation_admin: operator.is_some(),
+        upstream_credential_provisioning: resources.provisioning_enabled,
+    })
 }
 
 pub(crate) async fn control_operation(
@@ -462,29 +459,28 @@ pub(crate) async fn control_operation(
     headers: &HeaderMap,
     operator: Option<&crate::remote_control::auth::ControlCaller>,
     id: &str,
-) -> Result<bitrouter_ai::control::Report<bitrouter_ai::control::TenantOperation>, Response> {
-    let operation = async {
-        let caller = control_actor(service, headers, operator).await?;
-        let installation = one_header(headers, "bitrouter-installation-id")?
-            .ok_or(ErrorCode::InvalidRequest)?
-            .try_into()
-            .map_err(|_| ErrorCode::InvalidRequest)?;
-        service.check_installation(&installation)?;
-        let id = id.try_into().map_err(|_| ErrorCode::InvalidRequest)?;
-        let record = service.retained_operation(&caller, &id).await?;
-        let deployment = match record.response {
-            StoredResponse::Deployment(deployment) => Some(deployment),
-            _ => None,
-        };
-        Ok(bitrouter_ai::control::Report {
-            spec_version: bitrouter_ai::control::Version::Beta1,
-            result: bitrouter_ai::control::TenantOperation {
-                operation: record.result,
-                deployment,
-            },
-        })
+) -> Result<bitrouter_ai::control::Report<bitrouter_ai::control::TenantOperation>, ControlError> {
+    let caller = control_actor(service, headers, operator).await?;
+    let installation = one_header(headers, "bitrouter-installation-id")?
+        .ok_or_else(|| Failure::from(ErrorCode::InvalidRequest))?
+        .try_into()
+        .map_err(|_| Failure::from(ErrorCode::InvalidRequest))?;
+    service.check_installation(&installation)?;
+    let id = id
+        .try_into()
+        .map_err(|_| Failure::from(ErrorCode::InvalidRequest))?;
+    let record = service.retained_operation(&caller, &id).await?;
+    let deployment = match record.response {
+        StoredResponse::Deployment(deployment) => Some(deployment),
+        _ => None,
     };
-    operation.await.map_err(Failure::into_control_response)
+    Ok(bitrouter_ai::control::Report {
+        spec_version: bitrouter_ai::control::Version::Beta1,
+        result: bitrouter_ai::control::TenantOperation {
+            operation: record.result,
+            deployment,
+        },
+    })
 }
 
 async fn authenticate(State(state): State<AuthState>, request: Request, next: Next) -> Response {

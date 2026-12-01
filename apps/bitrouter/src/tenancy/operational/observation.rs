@@ -12,7 +12,6 @@ use bitrouter_ai::tenancy::{
     validation::Validate,
 };
 
-#[cfg(any(test, feature = "otel-http", feature = "otel-grpc"))]
 use crate::tenancy::Service;
 #[cfg(test)]
 use crate::tenancy::model::Snapshot;

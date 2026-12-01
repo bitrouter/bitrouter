@@ -2,6 +2,7 @@
 //! counters grant no authority and never reconstruct financial evidence.
 
 mod health;
+#[cfg(any(test, feature = "otel-http", feature = "otel-grpc"))]
 mod observation;
 mod rate;
 pub(in crate::tenancy) mod state;

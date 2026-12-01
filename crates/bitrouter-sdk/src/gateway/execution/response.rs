@@ -10,32 +10,9 @@ use super::{
     options::{normalized_identity, valid_identity},
 };
 use crate::{
-    error::{Error, Result, ServiceFailure},
+    error::{Error, Result},
     transport,
 };
-
-pub(super) struct Evidence {
-    status: u16,
-    headers: HeaderMap,
-}
-
-impl Evidence {
-    pub fn new(response: &Response) -> Self {
-        Self {
-            status: response.status().as_u16(),
-            headers: response.headers().clone(),
-        }
-    }
-
-    pub fn failure(self, error: Error) -> Error {
-        Error::Service(Box::new(ServiceFailure {
-            status: self.status,
-            headers: self.headers,
-            body: None,
-            body_error: Some(error),
-        }))
-    }
-}
 
 fn one<'a>(headers: &'a HeaderMap, name: &str) -> Result<&'a str> {
     let mut values = headers.get_all(name).iter();

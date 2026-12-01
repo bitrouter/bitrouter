@@ -24,6 +24,7 @@ pub(crate) enum Protocol {
     Chat,
     Messages,
     Responses,
+    #[cfg_attr(not(feature = "legacy-conformance"), allow(dead_code))]
     GenerateContent,
 }
 

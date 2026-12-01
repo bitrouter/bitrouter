@@ -51,6 +51,7 @@ struct Recorded {
     path: String,
     target: String,
     method: String,
+    #[cfg(feature = "legacy-conformance")]
     headers: axum::http::HeaderMap,
     credential: Option<String>,
     body: Vec<u8>,
@@ -82,6 +83,7 @@ async fn serve(replies: Vec<Reply>) -> TestResult<Server> {
                     path: parts.uri.path().into(),
                     target: parts.uri.to_string(),
                     method: parts.method.to_string(),
+                    #[cfg(feature = "legacy-conformance")]
                     headers: parts.headers.clone(),
                     credential: parts
                         .headers

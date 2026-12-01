@@ -28,12 +28,11 @@ use bitrouter_ai::{
         identity::{OwnerId, ResourceId, RevisionId, TenantId},
         operation::ErrorCode,
         resources::{Definition, ResourcePut, ResourceRevoke},
-        validation::Validate,
     },
 };
 use serde::Serialize;
 
-use crate::remote_control::auth::ControlAuth;
+use crate::remote_control::{ControlError, auth::ControlAuth};
 
 async fn resource_page(
     service: Service,
@@ -42,14 +41,13 @@ async fn resource_page(
     kind: ResourceKind,
     profile: Option<bool>,
     query: Result<Query<ResourcePageQuery>, QueryRejection>,
-) -> Result<Response, Response> {
-    let Query(query) =
-        query.map_err(|_| Failure::from(ErrorCode::InvalidRequest).into_control_response())?;
+) -> Result<Response, ControlError> {
+    let Query(query) = query.map_err(|_| Failure::from(ErrorCode::InvalidRequest))?;
     service
         .resource_heads(&caller, (owner.0, &owner.1), kind, profile, query)
         .await
         .map(report)
-        .map_err(Failure::into_control_response)
+        .map_err(ControlError::from)
 }
 
 async fn credential_page(
@@ -58,8 +56,8 @@ async fn credential_page(
     Extension(kind): Extension<OwnerKind>,
     address: Result<Path<OwnerId>, PathRejection>,
     query: Result<Query<ResourcePageQuery>, QueryRejection>,
-) -> Result<Response, Response> {
-    let owner = path(address).map_err(Failure::into_control_response)?;
+) -> Result<Response, ControlError> {
+    let owner = path(address)?;
     resource_page(
         service,
         caller,
@@ -189,30 +187,26 @@ async fn put_credential(
     Extension(owner_kind): Extension<OwnerKind>,
     address: Result<Path<(OwnerId, ResourceId)>, PathRejection>,
     input: Result<Json<CredentialPut>, JsonRejection>,
-) -> Result<Response, Response> {
-    let command = (|| {
-        let (owner, id) = path(address)?;
-        let tenant = owner_tenant(owner_kind, &owner)?;
-        let input = payload(input)?;
-        let put = ResourcePut {
-            format: 1,
-            operation_id: input.operation_id,
-            installation_id: input.installation_id,
-            key: resource_key(owner_kind, owner, ResourceKind::Credential, id),
-            expected_revision: input.expected_revision,
-            definition: Definition::Credential {
-                secret: input.secret,
-            },
-        };
-        put.validate().map_err(|_| ErrorCode::InvalidRequest)?;
-        Ok(resource_put(tenant, put))
-    })()
-    .map_err(Failure::into_control_response)?;
+) -> Result<Response, ControlError> {
+    let (owner, id) = path(address)?;
+    let tenant = owner_tenant(owner_kind, &owner)?;
+    let input = payload(input)?;
+    let put = ResourcePut {
+        format: 1,
+        operation_id: input.operation_id,
+        installation_id: input.installation_id,
+        key: resource_key(owner_kind, owner, ResourceKind::Credential, id),
+        expected_revision: input.expected_revision,
+        definition: Definition::Credential {
+            secret: input.secret,
+        },
+    };
+    let command = resource_put(tenant, put);
     service
         .execute(caller, command)
         .await
         .map(operation_response)
-        .map_err(Failure::into_control_response)
+        .map_err(ControlError::from)
 }
 
 async fn credential_head(
@@ -220,15 +214,15 @@ async fn credential_head(
     Extension(caller): Extension<Caller>,
     Extension(owner_kind): Extension<OwnerKind>,
     address: Result<Path<(OwnerId, ResourceId)>, PathRejection>,
-) -> Result<Response, Response> {
-    let (owner, id) = path(address).map_err(Failure::into_control_response)?;
-    let tenant = owner_tenant(owner_kind, &owner).map_err(Failure::into_control_response)?;
+) -> Result<Response, ControlError> {
+    let (owner, id) = path(address)?;
+    let tenant = owner_tenant(owner_kind, &owner)?;
     let key = resource_key(owner_kind, owner, ResourceKind::Credential, id);
     service
         .managed_resource_head(&caller, tenant.as_ref(), &key)
         .await
         .map(report)
-        .map_err(Failure::into_control_response)
+        .map_err(ControlError::from)
 }
 
 async fn credential_revision(
@@ -236,9 +230,9 @@ async fn credential_revision(
     Extension(caller): Extension<Caller>,
     Extension(owner_kind): Extension<OwnerKind>,
     address: Result<Path<(OwnerId, ResourceId, RevisionId)>, PathRejection>,
-) -> Result<Response, Response> {
-    let (owner, id, revision) = path(address).map_err(Failure::into_control_response)?;
-    let tenant = owner_tenant(owner_kind, &owner).map_err(Failure::into_control_response)?;
+) -> Result<Response, ControlError> {
+    let (owner, id, revision) = path(address)?;
+    let tenant = owner_tenant(owner_kind, &owner)?;
     let reference = resource_reference(
         resource_key(owner_kind, owner, ResourceKind::Credential, id),
         revision,
@@ -247,7 +241,7 @@ async fn credential_revision(
         .addressed_resource_status(&caller, tenant.as_ref(), &reference)
         .await
         .map(report)
-        .map_err(Failure::into_control_response)
+        .map_err(ControlError::from)
 }
 
 async fn revoke_credential(
@@ -256,28 +250,24 @@ async fn revoke_credential(
     Extension(owner_kind): Extension<OwnerKind>,
     address: Result<Path<(OwnerId, ResourceId, RevisionId)>, PathRejection>,
     input: Result<Json<CredentialRevoke>, JsonRejection>,
-) -> Result<Response, Response> {
-    let command = (|| {
-        let (owner, id, revision) = path(address)?;
-        let tenant = owner_tenant(owner_kind, &owner)?;
-        let input = payload(input)?;
-        let revoke = ResourceRevoke {
-            format: 1,
-            operation_id: input.operation_id,
-            installation_id: input.installation_id,
-            reference: resource_reference(
-                resource_key(owner_kind, owner, ResourceKind::Credential, id),
-                revision,
-            ),
-            expected_authority_revision: input.expected_authority_revision,
-        };
-        revoke.validate().map_err(|_| ErrorCode::InvalidRequest)?;
-        Ok(resource_revoke(tenant, revoke))
-    })()
-    .map_err(Failure::into_control_response)?;
+) -> Result<Response, ControlError> {
+    let (owner, id, revision) = path(address)?;
+    let tenant = owner_tenant(owner_kind, &owner)?;
+    let input = payload(input)?;
+    let revoke = ResourceRevoke {
+        format: 1,
+        operation_id: input.operation_id,
+        installation_id: input.installation_id,
+        reference: resource_reference(
+            resource_key(owner_kind, owner, ResourceKind::Credential, id),
+            revision,
+        ),
+        expected_authority_revision: input.expected_authority_revision,
+    };
+    let command = resource_revoke(tenant, revoke);
     service
         .execute(caller, command)
         .await
         .map(operation_response)
-        .map_err(Failure::into_control_response)
+        .map_err(ControlError::from)
 }

@@ -1,14 +1,17 @@
 use bitrouter_ai::tenancy::{
     authority::CredentialIssued,
-    identity::{InstallationId, OperationId, PrincipalId, RevisionId, TenantId},
+    identity::{OperationId, PrincipalId, RevisionId, TenantId},
     operation::{OperationResult, OperationStatus},
-    validation::Validate,
 };
 use reqwest::header;
 #[cfg(feature = "legacy-conformance")]
 use {
     crate::error::ServiceFailure,
-    bitrouter_ai::tenancy::operation::{DispatchState, Error as TenancyError, ErrorCode},
+    bitrouter_ai::tenancy::{
+        identity::InstallationId,
+        operation::{DispatchState, Error as TenancyError, ErrorCode},
+        validation::Validate,
+    },
     reqwest::{Method, RequestBuilder},
     serde::{Serialize, de::DeserializeOwned},
 };

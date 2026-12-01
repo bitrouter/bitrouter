@@ -28,12 +28,12 @@ use reqwest::{Response, StatusCode, header::HeaderMap};
 use serde::{Serialize, de::DeserializeOwned};
 
 use super::GatewayClient;
+use super::ResponseEvidence as Evidence;
 use crate::{
     error::{Error, Result},
     stream::{EventStream, Protocol},
     transport,
 };
-use response::Evidence;
 
 /// Per-submission identity and semantic headers, validated on every call.
 #[derive(Clone, Default)]
@@ -332,13 +332,4 @@ impl GatewayClient {
         .await;
         result.map_err(|error| evidence.failure(error))
     }
-}
-
-pub(super) fn reject_existing(response: Response) -> Result<Response> {
-    if response.status() == StatusCode::ACCEPTED {
-        return Err(Evidence::new(&response).failure(Error::Response(
-            "existing execution requires submit_* or execution(id); no model output was replayed",
-        )));
-    }
-    Ok(response)
 }

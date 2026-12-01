@@ -494,7 +494,7 @@ async fn capabilities(
     State(state): State<ControlState>,
     caller: Option<axum::Extension<ControlCaller>>,
     headers: HeaderMap,
-) -> Result<Json<CapabilitiesReport>, Response> {
+) -> Result<Json<CapabilitiesReport>, ControlError> {
     let caller = caller.as_ref().map(|axum::Extension(caller)| caller);
     let can_discover_tenancy =
         caller.is_none_or(|caller| caller.permits(bitrouter_ai::control::ControlScope::Tenancy));
@@ -575,35 +575,30 @@ async fn operation(
     address: Result<Path<String>, axum::extract::rejection::PathRejection>,
     axum::extract::RawQuery(raw_query): axum::extract::RawQuery,
     query: Result<Query<OperationLookup>, QueryRejection>,
-) -> Result<Response, Response> {
+) -> Result<Response, ControlError> {
     let Path(request_id) =
-        address.map_err(|_| ControlError::bad_request("invalid operation ID").into_response())?;
+        address.map_err(|_| ControlError::bad_request("invalid operation ID"))?;
     let caller = caller.as_ref().map(|axum::Extension(caller)| caller);
     if headers.contains_key("bitrouter-installation-id") {
         if raw_query.is_some() {
             return Err(ControlError::bad_request(
                 "tenant operation cannot specify a reload instance",
-            )
-            .into_response());
+            ));
         }
-        let tenancy = match &state.tenancy {
-            Some(service) => service,
-            None => return Err(not_found().await.into_response()),
+        let Some(tenancy) = &state.tenancy else {
+            return Err(not_found().await);
         };
-        return crate::tenancy::http::control_operation(tenancy, &headers, caller, &request_id)
-            .await
-            .map(|result| Json(result).into_response());
+        let result =
+            crate::tenancy::http::control_operation(tenancy, &headers, caller, &request_id).await?;
+        return Ok(Json(result).into_response());
     }
 
-    let caller = caller.ok_or_else(|| ControlError::unauthorized().into_response())?;
-    let Query(query) = query.map_err(|_| {
-        ControlError::bad_request("operation lookup requires instance").into_response()
-    })?;
-    let result = operation_service(&state)
-        .map_err(IntoResponse::into_response)?
+    let caller = caller.ok_or_else(ControlError::unauthorized)?;
+    let Query(query) =
+        query.map_err(|_| ControlError::bad_request("operation lookup requires instance"))?;
+    let result = operation_service(&state)?
         .lookup(caller.id(), &request_id, &query.instance)
-        .await
-        .map_err(|error| ControlError::from(error).into_response())?;
+        .await?;
     Ok(Json(result).into_response())
 }
 
@@ -755,19 +750,28 @@ async fn method_not_allowed() -> ControlError {
 }
 
 #[derive(Debug)]
-struct ControlError {
+pub(crate) struct ControlError {
     status: StatusCode,
-    code: &'static str,
-    message: String,
+    body: ErrorEnvelope,
 }
 
 impl ControlError {
     fn new(status: StatusCode, code: &'static str, message: impl Into<String>) -> Self {
-        Self {
+        Self::with_body(
             status,
-            code,
-            message: message.into(),
-        }
+            ErrorEnvelope {
+                spec_version: Version::Beta1,
+                operation_id: None,
+                error: ErrorBody {
+                    code: code.into(),
+                    message: message.into(),
+                },
+            },
+        )
+    }
+
+    pub(crate) fn with_body(status: StatusCode, body: ErrorEnvelope) -> Self {
+        Self { status, body }
     }
 
     fn unauthorized() -> Self {
@@ -794,18 +798,7 @@ impl ControlError {
 
 impl IntoResponse for ControlError {
     fn into_response(self) -> Response {
-        let mut response = (
-            self.status,
-            Json(ErrorEnvelope {
-                spec_version: Version::Beta1,
-                operation_id: None,
-                error: ErrorBody {
-                    code: self.code.into(),
-                    message: self.message,
-                },
-            }),
-        )
-            .into_response();
+        let mut response = (self.status, Json(self.body)).into_response();
         response.headers_mut().insert(
             header::CACHE_CONTROL,
             header::HeaderValue::from_static("no-store"),

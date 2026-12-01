@@ -1,6 +1,6 @@
 //! Versioned routes for tenant authority and configuration management.
 
-use super::{operation_response, path, payload, report};
+use super::{ControlError, operation_response, path, payload, report};
 use crate::tenancy::{
     Service, command::Command, directory::EntryId, error::Failure, model::Caller,
 };
@@ -73,25 +73,28 @@ async fn publish_deployment(
     Extension(caller): Extension<Caller>,
     address: Result<Path<(TenantId, ResourceId)>, PathRejection>,
     body: Result<Json<Write<DeploymentPut>>, JsonRejection>,
-) -> Result<Response, Response> {
-    let (tenant, id) = path(address).map_err(Failure::into_control_response)?;
-    let input = payload(body).map_err(Failure::into_control_response)?.input;
+) -> Result<Response, ControlError> {
+    let (tenant, id) = path(address)?;
+    let input = payload(body)?.input;
     if !matches!(input.configuration.document.routes.as_slice(), [route] if route.resource_id == id)
     {
         return Err(
-            Failure::from(bitrouter_ai::tenancy::operation::ErrorCode::InvalidRequest)
-                .into_control_response(),
+            Failure::from(bitrouter_ai::tenancy::operation::ErrorCode::InvalidRequest).into(),
         );
     }
     execute(service, caller, Command::Deployment(tenant, input)).await
 }
 
-async fn execute(service: Service, caller: Caller, command: Command) -> Result<Response, Response> {
+async fn execute(
+    service: Service,
+    caller: Caller,
+    command: Command,
+) -> Result<Response, ControlError> {
     service
         .execute(caller, command)
         .await
         .map(operation_response)
-        .map_err(Failure::into_control_response)
+        .map_err(ControlError::from)
 }
 
 macro_rules! write {
@@ -107,9 +110,9 @@ macro_rules! write {
             Extension(caller): Extension<Caller>,
             address: Result<Path<$id>, PathRejection>,
             input: Result<Json<Write<$request>>, JsonRejection>,
-        ) -> Result<Response, Response> {
-            let $pattern = path(address).map_err(Failure::into_control_response)?;
-            let input = payload(input).map_err(Failure::into_control_response)?.input;
+        ) -> Result<Response, ControlError> {
+            let $pattern = path(address)?;
+            let input = payload(input)?.input;
             execute(service, caller, Command::$variant($($target),+, input)).await
         }
     };
@@ -128,12 +131,9 @@ async fn issue_credential(
     Extension(caller): Extension<Caller>,
     address: Result<Path<TenantId>, PathRejection>,
     input: Result<Json<Write<AccessCredentialCreate>>, JsonRejection>,
-) -> Result<Response, Response> {
-    let tenant = path(address).map_err(Failure::into_control_response)?;
-    let command = match payload(input)
-        .map_err(Failure::into_control_response)?
-        .input
-    {
+) -> Result<Response, ControlError> {
+    let tenant = path(address)?;
+    let command = match payload(input)?.input {
         AccessCredentialCreate::Bound(input) => Command::Issue(tenant, input),
         AccessCredentialCreate::AuditReader(input) => Command::AuditReader(tenant, input),
     };
@@ -144,8 +144,8 @@ async fn tenant(
     State(service): State<Service>,
     Extension(caller): Extension<Caller>,
     address: Result<Path<TenantId>, PathRejection>,
-) -> Result<Response, Response> {
-    let id = path(address).map_err(Failure::into_control_response)?;
+) -> Result<Response, ControlError> {
+    let id = path(address)?;
     entry(service, caller, EntryId::Tenant(id)).await
 }
 
@@ -153,8 +153,8 @@ async fn principal(
     State(service): State<Service>,
     Extension(caller): Extension<Caller>,
     address: Result<Path<PrincipalId>, PathRejection>,
-) -> Result<Response, Response> {
-    let id = path(address).map_err(Failure::into_control_response)?;
+) -> Result<Response, ControlError> {
+    let id = path(address)?;
     entry(service, caller, EntryId::Principal(id)).await
 }
 
@@ -162,65 +162,65 @@ async fn binding(
     State(service): State<Service>,
     Extension(caller): Extension<Caller>,
     address: Result<Path<(TenantId, BindingId)>, PathRejection>,
-) -> Result<Response, Response> {
-    let (tenant, id) = path(address).map_err(Failure::into_control_response)?;
+) -> Result<Response, ControlError> {
+    let (tenant, id) = path(address)?;
     entry(service, caller, EntryId::Binding(tenant, id)).await
 }
 
-async fn entry(service: Service, caller: Caller, id: EntryId) -> Result<Response, Response> {
+async fn entry(service: Service, caller: Caller, id: EntryId) -> Result<Response, ControlError> {
     service
         .directory_entry(&caller, id)
         .await
         .map(report)
-        .map_err(Failure::into_control_response)
+        .map_err(ControlError::from)
 }
 
 async fn directory(
     state: State<Service>,
     caller: Extension<Caller>,
     query: Result<Query<crate::tenancy::directory::PageQuery>, QueryRejection>,
-) -> Result<Response, Response> {
+) -> Result<Response, ControlError> {
     crate::tenancy::directory::http(state, caller, query)
         .await
         .map(|Json(page)| report(page))
-        .map_err(Failure::into_control_response)
+        .map_err(ControlError::from)
 }
 
 async fn credential(
     State(service): State<Service>,
     Extension(caller): Extension<Caller>,
     address: Result<Path<(TenantId, CredentialId)>, PathRejection>,
-) -> Result<Response, Response> {
-    let (tenant, credential) = path(address).map_err(Failure::into_control_response)?;
+) -> Result<Response, ControlError> {
+    let (tenant, credential) = path(address)?;
     service
         .credential(&caller, &tenant, &credential)
         .await
         .map(report)
-        .map_err(Failure::into_control_response)
+        .map_err(ControlError::from)
 }
 
 async fn configuration(
     State(service): State<Service>,
     Extension(caller): Extension<Caller>,
     address: Result<Path<(TenantId, RevisionId)>, PathRejection>,
-) -> Result<Response, Response> {
-    let (tenant, revision) = path(address).map_err(Failure::into_control_response)?;
+) -> Result<Response, ControlError> {
+    let (tenant, revision) = path(address)?;
     service
         .configuration(&caller, &tenant, &revision)
         .await
         .map(report)
-        .map_err(Failure::into_control_response)
+        .map_err(ControlError::from)
 }
 
 async fn active_configuration(
     State(service): State<Service>,
     Extension(caller): Extension<Caller>,
     address: Result<Path<TenantId>, PathRejection>,
-) -> Result<Response, Response> {
-    let tenant = path(address).map_err(Failure::into_control_response)?;
+) -> Result<Response, ControlError> {
+    let tenant = path(address)?;
     service
         .active_revision(&caller, &tenant)
         .await
         .map(report)
-        .map_err(Failure::into_control_response)
+        .map_err(ControlError::from)
 }
