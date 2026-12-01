@@ -1558,6 +1558,13 @@ impl Executor for HttpExecutor {
         prompt: &Prompt,
         ctx: &PipelineContext,
     ) -> Result<ExecutionResult> {
+        let named = tenancy::execution(ctx).filter(|execution| execution.named_output().is_some());
+        if let Some(output) = named
+            .as_ref()
+            .and_then(|execution| execution.named_output())
+        {
+            output.require_protocol(&target.api_protocol)?;
+        }
         tenancy::prepare_google_chat(target, ctx).await?;
         if crate::gateway::providers::codex::requires_streaming(&target.model_target())
             || self
@@ -1755,6 +1762,10 @@ impl Executor for HttpExecutor {
             {
                 receipt::complete(&mut tenant_attempt, false)?;
                 shared_attempt.complete(false, usage.as_ref()).await?;
+                if let Some(execution) = &named {
+                    let public = error_scrubber.scrub_body(&text);
+                    execution.check_named_delivery()?.native_json(&public).await;
+                }
                 return Err(error_scrubber.scrub_error(failure.into()));
             }
             validate_nonstream_responses_terminal(&json)
@@ -1795,6 +1806,9 @@ impl Executor for HttpExecutor {
                 result.usage.as_ref(),
             )
             .await?;
+        if let Some(execution) = &named {
+            execution.check_named_delivery()?.capture_json(&text)?;
+        }
         if let (Some(binding), Some(attempt), Some(authority)) = (
             successful_binding.as_ref(),
             successful_attempt.as_ref(),

@@ -1,0 +1,153 @@
+//! Bounded native delivery independent from durable terminal ownership.
+use std::{
+    sync::atomic::{AtomicBool, Ordering},
+    time::Duration,
+};
+
+use axum::body::Bytes;
+use bitrouter_ai::executions::{ChatSentinel, Output, OutputData, Protocol, Receipt, Terminal};
+use tokio::sync::mpsc;
+
+pub(crate) struct OutputChannel {
+    sender: mpsc::Sender<Bytes>,
+    protocol: Protocol,
+    idle: Duration,
+    failed: AtomicBool,
+    terminal: AtomicBool,
+    first_output: std::sync::OnceLock<chrono::DateTime<chrono::Utc>>,
+    complete_json: std::sync::Mutex<Option<String>>,
+}
+
+impl OutputChannel {
+    pub(super) fn new(protocol: Protocol, idle: Duration) -> (Self, mpsc::Receiver<Bytes>) {
+        let (sender, receiver) = mpsc::channel(1);
+        (
+            Self {
+                sender,
+                protocol,
+                idle,
+                failed: AtomicBool::new(false),
+                terminal: AtomicBool::new(false),
+                first_output: std::sync::OnceLock::new(),
+                complete_json: std::sync::Mutex::new(None),
+            },
+            receiver,
+        )
+    }
+
+    pub(crate) fn require_protocol(
+        &self,
+        actual: &bitrouter_ai::types::ApiProtocol,
+    ) -> crate::gateway::error::Result<()> {
+        use bitrouter_ai::types::ApiProtocol;
+        if matches!(
+            (self.protocol, actual),
+            (Protocol::ChatCompletions, ApiProtocol::ChatCompletions)
+                | (Protocol::Responses, ApiProtocol::Responses)
+                | (Protocol::Messages, ApiProtocol::Messages)
+        ) {
+            Ok(())
+        } else {
+            Err(crate::gateway::error::BitrouterError::bad_request(
+                "named execution requires a matching native deployment protocol",
+            ))
+        }
+    }
+
+    pub(super) fn first_output(&self) -> Option<chrono::DateTime<chrono::Utc>> {
+        self.first_output.get().copied()
+    }
+
+    pub(crate) fn capture_json(&self, data: &str) -> crate::gateway::error::Result<()> {
+        let mut slot = self
+            .complete_json
+            .lock()
+            .map_err(|_| crate::gateway::error::BitrouterError::UpstreamUnavailable)?;
+        *slot = Some(data.to_owned());
+        Ok(())
+    }
+
+    pub(crate) async fn finish_json(&self) -> crate::gateway::error::Result<()> {
+        let data = self
+            .complete_json
+            .lock()
+            .map_err(|_| crate::gateway::error::BitrouterError::UpstreamUnavailable)?
+            .take()
+            .ok_or(crate::gateway::error::BitrouterError::UpstreamUnavailable)?;
+        self.native_json(&data).await;
+        Ok(())
+    }
+
+    pub(crate) async fn native_json(&self, data: &str) {
+        self.output(data, None, None, false).await;
+    }
+
+    pub(crate) async fn native_frame(&self, data: &str, event: Option<String>, id: Option<String>) {
+        self.output(data, event, id, true).await;
+    }
+
+    async fn output(&self, data: &str, event: Option<String>, id: Option<String>, streaming: bool) {
+        if self.failed.load(Ordering::Acquire) || self.terminal.load(Ordering::Acquire) {
+            return;
+        }
+        let data = if data == "[DONE]" && streaming {
+            Ok(OutputData::Sentinel(ChatSentinel::Done))
+        } else {
+            serde_json::from_str::<OutputData>(data)
+        };
+        let Ok(data) = data else {
+            self.failed.store(true, Ordering::Release);
+            return;
+        };
+        let mut output = Output {
+            event,
+            id,
+            data,
+            terminal: None,
+        };
+        if !output.valid_for(self.protocol, streaming) {
+            output.terminal = Some(Terminal);
+        }
+        if !output.valid_for(self.protocol, streaming) {
+            self.failed.store(true, Ordering::Release);
+            return;
+        }
+        self.first_output.get_or_init(chrono::Utc::now);
+        if self.frame("output", &output).await && output.terminal.is_some() {
+            self.terminal.store(true, Ordering::Release);
+        }
+    }
+
+    pub(super) async fn receipt(&self, receipt: &Receipt) {
+        if self.terminal.load(Ordering::Acquire) {
+            self.frame("receipt", receipt).await;
+        }
+    }
+
+    async fn frame(&self, event: &str, value: &impl serde::Serialize) -> bool {
+        if self.failed.load(Ordering::Acquire) {
+            return false;
+        }
+        let Ok(payload) = serde_json::to_string(value) else {
+            self.failed.store(true, Ordering::Release);
+            return false;
+        };
+        // The original JSON can contain structural line breaks. SSE joins data
+        // lines with LF before the JSON decoder sees the outer frame.
+        // https://html.spec.whatwg.org/multipage/server-sent-events.html#parsing-an-event-stream
+        let mut wire = format!("event: {event}\n");
+        for line in payload.lines() {
+            wire.push_str("data: ");
+            wire.push_str(line);
+            wire.push('\n');
+        }
+        wire.push('\n');
+        let sent = tokio::time::timeout(self.idle, self.sender.send(Bytes::from(wire)))
+            .await
+            .is_ok_and(|item| item.is_ok());
+        if !sent {
+            self.failed.store(true, Ordering::Release);
+        }
+        sent
+    }
+}

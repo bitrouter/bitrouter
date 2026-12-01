@@ -425,10 +425,7 @@ async fn serve_with_options(
             // OTel context, so the bitrouter `chat` INTERNAL span parents on it.
             let otel_wrapper = move |router: axum::Router| {
                 let router = if let Some(service) = &tenancy_http {
-                    router.layer(axum::middleware::from_fn_with_state(
-                        service.clone(),
-                        crate::tenancy::http::dispatch,
-                    ))
+                    crate::tenancy::http::inference_router(router, service.clone())
                 } else {
                     router
                 };

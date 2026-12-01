@@ -674,6 +674,23 @@ impl Worker {
                         self.quarantine(ordinary, safety, completions).await;
                     }
                 }
+                Job::NamedClaim(job) => {
+                    let result = self
+                        .supervise(
+                            self.execute_named_claim(&job, &control),
+                            &control,
+                            job.deadline,
+                            Policy::Receipt,
+                            None,
+                        )
+                        .await;
+                    if job.reply.send(result).is_err() {
+                        tracing::debug!("named execution claim waiter disconnected");
+                    }
+                    if self.proof.disposition() == Disposition::Ambiguous {
+                        self.quarantine(ordinary, safety, completions).await;
+                    }
+                }
                 Job::OrderedIntent(job) => {
                     let result = self
                         .supervise(
@@ -1250,6 +1267,15 @@ impl Job {
             Job::OAuth(job) => {
                 job.exchange.owner.fail(ErrorCode::StorageUnavailable);
                 job.progress.finish(Err(ErrorCode::StorageUnavailable));
+            }
+            Self::NamedClaim(job) => {
+                if job
+                    .reply
+                    .send(Err(ErrorCode::AuthorityUnavailable.into()))
+                    .is_err()
+                {
+                    tracing::debug!("rejected named claim waiter disconnected");
+                }
             }
             Self::OrderedIntent(job) => {
                 job.owner.fail(ErrorCode::StorageUnavailable);

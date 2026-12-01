@@ -13,8 +13,7 @@ mod directory;
 mod error;
 pub(crate) mod eval;
 pub(crate) mod execution;
-#[cfg(test)]
-mod executions;
+pub(crate) mod executions;
 pub(crate) mod http;
 mod model;
 mod mutation;
@@ -962,7 +961,8 @@ impl Service {
             | Job::Continuation(_)
             | Job::Receipt(_)
             | Job::ReceiptRead(_)
-            | Job::OrderedIntent(_) => None,
+            | Job::OrderedIntent(_)
+            | Job::NamedClaim(_) => None,
             #[cfg(test)]
             Job::Escalate { .. } | Job::Archive { .. } => None,
             Job::Eval(_) => None,

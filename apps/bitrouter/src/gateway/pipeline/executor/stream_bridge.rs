@@ -154,6 +154,14 @@ impl HttpExecutor {
         ctx: &PipelineContext,
         capture: Option<Arc<BridgeCapture>>,
     ) -> Result<StreamPartStream> {
+        let named =
+            super::tenancy::execution(ctx).filter(|execution| execution.named_output().is_some());
+        if let Some(output) = named
+            .as_ref()
+            .and_then(|execution| execution.named_output())
+        {
+            output.require_protocol(&target.api_protocol)?;
+        }
         super::tenancy::prepare_google_chat(target, ctx).await?;
         let (adapter, transport) = self
             .dispatch
@@ -343,6 +351,7 @@ impl HttpExecutor {
                 let Some(event) = event else { break };
                 match event {
                     Ok(ev) => {
+                        let native_id = (!ev.id.is_empty()).then_some(ev.id);
                         let sse = SseEvent {
                             event: if ev.event.is_empty() { None } else { Some(ev.event) },
                             data: ev.data,
@@ -373,6 +382,14 @@ impl HttpExecutor {
                                     drop(tenant_attempt.take());
                                     yield Err(error_scrubber.scrub_error(error));
                                     return;
+                                }
+                                if let Some(execution) = &named {
+                                    let output = match execution.check_named_delivery() {
+                                        Ok(output) => output,
+                                        Err(error) => { drop(tenant_attempt.take()); yield Err(error); return; },
+                                    };
+                                    let name = sse.event.as_ref().filter(|name| name.as_str() != "message").cloned();
+                                    output.native_frame(&sse.data, name, native_id).await;
                                 }
                                 for p in parts {
                                     #[cfg(feature = "server-tools")]
@@ -417,6 +434,18 @@ impl HttpExecutor {
                                     drop(tenant_attempt.take());
                                     yield Err(error);
                                     return;
+                                }
+                                if let Some(execution) = &named
+                                    && matches!(&e, crate::gateway::model::error::ModelError::Provider { .. } | crate::gateway::model::error::ModelError::PolicyViolation { .. })
+                                    && matches!(protocol, bitrouter_ai::types::ApiProtocol::Responses | bitrouter_ai::types::ApiProtocol::Messages)
+                                {
+                                    let output = match execution.check_named_delivery() {
+                                        Ok(output) => output,
+                                        Err(error) => { drop(tenant_attempt.take()); yield Err(error); return; },
+                                    };
+                                    let name = sse.event.as_ref().filter(|name| name.as_str() != "message").cloned();
+                                    let public = error_scrubber.scrub_body(&sse.data);
+                                    output.native_frame(&public, name, native_id).await;
                                 }
                                 let mut error = classify_stream_decoder_error(e);
                                 if let Some(reported) = reported {

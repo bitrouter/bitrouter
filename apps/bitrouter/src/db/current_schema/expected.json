@@ -2279,9 +2279,9 @@
       },
       {
         "name": "state",
-        "kind": "varchar(16)",
+        "kind": "integer",
         "nullable": false,
-        "binary": true,
+        "binary": false,
         "automatic": false,
         "default": null
       },
@@ -2308,6 +2308,14 @@
         "binary": false,
         "automatic": false,
         "default": null
+      },
+      {
+        "name": "first_output_at",
+        "kind": "varchar(48)",
+        "nullable": true,
+        "binary": false,
+        "automatic": false,
+        "default": null
       }
     ],
     "primary": [
@@ -2324,7 +2332,7 @@
     ],
     "foreign": [],
     "checks": [
-      "(\"state\" IN ('admitted', 'fenced', 'retired'))"
+      "(\"state\" IN (0, 1, 2))"
     ],
     "indexes": []
   },

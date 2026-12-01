@@ -641,6 +641,9 @@ fn check_matches(backend: DatabaseBackend, expected: &str, observed: &str) -> bo
         || (backend == DatabaseBackend::Postgres
             && expected == "continuation_epoch_requiredin0,1"
             && observed == "continuation_epoch_required=anyarray[0,1]")
+        || (backend == DatabaseBackend::Postgres
+            && expected == "statein0,1,2"
+            && observed == "state=anyarray[0,1,2]")
         || (backend == DatabaseBackend::MySql && expected.replace('\'', "\\'") == observed)
 }
 fn rule(backend: DatabaseBackend, value: &str) -> String {

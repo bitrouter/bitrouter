@@ -21,12 +21,13 @@ pub(super) struct Key<'a> {
 }
 
 #[derive(Debug, PartialEq, Eq)]
-pub(super) enum Claim {
+pub(in crate::tenancy) enum Claim {
     /// A frozen original request, with its existing tenant execution.
     Admitted {
         fingerprint: Fingerprint,
         execution: ExecutionId,
         accepted_at: DateTime<Utc>,
+        first_output_at: Option<DateTime<Utc>>,
     },
     /// A durable prohibition on first submission.
     Fenced { fenced_at: DateTime<Utc> },
@@ -56,7 +57,16 @@ impl Key<'_> {
 pub(super) async fn get(db: &impl ConnectionTrait, key: &Key<'_>) -> Result<Option<Claim>, DbErr> {
     let query = Query::select()
         .from(Alias::new(TABLE))
-        .columns(["state", "fingerprint", "internal_id", "observed_at"].map(Alias::new))
+        .columns(
+            [
+                "state",
+                "fingerprint",
+                "internal_id",
+                "observed_at",
+                "first_output_at",
+            ]
+            .map(Alias::new),
+        )
         .cond_where(key.condition())
         .to_owned();
     db.query_one(db.get_database_backend().build(&query))
@@ -77,14 +87,15 @@ pub(super) async fn insert(
             fingerprint,
             execution,
             accepted_at,
+            ..
         } => (
-            "admitted",
+            0,
             Some(hex::encode(fingerprint)),
             Some(execution.as_str()),
             Some(*accepted_at),
         ),
-        Claim::Fenced { fenced_at } => ("fenced", None, None, Some(*fenced_at)),
-        Claim::Retired => ("retired", None, None, None),
+        Claim::Fenced { fenced_at } => (1, None, None, Some(*fenced_at)),
+        Claim::Retired => (2, None, None, None),
     };
     let values = key
         .values()
@@ -118,6 +129,26 @@ pub(super) async fn insert(
         == 1)
 }
 
+pub(super) async fn observe_output(
+    db: &impl ConnectionTrait,
+    key: &Key<'_>,
+    execution: &ExecutionId,
+    observed: DateTime<Utc>,
+) -> Result<bool, DbErr> {
+    let update = Query::update()
+        .table(Alias::new(TABLE))
+        .value(Alias::new("first_output_at"), observed.to_rfc3339())
+        .cond_where(key.condition())
+        .and_where(Expr::col(Alias::new("internal_id")).eq(execution.as_str()))
+        .and_where(Expr::col(Alias::new("first_output_at")).is_null())
+        .to_owned();
+    Ok(db
+        .execute(db.get_database_backend().build(&update))
+        .await?
+        .rows_affected()
+        == 1)
+}
+
 fn decode(row: QueryResult) -> Result<Claim, DbErr> {
     let invalid = || DbErr::Custom("invalid named execution claim".into());
     let time = |value: &str| {
@@ -128,25 +159,22 @@ fn decode(row: QueryResult) -> Result<Claim, DbErr> {
     let fingerprint: Option<String> = row.try_get("", "fingerprint")?;
     let execution: Option<String> = row.try_get("", "internal_id")?;
     let at: Option<String> = row.try_get("", "observed_at")?;
-    match (
-        row.try_get::<String>("", "state")?.as_str(),
-        fingerprint,
-        execution,
-        at,
-    ) {
-        ("admitted", Some(fingerprint), Some(execution), Some(at)) => {
+    let first: Option<String> = row.try_get("", "first_output_at")?;
+    match (row.try_get::<i32>("", "state")?, fingerprint, execution, at) {
+        (0, Some(fingerprint), Some(execution), Some(at)) => {
             let mut hash = [0; 32];
             hex::decode_to_slice(fingerprint, &mut hash).map_err(|_| invalid())?;
             Ok(Claim::Admitted {
                 fingerprint: hash,
                 execution: execution.try_into().map_err(|_| invalid())?,
                 accepted_at: time(&at)?,
+                first_output_at: first.as_deref().map(time).transpose()?,
             })
         }
-        ("fenced", None, None, Some(at)) => Ok(Claim::Fenced {
+        (1, None, None, Some(at)) if first.is_none() => Ok(Claim::Fenced {
             fenced_at: time(&at)?,
         }),
-        ("retired", None, None, None) => Ok(Claim::Retired),
+        (2, None, None, None) if first.is_none() => Ok(Claim::Retired),
         _ => Err(invalid()),
     }
 }
@@ -176,6 +204,7 @@ mod tests {
             fingerprint: [42; 32],
             execution: ExecutionId::try_from("internal")?,
             accepted_at: at,
+            first_output_at: None,
         };
         let fenced = Claim::Fenced { fenced_at: at };
         let (inserted, fence_won) =
@@ -269,6 +298,7 @@ async fn postgres_upgrade_and_concurrent_claims_use_the_same_catalog() -> anyhow
             fingerprint: [42; 32],
             execution: ExecutionId::try_from("internal")?,
             accepted_at: at,
+            first_output_at: None,
         };
         let fenced = Claim::Fenced { fenced_at: at };
         let (inserted, fence_won) =

@@ -336,6 +336,13 @@ impl Owner {
             .is_ok_and(|state| matches!(*state, Phase::Durable(_)))
     }
 
+    pub(in crate::tenancy) fn committed_terminal(&self) -> Option<Arc<Terminal>> {
+        match &*self.phase.lock().ok()? {
+            Phase::Durable(terminal) => Some(terminal.clone()),
+            _ => None,
+        }
+    }
+
     /// The first terminal proposal owns classification. Later disconnects join it
     /// and cannot rewrite provider facts after commit has begun.
     fn begin(self: &Arc<Self>, outcome: Outcome, join: bool) -> Result<(), ErrorCode> {
