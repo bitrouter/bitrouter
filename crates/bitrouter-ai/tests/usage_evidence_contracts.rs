@@ -348,15 +348,3 @@ fn finish_capture_cannot_be_mixed_within_a_document() {
     }
     assert!(valid(both));
 }
-
-#[test]
-fn capabilities_advertise_finish_capture_as_schema_version_two() -> TestResult {
-    let capabilities = UsageEvidenceCapabilities::new("installation".try_into()?);
-    assert_eq!(capabilities.schema_version, 2);
-    capabilities.validate()?;
-    let mut previous = serde_json::to_value(&capabilities)?;
-    previous["schema_version"] = json!(1);
-    let previous: UsageEvidenceCapabilities = serde_json::from_value(previous)?;
-    assert!(previous.validate().is_err());
-    Ok(())
-}

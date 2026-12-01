@@ -602,7 +602,7 @@ pub(super) fn validate_observations(
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct UsageEvidenceCapabilities {
-    /// Contract version, exactly two: every attempt records its provider finish.
+    /// Contract version, exactly one.
     pub schema_version: u8,
     /// Bound installation.
     pub installation_id: InstallationId,
@@ -625,7 +625,7 @@ impl UsageEvidenceCapabilities {
     /// Describe the bounded extractor and its absolute dispatch limits.
     pub fn new(installation_id: InstallationId) -> Self {
         Self {
-            schema_version: 2,
+            schema_version: 1,
             installation_id,
             max_bytes: MAX_BYTES as u64,
             max_frames: MAX_FRAMES as u64,
@@ -640,7 +640,7 @@ impl UsageEvidenceCapabilities {
 impl Validate for UsageEvidenceCapabilities {
     fn validate(&self) -> Result<(), ValidationError> {
         require(
-            self.schema_version == 2
+            self.schema_version == 1
                 && self.max_bytes == MAX_BYTES as u64
                 && self.max_frames == MAX_FRAMES as u64
                 && self.max_attempt_frames == MAX_ATTEMPT_FRAMES as u64

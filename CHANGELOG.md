@@ -11,8 +11,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Usage evidence records each attempt's provider finish reason as a closed
   `finish` value (`stop`, `length`, `tool_calls`, `content_filter`, `error`,
-  `other`, `absent`). `UsageEvidenceCapabilities.schema_version` is now `2`.
-  Documents captured earlier omit `finish` and keep their exact bytes.
+  `other`, `absent`). Documents captured earlier omit `finish` and keep their
+  exact bytes.
 
 ### Changed
 

@@ -14,7 +14,7 @@
   ],
   "properties": {
     "schema_version": {
-      "const": 2
+      "const": 1
     },
     "installation_id": {
       "type": "string",

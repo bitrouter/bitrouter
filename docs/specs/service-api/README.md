@@ -1320,12 +1320,13 @@ contiguous sequence numbers and references to actual attempts.
 
 #### Attempt finish
 
-`UsageEvidenceCapabilities.schema_version: 2` advertises that every captured
-attempt carries `finish`, the provider's finish reason as one closed value:
-`stop`, `length`, `tool_calls`, `content_filter`, `error`, `other` or `absent`.
-Provider strings are never retained. Documents captured before this field omit
-it on every attempt and keep their exact bytes and digests; a document never
-mixes attempts with and without `finish`, and current producers always write it.
+Every captured attempt carries `finish`, the provider's finish reason as one
+closed value: `stop`, `length`, `tool_calls`, `content_filter`, `error`,
+`other` or `absent`. Provider strings are never retained. Documents captured
+before this field omit it on every attempt and keep their exact bytes and
+digests; a present `finish` is never null. A document never mixes attempts with
+and without `finish`, and current producers always write it, so its presence
+identifies finish capture without a separate version.
 
 | Original protocol | Source | Mapping |
 | --- | --- | --- |
