@@ -134,14 +134,22 @@ fn valid<T: DeserializeOwned + Validate>(value: Value) -> bool {
     serde_json::from_value::<T>(value).is_ok_and(|value| value.validate().is_ok())
 }
 fn strict_object<T: Serialize + DeserializeOwned>(value: &T) -> TestResult {
+    strict_object_with_optional(value, &[])
+}
+/// Like `strict_object`, but `optional` keys may be omitted (never null).
+fn strict_object_with_optional<T: Serialize + DeserializeOwned>(
+    value: &T,
+    optional: &[&str],
+) -> TestResult {
     let value = serde_json::to_value(value)?;
     let object = value.as_object().ok_or("object")?;
     assert!(serde_json::from_value::<T>(value.clone()).is_ok());
     for key in object.keys() {
         let mut missing = value.clone();
         missing.as_object_mut().ok_or("object")?.remove(key);
-        assert!(
-            serde_json::from_value::<T>(missing).is_err(),
+        assert_eq!(
+            serde_json::from_value::<T>(missing).is_ok(),
+            optional.contains(&key.as_str()),
             "missing {key}"
         );
         if !object[key].is_null() && key != "candidate_index" {

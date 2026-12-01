@@ -107,7 +107,7 @@ async fn separate_routes_validate_all_bindings_and_reject_unknown_fields() -> Te
             .usage_evidence_capabilities(&installation)
             .await?
             .schema_version,
-        1
+        2
     );
     assert_eq!(
         client.usage_evidence(&receipt).await?.capture,

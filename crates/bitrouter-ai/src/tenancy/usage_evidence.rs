@@ -252,8 +252,20 @@ pub struct AttemptEvidence {
     pub terminal_observed: bool,
     /// Provider finish reason, recorded only with a validated terminal. Omitted
     /// only by documents captured before finish capture, never by a current producer.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        deserialize_with = "present_finish",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub finish: Option<Finish>,
+}
+
+// Absence is the only legacy encoding; an explicit null would not re-encode
+// to the same bytes, so a present `finish` must be a closed value.
+fn present_finish<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<Finish>, D::Error> {
+    Finish::deserialize(deserializer).map(Some)
 }
 
 /// Original observations bound to the immutable receipt and its dispatch.
