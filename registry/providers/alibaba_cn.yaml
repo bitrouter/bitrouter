@@ -48,11 +48,11 @@
   "models": [
     {
       "availability": {
-        "checked_at": "2026-11-14T05:57:03.959409748Z",
+        "checked_at": "2026-12-01T10:34:01.127376383Z",
         "scope": "public",
         "source_url": "https://models.dev/api.json?type=all"
       },
-      "description": "MiniMax model for chat, coding, office work, and agentic tasks",
+      "description": "Prior MiniMax coding model for agent workflows, office edits, and automation",
       "interfaces": [],
       "name": "MiniMax-M2.5",
       "provider_model_id": "MiniMax-M2.5",
@@ -67,8 +67,28 @@
       }
     },
     {
+      "availability": {
+        "checked_at": "2026-12-01T10:34:01.127376383Z",
+        "scope": "public",
+        "source_url": "https://models.dev/api.json?type=all"
+      },
+      "description": "Earlier MiniMax agent model for practical coding and productivity tasks",
+      "interfaces": [],
+      "name": "MiniMax-M2.1",
+      "provider_model_id": "MiniMax/MiniMax-M2.1",
+      "status": "staging",
+      "sync": {
+        "field_owners": {
+          "/description": "directory",
+          "/name": "directory",
+          "/status": "directory"
+        },
+        "owner": "directory"
+      }
+    },
+    {
       "canonical_id": "minimax/minimax-m2.7",
-      "description": "MiniMax model for chat, coding, office work, and agentic tasks",
+      "description": "Open MiniMax flagship for coding agents, office automation, and complex environments",
       "interfaces": [
         {
           "operation": "generation",
@@ -141,6 +161,86 @@
     },
     {
       "availability": {
+        "checked_at": "2026-12-01T10:34:01.127376383Z",
+        "scope": "public",
+        "source_url": "https://models.dev/api.json?type=all"
+      },
+      "description": "MiniMax multimodal model for long-context coding, perception, and agent planning",
+      "interfaces": [],
+      "name": "MiniMax-M3",
+      "provider_model_id": "MiniMax/MiniMax-M3",
+      "status": "staging",
+      "sync": {
+        "field_owners": {
+          "/description": "directory",
+          "/name": "directory",
+          "/status": "directory"
+        },
+        "owner": "directory"
+      }
+    },
+    {
+      "availability": {
+        "checked_at": "2026-12-01T10:34:01.127376383Z",
+        "scope": "public",
+        "source_url": "https://models.dev/api.json?type=all"
+      },
+      "description": "Frontier multimodal coding model with 1M context window and tunable thinking depth",
+      "interfaces": [],
+      "name": "MiniMax-M3.1-Flash",
+      "provider_model_id": "MiniMax/MiniMax-M3.1-Flash",
+      "status": "staging",
+      "sync": {
+        "field_owners": {
+          "/description": "directory",
+          "/name": "directory",
+          "/status": "directory"
+        },
+        "owner": "directory"
+      }
+    },
+    {
+      "availability": {
+        "checked_at": "2026-12-01T10:34:01.127376383Z",
+        "scope": "public",
+        "source_url": "https://models.dev/api.json?type=all"
+      },
+      "description": "Native multimodal GLM model for efficient coding and long-horizon agent tasks",
+      "interfaces": [],
+      "name": "GLM-5.3-Flash",
+      "provider_model_id": "ZHIPU/GLM-5.3-Flash",
+      "status": "staging",
+      "sync": {
+        "field_owners": {
+          "/description": "directory",
+          "/name": "directory",
+          "/status": "directory"
+        },
+        "owner": "directory"
+      }
+    },
+    {
+      "availability": {
+        "checked_at": "2026-11-29T02:56:26.126933412Z",
+        "scope": "public",
+        "source_url": "https://models.dev/api.json?type=all"
+      },
+      "description": "Efficient model for low-latency assistance, extraction, and routine automation",
+      "interfaces": [],
+      "name": "Ling 3.1 Flash",
+      "provider_model_id": "antdigital/Ling-3.1-flash",
+      "status": "staging",
+      "sync": {
+        "field_owners": {
+          "/description": "directory",
+          "/name": "directory",
+          "/status": "directory"
+        },
+        "owner": "directory"
+      }
+    },
+    {
+      "availability": {
         "checked_at": "2026-11-14T05:57:03.959409748Z",
         "scope": "public",
         "source_url": "https://models.dev/api.json?type=all"
@@ -169,6 +269,26 @@
       "interfaces": [],
       "name": "DeepSeek R1 Distill Qwen 1.5B",
       "provider_model_id": "deepseek-r1-distill-qwen-1-5b",
+      "status": "staging",
+      "sync": {
+        "field_owners": {
+          "/description": "directory",
+          "/name": "directory",
+          "/status": "directory"
+        },
+        "owner": "directory"
+      }
+    },
+    {
+      "availability": {
+        "checked_at": "2026-11-25T04:50:54.556435245Z",
+        "scope": "public",
+        "source_url": "https://models.dev/api.json?type=all"
+      },
+      "description": "Official DeepSeek V4 Flash release with enhanced agentic capabilities and integrated DSpark speculative decoding",
+      "interfaces": [],
+      "name": "DeepSeek V4 Flash 0731",
+      "provider_model_id": "deepseek-v4-flash-0731",
       "status": "staging",
       "sync": {
         "field_owners": {
@@ -271,11 +391,11 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-14T05:57:03.959409748Z",
+        "checked_at": "2026-12-01T10:34:01.127376383Z",
         "scope": "public",
         "source_url": "https://models.dev/api.json?type=all"
       },
-      "description": "Flagship GLM model for hybrid reasoning, coding, and agentic engineering",
+      "description": "General GLM flagship for coding, analysis, and tool-heavy engineering workflows",
       "interfaces": [],
       "name": "GLM-5",
       "provider_model_id": "glm-5",
@@ -291,11 +411,11 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-14T05:57:03.959409748Z",
+        "checked_at": "2026-12-01T10:34:01.127376383Z",
         "scope": "public",
         "source_url": "https://models.dev/api.json?type=all"
       },
-      "description": "Flagship GLM model for hybrid reasoning, coding, and agentic engineering",
+      "description": "Strong GLM coding model for agentic engineering, terminals, and repository generation",
       "interfaces": [],
       "name": "GLM-5.1",
       "provider_model_id": "glm-5.1",
@@ -457,13 +577,33 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-14T05:57:03.959409748Z",
+        "checked_at": "2026-11-25T04:50:54.556435245Z",
         "scope": "public",
         "source_url": "https://models.dev/api.json?type=all"
       },
-      "description": "Kimi multimodal agent model for visual understanding, coding, and planning",
+      "description": "Flagship GLM model for long-horizon coding, agents, and complex project delivery",
       "interfaces": [],
-      "name": "Moonshot Kimi K2.5",
+      "name": "GLM-5.3 Prime",
+      "provider_model_id": "glm-5.3-prime",
+      "status": "staging",
+      "sync": {
+        "field_owners": {
+          "/description": "directory",
+          "/name": "directory",
+          "/status": "directory"
+        },
+        "owner": "directory"
+      }
+    },
+    {
+      "availability": {
+        "checked_at": "2026-12-01T10:34:01.127376383Z",
+        "scope": "public",
+        "source_url": "https://models.dev/api.json?type=all"
+      },
+      "description": "Earlier Kimi frontier model for long-context agents, coding, and multimodal work",
+      "interfaces": [],
+      "name": "Kimi K2.5",
       "provider_model_id": "kimi-k2.5",
       "status": "staging",
       "sync": {
@@ -477,13 +617,13 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-14T05:57:03.959409748Z",
+        "checked_at": "2026-12-01T10:34:01.127376383Z",
         "scope": "public",
         "source_url": "https://models.dev/api.json?type=all"
       },
-      "description": "Kimi multimodal agent model for visual understanding, coding, and planning",
+      "description": "Multimodal Kimi workhorse for agent loops, coding tasks, and visual context",
       "interfaces": [],
-      "name": "Moonshot Kimi K2.6",
+      "name": "Kimi K2.6",
       "provider_model_id": "kimi-k2.6",
       "status": "staging",
       "sync": {
@@ -497,7 +637,7 @@
     },
     {
       "canonical_id": "moonshotai/kimi-k3",
-      "description": "Multimodal Kimi model with 1M context and toggleable max-effort thinking for long-horizon agent work",
+      "description": "Multimodal Kimi model with 1M context and always-on thinking for long-horizon agent work",
       "interfaces": [
         {
           "operation": "generation",
@@ -567,6 +707,46 @@
     },
     {
       "availability": {
+        "checked_at": "2026-11-25T04:50:54.556435245Z",
+        "scope": "public",
+        "source_url": "https://models.dev/api.json?type=all"
+      },
+      "description": "Multimodal Kimi model with a 1M-token context window and always-on reasoning, for coding, 3D creation and financial research",
+      "interfaces": [],
+      "name": "Kimi K3.1 Pro",
+      "provider_model_id": "kimi-k3.1-pro",
+      "status": "staging",
+      "sync": {
+        "field_owners": {
+          "/description": "directory",
+          "/name": "directory",
+          "/status": "directory"
+        },
+        "owner": "directory"
+      }
+    },
+    {
+      "availability": {
+        "checked_at": "2026-11-25T04:50:54.556435245Z",
+        "scope": "public",
+        "source_url": "https://models.dev/api.json?type=all"
+      },
+      "description": "Multimodal Kimi model with a 1M-token context window and always-on reasoning, for coding, 3D creation and financial research",
+      "interfaces": [],
+      "name": "Kimi K3.1 Pro Prime",
+      "provider_model_id": "kimi-k3.1-pro-prime",
+      "status": "staging",
+      "sync": {
+        "field_owners": {
+          "/description": "directory",
+          "/name": "directory",
+          "/status": "directory"
+        },
+        "owner": "directory"
+      }
+    },
+    {
+      "availability": {
         "checked_at": "2026-11-14T05:57:03.959409748Z",
         "scope": "public",
         "source_url": "https://models.dev/api.json?type=all"
@@ -575,6 +755,26 @@
       "interfaces": [],
       "name": "kimi/kimi-k2.5",
       "provider_model_id": "kimi/kimi-k2.5",
+      "status": "staging",
+      "sync": {
+        "field_owners": {
+          "/description": "directory",
+          "/name": "directory",
+          "/status": "directory"
+        },
+        "owner": "directory"
+      }
+    },
+    {
+      "availability": {
+        "checked_at": "2026-12-01T10:34:01.127376383Z",
+        "scope": "public",
+        "source_url": "https://models.dev/api.json?type=all"
+      },
+      "description": "Faster-serving Kimi K3.1 Pro with a 1M-token context window and always-on reasoning",
+      "interfaces": [],
+      "name": "Kimi K3.1 Pro Highspeed",
+      "provider_model_id": "kimi/kimi-k3.1-pro-highspeed",
       "status": "staging",
       "sync": {
         "field_owners": {
@@ -687,13 +887,13 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-14T05:57:03.959409748Z",
+        "checked_at": "2026-12-01T10:34:01.127376383Z",
         "scope": "public",
         "source_url": "https://models.dev/api.json?type=all"
       },
-      "description": "Translation model for multilingual conversion, localization, and cross-language workflows",
+      "description": "Flagship Qwen translation model with terminology control and support for 92 languages",
       "interfaces": [],
-      "name": "Qwen-MT Plus",
+      "name": "Qwen MT Plus",
       "provider_model_id": "qwen-mt-plus",
       "status": "staging",
       "sync": {
@@ -847,6 +1047,66 @@
     },
     {
       "availability": {
+        "checked_at": "2026-11-25T04:50:54.556435245Z",
+        "scope": "public",
+        "source_url": "https://models.dev/api.json?type=all"
+      },
+      "description": "Qwen vision-language model for visual reasoning, documents, and agent tasks",
+      "interfaces": [],
+      "name": "Qwen3.5 122B-A10B",
+      "provider_model_id": "qwen3.5-122b-a10b",
+      "status": "staging",
+      "sync": {
+        "field_owners": {
+          "/description": "directory",
+          "/name": "directory",
+          "/status": "directory"
+        },
+        "owner": "directory"
+      }
+    },
+    {
+      "availability": {
+        "checked_at": "2026-11-25T04:50:54.556435245Z",
+        "scope": "public",
+        "source_url": "https://models.dev/api.json?type=all"
+      },
+      "description": "Qwen vision-language model for visual reasoning, documents, and agent tasks",
+      "interfaces": [],
+      "name": "Qwen3.5 27B",
+      "provider_model_id": "qwen3.5-27b",
+      "status": "staging",
+      "sync": {
+        "field_owners": {
+          "/description": "directory",
+          "/name": "directory",
+          "/status": "directory"
+        },
+        "owner": "directory"
+      }
+    },
+    {
+      "availability": {
+        "checked_at": "2026-11-25T04:50:54.556435245Z",
+        "scope": "public",
+        "source_url": "https://models.dev/api.json?type=all"
+      },
+      "description": "Qwen vision-language model for visual reasoning, documents, and agent tasks",
+      "interfaces": [],
+      "name": "Qwen3.5 35B-A3B",
+      "provider_model_id": "qwen3.5-35b-a3b",
+      "status": "staging",
+      "sync": {
+        "field_owners": {
+          "/description": "directory",
+          "/name": "directory",
+          "/status": "directory"
+        },
+        "owner": "directory"
+      }
+    },
+    {
+      "availability": {
         "checked_at": "2026-11-14T05:57:03.959409748Z",
         "scope": "public",
         "source_url": "https://models.dev/api.json?type=all"
@@ -907,6 +1167,46 @@
     },
     {
       "availability": {
+        "checked_at": "2026-11-25T04:50:54.556435245Z",
+        "scope": "public",
+        "source_url": "https://models.dev/api.json?type=all"
+      },
+      "description": "Qwen vision-language model for visual reasoning, documents, and agent tasks",
+      "interfaces": [],
+      "name": "Qwen3.6 27B",
+      "provider_model_id": "qwen3.6-27b",
+      "status": "staging",
+      "sync": {
+        "field_owners": {
+          "/description": "directory",
+          "/name": "directory",
+          "/status": "directory"
+        },
+        "owner": "directory"
+      }
+    },
+    {
+      "availability": {
+        "checked_at": "2026-11-25T04:50:54.556435245Z",
+        "scope": "public",
+        "source_url": "https://models.dev/api.json?type=all"
+      },
+      "description": "Open multimodal Qwen MoE for local agents that need vision, audio, and code",
+      "interfaces": [],
+      "name": "Qwen3.6 35B-A3B",
+      "provider_model_id": "qwen3.6-35b-a3b",
+      "status": "staging",
+      "sync": {
+        "field_owners": {
+          "/description": "directory",
+          "/name": "directory",
+          "/status": "directory"
+        },
+        "owner": "directory"
+      }
+    },
+    {
+      "availability": {
         "checked_at": "2026-11-14T05:57:03.959409748Z",
         "scope": "public",
         "source_url": "https://models.dev/api.json?type=all"
@@ -927,7 +1227,7 @@
     },
     {
       "canonical_id": "qwen/qwen3.6-plus",
-      "description": "Qwen vision-language model for visual reasoning, documents, and agent tasks",
+      "description": "Earlier Qwen multimodal workhorse for million-token agent and document tasks",
       "interfaces": [
         {
           "operation": "generation",
@@ -1711,11 +2011,31 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-14T05:57:03.959409748Z",
+        "checked_at": "2026-11-25T04:50:54.556435245Z",
         "scope": "public",
         "source_url": "https://models.dev/api.json?type=all"
       },
-      "description": "DeepSeek reasoning model for multi-step analysis, math, coding, and tools",
+      "description": "Flagship multimodal model for coding, office productivity, frontend design, and complex agentic tasks",
+      "interfaces": [],
+      "name": "Qwen4 Max",
+      "provider_model_id": "qwen4-max",
+      "status": "staging",
+      "sync": {
+        "field_owners": {
+          "/description": "directory",
+          "/name": "directory",
+          "/status": "directory"
+        },
+        "owner": "directory"
+      }
+    },
+    {
+      "availability": {
+        "checked_at": "2026-12-01T10:34:01.127376383Z",
+        "scope": "public",
+        "source_url": "https://models.dev/api.json?type=all"
+      },
+      "description": "May 2025 DeepSeek R1 update with improved mathematics, coding, and reasoning",
       "interfaces": [],
       "name": "siliconflow/deepseek-r1-0528",
       "provider_model_id": "siliconflow/deepseek-r1-0528",
@@ -1731,11 +2051,11 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-14T05:57:03.959409748Z",
+        "checked_at": "2026-12-01T10:34:01.127376383Z",
         "scope": "public",
         "source_url": "https://models.dev/api.json?type=all"
       },
-      "description": "DeepSeek chat model for instruction following, coding, and analysis",
+      "description": "March 2025 checkpoint of DeepSeek-V3 with improved reasoning and coding",
       "interfaces": [],
       "name": "siliconflow/deepseek-v3-0324",
       "provider_model_id": "siliconflow/deepseek-v3-0324",
@@ -1771,14 +2091,34 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-14T05:57:03.959409748Z",
+        "checked_at": "2026-12-01T10:34:01.127376383Z",
         "scope": "public",
         "source_url": "https://models.dev/api.json?type=all"
       },
-      "description": "DeepSeek chat model for instruction following, coding, and analysis",
+      "description": "Hybrid-reasoning DeepSeek model with thinking and non-thinking modes, sparse attention, and tool-use",
       "interfaces": [],
       "name": "siliconflow/deepseek-v3.2",
       "provider_model_id": "siliconflow/deepseek-v3.2",
+      "status": "staging",
+      "sync": {
+        "field_owners": {
+          "/description": "directory",
+          "/name": "directory",
+          "/status": "directory"
+        },
+        "owner": "directory"
+      }
+    },
+    {
+      "availability": {
+        "checked_at": "2026-12-01T10:34:01.127376383Z",
+        "scope": "public",
+        "source_url": "https://models.dev/api.json?type=all"
+      },
+      "description": "Newer StepFun flash model for faster agents, coding, and multimodal prompts",
+      "interfaces": [],
+      "name": "Step 3.7 Flash",
+      "provider_model_id": "stepfun/step-3.7-flash",
       "status": "staging",
       "sync": {
         "field_owners": {
@@ -1799,6 +2139,26 @@
       "interfaces": [],
       "name": "Tongyi Intent Detect V3",
       "provider_model_id": "tongyi-intent-detect-v3",
+      "status": "staging",
+      "sync": {
+        "field_owners": {
+          "/description": "directory",
+          "/name": "directory",
+          "/status": "directory"
+        },
+        "owner": "directory"
+      }
+    },
+    {
+      "availability": {
+        "checked_at": "2026-12-01T10:34:01.127376383Z",
+        "scope": "public",
+        "source_url": "https://models.dev/api.json?type=all"
+      },
+      "description": "MiMo pro model for strong multimodal reasoning and agent execution",
+      "interfaces": [],
+      "name": "MiMo-V2.6-Pro-UltraSpeed",
+      "provider_model_id": "xiaomi/mimo-v2.6-pro-ultraspeed",
       "status": "staging",
       "sync": {
         "field_owners": {
