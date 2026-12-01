@@ -8,7 +8,7 @@ use serde_json::{Value, json};
 fn control_error_payloads_preserve_wire_values_without_debug_disclosure()
 -> Result<(), Box<dyn std::error::Error>> {
     use bitrouter_ai::control::error::ErrorEnvelope;
-    let wire = json!({"error": {"code": "opaque-peer-code", "message": "private peer diagnostic"}});
+    let wire = json!({"spec_version": "control/1.0.0-beta.1", "error": {"code": "opaque-peer-code", "message": "private peer diagnostic"}});
     let report: ErrorEnvelope = serde_json::from_value(wire.clone())?;
     assert_eq!(serde_json::to_value(&report)?, wire);
     for debug in [format!("{report:?}"), format!("{:?}", report.error)] {
@@ -40,16 +40,17 @@ fn partial_reload() -> Value {
 fn capability_scopes_and_descriptor_schemas_keep_their_wire_shape()
 -> Result<(), Box<dyn std::error::Error>> {
     let wire = json!({
-        "protocol": "bitrouter-control", "protocol_version": 2,
+        "spec_version": "control/1.0.0-beta.1",
         "server_version": "fixture",
         "action_descriptors": {
             "reload": {
-                "version": 2, "required_scope": "control:reload",
+                "version": 2, "method": "POST", "path": "/v1beta/control/reload",
+                "required_scope": "control:reload",
                 "input_schema": {"type": "object", "additionalProperties": false},
                 "output_schema": {"$ref": "#/$defs/OperationReport", "$defs": {"OperationReport": {"type": "object"}}}
             }
         },
-        "resources": {"state": {"version": 1, "path": "/control/v1/state", "required_scope": "control:read"}},
+        "resources": {"state": {"version": 1, "path": "/v1beta/control/diagnostics/configuration", "required_scope": "control:read"}},
         "limits": {"max_response_bytes": 8388608},
         "server_instance_id": "47da0290-4510-4f39-ab53-a0b09ba707c2",
         "scopes": ["control:read", "control:reload"]
@@ -87,7 +88,7 @@ fn protocol_one_reader_refuses_current_capability_bytes() -> Result<(), Box<dyn 
             && report.actions.iter().any(|name| name == "status"))
     }
     let old = r#"{"protocol":"bitrouter-control","protocol_version":1,"server_version":"old","actions":["status"]}"#;
-    let current = r#"{"protocol":"bitrouter-control","protocol_version":2,"server_version":"current","action_descriptors":{"status":{"version":1,"required_scope":"control:read","input_schema":{},"output_schema":{}}},"scopes":["control:read"]}"#;
+    let current = r#"{"spec_version":"control/1.0.0-beta.1","server_version":"current","action_descriptors":{"status":{"version":1,"method":"GET","path":"/v1beta/control/status","required_scope":"control:read","input_schema":{},"output_schema":{}}},"scopes":["control:read"]}"#;
     assert!(protocol_one_accepts(old)?);
     assert!(protocol_one_accepts(current).is_err());
     let mut version_only = serde_json::from_str::<Value>(old)?;
@@ -97,7 +98,7 @@ fn protocol_one_reader_refuses_current_capability_bytes() -> Result<(), Box<dyn 
     )?)?);
     assert!(serde_json::from_str::<CapabilitiesReport>(old).is_err());
     let report: CapabilitiesReport = serde_json::from_str(current)?;
-    assert_eq!(report.protocol_version, 2);
+    assert_eq!(report.spec_version, bitrouter_ai::control::Version::Beta1);
     assert!(serde_json::to_value(report)?.get("actions").is_none());
     Ok(())
 }
@@ -158,7 +159,7 @@ fn reload_identity_and_unknown_operation_remain_recoverable()
         "generation_before": input.expected_generation,
         "status": "unknown", "accepted_at_unix_ms": 1792026123000_i64,
         "completed_at_unix_ms": null, "retain_until_unix_ms": null,
-        "lookup_url": "/control/v1/operations/0a01c713-e6ef-4077-b9bc-e89c58dc3ea6?instance=47da0290-4510-4f39-ab53-a0b09ba707c2",
+        "lookup_url": "/v1beta/control/operations/0a01c713-e6ef-4077-b9bc-e89c58dc3ea6?instance=47da0290-4510-4f39-ab53-a0b09ba707c2",
         "result": null
     });
     let report: OperationReport = serde_json::from_value(wire.clone())?;
@@ -205,6 +206,10 @@ fn current_policy_report_carries_resubmittable_source_and_refuses_runtime_ir()
 fn contract_namespace_table_matches_public_constants() {
     let index = include_str!("../../../docs/specs/README.md");
     for (version, spec) in [
+        (
+            bitrouter_ai::control::CONTROL_SPEC_VERSION,
+            include_str!("../../../docs/specs/control/README.md"),
+        ),
         (
             bitrouter_ai::control::SPEC_VERSION,
             include_str!("../../../docs/specs/service-api/README.md"),

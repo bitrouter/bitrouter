@@ -337,7 +337,10 @@ models:
                     let remote_ready: Result<()> = async {
                         let response = self
                             .client
-                            .get(format!("http://{}/control/v1/capabilities", self.remote))
+                            .get(format!(
+                                "http://{}/v1beta/control/capabilities",
+                                self.remote
+                            ))
                             .bearer_auth(CONTROL_TOKEN)
                             .timeout(Duration::from_secs(1))
                             .send()

@@ -75,7 +75,10 @@ pub enum Error {
     #[error(
         "remote control protocol version {server} is incompatible with client version {client}"
     )]
-    ControlProtocolVersion { server: u32, client: u32 },
+    ControlProtocolVersion {
+        server: String,
+        client: &'static str,
+    },
     #[error("remote BitRouter does not support or grant control action '{}'", .action.id())]
     ControlActionUnavailable {
         action: bitrouter_ai::control::action::Action,

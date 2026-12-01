@@ -191,7 +191,7 @@ generates idempotency keys, polls executions or repeats inference automatically.
 
 `control::ControlClient` uses the separately enabled administration listener and
 its scoped control bearer, not an inference API key. Pass an origin or
-`/control/v1` endpoint explicitly. Plain HTTP is allowed only for loopback;
+`/v1beta/control` endpoint explicitly. Plain HTTP is allowed only for loopback;
 remote endpoints require HTTPS or a local tunnel. The application remains
 responsible for saved profiles, environment variables and local daemon discovery.
 

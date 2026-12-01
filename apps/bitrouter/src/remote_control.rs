@@ -14,7 +14,7 @@ use crate::output::reports::requests::RequestsReportRuntime;
 #[cfg(test)]
 use crate::reload::ReloadReportRuntime;
 use bitrouter_ai::control::{
-    ActionDescriptor, CapabilitiesReport, PROTOCOL_VERSION, ResourceDescriptor, StateReport,
+    ActionDescriptor, CapabilitiesReport, ResourceDescriptor, StateReport, Version,
 };
 use std::future::Future;
 use std::net::SocketAddr;
@@ -106,8 +106,7 @@ fn current_capabilities(state: &ControlState, caller: &ControlCaller) -> Capabil
             ),
             ("max_response_bytes".into(), 8 * 1024 * 1024),
         ]),
-        protocol: "bitrouter-control".into(),
-        protocol_version: PROTOCOL_VERSION,
+        spec_version: Version::Beta1,
         server_version: crate::VERSION.into(),
         action_descriptors: rows
             .iter()
@@ -115,6 +114,8 @@ fn current_capabilities(state: &ControlState, caller: &ControlCaller) -> Capabil
                 (
                     row.id.into(),
                     ActionDescriptor {
+                        method: row.action.method().into(),
+                        path: row.path.into(),
                         version: row.version,
                         required_scope: row.scope,
                         input_schema: (row.input_schema)(),
@@ -290,9 +291,12 @@ fn control_router(source: ConfigSource, socket: PathBuf, token: Vec<u8>) -> Resu
 
 fn control_router_with(state: ControlState, expected: ControlAuth) -> Router {
     let mut router = Router::new()
-        .route("/control/v1/capabilities", get(capabilities))
-        .route("/control/v1/state", get(control_state))
-        .route("/control/v1/operations/{request_id}", get(operation));
+        .route("/v1beta/control/capabilities", get(capabilities))
+        .route(
+            "/v1beta/control/diagnostics/configuration",
+            get(control_state),
+        )
+        .route("/v1beta/control/operations/{request_id}", get(operation));
     let instance = state.instance.clone();
     let operations = state.operations.clone();
     for row in inventory::ACTIONS {
@@ -338,7 +342,7 @@ async fn require_control_token(
         .map(|path| path.as_str())
         .unwrap_or("unmatched")
         .to_owned();
-    let bounded_report = request.uri().path().starts_with("/control/v1/");
+    let bounded_report = request.uri().path().starts_with("/v1beta/control/");
     let caller = headers
         .get(header::AUTHORIZATION)
         .and_then(|value| value.to_str().ok())
@@ -730,6 +734,7 @@ impl IntoResponse for ControlError {
         let mut response = (
             self.status,
             Json(ErrorEnvelope {
+                spec_version: Version::Beta1,
                 error: ErrorBody {
                     code: self.code.into(),
                     message: self.message,
@@ -985,8 +990,8 @@ providers:
                 .body(Body::from(body))?)
         };
         for path in [
-            "/control/v1/reload",
-            "/control/v1/operations/00000000-0000-0000-0000-000000000000?instance=00000000-0000-0000-0000-000000000000",
+            "/v1beta/control/reload",
+            "/v1beta/control/operations/00000000-0000-0000-0000-000000000000?instance=00000000-0000-0000-0000-000000000000",
         ] {
             let method = if path.ends_with("reload") {
                 "POST"
@@ -1010,7 +1015,7 @@ providers:
         ] {
             let response = router
                 .clone()
-                .oneshot(request("ADMIN", "POST", "/control/v1/reload", body)?)
+                .oneshot(request("ADMIN", "POST", "/v1beta/control/reload", body)?)
                 .await?;
             assert!(response.status().is_client_error());
         }
@@ -1019,7 +1024,7 @@ providers:
             .oneshot(request(
                 "ADMIN",
                 "POST",
-                "/control/v1/reload",
+                "/v1beta/control/reload",
                 serde_json::to_string(&input)?,
             )?)
             .await?;
@@ -1032,7 +1037,7 @@ providers:
             Some("no-store")
         );
         let path = format!(
-            "/control/v1/operations/{}?instance={instance}",
+            "/v1beta/control/operations/{}?instance={instance}",
             input.request_id
         );
         let response = router
@@ -1046,7 +1051,7 @@ providers:
             .await?;
         assert_eq!(response.status(), StatusCode::OK);
         let changed = format!(
-            "/control/v1/operations/{}?instance={}",
+            "/v1beta/control/operations/{}?instance={}",
             input.request_id,
             uuid::Uuid::new_v4()
         );
@@ -1062,10 +1067,10 @@ providers:
         let (_directory, source) = default_source()?;
         let router = test_router(source, PathBuf::from("missing.sock"))?;
         for (method, path) in [
-            ("GET", "/control/v1/checks"),
-            ("POST", "/control/v1/checks/company/probe"),
-            ("GET", "/control/v1/checks/receipts?limit=10"),
-            ("GET", "/control/v1/checks/receipts/request-1"),
+            ("GET", "/v1beta/control/checks"),
+            ("POST", "/v1beta/control/checks/company/probe"),
+            ("GET", "/v1beta/control/checks/receipts?limit=10"),
+            ("GET", "/v1beta/control/checks/receipts/request-1"),
         ] {
             let request = Request::builder()
                 .method(method)
@@ -1084,7 +1089,7 @@ providers:
         let response = test_router(source, PathBuf::from("missing.sock"))?
             .oneshot(
                 Request::builder()
-                    .uri("/control/v1/capabilities")
+                    .uri("/v1beta/control/capabilities")
                     .body(Body::empty())?,
             )
             .await?;
@@ -1177,7 +1182,7 @@ providers:
             move |request: axum::extract::Request, next: Next| {
                 let captured = captured.clone();
                 async move {
-                    let mutate = request.uri().path() == "/control/v1/reload";
+                    let mutate = request.uri().path() == "/v1beta/control/reload";
                     let response = next.run(request).await;
                     if mutate && response.status().is_success() {
                         captured.fetch_add(1, Ordering::SeqCst);
@@ -1219,7 +1224,7 @@ providers:
         let target_hits = hits.clone();
         let destination = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
         let destination_url = format!(
-            "http://{}/control/v1/capabilities",
+            "http://{}/v1beta/control/capabilities",
             destination.local_addr()?
         );
         let destination_task = tokio::spawn(async move {
@@ -1238,7 +1243,7 @@ providers:
             axum::serve(
                 origin,
                 Router::new().route(
-                    "/control/v1/capabilities",
+                    "/v1beta/control/capabilities",
                     get(move || {
                         let destination_url = destination_url.clone();
                         async move {
@@ -1263,7 +1268,7 @@ providers:
     #[tokio::test]
     async fn old_server_capabilities_refuse_all_control_reads() -> anyhow::Result<()> {
         let router = Router::new()
-            .route("/control/v1/capabilities", get(|| async {
+            .route("/v1beta/control/capabilities", get(|| async {
                 Json(serde_json::json!({
                     "protocol": "bitrouter-control", "protocol_version": 1,
                     "server_version": "old", "actions": ["status", "models", "route_preview", "requests"]
@@ -1294,7 +1299,7 @@ providers:
         let response = test_router(source, PathBuf::from("missing.sock"))?
             .oneshot(
                 Request::builder()
-                    .uri("/control/v1/capabilities")
+                    .uri("/v1beta/control/capabilities")
                     .header(header::AUTHORIZATION, format!("Bearer {TOKEN}"))
                     .header(header::HOST, "127.0.0.1:4358")
                     .header(header::ORIGIN, "https://attacker.example")
@@ -1309,7 +1314,7 @@ providers:
     async fn capabilities_advertise_only_implemented_actions() -> anyhow::Result<()> {
         let (_directory, source) = default_source()?;
         let response = test_router(source, PathBuf::from("missing.sock"))?
-            .oneshot(authorized("/control/v1/capabilities")?)
+            .oneshot(authorized("/v1beta/control/capabilities")?)
             .await?;
         assert_eq!(response.status(), StatusCode::OK);
         assert_eq!(
@@ -1318,7 +1323,7 @@ providers:
         );
         let bytes = axum::body::to_bytes(response.into_body(), usize::MAX).await?;
         let report: CapabilitiesReport = serde_json::from_slice(&bytes)?;
-        assert_eq!(report.protocol_version, PROTOCOL_VERSION);
+        assert_eq!(report.spec_version, Version::Beta1);
         let wire: serde_json::Value = serde_json::from_slice(&bytes)?;
         assert!(wire.get("actions").is_none());
         assert_eq!(wire["action_descriptors"]["list_models"]["version"], 2);
@@ -1344,7 +1349,7 @@ providers:
         let (directory, source) = default_source()?;
         let socket = directory.path().join("private-control.sock");
         let response = test_router(source, socket)?
-            .oneshot(authorized("/control/v1/status")?)
+            .oneshot(authorized("/v1beta/control/status")?)
             .await?;
         assert_eq!(response.status(), StatusCode::OK);
         let bytes = axum::body::to_bytes(response.into_body(), usize::MAX).await?;
@@ -1398,7 +1403,9 @@ providers:
             auth,
         );
 
-        let response = router.oneshot(authorized("/control/v1/state")?).await?;
+        let response = router
+            .oneshot(authorized("/v1beta/control/diagnostics/configuration")?)
+            .await?;
         assert_eq!(response.status(), StatusCode::OK);
         let bytes = axum::body::to_bytes(response.into_body(), usize::MAX).await?;
         let report: StateReport = serde_json::from_slice(&bytes)?;
@@ -1495,12 +1502,12 @@ providers:
 
     #[test]
     fn remote_plain_http_and_credentials_in_urls_are_rejected() {
-        let insecure = normalize_endpoint("http://router.example/control/v1")
+        let insecure = normalize_endpoint("http://router.example/v1beta/control")
             .err()
             .map(|error| error.to_string());
         assert!(insecure.is_some_and(|message| message.contains("plain HTTP")));
 
-        let credentials = normalize_endpoint("https://user:secret@router.example/control/v1")
+        let credentials = normalize_endpoint("https://user:secret@router.example/v1beta/control")
             .err()
             .map(|error| error.to_string());
         assert!(credentials.is_some_and(|message| message.contains("user information")));

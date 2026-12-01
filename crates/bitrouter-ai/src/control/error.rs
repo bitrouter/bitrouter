@@ -5,6 +5,8 @@ use serde::{Deserialize, Serialize};
 #[derive(Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct ErrorEnvelope {
+    /// Contract that defines the error and its metadata.
+    pub spec_version: super::Version,
     pub error: ErrorBody,
 }
 

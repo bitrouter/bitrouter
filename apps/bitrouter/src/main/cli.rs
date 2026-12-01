@@ -425,7 +425,7 @@ enum ContextAction {
     Add {
         /// Context name used by `--context`.
         name: String,
-        /// HTTPS origin or endpoint ending in `/control/v1`. Plain HTTP is
+        /// HTTPS origin or endpoint ending in `/v1beta/control`. Plain HTTP is
         /// accepted only for loopback/SSH-forwarded endpoints.
         #[arg(long)]
         endpoint: String,

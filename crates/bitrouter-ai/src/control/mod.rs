@@ -16,8 +16,17 @@ pub mod status;
 
 use serde::{Deserialize, Serialize};
 
-/// Current HTTP control protocol version.
-pub const PROTOCOL_VERSION: u32 = 2;
+/// Version of the Control HTTP contract, independent of its URL and the binary version.
+pub const CONTROL_SPEC_VERSION: &str = "control/1.0.0-beta.1";
+
+/// Exact Control wire revision supported by this implementation.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Version {
+    /// The first version of the standalone Control contract.
+    #[serde(rename = "control/1.0.0-beta.1")]
+    Beta1,
+}
 
 /// Minimum UTF-8 byte length accepted for a control bearer credential.
 pub const MIN_TOKEN_BYTES: usize = 32;
@@ -40,6 +49,10 @@ pub enum ControlScope {
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ActionDescriptor {
+    /// Expected HTTP method for this action.
+    pub method: String,
+    /// Absolute path on the same management origin.
+    pub path: String,
     pub version: u32,
     pub required_scope: ControlScope,
     pub input_schema: serde_json::Value,
@@ -53,8 +66,8 @@ pub struct CapabilitiesReport {
     pub resources: std::collections::BTreeMap<String, ResourceDescriptor>,
     #[serde(default)]
     pub limits: std::collections::BTreeMap<String, u64>,
-    pub protocol: String,
-    pub protocol_version: u32,
+    /// Contract that defines the capability report.
+    pub spec_version: Version,
     pub server_version: String,
     /// Compiled server distribution, independent of this caller's permissions.
     /// Absence is not evidence of a gateway profile.

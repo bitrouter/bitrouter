@@ -163,7 +163,7 @@ impl Host {
                     .await
                     .is_ok();
                 let remote_ready = client
-                    .get(format!("http://{control}/control/v1/capabilities"))
+                    .get(format!("http://{control}/v1beta/control/capabilities"))
                     .bearer_auth(TOKEN)
                     .send()
                     .await
@@ -296,7 +296,7 @@ async fn compiled_host_shares_inference_management_reload_and_shutdown() -> Resu
     let client = reqwest::Client::builder()
         .timeout(Duration::from_secs(5))
         .build()?;
-    let remote = format!("http://{control}/control/v1");
+    let remote = format!("http://{control}/v1beta/control");
     ensure!(
         client
             .get(format!("{remote}/capabilities"))

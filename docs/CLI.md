@@ -231,7 +231,7 @@ Daemon-control subcommands (`stop`, `reload`, `status`) also accept `--socket <p
 
 ```console
 bitrouter context add workstation \
-  --endpoint https://router.example/control/v1 \
+  --endpoint https://router.example/v1beta/control \
   --token-env WORKSTATION_BITROUTER_TOKEN
 bitrouter context list
 bitrouter context show workstation
@@ -252,7 +252,7 @@ Contexts live in `contexts.toml` under `$BITROUTER_HOME`, or under
 `~/.bitrouter` when that variable is unset. They contain the endpoint and token
 environment-variable **name**, never the bearer value. Endpoints must use HTTPS;
 plain HTTP is accepted only for `localhost`/loopback, including an SSH-forwarded
-port. Host administration performs the `/control/v1/capabilities` handshake before its
+port. Host administration performs the `/v1beta/control/capabilities` handshake before its
 first action (and retains it for that command), follows no redirects, and
 never falls back to this computer's config, socket, or database after a remote
 error. A named context is the complete target: supported remote commands reject
@@ -297,7 +297,7 @@ existing CLI system-proxy behavior.
 
 ```console
 bitrouter context add resource-admin \
-  --endpoint https://router.example/control/v1 --token-env RESOURCE_ADMIN_TOKEN
+  --endpoint https://router.example/v1beta/control --token-env RESOURCE_ADMIN_TOKEN
 bitrouter --context resource-admin tenancy capabilities
 bitrouter tenancy capabilities --endpoint http://127.0.0.1:4358 --token-env RESOURCE_ADMIN_TOKEN
 bitrouter tenancy configuration validate --input draft.json

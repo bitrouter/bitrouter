@@ -264,7 +264,7 @@ explicit `--endpoint URL --token-env NAME` pair. Targets cannot be mixed, and
 there is no `--context local` or implicit local discovery.
 
 ```console
-bitrouter context add resource-admin --endpoint https://router.example/control/v1 --token-env RESOURCE_ADMIN_TOKEN
+bitrouter context add resource-admin --endpoint https://router.example/v1beta/control --token-env RESOURCE_ADMIN_TOKEN
 bitrouter --context resource-admin tenancy capabilities
 bitrouter tenancy configuration validate --input draft.json
 bitrouter --context resource-admin tenancy configuration apply --tenant tenant-a --input draft.json
@@ -308,7 +308,7 @@ Set the selected token in the client's environment, then save its variable name:
 
 ```console
 bitrouter context add workstation \
-  --endpoint https://router.example/control/v1 \
+  --endpoint https://router.example/v1beta/control \
   --token-env WORKSTATION_CONTROL_TOKEN
 bitrouter --context workstation status
 bitrouter --context workstation models
