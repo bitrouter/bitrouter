@@ -2342,7 +2342,7 @@
         "default": null
       },
       {
-        "name": "strict_attempts",
+        "name": "possible_attempts",
         "kind": "text",
         "nullable": true,
         "binary": false,

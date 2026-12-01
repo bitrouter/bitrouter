@@ -413,13 +413,16 @@ impl Output {
                     ),
                     Protocol::ChatCompletions => false,
                 };
-                if let (Some(event), Some(kind)) = (self.event.as_deref(), kind)
+                let semantic_event = self.event.as_deref().filter(|event| {
+                    protocol != Protocol::Responses || !matches!(*event, "" | "message")
+                });
+                if let (Some(event), Some(kind)) = (semantic_event, kind)
                     && (is_terminal(event) || is_terminal(kind))
                     && event != kind
                 {
                     return false;
                 }
-                let event = self.event.as_deref().or(kind);
+                let event = semantic_event.or(kind);
                 if let (Protocol::Responses, Some(kind)) = (protocol, event)
                     && let Some(status) =
                         kind.strip_prefix("response.").filter(|_| is_terminal(kind))
@@ -577,6 +580,15 @@ mod tests {
         }"#,
         )?;
         assert!(frame.valid_for(Protocol::Responses, true));
+        for event in ["", "message"] {
+            let frame: Output = serde_json::from_value(serde_json::json!({
+                "event": event,
+                "data": {"type":"response.completed","response":{"status":"completed"}},
+                "terminal": true,
+            }))?;
+            assert_eq!(frame.event.as_deref(), Some(event));
+            assert!(frame.valid_for(Protocol::Responses, true));
+        }
         Ok(())
     }
 }

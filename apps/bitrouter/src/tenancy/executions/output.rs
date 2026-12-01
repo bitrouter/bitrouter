@@ -11,11 +11,15 @@ use super::{
     authority::Owner,
     claim::{self, Action, Disposition},
     projection,
+    routing::protocols,
 };
 use crate::tenancy::{Service, execution::TenantExecution};
 use axum::body::Bytes;
 use bitrouter_ai::{
-    executions::{Attempt, ChatSentinel, Output, OutputData, Protocol, Receipt, Terminal},
+    executions::{
+        Attempt, ChatSentinel, Output, OutputData, Protocol, Receipt, Terminal,
+        deployment::Deployment,
+    },
     tenancy::operation::ErrorCode,
 };
 use tokio::sync::mpsc;
@@ -56,26 +60,41 @@ impl OutputChannel {
         )
     }
 
-    pub(in crate::tenancy) async fn record_strict_attempts(
+    pub(in crate::tenancy) async fn record_possible_attempts(
         &self,
         service: &Service,
         execution: &TenantExecution,
     ) -> Result<(), ErrorCode> {
         let facts = execution
             .journal()?
-            .possible_strict_attempts()
+            .possible_attempts()
             .map_err(crate::tenancy::receipts::journal_error)?
             .into_iter()
-            .map(|(attempt, target, outcome)| {
-                Ok(Attempt {
-                    attempt_id: attempt.to_string(),
-                    deployment: projection::strict_deployment(
+            .map(|attempt| {
+                let deployment = match (execution.named_selection(), attempt.ordinal) {
+                    (Some(selection), Some(ordinal)) => Deployment {
+                        installation: self.owner.installation.clone(),
+                        tenant: self.owner.tenant.clone(),
+                        configuration: execution.configuration_revision().clone(),
+                        route: selection.route.clone(),
+                        protocol: protocols(self.protocol).1,
+                        ordinal,
+                        admission: selection.admission_mode,
+                    }
+                    .encode()
+                    .map_err(|_| ErrorCode::StorageUnavailable)?,
+                    (None, None) => projection::strict_deployment(
                         execution.installation_id(),
                         execution.configuration_revision(),
-                        &target,
+                        &attempt.target,
                     )
                     .map_err(|_| ErrorCode::StorageUnavailable)?,
-                    outcome: projection::outcome(outcome),
+                    _ => return Err(ErrorCode::CapabilityMismatch),
+                };
+                Ok(Attempt {
+                    attempt_id: attempt.id.to_string(),
+                    deployment,
+                    outcome: projection::outcome(attempt.outcome),
                     usage: None,
                 })
             })
@@ -84,7 +103,7 @@ impl OutputChannel {
             service,
             self.owner.clone(),
             self.id.clone(),
-            Action::RecordStrictAttempts {
+            Action::RecordPossibleAttempts {
                 execution: execution.id().clone(),
                 facts,
             },

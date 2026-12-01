@@ -774,16 +774,21 @@ impl TenantExecution {
         self.named_output.get()
     }
 
-    /// Persist the possible-send facts for named strict routing. Ordered routes
-    /// already own a durable dispatch intent in their existing journal.
-    pub(crate) async fn record_named_send(&self) -> Result<(), ErrorCode> {
-        if let Some(output) = self.named_output()
-            && !self.route.is_ordered()
-        {
-            output.record_strict_attempts(&self.service, self).await?;
-            self.with_send_authority(|_| Ok(()))?;
+    /// Persist the actual armed attempts of a caller-addressed execution.
+    pub(crate) async fn record_named_send(
+        &self,
+        target: &RoutingTarget,
+        oauth: Option<&super::oauth::ModelStamp>,
+    ) -> Result<(), ErrorCode> {
+        if let Some(output) = self.named_output() {
+            output.record_possible_attempts(&self.service, self).await?;
+            self.with_send_authority(|view| self.validate_oauth_model(view, target, oauth))?;
         }
         Ok(())
+    }
+
+    pub(in crate::tenancy) fn named_selection(&self) -> Option<&OrderedCandidateSelection> {
+        self.submission.binding.selection.as_ref()
     }
 
     pub(crate) fn check_named_delivery(

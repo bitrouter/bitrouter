@@ -461,7 +461,7 @@ async fn view(
             admitted_instance,
             configuration_revision,
             uncertainty_observed_at,
-            strict_attempts,
+            possible_attempts,
             ..
         } => {
             let old_instance = admitted_instance != service.instance;
@@ -503,7 +503,7 @@ async fn view(
                         execution_id: id.to_owned(),
                         revision: 1,
                         state: bitrouter_ai::executions::Outcome::Unknown,
-                        attempts: strict_attempts,
+                        attempts: possible_attempts,
                     }),
                     accepted_at,
                     first_output_at,
@@ -542,6 +542,11 @@ async fn view(
                         );
                     }
                     let mut facts = projection::receipt(id, source).map_err(|_| unavailable())?;
+                    if facts.state == bitrouter_ai::executions::Outcome::Unknown
+                        && facts.attempts.is_empty()
+                    {
+                        facts.attempts = possible_attempts;
+                    }
                     if uncertain {
                         facts.revision = 2;
                     }

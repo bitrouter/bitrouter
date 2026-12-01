@@ -271,6 +271,13 @@ pub(crate) struct SettledAttempt {
     pub(crate) http_status: Option<u16>,
 }
 
+pub(in crate::tenancy) struct PossibleAttempt {
+    pub(in crate::tenancy) id: AttemptId,
+    pub(in crate::tenancy) target: Target,
+    pub(in crate::tenancy) outcome: Outcome,
+    pub(in crate::tenancy) ordinal: Option<u16>,
+}
+
 impl Frozen {
     pub(crate) fn belongs_to_identity(
         &self,
@@ -448,14 +455,9 @@ impl Journal {
         Ok(result)
     }
 
-    /// Snapshot the strict send journal without closing it. Arming records
+    /// Snapshot the send journal without closing it. Arming records
     /// possible dispatch, which remains uncertain until a transport observation.
-    pub(in crate::tenancy) fn possible_strict_attempts(
-        &self,
-    ) -> Result<Vec<(AttemptId, Target, Outcome)>, Error> {
-        if self.ordered.is_some() {
-            return Err(Error::Phase);
-        }
+    pub(in crate::tenancy) fn possible_attempts(&self) -> Result<Vec<PossibleAttempt>, Error> {
         let state = self.lock()?;
         let mut entries: Vec<_> = state
             .slots
@@ -472,7 +474,12 @@ impl Journal {
                 } else {
                     outcome(entry.phase)?
                 };
-                Ok((entry.id.clone(), entry.target.clone(), observed))
+                Ok(PossibleAttempt {
+                    id: entry.id.clone(),
+                    target: entry.target.clone(),
+                    outcome: observed,
+                    ordinal: entry.ordinal,
+                })
             })
             .collect()
     }

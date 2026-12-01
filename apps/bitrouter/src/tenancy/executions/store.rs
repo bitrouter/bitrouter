@@ -16,7 +16,7 @@ use super::identity::Fingerprint;
 use crate::db::migration::named_executions::TABLE;
 
 const KEY: [&str; 4] = ["installation_id", "tenant_id", "principal_id", "caller_id"];
-const MAX_STRICT_ATTEMPTS_BYTES: usize = 4096;
+const MAX_POSSIBLE_ATTEMPTS_BYTES: usize = 256 * 1024;
 
 /// The installation and stable owner are resolved from the authenticated credential.
 pub(super) struct Key<'a> {
@@ -37,7 +37,7 @@ pub(in crate::tenancy) enum Claim {
         admitted_instance: InstanceId,
         configuration_revision: RevisionId,
         uncertainty_observed_at: Option<DateTime<Utc>>,
-        strict_attempts: Vec<Attempt>,
+        possible_attempts: Vec<Attempt>,
     },
     /// A durable prohibition on first submission.
     Fenced { fenced_at: DateTime<Utc> },
@@ -77,7 +77,7 @@ pub(super) async fn get(db: &impl ConnectionTrait, key: &Key<'_>) -> Result<Opti
                 "admitted_instance",
                 "configuration_revision",
                 "uncertainty_observed_at",
-                "strict_attempts",
+                "possible_attempts",
             ]
             .map(Alias::new),
         )
@@ -202,19 +202,21 @@ pub(super) async fn record_uncertainty(
         == 1)
 }
 
-pub(super) async fn record_strict_attempts(
+pub(super) async fn record_possible_attempts(
     db: &impl ConnectionTrait,
     key: &Key<'_>,
     execution: &ExecutionId,
     facts: &[Attempt],
 ) -> Result<bool, DbErr> {
     let body = serde_json::to_string(facts).map_err(|e| DbErr::Custom(e.to_string()))?;
-    if body.len() > MAX_STRICT_ATTEMPTS_BYTES {
-        return Err(DbErr::Custom("named strict attempts exceed bound".into()));
+    if body.len() > MAX_POSSIBLE_ATTEMPTS_BYTES {
+        return Err(DbErr::Custom(
+            "named execution attempts exceed bound".into(),
+        ));
     }
     let update = Query::update()
         .table(Alias::new(TABLE))
-        .value(Alias::new("strict_attempts"), body)
+        .value(Alias::new("possible_attempts"), body)
         .cond_where(key.condition())
         .and_where(Expr::col(Alias::new("internal_id")).eq(execution.as_str()))
         .and_where(Expr::col(Alias::new("uncertainty_observed_at")).is_null())
@@ -240,7 +242,7 @@ fn decode(row: QueryResult) -> Result<Claim, DbErr> {
     let instance: Option<String> = row.try_get("", "admitted_instance")?;
     let revision: Option<String> = row.try_get("", "configuration_revision")?;
     let uncertain: Option<String> = row.try_get("", "uncertainty_observed_at")?;
-    let attempts: Option<String> = row.try_get("", "strict_attempts")?;
+    let attempts: Option<String> = row.try_get("", "possible_attempts")?;
     match (
         row.try_get::<i32>("", "state")?,
         fingerprint,
@@ -252,10 +254,10 @@ fn decode(row: QueryResult) -> Result<Claim, DbErr> {
         (0, Some(fingerprint), Some(execution), Some(at), Some(instance), Some(revision)) => {
             let mut hash = [0; 32];
             hex::decode_to_slice(fingerprint, &mut hash).map_err(|_| invalid())?;
-            let strict_attempts = attempts
+            let possible_attempts = attempts
                 .as_deref()
                 .map(|json| {
-                    if json.len() > MAX_STRICT_ATTEMPTS_BYTES {
+                    if json.len() > MAX_POSSIBLE_ATTEMPTS_BYTES {
                         return Err(invalid());
                     }
                     serde_json::from_str(json).map_err(|_| invalid())
@@ -270,7 +272,7 @@ fn decode(row: QueryResult) -> Result<Claim, DbErr> {
                 admitted_instance: instance.try_into().map_err(|_| invalid())?,
                 configuration_revision: revision.try_into().map_err(|_| invalid())?,
                 uncertainty_observed_at: uncertain.as_deref().map(time).transpose()?,
-                strict_attempts,
+                possible_attempts,
             })
         }
         (1, None, None, Some(at), None, None)
@@ -318,7 +320,7 @@ mod tests {
             admitted_instance: "instance".try_into()?,
             configuration_revision: "configuration".try_into()?,
             uncertainty_observed_at: None,
-            strict_attempts: Vec::new(),
+            possible_attempts: Vec::new(),
         };
         let fenced = Claim::Fenced { fenced_at: at };
         let (inserted, fence_won) =
@@ -416,7 +418,7 @@ async fn postgres_upgrade_and_concurrent_claims_use_the_same_catalog() -> anyhow
             admitted_instance: "instance".try_into()?,
             configuration_revision: "configuration".try_into()?,
             uncertainty_observed_at: None,
-            strict_attempts: Vec::new(),
+            possible_attempts: Vec::new(),
         };
         let fenced = Claim::Fenced { fenced_at: at };
         let (inserted, fence_won) =

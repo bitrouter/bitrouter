@@ -49,7 +49,7 @@ pub(super) enum Action {
         execution: ExecutionId,
         current_instance: InstanceId,
     },
-    RecordStrictAttempts {
+    RecordPossibleAttempts {
         execution: ExecutionId,
         facts: Vec<Attempt>,
     },
@@ -65,7 +65,7 @@ pub(in crate::tenancy) enum Disposition {
 impl Action {
     fn operation(&self) -> Operation {
         match self {
-            Self::Admit { .. } | Self::RecordStrictAttempts { .. } => Operation::Submit,
+            Self::Admit { .. } | Self::RecordPossibleAttempts { .. } => Operation::Submit,
             Self::Fence => Operation::Fence,
             Self::ObserveOutput { .. } | Self::ObserveUncertainty { .. } => Operation::Read,
         }
@@ -115,10 +115,14 @@ impl Worker {
         job.owner.check(&self.authority, job.action.operation())?;
         control
             .reserve_write(
-                if matches!(job.action, Action::RecordStrictAttempts { .. }) {
-                    8192
-                } else {
-                    2048
+                match &job.action {
+                    Action::RecordPossibleAttempts { facts, .. } => {
+                        4096 + facts
+                            .iter()
+                            .map(|fact| fact.attempt_id.len() + fact.deployment.len() + 128)
+                            .sum::<usize>()
+                    }
+                    _ => 2048,
                 },
                 job.action.safety(),
             )
@@ -127,10 +131,10 @@ impl Worker {
         let result = async {
             job.owner.check(&self.authority, job.action.operation())?;
             let key = job.owner.key(&job.id);
-            if let Action::RecordStrictAttempts { execution, facts } = &job.action {
+            if let Action::RecordPossibleAttempts { execution, facts } = &job.action {
                 let Some(Claim::Admitted {
                     execution: original,
-                    strict_attempts,
+                    possible_attempts,
                     ..
                 }) = store::get(&tx, &key).await.map_err(|_| storage())?
                 else {
@@ -138,16 +142,16 @@ impl Worker {
                 };
                 if original != *execution
                     || facts.is_empty()
-                    || !strict_attempts.iter().zip(facts).all(|(old, new)| {
+                    || !possible_attempts.iter().zip(facts).all(|(old, new)| {
                         old.attempt_id == new.attempt_id && old.deployment == new.deployment
                     })
                 {
                     return Err(storage());
                 }
-                if facts.len() <= strict_attempts.len() {
+                if facts.len() <= possible_attempts.len() {
                     return Ok(Disposition::Observed);
                 }
-                if store::record_strict_attempts(&tx, &key, execution, facts)
+                if store::record_possible_attempts(&tx, &key, execution, facts)
                     .await
                     .map_err(|_| storage())?
                 {
@@ -228,11 +232,11 @@ impl Worker {
                     admitted_instance: instance.clone(),
                     configuration_revision: configuration.clone(),
                     uncertainty_observed_at: None,
-                    strict_attempts: Vec::new(),
+                    possible_attempts: Vec::new(),
                 },
                 Action::ObserveOutput { .. }
                 | Action::ObserveUncertainty { .. }
-                | Action::RecordStrictAttempts { .. } => {
+                | Action::RecordPossibleAttempts { .. } => {
                     return Err(storage());
                 }
                 Action::Fence => Claim::Fenced { fenced_at: now },
