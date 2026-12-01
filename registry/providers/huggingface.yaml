@@ -1,0 +1,205 @@
+{
+  "api_base": "https://router.huggingface.co/v1",
+  "auth": {
+    "env": "HF_TOKEN",
+    "kind": "bearer"
+  },
+  "billing": "usage",
+  "display_name": "Hugging Face Inference Providers",
+  "metadata": {
+    "headquarters": "US",
+    "name": "Hugging Face",
+    "privacy_policy_url": "https://huggingface.co/privacy",
+    "slug": "huggingface",
+    "status_page_url": "https://status.huggingface.co",
+    "terms_of_service_url": "https://huggingface.co/terms-of-service"
+  },
+  "models": [
+    {
+      "canonical_id": "openai/gpt-oss-120b",
+      "interfaces": [
+        {
+          "operation": "generation",
+          "protocol": "chat_completions"
+        }
+      ],
+      "provider_model_id": "openai/gpt-oss-120b",
+      "status": "active",
+      "sync": {
+        "field_owners": {}
+      }
+    },
+    {
+      "canonical_id": "moonshotai/kimi-k2.5",
+      "interfaces": [
+        {
+          "operation": "generation",
+          "protocol": "chat_completions"
+        }
+      ],
+      "provider_model_id": "moonshotai/Kimi-K2.5",
+      "status": "active",
+      "sync": {
+        "field_owners": {}
+      }
+    },
+    {
+      "canonical_id": "moonshotai/kimi-k2.6",
+      "interfaces": [
+        {
+          "operation": "generation",
+          "protocol": "chat_completions"
+        }
+      ],
+      "provider_model_id": "moonshotai/Kimi-K2.6",
+      "status": "active",
+      "sync": {
+        "field_owners": {}
+      }
+    },
+    {
+      "canonical_id": "moonshotai/kimi-k3",
+      "interfaces": [
+        {
+          "operation": "generation",
+          "protocol": "chat_completions"
+        }
+      ],
+      "provider_model_id": "moonshotai/Kimi-K3",
+      "status": "active",
+      "sync": {
+        "field_owners": {}
+      }
+    },
+    {
+      "canonical_id": "deepseek/deepseek-v3.2",
+      "interfaces": [
+        {
+          "operation": "generation",
+          "protocol": "chat_completions"
+        }
+      ],
+      "provider_model_id": "deepseek-ai/DeepSeek-V3.2",
+      "status": "active",
+      "sync": {
+        "field_owners": {}
+      }
+    },
+    {
+      "canonical_id": "deepseek/deepseek-v4-flash",
+      "interfaces": [
+        {
+          "operation": "generation",
+          "protocol": "chat_completions"
+        }
+      ],
+      "provider_model_id": "deepseek-ai/DeepSeek-V4-Flash",
+      "status": "active",
+      "sync": {
+        "field_owners": {}
+      }
+    },
+    {
+      "canonical_id": "deepseek/deepseek-v4-pro",
+      "interfaces": [
+        {
+          "operation": "generation",
+          "protocol": "chat_completions"
+        }
+      ],
+      "provider_model_id": "deepseek-ai/DeepSeek-V4-Pro",
+      "status": "active",
+      "sync": {
+        "field_owners": {}
+      }
+    },
+    {
+      "canonical_id": "minimax/minimax-m2.5",
+      "interfaces": [
+        {
+          "operation": "generation",
+          "protocol": "chat_completions"
+        }
+      ],
+      "provider_model_id": "MiniMaxAI/MiniMax-M2.5",
+      "status": "active",
+      "sync": {
+        "field_owners": {}
+      }
+    },
+    {
+      "canonical_id": "minimax/minimax-m2.7",
+      "interfaces": [
+        {
+          "operation": "generation",
+          "protocol": "chat_completions"
+        }
+      ],
+      "provider_model_id": "MiniMaxAI/MiniMax-M2.7",
+      "status": "active",
+      "sync": {
+        "field_owners": {}
+      }
+    },
+    {
+      "canonical_id": "qwen/qwen3.8-27b",
+      "interfaces": [
+        {
+          "operation": "generation",
+          "protocol": "chat_completions"
+        }
+      ],
+      "provider_model_id": "Qwen/Qwen3.8-27B",
+      "status": "active",
+      "sync": {
+        "field_owners": {}
+      }
+    },
+    {
+      "canonical_id": "z-ai/glm-5",
+      "interfaces": [
+        {
+          "operation": "generation",
+          "protocol": "chat_completions"
+        }
+      ],
+      "provider_model_id": "zai-org/GLM-5",
+      "status": "active",
+      "sync": {
+        "field_owners": {}
+      }
+    },
+    {
+      "canonical_id": "z-ai/glm-5.2",
+      "interfaces": [
+        {
+          "operation": "generation",
+          "protocol": "chat_completions"
+        }
+      ],
+      "provider_model_id": "zai-org/GLM-5.2",
+      "status": "active",
+      "sync": {
+        "field_owners": {}
+      }
+    },
+    {
+      "canonical_id": "z-ai/glm-5.3",
+      "interfaces": [
+        {
+          "operation": "generation",
+          "protocol": "chat_completions"
+        }
+      ],
+      "provider_model_id": "zai-org/GLM-5.3",
+      "status": "active",
+      "sync": {
+        "field_owners": {}
+      }
+    }
+  ],
+  "name": "huggingface",
+  "status": "active",
+  "submitted_at": "2026-12-01T00:00:00Z",
+  "weight": 1
+}

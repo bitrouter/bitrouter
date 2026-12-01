@@ -1807,6 +1807,12 @@
         "provider_model_id": "deepseek/deepseek-v3.2",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
         "verified_at": "2026-10-31T18:49:26.697912Z"
+      },
+      {
+        "provider": "huggingface",
+        "provider_model_id": "deepseek-ai/DeepSeek-V3.2",
+        "source_url": "https://router.huggingface.co/v1/models",
+        "verified_at": "2026-12-01T00:00:00Z"
       }
     ],
     "canonical_id": "deepseek/deepseek-v3.2",
@@ -1833,6 +1839,12 @@
         "provider_model_id": "deepseek/deepseek-v4-flash",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
         "verified_at": "2026-10-31T18:49:26.697912Z"
+      },
+      {
+        "provider": "huggingface",
+        "provider_model_id": "deepseek-ai/DeepSeek-V4-Flash",
+        "source_url": "https://router.huggingface.co/v1/models",
+        "verified_at": "2026-12-01T00:00:00Z"
       }
     ],
     "canonical_id": "deepseek/deepseek-v4-flash",
@@ -1872,6 +1884,12 @@
         "provider_model_id": "deepseek/deepseek-v4-pro",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
         "verified_at": "2026-10-31T18:49:26.697912Z"
+      },
+      {
+        "provider": "huggingface",
+        "provider_model_id": "deepseek-ai/DeepSeek-V4-Pro",
+        "source_url": "https://router.huggingface.co/v1/models",
+        "verified_at": "2026-12-01T00:00:00Z"
       }
     ],
     "canonical_id": "deepseek/deepseek-v4-pro",
@@ -1940,6 +1958,18 @@
         "provider_model_id": "deepseek-v4.1-flash",
         "source_url": "https://github.com/bitrouter/bitrouter/blob/a1dc3a5beaf73c0fd90dbd5d47aa339c5aa524c3/registry/providers/azure.yaml",
         "verified_at": "2026-10-23T19:52:32Z"
+      },
+      {
+        "provider": "together",
+        "provider_model_id": "deepseek-ai/DeepSeek-V4.1-Flash",
+        "source_url": "https://docs.together.ai/docs/serverless/models",
+        "verified_at": "2026-12-01T00:00:00Z"
+      },
+      {
+        "provider": "fireworks",
+        "provider_model_id": "accounts/fireworks/models/deepseek-v4p1-flash",
+        "source_url": "https://docs.fireworks.ai/serverless/pricing",
+        "verified_at": "2026-12-01T00:00:00Z"
       }
     ],
     "canonical_id": "deepseek/deepseek-v4.1-flash",
@@ -4058,6 +4088,12 @@
         "provider_model_id": "minimax/minimax-m2.5",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
         "verified_at": "2026-10-31T18:49:26.697912Z"
+      },
+      {
+        "provider": "huggingface",
+        "provider_model_id": "MiniMaxAI/MiniMax-M2.5",
+        "source_url": "https://router.huggingface.co/v1/models",
+        "verified_at": "2026-12-01T00:00:00Z"
       }
     ],
     "canonical_id": "minimax/minimax-m2.5",
@@ -4125,6 +4161,12 @@
         "provider_model_id": "minimax-m2.7",
         "source_url": "https://github.com/bitrouter/bitrouter/tree/1548ccdd6d27bf3fd77bfb89439ca9a789464152/registry/providers",
         "verified_at": "2026-10-22T17:30:00Z"
+      },
+      {
+        "provider": "huggingface",
+        "provider_model_id": "MiniMaxAI/MiniMax-M2.7",
+        "source_url": "https://router.huggingface.co/v1/models",
+        "verified_at": "2026-12-01T00:00:00Z"
       }
     ],
     "canonical_id": "minimax/minimax-m2.7",
@@ -4198,6 +4240,12 @@
         "provider_model_id": "minimax/minimax-m3",
         "source_url": "https://docs.ambient.xyz/",
         "verified_at": "2026-10-22T17:30:00Z"
+      },
+      {
+        "provider": "fireworks",
+        "provider_model_id": "accounts/fireworks/models/minimax-m3",
+        "source_url": "https://docs.fireworks.ai/serverless/pricing",
+        "verified_at": "2026-12-01T00:00:00Z"
       }
     ],
     "canonical_id": "minimax/minimax-m3",
@@ -4320,6 +4368,12 @@
         "provider_model_id": "mistralai/ministral-14b-2512",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
         "verified_at": "2026-10-31T18:49:26.697912Z"
+      },
+      {
+        "provider": "mistral",
+        "provider_model_id": "ministral-14b-2512",
+        "source_url": "https://docs.mistral.ai/getting-started/models/models_overview/",
+        "verified_at": "2026-12-01T00:00:00Z"
       }
     ],
     "canonical_id": "mistralai/ministral-14b-2512",
@@ -4333,6 +4387,12 @@
         "provider_model_id": "mistralai/ministral-3b-2512",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
         "verified_at": "2026-10-31T18:49:26.697912Z"
+      },
+      {
+        "provider": "mistral",
+        "provider_model_id": "ministral-3b-2512",
+        "source_url": "https://docs.mistral.ai/getting-started/models/models_overview/",
+        "verified_at": "2026-12-01T00:00:00Z"
       }
     ],
     "canonical_id": "mistralai/ministral-3b-2512",
@@ -4346,6 +4406,12 @@
         "provider_model_id": "mistralai/ministral-8b-2512",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
         "verified_at": "2026-10-31T18:49:26.697912Z"
+      },
+      {
+        "provider": "mistral",
+        "provider_model_id": "ministral-8b-2512",
+        "source_url": "https://docs.mistral.ai/getting-started/models/models_overview/",
+        "verified_at": "2026-12-01T00:00:00Z"
       }
     ],
     "canonical_id": "mistralai/ministral-8b-2512",
@@ -4411,6 +4477,12 @@
         "provider_model_id": "mistralai/mistral-large-4-0",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
         "verified_at": "2026-10-31T18:49:26.697912Z"
+      },
+      {
+        "provider": "mistral",
+        "provider_model_id": "mistral-large-4-0",
+        "source_url": "https://docs.mistral.ai/getting-started/models/models_overview/",
+        "verified_at": "2026-12-01T00:00:00Z"
       }
     ],
     "canonical_id": "mistralai/mistral-large-4-0",
@@ -4502,6 +4574,12 @@
         "provider_model_id": "mistralai/mistral-small-2603",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
         "verified_at": "2026-10-31T18:49:26.697912Z"
+      },
+      {
+        "provider": "mistral",
+        "provider_model_id": "mistral-small-2603",
+        "source_url": "https://docs.mistral.ai/getting-started/models/models_overview/",
+        "verified_at": "2026-12-01T00:00:00Z"
       }
     ],
     "canonical_id": "mistralai/mistral-small-2603",
@@ -4907,6 +4985,12 @@
         "provider_model_id": "moonshotai/kimi-k2.5",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
         "verified_at": "2026-10-31T18:49:26.697912Z"
+      },
+      {
+        "provider": "huggingface",
+        "provider_model_id": "moonshotai/Kimi-K2.5",
+        "source_url": "https://router.huggingface.co/v1/models",
+        "verified_at": "2026-12-01T00:00:00Z"
       }
     ],
     "canonical_id": "moonshotai/kimi-k2.5",
@@ -4920,6 +5004,12 @@
         "provider_model_id": "moonshotai/kimi-k2.6",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
         "verified_at": "2026-10-31T18:49:26.697912Z"
+      },
+      {
+        "provider": "huggingface",
+        "provider_model_id": "moonshotai/Kimi-K2.6",
+        "source_url": "https://router.huggingface.co/v1/models",
+        "verified_at": "2026-12-01T00:00:00Z"
       }
     ],
     "canonical_id": "moonshotai/kimi-k2.6",
@@ -5090,6 +5180,24 @@
         "provider_model_id": "moonshotai/Kimi-K3",
         "source_url": "https://github.com/bitrouter/bitrouter/tree/1548ccdd6d27bf3fd77bfb89439ca9a789464152/registry/providers",
         "verified_at": "2026-10-22T17:30:00Z"
+      },
+      {
+        "provider": "together",
+        "provider_model_id": "moonshotai/Kimi-K3",
+        "source_url": "https://docs.together.ai/docs/serverless/models",
+        "verified_at": "2026-12-01T00:00:00Z"
+      },
+      {
+        "provider": "fireworks",
+        "provider_model_id": "accounts/fireworks/models/kimi-k3",
+        "source_url": "https://docs.fireworks.ai/serverless/pricing",
+        "verified_at": "2026-12-01T00:00:00Z"
+      },
+      {
+        "provider": "huggingface",
+        "provider_model_id": "moonshotai/Kimi-K3",
+        "source_url": "https://router.huggingface.co/v1/models",
+        "verified_at": "2026-12-01T00:00:00Z"
       }
     ],
     "canonical_id": "moonshotai/kimi-k3",
@@ -6771,6 +6879,18 @@
         "provider_model_id": "openai/gpt-oss-120b",
         "source_url": "https://github.com/bitrouter/bitrouter/tree/1548ccdd6d27bf3fd77bfb89439ca9a789464152/registry/providers",
         "verified_at": "2026-10-22T17:30:00Z"
+      },
+      {
+        "provider": "groq",
+        "provider_model_id": "openai/gpt-oss-120b",
+        "source_url": "https://console.groq.com/docs/models",
+        "verified_at": "2026-12-01T00:00:00Z"
+      },
+      {
+        "provider": "huggingface",
+        "provider_model_id": "openai/gpt-oss-120b",
+        "source_url": "https://router.huggingface.co/v1/models",
+        "verified_at": "2026-12-01T00:00:00Z"
       }
     ],
     "canonical_id": "openai/gpt-oss-120b",
@@ -8074,6 +8194,18 @@
         "provider_model_id": "qwen/qwen3.8-27b",
         "source_url": "https://docs.ambient.xyz/",
         "verified_at": "2026-10-22T17:30:00Z"
+      },
+      {
+        "provider": "groq",
+        "provider_model_id": "qwen/qwen3.8-27b",
+        "source_url": "https://console.groq.com/docs/models",
+        "verified_at": "2026-12-01T00:00:00Z"
+      },
+      {
+        "provider": "huggingface",
+        "provider_model_id": "Qwen/Qwen3.8-27B",
+        "source_url": "https://router.huggingface.co/v1/models",
+        "verified_at": "2026-12-01T00:00:00Z"
       }
     ],
     "canonical_id": "qwen/qwen3.8-27b",
@@ -10230,6 +10362,12 @@
         "provider_model_id": "z-ai/glm-5",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
         "verified_at": "2026-10-31T18:49:26.697912Z"
+      },
+      {
+        "provider": "huggingface",
+        "provider_model_id": "zai-org/GLM-5",
+        "source_url": "https://router.huggingface.co/v1/models",
+        "verified_at": "2026-12-01T00:00:00Z"
       }
     ],
     "canonical_id": "z-ai/glm-5",
@@ -10383,6 +10521,18 @@
         "provider_model_id": "zai-org/GLM-5.2",
         "source_url": "https://github.com/bitrouter/bitrouter/tree/1548ccdd6d27bf3fd77bfb89439ca9a789464152/registry/providers",
         "verified_at": "2026-10-22T17:30:00Z"
+      },
+      {
+        "provider": "together",
+        "provider_model_id": "zai-org/GLM-5.2",
+        "source_url": "https://docs.together.ai/docs/serverless/models",
+        "verified_at": "2026-12-01T00:00:00Z"
+      },
+      {
+        "provider": "huggingface",
+        "provider_model_id": "zai-org/GLM-5.2",
+        "source_url": "https://router.huggingface.co/v1/models",
+        "verified_at": "2026-12-01T00:00:00Z"
       }
     ],
     "canonical_id": "z-ai/glm-5.2",
@@ -10438,6 +10588,24 @@
         "provider_model_id": "z-ai/glm-5.3",
         "source_url": "https://docs.bitrouter.ai",
         "verified_at": "2026-10-22T17:30:00Z"
+      },
+      {
+        "provider": "together",
+        "provider_model_id": "zai-org/GLM-5.3",
+        "source_url": "https://docs.together.ai/docs/serverless/models",
+        "verified_at": "2026-12-01T00:00:00Z"
+      },
+      {
+        "provider": "fireworks",
+        "provider_model_id": "accounts/fireworks/models/glm-5p3",
+        "source_url": "https://docs.fireworks.ai/serverless/pricing",
+        "verified_at": "2026-12-01T00:00:00Z"
+      },
+      {
+        "provider": "huggingface",
+        "provider_model_id": "zai-org/GLM-5.3",
+        "source_url": "https://router.huggingface.co/v1/models",
+        "verified_at": "2026-12-01T00:00:00Z"
       }
     ],
     "canonical_id": "z-ai/glm-5.3",

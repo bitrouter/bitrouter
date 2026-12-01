@@ -13881,6 +13881,315 @@
         "submitted_at": "2026-05-25T00:00:00Z"
       },
       {
+        "api_base": "https://api.fireworks.ai/inference/v1",
+        "auth": {
+          "env": "FIREWORKS_API_KEY",
+          "kind": "bearer"
+        },
+        "billing": "usage",
+        "display_name": "Fireworks AI",
+        "metadata": {
+          "headquarters": "US",
+          "name": "Fireworks AI",
+          "privacy_policy_url": "https://fireworks.ai/privacy-policy",
+          "slug": "fireworks",
+          "status_page_url": "https://status.fireworks.ai",
+          "terms_of_service_url": "https://fireworks.ai/terms-of-service"
+        },
+        "models": [
+          {
+            "canonical_id": "deepseek/deepseek-v4.1-flash",
+            "interfaces": [
+              {
+                "capabilities": [
+                  "image_input",
+                  "tools"
+                ],
+                "limits": {
+                  "context_window": 1048576
+                },
+                "operation": "generation",
+                "pricing": {
+                  "currency": "USD",
+                  "input_tokens": {
+                    "cache_read": 0.006,
+                    "no_cache": 0.3
+                  },
+                  "kind": "token",
+                  "output_tokens": {
+                    "text": 1.2
+                  }
+                },
+                "protocol": "chat_completions"
+              },
+              {
+                "capabilities": [
+                  "image_input",
+                  "tools"
+                ],
+                "limits": {
+                  "context_window": 1048576
+                },
+                "operation": "generation",
+                "pricing": {
+                  "currency": "USD",
+                  "input_tokens": {
+                    "cache_read": 0.006,
+                    "no_cache": 0.3
+                  },
+                  "kind": "token",
+                  "output_tokens": {
+                    "text": 1.2
+                  }
+                },
+                "protocol": "responses"
+              },
+              {
+                "capabilities": [
+                  "image_input",
+                  "tools"
+                ],
+                "limits": {
+                  "context_window": 1048576
+                },
+                "operation": "generation",
+                "pricing": {
+                  "currency": "USD",
+                  "input_tokens": {
+                    "cache_read": 0.006,
+                    "no_cache": 0.3
+                  },
+                  "kind": "token",
+                  "output_tokens": {
+                    "text": 1.2
+                  }
+                },
+                "protocol": "messages"
+              }
+            ],
+            "provider_model_id": "accounts/fireworks/models/deepseek-v4p1-flash",
+            "status": "active"
+          },
+          {
+            "canonical_id": "z-ai/glm-5.3",
+            "interfaces": [
+              {
+                "capabilities": [
+                  "tools"
+                ],
+                "limits": {
+                  "context_window": 1048576
+                },
+                "operation": "generation",
+                "pricing": {
+                  "currency": "USD",
+                  "input_tokens": {
+                    "cache_read": 0.26,
+                    "no_cache": 1.4
+                  },
+                  "kind": "token",
+                  "output_tokens": {
+                    "text": 4.4
+                  }
+                },
+                "protocol": "chat_completions"
+              },
+              {
+                "capabilities": [
+                  "tools"
+                ],
+                "limits": {
+                  "context_window": 1048576
+                },
+                "operation": "generation",
+                "pricing": {
+                  "currency": "USD",
+                  "input_tokens": {
+                    "cache_read": 0.26,
+                    "no_cache": 1.4
+                  },
+                  "kind": "token",
+                  "output_tokens": {
+                    "text": 4.4
+                  }
+                },
+                "protocol": "responses"
+              },
+              {
+                "capabilities": [
+                  "tools"
+                ],
+                "limits": {
+                  "context_window": 1048576
+                },
+                "operation": "generation",
+                "pricing": {
+                  "currency": "USD",
+                  "input_tokens": {
+                    "cache_read": 0.26,
+                    "no_cache": 1.4
+                  },
+                  "kind": "token",
+                  "output_tokens": {
+                    "text": 4.4
+                  }
+                },
+                "protocol": "messages"
+              }
+            ],
+            "provider_model_id": "accounts/fireworks/models/glm-5p3",
+            "status": "active"
+          },
+          {
+            "canonical_id": "moonshotai/kimi-k3",
+            "interfaces": [
+              {
+                "capabilities": [
+                  "image_input",
+                  "tools"
+                ],
+                "limits": {
+                  "context_window": 1048576
+                },
+                "operation": "generation",
+                "pricing": {
+                  "currency": "USD",
+                  "input_tokens": {
+                    "cache_read": 0.3,
+                    "no_cache": 3.0
+                  },
+                  "kind": "token",
+                  "output_tokens": {
+                    "text": 15.0
+                  }
+                },
+                "protocol": "chat_completions"
+              },
+              {
+                "capabilities": [
+                  "image_input",
+                  "tools"
+                ],
+                "limits": {
+                  "context_window": 1048576
+                },
+                "operation": "generation",
+                "pricing": {
+                  "currency": "USD",
+                  "input_tokens": {
+                    "cache_read": 0.3,
+                    "no_cache": 3.0
+                  },
+                  "kind": "token",
+                  "output_tokens": {
+                    "text": 15.0
+                  }
+                },
+                "protocol": "responses"
+              },
+              {
+                "capabilities": [
+                  "image_input",
+                  "tools"
+                ],
+                "limits": {
+                  "context_window": 1048576
+                },
+                "operation": "generation",
+                "pricing": {
+                  "currency": "USD",
+                  "input_tokens": {
+                    "cache_read": 0.3,
+                    "no_cache": 3.0
+                  },
+                  "kind": "token",
+                  "output_tokens": {
+                    "text": 15.0
+                  }
+                },
+                "protocol": "messages"
+              }
+            ],
+            "provider_model_id": "accounts/fireworks/models/kimi-k3",
+            "status": "active"
+          },
+          {
+            "canonical_id": "minimax/minimax-m3",
+            "interfaces": [
+              {
+                "capabilities": [
+                  "tools"
+                ],
+                "limits": {
+                  "context_window": 512000
+                },
+                "operation": "generation",
+                "pricing": {
+                  "currency": "USD",
+                  "input_tokens": {
+                    "cache_read": 0.06,
+                    "no_cache": 0.3
+                  },
+                  "kind": "token",
+                  "output_tokens": {
+                    "text": 1.2
+                  }
+                },
+                "protocol": "chat_completions"
+              },
+              {
+                "capabilities": [
+                  "tools"
+                ],
+                "limits": {
+                  "context_window": 512000
+                },
+                "operation": "generation",
+                "pricing": {
+                  "currency": "USD",
+                  "input_tokens": {
+                    "cache_read": 0.06,
+                    "no_cache": 0.3
+                  },
+                  "kind": "token",
+                  "output_tokens": {
+                    "text": 1.2
+                  }
+                },
+                "protocol": "responses"
+              },
+              {
+                "capabilities": [
+                  "tools"
+                ],
+                "limits": {
+                  "context_window": 512000
+                },
+                "operation": "generation",
+                "pricing": {
+                  "currency": "USD",
+                  "input_tokens": {
+                    "cache_read": 0.06,
+                    "no_cache": 0.3
+                  },
+                  "kind": "token",
+                  "output_tokens": {
+                    "text": 1.2
+                  }
+                },
+                "protocol": "messages"
+              }
+            ],
+            "provider_model_id": "accounts/fireworks/models/minimax-m3",
+            "status": "active"
+          }
+        ],
+        "name": "fireworks",
+        "status": "active",
+        "submitted_at": "2026-12-01T00:00:00Z",
+        "weight": 1
+      },
+      {
         "access": "local_oauth",
         "api_base": "https://api.githubcopilot.com",
         "auth": {
@@ -16325,6 +16634,315 @@
         "submitted_at": "2026-05-25T00:00:00Z"
       },
       {
+        "api_base": "https://api.groq.com/openai/v1",
+        "auth": {
+          "env": "GROQ_API_KEY",
+          "kind": "bearer"
+        },
+        "billing": "usage",
+        "display_name": "Groq",
+        "metadata": {
+          "headquarters": "US",
+          "name": "Groq",
+          "privacy_policy_url": "https://groq.com/privacy-policy",
+          "slug": "groq",
+          "status_page_url": "https://groqstatus.com",
+          "terms_of_service_url": "https://console.groq.com/docs/legal/services-agreement"
+        },
+        "models": [
+          {
+            "canonical_id": "openai/gpt-oss-120b",
+            "interfaces": [
+              {
+                "capabilities": [
+                  "reasoning",
+                  "structured_outputs",
+                  "tools"
+                ],
+                "limits": {
+                  "context_window": 131072,
+                  "max_output_tokens": 65536
+                },
+                "operation": "generation",
+                "pricing": {
+                  "currency": "USD",
+                  "input_tokens": {
+                    "cache_read": 0.17,
+                    "no_cache": 0.33
+                  },
+                  "kind": "token",
+                  "output_tokens": {
+                    "text": 0.71
+                  }
+                },
+                "protocol": "chat_completions",
+                "reasoning_effort": {
+                  "levels": [
+                    "low",
+                    "medium",
+                    "high"
+                  ]
+                }
+              },
+              {
+                "capabilities": [
+                  "reasoning",
+                  "structured_outputs",
+                  "tools"
+                ],
+                "limits": {
+                  "context_window": 131072,
+                  "max_output_tokens": 65536
+                },
+                "operation": "generation",
+                "pricing": {
+                  "currency": "USD",
+                  "input_tokens": {
+                    "cache_read": 0.17,
+                    "no_cache": 0.33
+                  },
+                  "kind": "token",
+                  "output_tokens": {
+                    "text": 0.71
+                  }
+                },
+                "protocol": "responses",
+                "reasoning_effort": {
+                  "levels": [
+                    "low",
+                    "medium",
+                    "high"
+                  ]
+                }
+              }
+            ],
+            "provider_model_id": "openai/gpt-oss-120b",
+            "status": "active"
+          },
+          {
+            "canonical_id": "qwen/qwen3.8-27b",
+            "interfaces": [
+              {
+                "capabilities": [
+                  "image_input",
+                  "reasoning",
+                  "structured_outputs",
+                  "tools"
+                ],
+                "limits": {
+                  "context_window": 131072,
+                  "max_output_tokens": 16384
+                },
+                "operation": "generation",
+                "protocol": "chat_completions",
+                "reasoning_effort": {
+                  "levels": [
+                    "none",
+                    "low",
+                    "medium",
+                    "high"
+                  ]
+                }
+              },
+              {
+                "capabilities": [
+                  "image_input",
+                  "reasoning",
+                  "structured_outputs",
+                  "tools"
+                ],
+                "limits": {
+                  "context_window": 131072,
+                  "max_output_tokens": 16384
+                },
+                "operation": "generation",
+                "protocol": "responses",
+                "reasoning_effort": {
+                  "levels": [
+                    "none",
+                    "low",
+                    "medium",
+                    "high"
+                  ]
+                }
+              }
+            ],
+            "provider_model_id": "qwen/qwen3.8-27b",
+            "status": "active"
+          }
+        ],
+        "name": "groq",
+        "status": "active",
+        "submitted_at": "2026-12-01T00:00:00Z",
+        "weight": 1
+      },
+      {
+        "api_base": "https://router.huggingface.co/v1",
+        "auth": {
+          "env": "HF_TOKEN",
+          "kind": "bearer"
+        },
+        "billing": "usage",
+        "display_name": "Hugging Face Inference Providers",
+        "metadata": {
+          "headquarters": "US",
+          "name": "Hugging Face",
+          "privacy_policy_url": "https://huggingface.co/privacy",
+          "slug": "huggingface",
+          "status_page_url": "https://status.huggingface.co",
+          "terms_of_service_url": "https://huggingface.co/terms-of-service"
+        },
+        "models": [
+          {
+            "canonical_id": "minimax/minimax-m2.5",
+            "interfaces": [
+              {
+                "operation": "generation",
+                "protocol": "chat_completions"
+              }
+            ],
+            "provider_model_id": "MiniMaxAI/MiniMax-M2.5",
+            "status": "active"
+          },
+          {
+            "canonical_id": "minimax/minimax-m2.7",
+            "interfaces": [
+              {
+                "operation": "generation",
+                "protocol": "chat_completions"
+              }
+            ],
+            "provider_model_id": "MiniMaxAI/MiniMax-M2.7",
+            "status": "active"
+          },
+          {
+            "canonical_id": "qwen/qwen3.8-27b",
+            "interfaces": [
+              {
+                "operation": "generation",
+                "protocol": "chat_completions"
+              }
+            ],
+            "provider_model_id": "Qwen/Qwen3.8-27B",
+            "status": "active"
+          },
+          {
+            "canonical_id": "deepseek/deepseek-v3.2",
+            "interfaces": [
+              {
+                "operation": "generation",
+                "protocol": "chat_completions"
+              }
+            ],
+            "provider_model_id": "deepseek-ai/DeepSeek-V3.2",
+            "status": "active"
+          },
+          {
+            "canonical_id": "deepseek/deepseek-v4-flash",
+            "interfaces": [
+              {
+                "operation": "generation",
+                "protocol": "chat_completions"
+              }
+            ],
+            "provider_model_id": "deepseek-ai/DeepSeek-V4-Flash",
+            "status": "active"
+          },
+          {
+            "canonical_id": "deepseek/deepseek-v4-pro",
+            "interfaces": [
+              {
+                "operation": "generation",
+                "protocol": "chat_completions"
+              }
+            ],
+            "provider_model_id": "deepseek-ai/DeepSeek-V4-Pro",
+            "status": "active"
+          },
+          {
+            "canonical_id": "moonshotai/kimi-k2.5",
+            "interfaces": [
+              {
+                "operation": "generation",
+                "protocol": "chat_completions"
+              }
+            ],
+            "provider_model_id": "moonshotai/Kimi-K2.5",
+            "status": "active"
+          },
+          {
+            "canonical_id": "moonshotai/kimi-k2.6",
+            "interfaces": [
+              {
+                "operation": "generation",
+                "protocol": "chat_completions"
+              }
+            ],
+            "provider_model_id": "moonshotai/Kimi-K2.6",
+            "status": "active"
+          },
+          {
+            "canonical_id": "moonshotai/kimi-k3",
+            "interfaces": [
+              {
+                "operation": "generation",
+                "protocol": "chat_completions"
+              }
+            ],
+            "provider_model_id": "moonshotai/Kimi-K3",
+            "status": "active"
+          },
+          {
+            "canonical_id": "openai/gpt-oss-120b",
+            "interfaces": [
+              {
+                "operation": "generation",
+                "protocol": "chat_completions"
+              }
+            ],
+            "provider_model_id": "openai/gpt-oss-120b",
+            "status": "active"
+          },
+          {
+            "canonical_id": "z-ai/glm-5",
+            "interfaces": [
+              {
+                "operation": "generation",
+                "protocol": "chat_completions"
+              }
+            ],
+            "provider_model_id": "zai-org/GLM-5",
+            "status": "active"
+          },
+          {
+            "canonical_id": "z-ai/glm-5.2",
+            "interfaces": [
+              {
+                "operation": "generation",
+                "protocol": "chat_completions"
+              }
+            ],
+            "provider_model_id": "zai-org/GLM-5.2",
+            "status": "active"
+          },
+          {
+            "canonical_id": "z-ai/glm-5.3",
+            "interfaces": [
+              {
+                "operation": "generation",
+                "protocol": "chat_completions"
+              }
+            ],
+            "provider_model_id": "zai-org/GLM-5.3",
+            "status": "active"
+          }
+        ],
+        "name": "huggingface",
+        "status": "active",
+        "submitted_at": "2026-12-01T00:00:00Z",
+        "weight": 1
+      },
+      {
         "api_base": "https://api.minimax.io/anthropic/v1",
         "auth": {
           "env": "MINIMAX_API_KEY",
@@ -16721,6 +17339,159 @@
         "name": "minimax_cn",
         "status": "active",
         "submitted_at": "2026-05-25T00:00:00Z"
+      },
+      {
+        "api_base": "https://api.mistral.ai/v1",
+        "auth": {
+          "env": "MISTRAL_API_KEY",
+          "kind": "bearer"
+        },
+        "billing": "usage",
+        "display_name": "Mistral AI",
+        "metadata": {
+          "headquarters": "FR",
+          "name": "Mistral AI",
+          "privacy_policy_url": "https://legal.mistral.ai/terms/privacy-policy",
+          "slug": "mistral",
+          "status_page_url": "https://status.mistral.ai",
+          "terms_of_service_url": "https://legal.mistral.ai/terms/commercial-terms-of-service"
+        },
+        "models": [
+          {
+            "canonical_id": "mistralai/ministral-14b-2512",
+            "interfaces": [
+              {
+                "capabilities": [
+                  "image_input",
+                  "structured_outputs",
+                  "tools"
+                ],
+                "operation": "generation",
+                "pricing": {
+                  "currency": "USD",
+                  "input_tokens": {
+                    "no_cache": 0.2
+                  },
+                  "kind": "token",
+                  "output_tokens": {
+                    "text": 0.2
+                  }
+                },
+                "protocol": "chat_completions"
+              }
+            ],
+            "provider_model_id": "ministral-14b-2512",
+            "status": "active"
+          },
+          {
+            "canonical_id": "mistralai/ministral-3b-2512",
+            "interfaces": [
+              {
+                "capabilities": [
+                  "structured_outputs",
+                  "tools"
+                ],
+                "operation": "generation",
+                "pricing": {
+                  "currency": "USD",
+                  "input_tokens": {
+                    "no_cache": 0.1
+                  },
+                  "kind": "token",
+                  "output_tokens": {
+                    "text": 0.1
+                  }
+                },
+                "protocol": "chat_completions"
+              }
+            ],
+            "provider_model_id": "ministral-3b-2512",
+            "status": "active"
+          },
+          {
+            "canonical_id": "mistralai/ministral-8b-2512",
+            "interfaces": [
+              {
+                "capabilities": [
+                  "structured_outputs",
+                  "tools"
+                ],
+                "operation": "generation",
+                "pricing": {
+                  "currency": "USD",
+                  "input_tokens": {
+                    "no_cache": 0.15
+                  },
+                  "kind": "token",
+                  "output_tokens": {
+                    "text": 0.15
+                  }
+                },
+                "protocol": "chat_completions"
+              }
+            ],
+            "provider_model_id": "ministral-8b-2512",
+            "status": "active"
+          },
+          {
+            "canonical_id": "mistralai/mistral-large-4-0",
+            "interfaces": [
+              {
+                "capabilities": [
+                  "reasoning",
+                  "structured_outputs",
+                  "tools"
+                ],
+                "operation": "generation",
+                "pricing": {
+                  "currency": "USD",
+                  "input_tokens": {
+                    "cache_read": 0.07,
+                    "no_cache": 0.7
+                  },
+                  "kind": "token",
+                  "output_tokens": {
+                    "text": 2.1
+                  }
+                },
+                "protocol": "chat_completions"
+              }
+            ],
+            "provider_model_id": "mistral-large-4-0",
+            "status": "active"
+          },
+          {
+            "canonical_id": "mistralai/mistral-small-2603",
+            "interfaces": [
+              {
+                "capabilities": [
+                  "image_input",
+                  "reasoning",
+                  "structured_outputs",
+                  "tools"
+                ],
+                "operation": "generation",
+                "pricing": {
+                  "currency": "USD",
+                  "input_tokens": {
+                    "no_cache": 0.15
+                  },
+                  "kind": "token",
+                  "output_tokens": {
+                    "text": 0.6
+                  }
+                },
+                "protocol": "chat_completions"
+              }
+            ],
+            "provider_model_id": "mistral-small-2603",
+            "status": "active"
+          }
+        ],
+        "name": "mistral",
+        "status": "active",
+        "submitted_at": "2026-12-01T00:00:00Z",
+        "weight": 1
       },
       {
         "api_base": "https://api.moonshot.ai/v1",
@@ -47805,6 +48576,238 @@
         "name": "tiyuvta",
         "status": "suspended",
         "submitted_at": "2026-08-12T00:00:00Z",
+        "weight": 1
+      },
+      {
+        "api_base": "https://api.together.ai/v1",
+        "auth": {
+          "env": "TOGETHER_API_KEY",
+          "kind": "bearer"
+        },
+        "billing": "usage",
+        "display_name": "Together AI",
+        "metadata": {
+          "headquarters": "US",
+          "name": "Together AI",
+          "privacy_policy_url": "https://www.together.ai/privacy",
+          "slug": "together",
+          "status_page_url": "https://status.together.ai",
+          "terms_of_service_url": "https://www.together.ai/terms-of-service"
+        },
+        "models": [
+          {
+            "canonical_id": "deepseek/deepseek-v4.1-flash",
+            "interfaces": [
+              {
+                "capabilities": [
+                  "structured_outputs",
+                  "tools"
+                ],
+                "limits": {
+                  "context_window": 1000000
+                },
+                "operation": "generation",
+                "pricing": {
+                  "currency": "USD",
+                  "input_tokens": {
+                    "cache_read": 0.006,
+                    "no_cache": 0.3
+                  },
+                  "kind": "token",
+                  "output_tokens": {
+                    "text": 1.2
+                  }
+                },
+                "protocol": "chat_completions"
+              }
+            ],
+            "provider_model_id": "deepseek-ai/DeepSeek-V4.1-Flash",
+            "status": "active"
+          },
+          {
+            "canonical_id": "moonshotai/kimi-k3",
+            "interfaces": [
+              {
+                "capabilities": [
+                  "image_input",
+                  "reasoning",
+                  "structured_outputs",
+                  "tools"
+                ],
+                "limits": {
+                  "context_window": 1048576
+                },
+                "operation": "generation",
+                "pricing": {
+                  "currency": "USD",
+                  "input_tokens": {
+                    "cache_read": 0.3,
+                    "no_cache": 3.0
+                  },
+                  "kind": "token",
+                  "output_tokens": {
+                    "text": 15.0
+                  }
+                },
+                "protocol": "chat_completions"
+              }
+            ],
+            "provider_model_id": "moonshotai/Kimi-K3",
+            "status": "active"
+          },
+          {
+            "canonical_id": "z-ai/glm-5.2",
+            "interfaces": [
+              {
+                "capabilities": [
+                  "reasoning",
+                  "structured_outputs",
+                  "tools"
+                ],
+                "limits": {
+                  "context_window": 1048575
+                },
+                "operation": "generation",
+                "pricing": {
+                  "currency": "USD",
+                  "input_tokens": {
+                    "cache_read": 0.26,
+                    "no_cache": 1.4
+                  },
+                  "kind": "token",
+                  "output_tokens": {
+                    "text": 4.4
+                  }
+                },
+                "protocol": "chat_completions"
+              },
+              {
+                "capabilities": [
+                  "reasoning",
+                  "structured_outputs",
+                  "tools"
+                ],
+                "limits": {
+                  "context_window": 1048575
+                },
+                "operation": "generation",
+                "pricing": {
+                  "currency": "USD",
+                  "input_tokens": {
+                    "cache_read": 0.26,
+                    "no_cache": 1.4
+                  },
+                  "kind": "token",
+                  "output_tokens": {
+                    "text": 4.4
+                  }
+                },
+                "protocol": "responses"
+              },
+              {
+                "capabilities": [
+                  "reasoning",
+                  "structured_outputs",
+                  "tools"
+                ],
+                "limits": {
+                  "context_window": 1048575
+                },
+                "operation": "generation",
+                "pricing": {
+                  "currency": "USD",
+                  "input_tokens": {
+                    "cache_read": 0.26,
+                    "no_cache": 1.4
+                  },
+                  "kind": "token",
+                  "output_tokens": {
+                    "text": 4.4
+                  }
+                },
+                "protocol": "messages"
+              }
+            ],
+            "provider_model_id": "zai-org/GLM-5.2",
+            "status": "active"
+          },
+          {
+            "canonical_id": "z-ai/glm-5.3",
+            "interfaces": [
+              {
+                "capabilities": [
+                  "structured_outputs",
+                  "tools"
+                ],
+                "limits": {
+                  "context_window": 1048575
+                },
+                "operation": "generation",
+                "pricing": {
+                  "currency": "USD",
+                  "input_tokens": {
+                    "cache_read": 0.26,
+                    "no_cache": 1.4
+                  },
+                  "kind": "token",
+                  "output_tokens": {
+                    "text": 4.4
+                  }
+                },
+                "protocol": "chat_completions"
+              },
+              {
+                "capabilities": [
+                  "structured_outputs",
+                  "tools"
+                ],
+                "limits": {
+                  "context_window": 1048575
+                },
+                "operation": "generation",
+                "pricing": {
+                  "currency": "USD",
+                  "input_tokens": {
+                    "cache_read": 0.26,
+                    "no_cache": 1.4
+                  },
+                  "kind": "token",
+                  "output_tokens": {
+                    "text": 4.4
+                  }
+                },
+                "protocol": "responses"
+              },
+              {
+                "capabilities": [
+                  "structured_outputs",
+                  "tools"
+                ],
+                "limits": {
+                  "context_window": 1048575
+                },
+                "operation": "generation",
+                "pricing": {
+                  "currency": "USD",
+                  "input_tokens": {
+                    "cache_read": 0.26,
+                    "no_cache": 1.4
+                  },
+                  "kind": "token",
+                  "output_tokens": {
+                    "text": 4.4
+                  }
+                },
+                "protocol": "messages"
+              }
+            ],
+            "provider_model_id": "zai-org/GLM-5.3",
+            "status": "active"
+          }
+        ],
+        "name": "together",
+        "status": "active",
+        "submitted_at": "2026-12-01T00:00:00Z",
         "weight": 1
       },
       {
