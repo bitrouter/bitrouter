@@ -287,8 +287,11 @@ jobs:
     - uses: taiki-e/install-action@v2
       with:
         tool: nextest@0.9.114
-    - name: Validate the independent SDK consumer lockfile
-      run: cargo metadata --locked --manifest-path apps/bitrouter/tests/fixtures/sdk_consumer/Cargo.toml --format-version 1 > /dev/null
+    - name: Check the independent packaged SDK consumer
+      run: |
+        cargo check --locked \
+          --manifest-path apps/bitrouter/tests/fixtures/sdk_consumer/Cargo.toml \
+          --target-dir target/independent-sdk-consumers
     - name: Check gateway build and test dependency boundaries
       run: |
         for flags in '' '--no-default-features' '--no-default-features --features db-postgres,http2' '--all-features'; do
@@ -301,10 +304,10 @@ jobs:
       run: |
         cargo build --locked \
           --manifest-path apps/bitrouter/tests/fixtures/native_generate_content_ap/Cargo.toml \
-          --target-dir target/native-ap-sdk-consumer --bin native-ap-sdk-consumer
+          --target-dir target/independent-sdk-consumers --bin native-ap-sdk-consumer
         mkdir -p ci-artifacts
-        cp target/native-ap-sdk-consumer/debug/native-ap-sdk-consumer ci-artifacts/
-        rm -rf target/native-ap-sdk-consumer
+        cp target/independent-sdk-consumers/debug/native-ap-sdk-consumer ci-artifacts/
+        rm -rf target/independent-sdk-consumers
     - name: Build and archive the full gateway
       run: bash .github/actions/test-archive/build.sh service
     - name: Build the behavior upstream fixture
