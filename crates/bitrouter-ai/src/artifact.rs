@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 pub enum DistributionProfile {
     Full,
     Gateway,
-    /// Retired distribution identity retained for old artifact metadata.
+    // Retired distribution identity retained for old artifact metadata.
     #[serde(rename = "gateway-shared")]
     GatewayShared,
     Custom,

@@ -1,11 +1,5 @@
 # BitRouter service API
 
-Current installations use the [Control HTTP API](../control/README.md).
-This document retains the legacy service wire shapes for historical data and
-conformance fixtures. The legacy Control, ordered and strict HTTP routes
-described below are retired. The tenant Eval routes remain available.
-
-
 Status: **accepted, `service-api/1.0.0-beta.6`**. The [code constant](../../../crates/bitrouter-ai/src/control/mod.rs)
 identifies this contract independently of transport versions. This is the single
 compatibility contract for BitRouter-owned service messages and API formats.
@@ -13,6 +7,11 @@ The revision is distinct from each existing URL namespace, ACP version, schema
 version and beta-negotiation value. Beta changes can be incompatible, but must
 be identified and reviewed explicitly. MUST, MUST NOT, SHOULD and MAY express
 requirements on conforming peers.
+
+Current installations use the [Control HTTP API](../control/README.md).
+This document retains the legacy service wire shapes for historical data and
+conformance fixtures. The legacy Control, ordered and strict HTTP routes
+described below are retired. The tenant Eval routes remain available.
 
 ## Scope and compatibility review
 
