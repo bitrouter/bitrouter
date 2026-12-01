@@ -1,5 +1,10 @@
 //! Permanent claims for caller-addressed execution identities.
-use bitrouter_ai::tenancy::identity::{ExecutionId, InstallationId, PrincipalId, TenantId};
+use bitrouter_ai::{
+    executions::Attempt,
+    tenancy::identity::{
+        ExecutionId, InstallationId, InstanceId, PrincipalId, RevisionId, TenantId,
+    },
+};
 use chrono::{DateTime, Utc};
 use sea_orm::{
     ConnectionTrait, DbErr, QueryResult,
@@ -11,6 +16,7 @@ use super::identity::Fingerprint;
 use crate::db::migration::named_executions::TABLE;
 
 const KEY: [&str; 4] = ["installation_id", "tenant_id", "principal_id", "caller_id"];
+const MAX_STRICT_ATTEMPTS_BYTES: usize = 4096;
 
 /// The installation and stable owner are resolved from the authenticated credential.
 pub(super) struct Key<'a> {
@@ -28,6 +34,10 @@ pub(in crate::tenancy) enum Claim {
         execution: ExecutionId,
         accepted_at: DateTime<Utc>,
         first_output_at: Option<DateTime<Utc>>,
+        admitted_instance: InstanceId,
+        configuration_revision: RevisionId,
+        uncertainty_observed_at: Option<DateTime<Utc>>,
+        strict_attempts: Vec<Attempt>,
     },
     /// A durable prohibition on first submission.
     Fenced { fenced_at: DateTime<Utc> },
@@ -64,6 +74,10 @@ pub(super) async fn get(db: &impl ConnectionTrait, key: &Key<'_>) -> Result<Opti
                 "internal_id",
                 "observed_at",
                 "first_output_at",
+                "admitted_instance",
+                "configuration_revision",
+                "uncertainty_observed_at",
+                "strict_attempts",
             ]
             .map(Alias::new),
         )
@@ -82,20 +96,24 @@ pub(super) async fn insert(
     key: &Key<'_>,
     value: &Claim,
 ) -> Result<bool, DbErr> {
-    let (state, fingerprint, execution, at) = match value {
+    let (state, fingerprint, execution, at, instance, revision) = match value {
         Claim::Admitted {
             fingerprint,
             execution,
             accepted_at,
+            admitted_instance,
+            configuration_revision,
             ..
         } => (
             0,
             Some(hex::encode(fingerprint)),
             Some(execution.as_str()),
             Some(*accepted_at),
+            Some(admitted_instance.as_str()),
+            Some(configuration_revision.as_str()),
         ),
-        Claim::Fenced { fenced_at } => (1, None, None, Some(*fenced_at)),
-        Claim::Retired => (2, None, None, None),
+        Claim::Fenced { fenced_at } => (1, None, None, Some(*fenced_at), None, None),
+        Claim::Retired => (2, None, None, None, None, None),
     };
     let values = key
         .values()
@@ -106,12 +124,21 @@ pub(super) async fn insert(
             fingerprint.into(),
             execution.into(),
             at.map(|at| at.to_rfc3339()).into(),
+            instance.into(),
+            revision.into(),
         ]);
     let statement = Query::insert()
         .into_table(Alias::new(TABLE))
         .columns(
             KEY.into_iter()
-                .chain(["state", "fingerprint", "internal_id", "observed_at"])
+                .chain([
+                    "state",
+                    "fingerprint",
+                    "internal_id",
+                    "observed_at",
+                    "admitted_instance",
+                    "configuration_revision",
+                ])
                 .map(Alias::new),
         )
         .values(values)
@@ -149,6 +176,56 @@ pub(super) async fn observe_output(
         == 1)
 }
 
+/// Reserve receipt revision one for the recorded uncertainty when the original
+/// serving instance is gone. Later receipt evidence remains independently readable.
+pub(super) async fn record_uncertainty(
+    db: &impl ConnectionTrait,
+    key: &Key<'_>,
+    execution: &ExecutionId,
+    current: &InstanceId,
+) -> Result<bool, DbErr> {
+    let update = Query::update()
+        .table(Alias::new(TABLE))
+        .value(
+            Alias::new("uncertainty_observed_at"),
+            Utc::now().to_rfc3339(),
+        )
+        .cond_where(key.condition())
+        .and_where(Expr::col(Alias::new("internal_id")).eq(execution.as_str()))
+        .and_where(Expr::col(Alias::new("admitted_instance")).ne(current.as_str()))
+        .and_where(Expr::col(Alias::new("uncertainty_observed_at")).is_null())
+        .to_owned();
+    Ok(db
+        .execute(db.get_database_backend().build(&update))
+        .await?
+        .rows_affected()
+        == 1)
+}
+
+pub(super) async fn record_strict_attempts(
+    db: &impl ConnectionTrait,
+    key: &Key<'_>,
+    execution: &ExecutionId,
+    facts: &[Attempt],
+) -> Result<bool, DbErr> {
+    let body = serde_json::to_string(facts).map_err(|e| DbErr::Custom(e.to_string()))?;
+    if body.len() > MAX_STRICT_ATTEMPTS_BYTES {
+        return Err(DbErr::Custom("named strict attempts exceed bound".into()));
+    }
+    let update = Query::update()
+        .table(Alias::new(TABLE))
+        .value(Alias::new("strict_attempts"), body)
+        .cond_where(key.condition())
+        .and_where(Expr::col(Alias::new("internal_id")).eq(execution.as_str()))
+        .and_where(Expr::col(Alias::new("uncertainty_observed_at")).is_null())
+        .to_owned();
+    Ok(db
+        .execute(db.get_database_backend().build(&update))
+        .await?
+        .rows_affected()
+        == 1)
+}
+
 fn decode(row: QueryResult) -> Result<Claim, DbErr> {
     let invalid = || DbErr::Custom("invalid named execution claim".into());
     let time = |value: &str| {
@@ -160,21 +237,54 @@ fn decode(row: QueryResult) -> Result<Claim, DbErr> {
     let execution: Option<String> = row.try_get("", "internal_id")?;
     let at: Option<String> = row.try_get("", "observed_at")?;
     let first: Option<String> = row.try_get("", "first_output_at")?;
-    match (row.try_get::<i32>("", "state")?, fingerprint, execution, at) {
-        (0, Some(fingerprint), Some(execution), Some(at)) => {
+    let instance: Option<String> = row.try_get("", "admitted_instance")?;
+    let revision: Option<String> = row.try_get("", "configuration_revision")?;
+    let uncertain: Option<String> = row.try_get("", "uncertainty_observed_at")?;
+    let attempts: Option<String> = row.try_get("", "strict_attempts")?;
+    match (
+        row.try_get::<i32>("", "state")?,
+        fingerprint,
+        execution,
+        at,
+        instance,
+        revision,
+    ) {
+        (0, Some(fingerprint), Some(execution), Some(at), Some(instance), Some(revision)) => {
             let mut hash = [0; 32];
             hex::decode_to_slice(fingerprint, &mut hash).map_err(|_| invalid())?;
+            let strict_attempts = attempts
+                .as_deref()
+                .map(|json| {
+                    if json.len() > MAX_STRICT_ATTEMPTS_BYTES {
+                        return Err(invalid());
+                    }
+                    serde_json::from_str(json).map_err(|_| invalid())
+                })
+                .transpose()?
+                .unwrap_or_default();
             Ok(Claim::Admitted {
                 fingerprint: hash,
                 execution: execution.try_into().map_err(|_| invalid())?,
                 accepted_at: time(&at)?,
                 first_output_at: first.as_deref().map(time).transpose()?,
+                admitted_instance: instance.try_into().map_err(|_| invalid())?,
+                configuration_revision: revision.try_into().map_err(|_| invalid())?,
+                uncertainty_observed_at: uncertain.as_deref().map(time).transpose()?,
+                strict_attempts,
             })
         }
-        (1, None, None, Some(at)) if first.is_none() => Ok(Claim::Fenced {
-            fenced_at: time(&at)?,
-        }),
-        (2, None, None, None) if first.is_none() => Ok(Claim::Retired),
+        (1, None, None, Some(at), None, None)
+            if first.is_none() && uncertain.is_none() && attempts.is_none() =>
+        {
+            Ok(Claim::Fenced {
+                fenced_at: time(&at)?,
+            })
+        }
+        (2, None, None, None, None, None)
+            if first.is_none() && uncertain.is_none() && attempts.is_none() =>
+        {
+            Ok(Claim::Retired)
+        }
         _ => Err(invalid()),
     }
 }
@@ -205,6 +315,10 @@ mod tests {
             execution: ExecutionId::try_from("internal")?,
             accepted_at: at,
             first_output_at: None,
+            admitted_instance: "instance".try_into()?,
+            configuration_revision: "configuration".try_into()?,
+            uncertainty_observed_at: None,
+            strict_attempts: Vec::new(),
         };
         let fenced = Claim::Fenced { fenced_at: at };
         let (inserted, fence_won) =
@@ -299,6 +413,10 @@ async fn postgres_upgrade_and_concurrent_claims_use_the_same_catalog() -> anyhow
             execution: ExecutionId::try_from("internal")?,
             accepted_at: at,
             first_output_at: None,
+            admitted_instance: "instance".try_into()?,
+            configuration_revision: "configuration".try_into()?,
+            uncertainty_observed_at: None,
+            strict_attempts: Vec::new(),
         };
         let fenced = Claim::Fenced { fenced_at: at };
         let (inserted, fence_won) =

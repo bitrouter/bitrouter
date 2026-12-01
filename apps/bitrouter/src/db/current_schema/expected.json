@@ -2316,6 +2316,38 @@
         "binary": false,
         "automatic": false,
         "default": null
+      },
+      {
+        "name": "admitted_instance",
+        "kind": "varchar(128)",
+        "nullable": true,
+        "binary": true,
+        "automatic": false,
+        "default": null
+      },
+      {
+        "name": "configuration_revision",
+        "kind": "varchar(128)",
+        "nullable": true,
+        "binary": true,
+        "automatic": false,
+        "default": null
+      },
+      {
+        "name": "uncertainty_observed_at",
+        "kind": "varchar(48)",
+        "nullable": true,
+        "binary": false,
+        "automatic": false,
+        "default": null
+      },
+      {
+        "name": "strict_attempts",
+        "kind": "text",
+        "nullable": true,
+        "binary": false,
+        "automatic": false,
+        "default": null
       }
     ],
     "primary": [

@@ -9,7 +9,7 @@ use axum::{
     response::{IntoResponse, Response},
 };
 use bitrouter_ai::{
-    executions::{ApiError, ErrorDetail, State, Version, View, lifecycle, valid_id},
+    executions::{ApiError, ErrorDetail, Receipt, State, Version, View, lifecycle, valid_id},
     tenancy::{execution::Outcome, operation::ErrorCode},
 };
 use chrono::Utc;
@@ -340,6 +340,8 @@ async fn submit(
             execution: execution.id().clone(),
             fingerprint,
             accept_before,
+            instance: service.instance.clone(),
+            configuration: execution.configuration_revision().clone(),
         },
     )
     .await;
@@ -359,6 +361,8 @@ async fn submit(
     let (output, mut receiver) = OutputChannel::new(
         protocol,
         Duration::from_secs(service.execution_settings.stream_idle_timeout_secs),
+        owner.clone(),
+        id.clone(),
     );
     let output = Arc::new(output);
     execution.set_named_output(output.clone())?;
@@ -436,7 +440,7 @@ async fn lookup(service: &Service, owner: &Owner, id: &str) -> Result<Option<Cla
 
 async fn view(
     service: &Service,
-    owner: &Owner,
+    owner: &Arc<Owner>,
     id: &str,
     claim: Claim,
 ) -> Result<lifecycle::Facts, Rejection> {
@@ -454,19 +458,58 @@ async fn view(
             execution,
             accepted_at,
             first_output_at,
+            admitted_instance,
+            configuration_revision,
+            uncertainty_observed_at,
+            strict_attempts,
             ..
         } => {
-            let _permit = service.read_permit()?;
-            let terminal = tokio::time::timeout(
-                MANAGEMENT_TIMEOUT,
-                lookup_terminal(&service.db, &owner.installation, &owner.tenant, &execution),
-            )
-            .await
-            .map_err(|_| unavailable())?
-            .map_err(|_| unavailable())?;
+            let old_instance = admitted_instance != service.instance;
+            let mut uncertain = uncertainty_observed_at.is_some();
+            let mut terminal = read_terminal(service, owner, &execution).await?;
+            if terminal.is_none() && old_instance && !uncertain {
+                let decision = claim::execute(
+                    service,
+                    owner.clone(),
+                    id.to_owned(),
+                    Action::ObserveUncertainty {
+                        execution: execution.clone(),
+                        current_instance: service.instance.clone(),
+                    },
+                )
+                .await?;
+                match decision {
+                    Disposition::Observed => uncertain = true,
+                    Disposition::Existing(Claim::Admitted {
+                        uncertainty_observed_at,
+                        ..
+                    }) => {
+                        uncertain = uncertainty_observed_at.is_some();
+                        terminal = read_terminal(service, owner, &execution).await?;
+                        if !uncertain && terminal.is_none() {
+                            return Err(unavailable());
+                        }
+                    }
+                    _ => return Err(unavailable()),
+                }
+            }
             let accepted_at = Some(accepted_at.to_rfc3339());
             let first_output_at = first_output_at.map(|time| time.to_rfc3339());
             match terminal {
+                None if uncertain => (
+                    State::Unknown,
+                    Some(Receipt {
+                        spec_version: Version::Beta1,
+                        execution_id: id.to_owned(),
+                        revision: 1,
+                        state: bitrouter_ai::executions::Outcome::Unknown,
+                        attempts: strict_attempts,
+                    }),
+                    accepted_at,
+                    first_output_at,
+                    None,
+                    None,
+                ),
                 None => (
                     State::Accepted,
                     None,
@@ -484,7 +527,24 @@ async fn view(
                         Terminal::Strict(candidate) => &candidate.receipt,
                         Terminal::Ordered(candidate) => &candidate.receipt,
                     };
-                    let facts = projection::receipt(id, source).map_err(|_| unavailable())?;
+                    if source.execution_revision != configuration_revision {
+                        return Err(unavailable());
+                    }
+                    // Read the uncertainty marker after the receipt: a prior GET
+                    // may have reserved revision one while evidence was pending.
+                    if old_instance && !uncertain {
+                        uncertain = matches!(
+                            lookup(service, owner, id).await?,
+                            Some(Claim::Admitted {
+                                uncertainty_observed_at: Some(_),
+                                ..
+                            })
+                        );
+                    }
+                    let mut facts = projection::receipt(id, source).map_err(|_| unavailable())?;
+                    if uncertain {
+                        facts.revision = 2;
+                    }
                     let state = State::from(facts.state);
                     let ended_at =
                         (state != State::Unknown).then(|| source.recorded_at.as_str().to_owned());
@@ -519,6 +579,21 @@ async fn view(
         ended_at,
         fenced_at,
     })
+}
+
+async fn read_terminal(
+    service: &Service,
+    owner: &Owner,
+    execution: &bitrouter_ai::tenancy::identity::ExecutionId,
+) -> Result<Option<crate::tenancy::receipts::store::format::Terminal>, Rejection> {
+    let _permit = service.read_permit()?;
+    tokio::time::timeout(
+        MANAGEMENT_TIMEOUT,
+        lookup_terminal(&service.db, &owner.installation, &owner.tenant, execution),
+    )
+    .await
+    .map_err(|_| unavailable())?
+    .map_err(|_| unavailable())
 }
 
 fn location(id: &str) -> Result<HeaderValue, Rejection> {

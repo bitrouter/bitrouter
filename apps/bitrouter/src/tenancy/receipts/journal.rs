@@ -448,6 +448,35 @@ impl Journal {
         Ok(result)
     }
 
+    /// Snapshot the strict send journal without closing it. Arming records
+    /// possible dispatch, which remains uncertain until a transport observation.
+    pub(in crate::tenancy) fn possible_strict_attempts(
+        &self,
+    ) -> Result<Vec<(AttemptId, Target, Outcome)>, Error> {
+        if self.ordered.is_some() {
+            return Err(Error::Phase);
+        }
+        let state = self.lock()?;
+        let mut entries: Vec<_> = state
+            .slots
+            .iter()
+            .flatten()
+            .filter(|entry| entry.phase != Phase::Reserved)
+            .collect();
+        entries.sort_by_key(|entry| entry.order);
+        entries
+            .into_iter()
+            .map(|entry| {
+                let observed = if entry.phase == Phase::Armed {
+                    Outcome::Unknown
+                } else {
+                    outcome(entry.phase)?
+                };
+                Ok((entry.id.clone(), entry.target.clone(), observed))
+            })
+            .collect()
+    }
+
     /// Close admission first, then obtain facts only after every permit is dropped.
     /// Busy does not cancel a producer or manufacture an Unknown terminal.
     pub(crate) fn freeze(&self) -> Result<Frozen, Error> {

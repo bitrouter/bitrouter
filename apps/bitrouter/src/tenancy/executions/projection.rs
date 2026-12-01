@@ -1,7 +1,10 @@
 //! Versioned public execution facts from the already validated tenant receipt.
 use bitrouter_ai::{
     executions::{Attempt, Outcome, Receipt, Usage, UsageSource, Version, deployment::Deployment},
-    tenancy::execution::{Dispatch, ExecutionReceipt, Outcome as NativeOutcome, Provenance},
+    tenancy::{
+        execution::{Dispatch, ExecutionReceipt, Outcome as NativeOutcome, Provenance, Target},
+        identity::{InstallationId, RevisionId},
+    },
 };
 use sha2::{Digest, Sha256};
 
@@ -43,12 +46,7 @@ pub(super) fn receipt(id: &str, source: &ExecutionReceipt) -> anyhow::Result<Rec
                         .target
                         .as_ref()
                         .ok_or_else(|| anyhow::anyhow!("missing observed deployment"))?;
-                    let bytes = serde_json::to_vec(&(
-                        &source.installation_id,
-                        &source.execution_revision,
-                        target,
-                    ))?;
-                    format!("observed1_{}", hex::encode(Sha256::digest(bytes)))
+                    strict_deployment(&source.installation_id, &source.execution_revision, target)?
                 }
                 _ => anyhow::bail!("missing admitted deployment ordinal"),
             };
@@ -86,7 +84,16 @@ pub(super) fn receipt(id: &str, source: &ExecutionReceipt) -> anyhow::Result<Rec
     Ok(receipt)
 }
 
-fn outcome(outcome: NativeOutcome) -> Outcome {
+pub(super) fn strict_deployment(
+    installation: &InstallationId,
+    revision: &RevisionId,
+    target: &Target,
+) -> anyhow::Result<String> {
+    let bytes = serde_json::to_vec(&(installation, revision, target))?;
+    Ok(format!("observed1_{}", hex::encode(Sha256::digest(bytes))))
+}
+
+pub(super) fn outcome(outcome: NativeOutcome) -> Outcome {
     match outcome {
         NativeOutcome::Completed => Outcome::Succeeded,
         NativeOutcome::Failed => Outcome::Failed,

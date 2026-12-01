@@ -1,5 +1,11 @@
 //! The tenant writer serializes first admission and fences on the same key.
-use bitrouter_ai::tenancy::{identity::ExecutionId, operation::ErrorCode};
+use bitrouter_ai::{
+    executions::Attempt,
+    tenancy::{
+        identity::{ExecutionId, InstanceId, RevisionId},
+        operation::ErrorCode,
+    },
+};
 use chrono::{DateTime, Utc};
 use std::sync::Arc;
 use tokio::{sync::oneshot, time::Instant};
@@ -8,6 +14,7 @@ use crate::tenancy::{
     MANAGEMENT_TIMEOUT, Service,
     actor::{self, Worker},
     error::Failure,
+    receipts::store::lookup_terminal,
     transaction::Control,
 };
 
@@ -30,11 +37,21 @@ pub(super) enum Action {
         fingerprint: Fingerprint,
         execution: ExecutionId,
         accept_before: Option<DateTime<Utc>>,
+        instance: InstanceId,
+        configuration: RevisionId,
     },
     Fence,
     ObserveOutput {
         execution: ExecutionId,
         at: DateTime<Utc>,
+    },
+    ObserveUncertainty {
+        execution: ExecutionId,
+        current_instance: InstanceId,
+    },
+    RecordStrictAttempts {
+        execution: ExecutionId,
+        facts: Vec<Attempt>,
     },
 }
 
@@ -48,10 +65,17 @@ pub(in crate::tenancy) enum Disposition {
 impl Action {
     fn operation(&self) -> Operation {
         match self {
-            Self::Admit { .. } => Operation::Submit,
+            Self::Admit { .. } | Self::RecordStrictAttempts { .. } => Operation::Submit,
             Self::Fence => Operation::Fence,
-            Self::ObserveOutput { .. } => Operation::Read,
+            Self::ObserveOutput { .. } | Self::ObserveUncertainty { .. } => Operation::Read,
         }
+    }
+
+    fn safety(&self) -> bool {
+        matches!(
+            self,
+            Self::Fence | Self::ObserveOutput { .. } | Self::ObserveUncertainty { .. }
+        )
     }
 }
 
@@ -63,7 +87,7 @@ pub(super) async fn execute(
 ) -> Result<Disposition, Failure> {
     let (reply, waiter) = oneshot::channel();
     let deadline = Instant::now() + MANAGEMENT_TIMEOUT;
-    let safety = matches!(action, Action::Fence | Action::ObserveOutput { .. });
+    let safety = action.safety();
     service.enqueue(
         actor::Job::NamedClaim(Box::new(Job {
             owner,
@@ -91,16 +115,85 @@ impl Worker {
         job.owner.check(&self.authority, job.action.operation())?;
         control
             .reserve_write(
-                2048,
-                matches!(job.action, Action::Fence | Action::ObserveOutput { .. }),
+                if matches!(job.action, Action::RecordStrictAttempts { .. }) {
+                    8192
+                } else {
+                    2048
+                },
+                job.action.safety(),
             )
             .map_err(Failure::from)?;
         let tx = control.begin_write(&self.db).await.map_err(|_| storage())?;
         let result = async {
             job.owner.check(&self.authority, job.action.operation())?;
             let key = job.owner.key(&job.id);
+            if let Action::RecordStrictAttempts { execution, facts } = &job.action {
+                let Some(Claim::Admitted {
+                    execution: original,
+                    strict_attempts,
+                    ..
+                }) = store::get(&tx, &key).await.map_err(|_| storage())?
+                else {
+                    return Err(storage());
+                };
+                if original != *execution
+                    || facts.is_empty()
+                    || !strict_attempts.iter().zip(facts).all(|(old, new)| {
+                        old.attempt_id == new.attempt_id && old.deployment == new.deployment
+                    })
+                {
+                    return Err(storage());
+                }
+                if facts.len() <= strict_attempts.len() {
+                    return Ok(Disposition::Observed);
+                }
+                if store::record_strict_attempts(&tx, &key, execution, facts)
+                    .await
+                    .map_err(|_| storage())?
+                {
+                    return Ok(Disposition::Observed);
+                }
+                return Err(storage());
+            }
             if let Action::ObserveOutput { execution, at } = &job.action {
                 if store::observe_output(&tx, &key, execution, *at)
+                    .await
+                    .map_err(|_| storage())?
+                {
+                    return Ok(Disposition::Observed);
+                }
+                return Err(storage());
+            }
+            if let Action::ObserveUncertainty {
+                execution,
+                current_instance,
+            } = &job.action
+            {
+                let original = store::get(&tx, &key)
+                    .await
+                    .map_err(|_| storage())?
+                    .ok_or_else(storage)?;
+                let Claim::Admitted {
+                    execution: original_id,
+                    admitted_instance,
+                    uncertainty_observed_at,
+                    ..
+                } = &original
+                else {
+                    return Err(storage());
+                };
+                if original_id != execution || admitted_instance == current_instance {
+                    return Err(storage());
+                }
+                if uncertainty_observed_at.is_some()
+                    || lookup_terminal(&tx, key.installation, key.tenant, execution)
+                        .await
+                        .map_err(|_| storage())?
+                        .is_some()
+                {
+                    return Ok(Disposition::Existing(original));
+                }
+                if store::record_uncertainty(&tx, &key, execution, current_instance)
                     .await
                     .map_err(|_| storage())?
                 {
@@ -124,14 +217,24 @@ impl Worker {
                 Action::Admit {
                     fingerprint,
                     execution,
+                    instance,
+                    configuration,
                     ..
                 } => Claim::Admitted {
                     fingerprint: *fingerprint,
                     execution: execution.clone(),
                     accepted_at: now,
                     first_output_at: None,
+                    admitted_instance: instance.clone(),
+                    configuration_revision: configuration.clone(),
+                    uncertainty_observed_at: None,
+                    strict_attempts: Vec::new(),
                 },
-                Action::ObserveOutput { .. } => return Err(storage()),
+                Action::ObserveOutput { .. }
+                | Action::ObserveUncertainty { .. }
+                | Action::RecordStrictAttempts { .. } => {
+                    return Err(storage());
+                }
                 Action::Fence => Claim::Fenced { fenced_at: now },
             };
             if store::insert(&tx, &key, &claim)

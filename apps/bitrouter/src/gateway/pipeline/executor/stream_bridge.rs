@@ -3,6 +3,8 @@
 
 use super::*;
 
+mod native_events;
+
 #[derive(Default)]
 struct Source {
     terminal: Option<serde_json::Value>,
@@ -336,7 +338,20 @@ impl HttpExecutor {
             // accounting fact commits. Retain only this one bounded part while
             // accepting a provider's trailing usage report and validating EOF.
             let mut held_terminal = None;
-            let events = byte_stream.eventsource();
+            let events = if named.is_some() {
+                futures::future::Either::Left(native_events::stream(byte_stream))
+            } else {
+                futures::future::Either::Right(byte_stream.eventsource().map(|event| {
+                    event.map(|frame| native_events::Frame {
+                        event: (!frame.event.is_empty()).then_some(frame.event),
+                        id: None,
+                        data: frame.data,
+                    }).map_err(|error| match error {
+                        eventsource_stream::EventStreamError::Transport(error) => error,
+                        other => stream_transport_error(false, &other),
+                    })
+                }))
+            };
             futures::pin_mut!(events);
             loop {
                 let event = tokio::select! {
@@ -351,9 +366,14 @@ impl HttpExecutor {
                 let Some(event) = event else { break };
                 match event {
                     Ok(ev) => {
-                        let native_id = (!ev.id.is_empty()).then_some(ev.id);
+                        let native_event = ev.event.clone();
+                        let native_id = ev.id;
                         let sse = SseEvent {
-                            event: if ev.event.is_empty() { None } else { Some(ev.event) },
+                            event: if named.is_some() {
+                                ev.event.filter(|name| !name.is_empty()).or_else(|| Some("message".into()))
+                            } else {
+                                ev.event
+                            },
                             data: ev.data,
                         };
                         match decoder.decode(&sse) {
@@ -388,8 +408,7 @@ impl HttpExecutor {
                                         Ok(output) => output,
                                         Err(error) => { drop(tenant_attempt.take()); yield Err(error); return; },
                                     };
-                                    let name = sse.event.as_ref().filter(|name| name.as_str() != "message").cloned();
-                                    output.native_frame(&sse.data, name, native_id).await;
+                                    output.native_frame(&sse.data, native_event, native_id).await;
                                 }
                                 for p in parts {
                                     #[cfg(feature = "server-tools")]
@@ -443,9 +462,8 @@ impl HttpExecutor {
                                         Ok(output) => output,
                                         Err(error) => { drop(tenant_attempt.take()); yield Err(error); return; },
                                     };
-                                    let name = sse.event.as_ref().filter(|name| name.as_str() != "message").cloned();
                                     let public = error_scrubber.scrub_body(&sse.data);
-                                    output.native_frame(&public, name, native_id).await;
+                                    output.native_frame(&public, native_event, native_id).await;
                                 }
                                 let mut error = classify_stream_decoder_error(e);
                                 if let Some(reported) = reported {
@@ -457,14 +475,7 @@ impl HttpExecutor {
                             }
                         }
                     }
-                    Err(e) => {
-                        // A read-timeout that fires mid-stream arrives here as a
-                        // transport error — recover the reqwest timeout signal so
-                        // it maps to UpstreamTimeout (504), not a blanket 502.
-                        let error = match e {
-                            eventsource_stream::EventStreamError::Transport(error) => error,
-                            other => stream_transport_error(false, &other),
-                        };
+                    Err(error) => {
                         if let Some(hop) = &operational {
                             if cancellation.is_cancelled() { hop.dropped(); }
                             else if matches!(error, BitrouterError::UpstreamTimeout | BitrouterError::Upstream { .. }) {

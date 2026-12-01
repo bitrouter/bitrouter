@@ -1,15 +1,29 @@
 //! Bounded native delivery independent from durable terminal ownership.
 use std::{
-    sync::atomic::{AtomicBool, Ordering},
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
     time::Duration,
 };
 
+use super::{
+    authority::Owner,
+    claim::{self, Action, Disposition},
+    projection,
+};
+use crate::tenancy::{Service, execution::TenantExecution};
 use axum::body::Bytes;
-use bitrouter_ai::executions::{ChatSentinel, Output, OutputData, Protocol, Receipt, Terminal};
+use bitrouter_ai::{
+    executions::{Attempt, ChatSentinel, Output, OutputData, Protocol, Receipt, Terminal},
+    tenancy::operation::ErrorCode,
+};
 use tokio::sync::mpsc;
 
 pub(crate) struct OutputChannel {
     sender: mpsc::Sender<Bytes>,
+    owner: Arc<Owner>,
+    id: String,
     protocol: Protocol,
     idle: Duration,
     failed: AtomicBool,
@@ -19,11 +33,18 @@ pub(crate) struct OutputChannel {
 }
 
 impl OutputChannel {
-    pub(super) fn new(protocol: Protocol, idle: Duration) -> (Self, mpsc::Receiver<Bytes>) {
+    pub(super) fn new(
+        protocol: Protocol,
+        idle: Duration,
+        owner: Arc<Owner>,
+        id: String,
+    ) -> (Self, mpsc::Receiver<Bytes>) {
         let (sender, receiver) = mpsc::channel(1);
         (
             Self {
                 sender,
+                owner,
+                id,
                 protocol,
                 idle,
                 failed: AtomicBool::new(false),
@@ -33,6 +54,47 @@ impl OutputChannel {
             },
             receiver,
         )
+    }
+
+    pub(in crate::tenancy) async fn record_strict_attempts(
+        &self,
+        service: &Service,
+        execution: &TenantExecution,
+    ) -> Result<(), ErrorCode> {
+        let facts = execution
+            .journal()?
+            .possible_strict_attempts()
+            .map_err(crate::tenancy::receipts::journal_error)?
+            .into_iter()
+            .map(|(attempt, target, outcome)| {
+                Ok(Attempt {
+                    attempt_id: attempt.to_string(),
+                    deployment: projection::strict_deployment(
+                        execution.installation_id(),
+                        execution.configuration_revision(),
+                        &target,
+                    )
+                    .map_err(|_| ErrorCode::StorageUnavailable)?,
+                    outcome: projection::outcome(outcome),
+                    usage: None,
+                })
+            })
+            .collect::<Result<Vec<_>, ErrorCode>>()?;
+        let result = claim::execute(
+            service,
+            self.owner.clone(),
+            self.id.clone(),
+            Action::RecordStrictAttempts {
+                execution: execution.id().clone(),
+                facts,
+            },
+        )
+        .await
+        .map_err(|failure| failure.0.code)?;
+        match result {
+            Disposition::Observed => Ok(()),
+            _ => Err(ErrorCode::StorageUnavailable),
+        }
     }
 
     pub(crate) fn require_protocol(

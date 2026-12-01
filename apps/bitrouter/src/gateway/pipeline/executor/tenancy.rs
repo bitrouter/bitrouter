@@ -400,6 +400,10 @@ pub(super) async fn admit_send(
             let attempt_id = execution
                 .arm_attempt_with_oauth(target, permit, &binding.stamp, binding.oauth.as_ref())
                 .map_err(|code| execution.reject(code))?;
+            execution
+                .record_named_send()
+                .await
+                .map_err(|code| execution.reject(code))?;
             super::super::provider_technical::armed(ctx, &attempt_id);
             let adapter = adapter
                 .map(|stream| {

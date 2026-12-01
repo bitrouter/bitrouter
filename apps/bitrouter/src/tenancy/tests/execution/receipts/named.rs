@@ -9,6 +9,10 @@ use futures::StreamExt;
 
 const TEST_ID: &str = "ex_named_receipt";
 const PROTOCOL: &str = "chat_completions";
+#[cfg(unix)]
+const CRASH_DATABASE: &str = "BITROUTER_TEST_NAMED_CRASH_DATABASE";
+#[cfg(unix)]
+const CRASH_READY: &str = "bitrouter-named-crash-ready:";
 
 struct ReleaseCommit(crate::tenancy::Service);
 impl Drop for ReleaseCommit {
@@ -22,9 +26,9 @@ async fn named_chat_writes_original_terminal_before_committed_receipt() -> Resul
     for streamed in [false, true] {
         let content = if streamed {
             concat!(
-                "id: part-1\ndata: {\"id\":\"chatcmpl-native\",\"object\":\"chat.completion.chunk\",\"created\":0,\"model\":\"model-a\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"hello\"},\"finish_reason\":null}],\"original_extension\":9007199254740993.0}\n\n",
+                "event: message\nid: part-1\ndata: {\"id\":\"chatcmpl-native\",\"object\":\"chat.completion.chunk\",\"created\":0,\"model\":\"model-a\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"hello\"},\"finish_reason\":null}],\"original_extension\":9007199254740993.0}\n\n",
                 "data: {\"id\":\"chatcmpl-native\",\"object\":\"chat.completion.chunk\",\"created\":0,\"model\":\"model-a\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}\n\n",
-                "data: {\"id\":\"chatcmpl-native\",\"object\":\"chat.completion.chunk\",\"created\":0,\"model\":\"model-a\",\"choices\":[],\"usage\":{\"prompt_tokens\":11,\"completion_tokens\":7,\"total_tokens\":18,\"prompt_tokens_details\":{\"cached_tokens\":3}}}\n\n",
+                "id:\ndata: {\"id\":\"chatcmpl-native\",\"object\":\"chat.completion.chunk\",\"created\":0,\"model\":\"model-a\",\"choices\":[],\"usage\":{\"prompt_tokens\":11,\"completion_tokens\":7,\"total_tokens\":18,\"prompt_tokens_details\":{\"cached_tokens\":3}}}\n\n",
                 "id: terminal-1\ndata: [DONE]\n\n",
             ).to_owned()
         } else {
@@ -62,6 +66,7 @@ async fn named_chat_writes_original_terminal_before_committed_receipt() -> Resul
         let commit = ReleaseCommit(h.fixture.service.clone());
         provider_gate.add_permits(1);
         let mut exact = false;
+        let mut metadata = Vec::new();
         loop {
             let Some(Ok(Event::Output(frame))) =
                 tokio::time::timeout(TIMEOUT, stream.next()).await?
@@ -75,12 +80,23 @@ async fn named_chat_writes_original_terminal_before_committed_receipt() -> Resul
                     "original_extension"
                 });
             }
+            metadata.push((frame.event, frame.id));
             if frame.terminal.is_some() {
-                ensure!(!streamed || frame.id.as_deref() == Some("terminal-1"));
                 break;
             }
         }
         ensure!(exact);
+        if streamed {
+            ensure!(
+                metadata
+                    == [
+                        (Some("message".into()), Some("part-1".into())),
+                        (None, None),
+                        (None, Some(String::new())),
+                        (None, Some("terminal-1".into())),
+                    ]
+            );
+        }
         tokio::time::timeout(TIMEOUT, receipt_gate.entered.notified()).await?;
         drop(commit);
         let Some(Ok(Event::Receipt(receipt))) =
@@ -116,5 +132,142 @@ async fn named_chat_writes_original_terminal_before_committed_receipt() -> Resul
         ensure!(h.calls.load(Ordering::SeqCst) == 1);
         h.fixture.service.shutdown().await?;
     }
+    Ok(())
+}
+
+#[cfg(unix)]
+#[tokio::test]
+#[ignore = "invoked only by the named execution crash test"]
+async fn named_crash_child() -> Result<()> {
+    use std::io::Write as _;
+
+    let path = std::env::var_os(CRASH_DATABASE).context("isolated named database")?;
+    let gate = Arc::new(Semaphore::new(0));
+    let mut h = Harness::with_observed_storage(
+        PROTOCOL,
+        StatusCode::OK,
+        serde_json::to_string(&json_response(PROTOCOL, full_usage(PROTOCOL))?)?,
+        false,
+        Some(gate.clone()),
+        false,
+        (Default::default(), Some(std::path::Path::new(&path))),
+    )
+    .await?;
+    let request = json!({
+        "spec_version":"executions/1.0.0-beta.1",
+        "routing":{"policy":h.revision.revision_id},
+        "input":{"protocol":PROTOCOL,"body":h.request}
+    });
+    let secret = h.credential.secret.as_deref().context("test bearer")?;
+    let client = GatewayClient::new(&h.base, Some(secret))?;
+    let Submitted::Opened(stream) = client
+        .put_execution(TEST_ID, &serde_json::from_value(request.clone())?, None)
+        .await?
+    else {
+        anyhow::bail!("missing original execution");
+    };
+    tokio::time::timeout(TIMEOUT, h.received.recv())
+        .await?
+        .context("original upstream send")?;
+    ensure!(h.calls.load(Ordering::SeqCst) == 1);
+    println!(
+        "\n{CRASH_READY}{}",
+        json!({
+            "installation":h.fixture.installation,
+            "wrapping_key":h.fixture.wrapping_key,
+            "bearer":secret,
+            "request":request,
+        })
+    );
+    std::io::stdout().flush()?;
+    // Keep the provider request blocked until the parent terminates the process.
+    let _held = (h, stream, gate);
+    std::future::pending::<Result<()>>().await
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn named_execution_recovers_unknown_after_an_upstream_send_and_process_exit() -> Result<()> {
+    use std::process::Stdio;
+    use tokio::io::{AsyncBufReadExt, AsyncReadExt, BufReader};
+
+    let directory = tempfile::tempdir()?;
+    let file = directory.path().join("named.sqlite");
+    let mut child = tokio::process::Command::new(std::env::current_exe()?)
+        .args([
+            "--exact",
+            "tenancy::tests::execution::receipts::named::named_crash_child",
+            "--ignored",
+            "--nocapture",
+            "--test-threads=1",
+        ])
+        .env(CRASH_DATABASE, &file)
+        .stdout(Stdio::piped())
+        .kill_on_drop(true)
+        .spawn()?;
+    let stdout = child.stdout.take().context("child stdout")?;
+    let mut lines = BufReader::new(stdout.take(16_384)).lines();
+    let proof: Value = tokio::time::timeout(TIMEOUT, async {
+        while let Some(line) = lines.next_line().await? {
+            if let Some(proof) = line.strip_prefix(CRASH_READY) {
+                return Ok::<_, anyhow::Error>(serde_json::from_str(proof)?);
+            }
+        }
+        anyhow::bail!("original process exited before sending to the provider")
+    })
+    .await??;
+    child.kill().await?;
+    let url = format!("sqlite://{}", file.display());
+    let (db, lease, claim) = crate::db::connect_owned_tenancy(&url).await?.claim()?;
+    let initial = crate::tenancy::store::load(&db, chrono::Utc::now()).await?;
+    let resources = crate::tenancy::resources::Resources::with_key(
+        serde_json::from_value(proof["installation"].clone())?,
+        serde_json::from_value(proof["wrapping_key"].clone())?,
+    )?;
+    let service = crate::tenancy::Service::start_resources_with_continuations(
+        db,
+        Some(lease),
+        initial,
+        Arc::new(resources),
+        crate::tenancy::Provisioning {
+            import: None,
+            continuations: &crate::config::ContinuationConfig::default(),
+            claim: Some(claim),
+            receipt_observer: Default::default(),
+            config: &crate::config::tenancy::TenancyConfig::default(),
+        },
+        None,
+    )
+    .await?;
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+    let base = format!("http://{}", listener.local_addr()?);
+    let router = crate::tenancy::http::inference_router(Router::new(), service.clone());
+    let server =
+        AbortOnDropHandle::new(tokio::spawn(
+            async move { axum::serve(listener, router).await },
+        ));
+    let bearer = proof["bearer"].as_str().context("test bearer")?;
+    let client = GatewayClient::new(&base, Some(bearer))?;
+    let request: Submission = serde_json::from_value(proof["request"].clone())?;
+    let original = client.get_execution(TEST_ID).await?;
+    ensure!(original.state == State::Unknown);
+    let receipt = original.receipt.as_ref().context("persisted uncertainty")?;
+    ensure!(receipt.revision == 1 && receipt.attempts.len() == 1);
+    let [attempt] = receipt.attempts.as_slice() else {
+        anyhow::bail!("original possible send missing");
+    };
+    ensure!(
+        attempt.outcome == bitrouter_ai::executions::Outcome::Unknown
+            && attempt.deployment.starts_with("observed1_")
+            && attempt.usage.is_none()
+    );
+    ensure!(client.fence_execution(TEST_ID).await? == original);
+    ensure!(matches!(
+        client.put_execution(TEST_ID, &request, None).await?,
+        Submitted::Existing
+    ));
+    ensure!(client.get_execution(TEST_ID).await? == original);
+    drop(server);
+    service.shutdown().await?;
     Ok(())
 }

@@ -725,7 +725,6 @@ impl TenantExecution {
     }
 
     /// Exact immutable configuration admitted for this execution.
-    #[cfg(feature = "eval-publication")]
     pub(crate) fn configuration_revision(&self) -> &RevisionId {
         &self.submission.binding.execution_revision
     }
@@ -773,6 +772,18 @@ impl TenantExecution {
 
     pub(crate) fn named_output(&self) -> Option<&Arc<super::executions::output::OutputChannel>> {
         self.named_output.get()
+    }
+
+    /// Persist the possible-send facts for named strict routing. Ordered routes
+    /// already own a durable dispatch intent in their existing journal.
+    pub(crate) async fn record_named_send(&self) -> Result<(), ErrorCode> {
+        if let Some(output) = self.named_output()
+            && !self.route.is_ordered()
+        {
+            output.record_strict_attempts(&self.service, self).await?;
+            self.with_send_authority(|_| Ok(()))?;
+        }
+        Ok(())
     }
 
     pub(crate) fn check_named_delivery(
