@@ -108,6 +108,12 @@ pub struct TenancyConfig {
     /// Exact HTTP(S) origins allowed for tenant-managed routes. Empty keeps
     /// route provisioning operator-only; installation operators remain trusted.
     pub resource_origins: Vec<String>,
+    /// Hostnames or IP addresses that tenancy-managed upstream requests may
+    /// reach even when they resolve to private, loopback or link-local
+    /// addresses (for example an on-premises inference server). Every other
+    /// host outside the operator's own configured provider, account and
+    /// private-adapter endpoints must resolve only to public addresses.
+    pub egress_private_hosts: Vec<String>,
     /// Maximum time for submission body upload and execution admission.
     #[serde(default = "default_submission_timeout")]
     pub submission_timeout_secs: u64,
@@ -140,6 +146,7 @@ impl Default for TenancyConfig {
             resource_import: None,
             wrapping_key_env: None,
             resource_origins: Vec::new(),
+            egress_private_hosts: Vec::new(),
             submission_timeout_secs: default_submission_timeout(),
             execution_timeout_secs: None,
             stream_idle_timeout_secs: default_stream_idle_timeout(),
@@ -179,6 +186,26 @@ impl TenancyConfig {
             self.enabled || self.resource_origins.is_empty(),
             "tenancy resource origins require tenancy.enabled"
         );
+        ensure!(
+            self.egress_private_hosts.len() <= 256,
+            "too many tenancy egress private hosts"
+        );
+        ensure!(
+            self.enabled || self.egress_private_hosts.is_empty(),
+            "tenancy egress private hosts require tenancy.enabled"
+        );
+        for host in &self.egress_private_hosts {
+            let bare = host.trim_start_matches('[').trim_end_matches(']');
+            let is_ip = bare.parse::<std::net::IpAddr>().is_ok();
+            let is_name = !bare.is_empty()
+                && bare.len() <= 253
+                && !bare.contains(['/', ':', '@', ' ', '\\'])
+                && url::Host::parse(bare).is_ok();
+            ensure!(
+                is_ip || is_name,
+                "tenancy egress private host must be a bare hostname or IP address"
+            );
+        }
         let mut origins = std::collections::BTreeSet::new();
         for origin in &self.resource_origins {
             let url = url::Url::parse(origin)?;
@@ -498,6 +525,43 @@ mod tests {
     }
 
     #[cfg(unix)]
+    #[test]
+    fn egress_private_hosts_are_bare_hosts_and_require_opt_in() -> anyhow::Result<()> {
+        let config = crate::config::parse_resolved(
+            "tenancy: {enabled: true}\nserver: {skip_auth: false}\ncontrol:\n  enabled: true\n  credentials:\n    - id: tenancy-operator\n      token_env: TEST_TENANCY_OPERATOR\n      scopes: [control:tenancy]\n",
+        )?;
+        let mut settings = config.tenancy.clone();
+        assert!(settings.egress_private_hosts.is_empty());
+        for host in [
+            "vllm.lan",
+            "inference.internal",
+            "10.0.0.5",
+            "::1",
+            "[fd00::1]",
+        ] {
+            settings.egress_private_hosts = vec![host.into()];
+            settings.validate(&config)?;
+        }
+        for host in [
+            "",
+            "https://vllm.lan",
+            "vllm.lan:8000",
+            "user@vllm.lan",
+            "vllm.lan/v1",
+            "bad host",
+            "back\\slash",
+        ] {
+            settings.egress_private_hosts = vec![host.into()];
+            assert!(settings.validate(&config).is_err(), "{host}");
+        }
+        settings.egress_private_hosts = (0..257).map(|i| format!("h{i}.lan")).collect();
+        assert!(settings.validate(&config).is_err());
+        settings.egress_private_hosts = vec!["vllm.lan".into()];
+        settings.enabled = false;
+        assert!(settings.validate(&config).is_err());
+        Ok(())
+    }
+
     #[test]
     fn resource_origins_are_bounded_exact_origins_and_require_opt_in() -> anyhow::Result<()> {
         let config = crate::config::parse_resolved(

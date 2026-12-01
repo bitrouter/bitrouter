@@ -854,6 +854,7 @@ async fn assemble_app(
     } else {
         executor
     };
+    executor.configure_egress(crate::gateway::egress::trusted_hosts(config));
     let executor = Arc::new(executor);
     let executor_for_reload = executor.clone();
 
