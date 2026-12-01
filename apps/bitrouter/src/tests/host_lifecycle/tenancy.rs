@@ -205,7 +205,7 @@ async fn tenancy_owner_preserves_health_reports_and_durable_restart() -> Result<
         host.ensure_closed().await?;
         host.spawn(&host.home.join("private.yaml"))?;
         host.ready().await?;
-        let after = client.capabilities().await?;
+        let after = ControlClient::new(&endpoint, CONTROL_TOKEN)?.capabilities().await?;
         ensure!(after.tenancy.context("tenant management after restart")?.installation_id == installation);
         ensure!(after.server_instance_id != before.server_instance_id);
         let replay = client.put_tenant(&tenant, &input).await?;
