@@ -4,6 +4,7 @@ mod actor;
 mod admission;
 mod authority;
 mod cache;
+#[cfg(test)]
 mod catalog;
 mod command;
 mod configuration;
@@ -18,6 +19,7 @@ mod model;
 mod mutation;
 pub(crate) mod oauth;
 pub(crate) mod operational;
+#[cfg(test)]
 mod ordered;
 pub(crate) mod origin;
 pub(crate) mod ownership;
@@ -39,10 +41,12 @@ use std::sync::{
 };
 use std::time::Duration;
 
+#[cfg(test)]
+use bitrouter_ai::tenancy::operation::{OperationResult, TenantCapabilities};
 use bitrouter_ai::tenancy::{
     authority::{CredentialState, CredentialStatus, Permission},
     identity::{CredentialId, InstallationId, InstanceId, OperationId, PrincipalId, TenantId},
-    operation::{ErrorCode, OperationResult, TenantCapabilities},
+    operation::ErrorCode,
 };
 use chrono::Utc;
 use futures::{
@@ -821,12 +825,22 @@ impl Service {
         token: &str,
         reuse: bool,
     ) -> Result<authority::live::Authenticated, Failure> {
+        self.authenticate_token(token, reuse, false).await
+    }
+
+    async fn authenticate_token(
+        &self,
+        token: &str,
+        reuse: bool,
+        active: bool,
+    ) -> Result<authority::live::Authenticated, Failure> {
         if !token.starts_with("brtk_") || token.len() > 512 {
             return Err(ErrorCode::Unauthorized.into());
         }
         self.authority_read(actor::AuthoritySubject::Token {
             hash: crate::auth::keys::hash_key(token),
             reuse,
+            active,
         })
         .await
     }
@@ -884,6 +898,7 @@ impl Service {
         }
     }
 
+    #[cfg(test)]
     async fn capabilities(&self, caller: &Caller) -> Result<TenantCapabilities, Failure> {
         self.with_capability_authority(caller, |state| self.capability_document(state))
             .await
@@ -907,6 +922,7 @@ impl Service {
             .map_err(Failure::from)
     }
 
+    #[cfg(test)]
     fn capability_document(&self, state: &Snapshot) -> Result<TenantCapabilities, ErrorCode> {
         // All three guarantees derive from the same current eligibility fences;
         // discovery does not grant authority over any selected retained route.
@@ -959,8 +975,9 @@ impl Service {
             | Job::UnknownCount(_)
             | Job::Continuation(_)
             | Job::Receipt(_)
-            | Job::ReceiptRead(_)
             | Job::OrderedIntent(_) => None,
+            #[cfg(test)]
+            Job::ReceiptRead(_) => None,
             #[cfg(test)]
             Job::Escalate { .. } | Job::Archive { .. } => None,
             Job::Eval(_) => None,
@@ -986,11 +1003,22 @@ impl Service {
         })
     }
 
+    #[cfg(test)]
     async fn operation(
         &self,
         caller: &Caller,
         id: &OperationId,
     ) -> Result<OperationResult, Failure> {
+        self.retained_operation(caller, id)
+            .await
+            .map(|operation| operation.result)
+    }
+
+    async fn retained_operation(
+        &self,
+        caller: &Caller,
+        id: &OperationId,
+    ) -> Result<store::Operation, Failure> {
         let identity = self
             .authority_read(actor::AuthoritySubject::Caller(caller.clone()))
             .await?;
@@ -1043,7 +1071,7 @@ impl Service {
         if operation.created_at + chrono::Duration::days(30) <= Utc::now() {
             return Err(Failure::new(ErrorCode::OperationExpired, Some(id.clone())));
         }
-        Ok(operation.result)
+        Ok(operation)
     }
 
     async fn credential(

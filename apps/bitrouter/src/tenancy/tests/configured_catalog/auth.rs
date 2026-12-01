@@ -165,7 +165,7 @@ tenancy:
         .fallback(|| async { StatusCode::NOT_FOUND })
         .layer(axum::middleware::from_fn_with_state(
             harness.fixture.service.clone(),
-            crate::tenancy::http::dispatch,
+            crate::tenancy::http::dispatch_legacy,
         ));
     let mut request =
         Request::post("/v1/messages").body(Body::from(serde_json::to_vec(&json!({

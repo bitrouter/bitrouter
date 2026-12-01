@@ -10,7 +10,7 @@ resolver = "3"
 
 [dependencies]
 bitrouter-ai = { path = "../../../../../crates/bitrouter-ai", default-features = false }
-bitrouter-sdk = { path = "../../../../../crates/bitrouter-sdk", default-features = false, features = ["http2"] }
+bitrouter-sdk = { path = "../../../../../crates/bitrouter-sdk", default-features = false, features = ["http2", "legacy-conformance"] }
 futures = "0.3"
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["arbitrary_precision", "raw_value"] }

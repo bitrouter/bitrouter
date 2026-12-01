@@ -1,5 +1,7 @@
 //! Tenancy transport depends only on public contracts and real HTTP sockets.
 
+#![cfg(feature = "legacy-conformance")]
+
 #[path = "transport_protocol/server.rs"]
 mod server;
 

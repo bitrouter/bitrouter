@@ -5,7 +5,7 @@ use axum::{
     extract::{Request, State},
     http::header,
     response::{IntoResponse, Response},
-    routing::{get, post},
+    routing::post,
 };
 use bitrouter_ai::tenancy::{
     identity::InstallationId,
@@ -29,11 +29,25 @@ struct Auth {
     operators: ControlAuth,
 }
 
+pub(in crate::tenancy) fn control_router(service: Service, operators: ControlAuth) -> Router {
+    Router::new()
+        .route(
+            "/v1beta/control/diagnostics/admission-profiles",
+            post(control_observe),
+        )
+        .with_state(Auth { service, operators })
+}
+
+async fn control_observe(State(auth): State<Auth>, request: Request) -> Response {
+    respond(&auth, request, true, true).await
+}
+
+#[cfg(test)]
 pub(in crate::tenancy) fn router(service: Service, operators: ControlAuth) -> Router {
     Router::new()
         .route(
             "/control/v1/tenancy/admission-profiles/observations/capabilities",
-            get(capabilities),
+            axum::routing::get(capabilities),
         )
         .route(
             "/control/v1/tenancy/admission-profiles/observations/v1",
@@ -42,19 +56,22 @@ pub(in crate::tenancy) fn router(service: Service, operators: ControlAuth) -> Ro
         .with_state(Auth { service, operators })
 }
 
+#[cfg(test)]
 async fn capabilities(State(auth): State<Auth>, request: Request) -> Response {
-    respond(&auth, request, false).await
+    respond(&auth, request, false, false).await
 }
 
+#[cfg(test)]
 async fn observe(State(auth): State<Auth>, request: Request) -> Response {
-    respond(&auth, request, true).await
+    respond(&auth, request, true, false).await
 }
 
-async fn respond(auth: &Auth, request: Request, query: bool) -> Response {
+async fn respond(auth: &Auth, request: Request, query: bool, control: bool) -> Response {
     let at = Instant::now() + MANAGEMENT_TIMEOUT;
-    let result = read(auth, request, query, at).await;
+    let result = read(auth, request, query, control, at).await;
     let mut response = match result {
         Ok(bytes) => ([(header::CONTENT_TYPE, "application/json")], bytes).into_response(),
+        Err(error) if control => error.into_control_response(),
         Err(error) => error.into_response(),
     };
     response.headers_mut().insert(
@@ -64,7 +81,13 @@ async fn respond(auth: &Auth, request: Request, query: bool) -> Response {
     response
 }
 
-async fn read(auth: &Auth, request: Request, query: bool, at: Instant) -> Result<Vec<u8>, Failure> {
+async fn read(
+    auth: &Auth,
+    request: Request,
+    query: bool,
+    control: bool,
+    at: Instant,
+) -> Result<Vec<u8>, Failure> {
     super::deadline(at)?;
     let (parts, body) = request.into_parts();
     one_header(&parts.headers, "origin")?;
@@ -113,9 +136,22 @@ async fn read(auth: &Auth, request: Request, query: bool, at: Instant) -> Result
         Err(_) => return Err(ErrorCode::CapacityExceeded.into()),
     };
     super::deadline(at)?;
-    let request: AdmissionProfileObservationRequestV1 =
-        serde_json::from_slice(&bytes).map_err(|_| Failure::from(ErrorCode::InvalidRequest))?;
+    let invalid = |_| Failure::from(ErrorCode::InvalidRequest);
+    let request: AdmissionProfileObservationRequestV1 = if control {
+        serde_json::from_slice::<bitrouter_ai::control::Write<_>>(&bytes)
+            .map_err(invalid)?
+            .input
+    } else {
+        serde_json::from_slice(&bytes).map_err(invalid)?
+    };
     drop(bytes);
     let snapshot = read.sample(&request).await?;
-    read.finish(&snapshot)
+    if control {
+        read.finish(&bitrouter_ai::control::Report {
+            spec_version: bitrouter_ai::control::Version::Beta1,
+            result: snapshot,
+        })
+    } else {
+        read.finish(&snapshot)
+    }
 }

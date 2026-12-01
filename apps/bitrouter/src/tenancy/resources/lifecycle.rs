@@ -5,13 +5,13 @@ use std::collections::{HashMap, HashSet};
 
 use anyhow::{Context, Result, ensure};
 use bitrouter_ai::tenancy::{
-    authority::ResourceKey,
+    authority::{OwnerKind, ResourceKey, ResourceKind},
     configuration::ResourceRef,
-    identity::{AuthorityRevision, InstallationId, RevisionId},
+    identity::{AuthorityRevision, InstallationId, OwnerId, ResourceId, RevisionId},
 };
 use sea_orm::{
     ConnectionTrait, DatabaseBackend, QueryResult, Value,
-    sea_query::{Alias, Expr, Func, OnConflict, Query, SelectStatement},
+    sea_query::{Alias, Expr, Func, OnConflict, Order, Query, SelectStatement},
 };
 
 const TABLE: &str = "tenancy_resource_lifecycle";
@@ -204,20 +204,63 @@ fn decode(row: &QueryResult, installation: &InstallationId) -> Result<Record> {
     })
 }
 
-fn select_key(backend: DatabaseBackend, key: &ResourceKey) -> Result<SelectStatement> {
+fn select_owner(
+    backend: DatabaseBackend,
+    owner_kind: OwnerKind,
+    owner_id: &OwnerId,
+    kind: ResourceKind,
+) -> Result<SelectStatement> {
     let mut query = select(backend);
     for (name, value) in [
-        ("owner_kind", serde_json::to_value(key.owner_kind)?),
-        ("resource_kind", serde_json::to_value(key.resource_kind)?),
+        ("owner_kind", serde_json::to_value(owner_kind)?),
+        ("resource_kind", serde_json::to_value(kind)?),
     ] {
         query.and_where(
             Expr::col(Alias::new(name)).eq(value.as_str().context("invalid lifecycle key")?),
         );
     }
-    query
-        .and_where(Expr::col(Alias::new("owner_id")).eq(key.owner_id.as_str()))
-        .and_where(Expr::col(Alias::new("resource_id")).eq(key.resource_id.as_str()));
+    query.and_where(Expr::col(Alias::new("owner_id")).eq(owner_id.as_str()));
     Ok(query)
+}
+
+fn select_key(backend: DatabaseBackend, key: &ResourceKey) -> Result<SelectStatement> {
+    let mut query = select_owner(backend, key.owner_kind, &key.owner_id, key.resource_kind)?;
+    query.and_where(Expr::col(Alias::new("resource_id")).eq(key.resource_id.as_str()));
+    Ok(query)
+}
+
+pub(in crate::tenancy) async fn head_page(
+    db: &impl ConnectionTrait,
+    installation: &InstallationId,
+    owner: (OwnerKind, &OwnerId),
+    kind: ResourceKind,
+    after: Option<&ResourceId>,
+    limit: u16,
+) -> Result<Vec<Record>> {
+    let backend = db.get_database_backend();
+    let mut query = select_owner(backend, owner.0, owner.1, kind)?;
+    query.and_where(Expr::col(Alias::new("is_head")).eq(true));
+    if let Some(after) = after {
+        query.and_where(Expr::col(Alias::new("resource_id")).gt(after.as_str()));
+    }
+    query
+        .order_by(Alias::new("resource_id"), Order::Asc)
+        .limit(u64::from(limit) + 1);
+    let mut records: Vec<Record> = Vec::new();
+    for row in db.query_all(backend.build(&query)).await? {
+        let record =
+            decode(&row, installation).context(crate::tenancy::store::directory::InvalidRecord)?;
+        if records
+            .last()
+            .is_some_and(|previous| previous.reference.resource_id == record.reference.resource_id)
+            || (record.reference.owner_kind, &record.reference.owner_id) != owner
+            || record.reference.resource_kind != kind
+        {
+            return Err(crate::tenancy::store::directory::InvalidRecord.into());
+        }
+        records.push(record);
+    }
+    Ok(records)
 }
 
 /// Resolve one exact revision. Only a successful absent lookup means unmanaged.

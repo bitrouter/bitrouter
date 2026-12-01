@@ -45,9 +45,9 @@ impl From<ErrorCode> for Failure {
     }
 }
 
-impl IntoResponse for Failure {
-    fn into_response(self) -> Response {
-        let status = match self.0.code {
+impl Failure {
+    fn status(&self) -> StatusCode {
+        match self.0.code {
             ErrorCode::InvalidRequest => StatusCode::BAD_REQUEST,
             ErrorCode::Unauthorized => StatusCode::UNAUTHORIZED,
             ErrorCode::Forbidden | ErrorCode::TenantInactive => StatusCode::FORBIDDEN,
@@ -61,7 +61,38 @@ impl IntoResponse for Failure {
             ErrorCode::AuthorityUnavailable | ErrorCode::StorageUnavailable => {
                 StatusCode::SERVICE_UNAVAILABLE
             }
+        }
+    }
+
+    pub(super) fn into_control_response(self) -> Response {
+        use bitrouter_ai::control::{
+            Version,
+            error::{ErrorBody, ErrorEnvelope},
         };
-        (status, Json(self.0)).into_response()
+        let status = self.status();
+        let error = self.0;
+        // ErrorCode serializes as a closed snake-case string.
+        let code = match serde_json::to_value(error.code) {
+            Ok(serde_json::Value::String(code)) => code,
+            _ => "internal_error".into(),
+        };
+        (
+            status,
+            Json(ErrorEnvelope {
+                spec_version: Version::Beta1,
+                operation_id: error.operation_id,
+                error: ErrorBody {
+                    code,
+                    message: error.message,
+                },
+            }),
+        )
+            .into_response()
+    }
+}
+
+impl IntoResponse for Failure {
+    fn into_response(self) -> Response {
+        (self.status(), Json(self.0)).into_response()
     }
 }

@@ -194,6 +194,7 @@ impl Worker {
 }
 
 impl Worker {
+    #[cfg(test)]
     pub(super) async fn read_receipt(
         &self,
         read: &crate::tenancy::receipts::read::Read,

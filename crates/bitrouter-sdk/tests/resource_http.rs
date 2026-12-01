@@ -1,5 +1,7 @@
 //! Resource authority uses the bounded administration transport, never inference.
 
+#![cfg(feature = "legacy-conformance")]
+
 #[path = "transport_protocol/server.rs"]
 mod server;
 

@@ -1,6 +1,11 @@
 # BitRouter configuration formats
 
-Status: **accepted, `configuration/1.0.0-beta.5`**.
+Status: **accepted, `configuration/1.0.0-beta.6`**.
+
+Beta.6 removes shared gateway and its separate Operator listener. Single-instance
+tenant authority and PostgreSQL remain supported. A former shared configuration
+or shared database layout requires an explicit migration before serving.
+
 The [schema generator constant](../../../apps/bitrouter/src/config/schema.rs)
 and schema annotation `x-bitrouter-spec-version` identify this contract.
 The schema URL identifies its software distribution.

@@ -237,7 +237,7 @@ async fn lost_committed_http_reply_is_queryable_only_by_original_operator() -> R
             },
             |name| Some(if name == "ORIGINAL" { token } else { foreign }.into()),
         )?;
-        let router = crate::tenancy::http::router(fixture.service.clone(), auth);
+        let router = crate::tenancy::http::legacy_router(fixture.service.clone(), auth);
         let request = |method, path: &str, bearer: &str, body: Vec<u8>| -> Result<_> {
             Ok(Request::builder()
                 .method(method)

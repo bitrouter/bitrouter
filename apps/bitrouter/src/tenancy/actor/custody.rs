@@ -790,6 +790,7 @@ impl Worker {
                     job.progress
                         .finish(result.map_err(|failure| failure.0.code));
                 }
+                #[cfg(test)]
                 Job::ReceiptRead(read) => {
                     let result = self
                         .supervise(
@@ -1262,6 +1263,7 @@ impl Job {
                 }
             }
             Self::Receipt(owner) => owner.fail(ErrorCode::StorageUnavailable),
+            #[cfg(test)]
             Self::ReceiptRead(read) => {
                 let _ = read.reply.send(Err(ErrorCode::AuthorityUnavailable.into()));
             }

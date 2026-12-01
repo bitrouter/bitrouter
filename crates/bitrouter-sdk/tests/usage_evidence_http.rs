@@ -1,3 +1,4 @@
+#![cfg(feature = "legacy-conformance")]
 #[path = "transport_protocol/server.rs"]
 mod server;
 use axum::{

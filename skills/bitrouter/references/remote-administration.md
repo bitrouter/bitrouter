@@ -207,32 +207,17 @@ new qualified resource revision. Importing resources does not grant tenant acces
 or activate a configuration. Never put resource-import definitions or secret key
 values into a tenant draft; drafts contain resource references only.
 
-Use the HTTP `TenancyClient` for tenant management or the `bitrouter tenancy`
-configuration adapter below. The tenant-operation namespace
-is `/control/v1/tenancy/operations/{operation_id}`, separate from host reload
-operations. Retain operation IDs after a lost response; credential secrets are
-returned only once. Tenancy is disabled by default. In the supported enabled
-profile, `dispatch_enabled`, `revision_bound_dispatch` and `strict_receipts`
-reflect the owning service's current eligibility. Shutdown, saturation or a
-storage/admission fence prevents new dispatch; unavailable authority can also
-prevent discovery. Require all three flags before strict inference. True flags
-neither reserve execution capacity nor grant access to a route or credential.
+Use `bitrouter_sdk::control::ControlClient` or the `bitrouter tenancy` CLI
+for tenant administration. Discover the installation ID at
+`GET /v1beta/control/capabilities`. Attach it as `Bitrouter-Installation-Id`
+to tenant resource reads and writes. Recover a write using
+`GET /v1beta/control/operations/{operation_id}` with the original installation
+header and current authority. Issued access credentials return their secret once.
 
-Use `TenantCapabilities::bind` with an explicitly selected retained execution
-revision and correlation ID, and send its seven binding headers with the issued
-tenant credential. An installation operator token does not authorize inference.
-The service rechecks the exact installation, instance and capability revision,
-current grants, retained resources and request limits before starting work.
-After a restart, discover the new instance descriptor for a new submission;
-do not reuse the old binding. If a response is uncertain, retain any returned
-execution ID and the original correlation ID, then query receipts with current
-read authority. Correlation is not an idempotency key: do not automatically
-refresh the binding and resend the inference request.
-
-Controlled native turns use the same tenant credential and dispatch binding as
-HTTP turns. Dispatch rechecks the tenant credential and binding even when a
-request carries caller labels, host inspection credentials, or local harness
-metadata.
+Native inference uses the tenant's active configuration and the issued
+tenant credential through the ordinary generation endpoints. The control
+credential is scoped to management. See the
+[Control API specification](../../../docs/specs/control/README.md).
 
 ## File-configured catalog
 

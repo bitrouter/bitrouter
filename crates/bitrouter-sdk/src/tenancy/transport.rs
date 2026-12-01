@@ -1,17 +1,21 @@
 use bitrouter_ai::tenancy::{
     authority::CredentialIssued,
     identity::{InstallationId, OperationId, PrincipalId, RevisionId, TenantId},
-    operation::{
-        DispatchState, Error as TenancyError, ErrorCode, OperationResult, OperationStatus,
-    },
+    operation::{OperationResult, OperationStatus},
     validation::Validate,
 };
-use reqwest::{Method, RequestBuilder, header};
-use serde::{Serialize, de::DeserializeOwned};
+use reqwest::header;
+#[cfg(feature = "legacy-conformance")]
+use {
+    crate::error::ServiceFailure,
+    bitrouter_ai::tenancy::operation::{DispatchState, Error as TenancyError, ErrorCode},
+    reqwest::{Method, RequestBuilder},
+    serde::{Serialize, de::DeserializeOwned},
+};
 
 use super::{TenancyClient, TenancyOptions};
 use crate::{
-    error::{Error, Result, ServiceFailure},
+    error::{Error, Result},
     gateway::TransportOptions,
 };
 
@@ -85,7 +89,10 @@ impl TenancyClient {
             .join(path)
             .map_err(|_| Error::Request("invalid tenancy path"))
     }
+}
 
+#[cfg(feature = "legacy-conformance")]
+impl TenancyClient {
     pub(super) async fn get<T: DeserializeOwned + Validate>(
         &self,
         path: &str,
@@ -180,6 +187,7 @@ impl TenancyClient {
     }
 }
 
+#[cfg(feature = "legacy-conformance")]
 fn decode<T: DeserializeOwned + Validate>(bytes: &[u8]) -> Result<T> {
     // Decode directly into strict typed structs, preserving duplicate-field errors.
     // Do not round-trip through Value, which would silently discard duplicates.
@@ -191,6 +199,7 @@ fn decode<T: DeserializeOwned + Validate>(bytes: &[u8]) -> Result<T> {
     Ok(result)
 }
 
+#[cfg(feature = "legacy-conformance")]
 fn definite_rejection(error: &Error, operation: &OperationId) -> bool {
     let Error::Tenancy(failure) = error else {
         return false;
@@ -222,14 +231,14 @@ fn definite_rejection(error: &Error, operation: &OperationId) -> bool {
     )
 }
 
-pub(super) fn unknown(operation: &OperationId, source: Error) -> Error {
+pub(crate) fn unknown(operation: &OperationId, source: Error) -> Error {
     Error::TenancyUnknown {
         operation_id: operation.clone(),
         source: Box::new(source),
     }
 }
 
-pub(super) fn response_matches(matches: bool) -> Result<()> {
+pub(crate) fn response_matches(matches: bool) -> Result<()> {
     if matches {
         Ok(())
     } else {
@@ -239,7 +248,7 @@ pub(super) fn response_matches(matches: bool) -> Result<()> {
     }
 }
 
-pub(super) fn operation_result(
+pub(crate) fn operation_result(
     result: OperationResult,
     operation: &OperationId,
     resource: Option<&str>,
@@ -262,7 +271,7 @@ pub(super) fn operation_result(
     Ok(result)
 }
 
-pub(super) fn issued(
+pub(crate) fn issued(
     result: CredentialIssued,
     tenant: &TenantId,
     principal: &PrincipalId,

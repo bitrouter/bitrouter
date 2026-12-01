@@ -1,4 +1,6 @@
 //! Core GET only: no provider transport or background replay.
+
+#![cfg(feature = "legacy-conformance")]
 #[path = "transport_protocol/server.rs"]
 mod server;
 use axum::{body::Body, http::Version, response::Response};

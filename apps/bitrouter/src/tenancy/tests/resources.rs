@@ -558,3 +558,285 @@ async fn rejected_resource_cas_is_durable_and_cannot_be_rebound_after_restart() 
     fixture.service.shutdown().await?;
     Ok(())
 }
+
+#[tokio::test]
+async fn control_upstream_credentials_publish_rotate_and_revoke_exact_revisions() -> Result<()> {
+    use bitrouter_ai::control::{
+        ControlScope, Version,
+        credentials::{CredentialPut, CredentialRevoke},
+    };
+    use bitrouter_ai::tenancy::identity::ResourceId;
+    use bitrouter_sdk::control::{ControlClient, ResourceCollection, ResourceOwner};
+
+    let fixture = keyed_fixture().await?;
+    let token = "o".repeat(32);
+    let home = tempfile::tempdir()?;
+    let server = crate::remote_control::ControlServer::from_config_with_auth(
+        &crate::config::ControlConfig {
+            enabled: true,
+            listen: "127.0.0.1:0".into(),
+            credentials: vec![crate::config::ControlCredentialConfig {
+                id: "test-operator".into(),
+                token_env: "TEST_OPERATOR_TOKEN".into(),
+                scopes: vec![ControlScope::Tenancy],
+            }],
+            ..Default::default()
+        },
+        crate::paths::ConfigSource::Default {
+            home: home.path().to_path_buf(),
+        },
+        home.path().join("bitrouter.sock"),
+        |config| {
+            crate::remote_control::auth::ControlAuth::from_lookup(config, |_| Some(token.clone()))
+        },
+    )?
+    .context("control server")?
+    .with_tenancy(Some(fixture.service.clone()))
+    .bind()
+    .await?;
+    let endpoint = format!("http://{}", server.listen());
+    let shutdown = tokio_util::sync::CancellationToken::new();
+    let _cleanup = shutdown.clone().drop_guard();
+    let serving = tokio::spawn(server.serve_with_shutdown(shutdown.clone().cancelled_owned()));
+
+    let client = ControlClient::new(&endpoint, &token)?;
+    let capabilities = client.capabilities().await?;
+    let tenancy = capabilities
+        .tenancy
+        .context("tenant management discovery")?;
+    ensure!(tenancy.installation_admin && tenancy.installation_id == fixture.installation);
+    ensure!(tenancy.upstream_credential_provisioning && capabilities.action_descriptors.is_empty());
+    let id: ResourceId = "slot".try_into()?;
+    let mut write = CredentialPut {
+        spec_version: Version::Beta1,
+        installation_id: fixture.installation.clone(),
+        operation_id: "create-slot".try_into()?,
+        expected_revision: None,
+        secret: "WRITE_ONLY_PROVIDER_SECRET".into(),
+    };
+    let response = reqwest::Client::new()
+        .put(format!(
+            "{endpoint}/v1beta/control/tenants/{}/upstream-credentials/{id}",
+            fixture.tenant
+        ))
+        .bearer_auth(&token)
+        .json(&write)
+        .send()
+        .await?;
+    ensure!(response.status() == reqwest::StatusCode::BAD_REQUEST);
+    let error: bitrouter_ai::control::error::ErrorEnvelope = response.json().await?;
+    ensure!(error.error.code == "invalid_request");
+
+    let created = client
+        .put_upstream_credential(&fixture.tenant, &id, &write)
+        .await?;
+    let replayed = client
+        .put_upstream_credential(&fixture.tenant, &id, &write)
+        .await?;
+    let original = created
+        .resource_revision
+        .context("first credential revision")?;
+    ensure!(replayed.resource_revision.as_ref() == Some(&original));
+    let recovered = client
+        .tenant_operation(&fixture.installation, &write.operation_id)
+        .await?;
+    ensure!(recovered.resource_revision.as_ref() == Some(&original));
+    write.operation_id = "rotate-slot".try_into()?;
+    write.expected_revision = Some(original.clone());
+    write.secret = "ROTATED_WRITE_ONLY_SECRET".into();
+    let rotated = client
+        .put_upstream_credential(&fixture.tenant, &id, &write)
+        .await?;
+    let current = rotated
+        .resource_revision
+        .context("rotated credential revision")?;
+    ensure!(current != original);
+    let head = client
+        .upstream_credential_head(&fixture.installation, &fixture.tenant, &id)
+        .await?;
+    ensure!(head.reference.revision_id == current);
+
+    let listed = client
+        .managed_resource_page(
+            &fixture.installation,
+            ResourceOwner::Tenant(&fixture.tenant),
+            ResourceCollection::UpstreamCredentials,
+            &bitrouter_ai::control::resources::ResourcePageQuery {
+                authority_revision: Some(
+                    rotated
+                        .authority_revision
+                        .context("rotation authority")?
+                        .get(),
+                ),
+                after: None,
+                limit: 1,
+            },
+        )
+        .await?;
+    let [listed] = listed.entries.as_slice() else {
+        anyhow::bail!("expected one managed credential head");
+    };
+    ensure!(listed.reference == head.reference);
+    let status = client
+        .upstream_credential_revision(&fixture.installation, &fixture.tenant, &id, &original)
+        .await?;
+    ensure!(!status.revoked && status.head_revision == Some(current.clone()));
+    let revoke = CredentialRevoke {
+        spec_version: Version::Beta1,
+        installation_id: fixture.installation.clone(),
+        operation_id: "revoke-old-slot".try_into()?,
+        expected_authority_revision: status.authority_revision,
+    };
+    client
+        .revoke_upstream_credential_revision(&fixture.tenant, &id, &original, &revoke)
+        .await?;
+    let status = client
+        .upstream_credential_revision(&fixture.installation, &fixture.tenant, &id, &original)
+        .await?;
+    ensure!(status.revoked && status.head_revision.as_ref() == Some(&current));
+
+    let pool = format!("{endpoint}/v1beta/control/pools/provider-pool/upstream-credentials");
+    let pool_slot = format!("{pool}/pool-slot");
+    let pool_write = CredentialPut {
+        spec_version: Version::Beta1,
+        installation_id: fixture.installation.clone(),
+        operation_id: "create-pool-slot".try_into()?,
+        expected_revision: None,
+        secret: "POOL_WRITE_ONLY_SECRET".into(),
+    };
+    let http = reqwest::Client::new();
+    let response = http
+        .put(&pool_slot)
+        .bearer_auth(&token)
+        .header("bitrouter-installation-id", fixture.installation.as_str())
+        .json(&pool_write)
+        .send()
+        .await?
+        .error_for_status()?;
+    let body = response.text().await?;
+    ensure!(!body.contains("POOL_WRITE_ONLY_SECRET"));
+    let created: bitrouter_ai::control::Report<bitrouter_ai::tenancy::operation::OperationResult> =
+        serde_json::from_str(&body)?;
+    let pool_revision = created
+        .result
+        .resource_revision
+        .context("pool credential revision")?;
+    let exact = format!("{pool_slot}/revisions/{pool_revision}");
+    let status: bitrouter_ai::control::Report<bitrouter_ai::tenancy::resources::ResourceStatus> =
+        http.get(&exact)
+            .bearer_auth(&token)
+            .header("bitrouter-installation-id", fixture.installation.as_str())
+            .send()
+            .await?
+            .error_for_status()?
+            .json()
+            .await?;
+    ensure!(status.result.reference.owner_kind == OwnerKind::OperatorPool);
+    ensure!(status.result.reference.owner_id.as_str() == "provider-pool");
+    let tenant_token = fixture
+        .issue("pool-external-reader")
+        .await?
+        .secret
+        .context("tenant token")?;
+    let denied = http
+        .get(&exact)
+        .bearer_auth(&tenant_token)
+        .header("bitrouter-installation-id", fixture.installation.as_str())
+        .send()
+        .await?;
+    ensure!(denied.status() == reqwest::StatusCode::FORBIDDEN);
+    let listed: bitrouter_ai::control::Report<bitrouter_ai::control::resources::ResourcePage> =
+        http.get(&pool)
+            .bearer_auth(&token)
+            .header("bitrouter-installation-id", fixture.installation.as_str())
+            .send()
+            .await?
+            .error_for_status()?
+            .json()
+            .await?;
+    ensure!(
+        listed.result.entries.len() == 1
+            && listed.result.entries[0].reference == status.result.reference
+    );
+
+    let route_id: ResourceId = "published-route".try_into()?;
+    let credential = head.reference;
+    let route = client.put_route(
+        &fixture.tenant,
+        &route_id,
+        &bitrouter_ai::control::resources::ResourceWrite {
+            operation_id: "put-route".try_into()?,
+            installation_id: fixture.installation.clone(),
+            expected_revision: None,
+            definition: Definition::Route {
+                routing: serde_json::json!({
+                    "providers": {"mock": {"api_base": "https://example.invalid/v1", "models": [{"id": "model-a"}]}}
+                }),
+                selector: "mock:model-a".into(),
+                policy: None,
+                credentials: vec![bitrouter_ai::tenancy::resources::CredentialBinding {
+                    provider: "mock".into(),
+                    account: "default".into(),
+                    credential,
+                }],
+            },
+        },
+    ).await?;
+    let route_ref = ResourceRef {
+        owner_kind: OwnerKind::Tenant,
+        owner_id: fixture.tenant.as_str().try_into()?,
+        resource_kind: ResourceKind::Route,
+        resource_id: route_id.clone(),
+        revision_id: route.resource_revision.context("route revision")?,
+    };
+    let mut configuration = fixture.configuration_input("publish-deployment")?;
+    configuration.document.routes = vec![route_ref.clone()];
+    let input = bitrouter_ai::control::deployment::DeploymentPut {
+        configuration,
+        protocol: bitrouter_ai::tenancy::ordered::GenerationProtocol::ChatCompletions,
+    };
+    let published = client
+        .publish_deployment(&fixture.tenant, &route_id, &input)
+        .await?;
+    let restored = client
+        .tenant_operation_details(&fixture.installation, &input.configuration.operation_id)
+        .await?
+        .deployment
+        .context("retained deployment result")?;
+    ensure!(restored.deployment_refs == published.deployment_refs);
+    for path in [
+        "/control/v1/tenancy/capabilities",
+        "/control/v1/tenancy/ordered/capabilities",
+        "/control/v1/tenancy/ordered/generate-content/capabilities",
+        "/operator/v1/status",
+    ] {
+        let response = reqwest::Client::new()
+            .get(format!("{endpoint}{path}"))
+            .bearer_auth(&token)
+            .header("bitrouter-installation-id", fixture.installation.as_str())
+            .send()
+            .await?;
+        ensure!(
+            response.status() == reqwest::StatusCode::FORBIDDEN,
+            "tenancy-only credentials must not reach a retired route: {path}"
+        );
+        let error: bitrouter_ai::control::error::ErrorEnvelope = response.json().await?;
+        ensure!(error.error.code == "scope_denied");
+    }
+    let replay = client
+        .publish_deployment(&fixture.tenant, &route_id, &input)
+        .await?;
+    ensure!(published.revision_id == replay.revision_id);
+    ensure!(published.deployment_refs == replay.deployment_refs);
+    let [deployment_ref] = published.deployment_refs.as_slice() else {
+        anyhow::bail!("expected one target for the test route");
+    };
+    let decoded = bitrouter_ai::deployment::Deployment::decode(deployment_ref)?;
+    ensure!(decoded.configuration == published.revision_id && decoded.route == route_ref);
+    ensure!(decoded.protocol == input.protocol && decoded.ordinal == 0);
+
+    shutdown.cancel();
+    serving.await??;
+    fixture.service.shutdown().await?;
+    Ok(())
+}

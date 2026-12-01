@@ -8,6 +8,9 @@ pub struct ErrorEnvelope {
     /// Contract that defines the error and its metadata.
     pub spec_version: super::Version,
     pub error: ErrorBody,
+    /// Original operation identity when the server can safely disclose it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub operation_id: Option<crate::tenancy::identity::OperationId>,
 }
 
 #[derive(Serialize, Deserialize)]

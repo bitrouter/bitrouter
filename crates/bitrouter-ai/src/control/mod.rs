@@ -7,10 +7,13 @@ pub const SPEC_VERSION: &str = "service-api/1.0.0-beta.6";
 
 pub mod action;
 pub mod administration;
+pub mod credentials;
+pub mod deployment;
 pub mod error;
 pub mod models;
 pub mod reload;
 pub mod requests;
+pub mod resources;
 pub mod route;
 pub mod status;
 
@@ -26,6 +29,58 @@ pub enum Version {
     /// The first version of the standalone Control contract.
     #[serde(rename = "control/1.0.0-beta.1")]
     Beta1,
+}
+
+/// Versioned request for a typed tenant-management mutation.
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Write<T> {
+    /// Exact Control contract for the request.
+    pub spec_version: Version,
+    /// Command body including its operation and compare-and-swap identities.
+    pub input: T,
+}
+
+/// Successful Control response carrying a typed resource or operation result.
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Report<T> {
+    /// Exact Control contract for the report.
+    pub spec_version: Version,
+    /// The endpoint's typed result.
+    pub result: T,
+}
+
+impl<T: crate::tenancy::validation::Validate> crate::tenancy::validation::Validate for Report<T> {
+    fn validate(&self) -> Result<(), crate::tenancy::validation::ValidationError> {
+        self.result.validate()
+    }
+}
+
+/// Authorized durable outcome of a tenant-management operation.
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TenantOperation {
+    /// Safe persisted result, available even after a client disconnects.
+    pub operation: crate::tenancy::operation::OperationResult,
+    /// Published deployment, if the command produced execution references.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub deployment: Option<deployment::DeploymentPublished>,
+}
+
+impl crate::tenancy::validation::Validate for TenantOperation {
+    fn validate(&self) -> Result<(), crate::tenancy::validation::ValidationError> {
+        self.operation.validate()?;
+        if let Some(deployment) = &self.deployment {
+            deployment.validate()?;
+            crate::tenancy::validation::require(
+                deployment.operation_id == self.operation.operation_id
+                    && Some(&deployment.revision_id) == self.operation.resource_revision.as_ref(),
+                "deployment operation identity",
+            )?;
+        }
+        Ok(())
+    }
 }
 
 /// Minimum UTF-8 byte length accepted for a control bearer credential.
@@ -78,6 +133,22 @@ pub struct CapabilitiesReport {
     pub server_instance_id: Option<String>,
     #[serde(default)]
     pub scopes: Vec<ControlScope>,
+    /// Tenant management present for the current authenticated caller.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tenancy: Option<TenantManagement>,
+}
+
+/// Capabilities of the installation's tenant management service.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TenantManagement {
+    /// Persistent installation, used to bind subsequent tenant operations.
+    #[cfg_attr(feature = "schema", schemars(with = "String"))]
+    pub installation_id: crate::tenancy::identity::InstallationId,
+    /// This caller holds installation-wide management authority.
+    pub installation_admin: bool,
+    /// The installation accepts credential publication, subject to resource grants.
+    pub upstream_credential_provisioning: bool,
 }
 
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]

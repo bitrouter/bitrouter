@@ -51,9 +51,10 @@ async fn sdk_policy_submit_read_activate_and_dispatch_use_the_public_contract() 
         )
         .route_layer(axum::middleware::from_fn_with_state(
             fixture.service.clone(),
-            crate::tenancy::http::dispatch,
+            crate::tenancy::http::dispatch_legacy,
         ));
-    let router = crate::tenancy::http::router(fixture.service.clone(), operators).merge(inference);
+    let router =
+        crate::tenancy::http::legacy_router(fixture.service.clone(), operators).merge(inference);
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
     let endpoint = format!("http://{}", listener.local_addr()?);
     let server =

@@ -9,7 +9,7 @@ use bitrouter_ai::tenancy::{
         DirectoryCursorV1, DirectoryEntryV1, DirectoryPageV1, MAX_DIRECTORY_PAGE_BYTES,
         ManagementAuthorityClassV1, ManagementOwnerV1,
     },
-    identity::AuthorityRevision,
+    identity::{AuthorityRevision, BindingId, PrincipalId, TenantId},
     operation::ErrorCode,
     validation::Validate,
 };
@@ -74,6 +74,92 @@ pub(super) async fn http(
         .directory(&caller, revision, query.after, query.limit)
         .await
         .map(Json)
+}
+
+pub(in crate::tenancy) enum EntryId {
+    Tenant(TenantId),
+    Principal(PrincipalId),
+    Binding(TenantId, BindingId),
+}
+
+impl Service {
+    pub(in crate::tenancy) async fn directory_entry(
+        &self,
+        caller: &Caller,
+        target: EntryId,
+    ) -> Result<DirectoryEntryV1, Failure> {
+        operator(caller)?;
+        let authority = self
+            .authority_read(super::actor::AuthoritySubject::Caller(caller.clone()))
+            .await?;
+        let _permit = self.read_permit()?;
+        let result = tokio::time::timeout(MANAGEMENT_TIMEOUT, async {
+            use super::store::directory as facts;
+            let bytes = MAX_DIRECTORY_PAGE_BYTES;
+            Ok::<_, anyhow::Error>(match target {
+                EntryId::Tenant(id) => facts::tenant_in(&self.db, &id, bytes)
+                    .await?
+                    .map(tenant_entry),
+                EntryId::Principal(id) => facts::principal_in(&self.db, &id, bytes)
+                    .await?
+                    .map(principal_entry),
+                EntryId::Binding(tenant, id) => facts::binding_in(&self.db, &tenant, &id, bytes)
+                    .await?
+                    .map(binding_entry),
+            })
+        })
+        .await
+        .map_err(|_| self.unavailable())?
+        .map_err(|error| self.retained_read_failure(error))?;
+        self.authority
+            .read()
+            .map_err(Failure::from)?
+            .check(&authority.lease, |view| {
+                let state = view.facts();
+                state.principal(caller, chrono::Utc::now())?;
+                if state.revision != authority.observed_revision {
+                    return Err(ErrorCode::RevisionConflict);
+                }
+                result.ok_or(ErrorCode::NotFound)
+            })
+            .map_err(Failure::from)
+    }
+}
+
+fn tenant_entry(tenant: super::model::Tenant) -> DirectoryEntryV1 {
+    DirectoryEntryV1::Tenant {
+        tenant_id: tenant.id,
+        revision_id: tenant.revision,
+        state: tenant.state,
+    }
+}
+
+fn principal_entry(principal: super::model::Principal) -> DirectoryEntryV1 {
+    DirectoryEntryV1::Principal {
+        principal_id: principal.id,
+        revision_id: principal.revision,
+        issuer: principal.issuer,
+        subject: principal.subject,
+    }
+}
+
+fn binding_entry(binding: super::model::Binding) -> DirectoryEntryV1 {
+    DirectoryEntryV1::Binding {
+        tenant_id: binding.tenant,
+        binding_id: binding.id,
+        revision_id: binding.revision,
+        principal_id: binding.principal,
+        role: binding.role,
+        scope: binding.scope,
+        expires_at: binding.expires.wire,
+        management_owner: binding.managed_by.map(|owner| ManagementOwnerV1 {
+            principal_id: owner.principal,
+            authority_class: match owner.class {
+                AuthorityClass::Installation => ManagementAuthorityClassV1::Installation,
+                AuthorityClass::Tenant => ManagementAuthorityClassV1::Tenant,
+            },
+        }),
+    }
 }
 
 impl Service {
@@ -250,28 +336,7 @@ impl Worker {
                         facts::binding_page_in(tx, after.as_ref(), budget)
                             .await?
                             .into_iter()
-                            .map(|binding| DirectoryEntryV1::Binding {
-                                tenant_id: binding.tenant,
-                                binding_id: binding.id,
-                                revision_id: binding.revision,
-                                principal_id: binding.principal,
-                                role: binding.role,
-                                scope: binding.scope,
-                                expires_at: binding.expires.wire,
-                                management_owner: binding.managed_by.map(|owner| {
-                                    ManagementOwnerV1 {
-                                        principal_id: owner.principal,
-                                        authority_class: match owner.class {
-                                            AuthorityClass::Installation => {
-                                                ManagementAuthorityClassV1::Installation
-                                            }
-                                            AuthorityClass::Tenant => {
-                                                ManagementAuthorityClassV1::Tenant
-                                            }
-                                        },
-                                    }
-                                }),
-                            }),
+                            .map(binding_entry),
                     );
                 }
                 "credential" => {
@@ -300,12 +365,7 @@ impl Worker {
                         facts::principal_page_in(tx, after.as_ref(), budget)
                             .await?
                             .into_iter()
-                            .map(|principal| DirectoryEntryV1::Principal {
-                                principal_id: principal.id,
-                                revision_id: principal.revision,
-                                issuer: principal.issuer,
-                                subject: principal.subject,
-                            }),
+                            .map(principal_entry),
                     );
                 }
                 "tenant" => {
@@ -314,11 +374,7 @@ impl Worker {
                         facts::tenant_page_in(tx, after.as_ref(), budget)
                             .await?
                             .into_iter()
-                            .map(|tenant| DirectoryEntryV1::Tenant {
-                                tenant_id: tenant.id,
-                                revision_id: tenant.revision,
-                                state: tenant.state,
-                            }),
+                            .map(tenant_entry),
                     );
                 }
                 _ => anyhow::bail!("unsupported directory kind"),

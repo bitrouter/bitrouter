@@ -371,7 +371,7 @@ async fn isolation_case(url: &str, rows: usize) -> Result<()> {
                 value.as_str().context("binding text")?.parse()?);
         }
         let gateway = axum::Router::new().fallback(|| async { axum::http::StatusCode::NOT_FOUND })
-            .layer(axum::middleware::from_fn_with_state(service.clone(), crate::tenancy::http::dispatch));
+            .layer(axum::middleware::from_fn_with_state(service.clone(), crate::tenancy::http::dispatch_legacy));
         let response = tokio::time::timeout(std::time::Duration::from_secs(10),
             tower::ServiceExt::oneshot(gateway, request)).await??;
         ensure!(response.status() == axum::http::StatusCode::OK, "healthy neighboring inference failed: {}", response.status());

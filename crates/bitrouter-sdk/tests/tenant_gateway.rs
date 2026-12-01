@@ -1,5 +1,7 @@
 //! Tenant dispatch against real HTTP/1.1 and prior-knowledge HTTP/2 sockets.
 
+#![cfg(feature = "legacy-conformance")]
+
 use std::{error::Error as StdError, time::Duration};
 
 use axum::{

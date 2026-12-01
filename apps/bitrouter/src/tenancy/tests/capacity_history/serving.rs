@@ -137,7 +137,7 @@ impl Serving {
             )
             .layer(axum::middleware::from_fn_with_state(
                 h.fixture.service.clone(),
-                tenancy::http::dispatch,
+                tenancy::http::dispatch_legacy,
             ));
         let response = router
             .oneshot(

@@ -146,7 +146,7 @@ serde_json.workspace = true
 toml.workspace = true
 
 [dev-dependencies]
-bitrouter-sdk.workspace = true
+bitrouter-sdk = { workspace = true, features = ["legacy-conformance"] }
 http-body-util = "0.1"
 criterion = { version = "0.8", features = ["async_tokio"] }
 tonic = { workspace = true, features = ["server", "router"] }

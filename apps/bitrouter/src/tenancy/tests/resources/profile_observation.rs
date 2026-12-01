@@ -167,7 +167,7 @@ fn operators() -> Result<crate::remote_control::auth::ControlAuth> {
     )
 }
 fn router(fixture: &Fixture) -> Result<axum::Router> {
-    Ok(crate::tenancy::http::router(
+    Ok(crate::tenancy::http::legacy_router(
         fixture.service.clone(),
         operators()?,
     ))

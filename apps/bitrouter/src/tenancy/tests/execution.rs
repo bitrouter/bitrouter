@@ -420,7 +420,7 @@ async fn tenant_http_uses_literal_routes_owned_auth_and_existing_json_sse_render
         .fallback(|| async { StatusCode::NOT_FOUND })
         .layer(axum::middleware::from_fn_with_state(
             fixture.service.clone(),
-            super::super::http::dispatch,
+            super::super::http::dispatch_legacy,
         ));
     let ingress = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
     let ingress_url = format!("http://{}", ingress.local_addr()?);

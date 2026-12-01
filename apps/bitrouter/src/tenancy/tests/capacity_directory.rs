@@ -23,7 +23,7 @@ fn router(service: Service) -> Result<Router> {
         },
         |_| Some(TOKEN.into()),
     )?;
-    Ok(crate::tenancy::http::router(service, auth))
+    Ok(crate::tenancy::http::legacy_router(service, auth))
 }
 
 async fn call<T: DeserializeOwned>(

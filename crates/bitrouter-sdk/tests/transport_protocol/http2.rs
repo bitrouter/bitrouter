@@ -12,6 +12,7 @@ use bitrouter_sdk::{
     error::Error,
     gateway::execution::{Submission, SubmissionOptions},
     stream::EventStream,
+    tenancy::TenancyClient,
 };
 use futures_util::StreamExt;
 use serde_json::Value;

@@ -213,10 +213,10 @@ async fn cold_restart(harness: &mut Harness, second: &mut Fixture) -> Result<()>
         .route(harness.path, post(|| async { StatusCode::NOT_FOUND }))
         .layer(axum::middleware::from_fn_with_state(
             harness.fixture.service.clone(),
-            crate::tenancy::http::dispatch,
+            crate::tenancy::http::dispatch_legacy,
         ));
-    let router =
-        crate::tenancy::http::router(harness.fixture.service.clone(), operators).merge(dispatch);
+    let router = crate::tenancy::http::legacy_router(harness.fixture.service.clone(), operators)
+        .merge(dispatch);
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
     harness.base = format!("http://{}", listener.local_addr()?);
     harness._gateway =

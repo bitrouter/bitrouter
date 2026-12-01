@@ -13,7 +13,7 @@ async fn receipt_rollback_never_delivers_or_leaves_an_activated_http_continuatio
             .fallback(|| async { StatusCode::NOT_FOUND })
             .layer(axum::middleware::from_fn_with_state(
                 ready.fixture.service.clone(),
-                crate::tenancy::http::dispatch,
+                crate::tenancy::http::dispatch_legacy,
             ));
         let mut request = Request::post("/v1/responses")
             .body(Body::from(serde_json::to_vec(&body(stream, None))?))?;

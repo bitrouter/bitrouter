@@ -105,6 +105,41 @@ impl ValidatedEnvelope {
 }
 
 impl RetainedExecutionRevision {
+    pub(in crate::tenancy) fn native_model_dependencies(&self) -> Vec<ResourceRef> {
+        self.routes
+            .values()
+            .flat_map(|route| route.dependencies.iter())
+            .collect::<std::collections::HashSet<_>>()
+            .into_iter()
+            .cloned()
+            .collect()
+    }
+
+    pub(in crate::tenancy) fn native_models(
+        &self,
+        mut permits: impl FnMut(&ResourceRef, &[ResourceRef]) -> bool,
+    ) -> Vec<String> {
+        let mut models: Vec<_> = self
+            .routes
+            .iter()
+            .filter(|(_, route)| {
+                route.chains.iter().any(|chain| {
+                    matches!(
+                        chain.inbound,
+                        ApiProtocol::ChatCompletions
+                            | ApiProtocol::Responses
+                            | ApiProtocol::Messages
+                            | ApiProtocol::Decisions
+                    )
+                })
+            })
+            .filter(|(_, route)| permits(&route.reference, &route.dependencies))
+            .map(|(model, _)| model.clone())
+            .collect();
+        models.sort_unstable();
+        models
+    }
+
     /// Match Eval evidence to the exact immutable source actually bound to a route.
     pub(in crate::tenancy) fn matches_eval_policy(
         &self,
@@ -197,6 +232,7 @@ impl RetainedExecutionRevision {
                 .all(|route| route.authority_root.is_some())
     }
 
+    #[cfg(test)]
     pub(in crate::tenancy) fn catalog_dependencies(
         &self,
         route: &str,

@@ -1,23 +1,29 @@
-//! Explicit tenant administration and execution-fact lookup over protected HTTP.
+//! Tenant-owned Eval access on the protected listener.
 //!
-//! No local configuration, credential discovery, automatic retry or redirect is
-//! performed. Discovery is fresh on every call; its descriptor must be bound to
-//! the subsequent submission. The server still checks live authority at dispatch.
-//! Use HTTPS or a tunnel to a loopback control listener for remote administration.
+//! Use [`crate::control::ControlClient`] for tenant management.
 
+#[cfg(feature = "legacy-conformance")]
 mod catalog;
+#[cfg(feature = "legacy-conformance")]
 mod directory;
 mod eval;
+#[cfg(feature = "legacy-conformance")]
 mod native_controls;
+#[cfg(feature = "legacy-conformance")]
 mod ordered;
+#[cfg(feature = "legacy-conformance")]
 mod profile_observation;
+#[cfg(feature = "legacy-conformance")]
 mod provider_technical_facts;
+#[cfg(feature = "legacy-conformance")]
 mod resources;
-mod transport;
+pub(crate) mod transport;
+#[cfg(feature = "legacy-conformance")]
 mod usage_evidence;
 
 use std::time::Duration;
 
+#[cfg(feature = "legacy-conformance")]
 use bitrouter_ai::tenancy::{
     authority::{
         AuditReaderCreate, BindingPut, CredentialCreate, CredentialIssued, CredentialStatus,
@@ -31,12 +37,12 @@ use bitrouter_ai::tenancy::{
     },
     operation::{Mutation, OperationResult, TenantCapabilities},
 };
+#[cfg(feature = "legacy-conformance")]
 use reqwest::Method;
 
-use crate::{
-    error::{Error, Result},
-    gateway::HttpVersion,
-};
+#[cfg(feature = "legacy-conformance")]
+use crate::error::Error;
+use crate::{error::Result, gateway::HttpVersion};
 
 /// Bounded management transport, independent of inference deadlines.
 #[derive(Clone, Debug)]
@@ -95,7 +101,11 @@ impl TenancyClient {
     pub fn with_options(endpoint: &str, credential: &str, options: TenancyOptions) -> Result<Self> {
         transport::build(endpoint, credential, options)
     }
+}
 
+#[cfg(feature = "legacy-conformance")]
+#[doc(hidden)]
+impl TenancyClient {
     /// Fetch a fresh descriptor; the caller explicitly decides whether to submit.
     ///
     /// # Errors

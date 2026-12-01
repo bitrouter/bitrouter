@@ -305,7 +305,7 @@ pub(super) async fn queued_cancel_and_unknown_length_ingress() -> Result<()> {
             .fallback(|| async { StatusCode::NOT_FOUND })
             .layer(axum::middleware::from_fn_with_state(
                 h.fixture.service.clone(),
-                crate::tenancy::http::dispatch,
+                crate::tenancy::http::dispatch_legacy,
             ))
     };
     let request = |body| -> Result<Request<Body>> {

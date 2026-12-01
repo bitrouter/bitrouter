@@ -63,6 +63,7 @@ pub(super) enum Job {
     Directory(super::directory::Read),
     Receipt(Arc<super::receipts::owner::Owner>),
     OrderedIntent(super::receipts::ordered::IntentJob),
+    #[cfg(test)]
     ReceiptRead(super::receipts::read::Read),
     Continuation(Box<super::continuation::http::Job>),
     Eval(Box<super::eval::Job>),
@@ -97,6 +98,7 @@ pub(super) enum AuthoritySubject {
     Token {
         hash: String,
         reuse: bool,
+        active: bool,
     },
     Caller(Caller),
     Profiles {
@@ -108,6 +110,10 @@ pub(super) enum AuthoritySubject {
         tenant: bitrouter_ai::tenancy::identity::TenantId,
         active: bool,
         resource: Option<bitrouter_ai::tenancy::configuration::ResourceRef>,
+    },
+    PoolResource {
+        caller: Caller,
+        resource: bitrouter_ai::tenancy::configuration::ResourceRef,
     },
     Extend {
         caller: Caller,

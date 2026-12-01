@@ -14,7 +14,8 @@ use crate::output::reports::requests::RequestsReportRuntime;
 #[cfg(test)]
 use crate::reload::ReloadReportRuntime;
 use bitrouter_ai::control::{
-    ActionDescriptor, CapabilitiesReport, ResourceDescriptor, StateReport, Version,
+    ActionDescriptor, CapabilitiesReport, ResourceDescriptor, StateReport, TenantManagement,
+    Version,
 };
 use std::future::Future;
 use std::net::SocketAddr;
@@ -48,7 +49,7 @@ use self::auth::{ControlAuth, ControlCaller};
 use self::operations::{OperationError, OperationService};
 use crate::actions::requests::RequestsAction;
 use crate::paths::ConfigSource;
-use bitrouter_ai::control::reload::{OperationReport, ReloadInput};
+use bitrouter_ai::control::reload::ReloadInput;
 use bitrouter_ai::control::requests::RequestsReport;
 use {
     crate::actions::administration::Administration,
@@ -58,21 +59,26 @@ use {
 /// Environment variable containing the remote-control bearer token.
 pub const CONTROL_TOKEN_ENV: &str = "BITROUTER_CONTROL_TOKEN";
 
-fn current_capabilities(state: &ControlState, caller: &ControlCaller) -> CapabilitiesReport {
+fn current_capabilities(
+    state: &ControlState,
+    caller: Option<&ControlCaller>,
+    tenancy: Option<TenantManagement>,
+) -> CapabilitiesReport {
+    let permits = |scope| caller.is_some_and(|caller| caller.permits(scope));
     let rows = inventory::ACTIONS
         .iter()
         .filter(|row| {
-            caller.permits(row.scope)
+            permits(row.scope)
                 && (!row.requires_reload || state.operations.is_some())
                 && (!row.requires_administration || state.administration.is_some())
         })
         .collect::<Vec<_>>();
     CapabilitiesReport {
-        artifact: Some(crate::artifact::current()),
+        artifact: permits(bitrouter_ai::control::ControlScope::Read).then(crate::artifact::current),
         resources: inventory::RESOURCES
             .iter()
             .filter(|row| {
-                caller.permits(row.scope) && (!row.requires_reload || state.operations.is_some())
+                permits(row.scope) && (!row.requires_reload || state.operations.is_some())
             })
             .map(|row| {
                 (
@@ -124,13 +130,10 @@ fn current_capabilities(state: &ControlState, caller: &ControlCaller) -> Capabil
                 )
             })
             .collect(),
-        server_instance_id: Some(state.instance.clone()),
-        scopes: caller
-            .scopes()
-            .iter()
-            .copied()
-            .filter(|scope| *scope != bitrouter_ai::control::ControlScope::Tenancy)
-            .collect(),
+        server_instance_id: permits(bitrouter_ai::control::ControlScope::Read)
+            .then(|| state.instance.clone()),
+        scopes: caller.map_or_else(Vec::new, |caller| caller.scopes().to_vec()),
+        tenancy,
     }
 }
 
@@ -141,6 +144,7 @@ struct ControlState {
     administration: Option<Administration>,
     instance: String,
     operations: Option<Arc<OperationService>>,
+    tenancy: Option<crate::tenancy::Service>,
 }
 
 impl ControlState {
@@ -167,7 +171,6 @@ pub struct ControlServer {
     listen: SocketAddr,
     state: ControlState,
     auth: ControlAuth,
-    tenancy: Option<crate::tenancy::Service>,
 }
 
 /// A control listener whose address conflict has already been checked.
@@ -188,6 +191,15 @@ impl ControlServer {
         source: ConfigSource,
         socket: PathBuf,
     ) -> Result<Option<Self>> {
+        Self::from_config_with_auth(config, source, socket, ControlAuth::from_config)
+    }
+
+    pub(crate) fn from_config_with_auth(
+        config: &ControlConfig,
+        source: ConfigSource,
+        socket: PathBuf,
+        authenticate: impl FnOnce(&ControlConfig) -> Result<ControlAuth>,
+    ) -> Result<Option<Self>> {
         if !config.enabled {
             return Ok(None);
         }
@@ -205,7 +217,7 @@ impl ControlServer {
             );
         }
 
-        let auth = ControlAuth::from_config(config)?;
+        let auth = authenticate(config)?;
         Ok(Some(Self {
             listen,
             state: ControlState {
@@ -213,15 +225,15 @@ impl ControlServer {
                 socket,
                 administration: None,
                 operations: None,
+                tenancy: None,
                 instance: uuid::Uuid::new_v4().to_string(),
             },
             auth,
-            tenancy: None,
         }))
     }
 
     pub(crate) fn with_tenancy(mut self, tenancy: Option<crate::tenancy::Service>) -> Self {
-        self.tenancy = tenancy;
+        self.state.tenancy = tenancy;
         self
     }
 
@@ -243,12 +255,15 @@ impl ControlServer {
         let listener = tokio::net::TcpListener::bind(self.listen)
             .await
             .with_context(|| format!("bind remote control listener {}", self.listen))?;
+        let tenancy = self.state.tenancy.clone();
         let mut router = control_router_with(self.state, self.auth.clone());
-        if let Some(tenancy) = self.tenancy {
+        if let Some(tenancy) = tenancy {
             router = router.merge(crate::tenancy::http::router(tenancy, self.auth));
         }
         Ok(BoundControlServer {
-            listen: self.listen,
+            listen: listener
+                .local_addr()
+                .context("read control listener address")?,
             listener,
             router,
         })
@@ -283,6 +298,7 @@ fn control_router(source: ConfigSource, socket: PathBuf, token: Vec<u8>) -> Resu
             socket,
             administration: None,
             operations: None,
+            tenancy: None,
             instance: uuid::Uuid::new_v4().to_string(),
         },
         auth,
@@ -299,6 +315,7 @@ fn control_router_with(state: ControlState, expected: ControlAuth) -> Router {
         .route("/v1beta/control/operations/{request_id}", get(operation));
     let instance = state.instance.clone();
     let operations = state.operations.clone();
+    let tenancy = state.tenancy.is_some();
     for row in inventory::ACTIONS {
         let handler = match row.action {
             Action::Status => get(status),
@@ -318,17 +335,18 @@ fn control_router_with(state: ControlState, expected: ControlAuth) -> Router {
         .method_not_allowed_fallback(method_not_allowed)
         .fallback(not_found)
         .layer(axum::middleware::from_fn_with_state(
-            (expected, instance, operations),
+            (expected, instance, operations, tenancy),
             require_control_token,
         ))
         .with_state(state)
 }
 
 async fn require_control_token(
-    State((expected, instance, operations)): State<(
+    State((expected, instance, operations, tenancy)): State<(
         ControlAuth,
         String,
         Option<Arc<OperationService>>,
+        bool,
     )>,
     headers: HeaderMap,
     mut request: Request,
@@ -343,14 +361,21 @@ async fn require_control_token(
         .unwrap_or("unmatched")
         .to_owned();
     let bounded_report = request.uri().path().starts_with("/v1beta/control/");
-    let caller = headers
-        .get(header::AUTHORIZATION)
+    let mut authorization = headers.get_all(header::AUTHORIZATION).iter();
+    let first = authorization.next();
+    let caller = first
+        .filter(|_| authorization.next().is_none())
         .and_then(|value| value.to_str().ok())
         .and_then(|value| value.split_once(' '))
         .filter(|(scheme, _)| scheme.eq_ignore_ascii_case("bearer"))
         .and_then(|(_, token)| expected.authenticate(token.as_bytes()));
     let credential_id = caller.as_ref().map(|caller| caller.id().to_owned());
+    let discovery = route_path == "/v1beta/control/capabilities";
+    let tenant_operation = route_path == "/v1beta/control/operations/{request_id}"
+        && headers.contains_key("bitrouter-installation-id");
+    let tenant_management = tenancy && (discovery || tenant_operation);
     let mut response = match caller {
+        None if tenant_management => next.run(request).await,
         None => ControlError::unauthorized().into_response(),
         Some(_) if !origin_matches_host(&headers) => ControlError::new(
             StatusCode::FORBIDDEN,
@@ -374,7 +399,11 @@ async fn require_control_token(
                         .find(|row| row.path == path)
                         .map(|row| row.scope)
                 });
-            if !caller.permits(scope.unwrap_or(bitrouter_ai::control::ControlScope::Read)) {
+            let allowed = caller
+                .permits(scope.unwrap_or(bitrouter_ai::control::ControlScope::Read))
+                || tenant_management
+                    && caller.permits(bitrouter_ai::control::ControlScope::Tenancy);
+            if !allowed {
                 ControlError::new(
                     StatusCode::FORBIDDEN,
                     "scope_denied",
@@ -463,9 +492,19 @@ pub(crate) fn origin_matches_host(headers: &HeaderMap) -> bool {
 
 async fn capabilities(
     State(state): State<ControlState>,
-    axum::Extension(caller): axum::Extension<ControlCaller>,
-) -> Json<CapabilitiesReport> {
-    Json(current_capabilities(&state, &caller))
+    caller: Option<axum::Extension<ControlCaller>>,
+    headers: HeaderMap,
+) -> Result<Json<CapabilitiesReport>, Response> {
+    let caller = caller.as_ref().map(|axum::Extension(caller)| caller);
+    let can_discover_tenancy =
+        caller.is_none_or(|caller| caller.permits(bitrouter_ai::control::ControlScope::Tenancy));
+    let tenancy = match &state.tenancy {
+        Some(service) if can_discover_tenancy => {
+            Some(crate::tenancy::http::control_discovery(service, &headers, caller).await?)
+        }
+        _ => None,
+    };
+    Ok(Json(current_capabilities(&state, caller, tenancy)))
 }
 
 fn operation_service(state: &ControlState) -> Result<&Arc<OperationService>, ControlError> {
@@ -531,17 +570,41 @@ struct OperationLookup {
 
 async fn operation(
     State(state): State<ControlState>,
-    axum::Extension(caller): axum::Extension<ControlCaller>,
-    Path(request_id): Path<String>,
+    caller: Option<axum::Extension<ControlCaller>>,
+    headers: HeaderMap,
+    address: Result<Path<String>, axum::extract::rejection::PathRejection>,
+    axum::extract::RawQuery(raw_query): axum::extract::RawQuery,
     query: Result<Query<OperationLookup>, QueryRejection>,
-) -> Result<Json<OperationReport>, ControlError> {
-    let Query(query) =
-        query.map_err(|_| ControlError::bad_request("operation lookup requires instance"))?;
-    Ok(Json(
-        operation_service(&state)?
-            .lookup(caller.id(), &request_id, &query.instance)
-            .await?,
-    ))
+) -> Result<Response, Response> {
+    let Path(request_id) =
+        address.map_err(|_| ControlError::bad_request("invalid operation ID").into_response())?;
+    let caller = caller.as_ref().map(|axum::Extension(caller)| caller);
+    if headers.contains_key("bitrouter-installation-id") {
+        if raw_query.is_some() {
+            return Err(ControlError::bad_request(
+                "tenant operation cannot specify a reload instance",
+            )
+            .into_response());
+        }
+        let tenancy = match &state.tenancy {
+            Some(service) => service,
+            None => return Err(not_found().await.into_response()),
+        };
+        return crate::tenancy::http::control_operation(tenancy, &headers, caller, &request_id)
+            .await
+            .map(|result| Json(result).into_response());
+    }
+
+    let caller = caller.ok_or_else(|| ControlError::unauthorized().into_response())?;
+    let Query(query) = query.map_err(|_| {
+        ControlError::bad_request("operation lookup requires instance").into_response()
+    })?;
+    let result = operation_service(&state)
+        .map_err(IntoResponse::into_response)?
+        .lookup(caller.id(), &request_id, &query.instance)
+        .await
+        .map_err(|error| ControlError::from(error).into_response())?;
+    Ok(Json(result).into_response())
 }
 
 impl From<OperationError> for ControlError {
@@ -735,6 +798,7 @@ impl IntoResponse for ControlError {
             self.status,
             Json(ErrorEnvelope {
                 spec_version: Version::Beta1,
+                operation_id: None,
                 error: ErrorBody {
                     code: self.code.into(),
                     message: self.message,
@@ -921,6 +985,7 @@ providers:
                 administration: None,
                 instance: reloader.0.state().server_instance_id,
                 operations: Some(Arc::new(OperationService::new(reloader))),
+                tenancy: None,
             },
             auth,
         );
@@ -966,6 +1031,7 @@ providers:
                 administration: None,
                 instance: instance.clone(),
                 operations: Some(Arc::new(OperationService::new(reloader))),
+                tenancy: None,
             },
             auth,
         );
@@ -1175,6 +1241,7 @@ providers:
                 administration: None,
                 instance: instance.clone(),
                 operations: Some(operations.clone()),
+                tenancy: None,
             },
             auth,
         )
@@ -1399,6 +1466,7 @@ providers:
                 administration: None,
                 instance: reloader.0.state().server_instance_id,
                 operations: Some(Arc::new(OperationService::new(reloader))),
+                tenancy: None,
             },
             auth,
         );

@@ -1257,8 +1257,15 @@ pub(crate) async fn list_models(
         .into_iter()
         .map(|m| serde_json::json!({ "id": m.id, "object": "model", "providers": m.providers }))
         .collect();
+    model_list(&headers, data)
+}
+
+pub(crate) fn model_list(
+    headers: &HeaderMap,
+    data: Vec<serde_json::Value>,
+) -> Json<serde_json::Value> {
     let mut body = serde_json::json!({ "object": "list", "data": data });
-    if is_codex_user_agent(&headers)
+    if is_codex_user_agent(headers)
         && let Some(obj) = body.as_object_mut()
         && let Some(data) = obj.get("data").cloned()
     {
@@ -1319,6 +1326,12 @@ async fn handle(
     inbound: ApiProtocol,
     body: serde_json::Value,
 ) -> Response {
+    if crate::tenancy::http::retired_execution_headers(&headers)
+        || crate::tenancy::http::retired_execution_body(&body)
+    {
+        return BitrouterError::bad_request("retired execution directives are no longer accepted")
+            .into_response();
+    }
     add_inbound_protocol_hint(&mut headers, &inbound);
     let client_request_id = headers.contains_key(BITROUTER_REQUEST_ID_HEADER);
     let request_id = match add_request_id_hint(&mut headers) {

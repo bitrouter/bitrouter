@@ -12,6 +12,7 @@ pub(in crate::tenancy) mod ordered;
 pub(crate) mod output;
 pub(crate) mod owner;
 pub(crate) mod provider_technical;
+#[cfg(test)]
 pub(in crate::tenancy) mod read;
 pub(crate) mod store;
 pub(in crate::tenancy) mod usage_evidence;

@@ -102,7 +102,7 @@ async fn assert_outbound_defaults(upstream: ApiProtocol) -> Result<()> {
         .fallback(|| async { StatusCode::NOT_FOUND })
         .layer(axum::middleware::from_fn_with_state(
             fixture.service.clone(),
-            crate::tenancy::http::dispatch,
+            crate::tenancy::http::dispatch_legacy,
         ));
 
     for inbound in [

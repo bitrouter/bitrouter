@@ -285,9 +285,9 @@ async fn restart(mut h: OrderedHarness) -> Result<OrderedHarness> {
         .fallback(|| async { StatusCode::NOT_FOUND })
         .layer(axum::middleware::from_fn_with_state(
             h.fixture.service.clone(),
-            crate::tenancy::http::dispatch,
+            crate::tenancy::http::dispatch_legacy,
         ));
-    let app = crate::tenancy::http::router(h.fixture.service.clone(), auth).merge(dispatch);
+    let app = crate::tenancy::http::legacy_router(h.fixture.service.clone(), auth).merge(dispatch);
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
     h.endpoint = format!("http://{}", listener.local_addr()?);
     h._gateway = AbortOnDropHandle::new(tokio::spawn(

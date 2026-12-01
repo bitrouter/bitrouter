@@ -88,7 +88,7 @@ async fn rate_limit_campaign(local: bool, provider_limit: bool, stream: bool) ->
         .fallback(|| async { StatusCode::NOT_FOUND })
         .layer(axum::middleware::from_fn_with_state(
             fixture.service.clone(),
-            crate::tenancy::http::dispatch,
+            crate::tenancy::http::dispatch_legacy,
         ));
     let listener = TcpListener::bind("127.0.0.1:0").await?;
     let ingress = format!("http://{}/v1/chat/completions", listener.local_addr()?);

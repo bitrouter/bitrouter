@@ -19,6 +19,7 @@ use tokio::{net::TcpListener, sync::Mutex, task::JoinHandle};
 
 type TestResult<T = ()> = Result<T, Box<dyn StdError + Send + Sync>>;
 
+#[cfg(feature = "legacy-conformance")]
 #[path = "gateway_http/execution.rs"]
 mod execution;
 

@@ -411,7 +411,7 @@ async fn host_operator_and_receipt_audit_tokens_do_not_become_ordinary_ledger_cr
                 )
             },
         )?;
-        let router = crate::tenancy::http::router(fixture.service.clone(), auth);
+        let router = crate::tenancy::http::legacy_router(fixture.service.clone(), auth);
         // Prove this configured installation token works on its intended branch.
         let management = Request::builder()
             .uri(format!(

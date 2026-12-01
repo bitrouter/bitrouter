@@ -25,18 +25,17 @@ pub(super) struct Put<'a> {
     content: &'a PublicDefinition,
 }
 
-pub(super) fn input(command: &Command) -> Option<(&TenantId, Put<'_>)> {
-    match command {
-        Command::Resource(tenant, input) => Some((
+pub(super) fn input(command: &Command) -> Option<(Option<&TenantId>, Put<'_>)> {
+    command.resource_put().map(|(tenant, input)| {
+        (
             tenant,
             Put {
                 key: &input.key,
                 expected_revision: &input.expected_revision,
                 content: &input.definition,
             },
-        )),
-        _ => None,
-    }
+        )
+    })
 }
 
 impl Put<'_> {

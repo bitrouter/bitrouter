@@ -3,6 +3,11 @@
 //! This client never discovers local profiles, credentials, configuration or a
 //! daemon. Capability discovery does not replace the server's authorization.
 
+mod credentials;
+mod managed_resources;
+mod management;
+pub use managed_resources::{ResourceCollection, ResourceOwner};
+
 use crate::error::{Error, Result, ServiceFailure};
 use bitrouter_ai::control::action::Action;
 use bitrouter_ai::control::administration::PolicyInput;

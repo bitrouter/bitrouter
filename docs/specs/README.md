@@ -7,7 +7,7 @@ compatibility consequences. Admission and review follow the
 | Object | Canonical specification | Why it needs a maintained format contract |
 | --- | --- | --- |
 | Published model/provider registry | [Registry v1](registry-v1/README.md), `registry/1.0.0-beta.7` | Independent publishers/readers, persisted caches, identities, schema and revision compatibility |
-| Application configuration | [Configuration formats](configuration/README.md), `configuration/1.0.0-beta.5` | Existing YAML files, defaults, startup tenancy, routing weights and strict readers |
+| Application configuration | [Configuration formats](configuration/README.md), `configuration/1.0.0-beta.6` | Existing YAML files, defaults, startup tenancy, routing weights and strict readers |
 | Portable model-routing policy | [Policy](policy/README.md), `policy/1.0.0-beta.1` | Independently authored policy files, SDK submissions, retained source and model-only execution semantics |
 | Control HTTP API | [Control](control/README.md), `control/1.0.0-beta.1` | Authorized management clients, resource revisions, guarded writes and recovery |
 | BitRouter-owned service messages and APIs | [Service API](service-api/README.md), `service-api/1.0.0-beta.6` | Independently updated clients/services, authentication and instance binding, resource revisions, usage evidence, errors, replay, cursors and persistent identities |

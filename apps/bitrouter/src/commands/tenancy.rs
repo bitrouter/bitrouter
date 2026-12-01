@@ -14,7 +14,7 @@ use bitrouter_ai::tenancy::{
     identity::{InstallationId, OperationId, RevisionId, TenantId},
     validation::Validate,
 };
-use bitrouter_sdk::tenancy::{TenancyClient, TenancyOptions};
+use bitrouter_sdk::control::{ControlClient, ControlOptions};
 use clap::{Args, Subcommand};
 use serde::de::DeserializeOwned;
 use tokio::io::AsyncReadExt as _;
@@ -57,7 +57,7 @@ pub(super) enum Action {
         #[command(subcommand)]
         action: offline::Action,
     },
-    /// Discover tenancy capabilities; this does not authorize dispatch.
+    /// Discover Control capabilities for the selected credentials.
     Capabilities {
         #[command(flatten)]
         target: Target,
@@ -184,12 +184,12 @@ async fn execute(
     let token = lookup(&target.token_env).ok_or_else(|| {
         BitrouterError::Unauthorized("tenancy token environment variable is unavailable".into())
     })?;
-    let client = TenancyClient::with_options(
+    let client = ControlClient::with_options(
         &target.endpoint,
         &token,
-        TenancyOptions {
+        ControlOptions {
             system_proxy: true,
-            ..TenancyOptions::default()
+            ..ControlOptions::default()
         },
     )
     .map_err(|error| report::client_error(error, None))?;
@@ -231,22 +231,22 @@ fn resolve_target(target: &Target, context: Option<&str>) -> Result<RemoteContex
     Ok(remote)
 }
 
-async fn execute_remote(action: &Action, client: &TenancyClient) -> Result<Completion> {
+async fn execute_remote(action: &Action, client: &ControlClient) -> Result<Completion> {
     let report = match action {
         Action::Offline { .. } => anyhow::bail!("offline commands cannot use an HTTP client"),
-        Action::Capabilities { .. } => Report::Capabilities(
+        Action::Capabilities { .. } => Report::Capabilities(Box::new(
             client
                 .capabilities()
                 .await
                 .map_err(|e| report::client_error(e, None))?,
-        ),
+        )),
         Action::Operation {
             installation_id,
             operation_id,
             ..
         } => Report::Operation(
             client
-                .operation(installation_id, operation_id)
+                .tenant_operation(installation_id, operation_id)
                 .await
                 .map_err(|e| report::client_error(e, None))?,
         ),

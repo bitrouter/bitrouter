@@ -12,6 +12,7 @@ use bitrouter_ai::tenancy::{
 };
 use serde_json::Value;
 
+#[cfg(test)]
 pub(in crate::tenancy) mod http;
 pub(super) mod storage;
 #[cfg(test)]

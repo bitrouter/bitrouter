@@ -110,7 +110,7 @@ mod consumer {
             },
             |_| Some("cross-feature-operator-at-least-32-bytes".into()),
         )?;
-        let response = crate::tenancy::http::router(service.clone(), auth)
+        let response = crate::tenancy::http::legacy_router(service.clone(), auth)
             .oneshot(
                 Request::get(format!(
                     "/control/v1/tenants/{}/configurations/{}",

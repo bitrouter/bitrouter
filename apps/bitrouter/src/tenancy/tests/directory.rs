@@ -54,7 +54,7 @@ fn router(service: &Service, operator_scope: ControlScope) -> Result<axum::Route
             )
         },
     )?;
-    Ok(crate::tenancy::http::router(service.clone(), auth))
+    Ok(crate::tenancy::http::legacy_router(service.clone(), auth))
 }
 impl Server {
     async fn start(service: &Service) -> Result<Self> {

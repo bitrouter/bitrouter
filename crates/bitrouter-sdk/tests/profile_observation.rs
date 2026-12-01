@@ -1,4 +1,6 @@
 //! Actual sockets exercise the closed read contract without mutation recovery.
+
+#![cfg(feature = "legacy-conformance")]
 #[path = "transport_protocol/server.rs"]
 mod server;
 use axum::{body::Body, http::Version, response::Response};

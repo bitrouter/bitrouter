@@ -13,6 +13,7 @@ use std::{
     time::{Duration, Instant},
 };
 
+#[cfg(test)]
 pub(in crate::tenancy) mod http;
 pub(crate) mod scope;
 pub(in crate::tenancy) mod storage;

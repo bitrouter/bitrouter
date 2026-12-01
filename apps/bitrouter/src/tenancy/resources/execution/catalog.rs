@@ -44,6 +44,7 @@ pub(in crate::tenancy) struct Catalog {
 
 struct Root {
     route: Arc<RouteData>,
+    #[cfg(test)]
     sources: Vec<Vec<CandidateSourceV1>>,
     templates: Vec<Template>,
 }
@@ -108,6 +109,7 @@ impl Catalog {
             let mut candidates: Vec<Candidate> = Vec::new();
             let mut attachments = Vec::new();
             let mut chains = Vec::new();
+            #[cfg(test)]
             let mut sources = Vec::new();
             let mut templates = Vec::new();
             for inbound in [
@@ -138,6 +140,7 @@ impl Catalog {
                     continue;
                 }
                 let mut indices = Vec::new();
+                #[cfg(test)]
                 let mut logical = Vec::new();
                 for mut resolved in targets {
                     let account = resolved.account_label.as_deref().unwrap_or("default");
@@ -243,6 +246,7 @@ impl Catalog {
                         "configured protocol root exceeds ordered candidate bound"
                     );
                     let index = candidates.len();
+                    #[cfg(test)]
                     logical.push(CandidateSourceV1 {
                         candidate_index: ordinal,
                         source_id,
@@ -280,6 +284,7 @@ impl Catalog {
                         candidates: indices,
                         sort: resolution.prefs.sort,
                     });
+                    #[cfg(test)]
                     sources.push(logical);
                 }
             }
@@ -336,6 +341,7 @@ impl Catalog {
                         chains,
                         candidates,
                     }),
+                    #[cfg(test)]
                     sources,
                     templates,
                 },
@@ -419,6 +425,7 @@ impl Catalog {
         })
     }
 
+    #[cfg(test)]
     pub(in crate::tenancy) fn candidates(
         &self,
         tenant: &TenantId,
@@ -632,6 +639,7 @@ impl Catalog {
         self.credentials.get(reference).map(String::as_str)
     }
 
+    #[cfg(test)]
     pub(in crate::tenancy) fn root_reference(&self, route: &str) -> Option<&ResourceRef> {
         self.roots.get(route).map(|root| &root.route.reference)
     }

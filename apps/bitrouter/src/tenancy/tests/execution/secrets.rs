@@ -159,7 +159,7 @@ async fn assert_private_header_echo_is_redacted(protocol: ApiProtocol, stream: b
         .fallback(|| async { StatusCode::NOT_FOUND })
         .layer(axum::middleware::from_fn_with_state(
             fixture.service.clone(),
-            crate::tenancy::http::dispatch,
+            crate::tenancy::http::dispatch_legacy,
         ));
     let mut request = Request::post(path).body(Body::from(serde_json::to_vec(&body)?))?;
     *request.headers_mut() = headers(&fixture, token, &revision.revision_id)?;

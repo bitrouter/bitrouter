@@ -16,6 +16,8 @@ exclude = ["public-api-deps.txt", "public-api.pins"]
 default = ["http2"]
 # HTTP transport only; cleartext HTTP/2 requires explicit prior knowledge.
 http2 = ["reqwest/http2"]
+# Historical in-process wire fixtures. The production service has no corresponding routes.
+legacy-conformance = []
 
 [dependencies]
 bitrouter-ai.workspace = true

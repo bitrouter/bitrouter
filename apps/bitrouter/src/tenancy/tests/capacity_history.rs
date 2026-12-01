@@ -149,7 +149,7 @@ impl Harness {
             },
             |_| Some(TOKEN.into()),
         )?;
-        let response = tenancy::http::router(self.fixture.service.clone(), auth)
+        let response = tenancy::http::legacy_router(self.fixture.service.clone(), auth)
             .oneshot(
                 Request::builder()
                     .method(method.clone())

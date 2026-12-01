@@ -1,8 +1,12 @@
 //! Explicit HTTP access to an independently running gateway.
 
 mod eval;
+#[cfg(feature = "legacy-conformance")]
+#[doc(hidden)]
 pub mod execution;
 pub mod reply;
+#[cfg(feature = "legacy-conformance")]
+#[doc(hidden)]
 pub mod tenancy;
 
 use std::time::Duration;

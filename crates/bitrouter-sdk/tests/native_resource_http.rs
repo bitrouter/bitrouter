@@ -1,4 +1,6 @@
 //! Current provisioning uses real HTTP sockets and never silently downgrades.
+
+#![cfg(feature = "legacy-conformance")]
 #[path = "transport_protocol/server.rs"]
 mod server;
 

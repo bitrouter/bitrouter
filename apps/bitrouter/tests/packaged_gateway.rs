@@ -823,16 +823,17 @@ async fn shipped_coding_template_starts_and_submits_its_cli_output_through_servi
 async fn shipped_template_service_case(name: &str) -> Result<()> {
     use base64::Engine;
     use bitrouter_ai::{
+        control::resources::ResourceWrite,
         policy::Document,
         tenancy::{
             authority::{OwnerKind, ResourceKey, ResourceKind, TenantPut, TenantState},
             configuration::ResourceRef,
             identity::TenantId,
             operation::OperationStatus,
-            resources::{Definition, ResourcePut},
+            resources::Definition,
         },
     };
-    use bitrouter_sdk::tenancy::TenancyClient;
+    use bitrouter_sdk::control::ControlClient;
 
     let binary = Path::new(env!("CARGO_BIN_EXE_bitrouter"));
     let home = tempfile::tempdir()?;
@@ -939,9 +940,12 @@ async fn shipped_template_service_case(name: &str) -> Result<()> {
         "template-service",
     )?;
     ready(&mut child, &inference_endpoint, &control_endpoint, &token).await?;
-    let client = TenancyClient::new(&control_endpoint, &token)?;
+    let client = ControlClient::new(&control_endpoint, &token)?;
     let capabilities = client.capabilities().await?;
-    let installation = capabilities.installation_id;
+    let installation = capabilities
+        .tenancy
+        .context("tenant management discovery")?
+        .installation_id;
     let tenant: TenantId = "template-tenant".try_into()?;
     let created = client
         .put_tenant(
@@ -961,11 +965,9 @@ async fn shipped_template_service_case(name: &str) -> Result<()> {
         resource_kind: ResourceKind::Policy,
         resource_id: format!("template-{name}").try_into()?,
     };
-    let command = ResourcePut {
-        format: 1,
+    let command = ResourceWrite {
         operation_id: "template-source-submit".try_into()?,
         installation_id: installation.clone(),
-        key: key.clone(),
         expected_revision: None,
         definition: Definition::Policy {
             document: template.clone(),
@@ -973,26 +975,35 @@ async fn shipped_template_service_case(name: &str) -> Result<()> {
             dependencies: Vec::new(),
         },
     };
-    let written = client.put_resource(&tenant, &command).await?;
+    let written = client
+        .put_policy(&tenant, &key.resource_id, &command)
+        .await?;
     ensure!(written.status == OperationStatus::Applied);
     let reference = ResourceRef {
         owner_kind: key.owner_kind,
         owner_id: key.owner_id,
         resource_kind: key.resource_kind,
-        resource_id: key.resource_id,
+        resource_id: key.resource_id.clone(),
         revision_id: written
             .resource_revision
             .clone()
             .context("template resource revision missing")?,
     };
     let shown = client
-        .policy_source(&installation, &tenant, &reference)
+        .policy_source(
+            &installation,
+            &tenant,
+            &reference.resource_id,
+            &reference.revision_id,
+        )
         .await?;
     ensure!(
         shown.document == template && shown.name == name && shown.status.reference == reference,
         "template source was changed or returned under another immutable identity"
     );
-    let replay = client.put_resource(&tenant, &command).await?;
+    let replay = client
+        .put_policy(&tenant, &key.resource_id, &command)
+        .await?;
     ensure!(
         replay.resource_revision == written.resource_revision,
         "replay published another source revision"
@@ -1033,14 +1044,14 @@ async fn shipped_template_service_case(name: &str) -> Result<()> {
 
 #[cfg(unix)]
 async fn reject_raw_policy_sources_without_mutation(
-    client: &bitrouter_sdk::tenancy::TenancyClient,
+    client: &bitrouter_sdk::control::ControlClient,
     endpoint: &str,
     token: &str,
-    command: &bitrouter_ai::tenancy::resources::ResourcePut,
+    command: &bitrouter_ai::control::resources::ResourceWrite,
     reference: &bitrouter_ai::tenancy::configuration::ResourceRef,
 ) -> Result<()> {
     use bitrouter_ai::tenancy::identity::{OperationId, TenantId};
-    let tenant: TenantId = command.key.owner_id.as_str().try_into()?;
+    let tenant: TenantId = reference.owner_id.as_str().try_into()?;
     let installation = &command.installation_id;
     let before = client.directory(installation, None, None, 100).await?;
     ensure!(
@@ -1048,7 +1059,12 @@ async fn reject_raw_policy_sources_without_mutation(
         "template directory fixture exceeds one page"
     );
     let original = client
-        .policy_source(installation, &tenant, reference)
+        .policy_source(
+            installation,
+            &tenant,
+            &reference.resource_id,
+            &reference.revision_id,
+        )
         .await?;
     let base = serde_json::to_value(command)?;
     let source = base["definition"]["document"].clone();
@@ -1089,16 +1105,20 @@ async fn reject_raw_policy_sources_without_mutation(
         let operation: OperationId = format!("template-invalid-source-{index}").try_into()?;
         let mut raw = base.clone();
         raw["operation_id"] = json!(operation);
-        raw["key"]["resource_id"] = json!(format!("must-not-be-created-{index}"));
         raw["definition"]["document"] = invalid;
         // Send raw bytes so neither SDK validation nor a pre-decoded Document
         // can hide the null/omission and capacity attacks from real ingress.
         let response = http
-            .post(format!("{endpoint}/control/v1/tenants/{tenant}/resources"))
+            .put(format!(
+                "{endpoint}/v1beta/control/tenants/{tenant}/policies/must-not-be-created-{index}"
+            ))
             .bearer_auth(token)
             .header("Bitrouter-Installation-Id", installation.as_str())
             .header("content-type", "application/json")
-            .body(serde_json::to_vec(&raw)?)
+            .body(serde_json::to_vec(&bitrouter_ai::control::Write {
+                spec_version: bitrouter_ai::control::Version::Beta1,
+                input: raw,
+            })?)
             .send()
             .await?;
         ensure!(
@@ -1107,8 +1127,8 @@ async fn reject_raw_policy_sources_without_mutation(
             response.status()
         );
         ensure!(
-            matches!(client.operation(installation, &operation).await,
-            Err(bitrouter_sdk::error::Error::Tenancy(failure)) if failure.status == 404),
+            matches!(client.tenant_operation(installation, &operation).await,
+            Err(bitrouter_sdk::error::Error::Control(failure)) if failure.status == 404),
             "invalid source {index} recorded a management operation"
         );
         let after = client
@@ -1119,7 +1139,12 @@ async fn reject_raw_policy_sources_without_mutation(
             "invalid source {index} changed authority"
         );
         let shown = client
-            .policy_source(installation, &tenant, reference)
+            .policy_source(
+                installation,
+                &tenant,
+                &reference.resource_id,
+                &reference.revision_id,
+            )
             .await?;
         ensure!(
             serde_json::to_value(shown)? == serde_json::to_value(&original)?,

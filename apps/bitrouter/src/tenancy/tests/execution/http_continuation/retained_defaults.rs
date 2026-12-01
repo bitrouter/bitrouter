@@ -118,7 +118,7 @@ async fn read_and_reject_candidates_http(ready: &Ready) -> Result<()> {
     ))
     .body(Body::empty())?;
     *request.headers_mut() = ready.headers.clone();
-    let router = crate::tenancy::http::router(ready.fixture.service.clone(), auth);
+    let router = crate::tenancy::http::legacy_router(ready.fixture.service.clone(), auth);
     let response = router.clone().oneshot(request).await?;
     ensure!(
         response.status() == StatusCode::OK,

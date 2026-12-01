@@ -292,6 +292,28 @@ impl Service {
             .map_err(Failure::from)
     }
 
+    pub(super) async fn native_submission(
+        &self,
+        headers: &HeaderMap,
+        accepts_api_key: bool,
+    ) -> Result<Submission, Failure> {
+        let token = if accepts_api_key && let Some(key) = one_header(headers, "x-api-key")? {
+            if headers.contains_key("authorization") {
+                return Err(ErrorCode::InvalidRequest.into());
+            }
+            key
+        } else {
+            super::http::bearer(headers)?
+        };
+        if headers.contains_key("bitrouter-tenant-id")
+            || headers.contains_key("bitrouter-principal-id")
+        {
+            return Err(ErrorCode::InvalidRequest.into());
+        }
+        self.submission_for_binding(token, None, super::authority::live::DependencyIntent::Fresh)
+            .await
+    }
+
     pub(crate) async fn submission(&self, headers: &HeaderMap) -> Result<Submission, Failure> {
         self.submission_with_intent(headers, super::authority::live::DependencyIntent::Fresh)
             .await
@@ -313,45 +335,82 @@ impl Service {
                 return Err(ErrorCode::CapabilityMismatch.into());
             }
         }
-        if headers.contains_key("x-api-key")
-            || headers.contains_key("bitrouter-tenant-id")
+        if headers.contains_key("bitrouter-tenant-id")
             || headers.contains_key("bitrouter-principal-id")
         {
             return Err(ErrorCode::InvalidRequest.into());
         }
-        let authorization = one_header(headers, "authorization")?
-            .ok_or_else(|| Failure::from(ErrorCode::Unauthorized))?;
-        let (scheme, token) = authorization
-            .split_once(' ')
-            .ok_or_else(|| Failure::from(ErrorCode::Unauthorized))?;
-        if !scheme.eq_ignore_ascii_case("bearer")
-            || token.is_empty()
-            || token.bytes().any(|b| b.is_ascii_whitespace())
-        {
-            return Err(ErrorCode::Unauthorized.into());
+        let token = super::http::bearer(headers)?;
+        if headers.contains_key(BLOCK_LINK_HEADER) {
+            return Err(ErrorCode::CapabilityMismatch.into());
         }
+        self.submission_for_binding(token, Some(binding), preparation)
+            .await
+    }
+
+    async fn submission_for_binding(
+        &self,
+        token: &str,
+        binding: Option<DispatchIdentity>,
+        preparation: super::authority::live::DependencyIntent,
+    ) -> Result<Submission, Failure> {
         let authenticated = self
-            .authenticate_with_reuse(
+            .authenticate_token(
                 token,
                 preparation == super::authority::live::DependencyIntent::Fresh,
+                binding.is_none(),
             )
             .await?;
-        let (tenant, principal, credential) = self
+        let (tenant, principal, credential, binding) = self
             .authority
             .read()
             .map_err(Failure::from)?
             .check(&authenticated.lease, |view| {
-                let credential = view.facts().credential(&authenticated.caller, Utc::now())?;
+                let state = view.facts();
+                let credential = state.credential(&authenticated.caller, Utc::now())?;
+                let tenant = &credential.tenant;
+                let binding = match binding {
+                    Some(binding) => binding,
+                    None => {
+                        if !state
+                            .effective(&authenticated.caller, tenant, Utc::now())?
+                            .permits(Permission::ExecutionSubmit)
+                        {
+                            return Err(ErrorCode::Forbidden);
+                        }
+                        let execution_revision = state
+                            .active_configurations
+                            .get(tenant)
+                            .cloned()
+                            .or_else(|| {
+                                self.resources
+                                    .configured()
+                                    .map(|catalog| catalog.revision.clone())
+                            })
+                            .ok_or(ErrorCode::NotFound)?;
+                        DispatchIdentity {
+                            installation_id: state.installation.clone(),
+                            instance_id: self.instance.clone(),
+                            capability_revision: self.capability_revision(state)?,
+                            execution_revision,
+                            correlation_id: uuid::Uuid::new_v4()
+                                .to_string()
+                                .try_into()
+                                .map_err(|_| ErrorCode::AuthorityUnavailable)?,
+                            selection: None,
+                            catalog_selection: None,
+                            native_controls: false,
+                        }
+                    }
+                };
                 Ok((
-                    credential.tenant.clone(),
+                    tenant.clone(),
                     credential.principal.clone(),
                     credential.id.clone(),
+                    binding,
                 ))
             })
             .map_err(Failure::from)?;
-        if headers.contains_key(BLOCK_LINK_HEADER) {
-            return Err(ErrorCode::CapabilityMismatch.into());
-        }
         let submission = Submission {
             caller: authenticated.caller,
             authority: authenticated.lease,
@@ -369,6 +428,21 @@ impl Service {
         self.with_dispatch_authority(&submission, |_| Ok(()))
             .map_err(Failure::from)?;
         Ok(submission)
+    }
+
+    pub(super) async fn native_models(&self, headers: &HeaderMap) -> Result<Vec<String>, Failure> {
+        let submission = self.native_submission(headers, false).await?;
+        let revision = self.retained_execution(&submission).await?;
+        let dependencies = revision.native_model_dependencies();
+        self.prepare_submission(&submission, &dependencies, submission.preparation)
+            .await?;
+        self.with_dispatch_authority(&submission, |state| {
+            Ok(revision.native_models(|reference, dependencies| {
+                !state.resource_admission.protected(reference)
+                    && authorize_route(state, &submission, dependencies).is_ok()
+            }))
+        })
+        .map_err(Failure::from)
     }
 
     pub(crate) async fn admit_execution(

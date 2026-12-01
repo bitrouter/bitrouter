@@ -23,6 +23,7 @@ default = []
 schema = ["dep:schemars"]
 
 [dependencies]
+base64.workspace = true
 serde.workspace = true
 # Managed pricing evidence must retain its finite f64 bits in SDK-only builds,
 # independently of the application's feature unification.

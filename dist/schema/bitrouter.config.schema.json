@@ -3072,5 +3072,5 @@
   },
   "title": "BitRouter config",
   "type": "object",
-  "x-bitrouter-spec-version": "configuration/1.0.0-beta.5"
+  "x-bitrouter-spec-version": "configuration/1.0.0-beta.6"
 }

@@ -360,7 +360,7 @@ pub(super) async fn load_command_in(
             .routes
             .len()
             .checked_add(usize::from(input.document.policy.is_some())),
-        Command::Resource(_, input) => match &input.definition {
+        Command::Resource(_, input) | Command::PoolResource(input) => match &input.definition {
             Definition::Credential { .. } | Definition::AdmissionProfile { .. } => Some(1),
             Definition::Route {
                 policy,
@@ -381,7 +381,9 @@ pub(super) async fn load_command_in(
                 .and_then(|n| n.checked_add(usize::from(policy.is_some()) + 1)),
             Definition::Policy { dependencies, .. } => dependencies.len().checked_add(1),
         },
-        Command::RevokeResource(..) => Some(1),
+        Command::RevokeResource(..) | Command::PoolRevokeResource(..) | Command::Deployment(..) => {
+            Some(1)
+        }
         _ => Some(0),
     }
     .ok_or(CapacityExceeded)?;
@@ -444,6 +446,12 @@ pub(super) async fn load_command_in(
             facts.tenant(db, tenant, &mut budget).await?;
             facts.active(db, tenant, &mut budget).await?;
         }
+        Command::Deployment(tenant, input) => {
+            facts.tenant(db, tenant, &mut budget).await?;
+            for reference in &input.configuration.document.routes {
+                resource_in(db, &mut facts, reference).await?;
+            }
+        }
         Command::Configuration(tenant, input) => {
             facts.tenant(db, tenant, &mut budget).await?;
             for reference in &input.document.routes {
@@ -453,8 +461,10 @@ pub(super) async fn load_command_in(
                 resource_in(db, &mut facts, policy).await?;
             }
         }
-        Command::Resource(tenant, input) => {
-            facts.tenant(db, tenant, &mut budget).await?;
+        Command::Resource(_, input) | Command::PoolResource(input) => {
+            if let Command::Resource(tenant, _) = command {
+                facts.tenant(db, tenant, &mut budget).await?;
+            }
             let record = lifecycle::head(db, &header.installation, &input.key).await?;
             if let Some(record) = &record {
                 ensure!(
@@ -504,8 +514,10 @@ pub(super) async fn load_command_in(
                 }
             }
         }
-        Command::RevokeResource(tenant, input) => {
-            facts.tenant(db, tenant, &mut budget).await?;
+        Command::RevokeResource(_, input) | Command::PoolRevokeResource(input) => {
+            if let Command::RevokeResource(tenant, _) = command {
+                facts.tenant(db, tenant, &mut budget).await?;
+            }
             resource_in(db, &mut facts, &input.reference).await?;
         }
     }

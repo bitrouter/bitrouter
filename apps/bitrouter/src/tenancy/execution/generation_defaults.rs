@@ -50,6 +50,10 @@ impl Submission {
         } else {
             (serde_json::from_slice(body).map_err(|_| invalid())?, None)
         };
+        if self.binding.selection.is_none() && crate::tenancy::http::retired_execution_body(&value)
+        {
+            return Err(invalid());
+        }
         let mut input =
             crate::gateway::http::parse_input(protocol, value).map_err(|_| invalid())?;
         if let Some(envelope) = envelope {

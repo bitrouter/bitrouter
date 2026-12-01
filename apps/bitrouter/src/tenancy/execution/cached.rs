@@ -13,9 +13,7 @@ mod tests;
 use bitrouter_ai::tenancy::{
     authority::{OwnerKind, ResourceKind},
     configuration::ResourceRef,
-    identity::AuthorityRevision,
     operation::ErrorCode,
-    ordered::{CandidateManifest, GenerationProtocol},
 };
 
 use super::{Service, Submission, authorize_route};
@@ -27,6 +25,11 @@ use crate::{
         error::Failure,
         resources::execution::RetainedExecutionRevision,
     },
+};
+#[cfg(test)]
+use bitrouter_ai::tenancy::{
+    identity::AuthorityRevision,
+    ordered::{CandidateManifest, GenerationProtocol},
 };
 
 pub(in crate::tenancy) struct Caches {
@@ -117,6 +120,7 @@ enum ExecutionKey {
     // Stored bytes, not just an ID or a digest: a same-revision ciphertext/AAD
     // replacement must go through the authenticated decoder again. Service
     // ownership fixes installation/store/wrapping-key/compiler context.
+    #[cfg(test)]
     Control {
         integrity_epoch: u64,
         authority_revision: u64,
@@ -141,6 +145,7 @@ impl ExecutionKey {
                 binding,
                 ..
             } => tenant.len() + revision.len() + binding.len(),
+            #[cfg(test)]
             Self::Control { binding, .. } => binding.len(),
         }
     }
@@ -169,6 +174,7 @@ struct StaticCredential {
 }
 
 impl Service {
+    #[cfg(test)]
     fn with_control_cache<T>(
         &self,
         revision: AuthorityRevision,
@@ -190,6 +196,7 @@ impl Service {
         access(&self.caches.executions).map_err(|error| self.cache_failure(error))
     }
 
+    #[cfg(test)]
     pub(in crate::tenancy) fn manifest_from_stored(
         &self,
         stored: &configuration_store::StoredConfiguration,

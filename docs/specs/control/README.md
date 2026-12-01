@@ -31,7 +31,12 @@ discovery with a missing or unsupported version before dispatching a control
 action. An action descriptor supplies its HTTP method, absolute path, input/output
 JSON schemas and required scope. A descriptor is informative. The server rechecks the current
 scope on every request. Availability also depends on whether the host has the
-corresponding administration or reload service.
+corresponding administration or reload service. When tenant management is
+available to the authenticated credential, discovery includes its persistent
+installation ID and whether upstream credential provisioning is configured.
+A tenant credential receives only the tenancy capability and cannot inspect
+host state. Installation managers may discover and manage tenancy with the
+`control:tenancy` grant alone.
 
 ## Reload
 
@@ -102,3 +107,121 @@ Unavailable source fails without substitution. The associated tenant API
 reads `status`, `document` and the literal `name` for an exact resource
 reference.
 
+## Upstream credential revisions
+
+| Method | Path | Result |
+| --- | --- | --- |
+| PUT | `/tenants/{tenant_id}/upstream-credentials/{credential_id}` | Create or rotate the managed head |
+| GET | `/tenants/{tenant_id}/upstream-credentials/{credential_id}` | Read the current managed head |
+| GET | `/tenants/{tenant_id}/upstream-credentials/{credential_id}/revisions/{revision_id}` | Read nonsecret status for one immutable revision |
+| DELETE | `/tenants/{tenant_id}/upstream-credentials/{credential_id}/revisions/{revision_id}` | Revoke the named revision for subsequent sends |
+
+These paths are relative to `/v1beta/control`. Each request requires the
+`Bitrouter-Installation-Id` header. Writes also carry the installation, the
+exact `spec_version` and a caller-generated `operation_id` in the JSON body.
+PUT carries a write-only `secret` and a required nullable
+`expected_revision`. DELETE compares `expected_authority_revision`.
+Replay uses the original authenticated identity and identical input. The
+service assigns an immutable revision and preserves prior revisions until
+explicitly revoked. Status reports and operation results omit the secret.
+
+Recover a tenant write from `GET /operations/{operation_id}` with the
+installation header and original caller identity. The header selects an
+installation-owned operation, so omit the reload-specific `instance` query.
+Read and write responses carry `spec_version` and a typed `result`. Errors use the Control
+error envelope and may include an authorized `operation_id`.
+
+## Tenant administration
+
+Tenant paths use the same protected listener. Discovery uses the installation
+administrator's `control:tenancy` scope or a live tenant credential. Send the
+installation ID from discovery in `Bitrouter-Installation-Id` on every tenant
+resource request. The installation ID in a write must address the same store.
+Tenant credentials are additionally checked against current principal, binding,
+permission, resource scope and expiry.
+
+The following paths are relative to `/v1beta/control`.
+Except for upstream credential writes and exact resource revocation, tenant
+writes use `{"spec_version":"control/1.0.0-beta.1","input":{...}}`. The
+[wire schema](wire.schema.json) defines the envelopes and upstream credential
+commands. Command inputs retain the immutable identity and comparison fields
+in their underlying [tenancy DTOs](../../../crates/bitrouter-ai/src/tenancy/).
+Successful tenant responses use the versioned `result` envelope.
+
+| Method | Path | Result |
+| --- | --- | --- |
+| GET | `/directory` | Installation-admin directory ordered by the stable entry key |
+| GET | `/tenants/{tenant_id}/upstream-credentials`, `/tenants/{tenant_id}/routes`, `/tenants/{tenant_id}/policies`, `/tenants/{tenant_id}/admission-profiles` | Installation-admin page of managed heads |
+| GET, PUT | `/tenants/{tenant_id}`, `/principals/{principal_id}` | Installation-admin identity read or lifecycle update |
+| GET, PUT | `/tenants/{tenant_id}/bindings/{binding_id}` | Read or update a binding. Point reads require installation authority |
+| DELETE | `/tenants/{tenant_id}/bindings/{binding_id}/management` | Release the managed writing authority on the observed binding revision |
+| POST | `/tenants/{tenant_id}/access-credentials` | Issue against one binding, rotate its credential, or issue an installation-admin audit credential |
+| GET, DELETE | `/tenants/{tenant_id}/access-credentials/{credential_id}` | Read nonsecret state or revoke the observed credential |
+| PUT | `/tenants/{tenant_id}/deployments/{route_id}` | Publish an immutable configuration for an exact route and one native protocol |
+| GET, PUT | `/tenants/{tenant_id}/routes/{id}`, `/tenants/{tenant_id}/policies/{id}`, `/tenants/{tenant_id}/admission-profiles/{id}` | Read the managed head or publish a conditional revision |
+| GET, DELETE | Append `/revisions/{revision_id}` to a route, policy or profile path | Read one immutable revision or revoke its future use. The exact policy read includes its source document |
+| POST, GET | POST `/tenants/{tenant_id}/configurations`, GET `/tenants/{tenant_id}/configurations/{revision_id}` | Draft or read an immutable configuration |
+| GET, PUT | `/tenants/{tenant_id}/active-configuration` | Read or conditionally activate the tenant configuration |
+| POST | `/diagnostics/admission-profiles` | Installation-admin observation of exact profile references, with the tenant request envelope, no operation ID and no capacity reservation |
+| GET | `/operations/{operation_id}` | Recover a tenant operation with `Bitrouter-Installation-Id` and the original authenticated principal |
+
+The same upstream-credential, route, policy and admission-profile collection
+paths are available under `/pools/{pool_id}` for installation administrators.
+A pool is a namespace of resources which may be delegated to tenants through
+their bindings. Pool writes work independently of any one tenant lifecycle.
+Pool resources can depend on exact pool resources. A pool publication rejects
+dependencies owned by individual tenants.
+
+Use `?limit=100` to start a directory walk. If a response includes `next_after`,
+send it as `after` with the same `authority_revision`. A changed authority
+revision returns a conflict and requires restarting the walk. Resource pages
+use the same query fields. When policies and admission profiles share storage,
+a page can contain fewer entries than its scan limit. Follow `next_after`
+until it is null. The default resource scan limit is 32 and the maximum is 100.
+
+Newly signed
+access credentials disclose their secret on the first successful response.
+Their request input uses `{"kind":"bound","credential":{...}}` or
+`{"kind":"audit_reader","credential":{...}}`. Recovery includes the operation
+outcome and cannot reproduce the secret.
+
+A tenant operation is durable across process restarts for 30 days. Recovery
+returns `result.operation` and, for a successful deployment, the original
+`result.deployment`. The durable operation binds the canonical command and
+original principal. A conflicting replay returns `operation_conflict`.
+Clients query the original operation after losing a response. An expired or
+unavailable result is insufficient evidence to retry under a new ID.
+
+## Deployments
+
+Publish the upstream credential and route first. A route pins exact credential
+revisions. The deployment write uses `input.configuration`, a configuration
+draft with that exact route and expected authority revision, and
+`input.protocol`, one of `chat_completions`, `messages` or `responses`.
+The route ID must match the URL. The published configuration has one route,
+a null configuration policy and Eval publication disabled. Profiling and
+routing rules come from the retained route. Publication persists the
+configuration and opaque target references in one authority transaction.
+
+Provide the returned `deployment_refs` to an execution caller. An opaque
+reference identifies a specific installation, tenant, configuration, route,
+protocol and candidate. Dispatch authority is verified at execution time.
+For rotation, publish a new credential revision, route revision and deployment.
+Use the exact route or credential revision revoke endpoint to fence subsequent
+use of those dependencies. A route or credential revision can be used by more
+than one deployment.
+
+## Retired HTTP routes
+
+The installation-admin functions formerly under `/control/v1` move to this
+contract. Existing tenant Eval APIs continue under
+`/control/v1/tenants/{tenant_id}/evals`. The old ordered discovery, manifests,
+private GenerateContent, strict request bindings, and receipt/evidence read
+routes have been retired. Historical results use their original storage formats.
+
+Tenant native inference uses the caller's credential and the server-selected
+active configuration, with the file-owned catalog as the fallback when
+configured. Standard generation parameters use their native protocols.
+Requests carrying retired routing headers or reserved body fields fail before
+provider work. `GET /v1/models` with a tenant credential lists visible native
+routes authorized by its current binding.

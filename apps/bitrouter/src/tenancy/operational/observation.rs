@@ -1,6 +1,7 @@
 //! Manifest observations are advisory reads of current authority and local
 //! counters. They neither reserve capacity nor enter accepted-selection hashes.
 
+#[cfg(test)]
 use bitrouter_ai::tenancy::{
     admission::{
         AdmissionMode, AvailabilityObservation, CandidateObservationV1, HealthObservation,
@@ -11,7 +12,10 @@ use bitrouter_ai::tenancy::{
     validation::Validate,
 };
 
-use crate::tenancy::{Service, model::Snapshot};
+#[cfg(any(test, feature = "otel-http", feature = "otel-grpc"))]
+use crate::tenancy::Service;
+#[cfg(test)]
+use crate::tenancy::model::Snapshot;
 
 impl Service {
     #[cfg(any(feature = "otel-http", feature = "otel-grpc"))]
@@ -26,6 +30,7 @@ impl Service {
         }
     }
 
+    #[cfg(test)]
     pub(in crate::tenancy) fn observe_manifest(
         &self,
         state: &Snapshot,

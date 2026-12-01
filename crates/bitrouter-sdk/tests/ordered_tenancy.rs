@@ -1,5 +1,7 @@
 //! Ordered v2 transport contracts over localhost HTTP/1.1 and prior-knowledge h2c.
 
+#![cfg(feature = "legacy-conformance")]
+
 use std::{error::Error as StdError, time::Duration};
 
 use axum::{body::Body as HttpBody, http::Version, response::Response};

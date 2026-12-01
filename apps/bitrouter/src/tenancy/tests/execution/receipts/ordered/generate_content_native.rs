@@ -250,10 +250,10 @@ impl Harness {
             .fallback(|| async { StatusCode::NOT_FOUND })
             .layer(axum::middleware::from_fn_with_state(
                 ordered.fixture.service.clone(),
-                crate::tenancy::http::dispatch,
+                crate::tenancy::http::dispatch_legacy,
             ));
-        let app =
-            crate::tenancy::http::router(ordered.fixture.service.clone(), auth).merge(dispatch);
+        let app = crate::tenancy::http::legacy_router(ordered.fixture.service.clone(), auth)
+            .merge(dispatch);
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
         ordered.endpoint = format!("http://{}", listener.local_addr()?);
         ordered._gateway =
