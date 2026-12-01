@@ -6,7 +6,6 @@
 mod credentials;
 mod managed_resources;
 mod management;
-pub use managed_resources::{ResourceCollection, ResourceOwner};
 
 use crate::error::{Error, Result, ServiceFailure};
 use bitrouter_ai::control::action::Action;
@@ -19,9 +18,32 @@ use bitrouter_ai::control::status::StatusReport;
 use bitrouter_ai::control::{
     CONTROL_SPEC_VERSION, CapabilitiesReport, MIN_TOKEN_BYTES, StateReport,
 };
+use bitrouter_ai::tenancy::identity::{OwnerId, TenantId};
 use serde::de::DeserializeOwned;
 use std::time::Duration;
 use url::{Host, Url};
+
+/// Owner namespace of a managed resource.
+#[derive(Debug, Clone, Copy)]
+pub enum ResourceOwner<'a> {
+    /// A tenant owns this resource.
+    Tenant(&'a TenantId),
+    /// This resource belongs to an installation-managed pool.
+    Pool(&'a OwnerId),
+}
+
+/// Named resource collection on the Control API.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ResourceCollection {
+    /// Write-only upstream credentials and their nonsecret status.
+    UpstreamCredentials,
+    /// Routes and profiled routes.
+    Routes,
+    /// Named policy documents.
+    Policies,
+    /// Installation-managed operational admission profiles.
+    AdmissionProfiles,
+}
 
 /// Explicit transport policy for the administration listener.
 #[derive(Debug, Clone)]

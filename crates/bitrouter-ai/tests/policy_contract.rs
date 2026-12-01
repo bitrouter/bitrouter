@@ -116,21 +116,20 @@ fn typed_resource_writes_preserve_literal_names_and_reject_duplicate_source_keys
 #[test]
 fn wrapper_schemas_describe_the_required_policy_contract() -> Result<(), Box<dyn std::error::Error>>
 {
-    for schema in [serde_json::to_value(schemars::schema_for!(
+    let schema = serde_json::to_value(schemars::schema_for!(
         bitrouter_ai::tenancy::resources::ResourcePut
-    ))?] {
-        assert_eq!(
-            schema["$defs"]["SpecVersion"]["oneOf"][0]["const"],
-            SPEC_VERSION
-        );
-        assert_eq!(schema["$defs"]["Document"]["additionalProperties"], false);
-        assert!(
-            schema["$defs"]["Document"]["required"]
-                .as_array()
-                .ok_or("required fields")?
-                .contains(&json!("spec_version"))
-        );
-    }
+    ))?;
+    assert_eq!(
+        schema["$defs"]["SpecVersion"]["oneOf"][0]["const"],
+        SPEC_VERSION
+    );
+    assert_eq!(schema["$defs"]["Document"]["additionalProperties"], false);
+    assert!(
+        schema["$defs"]["Document"]["required"]
+            .as_array()
+            .ok_or("required fields")?
+            .contains(&json!("spec_version"))
+    );
     Ok(())
 }
 

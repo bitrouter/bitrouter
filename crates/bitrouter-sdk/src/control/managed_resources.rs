@@ -6,7 +6,7 @@ use bitrouter_ai::{
     },
     tenancy::{
         authority::{OwnerKind, ResourceKind},
-        identity::{InstallationId, OperationId, OwnerId, ResourceId, RevisionId, TenantId},
+        identity::{InstallationId, OperationId, ResourceId, RevisionId},
         operation::OperationResult,
         resources::{Definition, PolicySource, ResourceStatus},
         validation::Validate,
@@ -14,20 +14,11 @@ use bitrouter_ai::{
 };
 use reqwest::{Method, RequestBuilder};
 
-use super::{ControlClient, management::definite_rejection};
+use super::{ControlClient, ResourceCollection, ResourceOwner, management::definite_rejection};
 use crate::{
     error::{Error, Result},
     tenancy::transport,
 };
-
-/// Owner namespace of a managed resource.
-#[derive(Debug, Clone, Copy)]
-pub enum ResourceOwner<'a> {
-    /// A tenant owns this resource.
-    Tenant(&'a TenantId),
-    /// This resource belongs to an installation-managed pool.
-    Pool(&'a OwnerId),
-}
 
 impl<'a> ResourceOwner<'a> {
     fn identity(self) -> (OwnerKind, &'a str) {
@@ -51,19 +42,6 @@ impl<'a> ResourceOwner<'a> {
         };
         format!("{owners}/{id}/{name}")
     }
-}
-
-/// Named resource collection on the Control API.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ResourceCollection {
-    /// Write-only upstream credentials and their nonsecret status.
-    UpstreamCredentials,
-    /// Routes and profiled routes.
-    Routes,
-    /// Named policy documents.
-    Policies,
-    /// Installation-managed operational admission profiles.
-    AdmissionProfiles,
 }
 
 impl ResourceCollection {

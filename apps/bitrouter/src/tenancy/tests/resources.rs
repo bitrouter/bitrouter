@@ -580,7 +580,6 @@ async fn control_upstream_credentials_publish_rotate_and_revoke_exact_revisions(
                 token_env: "TEST_OPERATOR_TOKEN".into(),
                 scopes: vec![ControlScope::Tenancy],
             }],
-            ..Default::default()
         },
         crate::paths::ConfigSource::Default {
             home: home.path().to_path_buf(),
