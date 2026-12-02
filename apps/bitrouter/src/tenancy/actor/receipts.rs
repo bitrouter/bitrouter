@@ -54,7 +54,11 @@ impl Worker {
             .checked_add(candidate.auxiliary_bytes())
             .ok_or(ErrorCode::CapacityExceeded)?;
         let encoded = usize::try_from(durable_bytes).map_err(|_| ErrorCode::CapacityExceeded)?;
-        control.reserve_write(encoded, true)?;
+        let named_lifecycle = owner.named_lifecycle.as_ref();
+        let projected = encoded
+            .checked_add(if named_lifecycle.is_some() { 512 } else { 0 })
+            .ok_or(ErrorCode::CapacityExceeded)?;
+        control.reserve_write(projected, true)?;
         let transaction_span = owner.observation.span(Phase::Transaction);
         let beginning = control.begin_write_receipt(&self.db).await;
         #[cfg(test)]
@@ -107,6 +111,14 @@ impl Worker {
             }
             let staged = insertion?;
             let inserted = staged.inserted();
+            if let Some(lifecycle) = named_lifecycle {
+                crate::tenancy::executions::store::record_lifecycle(
+                    &transaction,
+                    &owner.identity,
+                    lifecycle,
+                )
+                .await?;
+            }
             if let store::format::Terminal::Strict(strict) = candidate.as_ref() {
                 crate::tenancy::receipts::auxiliary_store::insert(&transaction, strict).await?;
             }

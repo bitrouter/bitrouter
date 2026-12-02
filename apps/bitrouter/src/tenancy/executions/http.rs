@@ -1,0 +1,662 @@
+//! The caller-addressed HTTP surface. Ordinary inference keeps its own wire.
+use std::{convert::Infallible, sync::Arc, time::Duration};
+
+use axum::{
+    Json,
+    body::{Body, Bytes},
+    extract::Request,
+    http::{HeaderMap, HeaderValue, Method, StatusCode, header},
+    response::{IntoResponse, Response},
+};
+use bitrouter_ai::{
+    executions::{ApiError, ErrorDetail, Receipt, State, Version, View, lifecycle, valid_id},
+    tenancy::{execution::Outcome, operation::ErrorCode},
+};
+use chrono::Utc;
+
+use crate::tenancy::{
+    MANAGEMENT_TIMEOUT, Service, error::Failure, receipts::store::lookup_terminal,
+};
+
+use super::{
+    authority::{Operation, Owner},
+    claim::{self, Action, Disposition},
+    identity::Fingerprint,
+    output::OutputChannel,
+    projection,
+    routing::{Selection, protocols},
+    store::{self, Claim},
+    wire,
+};
+
+const PATH: &str = "/v1beta/executions";
+const MAX_BODY: usize = 16 * 1024 * 1024;
+
+struct Rejection(StatusCode, &'static str, &'static str);
+
+impl IntoResponse for Rejection {
+    fn into_response(self) -> Response {
+        (
+            self.0,
+            Json(ApiError {
+                spec_version: Version::Beta1,
+                error: ErrorDetail {
+                    code: self.1.into(),
+                    message: self.2.into(),
+                },
+            }),
+        )
+            .into_response()
+    }
+}
+
+impl From<Failure> for Rejection {
+    fn from(error: Failure) -> Self {
+        match error.0.code {
+            ErrorCode::InvalidRequest => invalid(),
+            ErrorCode::Unauthorized => Self(
+                StatusCode::UNAUTHORIZED,
+                "unauthorized",
+                "Authentication required.",
+            ),
+            ErrorCode::Forbidden | ErrorCode::TenantInactive => Self(
+                StatusCode::FORBIDDEN,
+                "forbidden",
+                "Execution authority refused.",
+            ),
+            ErrorCode::NotFound => missing(),
+            ErrorCode::CapabilityMismatch => Self(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "unsupported_input",
+                "The execution is incompatible with this deployment.",
+            ),
+            ErrorCode::PayloadTooLarge => Self(
+                StatusCode::PAYLOAD_TOO_LARGE,
+                "payload_too_large",
+                "Execution payload exceeds its bound.",
+            ),
+            ErrorCode::CapacityExceeded => Self(
+                StatusCode::TOO_MANY_REQUESTS,
+                "capacity_exceeded",
+                "Execution ingress is at capacity.",
+            ),
+            _ => unavailable(),
+        }
+    }
+}
+
+impl From<ErrorCode> for Rejection {
+    fn from(code: ErrorCode) -> Self {
+        Failure::from(code).into()
+    }
+}
+
+fn invalid() -> Rejection {
+    Rejection(
+        StatusCode::BAD_REQUEST,
+        "invalid_request",
+        "Invalid execution request.",
+    )
+}
+
+fn unavailable() -> Rejection {
+    Rejection(
+        StatusCode::SERVICE_UNAVAILABLE,
+        "unavailable",
+        "Execution authority or storage is unavailable.",
+    )
+}
+
+fn missing() -> Rejection {
+    Rejection(
+        StatusCode::NOT_FOUND,
+        "execution_not_found",
+        "No execution in this scope has that ID.",
+    )
+}
+
+fn retired() -> Rejection {
+    Rejection(
+        StatusCode::GONE,
+        "execution_retired",
+        "The execution ID remains reserved.",
+    )
+}
+
+fn expired() -> Rejection {
+    Rejection(
+        StatusCode::CONFLICT,
+        "admission_expired",
+        "First admission deadline passed.",
+    )
+}
+
+pub(in crate::tenancy) fn handles(path: &str) -> bool {
+    path == PATH
+        || path
+            .strip_prefix(PATH)
+            .is_some_and(|rest| rest.starts_with('/'))
+}
+
+pub(in crate::tenancy) async fn dispatch(service: &Service, request: Request) -> Response {
+    match handle(service, request).await {
+        Ok(response) => response,
+        Err(error) => error.into_response(),
+    }
+}
+
+async fn handle(service: &Service, request: Request) -> Result<Response, Rejection> {
+    if !crate::remote_control::origin_matches_host(request.headers())
+        || request.headers().contains_key(header::CONTENT_ENCODING)
+    {
+        return Err(invalid());
+    }
+    let method = request.method();
+    let path = request.uri().path();
+    if path == PATH && method == Method::GET {
+        let _owner = Owner::resolve(service, request.headers(), Operation::Read).await?;
+        return Err(Rejection(
+            StatusCode::NOT_IMPLEMENTED,
+            "feed_unavailable",
+            "Receipt feed is disabled.",
+        ));
+    }
+    if request.uri().query().is_some() {
+        return Err(invalid());
+    }
+    let suffix = path
+        .strip_prefix(PATH)
+        .and_then(|suffix| suffix.strip_prefix('/'))
+        .ok_or_else(invalid)?;
+    let (id, operation_path) = suffix.split_once('/').unwrap_or((suffix, ""));
+    if !valid_id(id) {
+        return Err(invalid());
+    }
+    let operation = match (method, operation_path) {
+        (&Method::GET, "" | "lifecycle") => Operation::Read,
+        (&Method::PUT, "fence") => Operation::Fence,
+        (&Method::PUT, "") => Operation::Submit,
+        _ => {
+            return Err(Rejection(
+                StatusCode::METHOD_NOT_ALLOWED,
+                "method_not_allowed",
+                "Execution operation does not support this method.",
+            ));
+        }
+    };
+    let lifecycle_read = operation_path == "lifecycle";
+    let owner = Arc::new(Owner::resolve(service, request.headers(), operation).await?);
+    let id = id.to_owned();
+    let (parts, body) = request.into_parts();
+    if matches!(operation, Operation::Read) {
+        let claim = lookup(service, &owner, &id).await?.ok_or_else(missing)?;
+        let facts = view(service, &owner, &id, claim).await?;
+        return Ok(if lifecycle_read {
+            Json(facts).into_response()
+        } else {
+            Json(facts.execution).into_response()
+        });
+    }
+    if !is_json(&parts.headers) {
+        return Err(Rejection(
+            StatusCode::UNSUPPORTED_MEDIA_TYPE,
+            "unsupported_media_type",
+            "Execution mutations require application/json.",
+        ));
+    }
+    let bound = parts
+        .headers
+        .get(header::CONTENT_LENGTH)
+        .map(|value| {
+            value
+                .to_str()
+                .ok()
+                .and_then(|value| value.parse::<usize>().ok())
+                .ok_or_else(invalid)
+        })
+        .transpose()?
+        .unwrap_or(MAX_BODY)
+        .min(MAX_BODY);
+    let ingress = service.admission.ingress(bound).map_err(Failure::from)?;
+    let body = tokio::time::timeout(
+        Duration::from_secs(service.execution_settings.submission_timeout_secs),
+        axum::body::to_bytes(body, bound),
+    )
+    .await
+    .map_err(|_| unavailable())?
+    .map_err(|_| {
+        Rejection(
+            StatusCode::PAYLOAD_TOO_LARGE,
+            "payload_too_large",
+            "Execution payload exceeds its bound.",
+        )
+    })?;
+    match operation {
+        Operation::Read => Err(invalid()),
+        Operation::Fence => {
+            wire::fence(&body).map_err(|_| invalid())?;
+            let result = claim::execute(service, owner.clone(), id.clone(), Action::Fence).await?;
+            let claim = match result {
+                Disposition::Inserted(claim) | Disposition::Existing(claim) => claim,
+                Disposition::Expired => return Err(expired()),
+                Disposition::Observed => return Err(unavailable()),
+            };
+            Ok(Json(view(service, &owner, &id, claim).await?.execution).into_response())
+        }
+        Operation::Submit => {
+            let parsed = wire::submission(&body, &parts.headers).map_err(|_| invalid())?;
+            drop(body);
+            submit(service, owner, id, parsed, parts.headers, ingress).await
+        }
+    }
+}
+
+async fn submit(
+    service: &Service,
+    owner: Arc<Owner>,
+    id: String,
+    parsed: wire::Parsed,
+    headers: HeaderMap,
+    ingress: impl Send,
+) -> Result<Response, Rejection> {
+    if let Some(original) = lookup(service, &owner, &id).await? {
+        return duplicate(&id, original, parsed.fingerprint);
+    }
+    if !wire::accepts_events(&headers) {
+        return Err(Rejection(
+            StatusCode::NOT_ACCEPTABLE,
+            "sse_required",
+            "First submission requires text/event-stream.",
+        ));
+    }
+    if parsed
+        .accept_before
+        .is_some_and(|limit| Utc::now() >= limit)
+    {
+        return Err(expired());
+    }
+    let wire::Parsed {
+        submission,
+        fingerprint,
+        accept_before,
+    } = parsed;
+    let protocol = submission.input.protocol;
+    if protocol == bitrouter_ai::executions::Protocol::Messages {
+        let mut versions = headers.get_all("anthropic-version").iter();
+        if versions
+            .next()
+            .is_some_and(|value| value.to_str().ok().map(str::trim) != Some("2023-06-01"))
+            || versions.next().is_some()
+        {
+            return Err(ErrorCode::CapabilityMismatch.into());
+        }
+    }
+    let (inbound, generation) = protocols(protocol);
+    let selected = Selection::resolve(&owner, generation, submission.routing.as_ref())?;
+    let binding = service.named_submission(&owner, selected.revision, selected.ordered, &id)?;
+    let value: serde_json::Value =
+        serde_json::from_str(submission.input.body.as_json()).map_err(|_| invalid())?;
+    let raw = submission.input.body.as_json().as_bytes();
+    let represented = serde_json::to_vec(&value).map_err(|_| invalid())?;
+    let empty = HeaderMap::new();
+    if super::identity::fingerprint(raw, &empty, false).map_err(|_| invalid())?
+        != super::identity::fingerprint(&represented, &empty, false).map_err(|_| invalid())?
+    {
+        return Err(invalid());
+    }
+
+    // Beta support for typed text generation uses no server-side tool loop.
+    if value.get("tools").is_some()
+        || value.get("background").and_then(serde_json::Value::as_bool) == Some(true)
+    {
+        return Err(ErrorCode::CapabilityMismatch.into());
+    }
+    let input = crate::gateway::http::parse_input(&inbound, value).map_err(|_| {
+        Rejection(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "invalid_native_input",
+            "Invalid native inference request.",
+        )
+    })?;
+    binding.validate_http_input(&input)?;
+    let model = &input.generation_prompt().ok_or_else(invalid)?.model;
+    let execution = match service.admit_execution(binding, model, &inbound).await {
+        Ok(execution) => execution,
+        Err(error) => {
+            if let Some(winner) = lookup(service, &owner, &id).await? {
+                return duplicate(&id, winner, fingerprint);
+            }
+            return Err(error.into());
+        }
+    };
+    drop(ingress);
+    let pipeline = execution.pipeline().map_err(|_| unavailable())?;
+    let tasks = pipeline.owned_tasks().ok_or_else(unavailable)?.clone();
+    let result = claim::execute(
+        service,
+        owner.clone(),
+        id.clone(),
+        Action::Admit {
+            execution: execution.id().clone(),
+            fingerprint,
+            accept_before,
+            instance: service.instance.clone(),
+            configuration: execution.configuration_revision().clone(),
+        },
+    )
+    .await;
+    let accepted_at = match result {
+        Ok(Disposition::Inserted(Claim::Admitted { accepted_at, .. })) => accepted_at,
+        result => {
+            if let Err(error) = execution.terminal_receipt(Outcome::Cancelled).await {
+                tracing::debug!(%error, "unused named execution finalization pending");
+            }
+            return match result? {
+                Disposition::Existing(original) => duplicate(&id, original, fingerprint),
+                Disposition::Expired => Err(expired()),
+                Disposition::Inserted(_) | Disposition::Observed => Err(unavailable()),
+            };
+        }
+    };
+    let receipt_owner = execution
+        .receipt_owner()
+        .map_err(|_| unavailable())?
+        .clone();
+    let (output, mut receiver) = OutputChannel::new(
+        protocol,
+        Duration::from_secs(service.execution_settings.stream_idle_timeout_secs),
+        owner.clone(),
+        id.clone(),
+        &receipt_owner,
+    );
+    let output = Arc::new(output);
+    execution.set_named_output(output.clone())?;
+    let original = id.clone();
+    let run_service = service.clone();
+    let headers = wire::native_headers(&headers, protocol);
+    let finished = tokio_util::sync::CancellationToken::new();
+    let finish = finished.clone().drop_guard();
+    tasks.spawn_execution(async move {
+        let _finish = finish;
+        if let Err(error) = crate::gateway::http::drive_named_execution(
+            &execution, pipeline, headers, inbound, input,
+        ).await {
+            tracing::debug!(execution_id = %execution.id(), %error, "named execution finished without a delivery permit");
+            if let Err(error) = execution.terminal_receipt(Outcome::Failed).await {
+                tracing::debug!(%error, "named execution terminal facts await recovery");
+            }
+        }
+        if owner.check(&run_service.authority, Operation::Read).is_ok()
+            && let Ok(receipt_owner) = execution.receipt_owner()
+            && let Some(terminal) = receipt_owner.committed_terminal()
+        {
+            match projection::committed_receipt(&original, &terminal) {
+                Ok(receipt) => output.receipt(&receipt).await,
+                Err(error) => tracing::debug!(%error, "named execution receipt awaits recovery"),
+            }
+        }
+
+    });
+    let stream = async_stream::stream! {
+        let failed = receipt_owner.wait_failure();
+        tokio::pin!(failed);
+        loop {
+            tokio::select! {
+                biased;
+                bytes = receiver.recv() => match bytes {
+                    Some(bytes) => yield Ok::<_, Infallible>(bytes),
+                    None => break,
+                },
+                () = finished.cancelled() => break,
+                _ = &mut failed => break,
+                () = tokio::time::sleep(Duration::from_secs(15)) => {
+                    yield Ok(Bytes::from_static(b": keepalive\n\n"));
+                }
+            }
+        }
+        // The last send can race the polling of a completion signal. Close
+        // the channel to new frames, then keep frames already accepted by it.
+        receiver.close();
+        while let Some(bytes) = receiver.recv().await {
+            yield Ok(bytes);
+        }
+    };
+    let observed = HeaderValue::from_str(&accepted_at.to_rfc3339()).map_err(|_| unavailable())?;
+    Ok((
+        StatusCode::CREATED,
+        [
+            (header::LOCATION, location(&id)?),
+            (
+                header::HeaderName::from_static(lifecycle::ACCEPTED_AT_HEADER),
+                observed,
+            ),
+            (
+                header::CONTENT_TYPE,
+                HeaderValue::from_static("text/event-stream"),
+            ),
+        ],
+        Body::from_stream(stream),
+    )
+        .into_response())
+}
+
+async fn lookup(service: &Service, owner: &Owner, id: &str) -> Result<Option<Claim>, Rejection> {
+    let _permit = service.read_permit()?;
+    tokio::time::timeout(MANAGEMENT_TIMEOUT, store::get(&service.db, &owner.key(id)))
+        .await
+        .map_err(|_| unavailable())?
+        .map_err(|_| unavailable())
+}
+
+async fn view(
+    service: &Service,
+    owner: &Arc<Owner>,
+    id: &str,
+    claim: Claim,
+) -> Result<lifecycle::Facts, Rejection> {
+    let (state, receipt, accepted_at, first_output_at, ended_at, fenced_at) = match claim {
+        Claim::Fenced { fenced_at } => (
+            State::Fenced,
+            None,
+            None,
+            None,
+            None,
+            Some(fenced_at.to_rfc3339()),
+        ),
+        Claim::Retired => return Err(retired()),
+        Claim::Admitted {
+            execution,
+            accepted_at,
+            mut first_output_at,
+            mut terminal_at,
+            admitted_instance,
+            configuration_revision,
+            uncertainty_observed_at,
+            possible_attempts,
+            ..
+        } => {
+            let old_instance = admitted_instance != service.instance;
+            let mut uncertain = uncertainty_observed_at.is_some();
+            let mut terminal = read_terminal(service, owner, &execution).await?;
+            if terminal.is_none() && old_instance && !uncertain {
+                let decision = claim::execute(
+                    service,
+                    owner.clone(),
+                    id.to_owned(),
+                    Action::ObserveUncertainty {
+                        execution: execution.clone(),
+                        current_instance: service.instance.clone(),
+                    },
+                )
+                .await?;
+                match decision {
+                    Disposition::Observed => uncertain = true,
+                    Disposition::Existing(Claim::Admitted {
+                        uncertainty_observed_at,
+                        ..
+                    }) => {
+                        uncertain = uncertainty_observed_at.is_some();
+                        terminal = read_terminal(service, owner, &execution).await?;
+                        if !uncertain && terminal.is_none() {
+                            return Err(unavailable());
+                        }
+                    }
+                    _ => return Err(unavailable()),
+                }
+            }
+            if terminal.is_some() && terminal_at.is_none() {
+                // The canonical receipt can commit after the initial claim
+                // read. Its named lifecycle was written in the same transaction.
+                if let Some(Claim::Admitted {
+                    first_output_at: observed,
+                    terminal_at: ended,
+                    uncertainty_observed_at,
+                    ..
+                }) = lookup(service, owner, id).await?
+                {
+                    first_output_at = observed;
+                    terminal_at = ended;
+                    uncertain |= uncertainty_observed_at.is_some();
+                }
+            }
+            let accepted_at = Some(accepted_at.to_rfc3339());
+            let first_output_at = first_output_at.map(|time| time.to_rfc3339());
+            match terminal {
+                None if uncertain => (
+                    State::Unknown,
+                    Some(Receipt {
+                        spec_version: Version::Beta1,
+                        execution_id: id.to_owned(),
+                        revision: 1,
+                        state: bitrouter_ai::executions::Outcome::Unknown,
+                        attempts: possible_attempts,
+                    }),
+                    accepted_at,
+                    first_output_at,
+                    None,
+                    None,
+                ),
+                None => (
+                    State::Accepted,
+                    None,
+                    accepted_at,
+                    first_output_at,
+                    None,
+                    None,
+                ),
+                Some(terminal) => {
+                    use crate::tenancy::receipts::store::format::Terminal;
+                    if terminal.facts().principal != &owner.principal {
+                        return Err(unavailable());
+                    }
+                    let source = match &terminal {
+                        Terminal::Strict(candidate) => &candidate.receipt,
+                        Terminal::Ordered(candidate) => &candidate.receipt,
+                    };
+                    if source.execution_revision != configuration_revision {
+                        return Err(unavailable());
+                    }
+                    // Read the uncertainty marker after the receipt: a prior GET
+                    // may have reserved revision one while evidence was pending.
+                    if old_instance && !uncertain {
+                        uncertain = matches!(
+                            lookup(service, owner, id).await?,
+                            Some(Claim::Admitted {
+                                uncertainty_observed_at: Some(_),
+                                ..
+                            })
+                        );
+                    }
+                    let mut facts = projection::receipt(id, source).map_err(|_| unavailable())?;
+                    if facts.state == bitrouter_ai::executions::Outcome::Unknown
+                        && facts.attempts.is_empty()
+                    {
+                        facts.attempts = possible_attempts;
+                    }
+                    if uncertain {
+                        facts.revision = 2;
+                    }
+                    let state = State::from(facts.state);
+                    let ended_at = if state == State::Unknown {
+                        None
+                    } else {
+                        Some(terminal_at.ok_or_else(unavailable)?.to_rfc3339())
+                    };
+                    (
+                        state,
+                        Some(facts),
+                        accepted_at,
+                        first_output_at,
+                        ended_at,
+                        None,
+                    )
+                }
+            }
+        }
+    };
+    owner.check(&service.authority, Operation::Read)?;
+    Ok(lifecycle::Facts {
+        spec_version: lifecycle::Version::Beta1,
+        owner: lifecycle::Owner {
+            installation_id: owner.installation.clone(),
+            tenant_id: owner.tenant.clone(),
+            principal_id: owner.principal.clone(),
+        },
+        execution: View {
+            spec_version: Version::Beta1,
+            execution_id: id.into(),
+            state,
+            receipt,
+        },
+        accepted_at,
+        first_output_at,
+        ended_at,
+        fenced_at,
+    })
+}
+
+async fn read_terminal(
+    service: &Service,
+    owner: &Owner,
+    execution: &bitrouter_ai::tenancy::identity::ExecutionId,
+) -> Result<Option<crate::tenancy::receipts::store::format::Terminal>, Rejection> {
+    let _permit = service.read_permit()?;
+    tokio::time::timeout(
+        MANAGEMENT_TIMEOUT,
+        lookup_terminal(&service.db, &owner.installation, &owner.tenant, execution),
+    )
+    .await
+    .map_err(|_| unavailable())?
+    .map_err(|_| unavailable())
+}
+
+fn location(id: &str) -> Result<HeaderValue, Rejection> {
+    HeaderValue::from_str(&format!("{PATH}/{id}")).map_err(|_| invalid())
+}
+
+fn duplicate(id: &str, claim: Claim, hash: Fingerprint) -> Result<Response, Rejection> {
+    match claim {
+        Claim::Admitted { fingerprint, .. } if fingerprint == hash => {
+            Ok((StatusCode::SEE_OTHER, [(header::LOCATION, location(id)?)]).into_response())
+        }
+        Claim::Admitted { .. } => Err(Rejection(
+            StatusCode::CONFLICT,
+            "id_conflict",
+            "The execution ID identifies different input.",
+        )),
+        Claim::Fenced { .. } => Err(Rejection(
+            StatusCode::CONFLICT,
+            "execution_fenced",
+            "First admission was fenced.",
+        )),
+        Claim::Retired => Err(retired()),
+    }
+}
+
+fn is_json(headers: &HeaderMap) -> bool {
+    headers
+        .get(header::CONTENT_TYPE)
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.split(';').next())
+        .is_some_and(|value| value.trim().eq_ignore_ascii_case("application/json"))
+}

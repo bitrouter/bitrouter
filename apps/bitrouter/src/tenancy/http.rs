@@ -33,6 +33,19 @@ struct AuthState {
     operators: ControlAuth,
 }
 
+pub(crate) fn inference_router(router: Router, service: Service) -> Router {
+    use axum::routing::any;
+    async fn unavailable() -> StatusCode {
+        StatusCode::NOT_FOUND
+    }
+    router
+        .route("/v1beta/executions", any(unavailable))
+        .route("/v1beta/executions/{id}", any(unavailable))
+        .route("/v1beta/executions/{id}/fence", any(unavailable))
+        .route("/v1beta/executions/{id}/lifecycle", any(unavailable))
+        .layer(axum::middleware::from_fn_with_state(service, dispatch))
+}
+
 pub(crate) async fn dispatch(
     State(service): State<Service>,
     request: Request,
@@ -41,6 +54,9 @@ pub(crate) async fn dispatch(
     if request.uri().path() == "/health" && matches!(*request.method(), Method::GET | Method::HEAD)
     {
         return next.run(request).await;
+    }
+    if super::executions::http::handles(request.uri().path()) {
+        return super::executions::http::dispatch(&service, request).await;
     }
     let state = match service.current() {
         Ok(state) => state,

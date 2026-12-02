@@ -1,0 +1,105 @@
+//! Resolve each operation to one stable caller namespace without client hints.
+use axum::http::HeaderMap;
+use bitrouter_ai::tenancy::{
+    authority::Permission,
+    identity::{CredentialId, InstallationId, PrincipalId, TenantId},
+    operation::ErrorCode,
+};
+use chrono::Utc;
+
+use crate::tenancy::{
+    Service,
+    authority::live::{Authenticated, Authority},
+    error::Failure,
+    receipts::read,
+};
+
+use super::store::Key;
+
+pub(in crate::tenancy) struct Owner {
+    pub(in crate::tenancy) auth: Authenticated,
+    pub(in crate::tenancy) installation: InstallationId,
+    pub(in crate::tenancy) tenant: TenantId,
+    pub(in crate::tenancy) principal: PrincipalId,
+    pub(in crate::tenancy) credential: CredentialId,
+}
+
+#[derive(Clone, Copy)]
+pub(super) enum Operation {
+    Submit,
+    Read,
+    Fence,
+}
+
+impl Owner {
+    pub(super) async fn resolve(
+        service: &Service,
+        headers: &HeaderMap,
+        operation: Operation,
+    ) -> Result<Self, Failure> {
+        let token = crate::tenancy::execution::bearer(headers)?;
+        let auth = service.authenticate_with_reuse(token, false).await?;
+        let (installation, tenant, principal, credential) = service
+            .authority
+            .read()
+            .map_err(Failure::from)?
+            .check(&auth.lease, |view| {
+                let snapshot = view.facts();
+                let credential = snapshot.credential(&auth.caller, Utc::now())?;
+                Ok((
+                    snapshot.installation.clone(),
+                    credential.tenant.clone(),
+                    credential.principal.clone(),
+                    credential.id.clone(),
+                ))
+            })
+            .map_err(Failure::from)?;
+        let owner = Self {
+            auth,
+            installation,
+            tenant,
+            principal,
+            credential,
+        };
+        owner.check(&service.authority, operation)?;
+        Ok(owner)
+    }
+
+    pub(super) fn check(&self, authority: &Authority, operation: Operation) -> Result<(), Failure> {
+        authority
+            .read()
+            .map_err(Failure::from)?
+            .check(&self.auth.lease, |view| {
+                let snapshot = view.facts();
+                let credential = snapshot.credential(&self.auth.caller, Utc::now())?;
+                if snapshot.installation != self.installation
+                    || credential.tenant != self.tenant
+                    || credential.principal != self.principal
+                    || credential.id != self.credential
+                {
+                    return Err(ErrorCode::Forbidden);
+                }
+                // A provisioned audit reader receives only the stable principal
+                // attached to this credential on the named path, even though the
+                // older control-plane receipt API has tenant-wide authorization.
+                if matches!(operation, Operation::Submit | Operation::Fence) {
+                    let effective =
+                        snapshot.effective(&self.auth.caller, &self.tenant, Utc::now())?;
+                    if !effective.permits(Permission::ExecutionSubmit) {
+                        return Err(ErrorCode::Forbidden);
+                    }
+                }
+                read::authorize(snapshot, &self.auth.caller, &self.tenant)
+            })
+            .map_err(Failure::from)
+    }
+
+    pub(super) fn key<'a>(&'a self, id: &'a str) -> Key<'a> {
+        Key {
+            installation: &self.installation,
+            tenant: &self.tenant,
+            principal: &self.principal,
+            id,
+        }
+    }
+}

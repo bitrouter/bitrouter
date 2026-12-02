@@ -271,6 +271,13 @@ pub(crate) struct SettledAttempt {
     pub(crate) http_status: Option<u16>,
 }
 
+pub(in crate::tenancy) struct PossibleAttempt {
+    pub(in crate::tenancy) id: AttemptId,
+    pub(in crate::tenancy) target: Target,
+    pub(in crate::tenancy) outcome: Outcome,
+    pub(in crate::tenancy) ordinal: Option<u16>,
+}
+
 impl Frozen {
     pub(crate) fn belongs_to_identity(
         &self,
@@ -446,6 +453,35 @@ impl Journal {
             result = DispatchState::Started;
         }
         Ok(result)
+    }
+
+    /// Snapshot the send journal without closing it. Arming records
+    /// possible dispatch, which remains uncertain until a transport observation.
+    pub(in crate::tenancy) fn possible_attempts(&self) -> Result<Vec<PossibleAttempt>, Error> {
+        let state = self.lock()?;
+        let mut entries: Vec<_> = state
+            .slots
+            .iter()
+            .flatten()
+            .filter(|entry| entry.phase != Phase::Reserved)
+            .collect();
+        entries.sort_by_key(|entry| entry.order);
+        entries
+            .into_iter()
+            .map(|entry| {
+                let observed = if entry.phase == Phase::Armed {
+                    Outcome::Unknown
+                } else {
+                    outcome(entry.phase)?
+                };
+                Ok(PossibleAttempt {
+                    id: entry.id.clone(),
+                    target: entry.target.clone(),
+                    outcome: observed,
+                    ordinal: entry.ordinal,
+                })
+            })
+            .collect()
     }
 
     /// Close admission first, then obtain facts only after every permit is dropped.

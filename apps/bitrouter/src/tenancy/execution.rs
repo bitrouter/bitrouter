@@ -65,6 +65,7 @@ pub(crate) struct Submission {
     principal: PrincipalId,
     credential: CredentialId,
     binding: DispatchIdentity,
+    named: bool,
     configuration_defaults: bitrouter_ai::tenancy::generation_defaults::ConfigurationDefaults,
     generate_content: Option<crate::gateway::pipeline::types::generate_content::Input>,
     deadline: deadline::Deadline,
@@ -148,6 +149,7 @@ pub(crate) struct TenantExecution {
     #[cfg(feature = "eval-publication")]
     observation: std::sync::OnceLock<Arc<super::eval::observation::RequiredObservation>>,
     receipt: std::sync::OnceLock<Arc<super::receipts::owner::Owner>>,
+    named_output: std::sync::OnceLock<Arc<super::executions::output::OutputChannel>>,
     receipt_ticket: std::sync::OnceLock<lifecycle::AdmissionTicket>,
 }
 
@@ -319,17 +321,7 @@ impl Service {
         {
             return Err(ErrorCode::InvalidRequest.into());
         }
-        let authorization = one_header(headers, "authorization")?
-            .ok_or_else(|| Failure::from(ErrorCode::Unauthorized))?;
-        let (scheme, token) = authorization
-            .split_once(' ')
-            .ok_or_else(|| Failure::from(ErrorCode::Unauthorized))?;
-        if !scheme.eq_ignore_ascii_case("bearer")
-            || token.is_empty()
-            || token.bytes().any(|b| b.is_ascii_whitespace())
-        {
-            return Err(ErrorCode::Unauthorized.into());
-        }
+        let token = bearer(headers)?;
         let authenticated = self
             .authenticate_with_reuse(
                 token,
@@ -360,6 +352,60 @@ impl Service {
             principal,
             credential,
             binding,
+            named: false,
+            configuration_defaults:
+                bitrouter_ai::tenancy::generation_defaults::ConfigurationDefaults::Apply,
+            generate_content: None,
+            deadline: self.submission_deadline(),
+            cancelled: tokio_util::sync::CancellationToken::new(),
+        };
+        self.with_dispatch_authority(&submission, |_| Ok(()))
+            .map_err(Failure::from)?;
+        Ok(submission)
+    }
+
+    pub(super) fn named_submission(
+        &self,
+        owner: &super::executions::authority::Owner,
+        configuration: Option<RevisionId>,
+        selection: Option<OrderedCandidateSelection>,
+        caller_id: &str,
+    ) -> Result<Submission, Failure> {
+        let state = self.current()?;
+        let execution_revision = configuration
+            .or_else(|| state.active_configurations.get(&owner.tenant).cloned())
+            .or_else(|| {
+                self.resources
+                    .configured()
+                    .map(|catalog| catalog.revision.clone())
+            })
+            .ok_or_else(|| Failure::from(ErrorCode::CapabilityMismatch))?;
+        if selection.as_ref().is_some_and(|selection| {
+            selection.candidate_indices.len()
+                > usize::from(self.execution_settings.ordered_attempt_limit)
+        }) {
+            return Err(ErrorCode::CapacityExceeded.into());
+        }
+        let submission = Submission {
+            caller: owner.auth.caller.clone(),
+            authority: owner.auth.lease.clone(),
+            preparation: super::authority::live::DependencyIntent::Fresh,
+            tenant: owner.tenant.clone(),
+            principal: owner.principal.clone(),
+            credential: owner.credential.clone(),
+            binding: DispatchIdentity {
+                installation_id: owner.installation.clone(),
+                instance_id: self.instance.clone(),
+                capability_revision: self.capability_revision(&state).map_err(Failure::from)?,
+                execution_revision,
+                correlation_id: caller_id
+                    .try_into()
+                    .map_err(|_| Failure::from(ErrorCode::InvalidRequest))?,
+                selection,
+                catalog_selection: None,
+                native_controls: false,
+            },
+            named: true,
             configuration_defaults:
                 bitrouter_ai::tenancy::generation_defaults::ConfigurationDefaults::Apply,
             generate_content: None,
@@ -377,9 +423,10 @@ impl Service {
         raw_model: &str,
         inbound: &ApiProtocol,
     ) -> Result<Arc<TenantExecution>, Failure> {
+        let named = submission.named;
         let selection = submission.binding.selection.clone();
         self.admit_selected_execution(submission, false, |revision| {
-            if let Some(selection) = selection {
+            let route = if let Some(selection) = selection {
                 if raw_model != selection.route.resource_id.as_str() {
                     return Err(ErrorCode::InvalidRequest);
                 }
@@ -391,7 +438,11 @@ impl Service {
                 )
             } else {
                 revision.select(raw_model, inbound)
+            }?;
+            if named {
+                route.require_native_execution(inbound)?;
             }
+            Ok(route)
         })
         .await
     }
@@ -520,6 +571,7 @@ impl Service {
             #[cfg(feature = "eval-publication")]
             observation: std::sync::OnceLock::new(),
             receipt: std::sync::OnceLock::new(),
+            named_output: std::sync::OnceLock::new(),
             receipt_ticket: std::sync::OnceLock::new(),
         });
         execution
@@ -537,6 +589,7 @@ impl Service {
                 execution: execution.id.clone(),
                 correlation: execution.submission.binding.correlation_id.clone(),
                 revision: execution.submission.binding.execution_revision.clone(),
+                named: execution.submission.named,
                 ordered: execution
                     .route
                     .accepted_selection(
@@ -673,7 +726,6 @@ impl TenantExecution {
     }
 
     /// Exact immutable configuration admitted for this execution.
-    #[cfg(feature = "eval-publication")]
     pub(crate) fn configuration_revision(&self) -> &RevisionId {
         &self.submission.binding.execution_revision
     }
@@ -708,6 +760,44 @@ impl TenantExecution {
         self.service
             .persist_observation(self.clone(), observation, subject, deadline)
             .await
+    }
+
+    pub(in crate::tenancy) fn set_named_output(
+        &self,
+        output: Arc<super::executions::output::OutputChannel>,
+    ) -> Result<(), ErrorCode> {
+        self.named_output
+            .set(output)
+            .map_err(|_| ErrorCode::CapabilityMismatch)
+    }
+
+    pub(crate) fn named_output(&self) -> Option<&Arc<super::executions::output::OutputChannel>> {
+        self.named_output.get()
+    }
+
+    /// Persist the actual armed attempts of a caller-addressed execution.
+    pub(crate) async fn record_named_send(
+        &self,
+        target: &RoutingTarget,
+        oauth: Option<&super::oauth::ModelStamp>,
+    ) -> Result<(), ErrorCode> {
+        if let Some(output) = self.named_output() {
+            output.record_possible_attempts(&self.service, self).await?;
+            self.with_send_authority(|view| self.validate_oauth_model(view, target, oauth))?;
+        }
+        Ok(())
+    }
+
+    pub(in crate::tenancy) fn named_selection(&self) -> Option<&OrderedCandidateSelection> {
+        self.submission.binding.selection.as_ref()
+    }
+
+    pub(crate) fn check_named_delivery(
+        &self,
+    ) -> crate::gateway::error::Result<&Arc<super::executions::output::OutputChannel>> {
+        self.check_delivery().map_err(|code| self.reject(code))?;
+        self.named_output()
+            .ok_or(crate::gateway::error::BitrouterError::UpstreamUnavailable)
     }
 
     pub(crate) fn installation_id(&self) -> &InstallationId {
@@ -1019,6 +1109,21 @@ fn authorize_route(
         }
     }
     Ok(())
+}
+
+pub(super) fn bearer(headers: &HeaderMap) -> Result<&str, Failure> {
+    let authorization = one_header(headers, "authorization")?
+        .ok_or_else(|| Failure::from(ErrorCode::Unauthorized))?;
+    let (scheme, token) = authorization
+        .split_once(' ')
+        .ok_or_else(|| Failure::from(ErrorCode::Unauthorized))?;
+    if !scheme.eq_ignore_ascii_case("bearer")
+        || token.is_empty()
+        || token.bytes().any(|b| b.is_ascii_whitespace())
+    {
+        return Err(ErrorCode::Unauthorized.into());
+    }
+    Ok(token)
 }
 
 fn one_header<'a>(headers: &'a HeaderMap, name: &str) -> Result<Option<&'a str>, Failure> {

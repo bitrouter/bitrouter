@@ -1881,6 +1881,10 @@ fences new authority while the actor owns the transaction.
 
 ## Shared request identity
 
+The proposed [Executions contract](../executions/README.md) defines a separate
+caller-addressed resource family under `/v1beta/executions`. The shared and
+strict tenant identity rules below continue to apply to their existing endpoints.
+
 This section applies to the shared gateway profile. The exclusively owned local
 [tenant dispatch profile](#strict-tenant-dispatch-binding) has its own execution
 response identity and does not acquire these idempotency semantics.

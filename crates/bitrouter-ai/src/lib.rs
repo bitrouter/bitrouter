@@ -22,6 +22,7 @@ pub mod artifact;
 pub mod control;
 pub mod decisions;
 pub mod eval;
+pub mod executions;
 pub mod gateway;
 pub mod policy;
 pub mod protocol;

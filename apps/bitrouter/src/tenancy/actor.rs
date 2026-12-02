@@ -62,6 +62,7 @@ pub(super) enum Job {
     },
     Directory(super::directory::Read),
     Receipt(Arc<super::receipts::owner::Owner>),
+    NamedClaim(Box<super::executions::claim::Job>),
     OrderedIntent(super::receipts::ordered::IntentJob),
     ReceiptRead(super::receipts::read::Read),
     Continuation(Box<super::continuation::http::Job>),

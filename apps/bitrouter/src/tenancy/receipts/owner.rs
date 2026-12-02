@@ -19,7 +19,14 @@ pub(in crate::tenancy) struct Identity {
     pub execution: ExecutionId,
     pub correlation: CorrelationId,
     pub revision: RevisionId,
+    pub named: bool,
     pub ordered: Option<(bitrouter_ai::tenancy::ordered::AcceptedSelection, u8)>,
+}
+
+#[derive(Default)]
+pub(in crate::tenancy) struct NamedLifecycle {
+    pub first_output_at: std::sync::OnceLock<chrono::DateTime<chrono::Utc>>,
+    pub terminal_at: std::sync::OnceLock<chrono::DateTime<chrono::Utc>>,
 }
 
 enum Phase {
@@ -36,6 +43,7 @@ enum Phase {
 
 pub(crate) struct Owner {
     pub(in crate::tenancy) identity: Identity,
+    pub(in crate::tenancy) named_lifecycle: Option<NamedLifecycle>,
     pub(in crate::tenancy) intent: std::sync::OnceLock<Arc<super::ordered::intent::Intent>>,
     pub(in crate::tenancy) intent_ready: std::sync::atomic::AtomicBool,
     pub(in crate::tenancy) observation: crate::telemetry::receipt_latency::Timing,
@@ -79,6 +87,7 @@ impl Owner {
     ) -> Arc<Self> {
         let (deadline, cancelled, settings, observation) = observed_deadline;
         Arc::new(Self {
+            named_lifecycle: identity.named.then(NamedLifecycle::default),
             identity,
             intent: std::sync::OnceLock::new(),
             intent_ready: std::sync::atomic::AtomicBool::new(false),
@@ -336,6 +345,13 @@ impl Owner {
             .is_ok_and(|state| matches!(*state, Phase::Durable(_)))
     }
 
+    pub(in crate::tenancy) fn committed_terminal(&self) -> Option<Arc<Terminal>> {
+        match &*self.phase.lock().ok()? {
+            Phase::Durable(terminal) => Some(terminal.clone()),
+            _ => None,
+        }
+    }
+
     /// The first terminal proposal owns classification. Later disconnects join it
     /// and cannot rewrite provider facts after commit has begun.
     fn begin(self: &Arc<Self>, outcome: Outcome, join: bool) -> Result<(), ErrorCode> {
@@ -468,7 +484,7 @@ impl Owner {
             }
         }
     }
-    async fn wait_failure(&self) -> ErrorCode {
+    pub(in crate::tenancy) async fn wait_failure(&self) -> ErrorCode {
         loop {
             let notified = self.changed.notified();
             tokio::pin!(notified);
@@ -587,6 +603,10 @@ impl Owner {
         } else {
             ReceiptState::Incomplete
         };
+        let terminal_at = chrono::Utc::now();
+        let recorded_at = terminal_at
+            .to_rfc3339_opts(chrono::SecondsFormat::Secs, true)
+            .try_into()?;
         let terminal = if let Some((selection, attempt_limit)) = &self.identity.ordered {
             anyhow::ensure!(auxiliary.is_empty(), "ordered receipt auxiliary work");
             anyhow::ensure!(
@@ -633,9 +653,7 @@ impl Owner {
                 outcome: if unknown { Outcome::Unknown } else { outcome },
                 attempts,
                 usage: frozen.usage,
-                recorded_at: chrono::Utc::now()
-                    .to_rfc3339_opts(chrono::SecondsFormat::Secs, true)
-                    .try_into()?,
+                recorded_at,
             };
             let document = frozen.usage_evidence.document(&receipt);
             Terminal::Ordered(Arc::new(super::ordered::CandidateV2::new(
@@ -660,9 +678,7 @@ impl Owner {
                 outcome,
                 attempts: frozen.attempts,
                 usage: frozen.usage,
-                recorded_at: chrono::Utc::now()
-                    .to_rfc3339_opts(chrono::SecondsFormat::Secs, true)
-                    .try_into()?,
+                recorded_at,
             };
             Terminal::Strict(Arc::new(
                 Candidate::captured(
@@ -686,6 +702,12 @@ impl Owner {
             matches!(*phase, Phase::Queued(_)),
             "receipt terminal phase conflict"
         );
+        if let Some(lifecycle) = &self.named_lifecycle {
+            lifecycle
+                .terminal_at
+                .set(terminal_at)
+                .map_err(|_| anyhow::anyhow!("named terminal already prepared"))?;
+        }
         *phase = Phase::Prepared(candidate.clone());
         Ok(candidate)
     }

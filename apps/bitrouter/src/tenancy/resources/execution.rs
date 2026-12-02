@@ -444,6 +444,33 @@ impl RetainedRoute {
         self.data.require_capabilities()
     }
 
+    pub(in crate::tenancy) fn require_native_execution(
+        &self,
+        inbound: &ApiProtocol,
+    ) -> std::result::Result<(), ErrorCode> {
+        let permitted = |index: &usize| {
+            self.data
+                .candidates
+                .get(*index)
+                .is_some_and(|candidate| candidate.target.api_protocol == *inbound)
+        };
+        let supported = if let Some(ordered) = &self.ordered {
+            ordered.candidates.iter().all(permitted)
+        } else {
+            self.data
+                .chains
+                .iter()
+                .filter(|chain| &chain.inbound == inbound)
+                .flat_map(|chain| &chain.candidates)
+                .all(permitted)
+        };
+        if supported {
+            Ok(())
+        } else {
+            Err(ErrorCode::CapabilityMismatch)
+        }
+    }
+
     /// Configuration defaults enter canonical fields before routing, accounting
     /// or rendering. Explicit request values win; Decisions has no generation
     /// fields. The compiler-v1 retained bytes remain compatible on disk.
