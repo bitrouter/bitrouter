@@ -3,10 +3,10 @@ use super::*;
 #[derive(Serialize)]
 pub(super) struct Case {
     name: String,
-    schema: String,
+    pub(super) schema: String,
     document: Value,
     schema_valid: bool,
-    semantic_valid: bool,
+    pub(super) semantic_valid: bool,
 }
 
 fn push<T: DeserializeOwned + Validate + JsonSchema>(

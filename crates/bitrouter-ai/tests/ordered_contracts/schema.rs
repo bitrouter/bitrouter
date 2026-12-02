@@ -210,7 +210,19 @@ fn shared_schemas_require_dispatch_and_preserve_strict_bounds() -> TestResult {
 #[test]
 fn schema_qualification_fixtures_preserve_shape_and_semantic_boundaries() -> TestResult {
     let cases = fixtures::cases()?;
-    assert!(cases.len() > 200);
+    for (name, schema) in exported()? {
+        if schema["type"] != "object" {
+            continue;
+        }
+        for expected in [true, false] {
+            assert!(
+                cases
+                    .iter()
+                    .any(|case| case.schema == name && case.semantic_valid == expected),
+                "{name} has no fixture with semantic validity {expected}"
+            );
+        }
+    }
     if let Ok(path) = std::env::var("BITROUTER_ORDERED_SCHEMA_FIXTURES") {
         // Optional export for an independent JSON Schema validator; no new AI dependency.
         std::fs::write(
