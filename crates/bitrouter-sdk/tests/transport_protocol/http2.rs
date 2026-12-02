@@ -1,18 +1,10 @@
 use std::{convert::Infallible, sync::Arc};
 
 use axum::{body::Body, response::Response};
-use bitrouter_ai::{
-    decisions::DecisionRequest,
-    gateway::operator::{Command, CredentialImport, CredentialInput, Mutation},
-    protocol::{
-        chat_completions::ChatRequest, messages::MessagesRequest, responses::ResponsesRequest,
-    },
+use bitrouter_ai::protocol::{
+    chat_completions::ChatRequest, messages::MessagesRequest, responses::ResponsesRequest,
 };
-use bitrouter_sdk::{
-    error::Error,
-    gateway::execution::{Submission, SubmissionOptions},
-    stream::EventStream,
-};
+use bitrouter_sdk::{error::Error, stream::EventStream};
 use futures_util::StreamExt;
 use serde_json::Value;
 use tokio::sync::Barrier;
@@ -50,110 +42,6 @@ fn gateway(server: &server::Server) -> TestResult<GatewayClient> {
         Some(TOKEN),
         transport_options(HttpVersion::Http2PriorKnowledge),
     )?)
-}
-
-#[tokio::test]
-async fn h2c_preserves_json_apis_submission_metadata_and_reuses_the_pool() -> TestResult {
-    let decisions = json!({"model":"judge", "answers":[{"type":"predicate","name":null,"probability":0.75}],
-        "usage":{"input_tokens":4,"output_tokens":2,"total_tokens":6,
-            "input_tokens_details":{"cached_tokens":1,"cache_write_tokens":0},
-            "output_tokens_details":{"reasoning_tokens":1}}});
-    let mut submitted = server::json(chat_response())?;
-    submitted
-        .headers_mut()
-        .insert("x-bitrouter-execution-id", "execution-1".parse()?);
-    submitted
-        .headers_mut()
-        .insert("x-bitrouter-request-id", "request-1".parse()?);
-    submitted
-        .headers_mut()
-        .insert("location", "/v1/gateway/executions/execution-1".parse()?);
-    let server = server::serve(Version::HTTP_2, vec![
-        Some(server::json(chat_response())?),
-        Some(server::json(json!({"id":"message", "type":"message", "role":"assistant",
-            "model":"route", "content":[], "stop_reason":"end_turn",
-            "usage":{"input_tokens":3,"output_tokens":2}}))?),
-        Some(server::json(json!({"id":"response", "object":"response", "model":"route",
-            "status":"completed", "output":[]}))?),
-        Some(server::json(decisions.clone())?),
-        Some(server::json(json!({"object":"list", "data":[{"id":"route", "object":"model", "providers":["one"]}]}))?),
-        Some(server::json(json!({"status":"ok"}))?),
-        Some(Response::new(Body::from("requests_total 1\n"))),
-        Some(submitted),
-    ]).await?;
-    let client = gateway(&server)?;
-    assert_eq!(
-        client.chat_completions(&chat_request(false)?).await?.id,
-        "chat"
-    );
-    let cloned = client.clone();
-    assert_eq!(
-        cloned
-            .messages(&messages_request(false)?)
-            .await?
-            .usage
-            .input_tokens,
-        3
-    );
-    assert_eq!(
-        client.responses(&responses_request(false)?).await?.id,
-        "response"
-    );
-    let request: DecisionRequest =
-        serde_json::from_value(json!({"model":"judge", "input":"evidence",
-        "questions":[{"type":"predicate","instructions":"Is it correct?"}]}))?;
-    assert_eq!(
-        serde_json::to_value(client.decisions(&request).await?)?,
-        decisions
-    );
-    assert_eq!(client.models().await?.data[0].providers, vec!["one"]);
-    assert_eq!(cloned.health().await?.status, "ok");
-    assert_eq!(client.metrics().await?, "requests_total 1\n");
-    let submission = client
-        .submit_chat_completions(
-            &chat_request(false)?,
-            &SubmissionOptions {
-                correlation_id: Some("request-1".into()),
-                idempotency_key: Some("once".into()),
-                ..Default::default()
-            },
-        )
-        .await?;
-    let Submission::Response { response, metadata } = submission else {
-        return Err("expected first submission response".into());
-    };
-    assert_eq!(response.id, "chat");
-    assert_eq!(metadata.execution_id, "execution-1");
-    let records = server.records.lock().await;
-    assert_eq!(records.len(), 8);
-    assert_eq!(
-        records.iter().map(|r| r.path.as_str()).collect::<Vec<_>>(),
-        vec![
-            "/prefix/v1/chat/completions",
-            "/prefix/v1/messages",
-            "/prefix/v1/responses",
-            "/prefix/v1/decisions",
-            "/prefix/v1/models",
-            "/prefix/health",
-            "/prefix/metrics",
-            "/prefix/v1/chat/completions",
-        ]
-    );
-    for record in records.iter() {
-        assert_eq!(record.version, Version::HTTP_2);
-        assert_eq!(
-            record.connection, records[0].connection,
-            "clones must share the h2 pool"
-        );
-        assert_eq!(record.headers["authorization"], format!("Bearer {TOKEN}"));
-    }
-    assert_eq!(records[0].method, "POST");
-    assert_eq!(
-        serde_json::from_slice::<Value>(&records[0].body)?["messages"][0]["extra_content"]["native"],
-        "retain"
-    );
-    assert_eq!(records[7].headers["idempotency-key"], "once");
-    Ok(())
 }
 
 fn gated_sse(first: String, last: &'static str, gate: Arc<Barrier>) -> TestResult<Response> {
@@ -236,70 +124,6 @@ async fn h2c_multiplexes_incremental_streams_and_a_read_on_one_connection() -> T
             .iter()
             .all(|r| r.version == Version::HTTP_2 && r.connection == records[0].connection)
     );
-    Ok(())
-}
-
-#[tokio::test]
-async fn h2c_lost_mutations_are_not_retried_and_operator_lookup_is_explicit() -> TestResult {
-    let server = server::serve(
-        Version::HTTP_2,
-        vec![
-            None,
-            None,
-            Some(server::json(
-                json!({"status":"unresolved","operation_id":"op"}),
-            )?),
-        ],
-    )
-    .await?;
-    assert!(matches!(
-        gateway(&server)?
-            .chat_completions(&chat_request(false)?)
-            .await,
-        Err(Error::Transport(_))
-    ));
-    let operator = OperatorClient::with_options(
-        &format!("{}/prefix/operator/v1", server.endpoint),
-        TOKEN,
-        operator_options(HttpVersion::Http2PriorKnowledge),
-    )?;
-    let mutation = Mutation {
-        operation_id: "op".into(),
-        command: Command::ImportCredential(CredentialImport {
-            provider: "fixture".into(),
-            account: "default".into(),
-            resource_pool_id: "pool".into(),
-            expected_version: None,
-            credential: CredentialInput::ApiKey {
-                value: "secret".into(),
-            },
-        }),
-    };
-    assert!(matches!(operator.apply(&mutation).await,
-        Err(Error::OperatorUnknown { operation_id, .. }) if operation_id == "op"));
-    assert_eq!(
-        server.records.lock().await.len(),
-        2,
-        "no replay after lost replies"
-    );
-    assert!(matches!(
-        operator.operation("op").await?,
-        OperationLookup::Unresolved { .. }
-    ));
-    let records = server.records.lock().await;
-    assert_eq!(records.len(), 3);
-    assert!(records.iter().all(|r| r.version == Version::HTTP_2));
-    assert_eq!(records[1].method, "POST");
-    assert_eq!(records[1].path, "/prefix/operator/v1/mutations");
-    assert_eq!(
-        records[1].headers["authorization"],
-        format!("Bearer {TOKEN}")
-    );
-    assert_eq!(
-        serde_json::from_slice::<Value>(&records[1].body)?["operation_id"],
-        "op"
-    );
-    assert_eq!(records[1].connection, records[2].connection);
     Ok(())
 }
 

@@ -4,7 +4,7 @@ These consumers extend the existing execution owner and authority transaction
 actor. They add no public endpoint, public authority type, service or Cargo
 feature. Dispatch and strict receipts require the opt-in, single-instance Unix SQLite
 profile and live authority, storage and admission fences. See the
-[tenancy API](../specs/service-api/README.md#tenancy-api) for public formats.
+[tenancy API](../specs/control/README.md#tenant-administration) for public formats.
 Functional behavior does not itself establish performance qualification.
 
 ## OAuth credential lineage

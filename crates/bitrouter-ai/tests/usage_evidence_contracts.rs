@@ -1,7 +1,5 @@
 use bitrouter_ai::tenancy::{
-    execution::ExecutionReceipt,
-    usage_evidence::{ExecutionUsageEvidence, UsageEvidenceCapabilities},
-    validation::Validate,
+    execution::ExecutionReceipt, usage_evidence::ExecutionUsageEvidence, validation::Validate,
 };
 use serde_json::{Value, json};
 type TestResult = Result<(), Box<dyn std::error::Error>>;
@@ -139,40 +137,24 @@ fn rejects_forged_order_duplicate_dimensions_unknown_fields_and_unsupported_vers
     assert!(!valid(duplicate));
 }
 #[test]
-fn v1_receipt_rejects_evidence_fields_and_new_capabilities_are_separate() -> TestResult {
-    let capabilities = UsageEvidenceCapabilities::new("installation".try_into()?);
-    capabilities.validate()?;
+fn v1_receipt_rejects_evidence_fields() -> TestResult {
     let receipt = json!({"dispatch":{"mode":"strict"},"installation_id":"installation","tenant_id":"tenant","principal_id":"principal","execution_id":"execution","correlation_id":"correlation","execution_revision":"revision","state":"unknown","outcome":"unknown","attempts":[],"usage":{"input_tokens":null,"output_tokens":null,"cache_read_tokens":null,"cache_write_tokens":null,"reasoning_tokens":null,"provenance":"unknown","complete":false},"recorded_at":"2026-10-25T00:00:00Z"});
     serde_json::from_value::<ExecutionReceipt>(receipt.clone())?.validate()?;
     let mut widened = receipt;
     widened["usage_evidence"] = document();
     assert!(serde_json::from_value::<ExecutionReceipt>(widened).is_err());
-    assert!(
-        serde_json::from_value::<bitrouter_ai::tenancy::operation::TenantCapabilities>(
-            serde_json::to_value(capabilities)?
-        )
-        .is_err()
-    );
     Ok(())
 }
 #[cfg(feature = "schema")]
 #[test]
-fn dedicated_packaged_schemas_are_the_exported_schemas() -> TestResult {
-    for (exported, packaged) in [
-        (
-            serde_json::to_value(schemars::schema_for!(ExecutionUsageEvidence))?,
-            include_str!("../src/tenancy/usage_evidence/execution.schema.json"),
-        ),
-        (
-            serde_json::to_value(schemars::schema_for!(UsageEvidenceCapabilities))?,
-            include_str!("../src/tenancy/usage_evidence/capabilities.schema.json"),
-        ),
-    ] {
-        let packaged: Value = serde_json::from_str(packaged)?;
-        assert_eq!(exported["properties"], packaged["properties"]);
-        assert_eq!(exported["required"], packaged["required"]);
-        assert_eq!(exported["additionalProperties"], json!(false));
-    }
+fn execution_evidence_schema_matches_its_packaged_contract() -> TestResult {
+    let exported = serde_json::to_value(schemars::schema_for!(ExecutionUsageEvidence))?;
+    let packaged: Value = serde_json::from_str(include_str!(
+        "../src/tenancy/usage_evidence/execution.schema.json"
+    ))?;
+    assert_eq!(exported["properties"], packaged["properties"]);
+    assert_eq!(exported["required"], packaged["required"]);
+    assert_eq!(exported["additionalProperties"], json!(false));
     Ok(())
 }
 

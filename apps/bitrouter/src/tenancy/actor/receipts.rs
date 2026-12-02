@@ -206,12 +206,13 @@ impl Worker {
 }
 
 impl Worker {
+    #[cfg(test)]
     pub(super) async fn read_receipt(
         &self,
         read: &crate::tenancy::receipts::read::Read,
         control: &Control,
     ) -> Result<Vec<u8>, Failure> {
-        use crate::tenancy::receipts::read::authorize;
+        use crate::tenancy::receipts::authorize_read;
         let check = || {
             control
                 .check_read()
@@ -224,7 +225,7 @@ impl Worker {
                     if state.installation != read.installation {
                         return Err(ErrorCode::CapabilityMismatch);
                     }
-                    authorize(state, &read.caller, &read.tenant)
+                    authorize_read(state, &read.caller, &read.tenant)
                 })
                 .map_err(Failure::from)
         };

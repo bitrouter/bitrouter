@@ -1,5 +1,6 @@
 //! Typed, target-bound management commands and their versioned identity digest.
 
+use bitrouter_ai::control::deployment::DeploymentPut;
 use bitrouter_ai::tenancy::{
     authority::{
         AuditReaderCreate, BindingPut, CredentialCreate, PrincipalPut, TenantPut, TenantState,
@@ -22,9 +23,12 @@ pub(super) enum Command {
     Detach(TenantId, BindingId, Mutation),
     Revoke(TenantId, CredentialId, Mutation),
     Configuration(TenantId, ConfigurationPut),
+    Deployment(TenantId, DeploymentPut),
     Activate(TenantId, Activation),
     Resource(TenantId, ResourcePut),
     RevokeResource(TenantId, ResourceRevoke),
+    PoolResource(ResourcePut),
+    PoolRevokeResource(ResourceRevoke),
 }
 
 impl Command {
@@ -37,9 +41,10 @@ impl Command {
             Self::AuditReader(_, body) => body.validate(),
             Self::Detach(_, _, body) | Self::Revoke(_, _, body) => body.validate(),
             Self::Configuration(_, body) => body.validate(),
+            Self::Deployment(_, body) => body.validate(),
             Self::Activate(_, body) => body.validate(),
-            Self::Resource(_, body) => body.validate(),
-            Self::RevokeResource(_, body) => body.validate(),
+            Self::Resource(_, body) | Self::PoolResource(body) => body.validate(),
+            Self::RevokeResource(_, body) | Self::PoolRevokeResource(body) => body.validate(),
         }
     }
 
@@ -52,9 +57,10 @@ impl Command {
             Self::AuditReader(_, body) => &body.operation_id,
             Self::Detach(_, _, body) | Self::Revoke(_, _, body) => &body.operation_id,
             Self::Configuration(_, body) => &body.operation_id,
+            Self::Deployment(_, body) => &body.configuration.operation_id,
             Self::Activate(_, body) => &body.operation_id,
-            Self::Resource(_, body) => &body.operation_id,
-            Self::RevokeResource(_, body) => &body.operation_id,
+            Self::Resource(_, body) | Self::PoolResource(body) => &body.operation_id,
+            Self::RevokeResource(_, body) | Self::PoolRevokeResource(body) => &body.operation_id,
         }
     }
 
@@ -67,15 +73,34 @@ impl Command {
             Self::AuditReader(_, body) => &body.installation_id,
             Self::Detach(_, _, body) | Self::Revoke(_, _, body) => &body.installation_id,
             Self::Configuration(_, body) => &body.installation_id,
+            Self::Deployment(_, body) => &body.configuration.installation_id,
             Self::Activate(_, body) => &body.installation_id,
-            Self::Resource(_, body) => &body.installation_id,
-            Self::RevokeResource(_, body) => &body.installation_id,
+            Self::Resource(_, body) | Self::PoolResource(body) => &body.installation_id,
+            Self::RevokeResource(_, body) | Self::PoolRevokeResource(body) => &body.installation_id,
         }
     }
 
     pub fn safety(&self) -> bool {
-        matches!(self, Self::Revoke(..) | Self::RevokeResource(..))
-            || matches!(self, Self::Tenant(_, body) if body.state != TenantState::Active && body.expected_revision.is_some())
+        matches!(
+            self,
+            Self::Revoke(..) | Self::RevokeResource(..) | Self::PoolRevokeResource(..)
+        ) || matches!(self, Self::Tenant(_, body) if body.state != TenantState::Active && body.expected_revision.is_some())
+    }
+
+    pub fn resource_put(&self) -> Option<(Option<&TenantId>, &ResourcePut)> {
+        match self {
+            Self::Resource(tenant, body) => Some((Some(tenant), body)),
+            Self::PoolResource(body) => Some((None, body)),
+            _ => None,
+        }
+    }
+
+    pub fn resource_revoke(&self) -> Option<(Option<&TenantId>, &ResourceRevoke)> {
+        match self {
+            Self::RevokeResource(tenant, body) => Some((Some(tenant), body)),
+            Self::PoolRevokeResource(body) => Some((None, body)),
+            _ => None,
+        }
     }
 
     pub fn digest(&self, principal: &PrincipalId) -> anyhow::Result<String> {
@@ -90,6 +115,18 @@ impl Command {
                 "POST",
                 "resource.revoke",
                 json!({"tenant_id": tenant}),
+                serde_json::to_value(body)?,
+            ),
+            Self::PoolResource(body) => (
+                "PUT",
+                "pool.resource.put",
+                json!({"pool_id": body.key.owner_id}),
+                serde_json::to_value(body)?,
+            ),
+            Self::PoolRevokeResource(body) => (
+                "DELETE",
+                "pool.resource.revoke",
+                json!({"pool_id": body.reference.owner_id}),
                 serde_json::to_value(body)?,
             ),
             Self::Tenant(tenant, body) => (
@@ -137,6 +174,12 @@ impl Command {
             Self::Configuration(tenant, body) => (
                 "POST",
                 "configuration.create",
+                json!({"tenant_id": tenant}),
+                serde_json::to_value(body)?,
+            ),
+            Self::Deployment(tenant, body) => (
+                "PUT",
+                "deployment.publish",
                 json!({"tenant_id": tenant}),
                 serde_json::to_value(body)?,
             ),

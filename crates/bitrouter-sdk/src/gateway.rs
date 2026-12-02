@@ -1,10 +1,8 @@
 //! Explicit HTTP access to an independently running gateway.
 
 mod eval;
-pub mod execution;
 pub mod executions;
 pub mod reply;
-pub mod tenancy;
 
 use std::time::Duration;
 
@@ -23,10 +21,42 @@ use serde::{Serialize, de::DeserializeOwned};
 use url::Url;
 
 use crate::{
-    error::{Error, Result},
+    error::{Error, Result, ServiceFailure},
     stream::{EventStream, Protocol},
     transport,
 };
+
+struct ResponseEvidence {
+    status: u16,
+    headers: header::HeaderMap,
+}
+
+impl ResponseEvidence {
+    pub fn new(response: &Response) -> Self {
+        Self {
+            status: response.status().as_u16(),
+            headers: response.headers().clone(),
+        }
+    }
+
+    pub fn failure(self, error: Error) -> Error {
+        Error::Service(Box::new(ServiceFailure {
+            status: self.status,
+            headers: self.headers,
+            body: None,
+            body_error: Some(error),
+        }))
+    }
+}
+
+fn reject_existing(response: Response) -> Result<Response> {
+    if response.status() == reqwest::StatusCode::ACCEPTED {
+        return Err(ResponseEvidence::new(&response).failure(Error::Response(
+            "HTTP 202 does not contain native model output",
+        )));
+    }
+    Ok(response)
+}
 
 /// HTTP protocol selection for ordinary requests and SSE streams.
 ///
@@ -218,7 +248,7 @@ impl GatewayClient {
             .send()
             .await
             .map_err(Error::transport)?;
-        let response = execution::reject_existing(response)?;
+        let response = reject_existing(response)?;
         self.json(response).await
     }
 
@@ -245,7 +275,7 @@ impl GatewayClient {
             .send()
             .await
             .map_err(Error::transport)?;
-        let response = execution::reject_existing(response)?;
+        let response = reject_existing(response)?;
         let response = transport::successful(response, self.options.max_response_bytes).await?;
         if !transport::has_content_type(&response, "text/event-stream") {
             return Err(Error::Response("expected text/event-stream"));

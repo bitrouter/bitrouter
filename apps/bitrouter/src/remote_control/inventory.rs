@@ -42,12 +42,12 @@ fn output_schema<T: JsonSchema>() -> serde_json::Value {
 }
 
 macro_rules! action {
-    ($variant:ident, $path:literal, $cli:literal, $admin:literal, $input:ty, $output:ty) => {
+    ($variant:ident, $cli:literal, $admin:literal, $input:ty, $output:ty) => {
         ControlActionSpec {
             action: Action::$variant,
             id: Action::$variant.id(),
             version: Action::$variant.version(),
-            path: concat!("/control/v1", $path),
+            path: Action::$variant.path(),
             scope: Action::$variant.required_scope(),
             cli_leaf: $cli,
             requires_administration: $admin,
@@ -63,7 +63,7 @@ pub const ACTIONS: &[ControlActionSpec] = &[
         action: Action::Reload,
         id: Action::Reload.id(),
         version: Action::Reload.version(),
-        path: "/control/v1/reload",
+        path: Action::Reload.path(),
         scope: Action::Reload.required_scope(),
         cli_leaf: "reload",
         requires_administration: false,
@@ -73,7 +73,6 @@ pub const ACTIONS: &[ControlActionSpec] = &[
     },
     action!(
         Status,
-        "/status",
         "status",
         false,
         EmptyInput,
@@ -81,7 +80,6 @@ pub const ACTIONS: &[ControlActionSpec] = &[
     ),
     action!(
         Models,
-        "/models",
         "models",
         false,
         ModelsInput,
@@ -89,7 +87,6 @@ pub const ACTIONS: &[ControlActionSpec] = &[
     ),
     action!(
         Route,
-        "/route/preview",
         "route",
         false,
         bitrouter_ai::control::route::RouteInput,
@@ -97,7 +94,6 @@ pub const ACTIONS: &[ControlActionSpec] = &[
     ),
     action!(
         Requests,
-        "/requests",
         "requests",
         false,
         bitrouter_ai::control::requests::RequestFilters,
@@ -105,7 +101,6 @@ pub const ACTIONS: &[ControlActionSpec] = &[
     ),
     action!(
         Providers,
-        "/providers",
         "providers list",
         true,
         EmptyInput,
@@ -113,7 +108,6 @@ pub const ACTIONS: &[ControlActionSpec] = &[
     ),
     action!(
         Observe,
-        "/observe/status",
         "observe status",
         true,
         EmptyInput,
@@ -121,7 +115,6 @@ pub const ACTIONS: &[ControlActionSpec] = &[
     ),
     action!(
         PolicyStatus,
-        "/policy/status",
         "policy status",
         true,
         bitrouter_ai::control::administration::PolicyInput,
@@ -129,7 +122,6 @@ pub const ACTIONS: &[ControlActionSpec] = &[
     ),
     action!(
         PolicyShow,
-        "/policy/show",
         "policy show",
         true,
         bitrouter_ai::control::administration::PolicyInput,
@@ -137,7 +129,6 @@ pub const ACTIONS: &[ControlActionSpec] = &[
     ),
     action!(
         Agents,
-        "/agents",
         "agents list",
         true,
         EmptyInput,
@@ -160,21 +151,21 @@ pub struct ControlResourceSpec {
 pub const RESOURCES: &[ControlResourceSpec] = &[
     ControlResourceSpec {
         id: "capabilities",
-        path: "/control/v1/capabilities",
+        path: "/v1beta/control/capabilities",
         scope: ControlScope::Read,
         cli_leaf: None,
         requires_reload: false,
     },
     ControlResourceSpec {
         id: "state",
-        path: "/control/v1/state",
+        path: "/v1beta/control/diagnostics/configuration",
         scope: ControlScope::Read,
         cli_leaf: None,
         requires_reload: true,
     },
     ControlResourceSpec {
         id: "operation",
-        path: "/control/v1/operations/{request_id}",
+        path: "/v1beta/control/operations/{request_id}",
         scope: ControlScope::Reload,
         cli_leaf: Some("operations show"),
         requires_reload: true,

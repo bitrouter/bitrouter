@@ -5,7 +5,7 @@ use std::time::Duration;
 use anyhow::{Context, Result, bail, ensure};
 use bitrouter_ai::{
     artifact::DistributionProfile,
-    control::{ControlScope, PROTOCOL_VERSION, action::Action},
+    control::{ControlScope, Version, action::Action},
     decisions::DecisionRequest,
     protocol::{
         chat_completions::ChatRequest, messages::MessagesRequest, responses::ResponsesRequest,
@@ -120,8 +120,7 @@ async fn acceptance() -> Result<()> {
     }
 
     let capabilities = operator.capabilities().await?;
-    ensure!(capabilities.protocol == "bitrouter-control");
-    ensure!(capabilities.protocol_version == PROTOCOL_VERSION);
+    ensure!(capabilities.spec_version == Version::Beta1);
     ensure!(capabilities.scopes == [ControlScope::Read]);
     ensure!(
         capabilities

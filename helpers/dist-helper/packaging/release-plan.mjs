@@ -35,7 +35,7 @@ function project(plan) {
       const variants = [primary];
       if (pkg === 'bitrouter') {
         primary.profile = 'full';
-        for (const profile of ['gateway', 'gateway-shared']) {
+        for (const profile of ['gateway']) {
           const archive = `bitrouter-${profile}-${target}.${windows ? 'zip' : 'tar.gz'}`;
           variants.push({ profile, target, binary, archive, checksum: archive + '.sha256' });
         }

@@ -1,11 +1,16 @@
 # BitRouter configuration formats
 
-Status: **accepted, `configuration/1.0.0-beta.5`**.
+Status: **accepted, `configuration/1.0.0-beta.6`**.
+
+Beta.6 removes shared gateway and its separate Operator listener. Single-instance
+tenant authority and PostgreSQL remain supported. A former shared configuration
+or shared database layout requires an explicit migration before serving.
+
 The [schema generator constant](../../../apps/bitrouter/src/config/schema.rs)
 and schema annotation `x-bitrouter-spec-version` identify this contract.
 The schema URL identifies its software distribution.
 This is the format contract for
-`bitrouter.yaml`, its shared-process profile and Policy source loading.
+`bitrouter.yaml` and Policy source loading.
 The [Policy contract](../policy/README.md) governs portable routing policy files.
 MUST, MUST NOT, SHOULD and MAY express requirements on readers and writers.
 
@@ -112,8 +117,9 @@ managed resource rows. A retained DB resource in the same operator-pool
 namespace fails startup before import. Generic tenant resources and independent
 operator pools keep their existing authority and lifecycle rules. The entire
 catalog is startup-only, including key and admission membership changes.
-Descriptors, BYOK templates and request-local selection follow the
-[service contract](../service-api/README.md#file-configured-catalog-and-request-local-composition).
+When a tenant has no active configuration, its native API lists and serves
+catalog routes permitted by its current grants. Dispatch uses the configured
+candidate order, admission profiles and attempt limit.
 
 ### Process capacity
 
@@ -204,32 +210,10 @@ Expiration does not authorize inference replay or imply that cleanup, rollback
 or durable completion succeeded.
 
 Startup-only `tenancy.ordered_attempt_limit` is an integer from 1 through 64
-with default 8. It bounds a single ordered execution. A selection above the
-limit is rejected before provider work. The limit does not change ordinary
-dispatch limits, grants or routing defaults. See the
-[ordered dispatch contract](../service-api/README.md#ordered-static-dispatch).
-
-### Private generation adapter
-
-The optional startup-only `tenancy.private_adapter` pairs this installation
-with one operator-controlled adapter. It requires enabled tenancy and accepts
-an `audience`, one to eight exact `endpoints` at the same HTTPS origin, and a
-`key_env` naming an environment variable containing an unpadded base64url
-32-byte key. Omission disables pairing. Secrets stay in the environment and
-peer memory.
-
-Only actual generation sends using a static credential on profiled ordered
-routes to a configured URL receive a signed attempt claim. Provider-side input
-counting is unavailable for paired endpoints. The peer must check the audience, destination,
-body digest and expiry, and redeem the exact attempt against its own live
-authority before making an external call. The private transport does not
-follow redirects, retry or use environment proxies. Terminate TLS at the
-trusted adapter endpoint so that authenticated transport protects the body.
-Core accepts provider
-status only after authenticating the outcome against the same attempt. An
-adapter refusal, missing proof or indeterminate result stops fallback.
-For a streaming success, the authenticated headers admit the stream and the
-protocol decoder still requires a valid terminal.
+with default 8. It bounds explicit Executions targets and the number of funded,
+authorized candidates selected for a native request to the file catalog. An
+explicit target list above the limit is rejected before provider work. See the
+[Executions contract](../executions/README.md#submit-and-return-native-output).
 
 ### Provisioning authority and retained settings
 
@@ -245,7 +229,7 @@ Resource import is privileged startup input, read before listeners open. A
 relative import path is resolved against the process working directory, not the
 configuration directory or a tenant-selected directory. Omitting it does not
 delete imported revisions. Resource mutations and evidence use the
-[canonical tenancy API](../service-api/README.md#resource-provisioning).
+[Control API](../control/README.md#tenant-administration).
 
 Origin approval is a bounded list of at most 256 unique exact HTTP(S) origins,
 compared after origin normalization. It is not a URL-prefix or wildcard list:
@@ -273,36 +257,14 @@ and explicitly select a new resource/configuration revision for new weights.
 The [tenant routing guide](../../development/tenant-routing.md) describes
 dispatch ordering, rate limits, health and fallback.
 
-## Shared-process profile
-
-`gateway_state.mode: shared` must be selected literally before process-local
-configuration discovery. A database URL or environment interpolation does not
-implicitly select that mode. The selected process YAML has a narrower format
-than ordinary application YAML: it accepts `server` (`listen`, `log_level`,
-`skip_auth`), `database.url`, `gateway_state`, optional `telemetry` and
-`operator`, plus explicit `inherit_defaults: false` and
-`registry: {enabled: false}`. Provider routing, policies and credential authority
-are published independently; they cannot be injected as extra process keys.
-This profile is enforced by the
-[shared-process parser](../../../apps/bitrouter/src/config/shared_process.rs),
-not by treating the full application schema as sufficient validation.
-
-Environment references in shared YAML must be quoted string values. Bounds
-remain literal numbers. Shared-mode selection and field names cannot be
-substituted. The deployment key is an environment-variable reference, not its
-secret value. The [shared gateway guide](../../../skills/bitrouter/references/shared-gateway.md)
-contains a complete deployment example and current feature restrictions.
-
 ## Service policy source
 
 Local files and managed requests use the [Policy contract](../policy/README.md).
-Shared publication carries typed `model_policy`. Its ACL `policies` and
-principal `policy_id` fields govern access control independently.
 
 ## Persistent dataset selection
 
 The [service store contract](../service-api/README.md#resource-and-evidence-migration-and-rollback)
-selects exact current tenant/shared formats independently of YAML and Policy
+selects the current tenant format independently of YAML and Policy
 SemVer. Old datasets are refused even with Policy-free active heads. Validation
 does not authorize migration or adding a current marker to old data. New data
 locations/installation identity are explicit; failed opens never clear, rewrite
@@ -316,8 +278,7 @@ data/configuration/key copy, never a downgraded new store.
   all objects. Missing values retain declared defaults and units.
 - Reject unknown keys and duplicate mapping fields where the schema requires
   unique keys. Preserve source files on validation failure.
-- Select shared mode literally; reject an environment-selected mode, unknown
-  shared process key or routing authority embedded in that process document.
+- Reject the retired shared process configuration before starting the service.
 - Load Policy from the conventional file or an explicit path. Reject invalid
   references, unsupported versions and missing explicitly selected files.
 - Verify exact route, unknown-family fallback and default. Compilation preserves

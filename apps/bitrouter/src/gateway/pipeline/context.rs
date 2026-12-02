@@ -752,9 +752,6 @@ impl PipelineContext {
     /// can still estimate prompt tokens. The estimate is deliberately rough but
     /// should not collapse tool-heavy agent follow-up turns to `0`.
     fn prompt_text_chars(&self) -> u64 {
-        if let super::types::PipelineInput::GenerateContent(input) = self.input() {
-            return input.text_characters();
-        }
         let Some(prompt) = self.generation_prompt() else {
             return self
                 .decision_request()

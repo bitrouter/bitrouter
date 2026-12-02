@@ -8,41 +8,8 @@ The client requires the gateway origin and its own bearer credential.
 SQLite needs no feature. PostgreSQL/MySQL configuration requires `db-postgres` /
 `db-mysql`; both are included in the default distribution. Reduced builds report
 an unavailable selected backend before connecting.
-The opt-in `multi-instance` feature enables a separate shared foreground path for
-`serve`: a literal `gateway_state.mode: shared` process document selects it before
-local daemon/home discovery. It requires an initialized, published PostgreSQL
-namespace and rejects managed-child/compiled-extension hosting. See the
-[shared process configuration](../skills/bitrouter/references/shared-gateway.md).
-`start` and `restart` reject shared configurations before creating local daemon
-state or contacting an existing daemon. Shared services use foreground `serve`.
-`bitrouter shared init --config PROCESS.yaml --plan SEED.json --operator-id OPERATOR
---operation-id ID [--global-principals]` explicitly initializes both database
-schemas and atomically seeds a new namespace. The named PostgreSQL database and
-deployment key must already exist. `--plan -` reads JSON from stdin. A seed is
-limited to 2 MiB and 64 operations including its final publication; it uses the
-configured transaction deadline. Principal creation requires the explicit global
-flag because virtual principals are database-wide. This command does not use
-named contexts, local daemon discovery or a serving incarnation. After an
-uncertain response, retain the same actor, operation ID and identical plan;
-replay returns the original receipt without overwriting later configuration.
-See the [seed contract](../skills/bitrouter/references/shared-gateway.md#explicit-initialization).
-Remote shared administration uses the separate operator listener and SDK:
-`bitrouter shared apply --endpoint URL --token-env ENV --input MUTATION.json` submits
-one literal JSON mutation. `--input -` reads stdin; input is limited to 2 MiB
-and contains its caller-owned `operation_id`. No configuration or environment
-substitution occurs inside the input. Endpoint and token are checked before
-opening it. All remote shared commands require `multi-instance` and reject
-named contexts before discovery or input reads.
-
-`bitrouter shared operation --endpoint URL --token-env ENV --operation-id ID` reads
-one actor-scoped receipt. A successfully read `unresolved` result exits zero;
-it does not prove rollback and triggers no retry. The same target flags are
-required for `revision`, `tenant --id ID`, `resource --id ID`,
-`principal --id ID`, `credential --provider ID --account ID`, and
-`execution --id ID`. These commands read metadata only and never export secrets.
-After an unknown apply outcome, retain the original ID and private mutation and
-query that ID with the same actor. A failed lookup cannot resolve the earlier
-write. An output failure after a confirmed commit does not resubmit it.
+This release uses single-instance gateway authority. A configuration with
+`gateway_state.mode: shared` fails at startup.
 Foreground startup reads a selected file once with a 16 MiB bound. Local
 environment expansion is validated as local before daemon/home effects and the
 same parsed input becomes its configuration baseline.
@@ -231,7 +198,7 @@ Daemon-control subcommands (`stop`, `reload`, `status`) also accept `--socket <p
 
 ```console
 bitrouter context add workstation \
-  --endpoint https://router.example/control/v1 \
+  --endpoint https://router.example/v1beta/control \
   --token-env WORKSTATION_BITROUTER_TOKEN
 bitrouter context list
 bitrouter context show workstation
@@ -252,7 +219,7 @@ Contexts live in `contexts.toml` under `$BITROUTER_HOME`, or under
 `~/.bitrouter` when that variable is unset. They contain the endpoint and token
 environment-variable **name**, never the bearer value. Endpoints must use HTTPS;
 plain HTTP is accepted only for `localhost`/loopback, including an SSH-forwarded
-port. Host administration performs the `/control/v1/capabilities` handshake before its
+port. Host administration performs the `/v1beta/control/capabilities` handshake before its
 first action (and retains it for that command), follows no redirects, and
 never falls back to this computer's config, socket, or database after a remote
 error. A named context is the complete target: supported remote commands reject
@@ -297,7 +264,7 @@ existing CLI system-proxy behavior.
 
 ```console
 bitrouter context add resource-admin \
-  --endpoint https://router.example/control/v1 --token-env RESOURCE_ADMIN_TOKEN
+  --endpoint https://router.example/v1beta/control --token-env RESOURCE_ADMIN_TOKEN
 bitrouter --context resource-admin tenancy capabilities
 bitrouter tenancy capabilities --endpoint http://127.0.0.1:4358 --token-env RESOURCE_ADMIN_TOKEN
 bitrouter tenancy configuration validate --input draft.json
@@ -312,7 +279,7 @@ bitrouter --context resource-admin tenancy operation --installation-id install-a
 
 | Command | Input and effect |
 | --- | --- |
-| `tenancy capabilities` | One fresh `TenantCapabilities` read. No host-capabilities handshake or implicit submission follows. |
+| `tenancy capabilities` | Read the tenancy section of `GET /v1beta/control/capabilities`. |
 | `tenancy configuration validate --input FILE` | Local `ConfigurationPut` JSON shape, duplicate/unknown-field, reference-count and numeric-bound checks only. Rejects target/context flags. No authorization, resource lookup, compilation, CAS or dispatch check. |
 | `tenancy configuration apply --tenant ID --input FILE` | One `put_configuration` call. Prepares an immutable draft; does not activate it. |
 | `tenancy configuration read --installation-id ID --tenant ID --revision ID` | Reads exactly the requested retained revision under current grants. |
@@ -473,7 +440,7 @@ commands cannot reopen a provisioned authority store for writing.
 
 This listener is disabled by default, accepts loopback addresses only, and is
 never affected by inference `server.skip_auth`. Its typed HTTP actions live
-under `/control/v1`; it exposes neither an MCP origin nor remote ACP sessions.
+under [`/v1beta/control`](specs/control/README.md).
 Changes under `control:` are restart-only because they govern listener creation
 and binding.
 

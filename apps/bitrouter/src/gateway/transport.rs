@@ -1,7 +1,7 @@
 //! Bounded HTTP transport, separate from execution custody.
 //!
-//! Shared HTTP/1 connections serve one request. Local tenancy preserves reuse,
-//! admitting the next request only after the previous response has flushed.
+//! Local tenancy reuses connections and admits the next HTTP/1 request after
+//! the previous response has flushed.
 //! Optional HTTP/2 multiplexes bounded streams through the same Router.
 
 mod body;
@@ -34,9 +34,6 @@ use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 use tower::ServiceExt;
 
-#[cfg(feature = "multi-instance")]
-use crate::config::gateway_state::SharedGatewayConfig;
-
 use self::body::{Ingress, Output};
 use self::io::WriteDeadline;
 
@@ -59,23 +56,6 @@ pub(super) struct Limits {
     drain_timeout: Duration,
 }
 
-#[cfg(feature = "multi-instance")]
-impl From<&SharedGatewayConfig> for Limits {
-    fn from(config: &SharedGatewayConfig) -> Self {
-        Self {
-            connections: config.max_connections,
-            requests: config.local_max_in_flight,
-            reuse: false,
-            request_bytes: config.max_request_bytes,
-            header_timeout: Duration::from_millis(config.header_timeout_ms),
-            request_timeout: Duration::from_millis(config.request_timeout_ms),
-            write_timeout: Duration::from_millis(config.write_stall_timeout_ms),
-            #[cfg(test)]
-            drain_timeout: Duration::from_millis(config.drain_timeout_ms),
-        }
-    }
-}
-
 impl Limits {
     pub(crate) fn for_tenancy(config: &crate::config::tenancy::TenancyConfig) -> Self {
         Self {
@@ -88,16 +68,6 @@ impl Limits {
             write_timeout: Duration::from_secs(config.stream_idle_timeout_secs),
             #[cfg(test)]
             drain_timeout: Duration::from_secs(5),
-        }
-    }
-
-    #[cfg(feature = "multi-instance")]
-    pub fn for_operator(config: &SharedGatewayConfig, connections: usize) -> Self {
-        Self {
-            connections,
-            requests: connections,
-            request_bytes: 2 * 1024 * 1024,
-            ..Self::from(config)
         }
     }
 }

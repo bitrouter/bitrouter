@@ -16,7 +16,7 @@ pub trait Validate {
     fn validate(&self) -> Result<(), ValidationError>;
 }
 
-pub(super) fn require(condition: bool, message: &'static str) -> Result<(), ValidationError> {
+pub(crate) fn require(condition: bool, message: &'static str) -> Result<(), ValidationError> {
     if condition {
         Ok(())
     } else {
@@ -31,7 +31,7 @@ pub(super) fn text(value: &str, max: usize) -> Result<(), ValidationError> {
     )
 }
 
-pub(super) fn unique<T: Eq + std::hash::Hash>(
+pub(crate) fn unique<T: Eq + std::hash::Hash>(
     values: &[T],
     min: usize,
     max: usize,
@@ -112,7 +112,7 @@ pub(super) fn write_json(
 
 // `deserialize_with` without `default` makes nullable fields REQUIRED. Plain
 // Option<T> would silently accept an absent CAS precondition as explicit null.
-pub(super) fn nullable<'de, D, T>(deserializer: D) -> Result<Option<T>, D::Error>
+pub(crate) fn nullable<'de, D, T>(deserializer: D) -> Result<Option<T>, D::Error>
 where
     D: Deserializer<'de>,
     T: Deserialize<'de>,

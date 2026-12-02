@@ -685,20 +685,6 @@ impl Proof {
         Ok(())
     }
 
-    #[cfg(unix)]
-    pub(in crate::tenancy) fn install_rotation_overlap_for_test(
-        &self,
-        probe: Arc<super::actor::provider_technical::tests::RotationOverlap>,
-    ) -> Result<()> {
-        let mut slot = self
-            .rotation_overlap
-            .lock()
-            .map_err(|_| anyhow::anyhow!("rotation proof probe unavailable"))?;
-        ensure!(slot.is_none(), "rotation proof probe already installed");
-        *slot = Some(probe);
-        Ok(())
-    }
-
     /// Monotonic observations survive unrelated later jobs on the same writer.
     pub fn sql_counts_for_test(&self) -> (usize, usize) {
         (

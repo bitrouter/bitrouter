@@ -1,5 +1,4 @@
-//! Closed request-local defaults, bound before ordered submission. These are
-//! canonical values, not source-protocol extras or permission to use a feature.
+//! Closed canonical defaults retained with route configurations.
 
 use serde::{Deserialize, Deserializer, Serialize};
 use sha2::{Digest as _, Sha256};
@@ -11,66 +10,11 @@ use super::{
 };
 use crate::types::ReasoningEffort;
 
-mod envelope;
-
 /// Reserved ordered member for canonical and supplemental request-local defaults.
 pub const ENVELOPE_BODY_MEMBER: &str = "bitrouter_generation_defaults_envelope";
 /// The existing tenant ingress ceiling applies to the entire request body.
 /// This individual value cannot be larger; enclosing request bytes count too.
 pub const MAX_DEFAULTS_BYTES: usize = 16 * 1024 * 1024;
-
-/// Selection of the configuration generation-default layer for one ordered call.
-/// Neither choice changes execution budgets, capability checks or policy locks.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(rename_all = "snake_case")]
-pub enum ConfigurationDefaults {
-    /// Fill missing temperature and output tokens from retained configuration.
-    Apply,
-    /// Leave missing values absent until an existing later rule or renderer fills them.
-    PreserveAbsence,
-}
-
-/// Request-local defaults applied after caller protocol parsing.
-///
-/// Caller-owned extras suppress same-name defaults on every outbound protocol.
-/// Supplemental parameters use the existing store, parallel-tool-call and Chat
-/// stream-options promotion rules; all other values remain opaque provider JSON.
-/// This object grants no routing, credential or continuation authority.
-/// Select whether absent generation values receive configuration defaults.
-/// Caller and canonical values are preserved.
-#[derive(Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(deny_unknown_fields)]
-pub struct GenerationDefaultsEnvelope {
-    /// Format, exactly two.
-    #[serde(deserialize_with = "super::number::integer")]
-    #[cfg_attr(feature = "schema", schemars(range(min = 2, max = 2)))]
-    pub schema_version: u8,
-    /// Canonical defaults. An explicit null is invalid.
-    #[serde(
-        default,
-        deserialize_with = "present",
-        skip_serializing_if = "Option::is_none"
-    )]
-    #[cfg_attr(feature = "schema", schemars(with = "CanonicalGenerationDefaultsV1"))]
-    pub canonical: Option<CanonicalGenerationDefaultsV1>,
-    /// Protocol-independent defaults, including null and malformed special values.
-    /// Protected request controls, canonical names and the transport member
-    /// name are reserved. Nested names are unrestricted opaque data.
-    #[serde(deserialize_with = "envelope::supplemental")]
-    #[cfg_attr(feature = "schema", schemars(extend("propertyNames" = serde_json::json!({"not":{"enum":["model","messages","stream","temperature","top_p","max_tokens","reasoning_effort","top_k","seed","stop","presence_penalty","frequency_penalty",ENVELOPE_BODY_MEMBER]}}))))]
-    pub supplemental: std::collections::BTreeMap<String, serde_json::Value>,
-    /// Required selection of the retained configuration default layer.
-    pub configuration_defaults: ConfigurationDefaults,
-}
-
-impl std::fmt::Debug for GenerationDefaultsEnvelope {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("GenerationDefaultsEnvelope")
-            .finish_non_exhaustive()
-    }
-}
 
 /// Canonical preset defaults for one ordered request, without arbitrary fields.
 ///

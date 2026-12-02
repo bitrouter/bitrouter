@@ -807,6 +807,7 @@ impl Worker {
                     job.progress
                         .finish(result.map_err(|failure| failure.0.code));
                 }
+                #[cfg(test)]
                 Job::ReceiptRead(read) => {
                     let result = self
                         .supervise(
@@ -868,13 +869,12 @@ impl Worker {
                     let Message {
                         caller,
                         command,
-                        native_adapter_configured,
                         reply,
                     } = *message;
                     let operation = Some(command.operation_id().clone());
                     let result = self
                         .supervise(
-                            self.execute(&caller, &command, &control, native_adapter_configured),
+                            self.execute(&caller, &command, &control),
                             &control,
                             Instant::now() + crate::tenancy::MANAGEMENT_TIMEOUT,
                             Policy::Management,
@@ -1288,6 +1288,7 @@ impl Job {
                 }
             }
             Self::Receipt(owner) => owner.fail(ErrorCode::StorageUnavailable),
+            #[cfg(test)]
             Self::ReceiptRead(read) => {
                 let _ = read.reply.send(Err(ErrorCode::AuthorityUnavailable.into()));
             }

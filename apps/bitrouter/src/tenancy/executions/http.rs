@@ -186,6 +186,11 @@ async fn handle(service: &Service, request: Request) -> Result<Response, Rejecti
     };
     let lifecycle_read = operation_path == "lifecycle";
     let owner = Arc::new(Owner::resolve(service, request.headers(), operation).await?);
+    if matches!(operation, Operation::Submit)
+        && crate::tenancy::http::retired_execution_headers(request.headers())
+    {
+        return Err(invalid());
+    }
     let id = id.to_owned();
     let (parts, body) = request.into_parts();
     if matches!(operation, Operation::Read) {
@@ -305,6 +310,9 @@ async fn submit(
         return Err(invalid());
     }
 
+    if crate::tenancy::http::retired_execution_body(&value) {
+        return Err(invalid());
+    }
     // Beta support for typed text generation uses no server-side tool loop.
     if value.get("tools").is_some()
         || value.get("background").and_then(serde_json::Value::as_bool) == Some(true)
@@ -318,9 +326,7 @@ async fn submit(
             "Invalid native inference request.",
         )
     })?;
-    binding.validate_http_input(&input)?;
-    let model = &input.generation_prompt().ok_or_else(invalid)?.model;
-    let execution = match service.admit_execution(binding, model, &inbound).await {
+    let execution = match service.admit_http_input(binding, &input, &inbound).await {
         Ok(execution) => execution,
         Err(error) => {
             if let Some(winner) = lookup(service, &owner, &id).await? {

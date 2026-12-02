@@ -3,6 +3,10 @@
 //! This client never discovers local profiles, credentials, configuration or a
 //! daemon. Capability discovery does not replace the server's authorization.
 
+mod credentials;
+mod managed_resources;
+mod management;
+
 use crate::error::{Error, Result, ServiceFailure};
 use bitrouter_ai::control::action::Action;
 use bitrouter_ai::control::administration::PolicyInput;
@@ -11,10 +15,35 @@ use bitrouter_ai::control::reload::{OperationReport, ReloadInput};
 use bitrouter_ai::control::requests::RequestsReport;
 use bitrouter_ai::control::route::{RouteInput, RouteReport};
 use bitrouter_ai::control::status::StatusReport;
-use bitrouter_ai::control::{CapabilitiesReport, MIN_TOKEN_BYTES, PROTOCOL_VERSION, StateReport};
+use bitrouter_ai::control::{
+    CONTROL_SPEC_VERSION, CapabilitiesReport, MIN_TOKEN_BYTES, StateReport,
+};
+use bitrouter_ai::tenancy::identity::{OwnerId, TenantId};
 use serde::de::DeserializeOwned;
 use std::time::Duration;
 use url::{Host, Url};
+
+/// Owner namespace of a managed resource.
+#[derive(Debug, Clone, Copy)]
+pub enum ResourceOwner<'a> {
+    /// A tenant owns this resource.
+    Tenant(&'a TenantId),
+    /// This resource belongs to an installation-managed pool.
+    Pool(&'a OwnerId),
+}
+
+/// Named resource collection on the Control API.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ResourceCollection {
+    /// Write-only upstream credentials and their nonsecret status.
+    UpstreamCredentials,
+    /// Routes and profiled routes.
+    Routes,
+    /// Named policy documents.
+    Policies,
+    /// Installation-managed operational admission profiles.
+    AdmissionProfiles,
+}
 
 /// Explicit transport policy for the administration listener.
 #[derive(Debug, Clone)]
@@ -52,8 +81,7 @@ pub struct ControlClient {
 
 #[derive(serde::Deserialize)]
 struct CapabilityProtocol {
-    protocol: String,
-    protocol_version: u32,
+    spec_version: String,
 }
 
 impl ControlClient {
@@ -110,15 +138,10 @@ impl ControlClient {
             .await?;
         let header: CapabilityProtocol = serde_json::from_str(raw.get())
             .map_err(|_| Error::Response("invalid remote control protocol envelope"))?;
-        if header.protocol != "bitrouter-control" {
-            return Err(Error::Response(
-                "remote endpoint speaks an unsupported control protocol",
-            ));
-        }
-        if header.protocol_version != PROTOCOL_VERSION {
+        if header.spec_version != CONTROL_SPEC_VERSION {
             return Err(Error::ControlProtocolVersion {
-                server: header.protocol_version,
-                client: PROTOCOL_VERSION,
+                server: header.spec_version,
+                client: CONTROL_SPEC_VERSION,
             });
         }
         let report: CapabilitiesReport = serde_json::from_str(raw.get())
@@ -150,7 +173,7 @@ impl ControlClient {
 
     pub async fn state_report(&self) -> Result<StateReport> {
         self.require_resource("state").await?;
-        self.get("state", None).await
+        self.get("diagnostics/configuration", None).await
     }
 
     pub async fn state(&self) -> Result<bitrouter_ai::control::reload::ReloadState> {
@@ -160,7 +183,7 @@ impl ControlClient {
     pub async fn submit_reload(&self, input: &ReloadInput) -> Result<OperationReport> {
         self.require_action(Action::Reload).await?;
         self.require_resource("state").await?;
-        let url = self.action_url("reload")?;
+        let url = self.action_url(Action::Reload.path())?;
         self.send(self.http.post(url).bearer_auth(&self.token).json(input))
             .await
     }
@@ -212,17 +235,17 @@ impl ControlClient {
         &self,
     ) -> Result<bitrouter_ai::control::administration::ProvidersReport> {
         self.require_action(Action::Providers).await?;
-        self.get("providers", None).await
+        self.get(Action::Providers.path(), None).await
     }
 
     pub async fn agents(&self) -> Result<bitrouter_ai::control::administration::AgentsReport> {
         self.require_action(Action::Agents).await?;
-        self.get("agents", None).await
+        self.get(Action::Agents.path(), None).await
     }
 
     pub async fn observe(&self) -> Result<bitrouter_ai::control::administration::ObserveReport> {
         self.require_action(Action::Observe).await?;
-        self.get("observe/status", None).await
+        self.get(Action::Observe.path(), None).await
     }
 
     pub async fn policy(
@@ -232,10 +255,10 @@ impl ControlClient {
         input.validate().map_err(|_| {
             Error::Request("identifier must contain 1–256 bytes and no control characters")
         })?;
-        let (action, path) = if input.name.is_some() {
-            (Action::PolicyShow, "policy/show")
+        let action = if input.name.is_some() {
+            Action::PolicyShow
         } else {
-            (Action::PolicyStatus, "policy/status")
+            Action::PolicyStatus
         };
         self.require_action(action).await?;
         let mut query = vec![(
@@ -248,23 +271,23 @@ impl ControlClient {
         if let Some(name) = &input.name {
             query.push(("name", name.as_str()));
         }
-        self.get(path, Some(&query)).await
+        self.get(action.path(), Some(&query)).await
     }
 
     pub async fn status(&self) -> Result<StatusReport> {
         self.require_action(Action::Status).await?;
-        self.get("status", None).await
+        self.get(Action::Status.path(), None).await
     }
 
     pub async fn models(&self, provider: Option<&str>) -> Result<ModelsReport> {
         self.require_action(Action::Models).await?;
         let query = provider.map(|provider| vec![("provider", provider)]);
-        self.get("models", query.as_deref()).await
+        self.get(Action::Models.path(), query.as_deref()).await
     }
 
     pub async fn route(&self, input: &RouteInput) -> Result<RouteReport> {
         self.require_action(Action::Route).await?;
-        let url = self.action_url("route/preview")?;
+        let url = self.action_url(Action::Route.path())?;
         let request = self.http.post(url).bearer_auth(&self.token).json(input);
         self.send(request).await
     }
@@ -283,7 +306,7 @@ impl ControlClient {
         filters: &bitrouter_ai::control::requests::RequestFilters,
     ) -> Result<RequestsReport> {
         self.require_action(Action::Requests).await?;
-        let url = self.action_url("requests")?;
+        let url = self.action_url(Action::Requests.path())?;
         self.send(self.http.get(url).bearer_auth(&self.token).query(filters))
             .await
     }
@@ -295,6 +318,8 @@ impl ControlClient {
             .get(action.id())
             .is_some_and(|descriptor| {
                 descriptor.version == action.version()
+                    && descriptor.path == action.path()
+                    && descriptor.method == action.method()
                     && descriptor.required_scope == action.required_scope()
                     && capabilities.scopes.contains(&action.required_scope())
                     && (action != Action::Reload
@@ -375,15 +400,28 @@ impl ControlClient {
     }
 }
 
-/// Normalize an origin or `/control/v1` endpoint using the client's transport rules.
-/// Local profile selection remains the application's responsibility.
+/// Normalize an origin or `/v1beta/control` endpoint using the client's transport rules.
+/// Previously saved `/control/v1` host endpoints are normalized to the beta
+/// prefix. Local profile selection remains the application's responsibility.
 pub fn normalize_endpoint(endpoint: &str) -> Result<String> {
     parsed_endpoint(endpoint).map(|url| url.to_string())
 }
 
 fn parsed_endpoint(endpoint: &str) -> Result<Url> {
-    let mut url =
-        Url::parse(endpoint).map_err(|_| Error::Options("invalid control endpoint URL"))?;
+    let mut url = control_origin(endpoint)?;
+    match url.path().trim_end_matches('/') {
+        "" | "/v1beta/control" | "/control/v1" => url.set_path("/v1beta/control/"),
+        _ => {
+            return Err(Error::Options(
+                "remote control endpoint path must be empty or /v1beta/control",
+            ));
+        }
+    }
+    Ok(url)
+}
+
+pub(crate) fn control_origin(endpoint: &str) -> Result<Url> {
+    let url = Url::parse(endpoint).map_err(|_| Error::Options("invalid control endpoint URL"))?;
     if !url.username().is_empty() || url.password().is_some() {
         return Err(Error::Options(
             "remote control endpoint must not contain user information",
@@ -403,14 +441,6 @@ fn parsed_endpoint(endpoint: &str) -> Result<Url> {
             ));
         }
         _ => return Err(Error::Options("unsupported remote control URL scheme")),
-    }
-    match url.path().trim_end_matches('/') {
-        "" | "/control/v1" => url.set_path("/control/v1/"),
-        _ => {
-            return Err(Error::Options(
-                "remote control endpoint path must be empty or /control/v1",
-            ));
-        }
     }
     Ok(url)
 }

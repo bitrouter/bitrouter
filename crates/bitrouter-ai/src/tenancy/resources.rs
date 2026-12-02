@@ -16,7 +16,6 @@ use super::{
     authority::{OwnerKind, ResourceKey, ResourceKind},
     configuration::ResourceRef,
     identity::{AuthorityRevision, InstallationId, OperationId, RevisionId},
-    ordered::GenerationProtocol,
     validation::{Validate, ValidationError, bytes, nullable, require, text, unique},
 };
 
@@ -122,37 +121,6 @@ pub struct PolicySource {
     pub name: String,
 }
 
-/// Installed model-policy support, separate from resource-envelope versions.
-#[derive(Clone, Debug, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(deny_unknown_fields)]
-pub struct PolicyCapabilities {
-    /// Persistent installation being addressed.
-    pub installation_id: InstallationId,
-    /// Exact supported model-policy contract.
-    pub spec_version: crate::policy::SpecVersion,
-    /// Serving classification rubric/configuration digest for explicit routes.
-    pub classifier_digest: String,
-    /// Immutable provisioning is available with the installation wrapping key.
-    pub provisioning_enabled: bool,
-}
-
-impl Validate for PolicyCapabilities {
-    fn validate(&self) -> Result<(), ValidationError> {
-        require(
-            self.classifier_digest
-                .strip_prefix("sha256:")
-                .is_some_and(|value| {
-                    value.len() == 64
-                        && value
-                            .bytes()
-                            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
-                }),
-            "policy classifier digest",
-        )
-    }
-}
-
 impl Validate for PolicySource {
     fn validate(&self) -> Result<(), ValidationError> {
         self.status.validate()?;
@@ -249,31 +217,6 @@ pub struct ResourceStatus {
     pub head_revision: Option<RevisionId>,
     /// Revocation fences subsequent dispatch and reuse, including cached routes.
     pub revoked: bool,
-}
-
-/// Current provisioning capabilities; discovery does not grant resource authority.
-#[derive(Clone, Debug, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(deny_unknown_fields)]
-pub struct ResourceCapabilities {
-    /// Resource provisioning contract, exactly one.
-    #[serde(deserialize_with = "super::number::integer")]
-    #[cfg_attr(feature = "schema", schemars(range(min = 1, max = 1)))]
-    pub format: u32,
-    /// Persistent store identity.
-    pub installation_id: InstallationId,
-    /// Encrypted provisioning is available with the current wrapping key.
-    pub provisioning_enabled: bool,
-    /// Maximum serialized command bytes.
-    #[serde(deserialize_with = "super::number::integer")]
-    #[cfg_attr(feature = "schema", schemars(range(min = 1, max = 1048576)))]
-    pub max_command_bytes: u32,
-    /// Endpoint selection by tenant credentials requires host-approved origins.
-    #[cfg_attr(feature = "schema", schemars(extend("const" = true)))]
-    pub tenant_routes_require_approved_origins: bool,
-    /// Supported ingress protocols in canonical order.
-    #[cfg_attr(feature = "schema", schemars(extend("const" = serde_json::json!(["chat_completions","messages","responses","generate_content"]))))]
-    pub generation_protocols: [GenerationProtocol; 4],
 }
 
 impl Validate for Definition {
@@ -392,23 +335,5 @@ impl Validate for ResourceRevoke {
 impl Validate for ResourceStatus {
     fn validate(&self) -> Result<(), ValidationError> {
         require(self.format == 1, "resource format")
-    }
-}
-impl Validate for ResourceCapabilities {
-    fn validate(&self) -> Result<(), ValidationError> {
-        require(
-            self.format == 1
-                && self.max_command_bytes > 0
-                && self.max_command_bytes <= 1024 * 1024
-                && self.tenant_routes_require_approved_origins
-                && self.generation_protocols
-                    == [
-                        GenerationProtocol::ChatCompletions,
-                        GenerationProtocol::Messages,
-                        GenerationProtocol::Responses,
-                        GenerationProtocol::GenerateContent,
-                    ],
-            "resource capabilities",
-        )
     }
 }

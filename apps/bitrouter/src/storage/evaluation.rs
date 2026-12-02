@@ -1,9 +1,6 @@
 //! Shared validation and semantic digests for persisted evaluation evidence.
 //! No evaluator service, admission authority or storage connection is constructed here.
 
-#[cfg(feature = "multi-instance")]
-pub(crate) mod shared;
-
 use bitrouter_ai::eval::{
     EvalSubject, EvalSubjectIdentity, EvaluationResult, EvidenceItem, RouteActionCandidate,
     RouteDecisionMeasurement,

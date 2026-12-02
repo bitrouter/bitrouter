@@ -86,7 +86,6 @@ contracts! {
     Mutation => "/$defs/Mutation", OperationResult => "/$defs/OperationResult",
     OperationStatus => "/$defs/OperationResult/properties/status", Error => "/$defs/Error",
     ErrorCode => "/$defs/Error/properties/code", DispatchState => "/$defs/Error/properties/dispatch_state",
-    TenantCapabilities => "/$defs/TenantCapabilities", DispatchBinding => "/$defs/DispatchBinding",
     Usage => "/$defs/Usage", Provenance => "/$defs/Usage/properties/provenance",
     Target => "/$defs/Target", NumericUsage => "/$defs/NumericUsage",
     UsageDimension => "/$defs/NumericUsage/properties/name", Attempt => "/$defs/Attempt",

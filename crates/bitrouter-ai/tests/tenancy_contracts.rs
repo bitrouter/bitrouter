@@ -2,7 +2,6 @@ use bitrouter_ai::tenancy::{
     authority::{CredentialIssued, GrantScope, Permission, TenantPut, TenantRole},
     configuration::Configuration,
     identity::{AuthorityRevision, TenantId, Timestamp},
-    operation::{DispatchBinding, TenantCapabilities},
     validation::Validate,
 };
 use serde_json::json;
@@ -204,26 +203,6 @@ fn configuration_does_not_accept_host_fields_or_unbounded_references()
     assert!(
         serde_json::from_value::<Configuration>(wire)?
             .validate()
-            .is_err()
-    );
-    Ok(())
-}
-
-#[test]
-fn capability_binding_is_explicit_and_disabled_services_are_ineligible()
--> Result<(), Box<dyn std::error::Error>> {
-    let mut cap: TenantCapabilities = serde_json::from_value(
-        json!({"contract_version":1,"installation_id":"store","instance_id":"boot","capability_revision":"cap","revision_bound_dispatch":true,"strict_receipts":true,"dispatch_enabled":true}),
-    )?;
-    let binding = cap.bind("config".try_into()?, "correlation".try_into()?)?;
-    binding.validate()?;
-    let wire = serde_json::to_value(binding)?;
-    assert_eq!(wire["Bitrouter-Instance-Id"], "boot");
-    assert_eq!(wire["Bitrouter-Receipt-Mode"], "strict");
-    serde_json::from_value::<DispatchBinding>(wire)?.validate()?;
-    cap.dispatch_enabled = false;
-    assert!(
-        cap.bind("config".try_into()?, "correlation".try_into()?)
             .is_err()
     );
     Ok(())

@@ -13,8 +13,6 @@ pub(crate) mod observability;
 pub(crate) mod pipeline;
 pub(crate) mod providers;
 pub(crate) mod routing;
-#[cfg(feature = "multi-instance")]
-pub(crate) mod shared;
 pub(crate) mod transport;
 
 pub(crate) mod conversion_report;

@@ -1257,8 +1257,15 @@ pub(crate) async fn list_models(
         .into_iter()
         .map(|m| serde_json::json!({ "id": m.id, "object": "model", "providers": m.providers }))
         .collect();
+    model_list(&headers, data)
+}
+
+pub(crate) fn model_list(
+    headers: &HeaderMap,
+    data: Vec<serde_json::Value>,
+) -> Json<serde_json::Value> {
     let mut body = serde_json::json!({ "object": "list", "data": data });
-    if is_codex_user_agent(&headers)
+    if is_codex_user_agent(headers)
         && let Some(obj) = body.as_object_mut()
         && let Some(data) = obj.get("data").cloned()
     {
@@ -1319,6 +1326,10 @@ async fn handle(
     inbound: ApiProtocol,
     body: serde_json::Value,
 ) -> Response {
+    if crate::tenancy::http::retired_execution_headers(&headers) {
+        return BitrouterError::bad_request("retired execution directives are no longer accepted")
+            .into_response();
+    }
     add_inbound_protocol_hint(&mut headers, &inbound);
     let client_request_id = headers.contains_key(BITROUTER_REQUEST_ID_HEADER);
     let request_id = match add_request_id_hint(&mut headers) {
@@ -1341,8 +1352,6 @@ async fn handle(
         input,
         request_id,
         client_request_id,
-        #[cfg(feature = "multi-instance")]
-        None,
     )
     .await
 }
@@ -1350,12 +1359,9 @@ async fn handle(
 /// Validate the original protocol document before shared admission. Configurable
 /// prompt transforms and route/default expansion run only after that boundary.
 pub(crate) fn parse_input(inbound: &ApiProtocol, body: serde_json::Value) -> Result<PipelineInput> {
-    if body
-        .get(bitrouter_ai::tenancy::catalog::BODY_MEMBER)
-        .is_some()
-    {
+    if crate::tenancy::http::retired_execution_body(&body) {
         return Err(BitrouterError::bad_request(
-            "configured selection requires ordered dispatch",
+            "retired execution directives are no longer accepted",
         ));
     }
     if *inbound == ApiProtocol::Responses
@@ -1363,21 +1369,6 @@ pub(crate) fn parse_input(inbound: &ApiProtocol, body: serde_json::Value) -> Res
     {
         return Err(BitrouterError::bad_request("unsupported Responses members"));
     }
-    if body.get("bitrouter_generation_defaults").is_some() {
-        return Err(BitrouterError::bad_request(
-            "unknown generation request member",
-        ));
-    }
-
-    if body
-        .get(bitrouter_ai::tenancy::generation_defaults::ENVELOPE_BODY_MEMBER)
-        .is_some()
-    {
-        return Err(BitrouterError::bad_request(
-            "generation defaults envelopes require ordered dispatch",
-        ));
-    }
-
     if *inbound == ApiProtocol::Decisions {
         DecisionsCodec::parse_request(body)
             .map(PipelineInput::Decisions)
@@ -1391,28 +1382,6 @@ pub(crate) fn parse_input(inbound: &ApiProtocol, body: serde_json::Value) -> Res
     }
 }
 
-#[cfg(feature = "multi-instance")]
-pub(crate) async fn handle_shared(
-    state: AppState,
-    mut headers: HeaderMap,
-    inbound: ApiProtocol,
-    input: PipelineInput,
-    correlation_id: String,
-    admission: Arc<crate::gateway::shared::admitted::SharedAdmission>,
-) -> Response {
-    add_inbound_protocol_hint(&mut headers, &inbound);
-    execute_input(
-        state,
-        headers,
-        inbound,
-        input,
-        correlation_id,
-        false,
-        Some(admission),
-    )
-    .await
-}
-
 async fn execute_input(
     state: AppState,
     headers: HeaderMap,
@@ -1420,15 +1389,8 @@ async fn execute_input(
     input: PipelineInput,
     request_id: String,
     client_request_id: bool,
-    #[cfg(feature = "multi-instance")] admission: Option<
-        Arc<crate::gateway::shared::admitted::SharedAdmission>,
-    >,
 ) -> Response {
     let (input, original_model) = match input {
-        PipelineInput::GenerateContent(_) => {
-            return BitrouterError::bad_request("private native input requires ordered authority")
-                .into_response();
-        }
         PipelineInput::Generation(prompt) => {
             let (prompt, original_model) =
                 prepare_model_prompt(*prompt, &headers, &state.prompt_transforms);
@@ -1462,10 +1424,6 @@ async fn execute_input(
         CallerContext::anonymous()
     };
     let mut req = match &input {
-        PipelineInput::GenerateContent(_) => {
-            return BitrouterError::bad_request("private native input requires ordered authority")
-                .into_response();
-        }
         PipelineInput::Generation(prompt) => {
             PipelineRequest::new(prompt.model.clone(), caller, prompt.as_ref().clone())
         }
@@ -1488,10 +1446,6 @@ async fn execute_input(
     // same-protocol upstream — a faithful round-trip instead of a lossy
     // cross-protocol translation.
     req.inbound_protocol = Some(inbound.clone());
-    #[cfg(feature = "multi-instance")]
-    if let Some(admission) = &admission {
-        admission.attach(&mut req);
-    }
 
     render_execution(
         state.language_model.clone(),
@@ -1509,27 +1463,16 @@ async fn execute_input(
 pub(crate) async fn handle_tenant(
     service: &crate::tenancy::Service,
     submission: crate::tenancy::execution::Submission,
-    mut headers: HeaderMap,
+    headers: HeaderMap,
     inbound: ApiProtocol,
     input: PipelineInput,
     ingress: impl Send,
 ) -> Response {
-    // The opaque capture capability is never observed or converted upstream.
-    headers.remove(crate::tenancy::execution::BLOCK_LINK_HEADER);
-    headers.remove(crate::tenancy::execution::SELECTION_HEADER);
-    headers.remove(bitrouter_ai::tenancy::native_controls::HEADER);
-    if let Err(error) = submission.validate_http_input(&input) {
-        return error.into_response();
-    }
     let raw_model: &str = match &input {
         PipelineInput::Generation(prompt) => &prompt.model,
-        PipelineInput::GenerateContent(input) => input.model(),
         PipelineInput::Decisions(request) => &request.model,
     };
-    let execution = match service
-        .admit_execution(submission, raw_model, &inbound)
-        .await
-    {
+    let execution = match service.admit_http_input(submission, &input, &inbound).await {
         Ok(execution) => execution,
         Err(error) => return error.into_response(),
     };
@@ -1542,9 +1485,6 @@ pub(crate) async fn handle_tenant(
         }
     };
     let mut req = match &input {
-        PipelineInput::GenerateContent(input) => {
-            PipelineRequest::new_generate_content(execution.caller(), input.as_ref().clone())
-        }
         PipelineInput::Generation(prompt) => PipelineRequest::new(
             raw_model.to_owned(),
             execution.caller(),
@@ -1887,26 +1827,6 @@ async fn prepare_http_response(
                                     )
                                     .map_err(BitrouterError::from)
                             })
-                    }
-                    PipelineInput::GenerateContent(input) => {
-                        if let Some(result) = prepared.response.result.native_generate_content() {
-                            input.response_body(result)
-                        } else {
-                            input
-                                .projection()
-                                .zip(prepared.response.result.generation())
-                                .zip(adapter.as_ref())
-                                .ok_or(BitrouterError::UpstreamUnavailable)
-                                .and_then(|((prompt, result), adapter)| {
-                                    adapter
-                                        .render_response(
-                                            result,
-                                            prompt,
-                                            &prepared.response.request_id,
-                                        )
-                                        .map_err(Into::into)
-                                })
-                        }
                     }
                     PipelineInput::Decisions(request) => prepared
                         .response
@@ -2845,6 +2765,7 @@ pub(crate) mod tests {
                 Request::builder()
                     .method("POST")
                     .uri("/v1/chat/completions")
+                    .header("Idempotency-Key", "ordinary-client-request")
                     .header(header::CONTENT_TYPE, "application/json")
                     .body(Body::from(body.to_string()))?,
             )

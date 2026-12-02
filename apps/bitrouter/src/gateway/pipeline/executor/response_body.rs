@@ -13,8 +13,8 @@ pub(super) fn limit(ctx: &PipelineContext) -> Option<u64> {
     let configured = ctx
         .extension::<NativeResponseByteLimit>()
         .map(|limit| limit.0);
-    if super::shared::has_admission(ctx) || super::tenancy::has_execution(ctx) {
-        // A shared execution owns bounded ingress even without a native-core
+    if super::tenancy::has_execution(ctx) {
+        // A managed execution owns bounded ingress even without a native-core
         // controller. Any narrower request bound continues to apply.
         Some(configured.unwrap_or(u64::MAX).min(16 * 1024 * 1024))
     } else {

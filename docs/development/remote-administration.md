@@ -24,8 +24,8 @@ never present stale state as a newly completed query.
 ## Service updates
 
 Install the replacement executable on the service host. Then restart a local
-daemon with `bitrouter restart`, or use the supervisor for a foreground or
-shared deployment. Restart drains active HTTP requests before starting the
+daemon with `bitrouter restart`, or use the supervisor for a foreground
+service. Restart drains active HTTP requests before starting the
 replacement. Named contexts can inspect the running service after restart.
 
 ## Reload and configuration state
@@ -41,13 +41,11 @@ one after a timeout.
 [Configuration-state comparison](configuration-state.md) describes saved,
 running and restart-required evidence. Authentication scopes, endpoint formats,
 operation keys and retry behavior are defined once in the
-[service API](../specs/service-api/README.md#control-api). Shared gateway
-administration has its own actor and credential boundary within that same
-specification; neither host-control nor inference tokens implicitly authorize it.
+[service API](../specs/control/README.md).
 
 The separate [tenant service](tenant-service.md) uses the protected control
 listener for generic resource provisioning and evidence reads. Its resource
 mutations use installation-bound, durable operation identities and explicit CAS;
 they do not share reload's boot-local operation retention. The canonical
-[tenancy API](../specs/service-api/README.md#tenancy-api) defines that authority
+[tenancy API](../specs/control/README.md#tenant-administration) defines that authority
 and replay boundary.

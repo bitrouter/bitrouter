@@ -1,5 +1,5 @@
 use bitrouter_ai::tenancy::{
-    resources::{Definition, ResourceCapabilities, ResourcePut},
+    resources::{Definition, ResourcePut},
     validation::Validate,
 };
 use serde_json::{Value, json};
@@ -89,19 +89,6 @@ fn profiled_resource_requires_exact_ref_kinds_and_static_policy() -> TestResult 
     Ok(())
 }
 #[test]
-fn resource_capability_is_bound_to_four_explicit_protocols() -> TestResult {
-    let mut value = json!({"format":1,"installation_id":"installation","provisioning_enabled":true,"max_command_bytes":1048576,
-        "tenant_routes_require_approved_origins":true,"generation_protocols":["chat_completions","messages","responses","generate_content"]});
-    serde_json::from_value::<ResourceCapabilities>(value.clone())?.validate()?;
-    value["generation_protocols"][3] = "chat_completions".into();
-    assert!(
-        serde_json::from_value::<ResourceCapabilities>(value)?
-            .validate()
-            .is_err()
-    );
-    Ok(())
-}
-#[test]
 fn native_resource_routing_preserves_opaque_tokens_and_bounds_programmatic_depth() -> TestResult {
     let mut value = input();
     value["definition"]["routing"] = json!({"opaque":{"$serde_json::private::Number":"literal","sibling":[1.25,null]},"nested":[{"$serde_json::private::RawValue":"literal-raw"}]});
@@ -127,22 +114,8 @@ fn native_resource_routing_preserves_opaque_tokens_and_bounds_programmatic_depth
 #[test]
 fn resource_schemas_are_closed_and_bounded() -> TestResult {
     let put = serde_json::to_value(schemars::schema_for!(ResourcePut))?;
-    let capability = serde_json::to_value(schemars::schema_for!(ResourceCapabilities))?;
     assert_eq!(put["additionalProperties"], false);
     assert_eq!(put["properties"]["format"]["minimum"], 1);
-    assert_eq!(
-        capability["properties"]["tenant_routes_require_approved_origins"]["const"],
-        true
-    );
-    assert_eq!(
-        capability["properties"]["generation_protocols"]["const"],
-        json!([
-            "chat_completions",
-            "messages",
-            "responses",
-            "generate_content"
-        ])
-    );
     Ok(())
 }
 

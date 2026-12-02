@@ -2,6 +2,7 @@
 
 use super::*;
 use axum::{Router, http::StatusCode, routing::post};
+use bitrouter_ai::control::resources::ResourceWrite;
 use bitrouter_ai::{
     control::ControlScope,
     tenancy::{
@@ -9,7 +10,7 @@ use bitrouter_ai::{
         resources::{CredentialBinding, Definition, ResourcePut},
     },
 };
-use bitrouter_sdk::tenancy::TenancyClient;
+use bitrouter_sdk::control::{ControlClient, ResourceOwner};
 use tokio_util::task::AbortOnDropHandle;
 use wiremock::{
     Mock, MockServer, ResponseTemplate,
@@ -61,25 +62,23 @@ async fn sdk_policy_submit_read_activate_and_dispatch_use_the_public_contract() 
             async move { axum::serve(listener, router).await },
         ));
     let checked: Result<()> = async {
-        let client = TenancyClient::new(&endpoint, TOKEN)?;
-        let capabilities = client.policy_capabilities(&fixture.installation).await?;
-        ensure!(capabilities.provisioning_enabled);
+        let client = ControlClient::new(&endpoint, TOKEN)?;
         let source = json!({"spec_version":"policy/1.0.0-beta.1", "policies":{"auto":{"tiers":{"economy":{"model":"mock:model-b"}}, "default_tier":"economy"}}});
         let mut key = slot.key();
         key.resource_kind = ResourceKind::Policy;
         key.resource_id = "model-policy".try_into()?;
         let policy = ResourcePut { format:1, operation_id:"policy-put".try_into()?, installation_id:fixture.installation.clone(), key:key.clone(), expected_revision:None,
             definition:Definition::Policy { document:serde_json::from_value(source.clone())?, name:"auto".into(), dependencies:Vec::new() } };
-        let applied = client.put_resource(&fixture.tenant, &policy).await?;
+        let applied = put(&client, &fixture.tenant, policy.clone()).await?;
         let policy_ref = ResourceRef { owner_kind:key.owner_kind, owner_id:key.owner_id, resource_kind:key.resource_kind, resource_id:key.resource_id, revision_id:applied.resource_revision.context("policy revision")? };
         let mut other_policy = policy.clone();
         other_policy.operation_id = "same-name-policy-put".try_into()?;
         other_policy.key.resource_id = "other-model-policy".try_into()?;
-        let applied = client.put_resource(&fixture.tenant, &other_policy).await?;
+        let applied = put(&client, &fixture.tenant, other_policy.clone()).await?;
         let mut other_policy_ref = policy_ref.clone();
         other_policy_ref.resource_id = other_policy.key.resource_id;
         other_policy_ref.revision_id = applied.resource_revision.context("same-name policy revision")?;
-        let read = client.policy_source(&fixture.installation, &fixture.tenant, &policy_ref).await?;
+        let read = client.policy_source(&fixture.installation, &fixture.tenant, &policy_ref.resource_id, &policy_ref.revision_id).await?;
         ensure!(serde_json::to_value(read.document)? == source);
         let mut key = slot.key();
         key.resource_kind = ResourceKind::Route;
@@ -89,7 +88,7 @@ async fn sdk_policy_submit_read_activate_and_dispatch_use_the_public_contract() 
                 routing:json!({"providers":{"mock":{"api_base":format!("{}/v1", upstream.uri()),"models":[{"id":"model-a"},{"id":"model-b"}]}},"routers":{"auto":{"selection":{"kind":"policy","policy":"auto","base_model":"mock:model-a"}}}}),
                 selector:"bitrouter/auto".into(), policy:Some(policy_ref.clone()), credentials:vec![CredentialBinding { provider:"mock".into(),account:"default".into(),credential:slot }]
             } };
-        let applied = client.put_resource(&fixture.tenant, &route).await?;
+        let applied = put(&client, &fixture.tenant, route.clone()).await?;
         let route_ref = ResourceRef { owner_kind:key.owner_kind, owner_id:key.owner_id, resource_kind:key.resource_kind, resource_id:key.resource_id, revision_id:applied.resource_revision.context("route revision")? };
         let mut static_route = route.clone();
         static_route.operation_id = "static-route-put".try_into()?;
@@ -99,7 +98,7 @@ async fn sdk_policy_submit_read_activate_and_dispatch_use_the_public_contract() 
             *selector = "bitrouter/static".into();
             *policy = None;
         }
-        let applied = client.put_resource(&fixture.tenant, &static_route).await?;
+        let applied = put(&client, &fixture.tenant, static_route.clone()).await?;
         let mut static_route_ref = route_ref.clone();
         static_route_ref.resource_id = static_route.key.resource_id;
         static_route_ref.revision_id = applied.resource_revision.context("static route revision")?;
@@ -132,4 +131,23 @@ async fn sdk_policy_submit_read_activate_and_dispatch_use_the_public_contract() 
     );
     shutdown?;
     Ok(())
+}
+
+pub(super) async fn put(
+    client: &ControlClient,
+    tenant: &TenantId,
+    command: ResourcePut,
+) -> Result<OperationResult> {
+    Ok(client
+        .put_managed_resource(
+            ResourceOwner::Tenant(tenant),
+            &command.key.resource_id,
+            &ResourceWrite {
+                operation_id: command.operation_id,
+                installation_id: command.installation_id,
+                expected_revision: command.expected_revision,
+                definition: command.definition,
+            },
+        )
+        .await?)
 }

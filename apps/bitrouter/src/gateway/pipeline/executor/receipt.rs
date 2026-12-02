@@ -194,22 +194,6 @@ pub(in crate::gateway::pipeline) fn successful(part: &StreamPart) -> bool {
     }
 }
 
-/// The native lane calls this with the retained original object, never canonical Usage.
-pub(super) fn native(
-    permit: &mut Option<AttemptPermit>,
-    source: Source,
-    body: &Value,
-) -> Result<()> {
-    if let Some(permit) = permit {
-        match body.get("usageMetadata") {
-            Some(usage) => permit.observe_usage_frame(Protocol::GenerateContent, source, usage),
-            None => permit.incomplete_usage(),
-        }
-        .map_err(|_| unavailable())?;
-    }
-    Ok(())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -2,7 +2,7 @@
 
 The Cargo package `bitrouter` installs the `bitrouter` gateway and operator CLI.
 The Cargo package `bitrouter-bro` installs the `bro` local harness. The default
-service, minimal gateway, PostgreSQL shared gateway and BRO are available for the
+service, minimal gateway and BRO are available for the
 four targets below.
 
 On joint releases, the `bitrouter-bro` npm package provides both commands and
@@ -24,7 +24,6 @@ artifacts through GitHub Releases.
 | --- | --- | --- |
 | BitRouter default | `bitrouter` | Service operator, matching product installer or package manager |
 | Minimal gateway archive | `bitrouter` | Service operator, checksum-verified manual archive |
-| Shared gateway archive | `bitrouter` | Service operator, checksum-verified manual archive |
 | BRO | `bro` | Workspace user, matching BRO installer or package manager |
 
 Installing BRO on a client requires the gateway origin and a scoped client
@@ -100,7 +99,7 @@ with `distribution-plan.json` use the sidecar linked by that plan.
 For a self-managed gateway, `bitrouter update` replaces the installed
 executable and prompts you to run `bitrouter restart`. Restart closes admission
 and drains in-flight requests before starting the replacement. For a foreground
-or shared gateway, restart it through the owning service manager. Confirm the
+gateway, restart it through the owning service manager. Confirm the
 running version with `bitrouter status` for a locally managed daemon. Start a
 new BRO invocation after `bro update`.
 
@@ -166,8 +165,6 @@ profile-specific and existing outputs are not overwritten.
 ```sh
 cargo run --locked -p dist-helper -- package --profile gateway \
   --target aarch64-apple-darwin --out target/gateway-candidate
-cargo run --locked -p dist-helper -- package --profile gateway-shared \
-  --target aarch64-apple-darwin --out target/shared-candidate
 ```
 
 The default `--cargo-profile dist` uses the release distribution settings.
@@ -188,5 +185,4 @@ The Release workflow runs on version tags and verifies the packages selected by
 the tag before publication. The global build assembles the manifest after
 verifying archive bytes against their internal sidecars. GitHub Releases publish
 the resulting manifest with the installers and native archives. The sidecars
-stay in workflow artifacts. See the
-[shared gateway process checks](SHARED_GATEWAY_DISTRIBUTION.md).
+stay in workflow artifacts.

@@ -285,22 +285,9 @@ its own `http2` feature by default; dependencies with `default-features = false`
 must opt in explicitly. This is a transport capability for the existing HTTP
 and SSE APIs; it adds neither a TLS listener nor a gRPC server.
 
-The explicit no-default-features `gateway` and `gateway-shared` distributions
-remain HTTP/1-only. Their release identities and feature selections are
-unchanged: no optional application features for `gateway`, and exactly
-`db-postgres,multi-instance` for `gateway-shared`. Lean HTTP/2 builds are custom
-profiles:
-
-```sh
-# Local gateway with HTTP/2.
-cargo build --locked -p bitrouter --bin bitrouter --no-default-features --features http2
-# Shared gateway and operator transport with HTTP/2.
-cargo build --locked -p bitrouter --bin bitrouter --no-default-features --features multi-instance,http2
-```
-
-Both report `profile: "custom"` in `bitrouter --json build-info`; the default build
-remains `full` and includes `http2`. Enabling `multi-instance` still requires
-explicit shared-mode configuration before it changes the runtime mode.
+The minimal `gateway` archive uses HTTP/1. Build a minimal HTTP/2 service
+with `--no-default-features --features http2`. This build reports the
+`custom` distribution profile.
 
 Application observation declarations remain available without OTLP. Conformance
 helpers compile only in application tests. The workspace manifests define the
@@ -332,7 +319,7 @@ the `bitrouter` meter and `bitrouter::observe::*` log targets unchanged.
 
 `bitrouter update` changes the installed executable. Run `bitrouter restart`
 to close admission, drain in-flight HTTP requests and start the replacement.
-For foreground and shared serving, the owning supervisor controls the stop
+For foreground serving, the owning supervisor controls the stop
 and start. See [distribution updates](../DISTRIBUTION.md#updates-and-profile-transitions).
 
 ## Request Flow
@@ -400,26 +387,17 @@ Without tenancy, local mode uses Axum's HTTP/1 and optional HTTP/2 serving on th
 same cleartext port. Enabled tenancy reuses the bounded `gateway::transport`
 server, with connections and header deadlines from `tenancy.capacity.transport`
 and aggregate requests/streams from `tenancy.capacity.ingress.requests`.
-Local HTTP/1 retains keep-alive. This transport, shared inference and the
-separate operator listener detect the HTTP/2 prior-knowledge preface on their
-existing port and otherwise serve HTTP/1. Shared/operator HTTP/1 closes after each request, without upgrades;
-HTTP/2 reuses a connection for concurrent streams. There is no h2c Upgrade
-handshake, TLS termination or new gRPC server.
+Local HTTP/1 retains keep-alive. The bounded tenant transport detects the HTTP/2
+prior-knowledge preface on its listening port and otherwise serves HTTP/1.
+HTTP/2 reuses a connection for concurrent streams.
 
-Shared HTTP/2 connections admit at most
-`min(128, gateway_state.local_max_in_flight)` concurrent streams, with a
-process-wide transport stream cap of `gateway_state.local_max_in_flight` across
-the inference listener. The operator listener uses
-`min(128, operator.max_connections)` per connection and `operator.max_connections`
-across its connections. Existing connection/task caps remain independent.
 Local tenancy allows `min(128, tenancy.capacity.ingress.requests)` streams per
 HTTP/2 connection and the configured ingress request count across connections.
 Stream futures belong to the connection task, so connection teardown or forced
 shutdown drops all of its handlers and body owners. Each stream has its own
 body-ingress deadline; `write_stall_timeout_ms` also bounds waiting for HTTP/2
 flow-control capacity. Waiting for inference output is not a network write
-stall. See the [shared gateway reference](../../skills/bitrouter/references/shared-gateway.md)
-for configuration bounds and drain behavior.
+stall.
 
 The bounded HTTP/2 transport also accounts at most 1 MiB of queued response metadata per
 connection, including overhead, trailers and overload responses. Reservations
@@ -572,30 +550,6 @@ verification. The live workflow reads the `DEEPSEEK_BEHAVIOR_API_KEY` repository
 secret. To run locally, set that variable along with `BITROUTER_TEST_NODE` and
 `BITROUTER_TEST_GATEWAY_BINARY`, then run `bun run test:behavior:live` with
 Node.js on your path.
-
-### HTTP/2 feature isolation
-
-The `application-features` matrix checks the lean `http2` and
-`multi-instance,http2` combinations and runs `http2_ingress` for both. Shared
-transport unit tests run with `multi-instance` both with and without `http2`,
-covering HTTP/1 compatibility as well as HTTP/2 bounds and connection ownership.
-The all-features gateway integration shard also runs `http2_ingress`.
-The PostgreSQL backend job builds the lean HTTP/2 executable and exercises
-tenant/account concurrency enforcement across two official gateway processes.
-
-`feature-isolation` checks the SDK without default features and runs the
-feature-off `transport_protocol` tests.
-Production dependency guards use `cargo tree -e normal,build` and require `h2`
-to be absent only from the application's minimal `''` and `multi-instance`
-feature selections. Test dependencies and other combinations such as
-`otel-grpc` may legitimately require `h2`; absence from every HTTP/2-disabled
-feature combination is not a contract.
-
-### Shared gateway distribution
-
-The `gateway-shared` profile has a separate archive identity and runs the
-existing PostgreSQL process campaigns against the unpacked official binary.
-See [build and validation instructions](../SHARED_GATEWAY_DISTRIBUTION.md).
 
 ### Database backend regression
 

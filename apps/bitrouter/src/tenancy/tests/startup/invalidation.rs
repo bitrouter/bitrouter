@@ -4,12 +4,7 @@ use crate::tenancy::{
     configuration_store,
     transaction::{Disposition, Phase},
 };
-use bitrouter_ai::tenancy::{
-    authority::{OwnerKind, ResourceKind},
-    configuration::ResourceRef,
-    operation::OperationStatus,
-    ordered::GenerationProtocol,
-};
+use bitrouter_ai::tenancy::operation::OperationStatus;
 use std::time::Duration;
 use tokio_util::task::AbortOnDropHandle;
 
@@ -113,19 +108,7 @@ async fn corrupt_body_detection_preserves_prepared_healthy_actor_commit_and_ack(
         ensure!(
             !write.is_finished() && fixture.service.cleanup.disposition() == Disposition::Pending
         );
-        let reference = ResourceRef {
-            owner_kind: OwnerKind::Tenant,
-            owner_id: fixture.tenant.as_str().try_into()?,
-            resource_kind: ResourceKind::Route,
-            resource_id: "absent-route".try_into()?,
-            revision_id: "r1".try_into()?,
-        };
-        let denied = fixture.service.manifest_from_stored(
-            &corrupt,
-            before.revision,
-            &reference,
-            GenerationProtocol::ChatCompletions,
-        );
+        let denied = fixture.service.open_retained_execution(&corrupt);
         ensure!(matches!(denied, Err(error) if error.0.code == ErrorCode::AuthorityUnavailable));
         ensure!(fixture.service.authority.integrity_epoch() == epoch + 1);
         ensure!(

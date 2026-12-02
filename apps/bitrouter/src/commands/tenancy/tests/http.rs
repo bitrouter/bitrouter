@@ -131,20 +131,34 @@ fn applied(operation: &str) -> Value {
         "resource_revision":"configuration-1", "resource_id":"configuration-1", "error":null})
 }
 
+fn report(result: Value) -> Value {
+    json!({"spec_version":"control/1.0.0-beta.1", "result":result})
+}
+
+fn write(input: Value) -> Value {
+    json!({"spec_version":"control/1.0.0-beta.1", "input":input})
+}
+
 #[tokio::test]
 async fn parsed_commands_preserve_body_cas_and_get_installation_without_hidden_requests()
 -> Result<()> {
     let directory = tempfile::tempdir()?;
     let input = write_json(directory.path(), "draft.json", &draft())?;
     let activate = write_json(directory.path(), "activation.json", &activation())?;
-    let caps = json!({"contract_version":1, "installation_id":"install-A", "instance_id":"boot-1", "capability_revision":"caps-1", "revision_bound_dispatch":false, "strict_receipts":false, "dispatch_enabled":false});
+    let caps = json!({
+        "spec_version":"control/1.0.0-beta.1", "server_version":"fixture", "server_instance_id":"boot-1",
+        "scopes":[], "action_descriptors":{}, "resources":{}, "limits":{},
+        "tenancy":{"installation_id":"install-A","installation_admin":true,"upstream_credential_provisioning":false}
+    });
     let replies = vec![
         caps.clone(),
-        configuration(),
-        configuration(),
-        applied("activate-1"),
-        json!({"tenant_id":"Tenant-A", "revision_id":"configuration-1", "authority_revision":19}),
-        applied("prepare-1"),
+        report(configuration()),
+        report(configuration()),
+        report(applied("activate-1")),
+        report(
+            json!({"tenant_id":"Tenant-A", "revision_id":"configuration-1", "authority_revision":19}),
+        ),
+        report(json!({"operation":applied("prepare-1")})),
     ];
     let server = Server::new(
         replies
@@ -221,7 +235,7 @@ async fn parsed_commands_preserve_body_cas_and_get_installation_without_hidden_r
             ensure!(serde_json::to_value(&completion.report)? == caps);
             let human =
                 String::from_utf8(Output::new(Format::Human).render_to_vec(&completion.report))?;
-            ensure!(human.contains("dispatch is unavailable"));
+            ensure!(human.contains("control/1.0.0-beta.1") && human.contains("install-A"));
         }
         ensure!(completion.recovery.is_some() == matches!(index, 1 | 3));
     }
@@ -229,15 +243,24 @@ async fn parsed_commands_preserve_body_cas_and_get_installation_without_hidden_r
         let script = server.state.lock().await;
         ensure!(script.requests.len() == 6 && script.replies.is_empty());
         let expected = [
-            (Method::GET, "/control/v1/tenancy/capabilities"),
-            (Method::POST, "/control/v1/tenants/Tenant-A/configurations"),
+            (Method::GET, "/v1beta/control/capabilities"),
+            (
+                Method::POST,
+                "/v1beta/control/tenants/Tenant-A/configurations",
+            ),
             (
                 Method::GET,
-                "/control/v1/tenants/Tenant-A/configurations/configuration-1",
+                "/v1beta/control/tenants/Tenant-A/configurations/configuration-1",
             ),
-            (Method::POST, "/control/v1/tenants/Tenant-A/activation"),
-            (Method::GET, "/control/v1/tenants/Tenant-A/activation"),
-            (Method::GET, "/control/v1/tenancy/operations/prepare-1"),
+            (
+                Method::PUT,
+                "/v1beta/control/tenants/Tenant-A/active-configuration",
+            ),
+            (
+                Method::GET,
+                "/v1beta/control/tenants/Tenant-A/active-configuration",
+            ),
+            (Method::GET, "/v1beta/control/operations/prepare-1"),
         ];
         for (index, (request, (method, path))) in script.requests.iter().zip(expected).enumerate() {
             ensure!(request.authenticated && request.method == method && request.path == path);
@@ -246,8 +269,8 @@ async fn parsed_commands_preserve_body_cas_and_get_installation_without_hidden_r
                     == if index == 0 { None } else { Some("install-A") }
             );
         }
-        ensure!(script.requests[1].body == draft());
-        ensure!(script.requests[3].body == activation());
+        ensure!(script.requests[1].body == write(draft()));
+        ensure!(script.requests[3].body == write(activation()));
     }
     server.finish().await
 }
@@ -259,7 +282,10 @@ async fn unknown_mutation_retains_recovery_identity_and_only_explicit_lookup_fol
     let input = write_json(directory.path(), "draft.json", &draft())?;
     let server = Server::new(vec![
         (StatusCode::OK, json!({"untrusted":"SECRET_SENTINEL"})),
-        (StatusCode::OK, applied("prepare-1")),
+        (
+            StatusCode::OK,
+            report(json!({"operation":applied("prepare-1")})),
+        ),
     ])
     .await?;
     let action = Action::Configuration {
@@ -299,7 +325,7 @@ async fn unknown_mutation_retains_recovery_identity_and_only_explicit_lookup_fol
         ensure!(script.requests.len() == 2);
         ensure!(
             script.requests[1].method == Method::GET
-                && script.requests[1].path == "/control/v1/tenancy/operations/prepare-1"
+                && script.requests[1].path == "/v1beta/control/operations/prepare-1"
         );
     }
     server.finish().await
@@ -315,8 +341,8 @@ async fn activation_conflict_is_not_rebased_or_retried_and_read_identity_is_chec
     let mut wrong = configuration();
     wrong["tenant_id"] = json!("Tenant-B");
     let server = Server::new(vec![
-        (StatusCode::CONFLICT, json!({"code":"revision_conflict", "message":"SECRET_SENTINEL", "dispatch_state":"not_started", "operation_id":"activate-1", "execution_id":null})),
-        (StatusCode::OK, wrong),
+        (StatusCode::CONFLICT, json!({"spec_version":"control/1.0.0-beta.1","operation_id":"activate-1","error":{"code":"revision_conflict","message":"SECRET_SENTINEL"}})),
+        (StatusCode::OK, report(wrong)),
     ]).await?;
     let action = Action::Configuration {
         action: ConfigurationAction::Activate {
@@ -331,13 +357,13 @@ async fn activation_conflict_is_not_rebased_or_retried_and_read_identity_is_chec
         .context("accepted stale activation")?;
     let text = format!("{error:#}");
     ensure!(
-        text.contains("RevisionConflict")
+        text.contains("revision_conflict")
             && !text.contains("SECRET_SENTINEL")
             && !text.contains("outcome is unknown")
     );
     {
         let script = server.state.lock().await;
-        ensure!(script.requests.len() == 1 && script.requests[0].body == rollback);
+        ensure!(script.requests.len() == 1 && script.requests[0].body == write(rollback));
     }
     let read = Action::Configuration {
         action: ConfigurationAction::Read {

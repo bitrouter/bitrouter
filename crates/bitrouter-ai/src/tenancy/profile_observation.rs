@@ -17,61 +17,6 @@ pub const MAX_PROFILES: usize = 256;
 /// Maximum original JSON bytes in each request or response.
 pub const MAX_BYTES: usize = 1024 * 1024;
 
-/// Explicit discovery for the separately versioned profile observation reader.
-#[derive(Clone, Debug, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(deny_unknown_fields)]
-pub struct AdmissionProfileObservationCapabilitiesV1 {
-    /// Discovery version, exactly one.
-    #[serde(deserialize_with = "super::number::integer")]
-    #[cfg_attr(feature = "schema", schemars(range(min = 1, max = 1)))]
-    pub contract_version: u32,
-    /// Persistent authority installation.
-    pub installation_id: InstallationId,
-    /// Actual process incarnation.
-    pub instance_id: InstanceId,
-    /// Authority observed during discovery, without a lease or reservation.
-    pub authority_revision: AuthorityRevision,
-    /// Whether this service supports observations.
-    pub observation_enabled: bool,
-    /// Maximum references per explicitly submitted batch.
-    #[serde(deserialize_with = "super::number::integer")]
-    #[cfg_attr(feature = "schema", schemars(range(min = 1, max = 256)))]
-    pub max_profiles: u32,
-    /// Maximum original request JSON bytes.
-    #[serde(deserialize_with = "super::number::integer")]
-    #[cfg_attr(feature = "schema", schemars(range(min = 1, max = 1048576)))]
-    pub max_request_bytes: u32,
-    /// Maximum original response JSON bytes.
-    #[serde(deserialize_with = "super::number::integer")]
-    #[cfg_attr(feature = "schema", schemars(range(min = 1, max = 1048576)))]
-    pub max_response_bytes: u32,
-    /// Supported retained profile versions, exactly `[1]`.
-    #[serde(deserialize_with = "profile_versions")]
-    #[cfg_attr(feature = "schema", schemars(extend("const" = serde_json::json!([1]))))]
-    pub profile_versions: [u8; 1],
-}
-
-fn profile_versions<'de, D: serde::Deserializer<'de>>(d: D) -> Result<[u8; 1], D::Error> {
-    #[derive(Deserialize)]
-    struct Version(#[serde(deserialize_with = "super::number::integer")] u8);
-    let [first] = <[Version; 1]>::deserialize(d)?;
-    Ok([first.0])
-}
-
-impl Validate for AdmissionProfileObservationCapabilitiesV1 {
-    fn validate(&self) -> Result<(), ValidationError> {
-        require(
-            self.contract_version == 1
-                && (1..=256).contains(&self.max_profiles)
-                && (1..=1048576).contains(&self.max_request_bytes)
-                && (1..=1048576).contains(&self.max_response_bytes)
-                && self.profile_versions == [1],
-            "profile observation capabilities",
-        )
-    }
-}
-
 /// One operator-only query, bound to a previously observed authority revision.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]

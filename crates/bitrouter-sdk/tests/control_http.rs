@@ -112,18 +112,19 @@ fn capabilities(instance: &str, actions: &[Action]) -> Value {
             action.id().into(),
             json!({
                 "version": action.version(), "required_scope": action.required_scope(),
+                "method": action.method(), "path": action.path(),
                 "input_schema": {}, "output_schema": {}
             }),
         );
     }
     json!({
-        "protocol": "bitrouter-control", "protocol_version": 2,
+        "spec_version": "control/1.0.0-beta.1",
         "server_version": "fixture", "server_instance_id": instance,
         "action_descriptors": descriptors,
         "scopes": ["control:read", "control:reload"],
         "resources": {
-            "state": {"version": 1, "required_scope": "control:read", "path": "/control/v1/state"},
-            "operation": {"version": 1, "required_scope": "control:reload", "path": "/control/v1/operations/{request_id}"}
+            "state": {"version": 1, "required_scope": "control:read", "path": "/v1beta/control/diagnostics/configuration"},
+            "operation": {"version": 1, "required_scope": "control:reload", "path": "/v1beta/control/operations/{request_id}"}
         }
     })
 }
@@ -132,11 +133,15 @@ fn capabilities(instance: &str, actions: &[Action]) -> Value {
 fn endpoint_and_credentials_are_explicit_and_bounded() -> TestResult {
     assert_eq!(
         normalize_endpoint("http://127.0.0.1:4358")?,
-        "http://127.0.0.1:4358/control/v1/"
+        "http://127.0.0.1:4358/v1beta/control/"
+    );
+    assert_eq!(
+        normalize_endpoint("https://router.example/v1beta/control")?,
+        "https://router.example/v1beta/control/"
     );
     assert_eq!(
         normalize_endpoint("https://router.example/control/v1")?,
-        "https://router.example/control/v1/"
+        "https://router.example/v1beta/control/"
     );
     for endpoint in [
         "http://router.example",
@@ -224,10 +229,10 @@ async fn direct_actions_never_fall_back_to_unversioned_names_or_wrong_grants() -
         Action::PolicyShow,
         Action::Reload,
     ] {
-        for case in 0..8 {
+        for case in 0..9 {
             let mut caps = capabilities(INSTANCE, &[action]);
             match case {
-                0 => caps["protocol_version"] = json!(1),
+                0 => caps["spec_version"] = json!("control/0.9.0"),
                 1 => {
                     caps.as_object_mut()
                         .ok_or("capabilities object")?
@@ -245,7 +250,8 @@ async fn direct_actions_never_fall_back_to_unversioned_names_or_wrong_grants() -
                 6 => {
                     caps["action_descriptors"][action.id()]["version"] = json!(action.version() - 1)
                 }
-                _ => caps["protocol"] = json!("foreign-control"),
+                7 => caps["action_descriptors"][action.id()]["path"] = json!("/elsewhere"),
+                _ => caps["action_descriptors"][action.id()]["method"] = json!("DELETE"),
             }
             caps["actions"] = json!(["status", "models", "route_preview", "requests", action.id()]);
             let server = serve(vec![Reply::json(caps)]).await?;
@@ -256,7 +262,7 @@ async fn direct_actions_never_fall_back_to_unversioned_names_or_wrong_grants() -
             );
             let records = server.records.lock().await;
             assert_eq!(records.len(), 1, "{action:?} case {case}");
-            assert_eq!(records[0].uri, "/control/v1/capabilities");
+            assert_eq!(records[0].uri, "/v1beta/control/capabilities");
             assert_eq!(
                 records[0].credential.as_deref(),
                 Some(format!("Bearer {TOKEN}").as_str())
@@ -276,10 +282,7 @@ async fn old_protocol_is_reported_before_selecting_the_current_capability_reader
     let result = ControlClient::new(&server.endpoint, TOKEN)?.status().await;
     assert!(matches!(
         result,
-        Err(Error::ControlProtocolVersion {
-            server: 1,
-            client: 2
-        })
+        Err(Error::Response("invalid remote control protocol envelope"))
     ));
     assert_eq!(server.records.lock().await.len(), 1);
     Ok(())
@@ -290,7 +293,7 @@ async fn incompatible_protocol_descriptors_and_scopes_prevent_dispatch() -> Test
     for case in 0..4 {
         let mut caps = capabilities(INSTANCE, &[Action::Status]);
         match case {
-            0 => caps["protocol_version"] = json!(99),
+            0 => caps["spec_version"] = json!("control/9.0.0"),
             1 => caps["action_descriptors"]["status"]["version"] = json!(2),
             2 => caps["action_descriptors"]["status"]["required_scope"] = json!("control:reload"),
             _ => caps["scopes"] = json!(["control:reload"]),
@@ -300,10 +303,8 @@ async fn incompatible_protocol_descriptors_and_scopes_prevent_dispatch() -> Test
         match case {
             0 => assert!(matches!(
                 result,
-                Err(Error::ControlProtocolVersion {
-                    server: 99,
-                    client: 2
-                })
+                Err(Error::ControlProtocolVersion { server, client })
+                    if server == "control/9.0.0" && client == "control/1.0.0-beta.1"
             )),
             _ => assert!(matches!(
                 result,
@@ -324,7 +325,7 @@ async fn boot_changes_and_authorization_errors_invalidate_cached_capabilities() 
             Reply {
                 status: 401,
                 headers: vec![],
-                body: json!({"error":{"code":"unauthorized","message":"expired"}}).to_string(),
+                body: json!({"spec_version":"control/1.0.0-beta.1","error":{"code":"unauthorized","message":"expired"}}).to_string(),
             }
         } else {
             let mut reply = Reply::json(json!({"running": true, "providers": []}));
@@ -398,7 +399,7 @@ async fn redirects_never_forward_the_control_bearer() -> TestResult {
         status: 302,
         headers: vec![(
             "location",
-            format!("{}/control/v1/capabilities", destination.endpoint),
+            format!("{}/v1beta/control/capabilities", destination.endpoint),
         )],
         body: String::new(),
     }])
@@ -438,7 +439,7 @@ async fn lost_reload_receipt_retains_identity_and_never_reposts() -> TestResult 
         .filter(|r| r.method == "POST")
         .collect::<Vec<_>>();
     assert_eq!(posts.len(), 1);
-    assert_eq!(posts[0].uri, "/control/v1/reload");
+    assert_eq!(posts[0].uri, "/v1beta/control/reload");
     assert_eq!(
         serde_json::from_slice::<Value>(&posts[0].body)?,
         serde_json::to_value(input)?
@@ -461,7 +462,7 @@ async fn a_truncated_error_keeps_its_status_and_authentication_challenge() -> Te
     });
     let result = ControlClient::new(&endpoint, TOKEN)?.capabilities().await;
     let request = server.await??;
-    assert!(request.starts_with(b"GET /control/v1/capabilities "));
+    assert!(request.starts_with(b"GET /v1beta/control/capabilities "));
     let Err(Error::Control(failure)) = result else {
         return Err("lost the control HTTP error after a partial body".into());
     };
@@ -487,7 +488,7 @@ async fn explicit_reload_submission_and_recovery_keep_the_same_identity() -> Tes
         "request_id":input.request_id, "server_instance_id":INSTANCE,
         "generation_before":7, "status":"running", "accepted_at_unix_ms":1000,
         "completed_at_unix_ms":null, "retain_until_unix_ms":null,
-        "lookup_url":format!("/control/v1/operations/{}?instance={INSTANCE}", input.request_id),
+        "lookup_url":format!("/v1beta/control/operations/{}?instance={INSTANCE}", input.request_id),
         "result":null
     });
     let mut completed = running.clone();
@@ -518,7 +519,7 @@ async fn explicit_reload_submission_and_recovery_keep_the_same_identity() -> Tes
     let records = server.records.lock().await;
     assert_eq!(records.len(), 3);
     assert_eq!(records[1].method, "POST");
-    assert_eq!(records[1].uri, "/control/v1/reload");
+    assert_eq!(records[1].uri, "/v1beta/control/reload");
     assert_eq!(
         serde_json::from_slice::<ReloadInput>(&records[1].body)?,
         input
@@ -527,7 +528,7 @@ async fn explicit_reload_submission_and_recovery_keep_the_same_identity() -> Tes
     assert_eq!(
         records[2].uri,
         format!(
-            "/control/v1/operations/{}?instance={INSTANCE}",
+            "/v1beta/control/operations/{}?instance={INSTANCE}",
             input.request_id
         )
     );
@@ -563,7 +564,7 @@ async fn direct_policy_show_returns_complete_typed_source_for_resubmission() -> 
     assert_eq!(records.len(), 2);
     assert_eq!(
         records[1].uri,
-        "/control/v1/policy/show?view=active&name=auto%3Acost"
+        "/v1beta/control/diagnostics/policies/show?view=active&name=auto%3Acost"
     );
     Ok(())
 }
@@ -593,7 +594,7 @@ async fn direct_resources_and_reload_submission_validate_fixed_scopes_and_versio
     for case in 0..3 {
         let mut caps = capabilities(INSTANCE, &[Action::Reload]);
         match case {
-            0 => caps["protocol_version"] = json!(1),
+            0 => caps["spec_version"] = json!("control/0.9.0"),
             1 => caps["action_descriptors"]["reload"]["version"] = json!(1),
             _ => caps["scopes"] = json!(["control:reload"]),
         }

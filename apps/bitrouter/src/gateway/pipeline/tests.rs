@@ -4,10 +4,6 @@
 use crate::gateway::pipeline::server_tools;
 use crate::gateway::pipeline::{request_checks, settlement, timing};
 
-#[cfg(feature = "multi-instance")]
-#[path = "tests_owned_drain.rs"]
-mod owned_drain;
-
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;

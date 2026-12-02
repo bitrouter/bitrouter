@@ -119,6 +119,11 @@ pub(super) fn apply(
             input.expected_authority_revision,
             Permission::ResourceDraft,
         ),
+        Command::Deployment(tenant, input) => (
+            tenant,
+            input.configuration.expected_authority_revision,
+            Permission::ResourceDraft,
+        ),
         Command::Activate(tenant, input) => (
             tenant,
             input.expected_authority_revision,
@@ -147,7 +152,7 @@ pub(super) fn apply(
         .configuration(&retained.revision.document.routes)?;
     let mut configuration = None;
     let changes = match command {
-        Command::Configuration(..) => {
+        Command::Configuration(..) | Command::Deployment(..) => {
             if retained.authority_revision != next_revision(state)? {
                 return Err(ErrorCode::RevisionConflict);
             }

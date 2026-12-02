@@ -30,9 +30,7 @@ the optional `spec_version` query selects the feed version; omission means
 beta.1, including after a server upgrade.
 
 Existing Chat Completions, Responses and Messages endpoints retain their public
-request/response formats. [Service API](../service-api/README.md#shared-request-identity)
-shared-gateway execution IDs, ordered bindings and correlation IDs keep their
-original semantics. Clients MUST NOT downgrade an ambiguous Executions
+request/response formats. Clients MUST NOT downgrade an ambiguous Executions
 submission by sending the generation to an older endpoint.
 
 ## Operations and authority
@@ -61,7 +59,8 @@ The feed applies the same boundary as per-ID reads, so two principals' locally
 identical IDs cannot collide in a page. Clients cannot set the owner in the body.
 
 Provision endpoints and upstream credentials on the authenticated management
-plane; see [resource provisioning](../service-api/README.md#resource-provisioning).
+plane. [Control deployment publication](../control/README.md#deployments)
+returns the deployment references for `routing.targets`.
 A deployment reference is an opaque immutable revision bound to model, endpoint,
 protocol capabilities and credential revision. Publishers return or map these
 references before execution. Rotation issues a new reference. An existing
