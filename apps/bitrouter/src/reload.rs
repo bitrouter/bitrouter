@@ -2239,6 +2239,8 @@ impl AppReloader {
         self.wait_after_prepare().await;
         let applied_baseline = prepared.baseline.clone();
         let applied_source_config = prepared.source_config.clone();
+        // Derived before the routing table takes ownership of the new config.
+        let egress_trusted_hosts = crate::gateway::egress::trusted_hosts(&prepared.config);
         reservation.mark_mutation_started();
         if self.should_fail_apply(ReloadParticipant::RoutingTable) {
             report.participant_failed(
@@ -2271,6 +2273,8 @@ impl AppReloader {
         } else {
             self.upstream_executor
                 .commit_provider_timeouts(prepared.timeout_clients);
+            self.upstream_executor
+                .configure_egress(egress_trusted_hosts);
             report.participant_applied(ReloadParticipant::UpstreamTimeoutClients);
         }
         reservation.update_progress(&report);
