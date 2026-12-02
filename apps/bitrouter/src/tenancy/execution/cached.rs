@@ -26,11 +26,6 @@ use crate::{
         resources::execution::RetainedExecutionRevision,
     },
 };
-#[cfg(test)]
-use bitrouter_ai::tenancy::{
-    identity::AuthorityRevision,
-    ordered::{CandidateManifest, GenerationProtocol},
-};
 
 pub(in crate::tenancy) struct Caches {
     executions: Cache<ExecutionKey, RetainedExecutionRevision>,
@@ -117,15 +112,6 @@ enum ExecutionKey {
         revision: Box<str>,
         binding: Box<str>,
     },
-    // Stored bytes, not just an ID or a digest: a same-revision ciphertext/AAD
-    // replacement must go through the authenticated decoder again. Service
-    // ownership fixes installation/store/wrapping-key/compiler context.
-    #[cfg(test)]
-    Control {
-        integrity_epoch: u64,
-        authority_revision: u64,
-        binding: Box<str>,
-    },
 }
 
 impl ExecutionKey {
@@ -145,8 +131,6 @@ impl ExecutionKey {
                 binding,
                 ..
             } => tenant.len() + revision.len() + binding.len(),
-            #[cfg(test)]
-            Self::Control { binding, .. } => binding.len(),
         }
     }
 }
@@ -174,81 +158,13 @@ struct StaticCredential {
 }
 
 impl Service {
-    #[cfg(test)]
-    fn with_control_cache<T>(
-        &self,
-        revision: AuthorityRevision,
-        integrity_epoch: u64,
-        access: impl FnOnce(&Cache<ExecutionKey, RetainedExecutionRevision>) -> Result<T, CacheError>,
-    ) -> Result<T, Failure> {
-        // Shutdown closes caches under the corresponding authority write gate.
-        // Neither this lookup/publication nor cache eviction performs I/O.
-        let authority = self.authority.read().map_err(Failure::from)?;
-        if !self.live.load(Ordering::Acquire) || self.caches.is_closed() {
-            return Err(ErrorCode::AuthorityUnavailable.into());
-        }
-        if self.authority.integrity_epoch() != integrity_epoch {
-            return Err(ErrorCode::AuthorityUnavailable.into());
-        }
-        if authority.header().revision != revision {
-            return Err(ErrorCode::RevisionConflict.into());
-        }
-        access(&self.caches.executions).map_err(|error| self.cache_failure(error))
-    }
-
-    #[cfg(test)]
-    pub(in crate::tenancy) fn manifest_from_stored(
+    pub(in crate::tenancy) fn open_retained_execution(
         &self,
         stored: &configuration_store::StoredConfiguration,
-        authority_revision: AuthorityRevision,
-        reference: &ResourceRef,
-        inbound: GenerationProtocol,
-    ) -> Result<CandidateManifest, Failure> {
-        let integrity_epoch = self.authority.integrity_epoch();
-        let key = ExecutionKey::Control {
-            integrity_epoch,
-            authority_revision: u64::from(authority_revision),
-            binding: configuration_store::execution_cache_binding(stored)
-                .map_err(|_| self.retained_access_failure(ErrorCode::AuthorityUnavailable))?,
-        };
-        if let Some(view) =
-            self.with_control_cache(authority_revision, integrity_epoch, |cache| cache.get(&key))?
-        {
-            return view
-                .candidate_manifest(reference, inbound, authority_revision)
-                .map_err(Failure::from);
-        }
-        // The caller still owns the original fail-fast read permit. Duplicate
-        // misses are bounded by those eight slots, without a cache wait queue.
-        let view = self
-            .resources
+    ) -> Result<RetainedExecutionRevision, Failure> {
+        self.resources
             .open_execution(stored)
-            .map_err(|code| self.retained_access_failure(code))?;
-        let heap = match view.retained_heap_bytes() {
-            Ok(heap) => heap,
-            // Weight traversal has its own bounded-work limit. Failure to cache
-            // must not reject a previously valid, bounded management read.
-            Err(ErrorCode::CapacityExceeded) => {
-                return view
-                    .candidate_manifest(reference, inbound, authority_revision)
-                    .map_err(Failure::from);
-            }
-            Err(error) => return Err(error.into()),
-        };
-        let key_heap = key.heap_bytes();
-        let mut candidate = Some(view);
-        let cached = self.with_control_cache(authority_revision, integrity_epoch, |cache| {
-            cache.insert_if_fits(key, &mut candidate, heap, key_heap)
-        })?;
-        let view = match cached.as_deref().or(candidate.as_ref()) {
-            Some(view) => view,
-            None => return Err(self.unavailable()),
-        };
-        // DTO construction runs outside the authority/cache locks, and retains
-        // no Arc into the cached view. The ordered caller still performs its
-        // fresh principal, Extend, lease, observation and final authority fence.
-        view.candidate_manifest(reference, inbound, authority_revision)
-            .map_err(Failure::from)
+            .map_err(|code| self.retained_access_failure(code))
     }
 
     fn cache_failure(&self, error: CacheError) -> Failure {
@@ -341,10 +257,7 @@ impl Service {
             self.check_cached_revision(submission, &revision)?;
             return Ok(revision);
         }
-        let revision = self
-            .resources
-            .open_execution(&retained)
-            .map_err(|code| self.retained_access_failure(code))?;
+        let revision = self.open_retained_execution(&retained)?;
         self.check_cached_revision(submission, &revision)?;
         let heap = revision.retained_heap_bytes().map_err(Failure::from)?;
         let key_heap = key.heap_bytes();
