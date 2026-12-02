@@ -983,6 +983,21 @@ async fn control_upstream_credentials_publish_rotate_and_revoke_exact_revisions(
 
     #[cfg(unix)]
     {
+        let active = client
+            .active_revision(&fixture.installation, &fixture.tenant)
+            .await?;
+        client
+            .activate(
+                &fixture.tenant,
+                &bitrouter_ai::tenancy::configuration::Activation {
+                    operation_id: "activate-published".try_into()?,
+                    installation_id: fixture.installation.clone(),
+                    expected_authority_revision: active.authority_revision,
+                    expected_active_revision: active.revision_id,
+                    revision_id: published.revision_id.clone(),
+                },
+            )
+            .await?;
         execute_published_deployment(
             &fixture.service,
             &tenant_token,
@@ -1014,7 +1029,7 @@ async fn control_upstream_credentials_publish_rotate_and_revoke_exact_revisions(
             },
         )
         .await?;
-        ensure!(calls.load(std::sync::atomic::Ordering::SeqCst) == 1);
+        ensure!(calls.load(std::sync::atomic::Ordering::SeqCst) == 2);
     }
 
     shutdown.cancel();
@@ -1124,6 +1139,20 @@ async fn execute_published_deployment(
         anyhow::bail!("expected one attempt against the published deployment");
     };
     ensure!(attempt.deployment == deployment);
+    let mut unpinned = submission.clone();
+    unpinned.routing = None;
+    let Submitted::Opened(mut default_stream) = client
+        .put_execution("active-default", &unpinned, None)
+        .await?
+    else {
+        anyhow::bail!("expected a new default-routed execution");
+    };
+    ensure!(
+        matches!(tokio::time::timeout(timeout, default_stream.next()).await?, Some(Ok(Event::Output(output))) if output.terminal.is_some())
+    );
+    ensure!(
+        matches!(tokio::time::timeout(timeout, default_stream.next()).await?, Some(Ok(Event::Receipt(receipt))) if receipt.state == bitrouter_ai::executions::Outcome::Succeeded)
+    );
     revoke.await?;
     let refused = client
         .put_execution("after-dependency-revoke", &submission, None)

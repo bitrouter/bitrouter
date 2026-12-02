@@ -348,15 +348,8 @@ impl Service {
                         {
                             return Err(ErrorCode::Forbidden);
                         }
-                        let execution_revision = state
-                            .active_configurations
-                            .get(tenant)
-                            .cloned()
-                            .or_else(|| {
-                                self.resources
-                                    .configured()
-                                    .map(|catalog| catalog.revision.clone())
-                            })
+                        let execution_revision = self
+                            .default_execution_revision(state, tenant)
                             .ok_or(ErrorCode::NotFound)?;
                         DispatchIdentity {
                             installation_id: state.installation.clone(),
@@ -396,6 +389,22 @@ impl Service {
         Ok(submission)
     }
 
+    fn default_execution_revision(
+        &self,
+        state: &Snapshot,
+        tenant: &TenantId,
+    ) -> Option<RevisionId> {
+        state
+            .active_configurations
+            .get(tenant)
+            .cloned()
+            .or_else(|| {
+                self.resources
+                    .configured()
+                    .map(|catalog| catalog.revision.clone())
+            })
+    }
+
     pub(super) fn named_submission(
         &self,
         owner: &super::executions::authority::Owner,
@@ -403,15 +412,18 @@ impl Service {
         selection: Option<OrderedCandidateSelection>,
         caller_id: &str,
     ) -> Result<Submission, Failure> {
-        let state = self.current()?;
-        let execution_revision = configuration
-            .or_else(|| state.active_configurations.get(&owner.tenant).cloned())
-            .or_else(|| {
-                self.resources
-                    .configured()
-                    .map(|catalog| catalog.revision.clone())
+        let (execution_revision, capability_revision) = self
+            .authority
+            .read()
+            .map_err(Failure::from)?
+            .check(&owner.auth.lease, |view| {
+                let state = view.facts();
+                let revision = configuration
+                    .or_else(|| self.default_execution_revision(state, &owner.tenant))
+                    .ok_or(ErrorCode::CapabilityMismatch)?;
+                Ok((revision, self.capability_revision(state)?))
             })
-            .ok_or_else(|| Failure::from(ErrorCode::CapabilityMismatch))?;
+            .map_err(Failure::from)?;
         if selection.as_ref().is_some_and(|selection| {
             selection.candidate_indices.len()
                 > usize::from(self.execution_settings.ordered_attempt_limit)
@@ -428,7 +440,7 @@ impl Service {
             binding: DispatchIdentity {
                 installation_id: owner.installation.clone(),
                 instance_id: self.instance.clone(),
-                capability_revision: self.capability_revision(&state).map_err(Failure::from)?,
+                capability_revision,
                 execution_revision,
                 correlation_id: caller_id
                     .try_into()

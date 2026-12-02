@@ -38,7 +38,11 @@ impl Owner {
         operation: Operation,
     ) -> Result<Self, Failure> {
         let token = crate::tenancy::execution::bearer(headers)?;
-        let auth = service.authenticate_with_reuse(token, false).await?;
+        // A default-routed submission needs the tenant's active pointer in
+        // the same indexed authority read as its credential.
+        let auth = service
+            .authenticate_token(token, false, matches!(operation, Operation::Submit))
+            .await?;
         let (installation, tenant, principal, credential) = service
             .authority
             .read()
