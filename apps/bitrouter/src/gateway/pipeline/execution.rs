@@ -2113,6 +2113,7 @@ impl Pipeline {
         ctx: &PipelineContext,
     ) -> Result<ExecutionResult> {
         let mut errors = Vec::new();
+        #[cfg(feature = "server-tools")]
         let mut excluded = crate::gateway::conversion_report::ConversionReport::default();
         for (attempt_index, target) in chain.iter().enumerate() {
             if target.api_protocol.operation() != ctx.operation() {
@@ -2221,6 +2222,7 @@ impl Pipeline {
                 },
             }
         }
+        #[cfg(feature = "server-tools")]
         if errors.is_empty() && !excluded.issues.is_empty() {
             return Err(BitrouterError::Incompatible { report: excluded });
         }

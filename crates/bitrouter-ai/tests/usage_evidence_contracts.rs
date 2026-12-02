@@ -1,7 +1,5 @@
 use bitrouter_ai::tenancy::{
-    execution::ExecutionReceipt,
-    usage_evidence::{ExecutionUsageEvidence, UsageEvidenceCapabilities},
-    validation::Validate,
+    execution::ExecutionReceipt, usage_evidence::ExecutionUsageEvidence, validation::Validate,
 };
 use serde_json::{Value, json};
 type TestResult = Result<(), Box<dyn std::error::Error>>;
@@ -150,6 +148,8 @@ fn v1_receipt_rejects_evidence_fields() -> TestResult {
 #[cfg(feature = "schema")]
 #[test]
 fn dedicated_packaged_schemas_are_the_exported_schemas() -> TestResult {
+    use bitrouter_ai::tenancy::usage_evidence::UsageEvidenceCapabilities;
+
     for (exported, packaged) in [
         (
             serde_json::to_value(schemars::schema_for!(ExecutionUsageEvidence))?,
