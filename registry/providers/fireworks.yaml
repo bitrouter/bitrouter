@@ -1,0 +1,321 @@
+{
+  "api_base": "https://api.fireworks.ai/inference/v1",
+  "auth": {
+    "env": "FIREWORKS_API_KEY",
+    "kind": "bearer"
+  },
+  "billing": "usage",
+  "display_name": "Fireworks AI",
+  "metadata": {
+    "headquarters": "US",
+    "name": "Fireworks AI",
+    "privacy_policy_url": "https://fireworks.ai/privacy-policy",
+    "slug": "fireworks",
+    "status_page_url": "https://status.fireworks.ai",
+    "terms_of_service_url": "https://fireworks.ai/terms-of-service"
+  },
+  "models": [
+    {
+      "canonical_id": "moonshotai/kimi-k3",
+      "interfaces": [
+        {
+          "capabilities": [
+            "image_input",
+            "tools"
+          ],
+          "limits": {
+            "context_window": 1048576
+          },
+          "operation": "generation",
+          "pricing": {
+            "currency": "USD",
+            "input_tokens": {
+              "cache_read": 0.3,
+              "no_cache": 3.0
+            },
+            "kind": "token",
+            "output_tokens": {
+              "text": 15.0
+            }
+          },
+          "protocol": "chat_completions"
+        },
+        {
+          "capabilities": [
+            "image_input",
+            "tools"
+          ],
+          "limits": {
+            "context_window": 1048576
+          },
+          "operation": "generation",
+          "pricing": {
+            "currency": "USD",
+            "input_tokens": {
+              "cache_read": 0.3,
+              "no_cache": 3.0
+            },
+            "kind": "token",
+            "output_tokens": {
+              "text": 15.0
+            }
+          },
+          "protocol": "responses"
+        },
+        {
+          "capabilities": [
+            "image_input",
+            "tools"
+          ],
+          "limits": {
+            "context_window": 1048576
+          },
+          "operation": "generation",
+          "pricing": {
+            "currency": "USD",
+            "input_tokens": {
+              "cache_read": 0.3,
+              "no_cache": 3.0
+            },
+            "kind": "token",
+            "output_tokens": {
+              "text": 15.0
+            }
+          },
+          "protocol": "messages"
+        }
+      ],
+      "provider_model_id": "accounts/fireworks/models/kimi-k3",
+      "status": "active",
+      "sync": {
+        "field_owners": {}
+      }
+    },
+    {
+      "canonical_id": "deepseek/deepseek-v4.1-flash",
+      "interfaces": [
+        {
+          "capabilities": [
+            "image_input",
+            "tools"
+          ],
+          "limits": {
+            "context_window": 1048576
+          },
+          "operation": "generation",
+          "pricing": {
+            "currency": "USD",
+            "input_tokens": {
+              "cache_read": 0.006,
+              "no_cache": 0.3
+            },
+            "kind": "token",
+            "output_tokens": {
+              "text": 1.2
+            }
+          },
+          "protocol": "chat_completions"
+        },
+        {
+          "capabilities": [
+            "image_input",
+            "tools"
+          ],
+          "limits": {
+            "context_window": 1048576
+          },
+          "operation": "generation",
+          "pricing": {
+            "currency": "USD",
+            "input_tokens": {
+              "cache_read": 0.006,
+              "no_cache": 0.3
+            },
+            "kind": "token",
+            "output_tokens": {
+              "text": 1.2
+            }
+          },
+          "protocol": "responses"
+        },
+        {
+          "capabilities": [
+            "image_input",
+            "tools"
+          ],
+          "limits": {
+            "context_window": 1048576
+          },
+          "operation": "generation",
+          "pricing": {
+            "currency": "USD",
+            "input_tokens": {
+              "cache_read": 0.006,
+              "no_cache": 0.3
+            },
+            "kind": "token",
+            "output_tokens": {
+              "text": 1.2
+            }
+          },
+          "protocol": "messages"
+        }
+      ],
+      "provider_model_id": "accounts/fireworks/models/deepseek-v4p1-flash",
+      "status": "active",
+      "sync": {
+        "field_owners": {}
+      }
+    },
+    {
+      "canonical_id": "minimax/minimax-m3",
+      "interfaces": [
+        {
+          "capabilities": [
+            "tools"
+          ],
+          "limits": {
+            "context_window": 512000
+          },
+          "operation": "generation",
+          "pricing": {
+            "currency": "USD",
+            "input_tokens": {
+              "cache_read": 0.06,
+              "no_cache": 0.3
+            },
+            "kind": "token",
+            "output_tokens": {
+              "text": 1.2
+            }
+          },
+          "protocol": "chat_completions"
+        },
+        {
+          "capabilities": [
+            "tools"
+          ],
+          "limits": {
+            "context_window": 512000
+          },
+          "operation": "generation",
+          "pricing": {
+            "currency": "USD",
+            "input_tokens": {
+              "cache_read": 0.06,
+              "no_cache": 0.3
+            },
+            "kind": "token",
+            "output_tokens": {
+              "text": 1.2
+            }
+          },
+          "protocol": "responses"
+        },
+        {
+          "capabilities": [
+            "tools"
+          ],
+          "limits": {
+            "context_window": 512000
+          },
+          "operation": "generation",
+          "pricing": {
+            "currency": "USD",
+            "input_tokens": {
+              "cache_read": 0.06,
+              "no_cache": 0.3
+            },
+            "kind": "token",
+            "output_tokens": {
+              "text": 1.2
+            }
+          },
+          "protocol": "messages"
+        }
+      ],
+      "provider_model_id": "accounts/fireworks/models/minimax-m3",
+      "status": "active",
+      "sync": {
+        "field_owners": {}
+      }
+    },
+    {
+      "canonical_id": "z-ai/glm-5.3",
+      "interfaces": [
+        {
+          "capabilities": [
+            "tools"
+          ],
+          "limits": {
+            "context_window": 1048576
+          },
+          "operation": "generation",
+          "pricing": {
+            "currency": "USD",
+            "input_tokens": {
+              "cache_read": 0.26,
+              "no_cache": 1.4
+            },
+            "kind": "token",
+            "output_tokens": {
+              "text": 4.4
+            }
+          },
+          "protocol": "chat_completions"
+        },
+        {
+          "capabilities": [
+            "tools"
+          ],
+          "limits": {
+            "context_window": 1048576
+          },
+          "operation": "generation",
+          "pricing": {
+            "currency": "USD",
+            "input_tokens": {
+              "cache_read": 0.26,
+              "no_cache": 1.4
+            },
+            "kind": "token",
+            "output_tokens": {
+              "text": 4.4
+            }
+          },
+          "protocol": "responses"
+        },
+        {
+          "capabilities": [
+            "tools"
+          ],
+          "limits": {
+            "context_window": 1048576
+          },
+          "operation": "generation",
+          "pricing": {
+            "currency": "USD",
+            "input_tokens": {
+              "cache_read": 0.26,
+              "no_cache": 1.4
+            },
+            "kind": "token",
+            "output_tokens": {
+              "text": 4.4
+            }
+          },
+          "protocol": "messages"
+        }
+      ],
+      "provider_model_id": "accounts/fireworks/models/glm-5p3",
+      "status": "active",
+      "sync": {
+        "field_owners": {}
+      }
+    }
+  ],
+  "name": "fireworks",
+  "status": "active",
+  "submitted_at": "2026-12-01T00:00:00Z",
+  "weight": 1
+}
