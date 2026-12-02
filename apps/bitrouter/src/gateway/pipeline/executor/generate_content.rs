@@ -295,7 +295,7 @@ impl HttpExecutor {
                 drop(tenant.take());yield Err(error);return;
             }
             let Some(part)=parts.into_iter().next() else {drop(tenant.take());yield Err(BitrouterError::UpstreamUnavailable);return;};
-            if let Err(error)=receipt::complete(&mut tenant,receipt::successful(&part)) {drop(tenant.take());yield Err(error);return;}
+            if let Err(error)=receipt::native_stream_finish(&mut tenant,&part,decoder.primary_tool_call()).and_then(|()|receipt::complete(&mut tenant,receipt::successful(&part))) {drop(tenant.take());yield Err(error);return;}
             if let Err(error)=shared.finish_stream().await {drop(tenant.take());yield Err(error);return;}
             drop(tenant.take());yield Ok(part);
         };

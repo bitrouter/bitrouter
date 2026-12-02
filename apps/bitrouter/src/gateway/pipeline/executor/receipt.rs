@@ -251,11 +251,26 @@ pub(super) fn native(
             None => permit.incomplete_usage(),
         }
         .map_err(|_| unavailable())?;
-        if source != Source::HttpError
+        if source == Source::Json
             && let Some(finish) = finish::generate_content(body)
         {
             permit.observe_finish(finish).map_err(|_| unavailable())?;
         }
+    }
+    Ok(())
+}
+
+/// A native stream's finish comes from the decoder's primary-candidate tracking,
+/// so a later frame for a secondary candidate never overwrites it.
+pub(super) fn native_stream_finish(
+    permit: &mut Option<AttemptPermit>,
+    terminal: &StreamPart,
+    primary_tool_call: bool,
+) -> Result<()> {
+    if let (Some(permit), StreamPart::Finish { reason }) = (permit, terminal) {
+        permit
+            .observe_finish(finish::generate_content_stream(reason, primary_tool_call))
+            .map_err(|_| unavailable())?;
     }
     Ok(())
 }

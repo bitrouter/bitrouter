@@ -545,6 +545,20 @@ async fn native_generate_content_actual_mixed_json_sse_original_order_and_counte
                             } else {
                                 Source::Json
                             }));
+                        // The sibling candidate's later MAX_TOKENS never replaces the
+                        // primary candidate's STOP.
+                        let native = evidence
+                            .attempts
+                            .iter()
+                            .find(|attempt| attempt.attempt_id == receipt.attempts[1].attempt_id)
+                            .context("native attempt evidence")?;
+                        ensure!(
+                            native.terminal_observed
+                                && native.finish
+                                    == Some(bitrouter_ai::tenancy::usage_evidence::Finish::Stop),
+                            "stream={stream}: {:?}",
+                            native.finish
+                        );
                         ensure!(
                             receipt.attempts[1].usage.output_tokens == Some(5)
                                 && receipt.attempts[1].usage.cache_write_tokens.is_none()

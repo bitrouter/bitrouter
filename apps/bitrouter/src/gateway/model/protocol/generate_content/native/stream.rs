@@ -132,6 +132,7 @@ pub(crate) struct Decoder {
     custody: Arc<Custody>,
     lifecycle: Lifecycle,
     response_seen: bool,
+    primary_tool_call: bool,
     closed: bool,
 }
 impl Decoder {
@@ -140,6 +141,7 @@ impl Decoder {
             custody,
             lifecycle: Lifecycle::new(limit),
             response_seen: false,
+            primary_tool_call: false,
             closed: false,
         }
     }
@@ -153,6 +155,11 @@ impl Decoder {
             }
         }
         result
+    }
+
+    /// Whether the primary candidate carried a `functionCall` part in any frame.
+    pub(crate) fn primary_tool_call(&self) -> bool {
+        self.primary_tool_call
     }
 
     pub(crate) fn accepted(&mut self) -> Result<()> {
@@ -199,6 +206,7 @@ impl Decoder {
                 .and_then(|content| content.get("parts"))
                 .and_then(Value::as_array)
         {
+            self.primary_tool_call |= parts.iter().any(|part| part.get("functionCall").is_some());
             for part in parts {
                 if let Some(text) = part.get("text").and_then(Value::as_str) {
                     observed.push(

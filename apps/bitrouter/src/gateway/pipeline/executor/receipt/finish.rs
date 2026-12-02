@@ -87,7 +87,7 @@ pub(super) fn responses(response: &Value) -> Option<Finish> {
     })
 }
 
-/// The first candidate's `finishReason`; `STOP` with a function call is a tool call.
+/// A JSON body's primary (first) candidate `finishReason`; `STOP` with a function call is a tool call.
 /// <https://github.com/googleapis/googleapis/blob/master/google/ai/generativelanguage/v1beta/generative_service.proto>
 pub(super) fn generate_content(body: &Value) -> Option<Finish> {
     let candidate = body.get("candidates")?.as_array()?.first()?;
@@ -99,11 +99,20 @@ pub(super) fn generate_content(body: &Value) -> Option<Finish> {
         .and_then(|content| content.get("parts"))
         .and_then(Value::as_array)
         .is_some_and(|parts| parts.iter().any(|part| part.get("functionCall").is_some()));
-    Some(if finish == Finish::Stop && function_call {
+    Some(tool_call(finish, function_call))
+}
+
+/// The stream decoder's primary-candidate terminal, tracked across frames.
+pub(super) fn generate_content_stream(reason: &FinishReason, function_call: bool) -> Finish {
+    tool_call(closed(Some(reason.clone())), function_call)
+}
+
+fn tool_call(finish: Finish, function_call: bool) -> Finish {
+    if finish == Finish::Stop && function_call {
         Finish::ToolCalls
     } else {
         finish
-    })
+    }
 }
 
 #[cfg(test)]
