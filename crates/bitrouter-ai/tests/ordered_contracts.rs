@@ -3,7 +3,6 @@ use bitrouter_ai::tenancy::{
     execution::{Dispatch, ExecutionReceipt, Outcome, Provenance, ReceiptState, Usage},
     ordered::{
         AcceptedSelection, CandidateManifest, GenerationProtocol, OrderedCandidateSelection,
-        OrderedCapabilities, OrderedDispatchBinding,
     },
     usage_evidence::{
         AttemptEvidence, Capture, Dimension, Estimation, Finish, Frame, Protocol, Quantity,

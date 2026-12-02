@@ -60,9 +60,20 @@ impl Serving {
         };
         let applied: OperationResult = h
             .api(
-                Method::POST,
-                &format!("/control/v1/tenants/{}/resources", h.fixture.tenant),
-                &input,
+                Method::PUT,
+                &format!(
+                    "/v1beta/control/tenants/{}/routes/{}",
+                    h.fixture.tenant, input.key.resource_id
+                ),
+                &bitrouter_ai::control::Write {
+                    spec_version: bitrouter_ai::control::Version::Beta1,
+                    input: bitrouter_ai::control::resources::ResourceWrite {
+                        installation_id: input.installation_id,
+                        operation_id: input.operation_id,
+                        expected_revision: input.expected_revision,
+                        definition: input.definition,
+                    },
+                },
             )
             .await?;
         ensure!(applied.status == OperationStatus::Applied);
@@ -111,25 +122,16 @@ impl Serving {
             .service
             .dispatch_test_ready
             .store(true, std::sync::atomic::Ordering::Release);
-        let state = h.fixture.service.current().map_err(failure)?;
-        let binding = h
-            .fixture
-            .service
-            .capability_document(&state)
-            .map_err(|code| anyhow::anyhow!("capability: {code:?}"))?
-            .bind(
-                self.revision.revision_id.clone(),
-                "history-served".try_into()?,
-            )?;
-        let mut request = Request::builder()
+        let request = Request::builder()
             .method(Method::POST)
             .uri("/v1/chat/completions")
+            .header(
+                "x-test-execution-revision",
+                self.revision.revision_id.as_str(),
+            )
+            .header("x-test-correlation-id", "history-served")
             .header("authorization", format!("Bearer {}", self.token))
             .header("content-type", "application/json");
-        let binding = serde_json::to_value(binding)?;
-        for (name, value) in binding.as_object().context("binding headers")? {
-            request = request.header(name.as_str(), value.as_str().context("binding header")?);
-        }
         let router = axum::Router::new()
             .route(
                 "/v1/chat/completions",
@@ -173,15 +175,12 @@ impl Serving {
                 .body_json::<serde_json::Value>()?["model"]
                 == "model-a"
         );
-        let (status, bytes) = h
-            .wire(
-                Method::GET,
-                &format!("/control/v1/tenants/{}/executions/{id}", h.fixture.tenant),
+        let bytes = h
+            .receipt(
                 &self.token,
-                &(),
+                crate::tenancy::receipts::read::Request::One(id.clone()),
             )
             .await?;
-        ensure!(status == StatusCode::OK);
         let receipt: ExecutionReceipt = serde_json::from_slice(&bytes)?;
         ensure!(
             receipt.execution_id == id

@@ -5,25 +5,6 @@ use crate::tracing_filter::resolve_env_filter;
 use anyhow::{Context, Result};
 use std::sync::Arc;
 
-/// Explicit stock CLI bootstrap, without daemon or local-home discovery.
-#[cfg(feature = "multi-instance")]
-pub(crate) async fn initialize_shared(
-    config: &std::path::Path,
-    plan: &std::path::Path,
-    operator_id: &str,
-    operation_id: &str,
-    global_principals: bool,
-) -> Result<bitrouter_ai::gateway::operator::BootstrapReceipt> {
-    crate::gateway::shared::bootstrap::run(
-        config,
-        plan,
-        operator_id,
-        operation_id,
-        global_principals,
-    )
-    .await
-}
-
 async fn supervise_http_shutdown<Http, Control, Hup, Term>(
     http: Http,
     control: Control,
@@ -175,18 +156,7 @@ pub async fn serve_with_extensions(
     let source = &crate::paths::resolve_config(Some(config_path))?;
     crate::paths::check_gateway_home(source.home())?;
     let selected = crate::config::shared_process::select(source).await?;
-    #[cfg(not(feature = "multi-instance"))]
     let crate::config::shared_process::Selection::Local(selected) = selected;
-    #[cfg(feature = "multi-instance")]
-    let selected = match selected {
-        crate::config::shared_process::Selection::Local(selected) => selected,
-        #[cfg(feature = "multi-instance")]
-        crate::config::shared_process::Selection::Shared(_) => {
-            anyhow::bail!(
-                "shared gateway runs through bitrouter serve without compiled extension hosts"
-            )
-        }
-    };
     serve_with_options(source, false, register, selected).await
 }
 
@@ -197,26 +167,12 @@ pub(crate) async fn serve_cli(
 ) -> Result<()> {
     crate::paths::check_gateway_home(source.home())?;
     let selected = crate::config::shared_process::select(source).await?;
-    #[cfg(not(feature = "multi-instance"))]
     let crate::config::shared_process::Selection::Local(selected) = selected;
-    #[cfg(feature = "multi-instance")]
-    let selected = match selected {
-        crate::config::shared_process::Selection::Local(selected) => selected,
-        #[cfg(feature = "multi-instance")]
-        crate::config::shared_process::Selection::Shared(process) => {
-            anyhow::ensure!(
-                !managed_child,
-                "shared gateway must run as a foreground service, not a managed local daemon"
-            );
-            return crate::gateway::shared::runtime::serve(*process).await;
-        }
-    };
     serve_with_options(source, managed_child, |_| Ok(()), selected).await
 }
 
 /// Reject cold shared startup before a local launcher creates files or children.
 /// A verified running local owner can be reused without parsing saved edits.
-/// Shared services use foreground serve.
 pub(crate) async fn validate_local_daemon_source(
     source: &crate::paths::ConfigSource,
 ) -> Result<()> {
@@ -225,12 +181,6 @@ pub(crate) async fn validate_local_daemon_source(
     match selected {
         crate::config::shared_process::Selection::Local(input) => {
             check_local_database_home(source, input.as_deref())?;
-        }
-        #[cfg(feature = "multi-instance")]
-        crate::config::shared_process::Selection::Shared(_) => {
-            anyhow::bail!(
-                "shared gateway must run through foreground serve, not local daemon commands"
-            )
         }
     }
     Ok(())

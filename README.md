@@ -91,8 +91,7 @@ cargo install --locked --path apps/bro
 ```
 
 Each release has separate installers and archives for the two packages. Official
-macOS builds target Apple Silicon. The gateway and gateway-shared archives provide
-additional service feature selections. See [distribution profiles](docs/DISTRIBUTION.md)
+macOS builds target Apple Silicon. The gateway archive provides a minimal service build. See [distribution profiles](docs/DISTRIBUTION.md)
 for artifact ownership and how to update each product.
 
 ## Quick start

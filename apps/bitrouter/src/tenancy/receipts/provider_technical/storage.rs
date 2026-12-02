@@ -66,6 +66,7 @@ fn octets(backend: DatabaseBackend, name: &str) -> String {
 
 struct Stored {
     prepared: Prepared,
+    #[cfg(test)]
     payload: ProviderTechnicalFacts,
 }
 
@@ -124,11 +125,13 @@ async fn read_stored(db: &impl ConnectionTrait, terminal: &Terminal) -> Result<O
             json,
             digest: expected_digest,
         },
+        #[cfg(test)]
         payload,
     }))
 }
 
 /// Read the immutable technical payload bound to this receipt.
+#[cfg(test)]
 pub(in crate::tenancy) async fn read(
     db: &impl ConnectionTrait,
     terminal: &Terminal,

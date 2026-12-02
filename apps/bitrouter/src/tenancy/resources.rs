@@ -548,6 +548,10 @@ impl Resources {
         let mut unique = HashSet::new();
         for resource in &manifest.resources {
             ensure!(
+                !resource.definition.is_native_route(),
+                "private GenerateContent route import is retired"
+            );
+            ensure!(
                 !self.file_owned_key(&resource.reference.key()),
                 "cannot import into file-owned catalog pool"
             );

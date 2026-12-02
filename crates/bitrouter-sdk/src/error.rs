@@ -7,9 +7,6 @@ use reqwest::header::HeaderMap;
 ///
 /// Callers may inspect authentication challenges and retry hints, but the SDK
 /// never retries a request automatically. Debug output excludes headers/body.
-/// Shared gateway calls also retain a successful HTTP status here when response
-/// validation or reading fails. Inspect `body_error`; execution may have started,
-/// and the headers can still contain its durable or candidate identity.
 pub struct ServiceFailure<Body = GatewayErrorEnvelope> {
     pub status: u16,
     pub headers: HeaderMap,
@@ -63,19 +60,13 @@ pub enum Error {
         #[source]
         source: Box<Error>,
     },
-    #[error("shared operator request rejected ({0:?})")]
-    OperatorRejected(bitrouter_ai::gateway::operator::ErrorCode),
-    #[error("operator outcome is unknown; query operation {operation_id} before retrying")]
-    OperatorUnknown {
-        /// The only retained mutation input; secret-bearing commands are never stored here.
-        operation_id: String,
-        #[source]
-        source: Box<Error>,
-    },
     #[error(
         "remote control protocol version {server} is incompatible with client version {client}"
     )]
-    ControlProtocolVersion { server: u32, client: u32 },
+    ControlProtocolVersion {
+        server: String,
+        client: &'static str,
+    },
     #[error("remote BitRouter does not support or grant control action '{}'", .action.id())]
     ControlActionUnavailable {
         action: bitrouter_ai::control::action::Action,

@@ -24,7 +24,6 @@ use bitrouter_ai::types::{
 };
 
 pub(crate) mod native;
-pub(crate) mod paired;
 mod parts;
 mod stream;
 
@@ -569,7 +568,7 @@ fn render_grounding_chunks(result: &GenerateResult) -> Vec<serde_json::Value> {
         .collect()
 }
 
-pub(crate) fn finish_reason(s: &str) -> Option<FinishReason> {
+fn finish_reason(s: &str) -> Option<FinishReason> {
     match s {
         "" | "FINISH_REASON_UNSPECIFIED" => None,
         "STOP" => Some(FinishReason::Stop),

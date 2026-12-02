@@ -38,14 +38,6 @@ impl DeploymentKey {
         Ok(Self { secret, id })
     }
 
-    /// Foundation helpers reconstruct peers in the same namespace. Retain one
-    /// random deployment key per test process so those peers share authority.
-    #[cfg(all(test, feature = "multi-instance"))]
-    pub(crate) fn fixture() -> Result<Self> {
-        static SECRET: std::sync::OnceLock<[u8; 32]> = std::sync::OnceLock::new();
-        Self::from_bytes(*SECRET.get_or_init(rand::random))
-    }
-
     pub fn from_environment(name: &str) -> Result<Self> {
         let encoded = std::env::var(name).map_err(|_| {
             anyhow::anyhow!("shared gateway deployment key environment is unavailable")
@@ -82,7 +74,7 @@ impl DeploymentKey {
         Ok(hex::encode(mac.finalize().into_bytes()))
     }
 
-    #[cfg(any(test, feature = "multi-instance"))]
+    #[cfg(test)]
     pub fn seal(&self, identity: SecretIdentity<'_>, plaintext: &[u8]) -> Result<SealedSecret> {
         self.seal_aad(&identity.aad(&self.id)?, plaintext)
     }
@@ -145,7 +137,7 @@ impl DeploymentKey {
         })
     }
 
-    #[cfg(any(test, feature = "multi-instance"))]
+    #[cfg(test)]
     pub fn open(&self, identity: SecretIdentity<'_>, sealed: &SealedSecret) -> Result<Vec<u8>> {
         self.open_aad(&identity.aad(&self.id)?, sealed)
     }
@@ -207,14 +199,14 @@ impl std::fmt::Debug for SealedSecret {
 }
 
 #[derive(Clone, Copy)]
-#[cfg(any(test, feature = "multi-instance"))]
+#[cfg(test)]
 pub(crate) struct SecretIdentity<'a> {
     pub namespace: &'a str,
     pub record: &'a str,
     pub revision: u64,
 }
 
-#[cfg(any(test, feature = "multi-instance"))]
+#[cfg(test)]
 impl SecretIdentity<'_> {
     fn aad(&self, key_id: &str) -> Result<Vec<u8>> {
         ensure!(

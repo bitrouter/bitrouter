@@ -1,20 +1,14 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "Ordered dispatch contracts",
-  "description": "Revision-bound ordered selection and discovery. Execution receipts and usage evidence use their shared dispatch-discriminated contracts.",
-  "$comment": "Wire objects reject duplicate fields during decoding; JSON Schema validates parsed values. Encoded document/header limits and cross-document invariants are enforced at runtime.",
+  "description": "Revision-bound candidate selection. Execution receipts and usage evidence use their shared dispatch-discriminated contracts.",
+  "$comment": "Wire objects reject duplicate fields during decoding; JSON Schema validates parsed values. Encoded document limits and cross-document invariants are enforced at runtime.",
   "oneOf": [
     {
       "$ref": "#/$defs/OrderedCandidateSelection"
     },
     {
       "$ref": "#/$defs/CandidateManifest"
-    },
-    {
-      "$ref": "#/$defs/OrderedCapabilities"
-    },
-    {
-      "$ref": "#/$defs/OrderedDispatchBinding"
     }
   ],
   "$defs": {
@@ -312,95 +306,6 @@
         }
       },
       "$comment": "Maximum encoded size 1 MiB. Runtime validation enforces strictly increasing root ordinals, matching credential revisions and tenant-qualified ownership; pool access requires live service authorization. Runtime validation requires profile presence exactly in profiled mode, matching observation ordinals, and unavailable authority instead of invented zero facts. Validate final serialized bytes after adding observations; producers use UTC whole seconds."
-    },
-    "OrderedCapabilities": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": [
-        "contract_version",
-        "installation_id",
-        "instance_id",
-        "capability_revision",
-        "authority_revision",
-        "attempt_limit",
-        "revision_bound_dispatch",
-        "strict_receipts",
-        "dispatch_enabled"
-      ],
-      "properties": {
-        "contract_version": {
-          "type": "integer",
-          "const": 2
-        },
-        "installation_id": {
-          "$ref": "#/$defs/Id"
-        },
-        "instance_id": {
-          "$ref": "#/$defs/Id"
-        },
-        "capability_revision": {
-          "$ref": "#/$defs/Id"
-        },
-        "authority_revision": {
-          "$ref": "#/$defs/AuthorityRevision"
-        },
-        "attempt_limit": {
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 64
-        },
-        "revision_bound_dispatch": {
-          "type": "boolean"
-        },
-        "strict_receipts": {
-          "type": "boolean"
-        },
-        "dispatch_enabled": {
-          "type": "boolean"
-        }
-      }
-    },
-    "OrderedDispatchBinding": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": [
-        "Bitrouter-Tenancy-Version",
-        "Bitrouter-Installation-Id",
-        "Bitrouter-Instance-Id",
-        "Bitrouter-Capability-Revision",
-        "Bitrouter-Execution-Revision",
-        "Bitrouter-Correlation-Id",
-        "Bitrouter-Receipt-Mode",
-        "selection"
-      ],
-      "properties": {
-        "Bitrouter-Tenancy-Version": {
-          "type": "string",
-          "const": "2"
-        },
-        "Bitrouter-Installation-Id": {
-          "$ref": "#/$defs/Id"
-        },
-        "Bitrouter-Instance-Id": {
-          "$ref": "#/$defs/Id"
-        },
-        "Bitrouter-Capability-Revision": {
-          "$ref": "#/$defs/Id"
-        },
-        "Bitrouter-Execution-Revision": {
-          "$ref": "#/$defs/Id"
-        },
-        "Bitrouter-Correlation-Id": {
-          "$ref": "#/$defs/Id"
-        },
-        "Bitrouter-Receipt-Mode": {
-          "type": "string",
-          "const": "strict"
-        },
-        "selection": {
-          "$ref": "#/$defs/OrderedCandidateSelection"
-        }
-      }
     },
     "AdmissionMode": {
       "type": "string",

@@ -22,18 +22,28 @@
           "auth": {
             "kind": "none"
           },
-          "url": "https://api.atlascloud.ai/v1/models"
+          "url": "https://api.atlascloud.ai/api/v1/models?type=Text"
         },
         "response": {
           "defaults": {
             "interfaces": [],
             "status": "active"
           },
+          "filter": {
+            "in": [
+              true
+            ],
+            "known_values": [
+              true,
+              false
+            ],
+            "path": "/display_console"
+          },
           "items_path": "/data",
           "mapping": {
-            "/description": "/description",
-            "/id": "/provider_model_id",
-            "/name": "/name"
+            "/displayName": "/name",
+            "/model": "/provider_model_id",
+            "/profile": "/description"
           }
         },
         "writes": [
@@ -58,183 +68,183 @@
   },
   "models": [
     {
-      "provider_model_id": "anthropic/claude-fable-5",
-      "interfaces": [],
-      "sync": {
-        "owner": "catalog",
-        "field_owners": {
-          "/description": "catalog",
-          "/name": "catalog",
-          "/status": "catalog"
-        }
+      "availability": {
+        "checked_at": "2026-11-14T05:57:07.164708996Z",
+        "scope": "public",
+        "source_url": "https://api.atlascloud.ai/v1/models"
       },
       "description": "Claude Fable 5",
-      "name": "Claude Fable 5",
-      "status": "active",
-      "availability": {
-        "source_url": "https://api.atlascloud.ai/v1/models",
-        "checked_at": "2026-11-14T05:57:07.164708996Z",
-        "scope": "public"
-      }
-    },
-    {
-      "provider_model_id": "anthropic/claude-fable-5-aws",
       "interfaces": [],
+      "name": "Claude Fable 5",
+      "provider_model_id": "anthropic/claude-fable-5",
+      "status": "active",
       "sync": {
-        "owner": "catalog",
         "field_owners": {
           "/description": "catalog",
           "/name": "catalog",
           "/status": "catalog"
-        }
+        },
+        "owner": "catalog"
+      }
+    },
+    {
+      "availability": {
+        "checked_at": "2026-11-14T05:57:07.164708996Z",
+        "scope": "public",
+        "source_url": "https://api.atlascloud.ai/v1/models"
       },
       "description": "Claude Fable 5 AWS",
-      "name": "Claude Fable 5 AWS",
-      "status": "active",
-      "availability": {
-        "source_url": "https://api.atlascloud.ai/v1/models",
-        "checked_at": "2026-11-14T05:57:07.164708996Z",
-        "scope": "public"
-      }
-    },
-    {
-      "provider_model_id": "anthropic/claude-fable-5-ccmax",
       "interfaces": [],
+      "name": "Claude Fable 5 AWS",
+      "provider_model_id": "anthropic/claude-fable-5-aws",
+      "status": "active",
       "sync": {
-        "owner": "catalog",
         "field_owners": {
           "/description": "catalog",
           "/name": "catalog",
           "/status": "catalog"
-        }
+        },
+        "owner": "catalog"
+      }
+    },
+    {
+      "availability": {
+        "checked_at": "2026-11-14T05:57:07.164708996Z",
+        "scope": "public",
+        "source_url": "https://api.atlascloud.ai/v1/models"
       },
       "description": "Claude Fable 5 CC Max",
-      "name": "Claude Fable 5 CC Max",
-      "status": "active",
-      "availability": {
-        "source_url": "https://api.atlascloud.ai/v1/models",
-        "checked_at": "2026-11-14T05:57:07.164708996Z",
-        "scope": "public"
-      }
-    },
-    {
-      "provider_model_id": "anthropic/claude-fable-5-coding",
       "interfaces": [],
+      "name": "Claude Fable 5 CC Max",
+      "provider_model_id": "anthropic/claude-fable-5-ccmax",
+      "status": "active",
       "sync": {
-        "owner": "catalog",
         "field_owners": {
           "/description": "catalog",
           "/name": "catalog",
           "/status": "catalog"
-        }
+        },
+        "owner": "catalog"
+      }
+    },
+    {
+      "availability": {
+        "checked_at": "2026-11-14T05:57:07.164708996Z",
+        "scope": "public",
+        "source_url": "https://api.atlascloud.ai/v1/models"
       },
       "description": "Claude Fable 5 Coding",
-      "name": "Claude Fable 5 Coding",
-      "status": "active",
-      "availability": {
-        "source_url": "https://api.atlascloud.ai/v1/models",
-        "checked_at": "2026-11-14T05:57:07.164708996Z",
-        "scope": "public"
-      }
-    },
-    {
-      "provider_model_id": "anthropic/claude-fable-5-z",
       "interfaces": [],
+      "name": "Claude Fable 5 Coding",
+      "provider_model_id": "anthropic/claude-fable-5-coding",
+      "status": "active",
       "sync": {
-        "owner": "catalog",
         "field_owners": {
           "/description": "catalog",
           "/name": "catalog",
           "/status": "catalog"
-        }
+        },
+        "owner": "catalog"
+      }
+    },
+    {
+      "availability": {
+        "checked_at": "2026-11-14T05:57:07.164708996Z",
+        "scope": "public",
+        "source_url": "https://api.atlascloud.ai/v1/models"
       },
       "description": "Claude Fable 5 Z",
-      "name": "Claude Fable 5 Z",
-      "status": "active",
-      "availability": {
-        "source_url": "https://api.atlascloud.ai/v1/models",
-        "checked_at": "2026-11-14T05:57:07.164708996Z",
-        "scope": "public"
-      }
-    },
-    {
-      "provider_model_id": "anthropic/claude-fable-5.1",
       "interfaces": [],
+      "name": "Claude Fable 5 Z",
+      "provider_model_id": "anthropic/claude-fable-5-z",
+      "status": "active",
       "sync": {
-        "owner": "catalog",
         "field_owners": {
           "/description": "catalog",
           "/name": "catalog",
           "/status": "catalog"
-        }
+        },
+        "owner": "catalog"
+      }
+    },
+    {
+      "availability": {
+        "checked_at": "2026-11-14T05:57:07.164708996Z",
+        "scope": "public",
+        "source_url": "https://api.atlascloud.ai/v1/models"
       },
       "description": "Claude Fable 5.1",
-      "name": "Claude Fable 5.1",
-      "status": "active",
-      "availability": {
-        "source_url": "https://api.atlascloud.ai/v1/models",
-        "checked_at": "2026-11-14T05:57:07.164708996Z",
-        "scope": "public"
-      }
-    },
-    {
-      "provider_model_id": "anthropic/claude-fable-5.1-ccmax",
       "interfaces": [],
+      "name": "Claude Fable 5.1",
+      "provider_model_id": "anthropic/claude-fable-5.1",
+      "status": "active",
       "sync": {
-        "owner": "catalog",
         "field_owners": {
           "/description": "catalog",
           "/name": "catalog",
           "/status": "catalog"
-        }
+        },
+        "owner": "catalog"
+      }
+    },
+    {
+      "availability": {
+        "checked_at": "2026-11-14T05:57:07.164708996Z",
+        "scope": "public",
+        "source_url": "https://api.atlascloud.ai/v1/models"
       },
       "description": "Claude Fable 5.1 CC MAX",
-      "name": "Claude Fable 5.1 CC MAX",
-      "status": "active",
-      "availability": {
-        "source_url": "https://api.atlascloud.ai/v1/models",
-        "checked_at": "2026-11-14T05:57:07.164708996Z",
-        "scope": "public"
-      }
-    },
-    {
-      "provider_model_id": "anthropic/claude-fable-5.1-z",
       "interfaces": [],
+      "name": "Claude Fable 5.1 CC MAX",
+      "provider_model_id": "anthropic/claude-fable-5.1-ccmax",
+      "status": "active",
       "sync": {
-        "owner": "catalog",
         "field_owners": {
           "/description": "catalog",
           "/name": "catalog",
           "/status": "catalog"
-        }
+        },
+        "owner": "catalog"
+      }
+    },
+    {
+      "availability": {
+        "checked_at": "2026-11-14T05:57:07.164708996Z",
+        "scope": "public",
+        "source_url": "https://api.atlascloud.ai/v1/models"
       },
       "description": "Claude Fable 5.1 Z",
-      "name": "Claude Fable 5.1 Z",
-      "status": "active",
-      "availability": {
-        "source_url": "https://api.atlascloud.ai/v1/models",
-        "checked_at": "2026-11-14T05:57:07.164708996Z",
-        "scope": "public"
-      }
-    },
-    {
-      "provider_model_id": "anthropic/claude-fable-5.2-ccmax",
       "interfaces": [],
+      "name": "Claude Fable 5.1 Z",
+      "provider_model_id": "anthropic/claude-fable-5.1-z",
+      "status": "active",
       "sync": {
-        "owner": "catalog",
         "field_owners": {
           "/description": "catalog",
           "/name": "catalog",
           "/status": "catalog"
-        }
+        },
+        "owner": "catalog"
+      }
+    },
+    {
+      "availability": {
+        "checked_at": "2026-11-14T05:57:07.164708996Z",
+        "scope": "public",
+        "source_url": "https://api.atlascloud.ai/v1/models"
       },
       "description": "Claude Fable 5.2 CC MAX",
+      "interfaces": [],
       "name": "Claude Fable 5.2 CC MAX",
+      "provider_model_id": "anthropic/claude-fable-5.2-ccmax",
       "status": "active",
-      "availability": {
-        "source_url": "https://api.atlascloud.ai/v1/models",
-        "checked_at": "2026-11-14T05:57:07.164708996Z",
-        "scope": "public"
+      "sync": {
+        "field_owners": {
+          "/description": "catalog",
+          "/name": "catalog",
+          "/status": "catalog"
+        },
+        "owner": "catalog"
       }
     },
     {
@@ -921,11 +931,11 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-14T05:57:07.164708996Z",
+        "checked_at": "2026-12-02T11:35:07.297682133Z",
         "scope": "public",
-        "source_url": "https://api.atlascloud.ai/v1/models"
+        "source_url": "https://api.atlascloud.ai/api/v1/models?type=Text"
       },
-      "description": "Doubao Seed 1.6",
+      "description": "Versatile foundation model providing reliable conversation, knowledge understanding, and content creation.",
       "interfaces": [],
       "name": "Doubao Seed 1.6",
       "provider_model_id": "bytedance/doubao-seed-1.6-251015",
@@ -941,11 +951,11 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-14T05:57:07.164708996Z",
+        "checked_at": "2026-12-02T11:35:07.297682133Z",
         "scope": "public",
-        "source_url": "https://api.atlascloud.ai/v1/models"
+        "source_url": "https://api.atlascloud.ai/api/v1/models?type=Text"
       },
-      "description": "Doubao Seed 1.6 Flash",
+      "description": "High-speed model engineered for instant responses, real-time interaction, and massive request workloads.",
       "interfaces": [],
       "name": "Doubao Seed 1.6 Flash",
       "provider_model_id": "bytedance/doubao-seed-1.6-flash-250828",
@@ -961,11 +971,11 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-14T05:57:07.164708996Z",
+        "checked_at": "2026-12-02T11:35:07.297682133Z",
         "scope": "public",
-        "source_url": "https://api.atlascloud.ai/v1/models"
+        "source_url": "https://api.atlascloud.ai/api/v1/models?type=Text"
       },
-      "description": "Doubao Seed 1.8",
+      "description": "Next-generation assistant model with improved instruction following and deeper contextual understanding.",
       "interfaces": [],
       "name": "Doubao Seed 1.8",
       "provider_model_id": "bytedance/doubao-seed-1.8-251228",
@@ -981,11 +991,11 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-14T05:57:07.164708996Z",
+        "checked_at": "2026-12-02T11:35:07.297682133Z",
         "scope": "public",
-        "source_url": "https://api.atlascloud.ai/v1/models"
+        "source_url": "https://api.atlascloud.ai/api/v1/models?type=Text"
       },
-      "description": "Doubao Seed 2.0 Code Preview",
+      "description": "Developer-focused model specialized in coding agents, repository understanding, and software engineering.",
       "interfaces": [],
       "name": "Doubao Seed 2.0 Code Preview",
       "provider_model_id": "bytedance/doubao-seed-2.0-code-preview-260215",
@@ -1001,11 +1011,11 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-14T05:57:07.164708996Z",
+        "checked_at": "2026-12-02T11:35:07.297682133Z",
         "scope": "public",
-        "source_url": "https://api.atlascloud.ai/v1/models"
+        "source_url": "https://api.atlascloud.ai/api/v1/models?type=Text"
       },
-      "description": "Doubao Seed 2.0 Lite",
+      "description": "Ultra-efficient model focused on lightweight AI tasks, rapid inference, and large-scale deployment.",
       "interfaces": [],
       "name": "Doubao Seed 2.0 Lite",
       "provider_model_id": "bytedance/doubao-seed-2.0-lite-260428",
@@ -1021,11 +1031,11 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-14T05:57:07.164708996Z",
+        "checked_at": "2026-12-02T11:35:07.297682133Z",
         "scope": "public",
-        "source_url": "https://api.atlascloud.ai/v1/models"
+        "source_url": "https://api.atlascloud.ai/api/v1/models?type=Text"
       },
-      "description": "Doubao Seed 2.0 Mini",
+      "description": "Small yet capable model designed for edge scenarios, automation, and cost-sensitive services.",
       "interfaces": [],
       "name": "Doubao Seed 2.0 Mini",
       "provider_model_id": "bytedance/doubao-seed-2.0-mini-260428",
@@ -1041,11 +1051,11 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-14T05:57:07.164708996Z",
+        "checked_at": "2026-12-02T11:35:07.297682133Z",
         "scope": "public",
-        "source_url": "https://api.atlascloud.ai/v1/models"
+        "source_url": "https://api.atlascloud.ai/api/v1/models?type=Text"
       },
-      "description": "Doubao Seed 2.0 Pro",
+      "description": "Professional-grade model built for advanced workloads, complex analysis, and enterprise AI applications.",
       "interfaces": [],
       "name": "Doubao Seed 2.0 Pro",
       "provider_model_id": "bytedance/doubao-seed-2.0-pro-260215",
@@ -1061,11 +1071,11 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-14T05:57:07.164708996Z",
+        "checked_at": "2026-12-02T11:35:07.297682133Z",
         "scope": "public",
-        "source_url": "https://api.atlascloud.ai/v1/models"
+        "source_url": "https://api.atlascloud.ai/api/v1/models?type=Text"
       },
-      "description": "Doubao Seed 2.1 Pro",
+      "description": "Flagship model delivering premium reasoning, coding, multimodal understanding, and enterprise-grade performance.",
       "interfaces": [],
       "name": "Doubao Seed 2.1 Pro",
       "provider_model_id": "bytedance/doubao-seed-2.1-pro-260628",
@@ -1081,11 +1091,11 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-14T05:57:07.164708996Z",
+        "checked_at": "2026-12-02T11:35:07.297682133Z",
         "scope": "public",
-        "source_url": "https://api.atlascloud.ai/v1/models"
+        "source_url": "https://api.atlascloud.ai/api/v1/models?type=Text"
       },
-      "description": "Doubao Seed 2.1 Turbo",
+      "description": "Turbo model optimized for ultra-low latency, high throughput, and responsive AI experiences.",
       "interfaces": [],
       "name": "Doubao Seed 2.1 Turbo",
       "provider_model_id": "bytedance/doubao-seed-2.1-turbo-260628",
@@ -1101,11 +1111,11 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-14T05:57:07.164708996Z",
+        "checked_at": "2026-12-02T11:35:07.297682133Z",
         "scope": "public",
-        "source_url": "https://api.atlascloud.ai/v1/models"
+        "source_url": "https://api.atlascloud.ai/api/v1/models?type=Text"
       },
-      "description": "Doubao Seed Character",
+      "description": "Flagship model delivering premium reasoning, coding, multimodal understanding, and enterprise-grade performance.",
       "interfaces": [],
       "name": "Doubao Seed Character",
       "provider_model_id": "bytedance/doubao-seed-character-260628",
@@ -1121,11 +1131,11 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-14T05:57:07.164708996Z",
+        "checked_at": "2026-12-02T11:35:07.297682133Z",
         "scope": "public",
-        "source_url": "https://api.atlascloud.ai/v1/models"
+        "source_url": "https://api.atlascloud.ai/api/v1/models?type=Text"
       },
-      "description": "Doubao Seed Evolving",
+      "description": "Self-improving research model designed for adaptive reasoning, exploration, and continuous learning workflows.",
       "interfaces": [],
       "name": "Doubao Seed Evolving",
       "provider_model_id": "bytedance/doubao-seed-evolving",
@@ -1141,11 +1151,11 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-14T05:57:07.164708996Z",
+        "checked_at": "2026-12-02T11:35:07.297682133Z",
         "scope": "public",
-        "source_url": "https://api.atlascloud.ai/v1/models"
+        "source_url": "https://api.atlascloud.ai/api/v1/models?type=Text"
       },
-      "description": "DeepSeek V3.2 Exp",
+      "description": "Fastest, most cost-effective model from DeepSeek Ai.",
       "interfaces": [],
       "name": "DeepSeek V3.2 Exp",
       "provider_model_id": "deepseek-ai/DeepSeek-V3.2-Exp",
@@ -1181,11 +1191,11 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-14T05:57:07.164708996Z",
+        "checked_at": "2026-12-02T11:35:07.297682133Z",
         "scope": "public",
-        "source_url": "https://api.atlascloud.ai/v1/models"
+        "source_url": "https://api.atlascloud.ai/api/v1/models?type=Text"
       },
-      "description": "DeepSeek V3.2",
+      "description": "DeepSeek V3.2 is a state-of-the-art large language model combining efficient sparse attention, strong reasoning, and integrated agent capabilities for robust long-context understanding and versatile AI applications.",
       "interfaces": [],
       "name": "DeepSeek V3.2",
       "provider_model_id": "deepseek-ai/deepseek-v3.2",
@@ -1201,11 +1211,11 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-14T05:57:07.164708996Z",
+        "checked_at": "2026-12-02T11:35:07.297682133Z",
         "scope": "public",
-        "source_url": "https://api.atlascloud.ai/v1/models"
+        "source_url": "https://api.atlascloud.ai/api/v1/models?type=Text"
       },
-      "description": "DeepSeek V4 Flash",
+      "description": "DeepSeek V4 Flash is a state-of-the-art large language model combining efficient sparse attention, strong reasoning, and integrated agent capabilities for robust long-context understanding and versatile AI applications.",
       "interfaces": [],
       "name": "DeepSeek V4 Flash",
       "provider_model_id": "deepseek-ai/deepseek-v4-flash",
@@ -1221,11 +1231,11 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-14T05:57:07.164708996Z",
+        "checked_at": "2026-12-02T11:35:07.297682133Z",
         "scope": "public",
-        "source_url": "https://api.atlascloud.ai/v1/models"
+        "source_url": "https://api.atlascloud.ai/api/v1/models?type=Text"
       },
-      "description": "DeepSeek V4 Flash 0731",
+      "description": "DeepSeek V4 Flash is a state-of-the-art large language model combining efficient sparse attention, strong reasoning, and integrated agent capabilities for robust long-context understanding and versatile AI applications.",
       "interfaces": [],
       "name": "DeepSeek V4 Flash 0731",
       "provider_model_id": "deepseek-ai/deepseek-v4-flash-0731",
@@ -1241,11 +1251,11 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-14T05:57:07.164708996Z",
+        "checked_at": "2026-12-02T11:35:07.297682133Z",
         "scope": "public",
-        "source_url": "https://api.atlascloud.ai/v1/models"
+        "source_url": "https://api.atlascloud.ai/api/v1/models?type=Text"
       },
-      "description": "DeepSeek V4 Pro",
+      "description": "DeepSeek V4 Pro is a state-of-the-art large language model combining efficient sparse attention, strong reasoning, and integrated agent capabilities for robust long-context understanding and versatile AI applications.",
       "interfaces": [],
       "name": "DeepSeek V4 Pro",
       "provider_model_id": "deepseek-ai/deepseek-v4-pro",
@@ -1261,11 +1271,11 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-14T05:57:07.164708996Z",
+        "checked_at": "2026-12-02T11:35:07.297682133Z",
         "scope": "public",
-        "source_url": "https://api.atlascloud.ai/v1/models"
+        "source_url": "https://api.atlascloud.ai/api/v1/models?type=Text"
       },
-      "description": "DeepSeek V4 Pro 0813",
+      "description": "DeepSeek V4 Pro is a state-of-the-art large language model combining efficient sparse attention, strong reasoning, and integrated agent capabilities for robust long-context understanding and versatile AI applications.",
       "interfaces": [],
       "name": "DeepSeek V4 Pro 0813",
       "provider_model_id": "deepseek-ai/deepseek-v4-pro-0813",
@@ -1281,11 +1291,11 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-14T05:57:07.164708996Z",
+        "checked_at": "2026-12-02T11:35:07.297682133Z",
         "scope": "public",
-        "source_url": "https://api.atlascloud.ai/v1/models"
+        "source_url": "https://api.atlascloud.ai/api/v1/models?type=Text"
       },
-      "description": "DeepSeek V4.1 Flash",
+      "description": "DeepSeek V4.1 Flash is a state-of-the-art large language model combining efficient sparse attention, strong reasoning, and integrated agent capabilities for robust long-context understanding and versatile AI applications.",
       "interfaces": [],
       "name": "DeepSeek V4.1 Flash",
       "provider_model_id": "deepseek-ai/deepseek-v4.1-flash",
@@ -1301,11 +1311,11 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-14T05:57:07.164708996Z",
+        "checked_at": "2026-12-02T11:35:07.297682133Z",
         "scope": "public",
-        "source_url": "https://api.atlascloud.ai/v1/models"
+        "source_url": "https://api.atlascloud.ai/api/v1/models?type=Text"
       },
-      "description": "DeepSeek V4.1 Flash 1017",
+      "description": "DeepSeek V4.1 Flash is a state-of-the-art large language model combining efficient sparse attention, strong reasoning, and integrated agent capabilities for robust long-context understanding and versatile AI applications.",
       "interfaces": [],
       "name": "DeepSeek V4.1 Flash 1017",
       "provider_model_id": "deepseek-ai/deepseek-v4.1-flash-1017",
@@ -1321,11 +1331,11 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-14T05:57:07.164708996Z",
+        "checked_at": "2026-12-02T11:35:07.297682133Z",
         "scope": "public",
-        "source_url": "https://api.atlascloud.ai/v1/models"
+        "source_url": "https://api.atlascloud.ai/api/v1/models?type=Text"
       },
-      "description": "Dots 3 Note Preview",
+      "description": "",
       "interfaces": [],
       "name": "Dots 3 Note Preview",
       "provider_model_id": "dots-studio/dots-3-note-prev-free",
@@ -1421,11 +1431,11 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-14T05:57:07.164708996Z",
+        "checked_at": "2026-12-02T11:35:07.297682133Z",
         "scope": "public",
-        "source_url": "https://api.atlascloud.ai/v1/models"
+        "source_url": "https://api.atlascloud.ai/api/v1/models?type=Text"
       },
-      "description": "Gemini 3 Flash Preview",
+      "description": "Gemini 3 Flash is Googles state-of-the-art AI model designed for advanced reasoning, coding, mathematics, and scientific tasks.",
       "interfaces": [],
       "name": "Gemini 3 Flash Preview",
       "provider_model_id": "google/gemini-3-flash-preview",
@@ -1441,11 +1451,11 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-14T05:57:07.164708996Z",
+        "checked_at": "2026-12-02T11:35:07.297682133Z",
         "scope": "public",
-        "source_url": "https://api.atlascloud.ai/v1/models"
+        "source_url": "https://api.atlascloud.ai/api/v1/models?type=Text"
       },
-      "description": "Gemini 3 Flash Preview Developer",
+      "description": "Gemini 3 Flash is Googles state-of-the-art AI model designed for advanced reasoning, coding, mathematics, and scientific tasks.",
       "interfaces": [],
       "name": "Gemini 3 Flash Preview Developer",
       "provider_model_id": "google/gemini-3-flash-preview-developer",
@@ -1460,23 +1470,23 @@
       }
     },
     {
-      "provider_model_id": "google/gemini-3-flash-preview-developer-as",
+      "availability": {
+        "checked_at": "2026-12-02T11:35:07.297682133Z",
+        "scope": "public",
+        "source_url": "https://api.atlascloud.ai/api/v1/models?type=Text"
+      },
+      "description": "Gemini 3 Flash is Googles state-of-the-art AI model designed for advanced reasoning, coding, mathematics, and scientific tasks.",
       "interfaces": [],
+      "name": "Gemini 3 Flash Preview Developer AiStudio",
+      "provider_model_id": "google/gemini-3-flash-preview-developer-as",
+      "status": "active",
       "sync": {
-        "owner": "catalog",
         "field_owners": {
           "/description": "catalog",
           "/name": "catalog",
           "/status": "catalog"
-        }
-      },
-      "description": "Gemini 3 Flash Preview Developer AiStudio",
-      "name": "Gemini 3 Flash Preview Developer AiStudio",
-      "status": "active",
-      "availability": {
-        "source_url": "https://api.atlascloud.ai/v1/models",
-        "checked_at": "2026-11-14T05:57:07.164708996Z",
-        "scope": "public"
+        },
+        "owner": "catalog"
       }
     },
     {
@@ -1521,11 +1531,11 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-14T05:57:07.164708996Z",
+        "checked_at": "2026-12-02T11:35:07.297682133Z",
         "scope": "public",
-        "source_url": "https://api.atlascloud.ai/v1/models"
+        "source_url": "https://api.atlascloud.ai/api/v1/models?type=Text"
       },
-      "description": "Gemini 3.1 Flash Lite",
+      "description": "Lightweight, low-latency model optimized for simple tasks, large-scale deployments, and cost-sensitive applications.",
       "interfaces": [],
       "name": "Gemini 3.1 Flash Lite",
       "provider_model_id": "google/gemini-3.1-flash-lite",
@@ -1541,11 +1551,11 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-14T05:57:07.164708996Z",
+        "checked_at": "2026-12-02T11:35:07.297682133Z",
         "scope": "public",
-        "source_url": "https://api.atlascloud.ai/v1/models"
+        "source_url": "https://api.atlascloud.ai/api/v1/models?type=Text"
       },
-      "description": "Gemini 3.1 Pro Preview",
+      "description": "Preview version of Google's flagship reasoning model, offering enhanced analytical capabilities, long-context understanding, and advanced multimodal performance.",
       "interfaces": [],
       "name": "Gemini 3.1 Pro Preview",
       "provider_model_id": "google/gemini-3.1-pro-preview",
@@ -1561,11 +1571,11 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-14T05:57:07.164708996Z",
+        "checked_at": "2026-12-02T11:35:07.297682133Z",
         "scope": "public",
-        "source_url": "https://api.atlascloud.ai/v1/models"
+        "source_url": "https://api.atlascloud.ai/api/v1/models?type=Text"
       },
-      "description": "Gemini 3.5 Flash",
+      "description": "Fast and cost-efficient multimodal model designed for high-throughput applications, real-time interactions, and everyday AI tasks.",
       "interfaces": [],
       "name": "Gemini 3.5 Flash",
       "provider_model_id": "google/gemini-3.5-flash",
@@ -1581,11 +1591,71 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-14T05:57:07.164708996Z",
+        "checked_at": "2026-12-02T11:35:07.297682133Z",
         "scope": "public",
-        "source_url": "https://api.atlascloud.ai/v1/models"
+        "source_url": "https://api.atlascloud.ai/api/v1/models?type=Text"
       },
-      "description": "Gemini 3.8 Flash",
+      "description": "Ultra-efficient model for lightweight automation, bulk processing, and cost-sensitive applications.",
+      "interfaces": [],
+      "name": "Gemini 3.5 Flash Lite",
+      "provider_model_id": "google/gemini-3.5-flash-lite",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/description": "catalog",
+          "/name": "catalog",
+          "/status": "catalog"
+        },
+        "owner": "catalog"
+      }
+    },
+    {
+      "availability": {
+        "checked_at": "2026-12-02T11:35:07.297682133Z",
+        "scope": "public",
+        "source_url": "https://api.atlascloud.ai/api/v1/models?type=Text"
+      },
+      "description": "Versatile, low-latency model for real-time interactions and multimodal understanding.",
+      "interfaces": [],
+      "name": "Gemini 3.6 Flash",
+      "provider_model_id": "google/gemini-3.6-flash",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/description": "catalog",
+          "/name": "catalog",
+          "/status": "catalog"
+        },
+        "owner": "catalog"
+      }
+    },
+    {
+      "availability": {
+        "checked_at": "2026-12-02T11:35:07.297682133Z",
+        "scope": "public",
+        "source_url": "https://api.atlascloud.ai/api/v1/models?type=Text"
+      },
+      "description": "High-performance multimodal model for rapid reasoning, coding, and agentic workflows.",
+      "interfaces": [],
+      "name": "Gemini 3.7 Flash",
+      "provider_model_id": "google/gemini-3.7-flash",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/description": "catalog",
+          "/name": "catalog",
+          "/status": "catalog"
+        },
+        "owner": "catalog"
+      }
+    },
+    {
+      "availability": {
+        "checked_at": "2026-12-02T11:35:07.297682133Z",
+        "scope": "public",
+        "source_url": "https://api.atlascloud.ai/api/v1/models?type=Text"
+      },
+      "description": "Fast and cost-efficient multimodal model designed for high-throughput applications, real-time interactions, and everyday AI tasks.",
       "interfaces": [],
       "name": "Gemini 3.8 Flash",
       "provider_model_id": "google/gemini-3.8-flash",
@@ -1601,11 +1671,11 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-14T05:57:07.164708996Z",
+        "checked_at": "2026-12-02T11:35:07.297682133Z",
         "scope": "public",
-        "source_url": "https://api.atlascloud.ai/v1/models"
+        "source_url": "https://api.atlascloud.ai/api/v1/models?type=Text"
       },
-      "description": "Gemini 3.8 Flash Developer",
+      "description": "Fast and cost-efficient multimodal model designed for high-throughput applications, real-time interactions, and everyday AI tasks.",
       "interfaces": [],
       "name": "Gemini 3.8 Flash Developer",
       "provider_model_id": "google/gemini-3.8-flash-developer",
@@ -1620,23 +1690,23 @@
       }
     },
     {
-      "provider_model_id": "google/gemini-3.8-flash-developer-as",
+      "availability": {
+        "checked_at": "2026-12-02T11:35:07.297682133Z",
+        "scope": "public",
+        "source_url": "https://api.atlascloud.ai/api/v1/models?type=Text"
+      },
+      "description": "Fast and cost-efficient multimodal model designed for high-throughput applications, real-time interactions, and everyday AI tasks.",
       "interfaces": [],
+      "name": "Gemini 3.8 Flash Developer AiStudio",
+      "provider_model_id": "google/gemini-3.8-flash-developer-as",
+      "status": "active",
       "sync": {
-        "owner": "catalog",
         "field_owners": {
           "/description": "catalog",
           "/name": "catalog",
           "/status": "catalog"
-        }
-      },
-      "description": "Gemini 3.8 Flash Developer AiStudio",
-      "name": "Gemini 3.8 Flash Developer AiStudio",
-      "status": "active",
-      "availability": {
-        "source_url": "https://api.atlascloud.ai/v1/models",
-        "checked_at": "2026-11-14T05:57:07.164708996Z",
-        "scope": "public"
+        },
+        "owner": "catalog"
       }
     },
     {
@@ -1661,11 +1731,11 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-14T05:57:07.164708996Z",
+        "checked_at": "2026-12-02T11:35:07.297682133Z",
         "scope": "public",
-        "source_url": "https://api.atlascloud.ai/v1/models"
+        "source_url": "https://api.atlascloud.ai/api/v1/models?type=Text"
       },
-      "description": "Gemini 4 Argon Developer",
+      "description": "Flagship Gemini model for advanced reasoning, multimodal intelligence, and complex AI workloads.",
       "interfaces": [],
       "name": "Gemini 4 Argon Developer",
       "provider_model_id": "google/gemini-4-argon-developer",
@@ -1680,43 +1750,63 @@
       }
     },
     {
-      "provider_model_id": "google/gemini-4-carbon-developer",
+      "availability": {
+        "checked_at": "2026-12-02T11:35:07.297682133Z",
+        "scope": "public",
+        "source_url": "https://api.atlascloud.ai/api/v1/models?type=Text"
+      },
+      "description": "Flagship Gemini model for advanced reasoning, multimodal intelligence, and complex AI workloads.",
       "interfaces": [],
+      "name": "Gemini 4 Carbon Developer",
+      "provider_model_id": "google/gemini-4-carbon-developer",
+      "status": "active",
       "sync": {
-        "owner": "catalog",
         "field_owners": {
           "/description": "catalog",
           "/name": "catalog",
           "/status": "catalog"
-        }
-      },
-      "description": "Gemini 4 Carbon Developer",
-      "name": "Gemini 4 Carbon Developer",
-      "status": "active",
-      "availability": {
-        "source_url": "https://api.atlascloud.ai/v1/models",
-        "checked_at": "2026-11-14T05:57:07.164708996Z",
-        "scope": "public"
+        },
+        "owner": "catalog"
       }
     },
     {
-      "provider_model_id": "google/gemini-4-hydrogen",
+      "availability": {
+        "checked_at": "2026-12-02T11:35:07.297682133Z",
+        "scope": "public",
+        "source_url": "https://api.atlascloud.ai/api/v1/models?type=Text"
+      },
+      "description": "Flagship Gemini model for advanced reasoning, multimodal intelligence, and complex AI workloads.",
       "interfaces": [],
+      "name": "Gemini 4 Hydrogen",
+      "provider_model_id": "google/gemini-4-hydrogen",
+      "status": "active",
       "sync": {
-        "owner": "catalog",
         "field_owners": {
           "/description": "catalog",
           "/name": "catalog",
           "/status": "catalog"
-        }
-      },
-      "description": "Gemini 4 Hydrogen",
-      "name": "Gemini 4 Hydrogen",
-      "status": "active",
+        },
+        "owner": "catalog"
+      }
+    },
+    {
       "availability": {
-        "source_url": "https://api.atlascloud.ai/v1/models",
-        "checked_at": "2026-11-14T05:57:07.164708996Z",
-        "scope": "public"
+        "checked_at": "2026-12-02T11:35:07.297682133Z",
+        "scope": "public",
+        "source_url": "https://api.atlascloud.ai/api/v1/models?type=Text"
+      },
+      "description": "Flagship Gemini model for advanced reasoning, multimodal intelligence, and complex AI workloads.",
+      "interfaces": [],
+      "name": "Gemini 4 Neon Developer",
+      "provider_model_id": "google/gemini-4-neon-developer",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/description": "catalog",
+          "/name": "catalog",
+          "/status": "catalog"
+        },
+        "owner": "catalog"
       }
     },
     {
@@ -1741,11 +1831,11 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-14T05:57:07.164708996Z",
+        "checked_at": "2026-12-02T11:35:07.297682133Z",
         "scope": "public",
-        "source_url": "https://api.atlascloud.ai/v1/models"
+        "source_url": "https://api.atlascloud.ai/api/v1/models?type=Text"
       },
-      "description": "LongCat 2.0",
+      "description": "Meituan's latest and most powerful open-source model.",
       "interfaces": [],
       "name": "LongCat 2.0",
       "provider_model_id": "meituan-longcat/longcat-2.0",
@@ -1863,11 +1953,11 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-14T05:57:07.164708996Z",
+        "checked_at": "2026-12-02T11:35:07.297682133Z",
         "scope": "public",
-        "source_url": "https://api.atlascloud.ai/v1/models"
+        "source_url": "https://api.atlascloud.ai/api/v1/models?type=Text"
       },
-      "description": "Kimi K2.5",
+      "description": "Powerful model for long-context and intelligent workflows.",
       "interfaces": [],
       "name": "Kimi K2.5",
       "provider_model_id": "moonshotai/kimi-k2.5",
@@ -1883,11 +1973,11 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-14T05:57:07.164708996Z",
+        "checked_at": "2026-12-02T11:35:07.297682133Z",
         "scope": "public",
-        "source_url": "https://api.atlascloud.ai/v1/models"
+        "source_url": "https://api.atlascloud.ai/api/v1/models?type=Text"
       },
-      "description": "Kimi K2.6",
+      "description": "Enhanced model for reasoning, coding, and productivity.",
       "interfaces": [],
       "name": "Kimi K2.6",
       "provider_model_id": "moonshotai/kimi-k2.6",
@@ -1903,7 +1993,7 @@
     },
     {
       "canonical_id": "moonshotai/kimi-k2.7-code",
-      "description": "Kimi K2.7 Code",
+      "description": "Powerful coding model for programming, debugging, and AI developer workflows. ",
       "interfaces": [
         {
           "operation": "generation",
@@ -1933,11 +2023,11 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-14T05:57:07.164708996Z",
+        "checked_at": "2026-12-02T11:35:07.297682133Z",
         "scope": "public",
-        "source_url": "https://api.atlascloud.ai/v1/models"
+        "source_url": "https://api.atlascloud.ai/api/v1/models?type=Text"
       },
-      "description": "Kimi K3",
+      "description": "Top-performing open-weight model optimized for frontier reasoning, coding, and enterprise AI applications.",
       "interfaces": [],
       "name": "Kimi K3",
       "provider_model_id": "moonshotai/kimi-k3",
@@ -1953,11 +2043,11 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-14T05:57:07.164708996Z",
+        "checked_at": "2026-12-02T11:35:07.297682133Z",
         "scope": "public",
-        "source_url": "https://api.atlascloud.ai/v1/models"
+        "source_url": "https://api.atlascloud.ai/api/v1/models?type=Text"
       },
-      "description": "Kimi K3.1 Pro",
+      "description": "Top-performing open-weight model optimized for frontier reasoning, coding, and enterprise AI applications.",
       "interfaces": [],
       "name": "Kimi K3.1 Pro",
       "provider_model_id": "moonshotai/kimi-k3.1-pro",
@@ -1973,11 +2063,11 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-14T05:57:07.164708996Z",
+        "checked_at": "2026-12-02T11:35:07.297682133Z",
         "scope": "public",
-        "source_url": "https://api.atlascloud.ai/v1/models"
+        "source_url": "https://api.atlascloud.ai/api/v1/models?type=Text"
       },
-      "description": "Kimi K3.1 Pro HighSpeed",
+      "description": "Top-performing open-weight model optimized for frontier reasoning, coding, and enterprise AI applications.",
       "interfaces": [],
       "name": "Kimi K3.1 Pro HighSpeed",
       "provider_model_id": "moonshotai/kimi-k3.1-pro-highspeed",
@@ -1993,11 +2083,11 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-14T05:57:07.164708996Z",
+        "checked_at": "2026-12-02T11:35:07.297682133Z",
         "scope": "public",
-        "source_url": "https://api.atlascloud.ai/v1/models"
+        "source_url": "https://api.atlascloud.ai/api/v1/models?type=Text"
       },
-      "description": "GPT 5.5",
+      "description": "Advanced multimodal model optimized for reasoning, coding, content generation, and complex problem-solving with strong accuracy and reliability.",
       "interfaces": [],
       "name": "GPT 5.5",
       "provider_model_id": "openai/gpt-5.5",
@@ -2013,11 +2103,11 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-14T05:57:07.164708996Z",
+        "checked_at": "2026-12-02T11:35:07.297682133Z",
         "scope": "public",
-        "source_url": "https://api.atlascloud.ai/v1/models"
+        "source_url": "https://api.atlascloud.ai/api/v1/models?type=Text"
       },
-      "description": "GPT 5.6 Luna",
+      "description": "Creative and intuitive model optimized for natural conversation, content generation, and personalized AI experiences.",
       "interfaces": [],
       "name": "GPT 5.6 Luna",
       "provider_model_id": "openai/gpt-5.6-luna",
@@ -2053,11 +2143,11 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-14T05:57:07.164708996Z",
+        "checked_at": "2026-12-02T11:35:07.297682133Z",
         "scope": "public",
-        "source_url": "https://api.atlascloud.ai/v1/models"
+        "source_url": "https://api.atlascloud.ai/api/v1/models?type=Text"
       },
-      "description": "GPT 5.6 Sol",
+      "description": "High-intelligence model built for deep reasoning, ambitious problem-solving, and frontier AI workloads.",
       "interfaces": [],
       "name": "GPT 5.6 Sol",
       "provider_model_id": "openai/gpt-5.6-sol",
@@ -2093,11 +2183,11 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-14T05:57:07.164708996Z",
+        "checked_at": "2026-12-02T11:35:07.297682133Z",
         "scope": "public",
-        "source_url": "https://api.atlascloud.ai/v1/models"
+        "source_url": "https://api.atlascloud.ai/api/v1/models?type=Text"
       },
-      "description": "GPT 5.6 Sol",
+      "description": "High-intelligence model built for deep reasoning, ambitious problem-solving, and frontier AI workloads.",
       "interfaces": [],
       "name": "GPT 5.6 Sol",
       "provider_model_id": "openai/gpt-5.6-sol-codex",
@@ -2113,11 +2203,11 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-14T05:57:07.164708996Z",
+        "checked_at": "2026-12-02T11:35:07.297682133Z",
         "scope": "public",
-        "source_url": "https://api.atlascloud.ai/v1/models"
+        "source_url": "https://api.atlascloud.ai/api/v1/models?type=Text"
       },
-      "description": "GPT 5.6 Terra",
+      "description": "Dependable general-purpose model designed for practical workflows, grounded analysis, and production applications.",
       "interfaces": [],
       "name": "GPT 5.6 Terra",
       "provider_model_id": "openai/gpt-5.6-terra",
@@ -2153,11 +2243,11 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-14T05:57:07.164708996Z",
+        "checked_at": "2026-12-02T11:35:07.297682133Z",
         "scope": "public",
-        "source_url": "https://api.atlascloud.ai/v1/models"
+        "source_url": "https://api.atlascloud.ai/api/v1/models?type=Text"
       },
-      "description": "GPT 6 Astra",
+      "description": "Creative and intuitive model optimized for natural conversation, content generation, and personalized AI experiences.",
       "interfaces": [],
       "name": "GPT 6 Astra",
       "provider_model_id": "openai/gpt-6-astra",
@@ -2173,11 +2263,11 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-14T05:57:07.164708996Z",
+        "checked_at": "2026-12-02T11:35:07.297682133Z",
         "scope": "public",
-        "source_url": "https://api.atlascloud.ai/v1/models"
+        "source_url": "https://api.atlascloud.ai/api/v1/models?type=Text"
       },
-      "description": "GPT 6 Astra Codex",
+      "description": "Creative and intuitive model optimized for natural conversation, content generation, and personalized AI experiences.",
       "interfaces": [],
       "name": "GPT 6 Astra Codex",
       "provider_model_id": "openai/gpt-6-astra-codex",
@@ -2192,32 +2282,32 @@
       }
     },
     {
-      "provider_model_id": "openai/gpt-6-astra-oai",
+      "availability": {
+        "checked_at": "2026-12-02T11:35:07.297682133Z",
+        "scope": "public",
+        "source_url": "https://api.atlascloud.ai/api/v1/models?type=Text"
+      },
+      "description": "Creative and intuitive model optimized for natural conversation, content generation, and personalized AI experiences.",
       "interfaces": [],
+      "name": "GPT 6 Astra OAI",
+      "provider_model_id": "openai/gpt-6-astra-oai",
+      "status": "active",
       "sync": {
-        "owner": "catalog",
         "field_owners": {
           "/description": "catalog",
           "/name": "catalog",
           "/status": "catalog"
-        }
-      },
-      "description": "GPT 6 Astra OAI",
-      "name": "GPT 6 Astra OAI",
-      "status": "active",
-      "availability": {
-        "source_url": "https://api.atlascloud.ai/v1/models",
-        "checked_at": "2026-11-14T05:57:07.164708996Z",
-        "scope": "public"
+        },
+        "owner": "catalog"
       }
     },
     {
       "availability": {
-        "checked_at": "2026-11-14T05:57:07.164708996Z",
+        "checked_at": "2026-12-02T11:35:07.297682133Z",
         "scope": "public",
-        "source_url": "https://api.atlascloud.ai/v1/models"
+        "source_url": "https://api.atlascloud.ai/api/v1/models?type=Text"
       },
-      "description": "GPT 6 Luna",
+      "description": "Creative and intuitive model optimized for natural conversation, content generation, and personalized AI experiences.",
       "interfaces": [],
       "name": "GPT 6 Luna",
       "provider_model_id": "openai/gpt-6-luna",
@@ -2233,11 +2323,11 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-14T05:57:07.164708996Z",
+        "checked_at": "2026-12-02T11:35:07.297682133Z",
         "scope": "public",
-        "source_url": "https://api.atlascloud.ai/v1/models"
+        "source_url": "https://api.atlascloud.ai/api/v1/models?type=Text"
       },
-      "description": "GPT 6 Luna Codex",
+      "description": "Creative and intuitive model optimized for natural conversation, content generation, and personalized AI experiences.",
       "interfaces": [],
       "name": "GPT 6 Luna Codex",
       "provider_model_id": "openai/gpt-6-luna-codex",
@@ -2252,32 +2342,52 @@
       }
     },
     {
-      "provider_model_id": "openai/gpt-6-luna-oai",
+      "availability": {
+        "checked_at": "2026-12-02T11:35:07.297682133Z",
+        "scope": "public",
+        "source_url": "https://api.atlascloud.ai/api/v1/models?type=Text"
+      },
+      "description": "Creative and intuitive model optimized for natural conversation, content generation, and personalized AI experiences.",
       "interfaces": [],
+      "name": "GPT 6 Luna Developer AZ",
+      "provider_model_id": "openai/gpt-6-luna-developer-az",
+      "status": "active",
       "sync": {
-        "owner": "catalog",
         "field_owners": {
           "/description": "catalog",
           "/name": "catalog",
           "/status": "catalog"
-        }
-      },
-      "description": "GPT 6 Luna OAI",
-      "name": "GPT 6 Luna OAI",
-      "status": "active",
-      "availability": {
-        "source_url": "https://api.atlascloud.ai/v1/models",
-        "checked_at": "2026-11-14T05:57:07.164708996Z",
-        "scope": "public"
+        },
+        "owner": "catalog"
       }
     },
     {
       "availability": {
-        "checked_at": "2026-11-14T05:57:07.164708996Z",
+        "checked_at": "2026-12-02T11:35:07.297682133Z",
         "scope": "public",
-        "source_url": "https://api.atlascloud.ai/v1/models"
+        "source_url": "https://api.atlascloud.ai/api/v1/models?type=Text"
       },
-      "description": "GPT 6 Sol",
+      "description": "Creative and intuitive model optimized for natural conversation, content generation, and personalized AI experiences.",
+      "interfaces": [],
+      "name": "GPT 6 Luna OAI",
+      "provider_model_id": "openai/gpt-6-luna-oai",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/description": "catalog",
+          "/name": "catalog",
+          "/status": "catalog"
+        },
+        "owner": "catalog"
+      }
+    },
+    {
+      "availability": {
+        "checked_at": "2026-12-02T11:35:07.297682133Z",
+        "scope": "public",
+        "source_url": "https://api.atlascloud.ai/api/v1/models?type=Text"
+      },
+      "description": "High-intelligence model built for deep reasoning, ambitious problem-solving, and frontier AI workloads.",
       "interfaces": [],
       "name": "GPT 6 Sol",
       "provider_model_id": "openai/gpt-6-sol",
@@ -2293,11 +2403,11 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-14T05:57:07.164708996Z",
+        "checked_at": "2026-12-02T11:35:07.297682133Z",
         "scope": "public",
-        "source_url": "https://api.atlascloud.ai/v1/models"
+        "source_url": "https://api.atlascloud.ai/api/v1/models?type=Text"
       },
-      "description": "GPT 6 Sol Codex",
+      "description": "High-intelligence model built for deep reasoning, ambitious problem-solving, and frontier AI workloads.",
       "interfaces": [],
       "name": "GPT 6 Sol Codex",
       "provider_model_id": "openai/gpt-6-sol-codex",
@@ -2312,32 +2422,32 @@
       }
     },
     {
-      "provider_model_id": "openai/gpt-6-sol-oai",
+      "availability": {
+        "checked_at": "2026-12-02T11:35:07.297682133Z",
+        "scope": "public",
+        "source_url": "https://api.atlascloud.ai/api/v1/models?type=Text"
+      },
+      "description": "High-intelligence model built for deep reasoning, ambitious problem-solving, and frontier AI workloads.",
       "interfaces": [],
+      "name": "GPT 6 Sol OAI",
+      "provider_model_id": "openai/gpt-6-sol-oai",
+      "status": "active",
       "sync": {
-        "owner": "catalog",
         "field_owners": {
           "/description": "catalog",
           "/name": "catalog",
           "/status": "catalog"
-        }
-      },
-      "description": "GPT 6 Sol OAI",
-      "name": "GPT 6 Sol OAI",
-      "status": "active",
-      "availability": {
-        "source_url": "https://api.atlascloud.ai/v1/models",
-        "checked_at": "2026-11-14T05:57:07.164708996Z",
-        "scope": "public"
+        },
+        "owner": "catalog"
       }
     },
     {
       "availability": {
-        "checked_at": "2026-11-14T05:57:07.164708996Z",
+        "checked_at": "2026-12-02T11:35:07.297682133Z",
         "scope": "public",
-        "source_url": "https://api.atlascloud.ai/v1/models"
+        "source_url": "https://api.atlascloud.ai/api/v1/models?type=Text"
       },
-      "description": "GPT 6.1 Sol",
+      "description": "High-intelligence model built for deep reasoning, ambitious problem-solving, and frontier AI workloads.",
       "interfaces": [],
       "name": "GPT 6.1 Sol",
       "provider_model_id": "openai/gpt-6.1-sol",
@@ -2353,11 +2463,11 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-14T05:57:07.164708996Z",
+        "checked_at": "2026-12-02T11:35:07.297682133Z",
         "scope": "public",
-        "source_url": "https://api.atlascloud.ai/v1/models"
+        "source_url": "https://api.atlascloud.ai/api/v1/models?type=Text"
       },
-      "description": "GPT 6.1 Sol Codex",
+      "description": "High-intelligence model built for deep reasoning, ambitious problem-solving, and frontier AI workloads.",
       "interfaces": [],
       "name": "GPT 6.1 Sol Codex",
       "provider_model_id": "openai/gpt-6.1-sol-codex",
@@ -2373,14 +2483,154 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-14T05:57:07.164708996Z",
+        "checked_at": "2026-12-02T11:35:07.297682133Z",
         "scope": "public",
-        "source_url": "https://api.atlascloud.ai/v1/models"
+        "source_url": "https://api.atlascloud.ai/api/v1/models?type=Text"
       },
-      "description": "GPT 6.1 Terra Codex",
+      "description": "Dependable general-purpose model designed for practical workflows, grounded analysis, and production applications.",
+      "interfaces": [],
+      "name": "GPT 6.1 Terra",
+      "provider_model_id": "openai/gpt-6.1-terra",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/description": "catalog",
+          "/name": "catalog",
+          "/status": "catalog"
+        },
+        "owner": "catalog"
+      }
+    },
+    {
+      "availability": {
+        "checked_at": "2026-12-02T11:35:07.297682133Z",
+        "scope": "public",
+        "source_url": "https://api.atlascloud.ai/api/v1/models?type=Text"
+      },
+      "description": "Dependable general-purpose model designed for practical workflows, grounded analysis, and production applications.",
       "interfaces": [],
       "name": "GPT 6.1 Terra Codex",
       "provider_model_id": "openai/gpt-6.1-terra-codex",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/description": "catalog",
+          "/name": "catalog",
+          "/status": "catalog"
+        },
+        "owner": "catalog"
+      }
+    },
+    {
+      "availability": {
+        "checked_at": "2026-12-02T11:35:07.297682133Z",
+        "scope": "public",
+        "source_url": "https://api.atlascloud.ai/api/v1/models?type=Text"
+      },
+      "description": "Frontier intelligence model engineered for deep reasoning, complex problem-solving, and sophisticated agentic tasks.",
+      "interfaces": [],
+      "name": "GPT 6.2 Astra",
+      "provider_model_id": "openai/gpt-6.2-astra",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/description": "catalog",
+          "/name": "catalog",
+          "/status": "catalog"
+        },
+        "owner": "catalog"
+      }
+    },
+    {
+      "availability": {
+        "checked_at": "2026-12-02T11:35:07.297682133Z",
+        "scope": "public",
+        "source_url": "https://api.atlascloud.ai/api/v1/models?type=Text"
+      },
+      "description": "Frontier intelligence model engineered for deep reasoning, complex problem-solving, and sophisticated agentic tasks.",
+      "interfaces": [],
+      "name": "GPT 6.2 Astra Codex",
+      "provider_model_id": "openai/gpt-6.2-astra-codex",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/description": "catalog",
+          "/name": "catalog",
+          "/status": "catalog"
+        },
+        "owner": "catalog"
+      }
+    },
+    {
+      "availability": {
+        "checked_at": "2026-12-02T11:35:07.297682133Z",
+        "scope": "public",
+        "source_url": "https://api.atlascloud.ai/api/v1/models?type=Text"
+      },
+      "description": "Frontier intelligence model engineered for deep reasoning, complex problem-solving, and sophisticated agentic tasks.",
+      "interfaces": [],
+      "name": "GPT 6.2 Astra Developer AZ",
+      "provider_model_id": "openai/gpt-6.2-astra-developer-az",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/description": "catalog",
+          "/name": "catalog",
+          "/status": "catalog"
+        },
+        "owner": "catalog"
+      }
+    },
+    {
+      "availability": {
+        "checked_at": "2026-12-02T11:35:07.297682133Z",
+        "scope": "public",
+        "source_url": "https://api.atlascloud.ai/api/v1/models?type=Text"
+      },
+      "description": "High-performance model balancing powerful reasoning, precise coding, and efficient real-world execution.",
+      "interfaces": [],
+      "name": "GPT 6.2 Sol",
+      "provider_model_id": "openai/gpt-6.2-sol",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/description": "catalog",
+          "/name": "catalog",
+          "/status": "catalog"
+        },
+        "owner": "catalog"
+      }
+    },
+    {
+      "availability": {
+        "checked_at": "2026-12-02T11:35:07.297682133Z",
+        "scope": "public",
+        "source_url": "https://api.atlascloud.ai/api/v1/models?type=Text"
+      },
+      "description": "High-performance model balancing powerful reasoning, precise coding, and efficient real-world execution.",
+      "interfaces": [],
+      "name": "GPT 6.2 Sol Codex",
+      "provider_model_id": "openai/gpt-6.2-sol-codex",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/description": "catalog",
+          "/name": "catalog",
+          "/status": "catalog"
+        },
+        "owner": "catalog"
+      }
+    },
+    {
+      "availability": {
+        "checked_at": "2026-12-02T11:35:07.297682133Z",
+        "scope": "public",
+        "source_url": "https://api.atlascloud.ai/api/v1/models?type=Text"
+      },
+      "description": "High-performance model balancing powerful reasoning, precise coding, and efficient real-world execution.",
+      "interfaces": [],
+      "name": "GPT 6.2 Sol Developer AZ",
+      "provider_model_id": "openai/gpt-6.2-sol-developer-az",
       "status": "active",
       "sync": {
         "field_owners": {
@@ -2413,11 +2663,11 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-14T05:57:07.164708996Z",
+        "checked_at": "2026-12-02T11:35:07.297682133Z",
         "scope": "public",
-        "source_url": "https://api.atlascloud.ai/v1/models"
+        "source_url": "https://api.atlascloud.ai/api/v1/models?type=Text"
       },
-      "description": "Qwen3.5 122B A10B",
+      "description": "Qwen3.5 represents a significant leap forward, integrating breakthroughs in multimodal learning, architectural efficiency, reinforcement learning scale, and global accessibility to empower developers and enterprises with unprecedented capability and efficiency.",
       "interfaces": [],
       "name": "Qwen3.5 122B A10B",
       "provider_model_id": "qwen/qwen3.5-122b-a10b",
@@ -2433,11 +2683,11 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-14T05:57:07.164708996Z",
+        "checked_at": "2026-12-02T11:35:07.297682133Z",
         "scope": "public",
-        "source_url": "https://api.atlascloud.ai/v1/models"
+        "source_url": "https://api.atlascloud.ai/api/v1/models?type=Text"
       },
-      "description": "Qwen3.5 27B",
+      "description": "Qwen3.5 represents a significant leap forward, integrating breakthroughs in multimodal learning, architectural efficiency, reinforcement learning scale, and global accessibility to empower developers and enterprises with unprecedented capability and efficiency.",
       "interfaces": [],
       "name": "Qwen3.5 27B",
       "provider_model_id": "qwen/qwen3.5-27b",
@@ -2453,11 +2703,11 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-14T05:57:07.164708996Z",
+        "checked_at": "2026-12-02T11:35:07.297682133Z",
         "scope": "public",
-        "source_url": "https://api.atlascloud.ai/v1/models"
+        "source_url": "https://api.atlascloud.ai/api/v1/models?type=Text"
       },
-      "description": "Qwen3.5 35B A3B",
+      "description": "Qwen3.5 represents a significant leap forward, integrating breakthroughs in multimodal learning, architectural efficiency, reinforcement learning scale, and global accessibility to empower developers and enterprises with unprecedented capability and efficiency.",
       "interfaces": [],
       "name": "Qwen3.5 35B A3B",
       "provider_model_id": "qwen/qwen3.5-35b-a3b",
@@ -2473,11 +2723,11 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-14T05:57:07.164708996Z",
+        "checked_at": "2026-12-02T11:35:07.297682133Z",
         "scope": "public",
-        "source_url": "https://api.atlascloud.ai/v1/models"
+        "source_url": "https://api.atlascloud.ai/api/v1/models?type=Text"
       },
-      "description": "Qwen3.5 397BA17B",
+      "description": "Qwen3.5 represents a significant leap forward, integrating breakthroughs in multimodal learning, architectural efficiency, reinforcement learning scale, and global accessibility to empower developers and enterprises with unprecedented capability and efficiency.",
       "interfaces": [],
       "name": "Qwen3.5 397BA17B",
       "provider_model_id": "qwen/qwen3.5-397b-a17b",
@@ -2493,11 +2743,11 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-14T05:57:07.164708996Z",
+        "checked_at": "2026-12-02T11:35:07.297682133Z",
         "scope": "public",
-        "source_url": "https://api.atlascloud.ai/v1/models"
+        "source_url": "https://api.atlascloud.ai/api/v1/models?type=Text"
       },
-      "description": "Qwen3.5 Flash",
+      "description": "Fast model optimized for instant responses and large-scale usage.",
       "interfaces": [],
       "name": "Qwen3.5 Flash",
       "provider_model_id": "qwen/qwen3.5-flash",
@@ -2513,11 +2763,11 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-14T05:57:07.164708996Z",
+        "checked_at": "2026-12-02T11:35:07.297682133Z",
         "scope": "public",
-        "source_url": "https://api.atlascloud.ai/v1/models"
+        "source_url": "https://api.atlascloud.ai/api/v1/models?type=Text"
       },
-      "description": "Qwen3.5 Plus",
+      "description": "Efficient model for everyday tasks and AI assistants.",
       "interfaces": [],
       "name": "Qwen3.5 Plus",
       "provider_model_id": "qwen/qwen3.5-plus",
@@ -2533,11 +2783,11 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-14T05:57:07.164708996Z",
+        "checked_at": "2026-12-02T11:35:07.297682133Z",
         "scope": "public",
-        "source_url": "https://api.atlascloud.ai/v1/models"
+        "source_url": "https://api.atlascloud.ai/api/v1/models?type=Text"
       },
-      "description": "Qwen3.6 35B A3B",
+      "description": "The latest Qwen reasoning model.",
       "interfaces": [],
       "name": "Qwen3.6 35B A3B",
       "provider_model_id": "qwen/qwen3.6-35b-a3b",
@@ -2553,11 +2803,11 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-14T05:57:07.164708996Z",
+        "checked_at": "2026-12-02T11:35:07.297682133Z",
         "scope": "public",
-        "source_url": "https://api.atlascloud.ai/v1/models"
+        "source_url": "https://api.atlascloud.ai/api/v1/models?type=Text"
       },
-      "description": "Qwen3.6 Plus",
+      "description": "Versatile model for chat, and productivity workflows.",
       "interfaces": [],
       "name": "Qwen3.6 Plus",
       "provider_model_id": "qwen/qwen3.6-plus",
@@ -2573,7 +2823,7 @@
     },
     {
       "canonical_id": "qwen/qwen3.7-max",
-      "description": "Qwen3.7 Max",
+      "description": "Flagship model for advanced reasoning, coding, and complex tasks.",
       "interfaces": [
         {
           "operation": "generation",
@@ -2603,7 +2853,7 @@
     },
     {
       "canonical_id": "qwen/qwen3.7-plus",
-      "description": "Qwen3.7 Plus",
+      "description": "Balanced model combining strong capability, speed, and efficiency.",
       "interfaces": [
         {
           "operation": "generation",
@@ -2645,11 +2895,11 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-14T05:57:07.164708996Z",
+        "checked_at": "2026-12-02T11:35:07.297682133Z",
         "scope": "public",
-        "source_url": "https://api.atlascloud.ai/v1/models"
+        "source_url": "https://api.atlascloud.ai/api/v1/models?type=Text"
       },
-      "description": "Qwen3.8 27B",
+      "description": "Next-generation flagship model for advanced reasoning, coding, and multimodal AI applications.",
       "interfaces": [],
       "name": "Qwen3.8 27B",
       "provider_model_id": "qwen/qwen3.8-27b",
@@ -2665,11 +2915,11 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-14T05:57:07.164708996Z",
+        "checked_at": "2026-12-02T11:35:07.297682133Z",
         "scope": "public",
-        "source_url": "https://api.atlascloud.ai/v1/models"
+        "source_url": "https://api.atlascloud.ai/api/v1/models?type=Text"
       },
-      "description": "Qwen3.8 Max",
+      "description": "Next-generation flagship model for advanced reasoning, coding, and multimodal AI applications.",
       "interfaces": [],
       "name": "Qwen3.8 Max",
       "provider_model_id": "qwen/qwen3.8-max",
@@ -2685,11 +2935,11 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-14T05:57:07.164708996Z",
+        "checked_at": "2026-12-02T11:35:07.297682133Z",
         "scope": "public",
-        "source_url": "https://api.atlascloud.ai/v1/models"
+        "source_url": "https://api.atlascloud.ai/api/v1/models?type=Text"
       },
-      "description": "Hunyuan 3",
+      "description": "Flagship foundation model built for deep reasoning, complex problem-solving, and sophisticated agentic workflows.",
       "interfaces": [],
       "name": "Hunyuan 3",
       "provider_model_id": "tencent/hy3",
@@ -2704,32 +2954,32 @@
       }
     },
     {
-      "provider_model_id": "tencent/hy4",
+      "availability": {
+        "checked_at": "2026-12-02T11:35:07.297682133Z",
+        "scope": "public",
+        "source_url": "https://api.atlascloud.ai/api/v1/models?type=Text"
+      },
+      "description": "Next-generation Hunyuan model exploring frontier reasoning, advanced agent capabilities, and complex task execution.",
       "interfaces": [],
+      "name": "Hy4",
+      "provider_model_id": "tencent/hy4",
+      "status": "active",
       "sync": {
-        "owner": "catalog",
         "field_owners": {
           "/description": "catalog",
           "/name": "catalog",
           "/status": "catalog"
-        }
-      },
-      "description": "Hy4",
-      "name": "Hy4",
-      "status": "active",
-      "availability": {
-        "source_url": "https://api.atlascloud.ai/v1/models",
-        "checked_at": "2026-11-14T05:57:07.164708996Z",
-        "scope": "public"
+        },
+        "owner": "catalog"
       }
     },
     {
       "availability": {
-        "checked_at": "2026-11-14T05:57:07.164708996Z",
+        "checked_at": "2026-12-02T11:35:07.297682133Z",
         "scope": "public",
-        "source_url": "https://api.atlascloud.ai/v1/models"
+        "source_url": "https://api.atlascloud.ai/api/v1/models?type=Text"
       },
-      "description": "Hunyuan 4 Preview",
+      "description": "Next-generation Hunyuan model exploring frontier reasoning, advanced agent capabilities, and complex task execution.",
       "interfaces": [],
       "name": "Hunyuan 4 Preview",
       "provider_model_id": "tencent/hy4-preview",
@@ -2745,7 +2995,7 @@
     },
     {
       "canonical_id": "x-ai/grok-4.3",
-      "description": "Grok 4.3",
+      "description": "Advanced conversational AI model optimized for natural dialogue, knowledge exploration, reasoning, and interactive chat experiences.",
       "interfaces": [
         {
           "operation": "generation",
@@ -2787,11 +3037,11 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-14T05:57:07.164708996Z",
+        "checked_at": "2026-12-02T11:35:07.297682133Z",
         "scope": "public",
-        "source_url": "https://api.atlascloud.ai/v1/models"
+        "source_url": "https://api.atlascloud.ai/api/v1/models?type=Text"
       },
-      "description": "Grok 4.5",
+      "description": "Flagship conversational model built for real-time knowledge exploration, sharp reasoning, and highly engaging AI interactions.",
       "interfaces": [],
       "name": "Grok 4.5",
       "provider_model_id": "xai/grok-4.5",
@@ -2807,11 +3057,11 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-14T05:57:07.164708996Z",
+        "checked_at": "2026-12-02T11:35:07.297682133Z",
         "scope": "public",
-        "source_url": "https://api.atlascloud.ai/v1/models"
+        "source_url": "https://api.atlascloud.ai/api/v1/models?type=Text"
       },
-      "description": "Grok 4.6",
+      "description": "xAI’s flagship model for advanced reasoning, coding, and agentic tasks.",
       "interfaces": [],
       "name": "Grok 4.6",
       "provider_model_id": "xai/grok-4.6",
@@ -2827,11 +3077,11 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-14T05:57:07.164708996Z",
+        "checked_at": "2026-12-02T11:35:07.297682133Z",
         "scope": "public",
-        "source_url": "https://api.atlascloud.ai/v1/models"
+        "source_url": "https://api.atlascloud.ai/api/v1/models?type=Text"
       },
-      "description": "Grok 4.7",
+      "description": "xAI’s flagship model for advanced reasoning, coding, and agentic tasks.",
       "interfaces": [],
       "name": "Grok 4.7",
       "provider_model_id": "xai/grok-4.7",
@@ -2847,11 +3097,11 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-14T05:57:07.164708996Z",
+        "checked_at": "2026-12-02T11:35:07.297682133Z",
         "scope": "public",
-        "source_url": "https://api.atlascloud.ai/v1/models"
+        "source_url": "https://api.atlascloud.ai/api/v1/models?type=Text"
       },
-      "description": "Grok Build 0.1",
+      "description": "Specialized coding model optimized for software development, code generation, debugging, refactoring, and developer workflows.",
       "interfaces": [],
       "name": "Grok Build 0.1",
       "provider_model_id": "xai/grok-build-0.1",
@@ -2867,11 +3117,11 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-14T05:57:07.164708996Z",
+        "checked_at": "2026-12-02T11:35:07.297682133Z",
         "scope": "public",
-        "source_url": "https://api.atlascloud.ai/v1/models"
+        "source_url": "https://api.atlascloud.ai/api/v1/models?type=Text"
       },
-      "description": "MiMo V2.5",
+      "description": "Processes text, image, audio, and video to text. Delivers strong agentic performance with high token efficiency and low inference cost.",
       "interfaces": [],
       "name": "MiMo V2.5",
       "provider_model_id": "xiaomi/mimo-v2.5",
@@ -2887,11 +3137,11 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-14T05:57:07.164708996Z",
+        "checked_at": "2026-12-02T11:35:07.297682133Z",
         "scope": "public",
-        "source_url": "https://api.atlascloud.ai/v1/models"
+        "source_url": "https://api.atlascloud.ai/api/v1/models?type=Text"
       },
-      "description": "MiMo V2.5 Pro",
+      "description": "Optimized for complex reasoning, software engineering, and long-horizon agentic tasks. Supports autonomous execution of extensive tool-calling workflows.",
       "interfaces": [],
       "name": "MiMo V2.5 Pro",
       "provider_model_id": "xiaomi/mimo-v2.5-pro",
@@ -2907,11 +3157,11 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-14T05:57:07.164708996Z",
+        "checked_at": "2026-12-02T11:35:07.297682133Z",
         "scope": "public",
-        "source_url": "https://api.atlascloud.ai/v1/models"
+        "source_url": "https://api.atlascloud.ai/api/v1/models?type=Text"
       },
-      "description": "GLM 5",
+      "description": "GLM-5 is Z.AI’s latest flagship model, featuring upgrades in two key areas: enhanced programming capabilities and more stable multi-step reasoning/execution. It demonstrates significant improvements in executing complex agent tasks while delivering more natural conversational experiences and superior front-end aesthetics.",
       "interfaces": [],
       "name": "GLM 5",
       "provider_model_id": "zai-org/glm-5",
@@ -2927,11 +3177,11 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-14T05:57:07.164708996Z",
+        "checked_at": "2026-12-02T11:35:07.297682133Z",
         "scope": "public",
-        "source_url": "https://api.atlascloud.ai/v1/models"
+        "source_url": "https://api.atlascloud.ai/api/v1/models?type=Text"
       },
-      "description": "GLM 5.1",
+      "description": "GLM-5.1 is Z.AI’s latest flagship model, featuring upgrades in two key areas: enhanced programming capabilities and more stable multi-step reasoning/execution. It demonstrates significant improvements in executing complex agent tasks while delivering more natural conversational experiences and superior front-end aesthetics.",
       "interfaces": [],
       "name": "GLM 5.1",
       "provider_model_id": "zai-org/glm-5.1",
@@ -2947,7 +3197,7 @@
     },
     {
       "canonical_id": "z-ai/glm-5.2",
-      "description": "GLM 5.2",
+      "description": "Agent-oriented model built for complex reasoning, tool use, and autonomous task execution.",
       "interfaces": [
         {
           "operation": "generation",
@@ -2977,11 +3227,11 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-14T05:57:07.164708996Z",
+        "checked_at": "2026-12-02T11:35:07.297682133Z",
         "scope": "public",
-        "source_url": "https://api.atlascloud.ai/v1/models"
+        "source_url": "https://api.atlascloud.ai/api/v1/models?type=Text"
       },
-      "description": "GLM 5.3",
+      "description": "Agent-oriented model built for complex reasoning, tool use, and autonomous task execution.",
       "interfaces": [],
       "name": "GLM 5.3",
       "provider_model_id": "zai-org/glm-5.3",
@@ -2997,11 +3247,11 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-14T05:57:07.164708996Z",
+        "checked_at": "2026-12-02T11:35:07.297682133Z",
         "scope": "public",
-        "source_url": "https://api.atlascloud.ai/v1/models"
+        "source_url": "https://api.atlascloud.ai/api/v1/models?type=Text"
       },
-      "description": "GLM 5.3 Flash",
+      "description": "Fast, efficient GLM model optimized for low-latency reasoning and high-throughput AI tasks.",
       "interfaces": [],
       "name": "GLM 5.3 Flash",
       "provider_model_id": "zai-org/glm-5.3-flash",
@@ -3017,11 +3267,31 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-14T05:57:07.164708996Z",
+        "checked_at": "2026-12-02T11:35:07.297682133Z",
         "scope": "public",
-        "source_url": "https://api.atlascloud.ai/v1/models"
+        "source_url": "https://api.atlascloud.ai/api/v1/models?type=Text"
       },
-      "description": "GLM 5v Turbo",
+      "description": "Next-generation agentic model built for autonomous coding, complex tool orchestration, and end-to-end task execution.",
+      "interfaces": [],
+      "name": "GLM 5.4",
+      "provider_model_id": "zai-org/glm-5.4",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/description": "catalog",
+          "/name": "catalog",
+          "/status": "catalog"
+        },
+        "owner": "catalog"
+      }
+    },
+    {
+      "availability": {
+        "checked_at": "2026-12-02T11:35:07.297682133Z",
+        "scope": "public",
+        "source_url": "https://api.atlascloud.ai/api/v1/models?type=Text"
+      },
+      "description": "GLM-5v Turbo is Z.AI’s latest flagship model, featuring upgrades in two key areas: enhanced programming capabilities and more stable multi-step reasoning/execution. It demonstrates significant improvements in executing complex agent tasks while delivering more natural conversational experiences and superior front-end aesthetics.",
       "interfaces": [],
       "name": "GLM 5v Turbo",
       "provider_model_id": "zai-org/glm-5v-turbo",

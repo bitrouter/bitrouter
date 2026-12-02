@@ -1,9 +1,11 @@
 //! Bounded immutable bytes, written only by the existing authority actor.
 use super::capacity::Inventory;
 use anyhow::{Context, Result, ensure};
+#[cfg(test)]
+use bitrouter_ai::tenancy::{execution::ExecutionPage, identity::CorrelationId};
 use bitrouter_ai::tenancy::{
-    execution::{ExecutionPage, ExecutionReceipt, ReceiptState},
-    identity::{CorrelationId, ExecutionId, InstallationId, TenantId},
+    execution::{ExecutionReceipt, ReceiptState},
+    identity::{ExecutionId, InstallationId, TenantId},
     operation::DispatchState,
     validation::Validate,
 };
@@ -861,6 +863,7 @@ pub(in crate::tenancy) async fn stage_terminal<'a>(
 
 /// Caller supplies one stable read transaction and rechecks current permission
 /// after it. Multiplicity is query-wide, independent of cursor and page size.
+#[cfg(test)]
 pub(in crate::tenancy) async fn page(
     db: &impl ConnectionTrait,
     installation: &InstallationId,

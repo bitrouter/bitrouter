@@ -212,19 +212,6 @@ impl OtelExporter {
         )
     }
 
-    #[cfg(feature = "multi-instance")]
-    pub(super) fn new_owned(
-        config: OtelConfig,
-        workers: Arc<super::owned::Workers>,
-    ) -> Result<Self, Box<dyn std::error::Error>> {
-        Self::build(
-            config,
-            #[cfg(feature = "otel-http")]
-            None,
-            || ProcessorRuntime::owned(workers.clone()),
-        )
-    }
-
     fn build(
         config: OtelConfig,
         #[cfg(feature = "otel-http")] bearer: Option<Arc<dyn TelemetryBearer>>,
@@ -411,18 +398,6 @@ impl OtelExporter {
                 .is_some_and(|owner| owner.strong_count() > 0)
                 || now.duration_since(entry.created_at) < timeout
         });
-    }
-
-    #[cfg(all(test, unix))]
-    pub(crate) fn test_expire_spans(&self) -> anyhow::Result<usize> {
-        let before_timeout = Instant::now()
-            .checked_sub(self.span_timeout + Duration::from_secs(1))
-            .ok_or_else(|| anyhow::anyhow!("span test clock range"))?;
-        for mut entry in self.active_spans.iter_mut() {
-            entry.created_at = before_timeout;
-        }
-        self.gc_expired_spans();
-        Ok(self.active_spans.len())
     }
 }
 
@@ -1639,13 +1614,6 @@ pub(crate) mod hop_tests {
     /// because the test lives in the same module and sees private fields.
     pub(crate) fn make_test_exporter() -> (OtelExporter, Arc<Mutex<Vec<SpanData>>>) {
         make_test_exporter_with(OtelConfig::default())
-    }
-
-    #[cfg(all(unix, feature = "otel-http"))]
-    pub(crate) fn make_http_test_exporter(config: OtelConfig) -> anyhow::Result<OtelExporter> {
-        // Explicit loopback configuration, without ambient endpoint overrides.
-        OtelExporter::build(config, None, super::ProcessorRuntime::new)
-            .map_err(|error| anyhow::anyhow!("{error}"))
     }
 
     fn make_test_exporter_with(config: OtelConfig) -> (OtelExporter, Arc<Mutex<Vec<SpanData>>>) {

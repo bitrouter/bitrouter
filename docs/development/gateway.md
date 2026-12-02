@@ -46,27 +46,12 @@ the gateway may apply configured upstream retry or fallback policy. No
 provider-side exactly-once execution is promised, and a disconnect may leave
 the upstream outcome unknown.
 
-## Shared gateway profile
-
-Shared mode is explicitly enabled and uses independently published routing and
-credential authority. It does not inherit local provider configuration. Its
-inference transport and service readiness, authentication, resource bounds,
-HTTP/1 and optional HTTP/2 behavior are described in the
-[shared gateway operator guide](../../skills/bitrouter/references/shared-gateway.md).
-A lost owner lease or connection is not evidence that an upstream invocation
-stopped. A client must treat uncertain work as unknown rather than retrying it
-as a fresh execution. The independently authenticated administration transport
-is the [shared operator API](../specs/service-api/README.md#shared-operator-api). The
-[shared request identity profile](../specs/service-api/README.md#shared-request-identity) specifies headers,
-canonicalization, recovery and a compatibility vector.
-
 ## Owned tenant service
 
 The opt-in [tenant service](tenant-service.md) uses an exclusively owned local
 SQLite database and a protected control listener. It supports immutable resource
 publication, revision-bound SDK dispatch and durable execution receipts with
-separate native usage evidence. Its ownership and recovery model is distinct
-from shared gateway mode; the two profiles cannot be enabled together.
+separate native usage evidence.
 [Tenant routing](tenant-routing.md) describes the actual-send limits and health
 state inside the authorized retained candidate set.
 

@@ -47,7 +47,9 @@ Set `tenancy.expected_installation_id` to require an existing installation befor
 schema changes or recovery. `tenancy.expected_wrapping_key_sha256` optionally
 pins the lowercase hex SHA256 of the exact wrapping-key environment string.
 A missing installation, identity mismatch or key mismatch refuses startup.
-The PostgreSQL storage baseline is `m20261124_000010_gateway_postgres_capacity`.
+The PostgreSQL storage baseline is `m20261201_000012_gateway_postgres_executions`.
+The previous `m20261124_000010_gateway_postgres_capacity` baseline adds the named
+execution index and advances its ledger marker in one transaction.
 The recognized `m20261124_000008_gateway_postgres` predecessor upgrades atomically
 under the owning session, verifying receipt sources and backfilling admission
 accounting once. Preserve a consistent backup before upgrading; an older binary
@@ -133,26 +135,19 @@ receipt accounting sources before their initial backfill. Keep a matching binary
 backup of the database and its external credentials for rollback.
 
 Submission bounds upload and admission, not the lifetime of an admitted stream.
-`ordered_attempt_limit` bounds explicit ordered submissions to 1–64 candidates
+`ordered_attempt_limit` bounds explicit Executions target lists to 1–64 candidates
 (default 8). Hosts serving longer reviewed fallback chains can opt into 64;
 ordinary submissions keep their eight-attempt bound. This work budget does
 not limit the number of tenants or retained routes. An oversized selection is
 rejected before dispatch rather than truncated.
 
-Operators can pair an internal generation adapter at startup through
-`tenancy.private_adapter`. Use exact HTTPS generation URLs at one origin and
-a dedicated 32-byte key from the named environment variable. A paired
-endpoint requires a profiled ordered generation request and a peer that
-authenticates and consumes each attempt before sending it upstream. See the
-[configuration contract](../../../docs/specs/configuration/README.md#private-generation-adapter).
-
-Ordered selections use the retained admission profile. Installation authority
+Profiled targets use the retained admission profile. Installation authority
 provisions profiles and routes through the resource API. Profiles define
 rate and health rules, and zero RPM explicitly denies admission. A profiled
 route protects its key across retained revisions. For shared health, use an
 explicit `health_group_id` on eligible members. Group rules and membership are
 immutable. Read the capabilities endpoint before provisioning and consult the
-[resource contract](../../../docs/specs/service-api/README.md#resource-provisioning)
+[Control resource contract](../../../docs/specs/control/README.md#tenant-administration)
 for exact fields and semantics.
 
 The current SQLite tenant baseline uses a format-6 authority header and a
@@ -163,9 +158,8 @@ missing or inconsistent witness prevents startup.
 
 Use `observe_rate_group_id` only for an explicit same-owner read-only association.
 It can expose a measured shared count while `rate:null` remains uncharged;
-absence is unavailable, never an assumed zero. Read through the existing operator
-candidate-manifest endpoint, retain the instance identity, and do not treat the
-sample as admission authority or a durable/fleet-wide counter.
+absence is unavailable, never an assumed zero. Read observations through `POST /v1beta/control/diagnostics/admission-profiles`
+and retain the instance identity with the sample.
 The optional execution total starts at admission; `null` or omission permits
 ongoing active work. The idle setting bounds each provider read and blocked
 output delivery, preventing silent upstreams or unread response bodies from
@@ -207,32 +201,20 @@ new qualified resource revision. Importing resources does not grant tenant acces
 or activate a configuration. Never put resource-import definitions or secret key
 values into a tenant draft; drafts contain resource references only.
 
-Use the HTTP `TenancyClient` for tenant management or the `bitrouter tenancy`
-configuration adapter below. The tenant-operation namespace
-is `/control/v1/tenancy/operations/{operation_id}`, separate from host reload
-operations. Retain operation IDs after a lost response; credential secrets are
-returned only once. Tenancy is disabled by default. In the supported enabled
-profile, `dispatch_enabled`, `revision_bound_dispatch` and `strict_receipts`
-reflect the owning service's current eligibility. Shutdown, saturation or a
-storage/admission fence prevents new dispatch; unavailable authority can also
-prevent discovery. Require all three flags before strict inference. True flags
-neither reserve execution capacity nor grant access to a route or credential.
+Use `bitrouter_sdk::control::ControlClient` or the `bitrouter tenancy` CLI
+for tenant administration. Discover the installation ID at
+`GET /v1beta/control/capabilities`. Attach it as `Bitrouter-Installation-Id`
+to tenant resource reads and writes. Recover a write using
+`GET /v1beta/control/operations/{operation_id}` with the original installation
+header and current authority. Issued access credentials return their secret once.
 
-Use `TenantCapabilities::bind` with an explicitly selected retained execution
-revision and correlation ID, and send its seven binding headers with the issued
-tenant credential. An installation operator token does not authorize inference.
-The service rechecks the exact installation, instance and capability revision,
-current grants, retained resources and request limits before starting work.
-After a restart, discover the new instance descriptor for a new submission;
-do not reuse the old binding. If a response is uncertain, retain any returned
-execution ID and the original correlation ID, then query receipts with current
-read authority. Correlation is not an idempotency key: do not automatically
-refresh the binding and resend the inference request.
-
-Controlled native turns use the same tenant credential and dispatch binding as
-HTTP turns. Dispatch rechecks the tenant credential and binding even when a
-request carries caller labels, host inspection credentials, or local harness
-metadata.
+Native inference uses the tenant's active configuration and the issued
+tenant credential through the ordinary generation endpoints. The control
+credential is scoped to management. For revision-pinned inference, publish a
+deployment with Control and pass the returned references as `routing.targets`
+to `PUT /v1beta/executions/{execution_id}`. Use the route ID as the native
+`model` and the tenant execution credential as the Bearer token.
+See [Control deployment publication](../../../docs/specs/control/README.md#deployments).
 
 ## File-configured catalog
 
@@ -249,12 +231,6 @@ import or revoke its entries. Independent generic resource pools and tenant
 CaC keep their existing permissions and lifecycle. Catalog changes require
 restart, and no tenant configuration or activation is published automatically.
 
-Use the SDK catalog descriptor and selection-preparation methods under the real
-tenant and exact resource grants. Preparation grants no send authority. Keep the
-same closed selection instructions on ordered dispatch; BYOK uses an existing
-tenant credential, and a custom base requires an approved exact owned route.
-See the [catalog contract](../../../docs/specs/service-api/README.md#file-configured-catalog-and-request-local-composition).
-
 ## Tenant configuration commands
 
 Create a dedicated named context using the selected installation operator or
@@ -264,7 +240,7 @@ explicit `--endpoint URL --token-env NAME` pair. Targets cannot be mixed, and
 there is no `--context local` or implicit local discovery.
 
 ```console
-bitrouter context add resource-admin --endpoint https://router.example/control/v1 --token-env RESOURCE_ADMIN_TOKEN
+bitrouter context add resource-admin --endpoint https://router.example/v1beta/control --token-env RESOURCE_ADMIN_TOKEN
 bitrouter --context resource-admin tenancy capabilities
 bitrouter tenancy configuration validate --input draft.json
 bitrouter --context resource-admin tenancy configuration apply --tenant tenant-a --input draft.json
@@ -308,7 +284,7 @@ Set the selected token in the client's environment, then save its variable name:
 
 ```console
 bitrouter context add workstation \
-  --endpoint https://router.example/control/v1 \
+  --endpoint https://router.example/v1beta/control \
   --token-env WORKSTATION_CONTROL_TOKEN
 bitrouter --context workstation status
 bitrouter --context workstation models
@@ -381,7 +357,7 @@ means the outcome is unknown, not that the earlier reload did not happen.
 
 On the service host, use `bitrouter update` to install the new executable.
 Then run `bitrouter restart` or use the owning service manager for a foreground
-or shared gateway. Shutdown drains in-flight requests before the replacement
+gateway. Shutdown drains in-flight requests before the replacement
 starts. Inspect the running version or the server's reported artifact after
 restart.
 
@@ -394,10 +370,3 @@ clients never substitute local config or credentials. Local IPC, SIGHUP, and
 remote reload now share startup-field rejection rules. Read `running` and the
 safe changed-field categories before choosing reload or restart; file writes
 alone do not establish activation.
-
-For ordered per-call generation defaults, bind and send the same generation
-defaults envelope through the SDK. Put canonical parameters in `canonical`
-and provider-specific defaults in `supplemental`. Supplemental fields cannot
-change routing, authentication, headers or continuation permissions. See the
-[service API](../../../docs/specs/service-api/README.md) for precedence and
-the reserved body member.

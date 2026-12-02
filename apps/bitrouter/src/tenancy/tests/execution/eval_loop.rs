@@ -1,5 +1,6 @@
 //! External evaluation freezes facts before a separately authorized Policy update.
 use super::*;
+use crate::tenancy::receipts::read::Request;
 use bitrouter_ai::{
     eval::{
         EvalExecutionRef, EvalScope, EvalSubject, EvalSubjectIdentity, EvalVerdict,
@@ -10,12 +11,12 @@ use bitrouter_ai::{
         resources::{Definition, ResourcePut},
     },
 };
-use bitrouter_sdk::tenancy::TenancyClient;
+use bitrouter_sdk::{control::ControlClient, tenancy::TenancyClient};
 
 pub(super) struct Input<'a> {
     pub fixture: &'a Fixture,
     pub endpoint: &'a str,
-    pub operator: &'a TenancyClient,
+    pub operator: &'a ControlClient,
     pub policy: &'a ResourceRef,
     pub other_policy: &'a ResourceRef,
     pub route: &'a ResourceRef,
@@ -46,21 +47,20 @@ pub(super) async fn run(input: Input<'_>) -> Result<()> {
         fixture.service.admission.wait_drained(),
     )
     .await?;
-    let page = client
-        .executions(
-            &fixture.installation,
-            &fixture.tenant,
-            &"same-correlation".try_into()?,
-            None,
-            10,
-        )
-        .await?;
+    let page: bitrouter_ai::tenancy::execution::ExecutionPage = read_evidence(
+        fixture,
+        Request::Page {
+            correlation: "same-correlation".try_into()?,
+            after: None,
+            limit: 10,
+        },
+    )
+    .await?;
     let [execution_id] = page.execution_ids.as_slice() else {
         anyhow::bail!("expected one actual inference receipt");
     };
-    let receipt = client
-        .execution(&fixture.installation, &fixture.tenant, execution_id)
-        .await?;
+    let receipt: bitrouter_ai::tenancy::execution::ExecutionReceipt =
+        read_evidence(fixture, Request::One(execution_id.clone())).await?;
     ensure!(receipt.execution_revision == revision.revision_id);
     let evidence = vec![EvidenceItem {
         evidence_id: "actual-inference".into(),
@@ -180,24 +180,23 @@ pub(super) async fn run(input: Input<'_>) -> Result<()> {
         fixture.service.admission.wait_drained(),
     )
     .await?;
-    let executions = client
-        .executions(
-            &fixture.installation,
-            &fixture.tenant,
-            &"same-correlation".try_into()?,
-            None,
-            10,
-        )
-        .await?;
+    let executions: bitrouter_ai::tenancy::execution::ExecutionPage = read_evidence(
+        fixture,
+        Request::Page {
+            correlation: "same-correlation".try_into()?,
+            after: None,
+            limit: 10,
+        },
+    )
+    .await?;
     ensure!(executions.execution_ids.len() == 2);
     let static_id = executions
         .execution_ids
         .iter()
         .find(|id| *id != execution_id)
         .context("static inference receipt")?;
-    let static_receipt = client
-        .execution(&fixture.installation, &fixture.tenant, static_id)
-        .await?;
+    let static_receipt: bitrouter_ai::tenancy::execution::ExecutionReceipt =
+        read_evidence(fixture, Request::One(static_id.clone())).await?;
     ensure!(static_receipt.execution_revision == revision.revision_id);
     let target = receipt
         .attempts
@@ -328,8 +327,7 @@ pub(super) async fn run(input: Input<'_>) -> Result<()> {
         },
     };
     let mut next_policy = policy.clone();
-    next_policy.revision_id = operator
-        .put_resource(&fixture.tenant, &put)
+    next_policy.revision_id = super::model_policy::put(operator, &fixture.tenant, put)
         .await?
         .resource_revision
         .context("new policy revision")?;
@@ -347,8 +345,7 @@ pub(super) async fn run(input: Input<'_>) -> Result<()> {
         definition,
     };
     let mut next_route = route.clone();
-    next_route.revision_id = operator
-        .put_resource(&fixture.tenant, &put)
+    next_route.revision_id = super::model_policy::put(operator, &fixture.tenant, put)
         .await?
         .resource_revision
         .context("new route revision")?;
@@ -421,4 +418,16 @@ pub(super) async fn run(input: Input<'_>) -> Result<()> {
     ensure!(response.status().is_success());
     ensure!(response.text().await?.contains("updated policy model"));
     Ok(())
+}
+
+async fn read_evidence<T: serde::de::DeserializeOwned>(
+    fixture: &Fixture,
+    request: Request,
+) -> Result<T> {
+    let bytes = fixture
+        .service
+        .read_receipt(fixture.operator.clone(), fixture.tenant.clone(), request)
+        .await
+        .map_err(failure)?;
+    Ok(serde_json::from_slice(&bytes)?)
 }

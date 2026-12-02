@@ -283,7 +283,7 @@ mod tests {
             Some((
                 "workstation".to_string(),
                 RemoteContext {
-                    endpoint: "https://router.example/control/v1/".to_string(),
+                    endpoint: "https://router.example/v1beta/control/".to_string(),
                     token_env: "UNSET_TEST_CONTROL_TOKEN".to_string(),
                 },
             )),

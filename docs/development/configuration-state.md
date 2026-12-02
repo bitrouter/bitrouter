@@ -28,7 +28,7 @@ not itself change the effective configuration.
 Configuration format and migration compatibility are maintained in the
 [configuration spec](../specs/configuration/README.md). Report fields and
 reload operations are maintained in the
-[service API](../specs/service-api/README.md#control-api). Implementation lives in
+[service API](../specs/control/README.md). Implementation lives in
 [reload](../../apps/bitrouter/src/reload.rs) and the application configuration
 and discovery modules. Update the shared reports and all local/remote consumers
 together when the comparison behavior changes.

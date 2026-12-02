@@ -38,8 +38,6 @@ impl ContinuationRegistry {
                     port,
                     cursors: Mutex::new(Default::default()),
                 }),
-                #[cfg(feature = "multi-instance")]
-                shared: None,
                 #[cfg(test)]
                 ambiguous_insert_fault: Arc::new(Mutex::new(None)),
                 #[cfg(test)]

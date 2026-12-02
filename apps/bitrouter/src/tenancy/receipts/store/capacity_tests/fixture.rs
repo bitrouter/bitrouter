@@ -147,22 +147,29 @@ impl Fixture {
 
     pub async fn legacy_seed(&self) -> Result<sea_orm::DatabaseTransaction> {
         let tx = self.db.begin().await?;
-        // Fixture-only scaffold lets current canonical writers encode the old
-        // sources without copying product logic. Removed before seed COMMIT.
+        // Current writers and their catalog checks need the new tables while
+        // seeding old data. Remove the scaffold before exposing the legacy store.
         capacity::ensure_table(&sea_orm_migration::SchemaManager::new(&tx)).await?;
         capacity::initialize(&tx, &Inventory::default(), false).await?;
+        crate::db::migration::named_executions::install(&tx).await?;
         Ok(tx)
     }
 
     pub async fn finish_legacy_seed(&self, tx: sea_orm::DatabaseTransaction) -> Result<()> {
-        tx.execute_unprepared("DROP TABLE tenancy_receipt_capacity")
-            .await?;
+        for table in [
+            capacity::TABLE,
+            crate::db::migration::named_executions::TABLE,
+        ] {
+            tx.execute_unprepared(&format!("DROP TABLE {table}"))
+                .await?;
+        }
         tx.commit().await?;
         ensure!(
             !sea_orm_migration::SchemaManager::new(&self.db)
                 .has_table(capacity::TABLE)
                 .await?
         );
+        ensure!(!crate::db::migration::named_executions::available(&self.db).await?);
         ensure!(store_format::inspect(&self.db).await? == store_format::State::Legacy);
         if self.db.get_database_backend() == DatabaseBackend::Postgres {
             crate::db::current_schema::validate_legacy(&self.db).await?;

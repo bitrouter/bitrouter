@@ -27,7 +27,7 @@ fn stored() -> Result<StoredConfiguration> {
 }
 
 #[test]
-fn control_keys_compare_all_stored_facts_and_separate_dispatch_and_authority() -> Result<()> {
+fn dispatch_keys_bind_all_stored_facts_and_authority_epochs() -> Result<()> {
     let original = stored()?;
     let binding = execution_cache_binding(&original)?;
     ensure!(binding == execution_cache_binding(&original.clone())?);
@@ -62,28 +62,14 @@ fn control_keys_compare_all_stored_facts_and_separate_dispatch_and_authority() -
     metadata = original.clone();
     metadata.authority_revision = 2_u64.try_into()?;
     ensure!(binding != execution_cache_binding(&metadata)?);
-    let control = ExecutionKey::Control {
-        integrity_epoch: 0,
-        authority_revision: 1,
+    let dispatch = |integrity_epoch, authority_revision| ExecutionKey::Dispatch {
+        integrity_epoch,
+        authority_revision,
+        tenant: "tenant".into(),
+        revision: "revision".into(),
         binding: binding.clone(),
     };
-    ensure!(
-        control
-            != ExecutionKey::Control {
-                integrity_epoch: 0,
-                authority_revision: 2,
-                binding
-            }
-    );
-    ensure!(
-        control
-            != ExecutionKey::Dispatch {
-                integrity_epoch: 0,
-                authority_revision: 1,
-                tenant: "tenant".into(),
-                revision: "revision".into(),
-                binding: execution_cache_binding(&original)?,
-            }
-    );
+    ensure!(dispatch(0, 1) != dispatch(0, 2));
+    ensure!(dispatch(0, 1) != dispatch(1, 1));
     Ok(())
 }

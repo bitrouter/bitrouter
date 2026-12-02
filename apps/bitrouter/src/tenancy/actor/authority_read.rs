@@ -26,7 +26,11 @@ impl Worker {
         self.authority
             .read_jobs
             .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        if let AuthoritySubject::Token { hash, reuse: true } = &read.subject
+        if let AuthoritySubject::Token {
+            hash,
+            reuse: true,
+            active: false,
+        } = &read.subject
             && let Some(authenticated) = self
                 .authority
                 .try_reuse_token(hash)
@@ -60,42 +64,49 @@ impl Worker {
             control
                 .check_read()
                 .map_err(|_| Failure::from(ErrorCode::AuthorityUnavailable))?;
-            let caller = match &read.subject {
-                AuthoritySubject::Token { hash, .. } => {
-                    // One sequential decode window in the existing third
-                    // of working memory; duplicate rows are never decoded.
+            let (caller, native_tenant) = match &read.subject {
+                AuthoritySubject::Token { hash, active, .. } => {
                     let credential =
                         directory::credential_by_hash_in(&transaction, hash, bytes / 48)
                             .await
                             .map_err(|error| self.directory_failure(error))?
                             .ok_or(ErrorCode::Unauthorized)?;
-                    Caller::Credential(credential.id)
+                    (
+                        Caller::Credential(credential.id),
+                        active.then_some(credential.tenant),
+                    )
                 }
                 AuthoritySubject::Caller(caller)
                 | AuthoritySubject::Tenant { caller, .. }
+                | AuthoritySubject::PoolResource { caller, .. }
                 | AuthoritySubject::Extend { caller, .. }
-                | AuthoritySubject::Profiles { caller, .. } => caller.clone(),
+                | AuthoritySubject::Profiles { caller, .. } => (caller.clone(), None),
             };
-            let mut facts = match &read.subject {
-                AuthoritySubject::Tenant { tenant, active, .. } => {
+            let active = match &read.subject {
+                AuthoritySubject::Tenant { tenant, active, .. } => Some((tenant, *active)),
+                _ => native_tenant.as_ref().map(|tenant| (tenant, true)),
+            };
+            let mut facts = match active {
+                Some((tenant, active)) => {
                     directory::load_tenant_in(
                         &transaction,
                         &header,
                         &caller,
                         tenant,
-                        *active,
+                        active,
                         bytes / 3,
                     )
                     .await
                 }
-                _ => directory::load_caller_in(&transaction, &header, &caller, bytes / 3).await,
+                None => directory::load_caller_in(&transaction, &header, &caller, bytes / 3).await,
             }
             .map_err(|error| self.directory_failure(error))?;
-            if let AuthoritySubject::Tenant {
-                resource: Some(reference),
-                ..
-            } = &read.subject
-            {
+            let resource = match &read.subject {
+                AuthoritySubject::Tenant { resource, .. } => resource.as_ref(),
+                AuthoritySubject::PoolResource { resource, .. } => Some(resource),
+                _ => None,
+            };
+            if let Some(reference) = resource {
                 directory::load_dependencies_in(
                     &transaction,
                     &mut facts,

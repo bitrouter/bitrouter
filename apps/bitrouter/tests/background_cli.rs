@@ -260,33 +260,37 @@ fn find_bytes(haystack: &[u8], needle: &[u8]) -> Option<usize> {
 fn remote_response(scenario: RemoteScenario, request: &RemoteRequest) -> (u16, &'static str) {
     let target = request.target.split('?').next().unwrap_or_default();
     match (request.method.as_str(), target) {
-        ("GET", "/control/v1/capabilities") => (
+        ("GET", "/v1beta/control/capabilities") => (
             200,
-            r#"{"protocol":"bitrouter-control","protocol_version":2,"server_version":"REMOTE_ADMINISTRATION_CAPABILITIES","server_instance_id":"47da0290-4510-4f39-ab53-a0b09ba707c2","scopes":["control:read"],"action_descriptors":{"status":{"version":1,"required_scope":"control:read","input_schema":{},"output_schema":{}},"list_models":{"version":2,"required_scope":"control:read","input_schema":{},"output_schema":{}},"route":{"version":2,"required_scope":"control:read","input_schema":{},"output_schema":{}},"requests":{"version":1,"required_scope":"control:read","input_schema":{},"output_schema":{}}}}"#,
+            r#"{"spec_version":"control/1.0.0-beta.1","server_version":"REMOTE_ADMINISTRATION_CAPABILITIES","server_instance_id":"47da0290-4510-4f39-ab53-a0b09ba707c2","scopes":["control:read"],"action_descriptors":{"status":{"method":"GET","path":"/v1beta/control/status","version":1,"required_scope":"control:read","input_schema":{},"output_schema":{}},"list_models":{"method":"GET","path":"/v1beta/control/diagnostics/models","version":2,"required_scope":"control:read","input_schema":{},"output_schema":{}},"route":{"method":"POST","path":"/v1beta/control/diagnostics/route-preview","version":2,"required_scope":"control:read","input_schema":{},"output_schema":{}},"requests":{"method":"GET","path":"/v1beta/control/diagnostics/requests","version":1,"required_scope":"control:read","input_schema":{},"output_schema":{}}}}"#,
         ),
-        ("GET", "/control/v1/status") => (
+        ("GET", "/v1beta/control/status") => (
             200,
             r#"{"running":true,"pid":4242,"listen":"REMOTE_ADMINISTRATION_STATUS","models":1,"providers":["REMOTE_ADMINISTRATION_PROVIDER"]}"#,
         ),
-        ("GET", "/control/v1/models") if matches!(scenario, RemoteScenario::ModelsFailure) => (
-            502,
-            r#"{"error":{"code":"fixture_unavailable","message":"REMOTE_ADMINISTRATION_MODELS_FAILURE"}}"#,
-        ),
-        ("GET", "/control/v1/models") => (
+        ("GET", "/v1beta/control/diagnostics/models")
+            if matches!(scenario, RemoteScenario::ModelsFailure) =>
+        {
+            (
+                502,
+                r#"{"spec_version":"control/1.0.0-beta.1","error":{"code":"fixture_unavailable","message":"REMOTE_ADMINISTRATION_MODELS_FAILURE"}}"#,
+            )
+        }
+        ("GET", "/v1beta/control/diagnostics/models") => (
             200,
             r#"{"models":[{"id":"REMOTE_ADMINISTRATION_MODEL","providers":["REMOTE_ADMINISTRATION_PROVIDER"]}],"resolved_via":"live"}"#,
         ),
-        ("GET", "/control/v1/requests") => (
+        ("GET", "/v1beta/control/diagnostics/requests") => (
             200,
             r#"{"mode":"live","daemon":{"pid":4242,"listen":"REMOTE_ADMINISTRATION_REQUESTS","models":1},"window":"REMOTE_ADMINISTRATION_WINDOW","scope":"REMOTE_ADMINISTRATION_SCOPE","spend_micro_usd":0,"requests":1,"unpriced_requests":0,"requests_per_minute":1.0,"tokens_per_minute":2.0,"rows":[],"filters":{"since":"2026-01-01T00:00:00Z","until":"2026-01-02T00:00:00Z","model":null,"provider":null},"truncated":false,"metering":{"summary":"available","rate":"available","rows":"available"},"rate_scope":"all callers, trailing minute"}"#,
         ),
-        ("POST", "/control/v1/route/preview") => (
+        ("POST", "/v1beta/control/diagnostics/route-preview") => (
             200,
             r#"{"requested_model":"REMOTE_ADMINISTRATION_MODEL","effective_model":"REMOTE_ADMINISTRATION_MODEL","resolved_via":"live","provider_chain":[{"provider":"REMOTE_ADMINISTRATION_ROUTE_RESULT","service_id":"remote-administration-service","api_protocol":"fixture"}]}"#,
         ),
         _ => (
             404,
-            r#"{"error":{"code":"fixture_not_found","message":"REMOTE_ADMINISTRATION_UNEXPECTED_REQUEST"}}"#,
+            r#"{"spec_version":"control/1.0.0-beta.1","error":{"code":"fixture_not_found","message":"REMOTE_ADMINISTRATION_UNEXPECTED_REQUEST"}}"#,
         ),
     }
 }
@@ -335,25 +339,25 @@ async fn remote_cli_reads_use_authenticated_remote_actions() -> Result<()> {
         (
             vec!["status"],
             "GET",
-            "/control/v1/status",
+            "/v1beta/control/status",
             "REMOTE_ADMINISTRATION_STATUS",
         ),
         (
             vec!["models"],
             "GET",
-            "/control/v1/models",
+            "/v1beta/control/diagnostics/models",
             "REMOTE_ADMINISTRATION_MODEL",
         ),
         (
             vec!["requests"],
             "GET",
-            "/control/v1/requests",
+            "/v1beta/control/diagnostics/requests",
             "REMOTE_ADMINISTRATION_SCOPE",
         ),
         (
             vec!["route", "REMOTE_ADMINISTRATION_MODEL"],
             "POST",
-            "/control/v1/route/preview",
+            "/v1beta/control/diagnostics/route-preview",
             "REMOTE_ADMINISTRATION_ROUTE_RESULT",
         ),
     ] {
@@ -370,7 +374,7 @@ async fn remote_cli_reads_use_authenticated_remote_actions() -> Result<()> {
             report.to_string().contains(marker),
             "remote data missing: {report}"
         );
-        remote.assert_bearer(&remote.wait_for_request("GET", "/control/v1/capabilities")?)?;
+        remote.assert_bearer(&remote.wait_for_request("GET", "/v1beta/control/capabilities")?)?;
         let request = remote.wait_for_request(method, target)?;
         remote.assert_bearer(&request)?;
         if method == "POST" {
@@ -408,8 +412,8 @@ async fn remote_cli_errors_do_not_fall_back_to_local_models() -> Result<()> {
             "remote failure became local data: {error}"
         );
     }
-    remote.assert_bearer(&remote.wait_for_request("GET", "/control/v1/capabilities")?)?;
-    remote.assert_bearer(&remote.wait_for_request("GET", "/control/v1/models")?)?;
+    remote.assert_bearer(&remote.wait_for_request("GET", "/v1beta/control/capabilities")?)?;
+    remote.assert_bearer(&remote.wait_for_request("GET", "/v1beta/control/diagnostics/models")?)?;
     Ok(())
 }
 

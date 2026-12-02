@@ -119,7 +119,12 @@ pub(super) fn statements(backend: DatabaseBackend) -> Result<Vec<String>> {
 
 pub(crate) fn legacy_statements(backend: DatabaseBackend) -> Result<Vec<String>> {
     let mut tables = expected(backend)?;
-    tables.retain(|t| t.name != crate::db::migration::capacity::TABLE);
+    tables.retain(|t| {
+        !matches!(
+            t.name.as_str(),
+            crate::db::migration::capacity::TABLE | crate::db::migration::named_executions::TABLE
+        )
+    });
     definition::statements(backend, tables)
 }
 
@@ -127,9 +132,12 @@ pub(super) async fn validate_sqlite_metadata(
     db: &impl ConnectionTrait,
     selected: Option<&[&str]>,
     legacy: bool,
+    pre_executions: bool,
 ) -> Result<()> {
     for table in expected(DatabaseBackend::Sqlite)? {
-        if legacy && table.name == crate::db::migration::capacity::TABLE {
+        if (legacy && table.name == crate::db::migration::capacity::TABLE)
+            || (pre_executions && table.name == crate::db::migration::named_executions::TABLE)
+        {
             continue;
         }
         if selected.is_none_or(|names| names.contains(&table.name.as_str())) {
@@ -145,14 +153,21 @@ pub(super) async fn validate_sqlite_metadata(
 /// Rejects incomplete catalogs, altered constraints, identity collations,
 /// mutation hooks, and nontransactional storage engines. Performs no writes.
 pub(crate) async fn validate(db: &impl ConnectionTrait) -> Result<(), DbErr> {
-    validate_inner(db, false)
+    validate_inner(db, false, false)
         .await
         .map_err(|error| DbErr::Custom(format!("incompatible current server schema: {error:#}")))
 }
 pub(crate) async fn validate_legacy(db: &impl ConnectionTrait) -> Result<(), DbErr> {
-    validate_inner(db, true)
+    validate_inner(db, true, true)
         .await
         .map_err(|error| DbErr::Custom(format!("incompatible legacy server schema: {error:#}")))
+}
+pub(crate) async fn validate_pre_executions(db: &impl ConnectionTrait) -> Result<(), DbErr> {
+    validate_inner(db, false, true).await.map_err(|error| {
+        DbErr::Custom(format!(
+            "incompatible pre-executions server schema: {error:#}"
+        ))
+    })
 }
 async fn rows(db: &impl ConnectionTrait, sql: &str) -> Result<Vec<QueryResult>> {
     let result = db
@@ -161,7 +176,11 @@ async fn rows(db: &impl ConnectionTrait, sql: &str) -> Result<Vec<QueryResult>> 
     ensure!(result.len() < 8193, "catalog exceeds current schema bound");
     Ok(result)
 }
-async fn validate_inner(db: &impl ConnectionTrait, legacy: bool) -> Result<()> {
+async fn validate_inner(
+    db: &impl ConnectionTrait,
+    legacy: bool,
+    pre_executions: bool,
+) -> Result<()> {
     let backend = db.get_database_backend();
     ensure!(
         backend != DatabaseBackend::Sqlite,
@@ -184,14 +203,13 @@ async fn validate_inner(db: &impl ConnectionTrait, legacy: bool) -> Result<()> {
     {
         expected.retain(|t| t.name != crate::db::migration::capacity::TABLE);
     }
+    if pre_executions {
+        expected.retain(|table| table.name != crate::db::migration::named_executions::TABLE);
+    }
     ensure!(
         expected.iter().all(|table| names.contains(&table.name)),
         "missing current table"
     );
-    let ordinary = expected
-        .iter()
-        .map(|table| table.name.as_str())
-        .collect::<BTreeSet<_>>();
     let optional_names = [
         "tenancy_provider_technical_facts",
         "tenancy_provider_technical_schema",
@@ -209,27 +227,22 @@ async fn validate_inner(db: &impl ConnectionTrait, legacy: bool) -> Result<()> {
             .map(str::to_owned)
             .collect::<BTreeSet<_>>()
     };
-    let extra = names
-        .iter()
-        .any(|name| !ordinary.contains(name.as_str()) && !optional_tables.contains(name.as_str()));
-    let (mut shared_tables, shared_sequences) = shared_composition(db, extra).await?;
-    shared_tables.extend(optional_tables);
     ensure!(
-        names.len() == expected.len() + shared_tables.len()
-            && shared_tables.iter().all(|name| names.contains(name)),
-        "foreign table outside validated composition"
+        names.len() == expected.len() + optional_tables.len()
+            && optional_tables.iter().all(|name| names.contains(name)),
+        "foreign table in single-instance server schema"
     );
     let mut columns: BTreeMap<String, Vec<QueryResult>> = BTreeMap::new();
     for row in rows(db, catalog::columns(backend)).await? {
         let table: String = row.try_get("", "table_name")?;
-        if !shared_tables.contains(&table) {
+        if !optional_tables.contains(&table) {
             columns.entry(table).or_default().push(row);
         }
     }
     let mut indexes: BTreeMap<String, BTreeMap<String, ObservedIndex>> = BTreeMap::new();
     for row in rows(db, catalog::indexes(backend)).await? {
         let table: String = row.try_get("", "table_name")?;
-        if shared_tables.contains(&table) {
+        if optional_tables.contains(&table) {
             continue;
         }
         let name: String = row.try_get("", "index_name")?;
@@ -246,7 +259,7 @@ async fn validate_inner(db: &impl ConnectionTrait, legacy: bool) -> Result<()> {
     let mut constraints: BTreeMap<String, BTreeMap<String, Constraint>> = BTreeMap::new();
     for row in rows(db, catalog::constraints(backend)).await? {
         let table: String = row.try_get("", "table_name")?;
-        if shared_tables.contains(&table) {
+        if optional_tables.contains(&table) {
             continue;
         }
         let name: String = row.try_get("", "constraint_name")?;
@@ -327,9 +340,6 @@ async fn validate_inner(db: &impl ConnectionTrait, legacy: bool) -> Result<()> {
                 row.try_get::<String>("", "table_name")?,
                 row.try_get::<String>("", "column_name")?,
             );
-            if shared_sequences.contains(&identity) {
-                continue;
-            }
             ensure!(
                 row.try_get::<String>("", "compatible")? == "yes",
                 "invalid sequence definition"
@@ -341,31 +351,6 @@ async fn validate_inner(db: &impl ConnectionTrait, legacy: bool) -> Result<()> {
     Ok(())
 }
 
-async fn shared_composition(
-    db: &impl ConnectionTrait,
-    extra: bool,
-) -> Result<(BTreeSet<String>, BTreeSet<(String, String)>)> {
-    if !extra {
-        return Ok(Default::default());
-    }
-    ensure!(
-        db.get_database_backend() == DatabaseBackend::Postgres,
-        "foreign tables in ordinary server schema"
-    );
-    #[cfg(feature = "multi-instance")]
-    {
-        let (tables, sequences) = crate::gateway::shared::schema::validated_tables(db).await?;
-        Ok((
-            tables.into_iter().map(str::to_owned).collect(),
-            sequences
-                .into_iter()
-                .map(|(table, column)| (table.to_owned(), column.to_owned()))
-                .collect(),
-        ))
-    }
-    #[cfg(not(feature = "multi-instance"))]
-    anyhow::bail!("shared schema composition requires the shared gateway profile")
-}
 fn kind(backend: DatabaseBackend, column: &Column) -> String {
     if backend == DatabaseBackend::Postgres {
         return column.kind.replacen("varchar", "character varying", 1);
@@ -619,6 +604,9 @@ fn check_matches(backend: DatabaseBackend, expected: &str, observed: &str) -> bo
         || (backend == DatabaseBackend::Postgres
             && expected == "continuation_epoch_requiredin0,1"
             && observed == "continuation_epoch_required=anyarray[0,1]")
+        || (backend == DatabaseBackend::Postgres
+            && expected == "statein0,1,2"
+            && observed == "state=anyarray[0,1,2]")
         || (backend == DatabaseBackend::MySql && expected.replace('\'', "\\'") == observed)
 }
 fn rule(backend: DatabaseBackend, value: &str) -> String {

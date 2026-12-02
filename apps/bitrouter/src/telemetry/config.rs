@@ -227,12 +227,7 @@ impl Default for MetricsConfig {
     }
 }
 
-#[cfg(any(
-    test,
-    feature = "otel-http",
-    feature = "otel-grpc",
-    feature = "multi-instance"
-))]
+#[cfg(any(test, feature = "otel-http", feature = "otel-grpc"))]
 impl OtelConfig {
     /// Apply OTel-spec env-var overrides from the process environment. Env
     /// vars take precedence over YAML, matching the upstream SDK contract.
@@ -297,12 +292,7 @@ impl OtelConfig {
     }
 }
 
-#[cfg(any(
-    test,
-    feature = "otel-http",
-    feature = "otel-grpc",
-    feature = "multi-instance"
-))]
+#[cfg(any(test, feature = "otel-http", feature = "otel-grpc"))]
 fn parse_sampler(s: &str) -> Option<SamplerKind> {
     match s {
         "always_on" => Some(SamplerKind::AlwaysOn),
@@ -315,12 +305,7 @@ fn parse_sampler(s: &str) -> Option<SamplerKind> {
     }
 }
 
-#[cfg(any(
-    test,
-    feature = "otel-http",
-    feature = "otel-grpc",
-    feature = "multi-instance"
-))]
+#[cfg(any(test, feature = "otel-http", feature = "otel-grpc"))]
 fn parse_content_capture(s: &str) -> Option<ContentCaptureMode> {
     match s.to_ascii_lowercase().as_str() {
         "off" => Some(ContentCaptureMode::Off),

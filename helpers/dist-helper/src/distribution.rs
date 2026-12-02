@@ -38,14 +38,12 @@ pub(super) struct PackageOptions {
 #[derive(Debug, Clone, Copy, ValueEnum)]
 enum PackageProfile {
     Gateway,
-    GatewayShared,
 }
 
 impl PackageProfile {
     fn identity(self) -> DistributionProfile {
         match self {
             Self::Gateway => DistributionProfile::Gateway,
-            Self::GatewayShared => DistributionProfile::GatewayShared,
         }
     }
 }
@@ -188,15 +186,10 @@ fn build_command(root: &Path, options: &PackageOptions, build_dir: &Path) -> Com
         "--message-format=json-render-diagnostics",
         "--locked",
     ]);
-    command.arg("--target-dir").arg(build_dir);
-    match options.profile {
-        PackageProfile::Gateway => {
-            command.arg("--no-default-features");
-        }
-        PackageProfile::GatewayShared => {
-            command.args(["--no-default-features", "--features", "multi-instance"]);
-        }
-    }
+    command
+        .arg("--target-dir")
+        .arg(build_dir)
+        .arg("--no-default-features");
     command
 }
 
@@ -362,17 +355,10 @@ fn validate_identity(
         identity.profile == options.profile.identity(),
         "artifact profile does not match selection"
     );
-    if matches!(options.profile, PackageProfile::Gateway) {
-        ensure!(
-            identity.features.is_empty(),
-            "minimal gateway must have no features"
-        );
-    } else {
-        ensure!(
-            identity.features == ["db-postgres", "multi-instance"],
-            "shared gateway artifact must contain exactly db-postgres,multi-instance"
-        );
-    }
+    ensure!(
+        identity.features.is_empty(),
+        "minimal gateway must have no features"
+    );
     ensure!(
         identity.target == options.target,
         "artifact target does not match selection"

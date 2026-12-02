@@ -603,10 +603,6 @@ impl OutboundDispatch {
             Arc::new(responses::ResponsesAdapter),
             Arc::new(responses::ResponsesTransport),
         );
-        d.register(
-            Arc::new(generate_content::paired::Adapter),
-            Arc::new(generate_content::paired::PairedTransport),
-        );
         d
     }
 

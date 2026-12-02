@@ -10,16 +10,23 @@ fn sql(s: impl Into<String>) -> Statement {
 }
 
 pub(super) async fn validate(db: &impl ConnectionTrait, serving: bool) -> Result<()> {
-    validate_selected(db, serving, None, false).await
+    validate_selected(db, serving, None, false, false).await
 }
 
 pub(super) async fn validate_legacy(db: &impl ConnectionTrait, serving: bool) -> Result<()> {
-    validate_selected(db, serving, None, true).await
+    validate_selected(db, serving, None, true, true).await
+}
+
+pub(super) async fn validate_pre_executions(
+    db: &impl ConnectionTrait,
+    serving: bool,
+) -> Result<()> {
+    validate_selected(db, serving, None, false, true).await
 }
 
 /// Validate the exact current objects used by an independent receipt/authority reader.
 pub(super) async fn validate_tables(db: &impl ConnectionTrait, tables: &[&str]) -> Result<()> {
-    validate_selected(db, false, Some(tables), false).await
+    validate_selected(db, false, Some(tables), false, false).await
 }
 
 async fn validate_selected(
@@ -27,6 +34,7 @@ async fn validate_selected(
     serving: bool,
     selected: Option<&[&str]>,
     legacy: bool,
+    pre_executions: bool,
 ) -> Result<()> {
     ensure!(
         db.get_database_backend() == DatabaseBackend::Sqlite,
@@ -54,6 +62,9 @@ async fn validate_selected(
             | ["CREATE", "INDEX", name, "ON", table, ..] => ("index", *name, *table),
             _ => anyhow::bail!("invalid compiled SQLite schema declaration"),
         };
+        if pre_executions && table.trim_matches('"') == super::migration::named_executions::TABLE {
+            continue;
+        }
         if selected.is_some_and(|tables| !tables.contains(&table.trim_matches('"'))) {
             continue;
         }
@@ -171,7 +182,7 @@ async fn validate_selected(
         }
     }
     ensure!(expected.is_empty(), "incomplete migration catalog");
-    super::current_schema::validate_sqlite_metadata(db, selected, legacy).await?;
+    super::current_schema::validate_sqlite_metadata(db, selected, legacy, pre_executions).await?;
     require_active_format(db).await
 }
 

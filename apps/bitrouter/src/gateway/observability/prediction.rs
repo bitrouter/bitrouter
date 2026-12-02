@@ -64,21 +64,6 @@ impl ObservedActionClass {
             Self::Mixed
         }
     }
-
-    #[cfg(feature = "multi-instance")]
-    pub fn parse(value: &str) -> Option<Self> {
-        match value {
-            "reason_or_plan" => Some(Self::ReasonOrPlan),
-            "inspect_or_read" => Some(Self::InspectOrRead),
-            "mutate" => Some(Self::Mutate),
-            "execute_or_test" => Some(Self::ExecuteOrTest),
-            "wait_or_poll" => Some(Self::WaitOrPoll),
-            "answer_or_summarize" => Some(Self::AnswerOrSummarize),
-            "mixed" => Some(Self::Mixed),
-            "unknown" => Some(Self::Unknown),
-            _ => None,
-        }
-    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -177,22 +162,6 @@ impl PredictiveResponseObserver {
             terminal.then(|| buffer.finalize())
         };
         if let Some(observation) = observation {
-            #[cfg(feature = "multi-instance")]
-            if let Some(admission) =
-                context.extension::<crate::gateway::shared::admitted::SharedAdmission>()
-                && admission
-                    .retain_response_observation(
-                        &context.request_id,
-                        &context.caller,
-                        &invocation,
-                        observation,
-                    )
-                    .is_err()
-            {
-                // Optional evidence failure must not relabel provider outcome.
-                // Do not expose identity, response content or nested diagnostics.
-                tracing::warn!("shared response observation was not retained");
-            }
             self.pending
                 .observe(&invocation, context.caller.user_id(), observation);
             self.streams
@@ -239,20 +208,6 @@ impl ObserveHook for PredictiveResponseObserver {
             && let Some(prompt) = context.generation_prompt()
         {
             let observation = classify_content(&generation.content, &prompt.tools);
-            #[cfg(feature = "multi-instance")]
-            if let Some(admission) =
-                context.extension::<crate::gateway::shared::admitted::SharedAdmission>()
-                && admission
-                    .retain_response_observation(
-                        context.request_id(),
-                        context.caller(),
-                        &invocation,
-                        observation,
-                    )
-                    .is_err()
-            {
-                tracing::warn!("shared response observation was not retained");
-            }
             self.pending
                 .observe(&invocation, context.caller().user_id(), observation);
             self.clear_stream(&invocation);

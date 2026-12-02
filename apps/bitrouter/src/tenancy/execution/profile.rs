@@ -112,23 +112,10 @@ impl TenantExecution {
         pipeline: Arc<Pipeline>,
         request: &mut crate::gateway::pipeline::types::PipelineRequest,
     ) -> Result<()> {
-        if self.submission.configuration_defaults
-            == bitrouter_ai::tenancy::generation_defaults::ConfigurationDefaults::Apply
-        {
-            self.route.apply_generation_defaults(&mut request.input);
-        }
+        self.route.apply_generation_defaults(&mut request.input);
         if self.route.is_ordered() {
-            if let crate::gateway::pipeline::types::PipelineInput::GenerateContent(input) =
-                &request.input
-            {
-                self.validate_generate_content(input)?;
-            } else {
-                super::native_controls::validate_input(
-                    request.input.generation_prompt(),
-                    self.submission.binding.native_controls,
-                )
+            super::ordered_prompt(request.input.generation_prompt())
                 .map_err(|code| self.reject(code))?;
-            }
         }
         #[cfg(feature = "eval-publication")]
         let registration = match self.observation.get() {

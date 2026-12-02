@@ -1,12 +1,5 @@
 use super::*;
 
-pub(super) fn capabilities() -> Result<OrderedCapabilities, serde_json::Error> {
-    serde_json::from_value(
-        json!({"contract_version":2,"installation_id":"installation",
-        "instance_id":"instance","capability_revision":"capability","authority_revision":1,
-        "attempt_limit":64,"revision_bound_dispatch":true,"strict_receipts":true,"dispatch_enabled":true}),
-    )
-}
 pub(super) fn manifest(count: u16) -> Result<CandidateManifest, serde_json::Error> {
     serde_json::from_value(
         json!({"schema_version":1,"admission_mode":"unprofiled","runtime_observation":null,"installation_id":"installation",
@@ -100,91 +93,6 @@ fn strict_selection_and_protocol_wire_contracts() -> TestResult {
         let mut value = serde_json::to_value(selection.accept(GenerationProtocol::Messages)?)?;
         value["inbound_protocol"] = protocol;
         assert!(!valid::<AcceptedSelection>(value));
-    }
-    Ok(())
-}
-
-#[test]
-fn discovery_binding_requires_entire_chain_and_strict_guarantees() -> TestResult {
-    let capabilities = capabilities()?;
-    strict_object(&capabilities)?;
-    for count in [1, 8, 9, 64] {
-        let binding = capabilities.bind(
-            "revision".try_into()?,
-            "correlation".try_into()?,
-            selected((0..count).collect())?,
-        )?;
-        strict_object(&binding)?;
-        assert_eq!(binding.contract_version, "2");
-        assert_eq!(
-            binding.selection.candidate_indices.len(),
-            usize::from(count)
-        );
-        assert!(
-            serde_json::from_value::<bitrouter_ai::tenancy::operation::DispatchBinding>(
-                serde_json::to_value(&binding)?
-            )
-            .is_err()
-        );
-    }
-    assert!(
-        serde_json::from_value::<bitrouter_ai::tenancy::operation::TenantCapabilities>(
-            serde_json::to_value(&capabilities)?
-        )
-        .is_err()
-    );
-    for limit in [1, 8, 9, 64] {
-        let mut caps = capabilities.clone();
-        caps.attempt_limit = limit;
-        caps.bind(
-            "revision".try_into()?,
-            "correlation".try_into()?,
-            selected((0..u16::from(limit)).collect())?,
-        )?;
-        assert!(
-            caps.bind(
-                "revision".try_into()?,
-                "correlation".try_into()?,
-                selected((0..u16::from(limit) + 1).collect())?
-            )
-            .is_err()
-        );
-    }
-    for limit in [0, 65, 255] {
-        let mut caps = capabilities.clone();
-        caps.attempt_limit = limit;
-        assert!(caps.validate().is_err());
-    }
-    for key in [
-        "revision_bound_dispatch",
-        "strict_receipts",
-        "dispatch_enabled",
-    ] {
-        let mut value = serde_json::to_value(&capabilities)?;
-        value[key] = json!(false);
-        let caps: OrderedCapabilities = serde_json::from_value(value)?;
-        caps.validate()?;
-        assert!(
-            caps.bind(
-                "revision".try_into()?,
-                "correlation".try_into()?,
-                selected(vec![0])?
-            )
-            .is_err()
-        );
-    }
-    let binding = capabilities.bind(
-        "revision".try_into()?,
-        "correlation".try_into()?,
-        selected(vec![0])?,
-    )?;
-    for (key, invalid) in [
-        ("Bitrouter-Tenancy-Version", "1"),
-        ("Bitrouter-Receipt-Mode", "best_effort"),
-    ] {
-        let mut value = serde_json::to_value(&binding)?;
-        value[key] = json!(invalid);
-        assert!(!valid::<OrderedDispatchBinding>(value));
     }
     Ok(())
 }

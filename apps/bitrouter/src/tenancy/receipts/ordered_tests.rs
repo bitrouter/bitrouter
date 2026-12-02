@@ -37,6 +37,7 @@ fn identity(installation: &InstallationId, id: &str, count: usize) -> Result<Ide
         execution: id.try_into()?,
         correlation: "correlation".try_into()?,
         revision: "revision".try_into()?,
+        named: false,
         ordered: Some((
             AcceptedSelection {
                 generation_defaults_digest: None,
@@ -356,26 +357,9 @@ async fn ordered_restart_converts_outstanding_intent_to_unknown_without_replay()
 }
 
 #[tokio::test]
-async fn envelope_digest_survives_outstanding_intent_recovery_without_payload_or_replay()
--> Result<()> {
-    let values: bitrouter_ai::tenancy::generation_defaults::GenerationDefaultsEnvelope =
-        serde_json::from_value(
-            serde_json::json!({"schema_version":2,"configuration_defaults":"apply","supplemental":{"vendor_knob":"request-only-secret"}}),
-        )?;
-    restart_case(Some(values.digest()?)).await
-}
-
-#[tokio::test]
-async fn envelope_v2_choice_digest_recovers_unknown_without_executable_payload_or_replay()
--> Result<()> {
-    for mode in ["apply", "preserve_absence"] {
-        let values: bitrouter_ai::tenancy::generation_defaults::GenerationDefaultsEnvelope =
-            serde_json::from_value(
-                serde_json::json!({"schema_version":2,"supplemental":{"vendor_knob":"request-only-secret"},"configuration_defaults":mode}),
-            )?;
-        restart_case(Some(values.digest()?)).await?;
-    }
-    Ok(())
+async fn historical_default_digest_survives_intent_recovery() -> Result<()> {
+    let digest = "1".repeat(64).try_into()?;
+    restart_case(Some(digest)).await
 }
 
 async fn restart_case(digest: Option<bitrouter_ai::tenancy::identity::Digest>) -> Result<()> {

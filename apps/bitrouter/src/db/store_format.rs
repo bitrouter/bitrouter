@@ -4,12 +4,22 @@ use anyhow::{Context, Result, ensure};
 use sea_orm::{ConnectionTrait, DatabaseBackend, Statement};
 
 pub(crate) const LEGACY_GATEWAY_SQLITE: &str = "m20261118_000006_gateway_sqlite";
-pub(crate) const GATEWAY_SQLITE: &str = "m20261124_000008_gateway_sqlite_capacity";
+pub(crate) const PRE_EXECUTIONS_SQLITE: &str = "m20261124_000008_gateway_sqlite_capacity";
+pub(crate) const GATEWAY_SQLITE: &str = "m20261201_000011_gateway_sqlite_executions";
 
 pub(crate) const LEGACY_GATEWAY_SERVER: &str = "m20261118_000007_gateway_server";
 pub(crate) const GATEWAY_SERVER: &str = "m20261124_000009_gateway_server_capacity";
 pub(crate) const LEGACY_GATEWAY_POSTGRES: &str = "m20261124_000008_gateway_postgres";
-pub(crate) const GATEWAY_POSTGRES: &str = "m20261124_000010_gateway_postgres_capacity";
+const PRE_EXECUTIONS_POSTGRES: &str = "m20261124_000010_gateway_postgres_capacity";
+pub(crate) const GATEWAY_POSTGRES: &str = "m20261201_000012_gateway_postgres_executions";
+
+pub(crate) fn pre_executions_marker(backend: DatabaseBackend) -> Option<&'static str> {
+    match backend {
+        DatabaseBackend::Sqlite => Some(PRE_EXECUTIONS_SQLITE),
+        DatabaseBackend::Postgres => Some(PRE_EXECUTIONS_POSTGRES),
+        DatabaseBackend::MySql => None,
+    }
+}
 
 pub(crate) fn marker(backend: DatabaseBackend) -> &'static str {
     match backend {
@@ -31,6 +41,7 @@ pub(crate) fn legacy_marker(backend: DatabaseBackend) -> &'static str {
 pub(crate) enum State {
     Empty,
     Legacy,
+    PreExecutions,
     Current,
 }
 
@@ -38,11 +49,8 @@ pub(crate) enum State {
 pub(crate) async fn inspect(db: &impl ConnectionTrait) -> Result<State> {
     let marker = marker(db.get_database_backend());
     let state = inspect_marker(db, marker).await?;
-    if state == State::Current && db.get_database_backend() == DatabaseBackend::Sqlite {
-        super::sqlite_schema::validate(db, true).await?;
-    }
-    if state == State::Legacy && db.get_database_backend() == DatabaseBackend::Sqlite {
-        super::sqlite_schema::validate_legacy(db, true).await?;
+    if db.get_database_backend() == DatabaseBackend::Sqlite {
+        validate_sqlite(db, state, true).await?;
     }
     Ok(state)
 }
@@ -51,13 +59,23 @@ pub(crate) async fn inspect(db: &impl ConnectionTrait) -> Result<State> {
 pub(crate) async fn inspect_archive(db: &impl ConnectionTrait, marker: &str) -> Result<()> {
     ensure!(
         db.get_database_backend() == DatabaseBackend::Sqlite
-            && matches!(marker, GATEWAY_SQLITE | LEGACY_GATEWAY_SQLITE),
+            && matches!(
+                marker,
+                GATEWAY_SQLITE | PRE_EXECUTIONS_SQLITE | LEGACY_GATEWAY_SQLITE
+            ),
         "unsupported archive database role"
     );
-    match inspect_marker(db, marker).await? {
-        State::Current => super::sqlite_schema::validate(db, false).await,
-        State::Legacy => super::sqlite_schema::validate_legacy(db, false).await,
-        State::Empty => anyhow::bail!("archive is empty"),
+    let state = inspect_marker(db, marker).await?;
+    ensure!(state != State::Empty, "archive is empty");
+    validate_sqlite(db, state, false).await
+}
+
+async fn validate_sqlite(db: &impl ConnectionTrait, state: State, serving: bool) -> Result<()> {
+    match state {
+        State::Current => super::sqlite_schema::validate(db, serving).await,
+        State::PreExecutions => super::sqlite_schema::validate_pre_executions(db, serving).await,
+        State::Legacy => super::sqlite_schema::validate_legacy(db, serving).await,
+        State::Empty => Ok(()),
     }
 }
 
@@ -85,6 +103,18 @@ async fn inspect_marker(db: &impl ConnectionTrait, marker: &str) -> Result<State
             "SELECT TABLE_NAME AS name,TABLE_TYPE AS type FROM information_schema.tables WHERE TABLE_SCHEMA=DATABASE()"
         }
     };
+    if backend == DatabaseBackend::Postgres {
+        let shared = db
+            .query_one(Statement::from_string(
+                backend,
+                format!("SELECT 1 FROM ({catalog}) AS catalog WHERE starts_with(name, 'gateway_shared_') LIMIT 1"),
+            ))
+            .await?;
+        ensure!(
+            shared.is_none(),
+            "database contains a retired shared gateway store; select a single-instance database"
+        );
+    }
     if db
         .query_one(Statement::from_string(
             backend,
@@ -133,7 +163,8 @@ async fn inspect_marker(db: &impl ConnectionTrait, marker: &str) -> Result<State
     );
     let version: String = rows[0].try_get("", "version")?;
     let legacy = legacy_marker(backend);
-    if version != marker && version != legacy {
+    let previous = pre_executions_marker(backend);
+    if version != marker && version != legacy && Some(version.as_str()) != previous {
         if backend == DatabaseBackend::Sqlite {
             anyhow::bail!("unsupported database role or format; use a fresh gateway database");
         }
@@ -175,6 +206,8 @@ async fn inspect_marker(db: &impl ConnectionTrait, marker: &str) -> Result<State
     }
     Ok(if version == legacy {
         State::Legacy
+    } else if Some(version.as_str()) == previous {
+        State::PreExecutions
     } else {
         State::Current
     })

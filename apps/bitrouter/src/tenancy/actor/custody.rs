@@ -674,6 +674,23 @@ impl Worker {
                         self.quarantine(ordinary, safety, completions).await;
                     }
                 }
+                Job::NamedClaim(job) => {
+                    let result = self
+                        .supervise(
+                            self.execute_named_claim(&job, &control),
+                            &control,
+                            job.deadline,
+                            Policy::Receipt,
+                            None,
+                        )
+                        .await;
+                    if job.reply.send(result).is_err() {
+                        tracing::debug!("named execution claim waiter disconnected");
+                    }
+                    if self.proof.disposition() == Disposition::Ambiguous {
+                        self.quarantine(ordinary, safety, completions).await;
+                    }
+                }
                 Job::OrderedIntent(job) => {
                     let result = self
                         .supervise(
@@ -790,6 +807,7 @@ impl Worker {
                     job.progress
                         .finish(result.map_err(|failure| failure.0.code));
                 }
+                #[cfg(test)]
                 Job::ReceiptRead(read) => {
                     let result = self
                         .supervise(
@@ -851,13 +869,12 @@ impl Worker {
                     let Message {
                         caller,
                         command,
-                        native_adapter_configured,
                         reply,
                     } = *message;
                     let operation = Some(command.operation_id().clone());
                     let result = self
                         .supervise(
-                            self.execute(&caller, &command, &control, native_adapter_configured),
+                            self.execute(&caller, &command, &control),
                             &control,
                             Instant::now() + crate::tenancy::MANAGEMENT_TIMEOUT,
                             Policy::Management,
@@ -1251,6 +1268,15 @@ impl Job {
                 job.exchange.owner.fail(ErrorCode::StorageUnavailable);
                 job.progress.finish(Err(ErrorCode::StorageUnavailable));
             }
+            Self::NamedClaim(job) => {
+                if job
+                    .reply
+                    .send(Err(ErrorCode::AuthorityUnavailable.into()))
+                    .is_err()
+                {
+                    tracing::debug!("rejected named claim waiter disconnected");
+                }
+            }
             Self::OrderedIntent(job) => {
                 job.owner.fail(ErrorCode::StorageUnavailable);
                 if job
@@ -1262,6 +1288,7 @@ impl Job {
                 }
             }
             Self::Receipt(owner) => owner.fail(ErrorCode::StorageUnavailable),
+            #[cfg(test)]
             Self::ReceiptRead(read) => {
                 let _ = read.reply.send(Err(ErrorCode::AuthorityUnavailable.into()));
             }

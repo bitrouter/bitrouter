@@ -53,19 +53,51 @@
   },
   "models": [
     {
-      "provider_model_id": "Qwen/Qwen3.5-27B-TEE",
+      "availability": {
+        "checked_at": "2026-12-02T11:35:12.613561867Z",
+        "scope": "public",
+        "source_url": "https://llm.chutes.ai/v1/models"
+      },
       "interfaces": [],
+      "provider_model_id": "Amazon-FMR/Ergo-TEE",
+      "status": "active",
       "sync": {
-        "owner": "catalog",
         "field_owners": {
           "/status": "catalog"
-        }
-      },
-      "status": "active",
+        },
+        "owner": "catalog"
+      }
+    },
+    {
       "availability": {
-        "source_url": "https://llm.chutes.ai/v1/models",
+        "checked_at": "2026-11-30T03:16:39.178490238Z",
+        "scope": "public",
+        "source_url": "https://llm.chutes.ai/v1/models"
+      },
+      "interfaces": [],
+      "provider_model_id": "OpenUncensored/Inkling-2-Mini-Uncensored-TEE",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/status": "catalog"
+        },
+        "owner": "catalog"
+      }
+    },
+    {
+      "availability": {
         "checked_at": "2026-11-14T05:57:10.951390928Z",
-        "scope": "public"
+        "scope": "public",
+        "source_url": "https://llm.chutes.ai/v1/models"
+      },
+      "interfaces": [],
+      "provider_model_id": "Qwen/Qwen3.5-27B-TEE",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/status": "catalog"
+        },
+        "owner": "catalog"
       }
     },
     {
@@ -149,6 +181,22 @@
       }
     },
     {
+      "availability": {
+        "checked_at": "2026-11-22T02:01:20.912698278Z",
+        "scope": "public",
+        "source_url": "https://llm.chutes.ai/v1/models"
+      },
+      "interfaces": [],
+      "provider_model_id": "Qwen/Qwen4-Max",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/status": "catalog"
+        },
+        "owner": "catalog"
+      }
+    },
+    {
       "interfaces": [
         {
           "capabilities": [
@@ -175,6 +223,54 @@
       ],
       "provider_model_id": "XiaomiMiMo/MiMo-V2-Flash-TEE",
       "status": "active"
+    },
+    {
+      "availability": {
+        "checked_at": "2026-11-30T03:16:39.178490238Z",
+        "scope": "public",
+        "source_url": "https://llm.chutes.ai/v1/models"
+      },
+      "interfaces": [],
+      "provider_model_id": "coder3101/gemma-4-31B-it-heretic-TEE",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/status": "catalog"
+        },
+        "owner": "catalog"
+      }
+    },
+    {
+      "availability": {
+        "checked_at": "2026-11-30T03:16:39.178490238Z",
+        "scope": "public",
+        "source_url": "https://llm.chutes.ai/v1/models"
+      },
+      "interfaces": [],
+      "provider_model_id": "dealignai/DeepSeek-V4.1-Flash-1017-UNCENSORED-TEE",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/status": "catalog"
+        },
+        "owner": "catalog"
+      }
+    },
+    {
+      "availability": {
+        "checked_at": "2026-11-30T03:16:39.178490238Z",
+        "scope": "public",
+        "source_url": "https://llm.chutes.ai/v1/models"
+      },
+      "interfaces": [],
+      "provider_model_id": "dealignai/GLM-5.3-Flash-UNCENSORED-TEE",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/status": "catalog"
+        },
+        "owner": "catalog"
+      }
     },
     {
       "availability": {
@@ -232,6 +328,22 @@
       },
       "interfaces": [],
       "provider_model_id": "deepseek-ai/DeepSeek-V4.1-Flash-1017",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/status": "catalog"
+        },
+        "owner": "catalog"
+      }
+    },
+    {
+      "availability": {
+        "checked_at": "2026-12-01T10:34:08.414445698Z",
+        "scope": "public",
+        "source_url": "https://llm.chutes.ai/v1/models"
+      },
+      "interfaces": [],
+      "provider_model_id": "deepseek-ai/DeepSeek-V4.1-Flash-1017-TEE",
       "status": "active",
       "sync": {
         "field_owners": {
@@ -305,19 +417,35 @@
       }
     },
     {
-      "provider_model_id": "tencent/Hy4",
+      "availability": {
+        "checked_at": "2026-11-30T03:16:39.178490238Z",
+        "scope": "public",
+        "source_url": "https://llm.chutes.ai/v1/models"
+      },
       "interfaces": [],
+      "provider_model_id": "orcarouter/Qwen3.8-27B-Uncensored-TEE",
+      "status": "active",
       "sync": {
-        "owner": "catalog",
         "field_owners": {
           "/status": "catalog"
-        }
-      },
-      "status": "active",
+        },
+        "owner": "catalog"
+      }
+    },
+    {
       "availability": {
-        "source_url": "https://llm.chutes.ai/v1/models",
         "checked_at": "2026-11-14T05:57:10.951390928Z",
-        "scope": "public"
+        "scope": "public",
+        "source_url": "https://llm.chutes.ai/v1/models"
+      },
+      "interfaces": [],
+      "provider_model_id": "tencent/Hy4",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/status": "catalog"
+        },
+        "owner": "catalog"
       }
     },
     {

@@ -786,6 +786,46 @@
     },
     {
       "availability": {
+        "checked_at": "2026-12-02T11:35:27.878648605Z",
+        "scope": "public",
+        "source_url": "https://models.dev/api.json?type=all"
+      },
+      "description": "Meituan LongCat-2.0, a reasoning model with tool calling and a 1M-token context window",
+      "interfaces": [],
+      "name": "LongCat-2.0",
+      "provider_model_id": "meituan-longcat/LongCat-2.0",
+      "status": "staging",
+      "sync": {
+        "field_owners": {
+          "/description": "directory",
+          "/name": "directory",
+          "/status": "directory"
+        },
+        "owner": "directory"
+      }
+    },
+    {
+      "availability": {
+        "checked_at": "2026-12-02T11:35:27.878648605Z",
+        "scope": "public",
+        "source_url": "https://models.dev/api.json?type=all"
+      },
+      "description": "Coding-focused Kimi model, stronger on long-horizon repo work with less overthinking",
+      "interfaces": [],
+      "name": "Kimi K2.7 Code",
+      "provider_model_id": "moonshotai/Kimi-K2.7-Code",
+      "status": "staging",
+      "sync": {
+        "field_owners": {
+          "/description": "directory",
+          "/name": "directory",
+          "/status": "directory"
+        },
+        "owner": "directory"
+      }
+    },
+    {
+      "availability": {
         "checked_at": "2026-11-14T05:57:24.058115988Z",
         "scope": "public",
         "source_url": "https://models.dev/api.json?type=all"

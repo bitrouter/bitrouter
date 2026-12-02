@@ -3,12 +3,15 @@ use bitrouter_ai::tenancy::{
     authority::{TenantPut, TenantState},
     identity::TenantId,
 };
-use bitrouter_sdk::{control::ControlClient, tenancy::TenancyClient};
+use bitrouter_sdk::control::ControlClient;
 
 #[tokio::test]
 async fn retained_configuration_survives_source_removal_and_rejects_wrong_key() -> Result<()> {
     use base64::Engine;
     use bitrouter_ai::tenancy::{
+        authority::{
+            BindingPut, CredentialCreate, GrantScope, Permission, PrincipalPut, TenantRole,
+        },
         configuration::{Activation, ConfigurationPut},
         identity::RevisionId,
     };
@@ -17,9 +20,9 @@ async fn retained_configuration_survives_source_removal_and_rejects_wrong_key() 
     let result = tokio::time::timeout(CASE_TIMEOUT, async {
         host.ready().await?;
         let endpoint = format!("http://{}", host.remote);
-        let client = TenancyClient::new(&endpoint, CONTROL_TOKEN)?;
+        let client = ControlClient::new(&endpoint, CONTROL_TOKEN)?;
         let capabilities = client.capabilities().await?;
-        let installation = &capabilities.installation_id;
+        let installation = &capabilities.tenancy.context("tenant management discovery")?.installation_id;
         let tenant: TenantId = "retained-tenant".try_into()?;
         let created = client.put_tenant(&tenant, &TenantPut {
             operation_id: "create-retained-tenant".try_into()?, expected_revision: None,
@@ -67,7 +70,7 @@ async fn retained_configuration_survives_source_removal_and_rejects_wrong_key() 
             },
         }))?;
         let draft = client.put_configuration(&tenant, &input).await?;
-        let operation = client.operation(installation, &input.operation_id).await?;
+        let operation = client.tenant_operation(installation, &input.operation_id).await?;
         client.activate(&tenant, &Activation {
             operation_id:"activate-imported".try_into()?, expected_active_revision:None,
             revision_id:draft.revision_id.clone(),
@@ -91,9 +94,71 @@ async fn retained_configuration_survives_source_removal_and_rejects_wrong_key() 
         let active: Option<RevisionId> = client.active_revision(installation, &tenant).await?.revision_id;
         ensure!(active.as_ref() == Some(&draft.revision_id));
         ensure!(client.configuration(installation, &tenant, &draft.revision_id).await?.document == input.document);
-        let capabilities = client.capabilities().await?;
-        ensure!(capabilities.dispatch_enabled && capabilities.strict_receipts && capabilities.revision_bound_dispatch);
+        ensure!(client.tenant(installation, &tenant).await.is_ok());
+        let principal = "native-consumer".try_into()?;
+        let binding = "native-consumer-binding".try_into()?;
+        client.put_principal(&principal, &PrincipalPut {
+            operation_id: "native-principal".try_into()?,
+            expected_revision: None,
+            issuer: "host-control-test".into(),
+            subject: "native-consumer".into(),
+            installation_id: installation.clone(),
+        }).await?;
+        let scope = GrantScope::Tenant { operator_pools: Vec::new() };
+        let expires_at: bitrouter_ai::tenancy::identity::Timestamp =
+            (chrono::Utc::now() + chrono::Duration::hours(1))
+                .to_rfc3339_opts(chrono::SecondsFormat::Secs, true).try_into()?;
+        let bound = client.put_binding(&tenant, &binding, &BindingPut {
+            operation_id: "native-binding".try_into()?,
+            expected_revision: None,
+            principal_id: principal.clone(),
+            role: TenantRole::TenantAdmin,
+            scope: scope.clone(),
+            expires_at: expires_at.clone(),
+            expected_management_owner: None,
+            installation_id: installation.clone(),
+        }).await?;
+        let issued = client.issue_credential(&tenant, &CredentialCreate {
+            operation_id: "native-credential".try_into()?,
+            expected_authority_revision: bound.authority_revision.context("binding authority")?,
+            principal_id: principal,
+            binding_id: binding,
+            permissions: vec![Permission::ExecutionSubmit, Permission::CredentialUse],
+            scope,
+            expires_at,
+            rotate_credential_id: None,
+            installation_id: installation.clone(),
+        }).await?;
+        let token = issued.secret.context("native bearer")?;
+        let replay = client.tenant_operation_details(installation, &"native-credential".try_into()?).await?;
+        ensure!(replay.operation.resource_id.as_ref().is_some_and(|id| id.as_str() == issued.credential_id.as_str()));
+        let gateway = bitrouter_sdk::gateway::GatewayClient::new(
+            &format!("http://{}", host.inference), Some(&token),
+        )?;
+        ensure!(gateway.models().await?.data.iter().any(|model| model.id == "visible:opaque"));
+        wiremock::Mock::given(wiremock::matchers::method("POST"))
+            .and(wiremock::matchers::header("authorization", format!("Bearer {PROVIDER_KEY}")))
+            .respond_with(wiremock::ResponseTemplate::new(200).set_body_json(json!({
+                "id": "native-reply", "object": "chat.completion", "created": 0, "model": "model",
+                "choices":[{"index":0,"message":{"role":"assistant","content":"native reply"},"finish_reason":"stop"}],
+                "usage":{"prompt_tokens":4,"completion_tokens":1,"total_tokens":5}
+            })))
+            .expect(1)
+            .mount(&provider).await;
+        let retired = host.client
+            .post(format!("http://{}/v1/chat/completions", host.inference))
+            .bearer_auth(&token)
+            .header("Bitrouter-Tenancy-Version", "1")
+            .json(&json!({"model":"visible:opaque","messages":[{"role":"user","content":"retired"}]}))
+            .send().await?;
+        ensure!(retired.status() == reqwest::StatusCode::CONFLICT);
         ensure!(provider.received_requests().await.context("mock recording unavailable")?.is_empty());
+        let request = serde_json::from_value(json!({
+            "model":"visible:opaque","messages":[{"role":"user","content":"native"}]
+        }))?;
+        let reply = gateway.chat_completions(&request).await?;
+        ensure!(serde_json::to_value(reply)?["choices"][0]["message"]["content"] == "native reply");
+
         ensure!(matches!(host.command(&DaemonCommand::Stop).await?, DaemonResponse::Ok));
         ensure!(host.exited().await?.success());
         host.ensure_closed().await?;
@@ -109,13 +174,13 @@ async fn tenancy_owner_preserves_health_reports_and_durable_restart() -> Result<
     let result = tokio::time::timeout(CASE_TIMEOUT, async {
         host.ready().await?;
         let endpoint = format!("http://{}", host.remote);
-        let client = TenancyClient::new(&endpoint, CONTROL_TOKEN)?;
+        let client = ControlClient::new(&endpoint, CONTROL_TOKEN)?;
         let before = client.capabilities().await?;
-        ensure!(before.dispatch_enabled && before.strict_receipts && before.revision_bound_dispatch);
+        let installation = before.tenancy.context("tenant management discovery")?.installation_id;
         let tenant: TenantId = "lifecycle-tenant".try_into()?;
         let input = TenantPut {
             operation_id: "durable-host-operation".try_into()?, expected_revision: None,
-            state: TenantState::Active, installation_id: before.installation_id.clone(),
+            state: TenantState::Active, installation_id: installation.clone(),
         };
         let applied = client.put_tenant(&tenant, &input).await?;
         // The owner is a distinct OS process, so this also exercises the
@@ -130,9 +195,9 @@ async fn tenancy_owner_preserves_health_reports_and_durable_restart() -> Result<
             .bearer_auth(CONTROL_TOKEN)
             .json(&json!({"model": "lifecycle-model", "messages": [{"role": "user", "content": "must not execute"}]}))
             .send().await?;
-        ensure!(response.status() == reqwest::StatusCode::BAD_REQUEST);
+        ensure!(response.status() == reqwest::StatusCode::UNAUTHORIZED);
         let error: bitrouter_ai::tenancy::operation::Error = response.json().await?;
-        ensure!(error.code == bitrouter_ai::tenancy::operation::ErrorCode::InvalidRequest);
+        ensure!(error.code == bitrouter_ai::tenancy::operation::ErrorCode::Unauthorized);
         ensure!(error.dispatch_state == bitrouter_ai::tenancy::operation::DispatchState::NotStarted);
         ensure!(provider.received_requests().await.context("mock recording unavailable")?.is_empty());
         ensure!(matches!(host.command(&DaemonCommand::Stop).await?, DaemonResponse::Ok));
@@ -140,14 +205,13 @@ async fn tenancy_owner_preserves_health_reports_and_durable_restart() -> Result<
         host.ensure_closed().await?;
         host.spawn(&host.home.join("private.yaml"))?;
         host.ready().await?;
-        let after = client.capabilities().await?;
-        ensure!(after.dispatch_enabled && after.strict_receipts && after.revision_bound_dispatch);
-        ensure!(after.installation_id == before.installation_id);
-        ensure!(after.instance_id != before.instance_id);
+        let after = ControlClient::new(&endpoint, CONTROL_TOKEN)?.capabilities().await?;
+        ensure!(after.tenancy.context("tenant management after restart")?.installation_id == installation);
+        ensure!(after.server_instance_id != before.server_instance_id);
         let replay = client.put_tenant(&tenant, &input).await?;
         ensure!(replay.authority_revision == applied.authority_revision);
         ensure!(replay.resource_revision == applied.resource_revision);
-        let recovered = client.operation(&before.installation_id, &input.operation_id).await?;
+        let recovered = client.tenant_operation(&installation, &input.operation_id).await?;
         ensure!(recovered.resource_revision == applied.resource_revision);
         ensure!(matches!(host.command(&DaemonCommand::Stop).await?, DaemonResponse::Ok));
         ensure!(host.exited().await?.success());

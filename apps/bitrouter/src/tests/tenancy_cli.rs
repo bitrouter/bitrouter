@@ -136,11 +136,13 @@ async fn reply(
         .entries
         .push((path.clone(), authorized, installation));
     let body = match path.as_str() {
-        "/control/v1/tenancy/capabilities" => {
-            json!({"contract_version":1,"installation_id":"install-A","instance_id":"boot-A","capability_revision":"caps-A", "revision_bound_dispatch":false,"strict_receipts":false,"dispatch_enabled":false})
+        "/v1beta/control/capabilities" => {
+            json!({"spec_version":"control/1.0.0-beta.1","server_version":"fixture","server_instance_id":"boot-A","action_descriptors":{},
+                "tenancy":{"installation_id":"install-A","installation_admin":true,"upstream_credential_provisioning":false}})
         }
-        "/control/v1/tenancy/operations/draft-1" => {
-            json!({"operation_id":"draft-1","status":"unknown", "authority_revision":null,"resource_revision":null,"resource_id":null,"error":null})
+        "/v1beta/control/operations/draft-1" => {
+            json!({"spec_version":"control/1.0.0-beta.1","result":{"operation":{"operation_id":"draft-1","status":"unknown",
+                "authority_revision":null,"resource_revision":null,"resource_id":null,"error":null}}})
         }
         _ => return StatusCode::NOT_FOUND.into_response(),
     };
@@ -187,7 +189,10 @@ async fn named_context_preserves_disabled_capabilities_and_unknown_operation_exi
     let caps = invoke(home, &["--context", "fixture", "tenancy", "capabilities"]).await?;
     ensure!(caps.status.success());
     let report: Value = serde_json::from_slice(&caps.stdout)?;
-    ensure!(report["installation_id"] == "install-A" && report["dispatch_enabled"] == false);
+    ensure!(
+        report["tenancy"]["installation_id"] == "install-A"
+            && report["tenancy"]["upstream_credential_provisioning"] == false
+    );
     let unknown = invoke(
         home,
         &[
@@ -210,11 +215,11 @@ async fn named_context_preserves_disabled_capabilities_and_unknown_operation_exi
         state.entries.len() == 2,
         "unexpected discovery or retry request"
     );
-    ensure!(state.entries[0] == ("/control/v1/tenancy/capabilities".into(), true, None));
+    ensure!(state.entries[0] == ("/v1beta/control/capabilities".into(), true, None));
     ensure!(
         state.entries[1]
             == (
-                "/control/v1/tenancy/operations/draft-1".into(),
+                "/v1beta/control/operations/draft-1".into(),
                 true,
                 Some("install-A".into())
             )

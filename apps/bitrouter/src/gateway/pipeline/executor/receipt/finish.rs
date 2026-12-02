@@ -4,7 +4,7 @@
 //! facts those adapters intentionally collapse (the Responses incomplete
 //! reason and client tool calls) are read here directly.
 
-use crate::gateway::model::protocol::{chat_completions, generate_content, messages};
+use crate::gateway::model::protocol::{chat_completions, messages};
 use bitrouter_ai::{tenancy::usage_evidence::Finish, types::FinishReason};
 use serde_json::Value;
 
@@ -87,34 +87,6 @@ pub(super) fn responses(response: &Value) -> Option<Finish> {
     })
 }
 
-/// A JSON body's primary (first) candidate `finishReason`; `STOP` with a function call is a tool call.
-/// <https://github.com/googleapis/googleapis/blob/master/google/ai/generativelanguage/v1beta/generative_service.proto>
-pub(super) fn generate_content(body: &Value) -> Option<Finish> {
-    let candidate = body.get("candidates")?.as_array()?.first()?;
-    let finish = reason(candidate.get("finishReason")?, |reason| {
-        closed(generate_content::finish_reason(reason))
-    })?;
-    let function_call = candidate
-        .get("content")
-        .and_then(|content| content.get("parts"))
-        .and_then(Value::as_array)
-        .is_some_and(|parts| parts.iter().any(|part| part.get("functionCall").is_some()));
-    Some(tool_call(finish, function_call))
-}
-
-/// The stream decoder's primary-candidate terminal, tracked across frames.
-pub(super) fn generate_content_stream(reason: &FinishReason, function_call: bool) -> Finish {
-    tool_call(closed(Some(reason.clone())), function_call)
-}
-
-fn tool_call(finish: Finish, function_call: bool) -> Finish {
-    if finish == Finish::Stop && function_call {
-        Finish::ToolCalls
-    } else {
-        finish
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -192,34 +164,6 @@ mod tests {
             (json!({}), None),
         ] {
             assert_eq!(responses(&response), expected, "{response}");
-        }
-    }
-
-    #[test]
-    fn generate_content_finish_reasons_are_closed() {
-        for (candidate, expected) in [
-            (json!({"finishReason":"STOP"}), Some(Finish::Stop)),
-            (
-                json!({"finishReason":"STOP","content":{"parts":[{"functionCall":{"name":"f"}}]}}),
-                Some(Finish::ToolCalls),
-            ),
-            (json!({"finishReason":"MAX_TOKENS"}), Some(Finish::Length)),
-            (
-                json!({"finishReason":"SAFETY"}),
-                Some(Finish::ContentFilter),
-            ),
-            (
-                json!({"finishReason":"MALFORMED_FUNCTION_CALL"}),
-                Some(Finish::Other),
-            ),
-            (
-                json!({"finishReason":"FINISH_REASON_UNSPECIFIED"}),
-                Some(Finish::Absent),
-            ),
-            (json!({"content":{"parts":[]}}), None),
-        ] {
-            let body = json!({"candidates":[candidate.clone()]});
-            assert_eq!(generate_content(&body), expected, "{candidate}");
         }
     }
 }

@@ -598,60 +598,6 @@ pub(super) fn validate_observations(
     Ok(())
 }
 
-/// Discovery of bounded usage observation capture.
-#[derive(Clone, Debug, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct UsageEvidenceCapabilities {
-    /// Contract version, exactly one.
-    pub schema_version: u8,
-    /// Bound installation.
-    pub installation_id: InstallationId,
-    /// Maximum encoded document bytes.
-    pub max_bytes: u64,
-    /// Maximum frames per execution.
-    pub max_frames: u64,
-    /// Maximum frames per attempt.
-    pub max_attempt_frames: u64,
-    /// Maximum quantities per frame.
-    pub max_quantities: u64,
-    /// Whether the existing stream estimator is captured with algorithm/version and coverage.
-    pub estimator_capture: bool,
-    /// Whether this build links independently admitted Decisions children.
-    pub child_linkage: bool,
-    /// False: this contract does not qualify a generic server tool loop.
-    pub server_tool_capture: bool,
-}
-impl UsageEvidenceCapabilities {
-    /// Describe the bounded extractor and its absolute dispatch limits.
-    pub fn new(installation_id: InstallationId) -> Self {
-        Self {
-            schema_version: 1,
-            installation_id,
-            max_bytes: MAX_BYTES as u64,
-            max_frames: MAX_FRAMES as u64,
-            max_attempt_frames: MAX_ATTEMPT_FRAMES as u64,
-            max_quantities: MAX_QUANTITIES as u64,
-            estimator_capture: true,
-            child_linkage: false,
-            server_tool_capture: false,
-        }
-    }
-}
-impl Validate for UsageEvidenceCapabilities {
-    fn validate(&self) -> Result<(), ValidationError> {
-        require(
-            self.schema_version == 1
-                && self.max_bytes == MAX_BYTES as u64
-                && self.max_frames == MAX_FRAMES as u64
-                && self.max_attempt_frames == MAX_ATTEMPT_FRAMES as u64
-                && self.max_quantities == MAX_QUANTITIES as u64
-                && self.estimator_capture
-                && !self.server_tool_capture,
-            "usage evidence capabilities",
-        )
-    }
-}
-
 fn same_target(left: Option<&Target>, right: Option<&Target>) -> bool {
     match (left, right) {
         (None, None) => true,

@@ -35,7 +35,6 @@ impl Worker {
         caller: &Caller,
         command: &Command,
         control: &Control,
-        native_adapter_configured: bool,
     ) -> Result<StoredResponse, Failure> {
         if !self.live.0.load(Ordering::Acquire) {
             return Err(ErrorCode::AuthorityUnavailable.into());
@@ -53,7 +52,6 @@ impl Worker {
                 command,
                 &crate::tenancy::transaction::ReadConnection::new(&tx, control),
                 control,
-                native_adapter_configured,
             )
             .await;
         control
@@ -128,7 +126,6 @@ impl Worker {
         command: &Command,
         tx: &impl sea_orm::ConnectionTrait,
         control: &Control,
-        native_adapter_configured: bool,
     ) -> Result<Prepared, Failure> {
         control
             .check_read()
@@ -158,11 +155,11 @@ impl Worker {
             .chain(old.resource_lifecycle.absences().cloned())
             .collect();
         let keys = match command {
-            Command::Resource(_, input) => vec![input.key.clone()],
+            Command::Resource(_, input) | Command::PoolResource(input) => vec![input.key.clone()],
             _ => Vec::new(),
         };
         let groups = match command {
-            Command::Resource(_, input) => match &input.definition {
+            Command::Resource(_, input) | Command::PoolResource(input) => match &input.definition {
                 bitrouter_ai::tenancy::resources::Definition::AdmissionProfile { profile } => {
                     profile
                         .health_group_id
@@ -290,10 +287,9 @@ impl Worker {
                 }
             })?;
         // Original operations replay above after current authorization, expiry
-        // and digest checks. Transport availability only gates new V3 writes,
+        // and digest checks. The retired adapter is unavailable for new V3 writes,
         // after their ordinary prepare authorization and before any mutation.
-        if matches!(command, Command::Resource(_, input) if matches!(&input.definition, bitrouter_ai::tenancy::resources::Definition::ProfiledRoute { attachments, .. } if attachments.iter().any(|item| item.inbound_protocol == bitrouter_ai::tenancy::ordered::GenerationProtocol::GenerateContent)))
-            && !native_adapter_configured
+        if matches!(command, Command::Resource(_, input) | Command::PoolResource(input) if matches!(&input.definition, bitrouter_ai::tenancy::resources::Definition::ProfiledRoute { attachments, .. } if attachments.iter().any(|item| item.inbound_protocol == bitrouter_ai::tenancy::ordered::GenerationProtocol::GenerateContent)))
         {
             return Err(ErrorCode::CapabilityMismatch.into());
         }
@@ -356,6 +352,9 @@ impl Worker {
                 let response = applied
                     .configuration
                     .map_or(response, StoredResponse::Configuration);
+                let response = prepared
+                    .deployment
+                    .map_or(response, StoredResponse::Deployment);
                 (applied.changes, result, response)
             }
             Err(code) => {

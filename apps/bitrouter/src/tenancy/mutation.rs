@@ -7,6 +7,7 @@ use bitrouter_ai::tenancy::{
     identity::{CredentialId, PrincipalId, ResourceId, RevisionId, TenantId},
     operation::ErrorCode,
 };
+use bitrouter_ai::{control::deployment::DeploymentPublished, executions::deployment::Deployment};
 use chrono::{DateTime, Utc};
 use sea_orm::ConnectionTrait;
 
@@ -28,6 +29,7 @@ pub(super) struct Prepared {
     pub context: ReadContext,
     pub credential: Option<Credential>,
     pub configuration: Option<StoredConfiguration>,
+    pub deployment: Option<DeploymentPublished>,
     pub resource: Option<super::configuration_store::StoredResource>,
 }
 
@@ -82,9 +84,13 @@ pub(super) async fn prepare(
 ) -> Result<Prepared> {
     let mut credential = None;
     let mut retained = None;
+    let mut deployment = None;
     let mut resource = None;
     let context = match command {
-        Command::Resource(..) | Command::RevokeResource(..) => {
+        Command::Resource(..)
+        | Command::RevokeResource(..)
+        | Command::PoolResource(..)
+        | Command::PoolRevokeResource(..) => {
             let prepared =
                 super::resources::management::prepare(db, resources, state, caller, command, now)
                     .await?;
@@ -102,6 +108,39 @@ pub(super) async fn prepare(
             let value =
                 configuration::prepare(db, resources, state, caller, tenant, &input.document, now)
                     .await?;
+            let context = configuration::read_context(caller, tenant, &value.dependencies, false);
+            retained = Some(value);
+            context
+        }
+        Command::Deployment(tenant, input) => {
+            let document = &input.configuration.document;
+            let [route] = document.routes.as_slice() else {
+                return Err(ErrorCode::InvalidRequest);
+            };
+            let value =
+                configuration::prepare(db, resources, state, caller, tenant, document, now).await?;
+            let manifest = resources.open_execution(&value)?.candidate_manifest(
+                route,
+                input.protocol,
+                state.revision,
+            )?;
+            let refs = manifest
+                .candidates
+                .iter()
+                .map(|candidate| {
+                    Deployment::from_manifest(&manifest, candidate.candidate_index)
+                        .and_then(|deployment| deployment.encode())
+                        .map_err(|_| ErrorCode::CapabilityMismatch)
+                })
+                .collect::<Result<Vec<_>>>()?;
+            deployment = Some(DeploymentPublished {
+                installation_id: state.installation.clone(),
+                tenant_id: tenant.clone(),
+                operation_id: input.configuration.operation_id.clone(),
+                revision_id: value.revision.revision_id.clone(),
+                protocol: input.protocol,
+                deployment_refs: refs,
+            });
             let context = configuration::read_context(caller, tenant, &value.dependencies, false);
             retained = Some(value);
             context
@@ -235,6 +274,7 @@ pub(super) async fn prepare(
         context,
         credential,
         configuration: retained,
+        deployment,
         resource,
     })
 }
@@ -299,10 +339,13 @@ pub(super) fn apply(
     let next_revision = revision()?;
     let mut issued = None;
     let (resource, changes) = match command {
-        Command::Resource(..) | Command::RevokeResource(..) => {
+        Command::Resource(..)
+        | Command::RevokeResource(..)
+        | Command::PoolResource(..)
+        | Command::PoolRevokeResource(..) => {
             return super::resources::management::apply(state, caller, command, prepared, now);
         }
-        Command::Configuration(..) | Command::Activate(..) => {
+        Command::Configuration(..) | Command::Deployment(..) | Command::Activate(..) => {
             return configuration::apply(state, caller, command, prepared, now);
         }
         Command::Tenant(id, input) => {

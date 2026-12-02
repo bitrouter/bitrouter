@@ -49,14 +49,29 @@ fn reference(input: &ResourcePut, result: &OperationResult) -> Result<ResourceRe
 }
 
 async fn rotate(h: &Harness, input: &ResourcePut) -> Result<ResourceRef> {
-    let result: OperationResult = h
-        .api(
-            Method::POST,
-            &format!("/control/v1/tenants/{}/resources", h.fixture.tenant),
-            input,
-        )
-        .await?;
+    let result: OperationResult = put_credential(h, input).await?;
     reference(input, &result)
+}
+
+async fn put_credential(h: &Harness, input: &ResourcePut) -> Result<OperationResult> {
+    let Definition::Credential { secret } = &input.definition else {
+        anyhow::bail!("expected credential command");
+    };
+    h.api(
+        Method::PUT,
+        &format!(
+            "/v1beta/control/tenants/{}/upstream-credentials/{}",
+            h.fixture.tenant, input.key.resource_id
+        ),
+        &bitrouter_ai::control::credentials::CredentialPut {
+            spec_version: bitrouter_ai::control::Version::Beta1,
+            installation_id: input.installation_id.clone(),
+            operation_id: input.operation_id.clone(),
+            expected_revision: input.expected_revision.clone(),
+            secret: secret.clone(),
+        },
+    )
+    .await
 }
 
 fn rejected_command(h: &Harness, ordinal: u64) -> Result<Command> {
@@ -159,9 +174,17 @@ pub(super) async fn qualify(h: &mut Harness, revisions: u64, operations: u64) ->
     };
     let result: OperationResult = h
         .api(
-            Method::POST,
-            &format!("/control/v1/tenants/{}/resources/revoke", h.fixture.tenant),
-            &revoke,
+            Method::DELETE,
+            &format!(
+                "/v1beta/control/tenants/{}/upstream-credentials/{}/revisions/{}",
+                h.fixture.tenant, revoke.reference.resource_id, revoke.reference.revision_id
+            ),
+            &bitrouter_ai::control::credentials::CredentialRevoke {
+                spec_version: bitrouter_ai::control::Version::Beta1,
+                installation_id: revoke.installation_id,
+                operation_id: revoke.operation_id,
+                expected_authority_revision: revoke.expected_authority_revision,
+            },
         )
         .await?;
     ensure!(result.status == OperationStatus::Applied);
@@ -237,13 +260,7 @@ pub(super) async fn verify(h: &Harness, retained: &Retained) -> Result<()> {
         );
     }
     for input in [&retained.first_command, &retained.last_command] {
-        let replay: OperationResult = h
-            .api(
-                Method::POST,
-                &format!("/control/v1/tenants/{}/resources", h.fixture.tenant),
-                input,
-            )
-            .await?;
+        let replay: OperationResult = put_credential(h, input).await?;
         ensure!(replay.status == OperationStatus::Applied);
         let expected = if input.operation_id == retained.first_command.operation_id {
             &retained.first

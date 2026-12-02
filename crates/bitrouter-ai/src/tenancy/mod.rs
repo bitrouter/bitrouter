@@ -5,14 +5,12 @@
 
 pub mod admission;
 pub mod authority;
-pub mod catalog;
 pub mod configuration;
 pub mod directory;
 pub mod execution;
 pub mod generate_content;
 pub mod generation_defaults;
 pub mod identity;
-pub mod native_controls;
 pub mod operation;
 pub mod ordered;
 pub mod profile_observation;
@@ -22,7 +20,7 @@ pub mod usage_evidence;
 pub mod validation;
 
 mod json;
-mod number;
+pub(crate) mod number;
 
 #[cfg(feature = "schema")]
 mod schema;
