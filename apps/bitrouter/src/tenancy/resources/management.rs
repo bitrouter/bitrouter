@@ -487,6 +487,9 @@ impl Service {
                 Ok((state.installation.clone(), state.revision))
             })
             .await?;
+        if let Some(catalog) = self.resources.file_pool(owner.0, owner.1.as_str()) {
+            return Ok(catalog.page(kind, profile, &query, authority_revision));
+        }
         let _permit = self.read_permit()?;
         let (entries, next_after) =
             tokio::time::timeout(crate::tenancy::MANAGEMENT_TIMEOUT, async {
@@ -582,6 +585,24 @@ impl Service {
         tenant: Option<&TenantId>,
         key: &ResourceKey,
     ) -> std::result::Result<ResourceStatus, Failure> {
+        if let Some(catalog) = self
+            .resources
+            .file_pool(key.owner_kind, key.owner_id.as_str())
+        {
+            return self
+                .with_capability_authority(caller, |state| {
+                    authorize(
+                        state,
+                        caller,
+                        tenant,
+                        key,
+                        Permission::ResourceRead,
+                        Utc::now(),
+                    )?;
+                    catalog.head(key, state.revision).ok_or(ErrorCode::NotFound)
+                })
+                .await;
+        }
         let identity = self.resource_identity(caller, tenant, None).await?;
         let installation = self
             .authority
@@ -659,6 +680,14 @@ impl Service {
         tenant: Option<&TenantId>,
         reference: &ResourceRef,
     ) -> std::result::Result<ResourceStatus, Failure> {
+        if self.resources.file_owned_key(&reference.key()) {
+            let head = self
+                .managed_resource_head(caller, tenant, &reference.key())
+                .await?;
+            return (head.reference == *reference)
+                .then_some(head)
+                .ok_or_else(|| ErrorCode::NotFound.into());
+        }
         self.resource_view(caller, tenant, reference)
             .await
             .map(|(status, _)| status)
@@ -671,6 +700,14 @@ impl Service {
         reference: &ResourceRef,
         admission_profile: bool,
     ) -> std::result::Result<ResourceStatus, Failure> {
+        if self.resources.file_owned_key(&reference.key()) {
+            let status = self
+                .addressed_resource_status(caller, tenant, reference)
+                .await?;
+            return admission_profile
+                .then_some(status)
+                .ok_or_else(|| ErrorCode::NotFound.into());
+        }
         let (status, artifact) = self.resource_view(caller, tenant, reference).await?;
         if !matches!(
             (admission_profile, artifact.definition),

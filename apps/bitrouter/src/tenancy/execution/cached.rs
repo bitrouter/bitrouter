@@ -277,11 +277,7 @@ impl Service {
         submission: &Submission,
         authority_revision: u64,
     ) -> Result<Option<Pin<RetainedExecutionRevision>>, Failure> {
-        let Some(catalog) = self
-            .resources
-            .configured()
-            .filter(|catalog| catalog.revision == submission.binding.execution_revision)
-        else {
+        let Some(catalog) = self.file_catalog(submission) else {
             return Ok(None);
         };
         let Some(selection) = submission

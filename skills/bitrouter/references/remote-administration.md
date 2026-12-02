@@ -135,13 +135,13 @@ receipt accounting sources before their initial backfill. Keep a matching binary
 backup of the database and its external credentials for rollback.
 
 Submission bounds upload and admission, not the lifetime of an admitted stream.
-`ordered_attempt_limit` bounds explicit ordered submissions to 1–64 candidates
+`ordered_attempt_limit` bounds explicit Executions target lists to 1–64 candidates
 (default 8). Hosts serving longer reviewed fallback chains can opt into 64;
 ordinary submissions keep their eight-attempt bound. This work budget does
 not limit the number of tenants or retained routes. An oversized selection is
 rejected before dispatch rather than truncated.
 
-Ordered selections use the retained admission profile. Installation authority
+Profiled targets use the retained admission profile. Installation authority
 provisions profiles and routes through the resource API. Profiles define
 rate and health rules, and zero RPM explicitly denies admission. A profiled
 route protects its key across retained revisions. For shared health, use an
@@ -158,9 +158,8 @@ missing or inconsistent witness prevents startup.
 
 Use `observe_rate_group_id` only for an explicit same-owner read-only association.
 It can expose a measured shared count while `rate:null` remains uncharged;
-absence is unavailable, never an assumed zero. Read through the existing operator
-candidate-manifest endpoint, retain the instance identity, and do not treat the
-sample as admission authority or a durable/fleet-wide counter.
+absence is unavailable, never an assumed zero. Read observations through `POST /v1beta/control/diagnostics/admission-profiles`
+and retain the instance identity with the sample.
 The optional execution total starts at admission; `null` or omission permits
 ongoing active work. The idle setting bounds each provider read and blocked
 output delivery, preventing silent upstreams or unread response bodies from

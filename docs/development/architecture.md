@@ -319,7 +319,7 @@ the `bitrouter` meter and `bitrouter::observe::*` log targets unchanged.
 
 `bitrouter update` changes the installed executable. Run `bitrouter restart`
 to close admission, drain in-flight HTTP requests and start the replacement.
-For foreground and shared serving, the owning supervisor controls the stop
+For foreground serving, the owning supervisor controls the stop
 and start. See [distribution updates](../DISTRIBUTION.md#updates-and-profile-transitions).
 
 ## Request Flow
@@ -387,11 +387,9 @@ Without tenancy, local mode uses Axum's HTTP/1 and optional HTTP/2 serving on th
 same cleartext port. Enabled tenancy reuses the bounded `gateway::transport`
 server, with connections and header deadlines from `tenancy.capacity.transport`
 and aggregate requests/streams from `tenancy.capacity.ingress.requests`.
-Local HTTP/1 retains keep-alive. This transport, shared inference and the
-separate operator listener detect the HTTP/2 prior-knowledge preface on their
-existing port and otherwise serve HTTP/1. Shared/operator HTTP/1 closes after each request, without upgrades;
-HTTP/2 reuses a connection for concurrent streams. There is no h2c Upgrade
-handshake, TLS termination or new gRPC server.
+Local HTTP/1 retains keep-alive. The bounded tenant transport detects the HTTP/2
+prior-knowledge preface on its listening port and otherwise serves HTTP/1.
+HTTP/2 reuses a connection for concurrent streams.
 
 Local tenancy allows `min(128, tenancy.capacity.ingress.requests)` streams per
 HTTP/2 connection and the configured ingress request count across connections.

@@ -147,24 +147,14 @@ fn v1_receipt_rejects_evidence_fields() -> TestResult {
 }
 #[cfg(feature = "schema")]
 #[test]
-fn dedicated_packaged_schemas_are_the_exported_schemas() -> TestResult {
-    use bitrouter_ai::tenancy::usage_evidence::UsageEvidenceCapabilities;
-
-    for (exported, packaged) in [
-        (
-            serde_json::to_value(schemars::schema_for!(ExecutionUsageEvidence))?,
-            include_str!("../src/tenancy/usage_evidence/execution.schema.json"),
-        ),
-        (
-            serde_json::to_value(schemars::schema_for!(UsageEvidenceCapabilities))?,
-            include_str!("../src/tenancy/usage_evidence/capabilities.schema.json"),
-        ),
-    ] {
-        let packaged: Value = serde_json::from_str(packaged)?;
-        assert_eq!(exported["properties"], packaged["properties"]);
-        assert_eq!(exported["required"], packaged["required"]);
-        assert_eq!(exported["additionalProperties"], json!(false));
-    }
+fn execution_evidence_schema_matches_its_packaged_contract() -> TestResult {
+    let exported = serde_json::to_value(schemars::schema_for!(ExecutionUsageEvidence))?;
+    let packaged: Value = serde_json::from_str(include_str!(
+        "../src/tenancy/usage_evidence/execution.schema.json"
+    ))?;
+    assert_eq!(exported["properties"], packaged["properties"]);
+    assert_eq!(exported["required"], packaged["required"]);
+    assert_eq!(exported["additionalProperties"], json!(false));
     Ok(())
 }
 

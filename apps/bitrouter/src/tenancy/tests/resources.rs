@@ -9,6 +9,8 @@ use std::sync::Arc;
 
 mod admission;
 mod model_policy;
+#[cfg(unix)]
+mod native_catalog;
 mod profile_observation;
 mod shared_admission;
 
@@ -557,51 +559,48 @@ async fn rejected_resource_cas_is_durable_and_cannot_be_rebound_after_restart() 
     Ok(())
 }
 
-#[tokio::test]
-async fn control_upstream_credentials_publish_rotate_and_revoke_exact_revisions() -> Result<()> {
-    use bitrouter_ai::control::{
-        ControlScope, Version,
-        credentials::{CredentialPut, CredentialRevoke},
-    };
-    use bitrouter_ai::tenancy::identity::ResourceId;
-    use bitrouter_sdk::control::{ControlClient, ResourceCollection, ResourceOwner};
+#[cfg(unix)]
+async fn owned_fixture(
+    home: &std::path::Path,
+    config: &crate::config::tenancy::TenancyConfig,
+) -> Result<Fixture> {
+    let (db, owner, claim) = crate::db::connect_owned_tenancy(&format!(
+        "sqlite://{}",
+        home.join("gateway.sqlite").display()
+    ))
+    .await?
+    .claim()?;
+    let mut fixture = Fixture::with_database(db, &mut |_| {}).await?;
+    fixture.service.shutdown().await?;
+    fixture.service = Service::start_resources_with_continuations(
+        fixture.db.clone(),
+        Some(owner),
+        crate::tenancy::store::load(&fixture.db, Utc::now()).await?,
+        Arc::new(crate::tenancy::resources::Resources::with_key(
+            fixture.installation.clone(),
+            fixture.wrapping_key,
+        )?),
+        crate::tenancy::Provisioning {
+            import: None,
+            continuations: &crate::config::ContinuationConfig::default(),
+            claim: Some(claim),
+            receipt_observer: crate::telemetry::receipt_latency::Sink::default(),
+            config,
+        },
+        None,
+    )
+    .await?;
+    Ok(fixture)
+}
 
-    let home = tempfile::tempdir()?;
-    #[cfg(unix)]
-    let fixture = {
-        let (db, owner, claim) = crate::db::connect_owned_tenancy(&format!(
-            "sqlite://{}",
-            home.path().join("gateway.sqlite").display()
-        ))
-        .await?
-        .claim()?;
-        let mut fixture = Fixture::with_database(db, &mut |_| {}).await?;
-        fixture.service.shutdown().await?;
-        fixture.service = Service::start_resources_with_continuations(
-            fixture.db.clone(),
-            Some(owner),
-            crate::tenancy::store::load(&fixture.db, Utc::now()).await?,
-            Arc::new(crate::tenancy::resources::Resources::with_key(
-                fixture.installation.clone(),
-                fixture.wrapping_key,
-            )?),
-            crate::tenancy::Provisioning {
-                import: None,
-                continuations: &crate::config::ContinuationConfig::default(),
-                claim: Some(claim),
-                receipt_observer: crate::telemetry::receipt_latency::Sink::default(),
-                config: &crate::config::tenancy::TenancyConfig::default(),
-            },
-            None,
-        )
-        .await?;
-        fixture
-    };
-    #[cfg(not(unix))]
-    let fixture = keyed_fixture().await?;
-    let token = "o".repeat(32);
-    let discovery_token = "d".repeat(32);
-    let server = crate::remote_control::ControlServer::from_config_with_auth(
+async fn control_server(
+    home: &std::path::Path,
+    service: &Service,
+    token: &str,
+    discovery_token: &str,
+) -> Result<crate::remote_control::BoundControlServer> {
+    use bitrouter_ai::control::ControlScope;
+    crate::remote_control::ControlServer::from_config_with_auth(
         &crate::config::ControlConfig {
             enabled: true,
             listen: "127.0.0.1:0".into(),
@@ -619,23 +618,46 @@ async fn control_upstream_credentials_publish_rotate_and_revoke_exact_revisions(
             ],
         },
         crate::paths::ConfigSource::Default {
-            home: home.path().to_path_buf(),
+            home: home.to_path_buf(),
         },
-        home.path().join("bitrouter.sock"),
+        home.join("bitrouter.sock"),
         |config| {
             crate::remote_control::auth::ControlAuth::from_lookup(config, |name| {
                 Some(if name == "TEST_SURFACE_TOKEN" {
-                    discovery_token.clone()
+                    discovery_token.to_owned()
                 } else {
-                    token.clone()
+                    token.to_owned()
                 })
             })
         },
     )?
     .context("control server")?
-    .with_tenancy(Some(fixture.service.clone()))
+    .with_tenancy(Some(service.clone()))
     .bind()
+    .await
+}
+
+#[tokio::test]
+async fn control_upstream_credentials_publish_rotate_and_revoke_exact_revisions() -> Result<()> {
+    use bitrouter_ai::control::{
+        Version,
+        credentials::{CredentialPut, CredentialRevoke},
+    };
+    use bitrouter_ai::tenancy::identity::ResourceId;
+    use bitrouter_sdk::control::{ControlClient, ResourceCollection, ResourceOwner};
+
+    let home = tempfile::tempdir()?;
+    #[cfg(unix)]
+    let fixture = owned_fixture(
+        home.path(),
+        &crate::config::tenancy::TenancyConfig::default(),
+    )
     .await?;
+    #[cfg(not(unix))]
+    let fixture = keyed_fixture().await?;
+    let token = "o".repeat(32);
+    let discovery_token = "d".repeat(32);
+    let server = control_server(home.path(), &fixture.service, &token, &discovery_token).await?;
     let endpoint = format!("http://{}", server.listen());
     let shutdown = tokio_util::sync::CancellationToken::new();
     let _cleanup = shutdown.clone().drop_guard();
@@ -803,10 +825,13 @@ async fn control_upstream_credentials_publish_rotate_and_revoke_exact_revisions(
 
     let upstream = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
     let upstream_base = format!("http://{}/v1", upstream.local_addr()?);
+    let calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let observed_calls = calls.clone();
     let expected_authorization = format!("Bearer {}", write.secret);
     let provider = axum::Router::new().route(
         "/v1/chat/completions",
         axum::routing::post(move |headers: axum::http::HeaderMap| {
+            observed_calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
             let authenticated = headers
                 .get(axum::http::header::AUTHORIZATION)
                 .is_some_and(|value| value == expected_authorization.as_str());
@@ -880,14 +905,59 @@ async fn control_upstream_credentials_publish_rotate_and_revoke_exact_revisions(
         .deployment
         .context("retained deployment result")?;
     ensure!(restored.deployment_refs == published.deployment_refs);
-    for path in [
-        "/control/v1/tenancy/capabilities",
-        "/control/v1/tenancy/ordered/capabilities",
-        "/control/v1/tenancy/ordered/generate-content/capabilities",
-        "/operator/v1/status",
+    use reqwest::Method;
+    for (method, path) in [
+        (Method::GET, "/control/v1/tenancy/capabilities"),
+        (Method::GET, "/control/v1/tenancy/directory"),
+        (Method::GET, "/control/v1/tenancy/ordered/capabilities"),
+        (
+            Method::GET,
+            "/control/v1/tenancy/ordered/generate-content/capabilities",
+        ),
+        (
+            Method::GET,
+            "/control/v1/tenancy/ordered/native-controls/capabilities",
+        ),
+        (
+            Method::GET,
+            "/control/v1/tenants/tenant-a/catalog/routes/model/candidates",
+        ),
+        (
+            Method::POST,
+            "/control/v1/tenants/tenant-a/catalog/selections",
+        ),
+        (
+            Method::GET,
+            "/control/v1/tenancy/tenants/tenant-a/configurations/revision/candidates",
+        ),
+        (Method::GET, "/control/v1/tenancy/operations/create-slot"),
+        (Method::PUT, "/control/v1/tenants/tenant-a"),
+        (
+            Method::DELETE,
+            "/control/v1/tenants/tenant-a/credentials/credential",
+        ),
+        (Method::GET, "/control/v1/tenants/tenant-a/executions"),
+        (Method::GET, "/control/v1/tenants/tenant-a/executions/exec"),
+        (
+            Method::GET,
+            "/control/v1/tenants/tenant-a/executions/exec/provider-technical-facts",
+        ),
+        (
+            Method::GET,
+            "/control/v1/tenants/tenant-a/executions/exec/usage-evidence",
+        ),
+        (
+            Method::GET,
+            "/control/v1/tenancy/usage-evidence/capabilities",
+        ),
+        (
+            Method::POST,
+            "/control/v1/tenancy/admission-profiles/observations/v1",
+        ),
+        (Method::GET, "/operator/v1/status"),
     ] {
-        let response = reqwest::Client::new()
-            .get(format!("{endpoint}{path}"))
+        let response = http
+            .request(method, format!("{endpoint}{path}"))
             .bearer_auth(&discovery_token)
             .header("bitrouter-installation-id", fixture.installation.as_str())
             .send()
@@ -912,12 +982,71 @@ async fn control_upstream_credentials_publish_rotate_and_revoke_exact_revisions(
     ensure!(decoded.protocol == input.protocol && decoded.ordinal == 0);
 
     #[cfg(unix)]
-    execute_published_deployment(&fixture.service, &tenant_token, &route_id, deployment_ref)
+    {
+        execute_published_deployment(
+            &fixture.service,
+            &tenant_token,
+            &route_id,
+            deployment_ref,
+            async {
+                let status = client
+                    .upstream_credential_revision(
+                        &fixture.installation,
+                        &fixture.tenant,
+                        &id,
+                        &current,
+                    )
+                    .await?;
+                client
+                    .revoke_upstream_credential_revision(
+                        &fixture.tenant,
+                        &id,
+                        &current,
+                        &CredentialRevoke {
+                            spec_version: Version::Beta1,
+                            installation_id: fixture.installation.clone(),
+                            operation_id: "revoke-deployed-slot".try_into()?,
+                            expected_authority_revision: status.authority_revision,
+                        },
+                    )
+                    .await?;
+                Ok(())
+            },
+        )
         .await?;
+        ensure!(calls.load(std::sync::atomic::Ordering::SeqCst) == 1);
+    }
 
     shutdown.cancel();
     serving.await??;
     fixture.service.shutdown().await?;
+    #[cfg(unix)]
+    {
+        let key = fixture.wrapping_key;
+        let db = fixture.db.clone();
+        drop(fixture);
+        db.close().await?;
+        let service = super::startup::reopen(&home.path().join("gateway.sqlite"), key).await?;
+        let restored_server =
+            control_server(home.path(), &service, &token, &discovery_token).await?;
+        let client = ControlClient::new(&format!("http://{}", restored_server.listen()), &token)?;
+        let stop = tokio_util::sync::CancellationToken::new();
+        let _cleanup = stop.clone().drop_guard();
+        let server =
+            tokio::spawn(restored_server.serve_with_shutdown(stop.clone().cancelled_owned()));
+        let recovered = client
+            .tenant_operation_details(
+                &input.configuration.installation_id,
+                &input.configuration.operation_id,
+            )
+            .await?
+            .deployment
+            .context("deployment after service restart")?;
+        ensure!(recovered.deployment_refs == published.deployment_refs);
+        stop.cancel();
+        server.await??;
+        service.shutdown().await?;
+    }
     Ok(())
 }
 
@@ -927,6 +1056,7 @@ async fn execute_published_deployment(
     token: &str,
     route: &bitrouter_ai::tenancy::identity::ResourceId,
     deployment: &str,
+    revoke: impl std::future::Future<Output = Result<()>>,
 ) -> Result<()> {
     use bitrouter_ai::executions::{State, Submission};
     use bitrouter_sdk::gateway::{
@@ -954,7 +1084,7 @@ async fn execute_published_deployment(
     }))?;
     let id = "control-published-deployment";
     for member in [
-        bitrouter_ai::tenancy::catalog::BODY_MEMBER,
+        "bitrouter_catalog_selection",
         bitrouter_ai::tenancy::generation_defaults::ENVELOPE_BODY_MEMBER,
         "bitrouter_generation_defaults",
     ] {
@@ -994,6 +1124,14 @@ async fn execute_published_deployment(
         anyhow::bail!("expected one attempt against the published deployment");
     };
     ensure!(attempt.deployment == deployment);
+    revoke.await?;
+    let refused = client
+        .put_execution("after-dependency-revoke", &submission, None)
+        .await;
+    ensure!(
+        matches!(refused, Err(ExecutionError::Service(failure)) if failure.status == 403),
+        "an execution subject to a revoked deployment dependency must be refused"
+    );
     let persisted = client.get_execution(id).await?;
     ensure!(persisted.state == State::Succeeded && persisted.receipt.as_ref() == Some(&receipt));
     Ok(())

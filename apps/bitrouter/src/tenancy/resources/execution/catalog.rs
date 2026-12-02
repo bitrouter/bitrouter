@@ -1,19 +1,19 @@
 //! Tenant-neutral configured graph. Tenant wrappers borrow selected immutable roots.
 
 use std::{
-    collections::{HashMap, HashSet},
+    collections::{BTreeMap, HashMap, HashSet},
     sync::Arc,
 };
 
 use anyhow::{Context, Result, ensure};
 use bitrouter_ai::{
     tenancy::{
-        admission::AdmissionProfile,
+        admission::{AdmissionMode, AdmissionProfile},
         authority::{OwnerKind, ResourceKind},
-        catalog::CatalogTemplateV1,
         configuration::{Configuration, GenerationDefaults, Limits, ResourceRef},
-        identity::{AuthorityRevision, InstallationId, RevisionId, TenantId},
-        ordered::GenerationProtocol,
+        identity::{AuthorityRevision, InstallationId, ResourceId, RevisionId, TenantId},
+        operation::ErrorCode,
+        ordered::{GenerationProtocol, OrderedCandidateSelection},
     },
     types::ApiProtocol,
 };
@@ -25,6 +25,8 @@ use crate::{
     tenancy::resources::{Resources, compiler},
 };
 
+mod management;
+
 /// One compiled file-owned graph, shared by all authenticated tenant wrappers.
 pub(in crate::tenancy) struct Catalog {
     pub(in crate::tenancy) revision: RevisionId,
@@ -34,7 +36,7 @@ pub(in crate::tenancy) struct Catalog {
     credentials: HashMap<ResourceRef, String>,
     profiles: HashMap<ResourceRef, AdmissionProfile>,
     membership: HashMap<ResourceRef, HashMap<ResourceRef, HashSet<Vec<u8>>>>,
-    references: HashSet<ResourceRef>,
+    heads: HashMap<ResourceKind, BTreeMap<ResourceId, ResourceRef>>,
 }
 
 struct Root {
@@ -44,6 +46,20 @@ struct Template {
     inbound: GenerationProtocol,
     descriptor: CatalogTemplateV1,
     profile: ResourceRef,
+    byok_profile: ResourceRef,
+}
+
+/// Field names and order are part of the configured root fingerprint.
+#[derive(Serialize)]
+struct CatalogTemplateV1 {
+    template_id: RevisionId,
+    source_id: String,
+    provider: String,
+    account: Option<String>,
+    model: String,
+    outbound_protocol: ApiProtocol,
+    credential_ref: Option<ResourceRef>,
+    platform_profile: ResourceRef,
     byok_profile: ResourceRef,
 }
 
@@ -352,6 +368,17 @@ impl Catalog {
                     .insert(candidate.projection.clone());
             }
         }
+        let mut heads: HashMap<_, BTreeMap<_, _>> = HashMap::new();
+        for reference in references {
+            let previous = heads
+                .entry(reference.resource_kind)
+                .or_default()
+                .insert(reference.resource_id.clone(), reference);
+            ensure!(
+                previous.is_none(),
+                "conflicting file catalog resource heads"
+            );
+        }
         Ok(Self {
             revision,
             installation: resources.installation.clone(),
@@ -360,7 +387,77 @@ impl Catalog {
             credentials,
             profiles,
             membership,
-            references,
+            heads,
+        })
+    }
+
+    pub(in crate::tenancy) fn native_models(
+        &self,
+        limit: u8,
+        permits: impl Fn(&ResourceRef) -> bool,
+    ) -> Result<Vec<String>, ErrorCode> {
+        let mut models = Vec::new();
+        for model in self.roots.keys() {
+            for inbound in [
+                ApiProtocol::ChatCompletions,
+                ApiProtocol::Messages,
+                ApiProtocol::Responses,
+            ] {
+                match self.native_selection(model, &inbound, limit, &permits) {
+                    Ok(_) => {
+                        models.push(model.clone());
+                        break;
+                    }
+                    Err(ErrorCode::Forbidden) => continue,
+                    Err(code) => return Err(code),
+                }
+            }
+        }
+        models.sort_unstable();
+        Ok(models)
+    }
+
+    /// Bind ordinary native input to funded candidates covered by the caller's
+    /// current grants. The compiled attachments are in configured dispatch order.
+    pub(in crate::tenancy) fn native_selection(
+        &self,
+        model: &str,
+        inbound: &ApiProtocol,
+        limit: u8,
+        permits: impl Fn(&ResourceRef) -> bool,
+    ) -> Result<OrderedCandidateSelection, ErrorCode> {
+        let root = &self.roots.get(model).ok_or(ErrorCode::NotFound)?.route;
+        if !permits(&root.reference) {
+            return Err(ErrorCode::Forbidden);
+        }
+        let protocol =
+            super::generation_protocol(inbound).map_err(|_| ErrorCode::CapabilityMismatch)?;
+        let members = root
+            .admission
+            .as_ref()
+            .ok_or(ErrorCode::AuthorityUnavailable)?;
+        let mut candidate_indices = Vec::new();
+        for member in members
+            .iter()
+            .filter(|member| member.inbound_protocol == protocol)
+        {
+            if !permits(&member.credential) || !permits(&member.profile) {
+                continue;
+            }
+            candidate_indices.push(member.candidate_index);
+            if candidate_indices.len() == usize::from(limit) {
+                break;
+            }
+        }
+        if candidate_indices.is_empty() {
+            return Err(ErrorCode::Forbidden);
+        }
+        Ok(OrderedCandidateSelection {
+            schema_version: 1,
+            admission_mode: AdmissionMode::Profiled,
+            route: root.reference.clone(),
+            candidate_indices,
+            generation_defaults_digest: None,
         })
     }
 
@@ -427,7 +524,13 @@ impl Catalog {
     }
 
     pub(in crate::tenancy) fn contains(&self, reference: &ResourceRef) -> bool {
-        self.references.contains(reference)
+        reference.owner_kind == OwnerKind::OperatorPool
+            && reference.owner_id.as_str() == self.pool
+            && self
+                .heads
+                .get(&reference.resource_kind)
+                .and_then(|heads| heads.get(&reference.resource_id))
+                == Some(reference)
     }
 
     pub(in crate::tenancy) fn extend_facts(

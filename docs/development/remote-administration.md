@@ -24,8 +24,8 @@ never present stale state as a newly completed query.
 ## Service updates
 
 Install the replacement executable on the service host. Then restart a local
-daemon with `bitrouter restart`, or use the supervisor for a foreground or
-shared deployment. Restart drains active HTTP requests before starting the
+daemon with `bitrouter restart`, or use the supervisor for a foreground
+service. Restart drains active HTTP requests before starting the
 replacement. Named contexts can inspect the running service after restart.
 
 ## Reload and configuration state

@@ -1326,9 +1326,7 @@ async fn handle(
     inbound: ApiProtocol,
     body: serde_json::Value,
 ) -> Response {
-    if crate::tenancy::http::retired_execution_headers(&headers)
-        || crate::tenancy::http::retired_execution_body(&body)
-    {
+    if crate::tenancy::http::retired_execution_headers(&headers) {
         return BitrouterError::bad_request("retired execution directives are no longer accepted")
             .into_response();
     }
@@ -1361,12 +1359,9 @@ async fn handle(
 /// Validate the original protocol document before shared admission. Configurable
 /// prompt transforms and route/default expansion run only after that boundary.
 pub(crate) fn parse_input(inbound: &ApiProtocol, body: serde_json::Value) -> Result<PipelineInput> {
-    if body
-        .get(bitrouter_ai::tenancy::catalog::BODY_MEMBER)
-        .is_some()
-    {
+    if crate::tenancy::http::retired_execution_body(&body) {
         return Err(BitrouterError::bad_request(
-            "configured selection requires ordered dispatch",
+            "retired execution directives are no longer accepted",
         ));
     }
     if *inbound == ApiProtocol::Responses
@@ -1374,21 +1369,6 @@ pub(crate) fn parse_input(inbound: &ApiProtocol, body: serde_json::Value) -> Res
     {
         return Err(BitrouterError::bad_request("unsupported Responses members"));
     }
-    if body.get("bitrouter_generation_defaults").is_some() {
-        return Err(BitrouterError::bad_request(
-            "unknown generation request member",
-        ));
-    }
-
-    if body
-        .get(bitrouter_ai::tenancy::generation_defaults::ENVELOPE_BODY_MEMBER)
-        .is_some()
-    {
-        return Err(BitrouterError::bad_request(
-            "generation defaults envelopes require ordered dispatch",
-        ));
-    }
-
     if *inbound == ApiProtocol::Decisions {
         DecisionsCodec::parse_request(body)
             .map(PipelineInput::Decisions)
@@ -1488,17 +1468,11 @@ pub(crate) async fn handle_tenant(
     input: PipelineInput,
     ingress: impl Send,
 ) -> Response {
-    if let Err(error) = submission.validate_http_input(&input) {
-        return error.into_response();
-    }
     let raw_model: &str = match &input {
         PipelineInput::Generation(prompt) => &prompt.model,
         PipelineInput::Decisions(request) => &request.model,
     };
-    let execution = match service
-        .admit_execution(submission, raw_model, &inbound)
-        .await
-    {
+    let execution = match service.admit_http_input(submission, &input, &inbound).await {
         Ok(execution) => execution,
         Err(error) => return error.into_response(),
     };
@@ -2791,6 +2765,7 @@ pub(crate) mod tests {
                 Request::builder()
                     .method("POST")
                     .uri("/v1/chat/completions")
+                    .header("Idempotency-Key", "ordinary-client-request")
                     .header(header::CONTENT_TYPE, "application/json")
                     .body(Body::from(body.to_string()))?,
             )

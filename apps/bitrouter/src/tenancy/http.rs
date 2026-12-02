@@ -57,7 +57,6 @@ pub(crate) fn retired_execution_headers(headers: &HeaderMap) -> bool {
         "bitrouter-capture-link",
         "bitrouter-candidate-selection",
         "bitrouter-native-controls",
-        "idempotency-key",
     ]
     .into_iter()
     .any(|name| headers.contains_key(name))
@@ -65,7 +64,7 @@ pub(crate) fn retired_execution_headers(headers: &HeaderMap) -> bool {
 
 pub(crate) fn retired_execution_body(body: &serde_json::Value) -> bool {
     [
-        bitrouter_ai::tenancy::catalog::BODY_MEMBER,
+        "bitrouter_catalog_selection",
         bitrouter_ai::tenancy::generation_defaults::ENVELOPE_BODY_MEMBER,
         "bitrouter_generation_defaults",
     ]
@@ -184,9 +183,6 @@ fn parse_native_input(
 ) -> Result<crate::gateway::pipeline::types::PipelineInput, Failure> {
     let invalid = || Failure::from(ErrorCode::InvalidRequest);
     let body = serde_json::from_slice(bytes).map_err(|_| invalid())?;
-    if retired_execution_body(&body) {
-        return Err(invalid());
-    }
     crate::gateway::http::parse_input(protocol, body).map_err(|_| invalid())
 }
 

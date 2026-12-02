@@ -75,15 +75,6 @@ struct DispatchIdentity {
 }
 
 impl Submission {
-    pub(crate) fn validate_http_input(
-        &self,
-        input: &crate::gateway::pipeline::types::PipelineInput,
-    ) -> Result<(), Failure> {
-        if self.binding.selection.is_some() {
-            ordered_prompt(input.generation_prompt()).map_err(Failure::from)?;
-        }
-        Ok(())
-    }
     #[cfg(test)]
     pub(in crate::tenancy) fn narrow_deadline_for_test(
         mut self,
@@ -453,8 +444,63 @@ impl Service {
         Ok(submission)
     }
 
+    fn file_catalog(
+        &self,
+        submission: &Submission,
+    ) -> Option<&super::resources::execution::catalog::Catalog> {
+        self.resources
+            .configured()
+            .filter(|catalog| catalog.revision == submission.binding.execution_revision)
+    }
+
+    pub(crate) async fn admit_http_input(
+        &self,
+        mut submission: Submission,
+        input: &crate::gateway::pipeline::types::PipelineInput,
+        inbound: &ApiProtocol,
+    ) -> Result<Arc<TenantExecution>, Failure> {
+        use crate::gateway::pipeline::types::PipelineInput;
+        let model = match input {
+            PipelineInput::Generation(prompt) => &prompt.model,
+            PipelineInput::Decisions(request) => &request.model,
+        };
+        if submission.binding.selection.is_none()
+            && let Some(catalog) = self.file_catalog(&submission)
+        {
+            submission.binding.selection = Some(
+                self.with_dispatch_authority(&submission, |state| {
+                    let effective =
+                        state.effective(&submission.caller, &submission.tenant, Utc::now())?;
+                    catalog.native_selection(
+                        model,
+                        inbound,
+                        self.execution_settings.ordered_attempt_limit,
+                        |reference| permits_resource(&effective, reference),
+                    )
+                })
+                .map_err(Failure::from)?,
+            );
+        }
+        if submission.binding.selection.is_some() {
+            ordered_prompt(input.generation_prompt()).map_err(Failure::from)?;
+        }
+        self.admit_execution(submission, model, inbound).await
+    }
+
     pub(super) async fn native_models(&self, headers: &HeaderMap) -> Result<Vec<String>, Failure> {
         let submission = self.native_submission(headers, false).await?;
+        if let Some(catalog) = self.file_catalog(&submission) {
+            return self
+                .with_dispatch_authority(&submission, |state| {
+                    let effective =
+                        state.effective(&submission.caller, &submission.tenant, Utc::now())?;
+                    catalog
+                        .native_models(self.execution_settings.ordered_attempt_limit, |reference| {
+                            permits_resource(&effective, reference)
+                        })
+                })
+                .map_err(Failure::from);
+        }
         let revision = self.retained_execution(&submission).await?;
         let dependencies = revision.native_model_dependencies();
         self.prepare_submission(&submission, &dependencies, submission.preparation)
@@ -1112,20 +1158,23 @@ fn authorize_route(
         {
             return Err(ErrorCode::Forbidden);
         }
-        let permission = if reference.resource_kind == ResourceKind::Credential {
-            Permission::CredentialUse
-        } else {
-            Permission::ExecutionSubmit
-        };
-        if !effective.permits(permission)
-            || !effective.covers(&GrantScope::Resources {
-                resources: vec![reference.key()],
-            })
-        {
+        if !permits_resource(&effective, reference) {
             return Err(ErrorCode::Forbidden);
         }
     }
     Ok(())
+}
+
+fn permits_resource(effective: &super::authority::Effective<'_>, reference: &ResourceRef) -> bool {
+    let permission = if reference.resource_kind == ResourceKind::Credential {
+        Permission::CredentialUse
+    } else {
+        Permission::ExecutionSubmit
+    };
+    effective.permits(permission)
+        && effective.covers(&GrantScope::Resources {
+            resources: vec![reference.key()],
+        })
 }
 
 pub(super) fn bearer(headers: &HeaderMap) -> Result<&str, Failure> {

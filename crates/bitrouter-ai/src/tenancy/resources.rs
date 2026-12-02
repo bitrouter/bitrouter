@@ -122,37 +122,6 @@ pub struct PolicySource {
     pub name: String,
 }
 
-/// Installed model-policy support, separate from resource-envelope versions.
-#[derive(Clone, Debug, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(deny_unknown_fields)]
-pub struct PolicyCapabilities {
-    /// Persistent installation being addressed.
-    pub installation_id: InstallationId,
-    /// Exact supported model-policy contract.
-    pub spec_version: crate::policy::SpecVersion,
-    /// Serving classification rubric/configuration digest for explicit routes.
-    pub classifier_digest: String,
-    /// Immutable provisioning is available with the installation wrapping key.
-    pub provisioning_enabled: bool,
-}
-
-impl Validate for PolicyCapabilities {
-    fn validate(&self) -> Result<(), ValidationError> {
-        require(
-            self.classifier_digest
-                .strip_prefix("sha256:")
-                .is_some_and(|value| {
-                    value.len() == 64
-                        && value
-                            .bytes()
-                            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
-                }),
-            "policy classifier digest",
-        )
-    }
-}
-
 impl Validate for PolicySource {
     fn validate(&self) -> Result<(), ValidationError> {
         self.status.validate()?;

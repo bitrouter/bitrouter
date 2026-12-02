@@ -241,6 +241,7 @@ async fn native_tenant_requests_use_active_configuration_and_reject_retired_dire
     let body = json!({"model":MODEL, "messages":[{"role":"user","content":"hello"}]});
     let request = |path| {
         Request::post(path)
+            .header("idempotency-key", "native-client-request")
             .header("authorization", format!("Bearer {token}"))
             .header("content-type", "application/json")
     };

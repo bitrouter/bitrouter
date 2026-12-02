@@ -321,9 +321,7 @@ async fn submit(
             "Invalid native inference request.",
         )
     })?;
-    binding.validate_http_input(&input)?;
-    let model = &input.generation_prompt().ok_or_else(invalid)?.model;
-    let execution = match service.admit_execution(binding, model, &inbound).await {
+    let execution = match service.admit_http_input(binding, &input, &inbound).await {
         Ok(execution) => execution,
         Err(error) => {
             if let Some(winner) = lookup(service, &owner, &id).await? {

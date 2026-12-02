@@ -10,7 +10,7 @@ The [schema generator constant](../../../apps/bitrouter/src/config/schema.rs)
 and schema annotation `x-bitrouter-spec-version` identify this contract.
 The schema URL identifies its software distribution.
 This is the format contract for
-`bitrouter.yaml`, its shared-process profile and Policy source loading.
+`bitrouter.yaml` and Policy source loading.
 The [Policy contract](../policy/README.md) governs portable routing policy files.
 MUST, MUST NOT, SHOULD and MAY express requirements on readers and writers.
 
@@ -117,8 +117,9 @@ managed resource rows. A retained DB resource in the same operator-pool
 namespace fails startup before import. Generic tenant resources and independent
 operator pools keep their existing authority and lifecycle rules. The entire
 catalog is startup-only, including key and admission membership changes.
-Descriptors, BYOK templates and request-local selection follow the
-[resource contract](../control/README.md#tenant-administration).
+When a tenant has no active configuration, its native API lists and serves
+catalog routes permitted by its current grants. Dispatch uses the configured
+candidate order, admission profiles and attempt limit.
 
 ### Process capacity
 
@@ -209,9 +210,9 @@ Expiration does not authorize inference replay or imply that cleanup, rollback
 or durable completion succeeded.
 
 Startup-only `tenancy.ordered_attempt_limit` is an integer from 1 through 64
-with default 8. It bounds a single ordered execution. A selection above the
-limit is rejected before provider work. The limit does not change ordinary
-dispatch limits, grants or routing defaults. See the
+with default 8. It bounds explicit Executions targets and the number of funded,
+authorized candidates selected for a native request to the file catalog. An
+explicit target list above the limit is rejected before provider work. See the
 [Executions contract](../executions/README.md#submit-and-return-native-output).
 
 ### Provisioning authority and retained settings
@@ -259,13 +260,11 @@ dispatch ordering, rate limits, health and fallback.
 ## Service policy source
 
 Local files and managed requests use the [Policy contract](../policy/README.md).
-Shared publication carries typed `model_policy`. Its ACL `policies` and
-principal `policy_id` fields govern access control independently.
 
 ## Persistent dataset selection
 
 The [service store contract](../service-api/README.md#resource-and-evidence-migration-and-rollback)
-selects exact current tenant/shared formats independently of YAML and Policy
+selects the current tenant format independently of YAML and Policy
 SemVer. Old datasets are refused even with Policy-free active heads. Validation
 does not authorize migration or adding a current marker to old data. New data
 locations/installation identity are explicit; failed opens never clear, rewrite
@@ -279,8 +278,7 @@ data/configuration/key copy, never a downgraded new store.
   all objects. Missing values retain declared defaults and units.
 - Reject unknown keys and duplicate mapping fields where the schema requires
   unique keys. Preserve source files on validation failure.
-- Select shared mode literally; reject an environment-selected mode, unknown
-  shared process key or routing authority embedded in that process document.
+- Reject the retired shared process configuration before starting the service.
 - Load Policy from the conventional file or an explicit path. Reject invalid
   references, unsupported versions and missing explicitly selected files.
 - Verify exact route, unknown-family fallback and default. Compilation preserves

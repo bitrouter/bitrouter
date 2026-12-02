@@ -169,6 +169,11 @@ The same upstream-credential, route, policy and admission-profile collection
 paths are available under `/pools/{pool_id}` for installation administrators.
 A pool is a namespace of resources which may be delegated to tenants through
 their bindings. Pool writes work independently of any one tenant lifecycle.
+The reserved file-catalog pool serves its current route, credential and
+admission-profile references through the same read endpoints. Installation
+administrators can use their resource keys when creating bindings and access
+credentials. Updates to this pool require editing the configuration and
+restarting the process. Restart a file-pool inventory walk after a restart.
 Pool resources can depend on exact pool resources. A pool publication rejects
 dependencies owned by individual tenants.
 
