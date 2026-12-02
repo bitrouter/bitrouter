@@ -21,9 +21,8 @@ macro_rules! redacted_contract_debug {
 pub mod artifact;
 pub mod control;
 pub mod decisions;
-#[path = "executions/deployment.rs"]
-pub mod deployment;
 pub mod eval;
+pub mod executions;
 pub mod gateway;
 pub mod policy;
 pub mod protocol;

@@ -3,7 +3,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    deployment::Deployment,
+    executions::deployment::Deployment,
     tenancy::{
         authority::ResourceKind,
         configuration::ConfigurationPut,

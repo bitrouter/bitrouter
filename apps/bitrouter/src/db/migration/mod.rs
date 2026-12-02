@@ -6,6 +6,7 @@ mod baseline;
 pub(crate) mod capacity;
 #[cfg(test)]
 mod catalog_tests;
+pub(crate) mod named_executions;
 pub(crate) mod provider_technical;
 #[cfg(all(test, any(feature = "db-postgres", feature = "db-mysql")))]
 pub(crate) mod server_fixture;

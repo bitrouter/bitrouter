@@ -203,7 +203,10 @@ a null configuration policy and Eval publication disabled. Profiling and
 routing rules come from the retained route. Publication persists the
 configuration and opaque target references in one authority transaction.
 
-Provide the returned `deployment_refs` to an execution caller. An opaque
+Submit the returned `deployment_refs` as `routing.targets` in
+`PUT /v1beta/executions/{execution_id}` with a tenant execution credential.
+Set the native request's `model` to the published route ID. See the
+[Executions specification](../executions/README.md) for target ordering and SSE. An opaque
 reference identifies a specific installation, tenant, configuration, route,
 protocol and candidate. Dispatch authority is verified at execution time.
 For rotation, publish a new credential revision, route revision and deployment.

@@ -187,6 +187,7 @@ fn error_event(
 }
 
 pub(crate) struct SseEvent {
+    pub(crate) size: usize,
     pub(crate) event: String,
     pub(crate) id: String,
     pub(crate) data: String,
@@ -252,7 +253,7 @@ impl SseDecoder {
             line
         };
         if line.is_empty() {
-            self.size = 0;
+            let size = std::mem::take(&mut self.size);
             self.line.clear();
             let event = std::mem::take(&mut self.event);
             if self.data.is_empty() {
@@ -261,6 +262,7 @@ impl SseDecoder {
             // Every data line appends exactly one LF; dispatch removes the last.
             self.data.pop();
             return Ok(Some(SseEvent {
+                size,
                 event: if event.is_empty() {
                     "message".into()
                 } else {

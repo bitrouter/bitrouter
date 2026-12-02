@@ -47,7 +47,9 @@ Set `tenancy.expected_installation_id` to require an existing installation befor
 schema changes or recovery. `tenancy.expected_wrapping_key_sha256` optionally
 pins the lowercase hex SHA256 of the exact wrapping-key environment string.
 A missing installation, identity mismatch or key mismatch refuses startup.
-The PostgreSQL storage baseline is `m20261124_000010_gateway_postgres_capacity`.
+The PostgreSQL storage baseline is `m20261201_000012_gateway_postgres_executions`.
+The previous `m20261124_000010_gateway_postgres_capacity` baseline adds the named
+execution index and advances its ledger marker in one transaction.
 The recognized `m20261124_000008_gateway_postgres` predecessor upgrades atomically
 under the owning session, verifying receipt sources and backfilling admission
 accounting once. Preserve a consistent backup before upgrading; an older binary
@@ -216,8 +218,11 @@ header and current authority. Issued access credentials return their secret once
 
 Native inference uses the tenant's active configuration and the issued
 tenant credential through the ordinary generation endpoints. The control
-credential is scoped to management. See the
-[Control API specification](../../../docs/specs/control/README.md).
+credential is scoped to management. For revision-pinned inference, publish a
+deployment with Control and pass the returned references as `routing.targets`
+to `PUT /v1beta/executions/{execution_id}`. Use the route ID as the native
+`model` and the tenant execution credential as the Bearer token.
+See [Control deployment publication](../../../docs/specs/control/README.md#deployments).
 
 ## File-configured catalog
 

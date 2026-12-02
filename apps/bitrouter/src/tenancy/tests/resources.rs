@@ -568,9 +568,40 @@ async fn control_upstream_credentials_publish_rotate_and_revoke_exact_revisions(
     use bitrouter_ai::tenancy::identity::ResourceId;
     use bitrouter_sdk::control::{ControlClient, ResourceCollection, ResourceOwner};
 
+    let home = tempfile::tempdir()?;
+    #[cfg(unix)]
+    let fixture = {
+        let (db, owner, claim) = crate::db::connect_owned_tenancy(&format!(
+            "sqlite://{}",
+            home.path().join("gateway.sqlite").display()
+        ))
+        .await?
+        .claim()?;
+        let mut fixture = Fixture::with_database(db, &mut |_| {}).await?;
+        fixture.service.shutdown().await?;
+        fixture.service = Service::start_resources_with_continuations(
+            fixture.db.clone(),
+            Some(owner),
+            crate::tenancy::store::load(&fixture.db, Utc::now()).await?,
+            Arc::new(crate::tenancy::resources::Resources::with_key(
+                fixture.installation.clone(),
+                fixture.wrapping_key,
+            )?),
+            crate::tenancy::Provisioning {
+                import: None,
+                continuations: &crate::config::ContinuationConfig::default(),
+                claim: Some(claim),
+                receipt_observer: crate::telemetry::receipt_latency::Sink::default(),
+                config: &crate::config::tenancy::TenancyConfig::default(),
+            },
+            None,
+        )
+        .await?;
+        fixture
+    };
+    #[cfg(not(unix))]
     let fixture = keyed_fixture().await?;
     let token = "o".repeat(32);
-    let home = tempfile::tempdir()?;
     let server = crate::remote_control::ControlServer::from_config_with_auth(
         &crate::config::ControlConfig {
             enabled: true,
@@ -758,6 +789,40 @@ async fn control_upstream_credentials_publish_rotate_and_revoke_exact_revisions(
             && listed.result.entries[0].reference == status.result.reference
     );
 
+    let upstream = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+    let upstream_base = format!("http://{}/v1", upstream.local_addr()?);
+    let expected_authorization = format!("Bearer {}", write.secret);
+    let provider = axum::Router::new().route(
+        "/v1/chat/completions",
+        axum::routing::post(move |headers: axum::http::HeaderMap| {
+            let authenticated = headers
+                .get(axum::http::header::AUTHORIZATION)
+                .is_some_and(|value| value == expected_authorization.as_str());
+            async move {
+                use axum::response::IntoResponse as _;
+                if !authenticated {
+                    return axum::http::StatusCode::UNAUTHORIZED.into_response();
+                }
+                axum::Json(serde_json::json!({
+                    "id": "chatcmpl-published",
+                    "object": "chat.completion",
+                    "created": 0,
+                    "model": "model-a",
+                    "choices": [{
+                        "index": 0,
+                        "message": {"role": "assistant", "content": "published"},
+                        "finish_reason": "stop"
+                    }],
+                    "usage": {"prompt_tokens": 4, "completion_tokens": 1, "total_tokens": 5}
+                }))
+                .into_response()
+            }
+        }),
+    );
+    let _upstream = tokio_util::task::AbortOnDropHandle::new(tokio::spawn(async move {
+        axum::serve(upstream, provider).await
+    }));
+
     let route_id: ResourceId = "published-route".try_into()?;
     let credential = head.reference;
     let route = client.put_route(
@@ -769,7 +834,7 @@ async fn control_upstream_credentials_publish_rotate_and_revoke_exact_revisions(
             expected_revision: None,
             definition: Definition::Route {
                 routing: serde_json::json!({
-                    "providers": {"mock": {"api_base": "https://example.invalid/v1", "models": [{"id": "model-a"}]}}
+                    "providers": {"mock": {"api_base": upstream_base, "api_protocol": [{"*": "chat_completions"}], "models": [{"id": "model-a"}]}}
                 }),
                 selector: "mock:model-a".into(),
                 policy: None,
@@ -830,12 +895,81 @@ async fn control_upstream_credentials_publish_rotate_and_revoke_exact_revisions(
     let [deployment_ref] = published.deployment_refs.as_slice() else {
         anyhow::bail!("expected one target for the test route");
     };
-    let decoded = bitrouter_ai::deployment::Deployment::decode(deployment_ref)?;
+    let decoded = bitrouter_ai::executions::deployment::Deployment::decode(deployment_ref)?;
     ensure!(decoded.configuration == published.revision_id && decoded.route == route_ref);
     ensure!(decoded.protocol == input.protocol && decoded.ordinal == 0);
+
+    #[cfg(unix)]
+    execute_published_deployment(&fixture.service, &tenant_token, &route_id, deployment_ref)
+        .await?;
 
     shutdown.cancel();
     serving.await??;
     fixture.service.shutdown().await?;
+    Ok(())
+}
+
+#[cfg(unix)]
+async fn execute_published_deployment(
+    service: &Service,
+    token: &str,
+    route: &bitrouter_ai::tenancy::identity::ResourceId,
+    deployment: &str,
+) -> Result<()> {
+    use bitrouter_ai::executions::{State, Submission};
+    use bitrouter_sdk::gateway::{
+        GatewayClient,
+        executions::{Error as ExecutionError, Event, Submitted},
+    };
+    use futures::StreamExt as _;
+
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+    let client = GatewayClient::new(&format!("http://{}", listener.local_addr()?), Some(token))?;
+    let router = crate::tenancy::http::inference_router(axum::Router::new(), service.clone());
+    service
+        .dispatch_test_ready
+        .store(true, std::sync::atomic::Ordering::Release);
+    let _inference = tokio_util::task::AbortOnDropHandle::new(tokio::spawn(async move {
+        axum::serve(listener, router).await
+    }));
+    let submission: Submission = serde_json::from_value(serde_json::json!({
+        "spec_version": "executions/1.0.0-beta.1",
+        "routing": {"targets": [deployment]},
+        "input": {"protocol": "chat_completions", "body": {
+            "model": route,
+            "messages": [{"role": "user", "content": "hello"}]
+        }}
+    }))?;
+    let id = "control-published-deployment";
+    let result = client
+        .put_execution(id, &submission, None)
+        .await
+        .map_err(|error| {
+            if let ExecutionError::Service(failure) = &error
+                && let Some(body) = &failure.body
+            {
+                return anyhow::anyhow!("{error}: {}", body.error.code);
+            }
+            error.into()
+        })?;
+    let Submitted::Opened(mut stream) = result else {
+        anyhow::bail!("expected a new execution");
+    };
+    let timeout = std::time::Duration::from_secs(10);
+    let Some(Ok(Event::Output(output))) = tokio::time::timeout(timeout, stream.next()).await?
+    else {
+        anyhow::bail!("missing native output");
+    };
+    ensure!(output.terminal.is_some());
+    let Some(Ok(Event::Receipt(receipt))) = tokio::time::timeout(timeout, stream.next()).await?
+    else {
+        anyhow::bail!("missing durable receipt");
+    };
+    let [attempt] = receipt.attempts.as_slice() else {
+        anyhow::bail!("expected one attempt against the published deployment");
+    };
+    ensure!(attempt.deployment == deployment);
+    let persisted = client.get_execution(id).await?;
+    ensure!(persisted.state == State::Succeeded && persisted.receipt.as_ref() == Some(&receipt));
     Ok(())
 }

@@ -484,7 +484,7 @@ impl ControlClient {
                 && result.operation_id == command.operation_id
                 && result.protocol == input.protocol
                 && result.deployment_refs.iter().all(|reference| {
-                    bitrouter_ai::deployment::Deployment::decode(reference)
+                    bitrouter_ai::executions::deployment::Deployment::decode(reference)
                         .is_ok_and(|deployment| deployment.route == *route)
                 }),
         )

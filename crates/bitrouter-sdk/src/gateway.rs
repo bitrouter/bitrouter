@@ -4,6 +4,7 @@ mod eval;
 #[cfg(feature = "legacy-conformance")]
 #[doc(hidden)]
 pub mod execution;
+pub mod executions;
 pub mod reply;
 #[cfg(feature = "legacy-conformance")]
 #[doc(hidden)]

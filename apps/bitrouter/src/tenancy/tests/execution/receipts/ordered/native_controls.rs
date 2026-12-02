@@ -40,7 +40,7 @@ pub(super) fn provider_reply(
     };
     drop(state);
     if body["stream"] == true {
-        return match canonical::provider_stream(protocol, usage) {
+        return match provider_stream(protocol, usage) {
             Ok(events) => (
                 [("content-type", "text/event-stream")],
                 events.replace("receipt reply", &text),

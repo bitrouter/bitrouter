@@ -80,7 +80,9 @@ fn contract_crate_keeps_its_dependency_boundary() -> Result<(), Box<dyn std::err
     // harness dependencies do not grant production runtime ownership.
     // The isolated Cargo dependency-tree gate also checks transitive dependencies.
     fn check(name: &str, declaration: &toml::Value, development: bool) {
-        // Deployment references use a canonical base64url encoding.
+        // Deployment references share one dependency-free RFC 4648 encoder
+        // across the service and client. The transitive runtime gate still
+        // runs against the entire contract dependency tree.
         let contract = matches!(
             name,
             "serde" | "serde_json" | "thiserror" | "schemars" | "sha2" | "base64"

@@ -40,6 +40,19 @@ struct AuthState {
     operators: ControlAuth,
 }
 
+pub(crate) fn inference_router(router: Router, service: Service) -> Router {
+    use axum::routing::any;
+    async fn unavailable() -> StatusCode {
+        StatusCode::NOT_FOUND
+    }
+    router
+        .route("/v1beta/executions", any(unavailable))
+        .route("/v1beta/executions/{id}", any(unavailable))
+        .route("/v1beta/executions/{id}/fence", any(unavailable))
+        .route("/v1beta/executions/{id}/lifecycle", any(unavailable))
+        .layer(axum::middleware::from_fn_with_state(service, dispatch))
+}
+
 pub(crate) async fn dispatch(
     State(service): State<Service>,
     request: Request,
@@ -93,6 +106,9 @@ async fn dispatch_request(
     legacy_ordered: bool,
 ) -> Response {
     let path = request.uri().path();
+    if super::executions::http::handles(path) {
+        return super::executions::http::dispatch(&service, request).await;
+    }
     if !legacy_ordered && path == "/v1/tenancy/ordered/generate-content" {
         return StatusCode::NOT_FOUND.into_response();
     }

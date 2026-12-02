@@ -7,7 +7,7 @@ use bitrouter_ai::tenancy::{
     identity::{CredentialId, PrincipalId, ResourceId, RevisionId, TenantId},
     operation::ErrorCode,
 };
-use bitrouter_ai::{control::deployment::DeploymentPublished, deployment::Deployment};
+use bitrouter_ai::{control::deployment::DeploymentPublished, executions::deployment::Deployment};
 use chrono::{DateTime, Utc};
 use sea_orm::ConnectionTrait;
 

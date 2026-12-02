@@ -12,6 +12,7 @@ Current installations use the [Control HTTP API](../control/README.md).
 This document retains the legacy service wire shapes for historical data and
 conformance fixtures. The legacy Control, ordered and strict HTTP routes
 described below are retired. The tenant Eval routes remain available.
+Caller-addressed inference uses the [Executions API](../executions/README.md).
 
 ## Scope and compatibility review
 

@@ -836,7 +836,7 @@ impl Pipeline {
         .await
     }
 
-    async fn execute_detached_prepared_with_mode(
+    pub(crate) async fn execute_detached_prepared_with_mode(
         self: Arc<Self>,
         req: PipelineRequest,
         #[cfg(feature = "server-tools")] run_server_tools: bool,
@@ -1153,7 +1153,7 @@ impl Pipeline {
         .await
     }
 
-    async fn execute_stream_prepared_with_mode(
+    pub(crate) async fn execute_stream_prepared_with_mode(
         self: Arc<Self>,
         req: PipelineRequest,
         #[cfg(feature = "server-tools")] run_server_tools: bool,

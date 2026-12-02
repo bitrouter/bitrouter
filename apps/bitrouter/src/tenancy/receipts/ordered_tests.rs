@@ -37,6 +37,7 @@ fn identity(installation: &InstallationId, id: &str, count: usize) -> Result<Ide
         execution: id.try_into()?,
         correlation: "correlation".try_into()?,
         revision: "revision".try_into()?,
+        named: false,
         ordered: Some((
             AcceptedSelection {
                 generation_defaults_digest: None,

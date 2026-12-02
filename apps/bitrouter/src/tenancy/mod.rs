@@ -14,6 +14,7 @@ mod directory;
 mod error;
 pub(crate) mod eval;
 pub(crate) mod execution;
+pub(crate) mod executions;
 pub(crate) mod http;
 mod model;
 mod mutation;
@@ -975,7 +976,8 @@ impl Service {
             | Job::UnknownCount(_)
             | Job::Continuation(_)
             | Job::Receipt(_)
-            | Job::OrderedIntent(_) => None,
+            | Job::OrderedIntent(_)
+            | Job::NamedClaim(_) => None,
             #[cfg(test)]
             Job::ReceiptRead(_) => None,
             #[cfg(test)]

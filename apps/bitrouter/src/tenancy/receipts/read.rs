@@ -4,14 +4,15 @@ use crate::tenancy::{
     actor::{self, Job},
     authority::live::{Authenticated, Lease},
     error::Failure,
-    model::{Caller, Snapshot},
+    model::Caller,
 };
 use bitrouter_ai::tenancy::{
-    authority::{GrantScope, Permission},
     identity::{CorrelationId, ExecutionId, InstallationId, TenantId},
     operation::ErrorCode,
 };
 use std::sync::Arc;
+
+use super::authorize_read;
 
 pub(in crate::tenancy) enum Request {
     One(ExecutionId),
@@ -33,40 +34,6 @@ pub(in crate::tenancy) struct Read {
     pub _permit: tokio::sync::OwnedSemaphorePermit,
     pub reply: tokio::sync::oneshot::Sender<Result<Vec<u8>, Failure>>,
 }
-pub(in crate::tenancy) fn authorize(
-    state: &Snapshot,
-    caller: &Caller,
-    tenant: &TenantId,
-) -> Result<(), ErrorCode> {
-    if matches!(caller, Caller::Installation(_)) {
-        return Ok(());
-    }
-    let now = chrono::Utc::now();
-    let credential = state.credential(caller, now)?;
-    if &credential.tenant != tenant {
-        return Err(ErrorCode::Forbidden);
-    }
-    if credential.audit_reader {
-        // Audit authority is separately provisioned by the installation operator.
-        // No lifecycle bypass is granted to an ordinary ReceiptRead permission.
-        if credential.binding.is_none()
-            && credential.permissions.is_empty()
-            && matches!(&credential.scope,GrantScope::Tenant{operator_pools} if operator_pools.is_empty())
-        {
-            return Ok(());
-        }
-        return Err(ErrorCode::Forbidden);
-    }
-    state.authorize(
-        caller,
-        tenant,
-        Permission::ReceiptRead,
-        &GrantScope::Tenant {
-            operator_pools: Vec::new(),
-        },
-        now,
-    )
-}
 impl Service {
     pub(in crate::tenancy) async fn read_receipt(
         &self,
@@ -82,7 +49,7 @@ impl Service {
             .read()
             .map_err(Failure::from)?
             .check(&lease, |view| {
-                authorize(view.facts(), &caller, &tenant)?;
+                authorize_read(view.facts(), &caller, &tenant)?;
                 Ok(view.facts().installation.clone())
             })
             .map_err(Failure::from)?;
@@ -110,7 +77,9 @@ impl Service {
         self.authority
             .read()
             .map_err(Failure::from)?
-            .check(&lease, |view| authorize(view.facts(), &caller, &tenant))
+            .check(&lease, |view| {
+                authorize_read(view.facts(), &caller, &tenant)
+            })
             .map_err(Failure::from)?;
         Ok(body)
     }

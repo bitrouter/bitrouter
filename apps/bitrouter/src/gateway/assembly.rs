@@ -62,10 +62,7 @@ pub struct App {
 impl App {
     pub(crate) fn owned_inference_router(&self, router: axum::Router) -> axum::Router {
         match &self.tenancy {
-            Some(service) => router.layer(axum::middleware::from_fn_with_state(
-                service.clone(),
-                crate::tenancy::http::dispatch,
-            )),
+            Some(service) => crate::tenancy::http::inference_router(router, service.clone()),
             None => router,
         }
     }

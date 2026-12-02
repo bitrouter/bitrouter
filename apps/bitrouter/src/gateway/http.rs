@@ -1655,6 +1655,75 @@ pub(crate) async fn handle_tenant(
     }
 }
 
+/// Consume the same tenant pipeline and permit as ordinary inference. The
+/// executor publishes original output to the independent named wire while
+/// this task continues to drive the attempts and durable completion.
+pub(crate) async fn drive_named_execution(
+    execution: &Arc<crate::tenancy::execution::TenantExecution>,
+    pipeline: Arc<Pipeline>,
+    headers: HeaderMap,
+    inbound: ApiProtocol,
+    input: PipelineInput,
+) -> Result<()> {
+    let streamed = input.stream();
+    let PipelineInput::Generation(prompt) = input else {
+        return Err(BitrouterError::bad_request(
+            "named execution requires generation input",
+        ));
+    };
+    let model = prompt.model.clone();
+    let mut request = PipelineRequest::new(model.clone(), execution.caller(), *prompt);
+    request.request_id = execution.id().to_string();
+    request.original_model = model;
+    request.headers = headers;
+    request.inbound_protocol = Some(inbound);
+    execution.attach(pipeline.clone(), &mut request)?;
+    if !streamed {
+        let prepared = pipeline
+            .execute_detached_prepared_with_mode(
+                request,
+                #[cfg(feature = "server-tools")]
+                false,
+            )
+            .await?;
+        if let Err(error) = execution.check_named_delivery()?.finish_json().await {
+            prepared.delivery.fail(error.clone()).await?;
+            return Err(error);
+        }
+        return prepared.delivery.deliver().await;
+    }
+    let mut prepared = pipeline
+        .execute_stream_prepared_with_mode(
+            request,
+            #[cfg(feature = "server-tools")]
+            false,
+        )
+        .await?;
+    let mut delivery = None;
+    while let Some(item) = prepared.parts.next().await {
+        match item {
+            Ok(part) if delivery.is_none() => delivery = part.delivery,
+            Ok(_) => {
+                let error = BitrouterError::internal("stream continued after prepared terminal");
+                if let Some(permit) = delivery {
+                    permit.fail(error.clone()).await?;
+                }
+                return Err(error);
+            }
+            Err(error) => {
+                if let Some(permit) = delivery {
+                    permit.fail(error.clone()).await?;
+                }
+                return Err(error);
+            }
+        }
+    }
+    match delivery {
+        Some(permit) => permit.deliver().await,
+        None => Err(BitrouterError::UpstreamUnavailable),
+    }
+}
+
 async fn tenant_setup_failure(
     execution: &crate::tenancy::execution::TenantExecution,
     error: BitrouterError,
