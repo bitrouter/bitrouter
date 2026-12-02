@@ -1081,7 +1081,8 @@ async fn execute_published_deployment(
     use futures::StreamExt as _;
 
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
-    let client = GatewayClient::new(&format!("http://{}", listener.local_addr()?), Some(token))?;
+    let endpoint = format!("http://{}", listener.local_addr()?);
+    let client = GatewayClient::new(&endpoint, Some(token))?;
     let router = crate::tenancy::http::inference_router(axum::Router::new(), service.clone());
     service
         .dispatch_test_ready
@@ -1098,6 +1099,14 @@ async fn execute_published_deployment(
         }}
     }))?;
     let id = "control-published-deployment";
+    let legacy = reqwest::Client::new()
+        .put(format!("{endpoint}/v1beta/executions/{id}"))
+        .bearer_auth(token)
+        .header("bitrouter-candidate-selection", "retired")
+        .json(&submission)
+        .send()
+        .await?;
+    ensure!(legacy.status() == reqwest::StatusCode::BAD_REQUEST);
     for member in [
         "bitrouter_catalog_selection",
         bitrouter_ai::tenancy::generation_defaults::ENVELOPE_BODY_MEMBER,

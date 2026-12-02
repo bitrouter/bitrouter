@@ -238,6 +238,6 @@ routes have been retired. Historical results use their original storage formats.
 Tenant native inference uses the caller's credential and the server-selected
 active configuration, with the file-owned catalog as the fallback when
 configured. Standard generation parameters use their native protocols.
-Requests carrying retired routing headers or reserved body fields fail before
-provider work. `GET /v1/models` with a tenant credential lists visible native
+Native requests and Executions submissions carrying retired routing headers or
+reserved native body fields fail before provider work. `GET /v1/models` with a tenant credential lists visible native
 routes authorized by its current binding.

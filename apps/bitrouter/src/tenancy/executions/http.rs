@@ -186,6 +186,11 @@ async fn handle(service: &Service, request: Request) -> Result<Response, Rejecti
     };
     let lifecycle_read = operation_path == "lifecycle";
     let owner = Arc::new(Owner::resolve(service, request.headers(), operation).await?);
+    if matches!(operation, Operation::Submit)
+        && crate::tenancy::http::retired_execution_headers(request.headers())
+    {
+        return Err(invalid());
+    }
     let id = id.to_owned();
     let (parts, body) = request.into_parts();
     if matches!(operation, Operation::Read) {
