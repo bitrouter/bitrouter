@@ -22,7 +22,7 @@
           "auth": {
             "kind": "none"
           },
-          "url": "https://api.atlascloud.ai/v1/models"
+          "url": "https://api.atlascloud.ai/api/v1/models?type=Text"
         },
         "response": {
           "defaults": {
@@ -31,9 +31,19 @@
           },
           "items_path": "/data",
           "mapping": {
-            "/description": "/description",
-            "/id": "/provider_model_id",
-            "/name": "/name"
+            "/displayName": "/name",
+            "/model": "/provider_model_id",
+            "/profile": "/description"
+          },
+          "filter": {
+            "path": "/display_console",
+            "in": [
+              true
+            ],
+            "known_values": [
+              true,
+              false
+            ]
           }
         },
         "writes": [
