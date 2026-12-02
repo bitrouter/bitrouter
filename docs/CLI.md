@@ -440,7 +440,7 @@ commands cannot reopen a provisioned authority store for writing.
 
 This listener is disabled by default, accepts loopback addresses only, and is
 never affected by inference `server.skip_auth`. Its typed HTTP actions live
-under `/control/v1`; it exposes neither an MCP origin nor remote ACP sessions.
+under [`/v1beta/control`](specs/control/README.md).
 Changes under `control:` are restart-only because they govern listener creation
 and binding.
 
