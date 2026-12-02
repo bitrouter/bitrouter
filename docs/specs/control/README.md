@@ -214,6 +214,14 @@ Set the native request's `model` to the published route ID. See the
 [Executions specification](../executions/README.md) for target ordering and SSE. An opaque
 reference identifies a specific installation, tenant, configuration, route,
 protocol and candidate. Dispatch authority is verified at execution time.
+
+To use a published configuration as the tenant default, read the tenant's
+`active-configuration` and PUT the published revision with the observed
+authority revision and previous active revision. Native requests and named
+Executions that omit `routing` resolve the model against that active
+configuration. A request with explicit deployment targets uses their pinned
+configuration.
+
 For rotation, publish a new credential revision, route revision and deployment.
 Use the exact route or credential revision revoke endpoint to fence subsequent
 use of those dependencies. A route or credential revision can be used by more
