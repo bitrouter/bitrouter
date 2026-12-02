@@ -10,7 +10,7 @@ use bitrouter_ai::tenancy::{
     configuration::ResourceRef,
     identity::{RevisionId, TenantId},
     operation::ErrorCode,
-    resources::{ResourceCapabilities, ResourceStatus},
+    resources::ResourceStatus,
 };
 use chrono::{DateTime, Utc};
 use sea_orm::ConnectionTrait;
@@ -441,26 +441,18 @@ pub(in crate::tenancy) fn apply(
 }
 
 impl Service {
-    pub(in crate::tenancy) async fn resource_capabilities(
+    pub(in crate::tenancy) async fn management_capabilities(
         &self,
         caller: &Caller,
-    ) -> std::result::Result<ResourceCapabilities, Failure> {
-        let installation_id = self
-            .with_capability_authority(caller, |state| Ok(state.installation.clone()))
-            .await?;
-        Ok(ResourceCapabilities {
-            format: 1,
-            installation_id,
-            provisioning_enabled: self.resources.key.is_some(),
-            max_command_bytes: 1024 * 1024,
-            tenant_routes_require_approved_origins: true,
-            generation_protocols: [
-                bitrouter_ai::tenancy::ordered::GenerationProtocol::ChatCompletions,
-                bitrouter_ai::tenancy::ordered::GenerationProtocol::Messages,
-                bitrouter_ai::tenancy::ordered::GenerationProtocol::Responses,
-                bitrouter_ai::tenancy::ordered::GenerationProtocol::GenerateContent,
-            ],
+    ) -> std::result::Result<bitrouter_ai::control::TenantManagement, Failure> {
+        self.with_capability_authority(caller, |state| {
+            Ok(bitrouter_ai::control::TenantManagement {
+                installation_id: state.installation.clone(),
+                installation_admin: matches!(caller, Caller::Installation(_)),
+                upstream_credential_provisioning: self.resources.key.is_some(),
+            })
         })
+        .await
     }
 
     pub(in crate::tenancy) async fn resource_heads(

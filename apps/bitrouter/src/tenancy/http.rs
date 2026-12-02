@@ -282,12 +282,10 @@ pub(crate) async fn control_discovery(
     operator: Option<&crate::remote_control::auth::ControlCaller>,
 ) -> Result<bitrouter_ai::control::TenantManagement, ControlError> {
     let caller = control_actor(service, headers, operator).await?;
-    let resources = service.resource_capabilities(&caller).await?;
-    Ok(bitrouter_ai::control::TenantManagement {
-        installation_id: resources.installation_id,
-        installation_admin: operator.is_some(),
-        upstream_credential_provisioning: resources.provisioning_enabled,
-    })
+    service
+        .management_capabilities(&caller)
+        .await
+        .map_err(Into::into)
 }
 
 pub(crate) async fn control_operation(

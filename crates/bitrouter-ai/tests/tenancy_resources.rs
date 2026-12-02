@@ -84,17 +84,13 @@ fn schema_requires_nullable_cas_without_removing_null() -> Result<(), Box<dyn st
 #[test]
 fn published_resource_schemas_match_the_public_contract() -> Result<(), Box<dyn std::error::Error>>
 {
-    use bitrouter_ai::tenancy::resources::{ResourceCapabilities, ResourceStatus};
+    use bitrouter_ai::tenancy::resources::ResourceStatus;
     let directory = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../docs/specs/resource-provisioning");
     for (name, schema) in [
         ("put.schema.json", schemars::schema_for!(ResourcePut)),
         ("revoke.schema.json", schemars::schema_for!(ResourceRevoke)),
         ("status.schema.json", schemars::schema_for!(ResourceStatus)),
-        (
-            "capabilities.schema.json",
-            schemars::schema_for!(ResourceCapabilities),
-        ),
     ] {
         let rendered = format!("{}\n", serde_json::to_string_pretty(&schema)?);
         let path = directory.join(name);
