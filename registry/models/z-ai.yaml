@@ -45,7 +45,8 @@
   },
   {
     "curation": {
-      "checked_at": "2026-10-22T17:30:00Z",
+      "checked_at": "2026-12-02T11:35:38.439624113Z",
+      "expires_at": "2027-01-01T11:35:38.439624113Z",
       "reason": "Migrated reviewed recommendation; current identity and active offer verified",
       "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
     },
@@ -102,22 +103,41 @@
     "release_date": "2026-09-23"
   },
   {
-    "id": "z-ai/glm-5.3-flashx-legal",
+    "context_window": 1048576,
     "curation": {
+      "checked_at": "2026-11-14T05:57:35.294067680Z",
       "reason": "Eligible release in approved family retention window",
-      "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
-      "checked_at": "2026-11-14T05:57:35.294067680Z"
+      "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
     },
-    "name": "Z.ai: GLM 5.3 FlashX Legal",
     "description": "GLM-5.3-FlashX-Legal (GLM-Legal) is Z.ai's legal-domain variant of GLM-5.3-FlashX, a native multimodal model that accepts text, image, and video input and produces text. It adds legal-domain mid-training and post-training with reinforcement...",
+    "id": "z-ai/glm-5.3-flashx-legal",
     "input_modalities": [
       "text",
       "image",
       "video"
     ],
+    "name": "Z.ai: GLM 5.3 FlashX Legal",
     "output_modalities": [
       "text"
+    ]
+  },
+  {
+    "context_window": 1048576,
+    "curation": {
+      "checked_at": "2026-12-02T11:35:38.439624113Z",
+      "reason": "Eligible release in approved family retention window",
+      "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
+    },
+    "description": "GLM-5.4 is Z.ai's first flagship model with native vision capabilities, featuring Z.ai's first Loop Transformer architecture with enhanced reasoning and generalized coding capabilities.",
+    "id": "z-ai/glm-5.4",
+    "input_modalities": [
+      "text",
+      "image",
+      "video"
     ],
-    "context_window": 1048576
+    "name": "Z.ai: GLM 5.4",
+    "output_modalities": [
+      "text"
+    ]
   }
 ]

@@ -1,0 +1,168 @@
+{
+  "api_base": "https://api.mistral.ai/v1",
+  "auth": {
+    "env": "MISTRAL_API_KEY",
+    "kind": "bearer"
+  },
+  "billing": "usage",
+  "display_name": "Mistral AI",
+  "metadata": {
+    "headquarters": "FR",
+    "name": "Mistral AI",
+    "privacy_policy_url": "https://legal.mistral.ai/terms/privacy-policy",
+    "slug": "mistral",
+    "status_page_url": "https://status.mistral.ai",
+    "terms_of_service_url": "https://legal.mistral.ai/terms/commercial-terms-of-service"
+  },
+  "models": [
+    {
+      "canonical_id": "mistralai/mistral-large-4-0",
+      "interfaces": [
+        {
+          "capabilities": [
+            "reasoning",
+            "structured_outputs",
+            "tools"
+          ],
+          "operation": "generation",
+          "pricing": {
+            "currency": "USD",
+            "input_tokens": {
+              "cache_read": 0.07,
+              "no_cache": 0.7
+            },
+            "kind": "token",
+            "output_tokens": {
+              "text": 2.1
+            }
+          },
+          "protocol": "chat_completions"
+        }
+      ],
+      "provider_model_id": "mistral-large-4-0",
+      "status": "active",
+      "sync": {
+        "field_owners": {}
+      }
+    },
+    {
+      "canonical_id": "mistralai/mistral-small-2603",
+      "interfaces": [
+        {
+          "capabilities": [
+            "image_input",
+            "reasoning",
+            "structured_outputs",
+            "tools"
+          ],
+          "operation": "generation",
+          "pricing": {
+            "currency": "USD",
+            "input_tokens": {
+              "no_cache": 0.15
+            },
+            "kind": "token",
+            "output_tokens": {
+              "text": 0.6
+            }
+          },
+          "protocol": "chat_completions"
+        }
+      ],
+      "provider_model_id": "mistral-small-2603",
+      "status": "active",
+      "sync": {
+        "field_owners": {}
+      }
+    },
+    {
+      "canonical_id": "mistralai/ministral-14b-2512",
+      "interfaces": [
+        {
+          "capabilities": [
+            "image_input",
+            "structured_outputs",
+            "tools"
+          ],
+          "operation": "generation",
+          "pricing": {
+            "currency": "USD",
+            "input_tokens": {
+              "no_cache": 0.2
+            },
+            "kind": "token",
+            "output_tokens": {
+              "text": 0.2
+            }
+          },
+          "protocol": "chat_completions"
+        }
+      ],
+      "provider_model_id": "ministral-14b-2512",
+      "status": "active",
+      "sync": {
+        "field_owners": {}
+      }
+    },
+    {
+      "canonical_id": "mistralai/ministral-8b-2512",
+      "interfaces": [
+        {
+          "capabilities": [
+            "structured_outputs",
+            "tools"
+          ],
+          "operation": "generation",
+          "pricing": {
+            "currency": "USD",
+            "input_tokens": {
+              "no_cache": 0.15
+            },
+            "kind": "token",
+            "output_tokens": {
+              "text": 0.15
+            }
+          },
+          "protocol": "chat_completions"
+        }
+      ],
+      "provider_model_id": "ministral-8b-2512",
+      "status": "active",
+      "sync": {
+        "field_owners": {}
+      }
+    },
+    {
+      "canonical_id": "mistralai/ministral-3b-2512",
+      "interfaces": [
+        {
+          "capabilities": [
+            "structured_outputs",
+            "tools"
+          ],
+          "operation": "generation",
+          "pricing": {
+            "currency": "USD",
+            "input_tokens": {
+              "no_cache": 0.1
+            },
+            "kind": "token",
+            "output_tokens": {
+              "text": 0.1
+            }
+          },
+          "protocol": "chat_completions"
+        }
+      ],
+      "provider_model_id": "ministral-3b-2512",
+      "status": "active",
+      "sync": {
+        "field_owners": {}
+      }
+    }
+  ],
+  "name": "mistral",
+  "status": "active",
+  "submitted_at": "2026-12-01T00:00:00Z",
+  "weight": 1
+}
