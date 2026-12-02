@@ -141,20 +141,13 @@ ordinary submissions keep their eight-attempt bound. This work budget does
 not limit the number of tenants or retained routes. An oversized selection is
 rejected before dispatch rather than truncated.
 
-Operators can pair an internal generation adapter at startup through
-`tenancy.private_adapter`. Use exact HTTPS generation URLs at one origin and
-a dedicated 32-byte key from the named environment variable. A paired
-endpoint requires a profiled ordered generation request and a peer that
-authenticates and consumes each attempt before sending it upstream. See the
-[configuration contract](../../../docs/specs/configuration/README.md#private-generation-adapter).
-
 Ordered selections use the retained admission profile. Installation authority
 provisions profiles and routes through the resource API. Profiles define
 rate and health rules, and zero RPM explicitly denies admission. A profiled
 route protects its key across retained revisions. For shared health, use an
 explicit `health_group_id` on eligible members. Group rules and membership are
 immutable. Read the capabilities endpoint before provisioning and consult the
-[resource contract](../../../docs/specs/service-api/README.md#resource-provisioning)
+[Control resource contract](../../../docs/specs/control/README.md#tenant-administration)
 for exact fields and semantics.
 
 The current SQLite tenant baseline uses a format-6 authority header and a
@@ -238,12 +231,6 @@ resources in that pool before import; public management cannot create, rotate,
 import or revoke its entries. Independent generic resource pools and tenant
 CaC keep their existing permissions and lifecycle. Catalog changes require
 restart, and no tenant configuration or activation is published automatically.
-
-Use the SDK catalog descriptor and selection-preparation methods under the real
-tenant and exact resource grants. Preparation grants no send authority. Keep the
-same closed selection instructions on ordered dispatch; BYOK uses an existing
-tenant credential, and a custom base requires an approved exact owned route.
-See the [catalog contract](../../../docs/specs/service-api/README.md#file-configured-catalog-and-request-local-composition).
 
 ## Tenant configuration commands
 
@@ -384,10 +371,3 @@ clients never substitute local config or credentials. Local IPC, SIGHUP, and
 remote reload now share startup-field rejection rules. Read `running` and the
 safe changed-field categories before choosing reload or restart; file writes
 alone do not establish activation.
-
-For ordered per-call generation defaults, bind and send the same generation
-defaults envelope through the SDK. Put canonical parameters in `canonical`
-and provider-specific defaults in `supplemental`. Supplemental fields cannot
-change routing, authentication, headers or continuation permissions. See the
-[service API](../../../docs/specs/service-api/README.md) for precedence and
-the reserved body member.

@@ -52,7 +52,6 @@ use bitrouter_ai::types::{ModelOperation, Prompt, StreamPart};
 pub const DEFAULT_KEEPALIVE: Duration = Duration::from_secs(30);
 
 enum ExecutionInput<'a> {
-    GenerateContent(&'a super::types::generate_content::Input),
     #[cfg(feature = "server-tools")]
     Generation(&'a Prompt),
     Decisions(&'a bitrouter_ai::decisions::DecisionRequest),
@@ -971,10 +970,6 @@ impl Pipeline {
                 .execute_generation_with_fallback(&chain, prompt, &ctx)
                 .await
                 .map(|outcome| (outcome.result, true, outcome.output_rejection)),
-            (PipelineInput::GenerateContent(input), _) => self
-                .execute_with_fallback(&chain, ExecutionInput::GenerateContent(input), &ctx)
-                .await
-                .map(|result| (result, true, None)),
             (PipelineInput::Decisions(request), _) => self
                 .execute_with_fallback(&chain, ExecutionInput::Decisions(request), &ctx)
                 .await
@@ -1794,16 +1789,6 @@ impl Pipeline {
                 PipelineInput::Generation(prompt) => {
                     content_fragments(prompt, binding.max_input_bytes)
                 }
-                PipelineInput::GenerateContent(input) => {
-                    let prompt = input.projection().ok_or_else(|| {
-                        super::types::generate_content::Input::unavailable(
-                            &bitrouter_ai::types::ApiProtocol::Custom(
-                                bitrouter_ai::tenancy::generate_content::PROTOCOL.into(),
-                            ),
-                        )
-                    })?;
-                    content_fragments(prompt, binding.max_input_bytes)
-                }
                 PipelineInput::Decisions(request) => {
                     decision_content_fragments(request, binding.max_input_bytes)
                 }
@@ -1991,9 +1976,7 @@ impl Pipeline {
                 selector.prepare_selection(policy, ctx).await?;
             }
         }
-        if operation == ModelOperation::Generation
-            && !matches!(ctx.input(), PipelineInput::GenerateContent(_))
-        {
+        if operation == ModelOperation::Generation {
             let prepared = ctx
                 .extension::<crate::gateway::routing::preparation::Prepared>()
                 .map(|prepared| prepared.as_ref().clone());
@@ -2050,9 +2033,7 @@ impl Pipeline {
             .route_resolved(ctx.model(), &prefs, ctx.caller())
             .await?;
         let mut routing_prompt = None;
-        if operation == ModelOperation::Generation
-            && !matches!(ctx.input(), PipelineInput::GenerateContent(_))
-        {
+        if operation == ModelOperation::Generation {
             filter_reasoning_effort_targets(&mut chain, ctx.require_generation_prompt()?)?;
             let prepared = ctx
                 .extension::<crate::gateway::routing::preparation::Prepared>()
@@ -2138,14 +2119,6 @@ impl Pipeline {
                 continue;
             }
             match input {
-                ExecutionInput::GenerateContent(input) => {
-                    if !self
-                        .admit_generate_content_candidate(target, input, false, ctx, &mut excluded)
-                        .await?
-                    {
-                        continue;
-                    }
-                }
                 #[cfg(feature = "server-tools")]
                 ExecutionInput::Generation(prompt) => {
                     if !self
@@ -2169,11 +2142,6 @@ impl Pipeline {
             let outcome = match reached {
                 Err(error) => Err(error),
                 Ok(()) => match input {
-                    ExecutionInput::GenerateContent(input) => {
-                        self.executor
-                            .execute_generate_content(target, input, ctx)
-                            .await
-                    }
                     #[cfg(feature = "server-tools")]
                     ExecutionInput::Generation(prompt) => {
                         self.executor.execute(target, prompt, ctx).await
@@ -2185,10 +2153,6 @@ impl Pipeline {
             }
             .and_then(|result| {
                 let matches = match input {
-                    ExecutionInput::GenerateContent(_) => {
-                        result.result.generation().is_some()
-                            || result.result.native_generate_content().is_some()
-                    }
                     #[cfg(feature = "server-tools")]
                     ExecutionInput::Generation(_) => result.result.generation().is_some(),
                     ExecutionInput::Decisions(_) => result.result.decisions().is_some(),
@@ -2391,22 +2355,15 @@ impl Pipeline {
         let mut errors = Vec::new();
         let mut excluded = crate::gateway::conversion_report::ConversionReport::default();
         for (attempt_index, target) in chain.iter().enumerate() {
-            let admitted = match ctx.input() {
-                PipelineInput::GenerateContent(input) => {
-                    self.admit_generate_content_candidate(target, input, true, ctx, &mut excluded)
-                        .await?
-                }
-                _ => {
-                    self.admit_candidate(
-                        target,
-                        ctx.require_generation_prompt()?,
-                        true,
-                        ctx,
-                        &mut excluded,
-                    )
-                    .await?
-                }
-            };
+            let admitted = self
+                .admit_candidate(
+                    target,
+                    ctx.require_generation_prompt()?,
+                    true,
+                    ctx,
+                    &mut excluded,
+                )
+                .await?;
             if !admitted {
                 continue;
             }
@@ -2422,18 +2379,11 @@ impl Pipeline {
             self.observe_hop_start(ctx, target).await;
             let outcome = match reached {
                 Err(error) => Err(error),
-                Ok(()) => match ctx.input() {
-                    PipelineInput::GenerateContent(input) => {
-                        self.executor
-                            .execute_generate_content_stream(target, input, ctx)
-                            .await
-                    }
-                    _ => {
-                        self.executor
-                            .execute_stream(target, ctx.require_generation_prompt()?, ctx)
-                            .await
-                    }
-                },
+                Ok(()) => {
+                    self.executor
+                        .execute_stream(target, ctx.require_generation_prompt()?, ctx)
+                        .await
+                }
             };
             match &outcome {
                 Ok(_) => {
@@ -2507,44 +2457,14 @@ impl Pipeline {
         ctx: &PipelineContext,
         excluded: &mut crate::gateway::conversion_report::ConversionReport,
     ) -> Result<bool> {
-        let controls = ctx
-            .extension::<crate::tenancy::execution::TenantExecution>()
-            .map_or(Ok(()), |execution| {
-                execution.admit_native_controls(prompt, &target.api_protocol)
-            });
-        let google = match controls {
-            Ok(()) => super::executor::tenancy::prepare_google_chat(target, ctx).await,
-            Err(error) => Err(error),
-        };
-        let assessment = google
+        let assessment = super::executor::tenancy::prepare_google_chat(target, ctx)
+            .await
             .and_then(|google| {
                 if google {
                     self.executor.preflight_managed(target, prompt, stream, ctx)
                 } else {
                     self.executor.preflight(target, prompt, stream)
                 }
-            })
-            .and_then(|report| {
-                report.require_admitted()?;
-                Ok(report)
-            });
-        self.admit_assessment(assessment, target, ctx, excluded)
-            .await
-    }
-
-    async fn admit_generate_content_candidate(
-        &self,
-        target: &RoutingTarget,
-        input: &super::types::generate_content::Input,
-        stream: bool,
-        ctx: &PipelineContext,
-        excluded: &mut crate::gateway::conversion_report::ConversionReport,
-    ) -> Result<bool> {
-        let assessment = super::executor::tenancy::prepare_google_chat(target, ctx)
-            .await
-            .and_then(|_| {
-                self.executor
-                    .preflight_generate_content(target, input, stream, ctx)
             })
             .and_then(|report| {
                 report.require_admitted()?;

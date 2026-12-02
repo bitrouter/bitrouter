@@ -441,20 +441,6 @@ pub(in crate::tenancy) fn apply(
 }
 
 impl Service {
-    #[cfg(test)]
-    pub(in crate::tenancy) async fn policy_capabilities(
-        &self,
-        caller: &Caller,
-    ) -> std::result::Result<bitrouter_ai::tenancy::resources::PolicyCapabilities, Failure> {
-        let capabilities = self.resource_capabilities(caller).await?;
-        Ok(bitrouter_ai::tenancy::resources::PolicyCapabilities {
-            installation_id: capabilities.installation_id,
-            spec_version: bitrouter_ai::policy::SpecVersion::Beta1,
-            classifier_digest: crate::gateway::routing::assessment::contract_digest(),
-            provisioning_enabled: capabilities.provisioning_enabled,
-        })
-    }
-
     pub(in crate::tenancy) async fn resource_capabilities(
         &self,
         caller: &Caller,

@@ -47,5 +47,5 @@ The separate [tenant service](tenant-service.md) uses the protected control
 listener for generic resource provisioning and evidence reads. Its resource
 mutations use installation-bound, durable operation identities and explicit CAS;
 they do not share reload's boot-local operation retention. The canonical
-[tenancy API](../specs/service-api/README.md#tenancy-api) defines that authority
+[tenancy API](../specs/control/README.md#tenant-administration) defines that authority
 and replay boundary.

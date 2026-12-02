@@ -32,10 +32,7 @@ fn router(fixture: &Fixture) -> Result<Router> {
         },
         |_| Some("owned-eval-test-operator-token-at-least-32".into()),
     )?;
-    Ok(crate::tenancy::http::legacy_router(
-        fixture.service.clone(),
-        auth,
-    ))
+    Ok(crate::tenancy::http::router(fixture.service.clone(), auth))
 }
 fn subject(fixture: &Fixture) -> Result<EvalSubject> {
     Ok(serde_json::from_value(serde_json::json!({

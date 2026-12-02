@@ -1,6 +1,7 @@
 //! Corrupt retained content must fail locally while the same Core keeps serving.
 use super::*;
 use crate::tenancy::{Service, command::Command};
+use bitrouter_ai::tenancy::operation::ErrorCode;
 use bitrouter_ai::tenancy::{
     authority::{BindingPut, GrantScope, TenantPut, TenantRole, TenantState},
     configuration::Activation,
@@ -213,10 +214,10 @@ async fn cold_restart(harness: &mut Harness, second: &mut Fixture) -> Result<()>
         .route(harness.path, post(|| async { StatusCode::NOT_FOUND }))
         .layer(axum::middleware::from_fn_with_state(
             harness.fixture.service.clone(),
-            crate::tenancy::http::dispatch_legacy,
+            crate::tenancy::http::dispatch,
         ));
-    let router = crate::tenancy::http::legacy_router(harness.fixture.service.clone(), operators)
-        .merge(dispatch);
+    let router =
+        crate::tenancy::http::router(harness.fixture.service.clone(), operators).merge(dispatch);
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
     harness.base = format!("http://{}", listener.local_addr()?);
     harness._gateway =
@@ -336,30 +337,27 @@ async fn check(corruption: Corruption) -> Result<()> {
         }
         let read_path = match corruption {
             Corruption::ActivePointer => Some(format!(
-                "/control/v1/tenants/{}/activation",
+                "/v1beta/control/tenants/{}/active-configuration",
                 harness.fixture.tenant
             )),
             Corruption::Configuration => Some(format!(
-                "/control/v1/tenants/{}/configurations/{}",
+                "/v1beta/control/tenants/{}/configurations/{}",
                 harness.fixture.tenant, harness.revision.revision_id
             )),
             Corruption::Route => Some(format!(
-                "/control/v1/tenants/{}/resources",
-                harness.fixture.tenant
+                "/v1beta/control/tenants/{}/routes/{}/revisions/{}",
+                harness.fixture.tenant, harness.route.resource_id, harness.route.revision_id
             )),
             Corruption::Credential => None,
         };
         if let Some(path) = read_path {
-            let mut request = client
+            let request = client
                 .get(format!("{}{path}", harness.base))
                 .bearer_auth(broken_token)
                 .header(
                     "bitrouter-installation-id",
                     harness.fixture.installation.as_str(),
                 );
-            if matches!(corruption, Corruption::Route) {
-                request = request.query(&harness.route);
-            }
             let response = request.send().await?;
             ensure!(
                 response.status() == StatusCode::SERVICE_UNAVAILABLE,
@@ -403,17 +401,21 @@ async fn check(corruption: Corruption) -> Result<()> {
                 && sent["messages"][0]["content"] == "healthy-tenant-private"
         );
         ensure!(harness.received.try_recv().is_err());
-        let response = client
-            .get(format!(
-                "{}/control/v1/tenants/{}/executions/{id}",
-                harness.base, second.tenant
-            ))
-            .bearer_auth(healthy_token)
-            .header("bitrouter-installation-id", second.installation.as_str())
-            .send()
-            .await?;
-        ensure!(response.status() == StatusCode::OK);
-        let receipt: ExecutionReceipt = response.json().await?;
+        let reader = second
+            .service
+            .authenticate(healthy_token)
+            .await
+            .map_err(failure)?;
+        let body = second
+            .service
+            .read_receipt(
+                reader,
+                second.tenant.clone(),
+                read::Request::One(id.clone()),
+            )
+            .await
+            .map_err(failure)?;
+        let receipt: ExecutionReceipt = serde_json::from_slice(&body)?;
         ensure!(
             receipt.tenant_id == second.tenant
                 && receipt.execution_id == id
@@ -434,21 +436,26 @@ async fn check(corruption: Corruption) -> Result<()> {
             .await?;
         ensure!(response.status() == StatusCode::NOT_FOUND);
         let _body = response.bytes().await?;
+        let reader = harness
+            .fixture
+            .service
+            .authenticate(broken_token)
+            .await
+            .map_err(failure)?;
         for (tenant, expected) in [
-            (&harness.fixture.tenant, StatusCode::NOT_FOUND),
-            (&second.tenant, StatusCode::FORBIDDEN),
+            (&harness.fixture.tenant, ErrorCode::NotFound),
+            (&second.tenant, ErrorCode::Forbidden),
         ] {
-            let response = client
-                .get(format!(
-                    "{}/control/v1/tenants/{tenant}/executions/{id}",
-                    harness.base
-                ))
-                .bearer_auth(broken_token)
-                .header("bitrouter-installation-id", second.installation.as_str())
-                .send()
-                .await?;
-            ensure!(response.status() == expected);
-            let _body = response.bytes().await?;
+            let result = harness
+                .fixture
+                .service
+                .read_receipt(
+                    reader.clone(),
+                    tenant.clone(),
+                    read::Request::One(id.clone()),
+                )
+                .await;
+            ensure!(matches!(result, Err(error) if error.0.code == expected));
         }
         if let Some(id) = failed_id {
             let candidate = store::lookup_candidate(

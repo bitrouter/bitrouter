@@ -12,7 +12,6 @@ pub mod execution;
 pub mod generate_content;
 pub mod generation_defaults;
 pub mod identity;
-pub mod native_controls;
 pub mod operation;
 pub mod ordered;
 pub mod profile_observation;

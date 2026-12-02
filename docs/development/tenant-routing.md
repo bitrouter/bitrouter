@@ -2,7 +2,7 @@
 
 This describes application behavior in the [tenant service](tenant-service.md).
 Configuration compatibility belongs to the [configuration specification](../specs/configuration/README.md);
-resource authority and execution messages belong to the [service API](../specs/service-api/README.md#tenancy-api).
+resource authority and execution messages belong to the [service API](../specs/control/README.md#tenant-administration).
 
 The hosted tenant pipeline orders only candidates authorized by the retained
 route and exact credential resource. It does not add targets, resolve ambient
@@ -20,9 +20,9 @@ currency, provider tariff, discount, or billing calculation is involved. Publish
 catalog prices never supply this field. An absent weight sorts after known
 weights; ties preserve the retained order.
 
-Explicit [ordered dispatch](../specs/service-api/README.md#ordered-static-dispatch)
-uses a request-local view of one retained protocol root. Public ordinals map to
-that root's persisted positions, independently of internal candidate deduplication.
+Explicit [Executions targets](../specs/executions/README.md) select an ordered
+subset of one retained protocol root. Each deployment reference pins a position
+within that root.
 The view keeps the charged revision pin and only the selected credential
 dependencies. It bypasses sorting and weighted permutation; per-hop authority,
 RPM, health and existing fallback gates still run. V1 routing is unchanged.

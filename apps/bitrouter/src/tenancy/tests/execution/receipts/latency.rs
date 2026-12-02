@@ -198,30 +198,8 @@ async fn positive_after_run_export(endpoint_path: &str) -> Result<()> {
     collector.endpoint.push_str(endpoint_path);
     let (exporter, sink) = exporter(&collector, 3_600_000, Some("same-correlation"))?;
     let mut h = harness(sink.clone(), None).await?;
-    // Warmup obtains another real capability binding; it only changes the
-    // observation cohort, never the already granted execution authority.
     let original = h.headers.clone();
-    let token = h.credential.secret.as_deref().context("credential")?;
-    let caller = h
-        .fixture
-        .service
-        .authenticate(token)
-        .await
-        .map_err(failure)?;
-    let binding = h
-        .fixture
-        .service
-        .capabilities(&caller)
-        .await
-        .map_err(failure)?
-        .bind(h.revision.revision_id.clone(), "warmup".try_into()?)?;
-    let object = serde_json::to_value(binding)?;
-    for (name, value) in object.as_object().context("binding")? {
-        h.headers.insert(
-            ::http::HeaderName::from_bytes(name.as_bytes())?,
-            value.as_str().context("binding text")?.parse()?,
-        );
-    }
+    h.headers.insert("x-test-correlation-id", "warmup".parse()?);
     completed(&h).await?;
     h.headers = original;
     completed(&h).await?;

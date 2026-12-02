@@ -279,7 +279,7 @@ bitrouter --context resource-admin tenancy operation --installation-id install-a
 
 | Command | Input and effect |
 | --- | --- |
-| `tenancy capabilities` | One fresh `TenantCapabilities` read. No host-capabilities handshake or implicit submission follows. |
+| `tenancy capabilities` | Read the tenancy section of `GET /v1beta/control/capabilities`. |
 | `tenancy configuration validate --input FILE` | Local `ConfigurationPut` JSON shape, duplicate/unknown-field, reference-count and numeric-bound checks only. Rejects target/context flags. No authorization, resource lookup, compilation, CAS or dispatch check. |
 | `tenancy configuration apply --tenant ID --input FILE` | One `put_configuration` call. Prepares an immutable draft; does not activate it. |
 | `tenancy configuration read --installation-id ID --tenant ID --revision ID` | Reads exactly the requested retained revision under current grants. |

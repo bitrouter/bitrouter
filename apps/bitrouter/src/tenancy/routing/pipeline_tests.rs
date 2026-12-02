@@ -137,7 +137,7 @@ async fn circuit_campaign(reply: Reply) -> Result<()> {
         .fallback(|| async { StatusCode::NOT_FOUND })
         .layer(axum::middleware::from_fn_with_state(
             fixture.service.clone(),
-            crate::tenancy::http::dispatch_legacy,
+            crate::tenancy::http::dispatch,
         ));
     let listener = TcpListener::bind("127.0.0.1:0").await?;
     let ingress = format!("http://{}/v1/chat/completions", listener.local_addr()?);

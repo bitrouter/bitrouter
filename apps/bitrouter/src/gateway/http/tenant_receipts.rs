@@ -104,10 +104,7 @@ pub(super) fn stream(
     request_id: String,
 ) -> Result<Response> {
     let adapter = tenant_adapter_for(&inbound).ok_or(BitrouterError::UpstreamUnavailable)?;
-    let mut encoder = execution
-        .native_generate_content_encoder()
-        .unwrap_or_else(|| adapter.stream_encoder(&request_id, &prepared.model_id));
-    let native = execution.native_generate_content_custody();
+    let mut encoder = adapter.stream_encoder(&request_id, &prepared.model_id);
     let model_id = prepared.model_id;
     let mut parts = prepared.parts;
     let receipt = execution.receipt_owner()?.clone();
@@ -123,18 +120,6 @@ pub(super) fn stream(
             loop {
                 let item=tokio::select! {
                     item=parts.next()=>item,
-                    ()=async {match &native {
-                        Some(owner)=>owner.ready().await,
-                        None=>std::future::pending::<()>().await,
-                    }}=>{
-                        if let Some(owner)=&native {
-                            match owner.drain_ready() {
-                                Ok(ready)=>{if frames(&sender,ready,None).await.is_err(){return;}},
-                                Err(error)=>{failed(&sender,encoder.as_mut(),&execution,error.into(),None).await;return;},
-                            }
-                        }
-                        continue;
-                    },
                     ()=tokio::time::sleep(keepalive)=>{
                         if frames(&sender,vec![SseFrame::Comment("keepalive".into())],None).await.is_err(){return;}
                         continue;

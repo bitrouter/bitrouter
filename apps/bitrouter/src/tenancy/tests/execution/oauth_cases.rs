@@ -347,7 +347,7 @@ impl Harness {
     async fn reopen(&mut self) -> Result<()> {
         let revision = self
             .headers
-            .get("bitrouter-execution-revision")
+            .get("x-test-execution-revision")
             .context("retained execution revision")?
             .to_str()?
             .try_into()?;
@@ -404,7 +404,7 @@ async fn gateway(
         .route("/v1/messages", post(|| async { StatusCode::NOT_FOUND }))
         .layer(axum::middleware::from_fn_with_state(
             fixture.service.clone(),
-            crate::tenancy::http::dispatch_legacy,
+            crate::tenancy::http::dispatch,
         ));
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
     let base = format!("http://{}", listener.local_addr()?);

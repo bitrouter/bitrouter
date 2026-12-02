@@ -9,7 +9,6 @@ use std::sync::Arc;
 
 mod admission;
 mod model_policy;
-mod native_generate_content;
 mod profile_observation;
 mod shared_admission;
 
@@ -465,7 +464,6 @@ async fn lost_resource_reply_still_commits_once_during_shutdown() -> Result<()> 
         .commands
         .try_send(
             super::super::actor::Message {
-                native_adapter_configured: false,
                 caller: fixture.operator.clone(),
                 command: Command::Resource(fixture.tenant.clone(), input.clone()),
                 reply,
@@ -602,22 +600,36 @@ async fn control_upstream_credentials_publish_rotate_and_revoke_exact_revisions(
     #[cfg(not(unix))]
     let fixture = keyed_fixture().await?;
     let token = "o".repeat(32);
+    let discovery_token = "d".repeat(32);
     let server = crate::remote_control::ControlServer::from_config_with_auth(
         &crate::config::ControlConfig {
             enabled: true,
             listen: "127.0.0.1:0".into(),
-            credentials: vec![crate::config::ControlCredentialConfig {
-                id: "test-operator".into(),
-                token_env: "TEST_OPERATOR_TOKEN".into(),
-                scopes: vec![ControlScope::Tenancy],
-            }],
+            credentials: vec![
+                crate::config::ControlCredentialConfig {
+                    id: "test-operator".into(),
+                    token_env: "TEST_OPERATOR_TOKEN".into(),
+                    scopes: vec![ControlScope::Tenancy],
+                },
+                crate::config::ControlCredentialConfig {
+                    id: "surface-verifier".into(),
+                    token_env: "TEST_SURFACE_TOKEN".into(),
+                    scopes: vec![ControlScope::Read, ControlScope::Tenancy],
+                },
+            ],
         },
         crate::paths::ConfigSource::Default {
             home: home.path().to_path_buf(),
         },
         home.path().join("bitrouter.sock"),
         |config| {
-            crate::remote_control::auth::ControlAuth::from_lookup(config, |_| Some(token.clone()))
+            crate::remote_control::auth::ControlAuth::from_lookup(config, |name| {
+                Some(if name == "TEST_SURFACE_TOKEN" {
+                    discovery_token.clone()
+                } else {
+                    token.clone()
+                })
+            })
         },
     )?
     .context("control server")?
@@ -876,16 +888,16 @@ async fn control_upstream_credentials_publish_rotate_and_revoke_exact_revisions(
     ] {
         let response = reqwest::Client::new()
             .get(format!("{endpoint}{path}"))
-            .bearer_auth(&token)
+            .bearer_auth(&discovery_token)
             .header("bitrouter-installation-id", fixture.installation.as_str())
             .send()
             .await?;
         ensure!(
-            response.status() == reqwest::StatusCode::FORBIDDEN,
-            "tenancy-only credentials must not reach a retired route: {path}"
+            response.status() == reqwest::StatusCode::NOT_FOUND,
+            "fully authorized Control caller must see a retired route as absent: {path}"
         );
         let error: bitrouter_ai::control::error::ErrorEnvelope = response.json().await?;
-        ensure!(error.error.code == "scope_denied");
+        ensure!(error.error.code == "not_found");
     }
     let replay = client
         .publish_deployment(&fixture.tenant, &route_id, &input)
@@ -941,6 +953,19 @@ async fn execute_published_deployment(
         }}
     }))?;
     let id = "control-published-deployment";
+    for member in [
+        bitrouter_ai::tenancy::catalog::BODY_MEMBER,
+        bitrouter_ai::tenancy::generation_defaults::ENVELOPE_BODY_MEMBER,
+        "bitrouter_generation_defaults",
+    ] {
+        let mut retired = serde_json::to_value(&submission)?;
+        retired["input"]["body"][member] = serde_json::json!({});
+        let retired: Submission = serde_json::from_value(retired)?;
+        ensure!(matches!(
+            client.put_execution(id, &retired, None).await,
+            Err(ExecutionError::Service(failure)) if failure.status == 400
+        ));
+    }
     let result = client
         .put_execution(id, &submission, None)
         .await

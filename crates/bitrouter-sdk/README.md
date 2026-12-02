@@ -65,7 +65,8 @@ BITROUTER_URL=http://127.0.0.1:4356 cargo run -p bitrouter --example axum_gatewa
 
 It listens on loopback port 4357; deployment identity, middleware and business
 logic remain application-owned. Unscoped public reply methods do not add tenant dispatch
-authority or substitute for a strict execution/receipt API.
+authority. Use the [Executions API](../../docs/specs/executions/README.md) for
+caller-addressed requests with a durable receipt.
 
 Use `with_options` and `TransportOptions` to configure connect/read/total timeouts
 and response/event byte limits. System/environment proxy discovery is disabled
@@ -103,8 +104,7 @@ let client = GatewayClient::with_options(
 Use prior knowledge only for an endpoint known to support HTTP/2. There is no
 HTTP/1.1 Upgrade probe or retry using a different version on failure. JSON,
 submission and SSE methods share the selected protocol and connection pool;
-cloned clients share that pool. `OperatorOptions::http_version` uses the same
-enum and default.
+cloned clients share that pool.
 
 To disable HTTP/2, set `default-features = false` on the `bitrouter-sdk`
 dependency. `Auto` then uses HTTP/1.1 even if another dependency enables

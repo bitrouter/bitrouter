@@ -232,17 +232,6 @@ impl RetainedExecutionRevision {
                 .all(|route| route.authority_root.is_some())
     }
 
-    #[cfg(test)]
-    pub(in crate::tenancy) fn catalog_dependencies(
-        &self,
-        route: &str,
-    ) -> Result<Vec<ResourceRef>, ErrorCode> {
-        self.routes
-            .get(route)
-            .map(|route| route.dependencies.clone())
-            .ok_or(ErrorCode::NotFound)
-    }
-
     pub(crate) fn document(&self) -> &Configuration {
         &self.document
     }

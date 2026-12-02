@@ -642,15 +642,8 @@ async fn drafts_are_immutable_and_activation_rollback_is_cas_bound() -> Result<(
         .await
         .map_err(failure)?;
     ensure!(recovered.document == input.document && recovered.content_digest == r1.content_digest);
-    let capabilities = restarted
-        .capabilities(&fixture.operator)
-        .await
-        .map_err(failure)?;
-    ensure!(
-        !capabilities.dispatch_enabled
-            && !capabilities.strict_receipts
-            && !capabilities.revision_bound_dispatch
-    );
+    let state = restarted.current().map_err(failure)?;
+    ensure!(!restarted.dispatch_ready(&state));
     restarted.shutdown().await?;
     Ok(())
 }

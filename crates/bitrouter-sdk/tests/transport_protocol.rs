@@ -1,6 +1,6 @@
 //! Socket-level protocol selection, including builds without the SDK http2 feature.
 
-#[cfg(all(feature = "http2", feature = "legacy-conformance"))]
+#[cfg(feature = "http2")]
 #[path = "transport_protocol/http2.rs"]
 mod http2;
 #[path = "transport_protocol/server.rs"]
@@ -25,16 +25,6 @@ fn transport_options(http_version: HttpVersion) -> TransportOptions {
         connect_timeout: BUDGET,
         read_timeout: Some(BUDGET),
         request_timeout: Some(BUDGET),
-        ..Default::default()
-    }
-}
-
-#[cfg(all(feature = "http2", feature = "legacy-conformance"))]
-fn tenancy_options(http_version: HttpVersion) -> bitrouter_sdk::tenancy::TenancyOptions {
-    bitrouter_sdk::tenancy::TenancyOptions {
-        http_version,
-        connect_timeout: BUDGET,
-        request_timeout: BUDGET,
         ..Default::default()
     }
 }
@@ -85,4 +75,12 @@ async fn auto_and_http1_only_use_http1_on_cleartext_for_gateway_and_control() ->
         assert_ne!(records[0].connection, records[1].connection);
     }
     Ok(())
+}
+
+#[test]
+fn retired_sdk_feature_is_absent_from_the_package() {
+    assert!(!include_str!("../Cargo.toml").lines().any(|line| {
+        line.split_once('=')
+            .is_some_and(|(name, _)| name.trim() == "legacy-conformance")
+    }));
 }

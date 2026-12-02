@@ -40,7 +40,7 @@ runs:
         fi
         if [[ "$BRO_COMPANION" == true ]]; then
           (cd ci-companion && sha256sum -c checksums.sha256)
-          chmod +x ci-companion/bro ci-artifacts/native-ap-sdk-consumer
+          chmod +x ci-companion/bro
           ci-companion/bro build-info | jq -e --arg sha "$GITHUB_SHA" '
             .product == "bitrouter-bro" and .source_revision == $sha'
           printf 'BITROUTER_TEST_BRO=%s\n' "$GITHUB_WORKSPACE/ci-companion/bro" >> "$GITHUB_ENV"

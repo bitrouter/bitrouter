@@ -84,16 +84,6 @@ pub(super) fn cases() -> Result<Vec<Case>, Box<dyn std::error::Error>> {
     let manifest = selection::manifest(1)?;
     strict(&mut cases, &manifest)?;
     strict(&mut cases, &manifest.candidates[0])?;
-    let caps = selection::capabilities()?;
-    strict(&mut cases, &caps)?;
-    strict(
-        &mut cases,
-        &caps.bind(
-            "revision".try_into()?,
-            "correlation".try_into()?,
-            selection.clone(),
-        )?,
-    )?;
     let mut receipt = receipt(1)?;
     receipt.attempts[0].observed_http_status = None;
     strict(&mut cases, &receipt.attempts[0])?;
@@ -193,54 +183,6 @@ fn selection_cases(cases: &mut Vec<Case>) -> TestResult {
     for pointer in ["/route/owner_id", "/candidates/0/credential/owner_id"] {
         mutated::<CandidateManifest>(cases, &manifest, pointer, json!("foreign"), true, false)?;
     }
-    let caps = serde_json::to_value(selection::capabilities()?)?;
-    for limit in [0, 1, 8, 9, 64, 65] {
-        let expected = (1..=64).contains(&limit);
-        mutated::<OrderedCapabilities>(
-            cases,
-            &caps,
-            "/attempt_limit",
-            json!(limit),
-            expected,
-            expected,
-        )?;
-    }
-    mutated::<OrderedCapabilities>(cases, &caps, "/contract_version", json!(1), false, false)?;
-    for guarantee in [
-        "revision_bound_dispatch",
-        "strict_receipts",
-        "dispatch_enabled",
-    ] {
-        mutated::<OrderedCapabilities>(
-            cases,
-            &caps,
-            &format!("/{guarantee}"),
-            json!(false),
-            true,
-            true,
-        )?;
-    }
-    let binding = serde_json::to_value(selection::capabilities()?.bind(
-        "revision".try_into()?,
-        "correlation".try_into()?,
-        selected(vec![0])?,
-    )?)?;
-    mutated::<OrderedDispatchBinding>(
-        cases,
-        &binding,
-        "/Bitrouter-Tenancy-Version",
-        json!("1"),
-        false,
-        false,
-    )?;
-    mutated::<OrderedDispatchBinding>(
-        cases,
-        &binding,
-        "/Bitrouter-Receipt-Mode",
-        json!("best_effort"),
-        false,
-        false,
-    )?;
     Ok(())
 }
 

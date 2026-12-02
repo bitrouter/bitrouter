@@ -93,10 +93,6 @@ without routes omits this field. This digest is distinct from an assessment
 cohort's backend/threshold identity. Classifier contract changes require an
 explicit source update. Runtime classification can abstain and is not a claim
 of deterministic model output.
-Clients obtain the installed digest from the protected
-`GET /control/v1/tenancy/policy-capabilities` endpoint, bound to the addressed
-installation. Discovery does not grant publication or activation authority.
-
 Lookup uses the exact class, then the same step/risk with unknown family, then
 `default_tier`. Tool-bearing requests selecting an unsafe tier use
 `tool_use_tier` when configured; that fallback must also appear in

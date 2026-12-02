@@ -1,39 +1,40 @@
-//! A later real completion is found through protected HTTP pagination.
+//! A later real completion is found through receipt-history pagination.
 use super::*;
 use std::collections::BTreeSet;
 
 async fn page(
     harness: &Harness,
-    client: &reqwest::Client,
+    _client: &reqwest::Client,
     after: Option<&ExecutionId>,
 ) -> Result<ExecutionPage> {
-    let mut request = client
-        .get(format!(
-            "{}/control/v1/tenants/{}/executions",
-            harness.base, harness.fixture.tenant
-        ))
-        .bearer_auth(
+    let service = &harness.fixture.service;
+    let caller = service
+        .authenticate(
             harness
                 .credential
                 .secret
                 .as_deref()
                 .context("receipt token")?,
         )
-        .header(
-            "bitrouter-installation-id",
-            harness.fixture.installation.as_str(),
+        .await
+        .map_err(failure)?;
+    let body = service
+        .read_receipt(
+            caller,
+            harness.fixture.tenant.clone(),
+            read::Request::Page {
+                correlation: "same-correlation".try_into()?,
+                after: after.cloned(),
+                limit: 1,
+            },
         )
-        .query(&[("correlation_id", "same-correlation"), ("limit", "1")]);
-    if let Some(after) = after {
-        request = request.query(&[("after", after.as_str())]);
-    }
-    let response = request.send().await?;
-    ensure!(response.status() == StatusCode::OK);
-    Ok(response.json().await?)
+        .await
+        .map_err(failure)?;
+    Ok(serde_json::from_slice(&body)?)
 }
 
 #[tokio::test]
-async fn same_correlation_later_completion_is_found_by_public_rescan() -> Result<()> {
+async fn same_correlation_later_completion_is_found_by_history_rescan() -> Result<()> {
     let harness = Harness::new(
         "chat_completions",
         StatusCode::OK,
@@ -54,7 +55,7 @@ async fn same_correlation_later_completion_is_found_by_public_rescan() -> Result
         );
         ensure!(harness.calls.load(Ordering::SeqCst) == 1);
 
-        // This second actual send completes only after the first public scan.
+        // This second actual send completes only after the first history scan.
         let response = harness.send(&client).send().await?;
         ensure!(response.status() == StatusCode::OK);
         let second_id = execution_id(&response)?;

@@ -16,9 +16,7 @@ use super::{
     authority::{OwnerKind, ResourceKind},
     configuration::ResourceRef,
     execution::Target,
-    identity::{
-        AuthorityRevision, CorrelationId, Digest, InstallationId, InstanceId, RevisionId, TenantId,
-    },
+    identity::{AuthorityRevision, Digest, InstallationId, RevisionId, TenantId},
     validation::{Validate, ValidationError, bytes, nullable, require, unique},
 };
 
@@ -28,8 +26,6 @@ pub const MAX_ATTEMPTS: usize = 64;
 pub const MAX_CANDIDATES: usize = 256;
 /// Maximum serialized operator candidate manifest.
 pub const MAX_MANIFEST_BYTES: usize = 1024 * 1024;
-/// Maximum encoded selection header, enforced by the transport boundary.
-pub const MAX_SELECTION_HEADER_BYTES: usize = 4096;
 
 /// Ingress protocols explicitly retained for ordered dispatch.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -280,127 +276,6 @@ impl Validate for CandidateManifest {
             }
         }
         bytes(self, MAX_MANIFEST_BYTES)
-    }
-}
-
-/// Separate discovery for format two; the version-one capabilities remain frozen.
-#[derive(Clone, Debug, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct OrderedCapabilities {
-    /// Supported ordered tenancy contract, exactly two.
-    #[serde(deserialize_with = "super::number::integer")]
-    pub contract_version: u32,
-    /// Stable authority store identity.
-    pub installation_id: InstallationId,
-    /// Current process incarnation.
-    pub instance_id: InstanceId,
-    /// Dispatch eligibility and mode revision.
-    pub capability_revision: RevisionId,
-    /// Authority snapshot observed during discovery.
-    pub authority_revision: AuthorityRevision,
-    /// Configured whole-selection ceiling, 1–64; never a truncation instruction.
-    #[serde(deserialize_with = "super::number::integer")]
-    pub attempt_limit: u8,
-    /// Exact retained execution revisions are enforced.
-    pub revision_bound_dispatch: bool,
-    /// Durable strict terminal receipts are available.
-    pub strict_receipts: bool,
-    /// New dispatch is currently enabled under authority and storage fences.
-    pub dispatch_enabled: bool,
-}
-impl Validate for OrderedCapabilities {
-    fn validate(&self) -> Result<(), ValidationError> {
-        require(self.contract_version == 2, "ordered contract version")?;
-        validate_attempt_limit(self.attempt_limit)
-    }
-}
-impl OrderedCapabilities {
-    /// Bind an explicit selection without downgrade, replay or automatic retry.
-    ///
-    /// # Errors
-    /// Rejects invalid selection, insufficient whole-chain capacity or disabled
-    /// strict guarantees. The server must recheck all bindings and live authority.
-    pub fn bind(
-        &self,
-        execution_revision: RevisionId,
-        correlation_id: CorrelationId,
-        selection: OrderedCandidateSelection,
-    ) -> Result<OrderedDispatchBinding, ValidationError> {
-        self.validate()?;
-        selection.validate()?;
-        require(
-            self.revision_bound_dispatch && self.strict_receipts && self.dispatch_enabled,
-            "strict ordered dispatch ineligible",
-        )?;
-        require(
-            selection.candidate_indices.len() <= usize::from(self.attempt_limit),
-            "ordered attempt capacity",
-        )?;
-        Ok(OrderedDispatchBinding {
-            contract_version: "2".into(),
-            installation_id: self.installation_id.clone(),
-            instance_id: self.instance_id.clone(),
-            capability_revision: self.capability_revision.clone(),
-            execution_revision,
-            correlation_id,
-            receipt_mode: "strict".into(),
-            selection,
-        })
-    }
-}
-
-/// Strict version-two submission metadata with an unencoded typed selection.
-#[derive(Clone, Debug, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct OrderedDispatchBinding {
-    /// Tenancy contract, exactly `2`.
-    #[serde(rename = "Bitrouter-Tenancy-Version")]
-    pub contract_version: String,
-    /// Addressed authority store.
-    #[serde(rename = "Bitrouter-Installation-Id")]
-    pub installation_id: InstallationId,
-    /// Addressed process incarnation.
-    #[serde(rename = "Bitrouter-Instance-Id")]
-    pub instance_id: InstanceId,
-    /// Observed capability revision.
-    #[serde(rename = "Bitrouter-Capability-Revision")]
-    pub capability_revision: RevisionId,
-    /// Exact retained execution revision.
-    #[serde(rename = "Bitrouter-Execution-Revision")]
-    pub execution_revision: RevisionId,
-    /// Correlation only, never deduplication.
-    #[serde(rename = "Bitrouter-Correlation-Id")]
-    pub correlation_id: CorrelationId,
-    /// Receipt mode, exactly `strict`.
-    #[serde(rename = "Bitrouter-Receipt-Mode")]
-    pub receipt_mode: String,
-    /// Transport encodes this value in the bounded candidate-selection header.
-    pub selection: OrderedCandidateSelection,
-}
-impl OrderedDispatchBinding {
-    /// Bind defaults and their configuration-layer choice before retaining
-    /// this submission identity. Uses the existing digest slot with a distinct
-    /// domain; supply the same envelope to the ordered gateway for this call.
-    ///
-    /// # Errors
-    /// Rejects invalid defaults, bindings or an oversized selection header.
-    pub fn with_generation_defaults_envelope(
-        mut self,
-        defaults: &super::generation_defaults::GenerationDefaultsEnvelope,
-    ) -> Result<Self, ValidationError> {
-        self.selection.generation_defaults_digest = Some(defaults.digest()?);
-        self.validate()?;
-        bytes(&self.selection, MAX_SELECTION_HEADER_BYTES / 4 * 3)?;
-        Ok(self)
-    }
-}
-impl Validate for OrderedDispatchBinding {
-    fn validate(&self) -> Result<(), ValidationError> {
-        require(
-            self.contract_version == "2" && self.receipt_mode == "strict",
-            "strict ordered dispatch metadata",
-        )?;
-        self.selection.validate()
     }
 }
 

@@ -12,7 +12,7 @@ fn router(service: Service) -> Router {
         .fallback(|| async { StatusCode::NOT_FOUND })
         .layer(axum::middleware::from_fn_with_state(
             service,
-            crate::tenancy::http::dispatch_legacy,
+            crate::tenancy::http::dispatch,
         ))
 }
 
@@ -30,7 +30,7 @@ async fn invalid_dispatch_binding_never_polls_the_request_body() -> Result<()> {
         credential.secret.as_deref().context("secret")?,
         &revision.revision_id,
     )?;
-    headers.remove("bitrouter-execution-revision");
+    headers.insert("x-test-execution-revision", "invalid revision".parse()?);
     let polled = Arc::new(AtomicBool::new(false));
     let observed = polled.clone();
     let body = Body::from_stream(async_stream::stream! {

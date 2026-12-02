@@ -149,7 +149,7 @@ impl Harness {
             },
             |_| Some(TOKEN.into()),
         )?;
-        let response = tenancy::http::legacy_router(self.fixture.service.clone(), auth)
+        let response = tenancy::http::router(self.fixture.service.clone(), auth)
             .oneshot(
                 Request::builder()
                     .method(method.clone())
@@ -184,20 +184,44 @@ impl Harness {
     ) -> Result<T> {
         let (status, bytes) = self.wire(method, path, TOKEN, body).await?;
         ensure!(status.is_success(), "history API {path}: {status}");
-        Ok(serde_json::from_slice(&bytes)?)
+        Ok(serde_json::from_slice::<bitrouter_ai::control::Report<T>>(&bytes)?.result)
+    }
+
+    async fn receipt(
+        &self,
+        token: &str,
+        request: crate::tenancy::receipts::read::Request,
+    ) -> Result<Vec<u8>> {
+        let caller = if token == TOKEN {
+            self.fixture.operator.clone()
+        } else {
+            self.fixture
+                .service
+                .authenticate(token)
+                .await
+                .map_err(failure)?
+        };
+        self.fixture
+            .service
+            .read_receipt(caller, self.fixture.tenant.clone(), request)
+            .await
+            .map_err(failure)
     }
 
     async fn fresh_mutation(&self, id: &str) -> Result<()> {
         let result: OperationResult = self
             .api(
                 Method::PUT,
-                &format!("/control/v1/principals/{id}"),
-                &PrincipalPut {
-                    operation_id: id.try_into()?,
-                    expected_revision: None,
-                    issuer: "history-fixture".into(),
-                    subject: id.into(),
-                    installation_id: self.fixture.installation.clone(),
+                &format!("/v1beta/control/principals/{id}"),
+                &bitrouter_ai::control::Write {
+                    spec_version: bitrouter_ai::control::Version::Beta1,
+                    input: PrincipalPut {
+                        operation_id: id.try_into()?,
+                        expected_revision: None,
+                        issuer: "history-fixture".into(),
+                        subject: id.into(),
+                        installation_id: self.fixture.installation.clone(),
+                    },
                 },
             )
             .await?;

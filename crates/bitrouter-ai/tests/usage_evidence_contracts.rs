@@ -139,20 +139,12 @@ fn rejects_forged_order_duplicate_dimensions_unknown_fields_and_unsupported_vers
     assert!(!valid(duplicate));
 }
 #[test]
-fn v1_receipt_rejects_evidence_fields_and_new_capabilities_are_separate() -> TestResult {
-    let capabilities = UsageEvidenceCapabilities::new("installation".try_into()?);
-    capabilities.validate()?;
+fn v1_receipt_rejects_evidence_fields() -> TestResult {
     let receipt = json!({"dispatch":{"mode":"strict"},"installation_id":"installation","tenant_id":"tenant","principal_id":"principal","execution_id":"execution","correlation_id":"correlation","execution_revision":"revision","state":"unknown","outcome":"unknown","attempts":[],"usage":{"input_tokens":null,"output_tokens":null,"cache_read_tokens":null,"cache_write_tokens":null,"reasoning_tokens":null,"provenance":"unknown","complete":false},"recorded_at":"2026-10-25T00:00:00Z"});
     serde_json::from_value::<ExecutionReceipt>(receipt.clone())?.validate()?;
     let mut widened = receipt;
     widened["usage_evidence"] = document();
     assert!(serde_json::from_value::<ExecutionReceipt>(widened).is_err());
-    assert!(
-        serde_json::from_value::<bitrouter_ai::tenancy::operation::TenantCapabilities>(
-            serde_json::to_value(capabilities)?
-        )
-        .is_err()
-    );
     Ok(())
 }
 #[cfg(feature = "schema")]

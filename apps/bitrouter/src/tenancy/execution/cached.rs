@@ -294,15 +294,6 @@ impl Service {
         .map_err(Failure::from)
     }
 
-    #[cfg(all(test, unix))]
-    pub(in crate::tenancy) async fn warm_retained_execution_for_test(
-        &self,
-        submission: &Submission,
-    ) -> Result<(), Failure> {
-        drop(self.retained_execution(submission).await?);
-        Ok(())
-    }
-
     pub(super) async fn retained_execution(
         &self,
         submission: &Submission,
@@ -373,50 +364,22 @@ impl Service {
         submission: &Submission,
         authority_revision: u64,
     ) -> Result<Option<Pin<RetainedExecutionRevision>>, Failure> {
-        let instructions = submission.binding.catalog_selection.as_ref();
-        let catalog = self.resources.configured().filter(|catalog| {
-            instructions.map_or(
-                catalog.revision == submission.binding.execution_revision,
-                |input| input.catalog_revision == catalog.revision,
-            )
-        });
-        let configured_route = if let Some(input) = instructions {
-            let catalog = catalog.ok_or(ErrorCode::CapabilityMismatch)?;
-            let selection = submission
-                .binding
-                .selection
-                .as_ref()
-                .ok_or(ErrorCode::InvalidRequest)?;
-            let revision = catalog
-                .selection_revision(&self.resources, input)
-                .map_err(|_| self.unavailable())?;
-            if revision != submission.binding.execution_revision
-                || selection.route.resource_id != input.route_id
-                || selection.route.revision_id != revision
-                || selection.candidate_indices.len() != input.candidates.len()
-                || selection
-                    .candidate_indices
-                    .iter()
-                    .enumerate()
-                    .any(|(i, ordinal)| usize::from(*ordinal) != i)
-            {
-                return Err(ErrorCode::CapabilityMismatch.into());
-            }
-            Some(input.route_id.as_str())
-        } else {
-            catalog.and_then(|catalog| {
-                submission
-                    .binding
-                    .selection
-                    .as_ref()
-                    .filter(|selection| catalog.contains(&selection.route))
-                    .map(|selection| selection.route.resource_id.as_str())
-            })
-        };
-        let Some(route) = configured_route else {
+        let Some(catalog) = self
+            .resources
+            .configured()
+            .filter(|catalog| catalog.revision == submission.binding.execution_revision)
+        else {
             return Ok(None);
         };
-        let catalog = catalog.ok_or(ErrorCode::CapabilityMismatch)?;
+        let Some(selection) = submission
+            .binding
+            .selection
+            .as_ref()
+            .filter(|selection| catalog.contains(&selection.route))
+        else {
+            return Ok(None);
+        };
+        let route = selection.route.resource_id.as_str();
         let key = ExecutionKey::Catalog {
             integrity_epoch: self.authority.integrity_epoch(),
             authority_revision,
@@ -437,23 +400,9 @@ impl Service {
         let observed = authority_revision
             .try_into()
             .map_err(|_| self.unavailable())?;
-        let revision = if let Some(input) = instructions {
-            let owned = tokio::time::timeout_at(
-                self.read_deadline(submission),
-                catalog.owned_targets(&self.resources, &self.db, &submission.tenant, input),
-            )
-            .await
-            .map_err(|_| Failure::from(ErrorCode::CapacityExceeded))?
-            .map_err(|_| Failure::from(ErrorCode::InvalidRequest))?;
-            catalog
-                .prepare_with_targets(&self.resources, &submission.tenant, input, observed, &owned)
-                .map_err(|_| Failure::from(ErrorCode::InvalidRequest))?
-                .0
-        } else {
-            catalog
-                .execution(&submission.tenant, route, observed)
-                .map_err(|_| self.unavailable())?
-        };
+        let revision = catalog
+            .execution(&submission.tenant, route, observed)
+            .map_err(|_| self.unavailable())?;
         self.check_cached_revision(submission, &revision)?;
         let heap = revision.retained_heap_bytes().map_err(Failure::from)?;
         let key_heap = key.heap_bytes();

@@ -1411,10 +1411,6 @@ async fn execute_input(
     client_request_id: bool,
 ) -> Response {
     let (input, original_model) = match input {
-        PipelineInput::GenerateContent(_) => {
-            return BitrouterError::bad_request("private native input requires ordered authority")
-                .into_response();
-        }
         PipelineInput::Generation(prompt) => {
             let (prompt, original_model) =
                 prepare_model_prompt(*prompt, &headers, &state.prompt_transforms);
@@ -1448,10 +1444,6 @@ async fn execute_input(
         CallerContext::anonymous()
     };
     let mut req = match &input {
-        PipelineInput::GenerateContent(_) => {
-            return BitrouterError::bad_request("private native input requires ordered authority")
-                .into_response();
-        }
         PipelineInput::Generation(prompt) => {
             PipelineRequest::new(prompt.model.clone(), caller, prompt.as_ref().clone())
         }
@@ -1491,21 +1483,16 @@ async fn execute_input(
 pub(crate) async fn handle_tenant(
     service: &crate::tenancy::Service,
     submission: crate::tenancy::execution::Submission,
-    mut headers: HeaderMap,
+    headers: HeaderMap,
     inbound: ApiProtocol,
     input: PipelineInput,
     ingress: impl Send,
 ) -> Response {
-    // The opaque capture capability is never observed or converted upstream.
-    headers.remove(crate::tenancy::execution::BLOCK_LINK_HEADER);
-    headers.remove(crate::tenancy::execution::SELECTION_HEADER);
-    headers.remove(bitrouter_ai::tenancy::native_controls::HEADER);
     if let Err(error) = submission.validate_http_input(&input) {
         return error.into_response();
     }
     let raw_model: &str = match &input {
         PipelineInput::Generation(prompt) => &prompt.model,
-        PipelineInput::GenerateContent(input) => input.model(),
         PipelineInput::Decisions(request) => &request.model,
     };
     let execution = match service
@@ -1524,9 +1511,6 @@ pub(crate) async fn handle_tenant(
         }
     };
     let mut req = match &input {
-        PipelineInput::GenerateContent(input) => {
-            PipelineRequest::new_generate_content(execution.caller(), input.as_ref().clone())
-        }
         PipelineInput::Generation(prompt) => PipelineRequest::new(
             raw_model.to_owned(),
             execution.caller(),
@@ -1869,26 +1853,6 @@ async fn prepare_http_response(
                                     )
                                     .map_err(BitrouterError::from)
                             })
-                    }
-                    PipelineInput::GenerateContent(input) => {
-                        if let Some(result) = prepared.response.result.native_generate_content() {
-                            input.response_body(result)
-                        } else {
-                            input
-                                .projection()
-                                .zip(prepared.response.result.generation())
-                                .zip(adapter.as_ref())
-                                .ok_or(BitrouterError::UpstreamUnavailable)
-                                .and_then(|((prompt, result), adapter)| {
-                                    adapter
-                                        .render_response(
-                                            result,
-                                            prompt,
-                                            &prepared.response.request_id,
-                                        )
-                                        .map_err(Into::into)
-                                })
-                        }
                     }
                     PipelineInput::Decisions(request) => prepared
                         .response

@@ -24,7 +24,6 @@ use bitrouter_ai::types::{
 };
 
 pub(crate) mod native;
-pub(crate) mod paired;
 mod parts;
 mod stream;
 

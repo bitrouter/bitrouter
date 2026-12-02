@@ -1,7 +1,7 @@
 # Tenant service implementation
 
 This guide describes the application-owned tenant service and its client
-boundary. The [service API](../specs/service-api/README.md#tenancy-api) is the
+boundary. The [service API](../specs/control/README.md#tenant-administration) is the
 canonical wire contract; the [configuration specification](../specs/configuration/README.md)
 and generated schema define host settings. This guide evolves with the runtime.
 

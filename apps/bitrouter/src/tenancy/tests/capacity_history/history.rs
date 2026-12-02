@@ -1,4 +1,5 @@
 use super::*;
+use crate::tenancy::receipts::read::Request as ReceiptRead;
 use crate::tenancy::receipts::{
     auxiliary, auxiliary_store,
     store::{self as receipts, Candidate, Disposition, obligations},
@@ -347,21 +348,18 @@ async fn late_reads(
     token: &str,
 ) -> Result<()> {
     for index in [0, ledger.rows / 2, ledger.rows - 1] {
-        let path = format!(
-            "/control/v1/tenants/{}/executions/{}",
-            h.fixture.tenant,
-            id(index)
-        );
-        let (status, body) = h.wire(Method::GET, &path, token, &()).await?;
-        ensure!(status == StatusCode::OK);
+        let execution_id = id(index).try_into()?;
+        let body = h.receipt(token, ReceiptRead::One(execution_id)).await?;
         let receipt: ExecutionReceipt = serde_json::from_slice(&body)?;
         ensure!(receipt.execution_id.as_str() == id(index));
         let expected = candidate(h, reference, &id(index))?;
         ensure!(serde_json::to_vec(&receipt)? == serde_json::to_vec(&expected.receipt)?);
-        let (status, body) = h
-            .wire(Method::GET, &format!("{path}/usage-evidence"), token, &())
+        let body = h
+            .receipt(
+                token,
+                ReceiptRead::UsageEvidence(receipt.execution_id.clone()),
+            )
             .await?;
-        ensure!(status == StatusCode::OK);
         let evidence: bitrouter_ai::tenancy::usage_evidence::ExecutionUsageEvidence =
             serde_json::from_slice(&body)?;
         ensure!(evidence.execution_id == receipt.execution_id);
@@ -379,12 +377,16 @@ async fn late_reads(
             );
         }
     }
-    let path = format!(
-        "/control/v1/tenants/{}/executions?correlation_id=history-correlation&limit=3",
-        h.fixture.tenant
-    );
-    let (status, body) = h.wire(Method::GET, &path, token, &()).await?;
-    ensure!(status == StatusCode::OK);
+    let body = h
+        .receipt(
+            token,
+            ReceiptRead::Page {
+                correlation: "history-correlation".try_into()?,
+                after: None,
+                limit: 3,
+            },
+        )
+        .await?;
     let page: bitrouter_ai::tenancy::execution::ExecutionPage = serde_json::from_slice(&body)?;
     ensure!(page.execution_ids.len() == 3 && page.next_after.is_some());
     Ok(())
@@ -464,26 +466,21 @@ pub(super) async fn exercise(
         .api(
             Method::DELETE,
             &format!(
-                "/control/v1/tenants/{}/credentials/{}",
+                "/v1beta/control/tenants/{}/access-credentials/{}",
                 h.fixture.tenant, reader.credential_id
             ),
-            &revoke,
+            &bitrouter_ai::control::Write {
+                spec_version: bitrouter_ai::control::Version::Beta1,
+                input: &revoke,
+            },
         )
         .await?;
     ensure!(applied.status == OperationStatus::Applied);
-    let (status, _) = h
-        .wire(
-            Method::GET,
-            &format!(
-                "/control/v1/tenants/{}/executions/{}",
-                h.fixture.tenant,
-                id(0)
-            ),
-            token,
-            &(),
-        )
-        .await?;
-    ensure!(status == StatusCode::UNAUTHORIZED || status == StatusCode::FORBIDDEN);
+    ensure!(
+        h.receipt(token, ReceiptRead::One(id(0).try_into()?))
+            .await
+            .is_err()
+    );
     late_reads(h, &ledger, &retained.head, TOKEN).await?;
     if !large {
         let default_unknown = h.config.capacity.receipts.unknown_tenant;
@@ -536,19 +533,11 @@ pub(super) async fn exercise(
     let original = offline::roundtrip(h, !large).await?;
     authority::verify(h, retained).await?;
     late_reads(h, &ledger, &retained.head, TOKEN).await?;
-    let (status, _) = h
-        .wire(
-            Method::GET,
-            &format!(
-                "/control/v1/tenants/{}/executions/{}",
-                h.fixture.tenant,
-                id(0)
-            ),
-            token,
-            &(),
-        )
-        .await?;
-    ensure!(status == StatusCode::UNAUTHORIZED || status == StatusCode::FORBIDDEN);
+    ensure!(
+        h.receipt(token, ReceiptRead::One(id(0).try_into()?))
+            .await
+            .is_err()
+    );
     h.fresh_mutation("history-restored-fresh").await?;
     served.push(serving.send(h).await?);
     ensure!(served.len() == 5);

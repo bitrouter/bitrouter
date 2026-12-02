@@ -10,10 +10,7 @@ use bitrouter_ai::{
     tenancy::{
         admission::AdmissionProfile,
         authority::{OwnerKind, ResourceKind},
-        catalog::{
-            CandidateSourceV1, CatalogCandidatesV1, CatalogSelectionRequestV1, CatalogSelectionV1,
-            CatalogTemplateV1,
-        },
+        catalog::CatalogTemplateV1,
         configuration::{Configuration, GenerationDefaults, Limits, ResourceRef},
         identity::{AuthorityRevision, InstallationId, RevisionId, TenantId},
         ordered::GenerationProtocol,
@@ -27,8 +24,6 @@ use crate::{
     config::{AccountStrategy, Config},
     tenancy::resources::{Resources, compiler},
 };
-
-pub(in crate::tenancy::resources) mod owned;
 
 /// One compiled file-owned graph, shared by all authenticated tenant wrappers.
 pub(in crate::tenancy) struct Catalog {
@@ -44,16 +39,10 @@ pub(in crate::tenancy) struct Catalog {
 
 struct Root {
     route: Arc<RouteData>,
-    #[cfg(test)]
-    sources: Vec<Vec<CandidateSourceV1>>,
-    templates: Vec<Template>,
 }
-
 struct Template {
-    descriptor: CatalogTemplateV1,
     inbound: GenerationProtocol,
-    target: crate::gateway::pipeline::types::RoutingTarget,
-    routing: crate::tenancy::routing::Metadata,
+    descriptor: CatalogTemplateV1,
     profile: ResourceRef,
     byok_profile: ResourceRef,
 }
@@ -109,8 +98,6 @@ impl Catalog {
             let mut candidates: Vec<Candidate> = Vec::new();
             let mut attachments = Vec::new();
             let mut chains = Vec::new();
-            #[cfg(test)]
-            let mut sources = Vec::new();
             let mut templates = Vec::new();
             for inbound in [
                 ApiProtocol::ChatCompletions,
@@ -140,8 +127,6 @@ impl Catalog {
                     continue;
                 }
                 let mut indices = Vec::new();
-                #[cfg(test)]
-                let mut logical = Vec::new();
                 for mut resolved in targets {
                     let account = resolved.account_label.as_deref().unwrap_or("default");
                     let canonical = resolved
@@ -220,6 +205,7 @@ impl Catalog {
                     )?
                     .try_into()?;
                     templates.push(Template {
+                        inbound: protocol,
                         descriptor: CatalogTemplateV1 {
                             template_id,
                             source_id: source_id.clone(),
@@ -231,9 +217,6 @@ impl Catalog {
                             platform_profile: profile.clone(),
                             byok_profile: byok_profile.clone(),
                         },
-                        inbound: protocol,
-                        target: target.clone(),
-                        routing: crate::tenancy::routing::Metadata::from_config(&source, &target),
                         profile: profile.clone(),
                         byok_profile,
                     });
@@ -246,15 +229,6 @@ impl Catalog {
                         "configured protocol root exceeds ordered candidate bound"
                     );
                     let index = candidates.len();
-                    #[cfg(test)]
-                    logical.push(CandidateSourceV1 {
-                        candidate_index: ordinal,
-                        source_id,
-                        provider: target.provider_name.clone(),
-                        account: target.account_label.clone(),
-                        model: target.service_id.clone(),
-                        outbound_protocol: target.api_protocol.clone(),
-                    });
                     candidates.push(Candidate {
                         routing: crate::tenancy::routing::Metadata::from_config(&source, &target),
                         target,
@@ -284,8 +258,6 @@ impl Catalog {
                         candidates: indices,
                         sort: resolution.prefs.sort,
                     });
-                    #[cfg(test)]
-                    sources.push(logical);
                 }
             }
             let version = identity(
@@ -341,9 +313,6 @@ impl Catalog {
                         chains,
                         candidates,
                     }),
-                    #[cfg(test)]
-                    sources,
-                    templates,
                 },
             );
         }
@@ -425,237 +394,8 @@ impl Catalog {
         })
     }
 
-    #[cfg(test)]
-    pub(in crate::tenancy) fn candidates(
-        &self,
-        tenant: &TenantId,
-        route: &str,
-        protocol: GenerationProtocol,
-        authority_revision: AuthorityRevision,
-    ) -> Result<CatalogCandidatesV1> {
-        let root = self.roots.get(route).context("configured route absent")?;
-        let view = self.execution(tenant, route, authority_revision)?;
-        let manifest = view
-            .candidate_manifest(&root.route.reference, protocol, authority_revision)
-            .map_err(|_| anyhow::anyhow!("configured protocol root unavailable"))?;
-        let index = root
-            .route
-            .chains
-            .iter()
-            .position(|chain| super::generation_protocol(&chain.inbound).ok() == Some(protocol))
-            .context("configured protocol root absent")?;
-        Ok(CatalogCandidatesV1 {
-            schema_version: 1,
-            manifest,
-            sources: root
-                .sources
-                .get(index)
-                .context("configured source mapping absent")?
-                .clone(),
-            templates: root
-                .templates
-                .iter()
-                .filter(|template| template.inbound == protocol)
-                .map(|template| template.descriptor.clone())
-                .collect(),
-        })
-    }
-
-    pub(in crate::tenancy) fn prepare_with_targets(
-        &self,
-        resources: &Resources,
-        tenant: &TenantId,
-        input: &CatalogSelectionRequestV1,
-        authority_revision: AuthorityRevision,
-        owned: &HashMap<ResourceRef, crate::gateway::pipeline::types::RoutingTarget>,
-    ) -> Result<(RetainedExecutionRevision, CatalogSelectionV1)> {
-        use bitrouter_ai::tenancy::validation::Validate;
-        input.validate()?;
-        ensure!(
-            input.catalog_revision == self.revision,
-            "configured snapshot changed"
-        );
-        let root = self
-            .roots
-            .get(input.route_id.as_str())
-            .context("configured root absent")?;
-        let version = self.selection_revision(resources, input)?;
-        let mut selected_reference = root.route.reference.clone();
-        selected_reference.revision_id = version.clone();
-        let mut dependencies = vec![root.route.reference.clone()];
-        let mut candidates = Vec::new();
-        let mut attachments = Vec::new();
-        let mut sources = Vec::new();
-        let mut seen = std::collections::HashSet::new();
-        let mut expanded_bytes = 0_usize;
-        for (ordinal, selected) in input.candidates.iter().enumerate() {
-            ensure!(
-                seen.insert((
-                    &selected.template_id,
-                    &selected.credential_ref,
-                    &selected.route_ref
-                )),
-                "duplicate configured candidate and credential"
-            );
-            let template = root
-                .templates
-                .iter()
-                .find(|template| {
-                    template.descriptor.template_id == selected.template_id
-                        && template.inbound == input.inbound_protocol
-                })
-                .context("candidate is outside the configured root/protocol")?;
-            let credential = match &selected.credential_ref {
-                Some(credential) => {
-                    ensure!(
-                        credential.owner_kind == OwnerKind::Tenant
-                            && credential.owner_id.as_str() == tenant.as_str()
-                            && credential.resource_kind == ResourceKind::Credential,
-                        "BYOK slot is outside the authenticated tenant"
-                    );
-                    credential.clone()
-                }
-                None => template
-                    .descriptor
-                    .credential_ref
-                    .clone()
-                    .context("configured template has no platform key")?,
-            };
-            let profile = if selected.credential_ref.is_some() {
-                &template.byok_profile
-            } else {
-                &template.profile
-            };
-            for reference in [&credential, profile] {
-                if !dependencies.contains(reference) {
-                    dependencies.push(reference.clone());
-                }
-            }
-            if let Some(route) = &selected.route_ref
-                && !dependencies.contains(route)
-            {
-                dependencies.push(route.clone());
-            }
-            let candidate_index = u16::try_from(ordinal)?;
-            let mut target = match &selected.route_ref {
-                Some(route) => owned
-                    .get(route)
-                    .context("owned target proof absent")?
-                    .clone(),
-                None => template.target.clone(),
-            };
-            if selected.credential_ref.is_some() {
-                // The private routing slot distinguishes credentials for the same
-                // upstream. Public source metadata retains the declared account.
-                target.account_label = Some(format!(
-                    "owned.{}",
-                    identity(resources, "dispatch-credential-slot", &credential)?
-                ));
-            }
-            let projection = target::project(&target)?;
-            expanded_bytes = expanded_bytes
-                .checked_add(projection.len())
-                .filter(|bytes| *bytes <= crate::tenancy::resources::MAX_CLOSURE_BYTES)
-                .context("configured selection exceeds retained read expansion bound")?;
-            candidates.push(Candidate {
-                target,
-                projection,
-                credential: credential.clone(),
-                routing: if selected.credential_ref.is_some() {
-                    Default::default()
-                } else {
-                    template.routing.clone()
-                },
-            });
-            attachments.push(bitrouter_ai::tenancy::admission::AdmissionAttachment {
-                inbound_protocol: input.inbound_protocol,
-                candidate_index,
-                credential,
-                profile: profile.clone(),
-            });
-            sources.push(CandidateSourceV1 {
-                candidate_index,
-                source_id: template.descriptor.source_id.clone(),
-                provider: template.descriptor.provider.clone(),
-                account: template.descriptor.account.clone(),
-                model: template.descriptor.model.clone(),
-                outbound_protocol: template.descriptor.outbound_protocol.clone(),
-            });
-        }
-        let inbound = match input.inbound_protocol {
-            GenerationProtocol::ChatCompletions => ApiProtocol::ChatCompletions,
-            GenerationProtocol::Messages => ApiProtocol::Messages,
-            GenerationProtocol::Responses => ApiProtocol::Responses,
-            GenerationProtocol::GenerateContent => {
-                ApiProtocol::Custom(bitrouter_ai::tenancy::generate_content::PROTOCOL.into())
-            }
-        };
-        let data = Arc::new(RouteData {
-            reference: selected_reference.clone(),
-            authority_root: Some(root.route.reference.clone()),
-            admission: Some(attachments),
-            dependencies,
-            selector: root.route.selector.clone(),
-            overrides: root.route.overrides.clone(),
-            policy: None,
-            chains: vec![Chain {
-                selector: root.route.selector.clone(),
-                inbound,
-                candidates: (0..candidates.len()).collect(),
-                sort: root
-                    .route
-                    .chains
-                    .first()
-                    .context("configured root has no protocol")?
-                    .sort,
-            }],
-            candidates,
-        });
-        let mut view = self.execution(tenant, input.route_id.as_str(), authority_revision)?;
-        view.revision = version;
-        view.document.routes = vec![selected_reference.clone()];
-        view.routes = HashMap::from([(input.route_id.to_string(), data)]);
-        let manifest = view
-            .candidate_manifest(
-                &selected_reference,
-                input.inbound_protocol,
-                authority_revision,
-            )
-            .map_err(|_| anyhow::anyhow!("prepared catalog root unavailable"))?;
-        let prepared = CatalogSelectionV1 {
-            selection: input.clone(),
-            candidates: CatalogCandidatesV1 {
-                schema_version: 1,
-                manifest,
-                sources,
-                templates: Vec::new(),
-            },
-        };
-        prepared.validate()?;
-        Ok((view, prepared))
-    }
-
     pub(in crate::tenancy) fn credential(&self, reference: &ResourceRef) -> Option<&str> {
         self.credentials.get(reference).map(String::as_str)
-    }
-
-    #[cfg(test)]
-    pub(in crate::tenancy) fn root_reference(&self, route: &str) -> Option<&ResourceRef> {
-        self.roots.get(route).map(|root| &root.route.reference)
-    }
-
-    pub(in crate::tenancy) fn selection_revision(
-        &self,
-        resources: &Resources,
-        input: &CatalogSelectionRequestV1,
-    ) -> Result<RevisionId> {
-        ensure!(
-            input.catalog_revision == self.revision,
-            "configured snapshot changed"
-        );
-        identity(resources, "selection", input)?
-            .try_into()
-            .map_err(|_| anyhow::anyhow!("invalid configured selection identity"))
     }
 
     pub(in crate::tenancy) fn require_membership(

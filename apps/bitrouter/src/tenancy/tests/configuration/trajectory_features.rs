@@ -15,23 +15,13 @@ struct Transfer {
     token: String,
 }
 
-fn dispatch_headers(service: &Service, transfer: &Transfer) -> Result<::http::HeaderMap> {
-    let state = service.current().map_err(failure)?;
-    let binding = service
-        .capability_document(&state)
-        .map_err(|code| anyhow::anyhow!("{code:?}"))?
-        .bind(
-            transfer.revision.revision_id.clone(),
-            "cross-feature".try_into()?,
-        )?;
-    let value = serde_json::to_value(binding)?;
+fn dispatch_headers(_service: &Service, transfer: &Transfer) -> Result<::http::HeaderMap> {
     let mut headers = ::http::HeaderMap::new();
-    for (name, value) in value.as_object().context("binding")? {
-        headers.insert(
-            ::http::HeaderName::from_bytes(name.as_bytes())?,
-            value.as_str().context("header")?.parse()?,
-        );
-    }
+    headers.insert(
+        "x-test-execution-revision",
+        transfer.revision.revision_id.as_str().parse()?,
+    );
+    headers.insert("x-test-correlation-id", "cross-feature".parse()?);
     headers.insert(
         "authorization",
         format!("Bearer {}", transfer.token).parse()?,
@@ -110,10 +100,10 @@ mod consumer {
             },
             |_| Some("cross-feature-operator-at-least-32-bytes".into()),
         )?;
-        let response = crate::tenancy::http::legacy_router(service.clone(), auth)
+        let response = crate::tenancy::http::router(service.clone(), auth)
             .oneshot(
                 Request::get(format!(
-                    "/control/v1/tenants/{}/configurations/{}",
+                    "/v1beta/control/tenants/{}/configurations/{}",
                     transfer.tenant, transfer.revision.revision_id
                 ))
                 .header("authorization", format!("Bearer {}", transfer.token))
@@ -126,7 +116,9 @@ mod consumer {
             "valid inactive draft read failed"
         );
         let bytes = axum::body::to_bytes(response.into_body(), 1024 * 1024).await?;
-        let actual: ConfigurationRevision = serde_json::from_slice(&bytes)?;
+        let actual =
+            serde_json::from_slice::<bitrouter_ai::control::Report<ConfigurationRevision>>(&bytes)?
+                .result;
         ensure!(
             serde_json::to_value(actual)? == serde_json::to_value(&transfer.revision)?,
             "read changed immutable configuration identity"

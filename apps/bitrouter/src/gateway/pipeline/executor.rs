@@ -35,7 +35,6 @@ use bitrouter_ai::decisions::DecisionRequest;
 use bitrouter_ai::decisions::DecisionResult;
 use bitrouter_ai::types::{ApiProtocol, GenerateResult, Prompt, StreamPart};
 
-mod generate_content;
 pub(super) mod receipt;
 mod response_body;
 mod stream_bridge;
@@ -68,48 +67,6 @@ pub type StreamPartStream = Pin<Box<dyn Stream<Item = Result<StreamPart>> + Send
 /// upstream call. Custom executors that don't need propagation can ignore it.
 #[async_trait]
 pub trait Executor: Send + Sync {
-    /// Pure assessment of a retained native input. An executor that cannot
-    /// represent its original wire excludes that target before an attempt.
-    fn preflight_generate_content(
-        &self,
-        target: &RoutingTarget,
-        input: &super::types::generate_content::Input,
-        stream: bool,
-        ctx: &PipelineContext,
-    ) -> Result<crate::gateway::conversion_report::ConversionReport> {
-        let prompt = input.projection().ok_or_else(|| {
-            super::types::generate_content::Input::unavailable(&target.api_protocol)
-        })?;
-        self.preflight_managed(target, prompt, stream, ctx)
-    }
-
-    /// Execute the foreign projection when the native source is representable.
-    /// Native-preserving executors override this without inventing a Prompt.
-    async fn execute_generate_content(
-        &self,
-        target: &RoutingTarget,
-        input: &super::types::generate_content::Input,
-        ctx: &PipelineContext,
-    ) -> Result<ExecutionResult> {
-        let prompt = input.projection().ok_or_else(|| {
-            super::types::generate_content::Input::unavailable(&target.api_protocol)
-        })?;
-        self.execute(target, prompt, ctx).await
-    }
-
-    /// Open one stream, preserving the existing actual-send/fallback ownership.
-    async fn execute_generate_content_stream(
-        &self,
-        target: &RoutingTarget,
-        input: &super::types::generate_content::Input,
-        ctx: &PipelineContext,
-    ) -> Result<StreamPartStream> {
-        let prompt = input.projection().ok_or_else(|| {
-            super::types::generate_content::Input::unavailable(&target.api_protocol)
-        })?;
-        self.execute_stream(target, prompt, ctx).await
-    }
-
     /// Execute a non-streaming request against `target`.
     /// Validate conversion before an observable provider attempt.
     /// Custom executors add their own representation rules here. No I/O or
@@ -1027,16 +984,6 @@ impl HttpExecutor {
         crate::gateway::conversion_report::ConversionReport,
     )> {
         crate::gateway::catalog::execution::validate_generation(target, prompt)?;
-        if let super::types::PipelineInput::GenerateContent(input) = ctx.input()
-            && matches!(&target.api_protocol, ApiProtocol::Custom(name)
-                if name == bitrouter_ai::tenancy::generate_content::BRIDGE_PROTOCOL)
-        {
-            let execution = tenancy::execution(ctx).ok_or(BitrouterError::UpstreamUnavailable)?;
-            execution.validate_generate_content(input)?;
-            return input
-                .render(&target.service_id, stream)
-                .map(|body| (body, Default::default()));
-        }
         let mut upstream = prompt.clone();
         upstream.model = target.service_id.clone();
         upstream.stream = stream;
@@ -1044,9 +991,6 @@ impl HttpExecutor {
         report.require_admitted()?;
         let body =
             adapter.render_request_for_target(&upstream, &tenancy::model_target(target, ctx)?)?;
-        if let Some(execution) = tenancy::execution(ctx) {
-            execution.validate_native_controls_body(prompt, target, &body)?;
-        }
         Ok((body, report))
     }
 
@@ -1252,7 +1196,6 @@ impl HttpExecutor {
                 &mut request,
                 target,
                 ctx,
-                None,
             )
             .await?;
             if let Some(guard) = routing_guard {
@@ -1457,49 +1400,6 @@ fn forward_inbound_anthropic_beta(
 
 #[async_trait]
 impl Executor for HttpExecutor {
-    fn preflight_generate_content(
-        &self,
-        target: &RoutingTarget,
-        input: &super::types::generate_content::Input,
-        stream: bool,
-        ctx: &PipelineContext,
-    ) -> Result<crate::gateway::conversion_report::ConversionReport> {
-        self.preflight_native_generate_content(target, input, stream, ctx)
-    }
-
-    async fn execute_generate_content(
-        &self,
-        target: &RoutingTarget,
-        input: &super::types::generate_content::Input,
-        ctx: &PipelineContext,
-    ) -> Result<ExecutionResult> {
-        if generate_content::paired(target) {
-            self.execute_native_generate_content(target, input, ctx)
-                .await
-        } else {
-            let prompt = input.projection().ok_or_else(|| {
-                super::types::generate_content::Input::unavailable(&target.api_protocol)
-            })?;
-            self.execute(target, prompt, ctx).await
-        }
-    }
-    async fn execute_generate_content_stream(
-        &self,
-        target: &RoutingTarget,
-        input: &super::types::generate_content::Input,
-        ctx: &PipelineContext,
-    ) -> Result<StreamPartStream> {
-        if generate_content::paired(target) {
-            self.execute_native_generate_content_stream(target, input, ctx)
-                .await
-        } else {
-            let prompt = input.projection().ok_or_else(|| {
-                super::types::generate_content::Input::unavailable(&target.api_protocol)
-            })?;
-            self.execute_stream(target, prompt, ctx).await
-        }
-    }
-
     fn preflight_managed(
         &self,
         target: &RoutingTarget,
@@ -1633,7 +1533,6 @@ impl Executor for HttpExecutor {
                 .get(reqwest::header::AUTHORIZATION)
                 .cloned();
             let mut native_attempt = None;
-            let mut private_adapter = false;
             let response = async {
                 let routing_guard = if tenancy::legacy_routing(ctx) {
                     Some(crate::tenancy::routing::admit(ctx, target)?)
@@ -1647,7 +1546,6 @@ impl Executor for HttpExecutor {
                     &mut request,
                     target,
                     ctx,
-                    Some(false),
                 )
                 .await?;
                 if let Some(guard) = routing_guard {
@@ -1656,7 +1554,6 @@ impl Executor for HttpExecutor {
                 let response = admission
                     .send(&client, request, ctx, &mut error_scrubber)
                     .await;
-                private_adapter = admission.adapter.is_some();
                 native_attempt = admission.attempt_id;
                 response
             }
@@ -1698,7 +1595,6 @@ impl Executor for HttpExecutor {
             }
             receipt::error_json_text(&mut tenant_attempt, &target.api_protocol, &text)?;
             if status == reqwest::StatusCode::UNAUTHORIZED
-                && !private_adapter
                 && !attempted_auth_refresh
                 && self
                     .refresh_auth_after_unauthorized(target, rejected_authorization.as_ref(), ctx)

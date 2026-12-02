@@ -62,38 +62,6 @@ impl AuthenticatedRequest {
                 execution
                     .revalidate()
                     .map_err(|code| execution.reject(code))?;
-                let native_bridge = matches!(&target.api_protocol, bitrouter_ai::types::ApiProtocol::Custom(name)
-                    if name == bitrouter_ai::tenancy::generate_content::BRIDGE_PROTOCOL);
-                if native_bridge {
-                    let crate::gateway::pipeline::types::PipelineInput::GenerateContent(input) = ctx.input() else {
-                        return Err(execution.reject(ErrorCode::CapabilityMismatch));
-                    };
-                    execution.validate_generate_content(input)?;
-                    let expected = input.render(&target.service_id, input.stream())?;
-                    let expected = serde_json::to_vec(&expected)
-                        .map_err(|_| execution.reject(ErrorCode::InvalidRequest))?;
-                    let actual = applied.body().and_then(reqwest::Body::as_bytes)
-                        .ok_or_else(|| execution.reject(ErrorCode::InvalidRequest))?;
-                    let mut content_types = applied.headers().get_all(reqwest::header::CONTENT_TYPE).iter();
-                    if expected != actual
-                        || content_types.next().and_then(|value| value.to_str().ok())
-                            != Some(bitrouter_ai::tenancy::generate_content::MIME)
-                        || content_types.next().is_some() {
-                        return Err(execution.reject(ErrorCode::CapabilityMismatch));
-                    }
-                } else if execution.provider_native_controls() || matches!(ctx.input(),crate::gateway::pipeline::types::PipelineInput::GenerateContent(_)) {
-                    let bytes = applied
-                        .body()
-                        .and_then(reqwest::Body::as_bytes)
-                        .ok_or_else(|| execution.reject(ErrorCode::InvalidRequest))?;
-                    let body = serde_json::from_slice(bytes)
-                        .map_err(|_| execution.reject(ErrorCode::InvalidRequest))?;
-                    execution.validate_native_controls_body(
-                        ctx.require_generation_prompt()?,
-                        target,
-                        &body,
-                    )?;
-                }
                 let stamp = reservation
                     .as_ref()
                     .ok_or_else(|| execution.reject(ErrorCode::Forbidden))?
@@ -341,19 +309,16 @@ pub(super) async fn admit_send(
     request: &mut reqwest::Request,
     target: &RoutingTarget,
     ctx: &PipelineContext,
-    stream: Option<bool>,
 ) -> Result<SendAdmission> {
+    if matches!(&target.api_protocol, bitrouter_ai::types::ApiProtocol::Custom(name)
+        if name == bitrouter_ai::tenancy::generate_content::BRIDGE_PROTOCOL)
+    {
+        return Err(crate::gateway::error::BitrouterError::Forbidden(
+            "the paired native protocol is retired".into(),
+        ));
+    }
     match (binding, execution(ctx)) {
-        (None, None) if permit.is_none() => {
-            if matches!(&target.api_protocol, bitrouter_ai::types::ApiProtocol::Custom(name)
-                if name == bitrouter_ai::tenancy::generate_content::BRIDGE_PROTOCOL)
-            {
-                return Err(crate::gateway::error::BitrouterError::Forbidden(
-                    "paired native protocol requires ordered authority".into(),
-                ));
-            }
-            Ok(SendAdmission::default())
-        }
+        (None, None) if permit.is_none() => Ok(SendAdmission::default()),
         (Some(binding), Some(execution)) if Arc::ptr_eq(&binding.execution, &execution) => {
             if digest(request).map_err(|code| execution.reject(code))? != binding.digest
                 || execution
@@ -364,25 +329,6 @@ pub(super) async fn admit_send(
             {
                 return Err(execution.reject(ErrorCode::Forbidden));
             }
-            let native_bridge = matches!(&target.api_protocol, bitrouter_ai::types::ApiProtocol::Custom(name)
-                if name == bitrouter_ai::tenancy::generate_content::BRIDGE_PROTOCOL);
-            if native_bridge && !execution.is_private_adapter_endpoint(request.url()) {
-                return Err(execution.reject(ErrorCode::Forbidden));
-            }
-            if native_bridge {
-                let crate::gateway::pipeline::types::PipelineInput::GenerateContent(input) =
-                    ctx.input()
-                else {
-                    return Err(execution.reject(ErrorCode::CapabilityMismatch));
-                };
-                execution.validate_generate_content(input)?;
-            }
-            let adapter = if execution.is_private_adapter_endpoint(request.url()) {
-                execution.check_private_adapter_request(request, stream)?;
-                stream
-            } else {
-                None
-            };
             if let Some(remaining) = execution.remaining() {
                 let timeout = request
                     .timeout()
@@ -405,20 +351,8 @@ pub(super) async fn admit_send(
                 .await
                 .map_err(|code| execution.reject(code))?;
             super::super::provider_technical::armed(ctx, &attempt_id);
-            let adapter = adapter
-                .map(|stream| {
-                    execution.handoff_private_adapter(
-                        request,
-                        target,
-                        &binding.credential,
-                        attempt_id.clone(),
-                        stream,
-                    )
-                })
-                .transpose()?;
             Ok(SendAdmission {
                 attempt_id: Some(attempt_id),
-                adapter,
             })
         }
         (_, Some(execution)) => Err(execution.reject(ErrorCode::Forbidden)),
@@ -431,12 +365,9 @@ pub(super) async fn admit_send(
 #[derive(Default)]
 pub(super) struct SendAdmission {
     pub(super) attempt_id: Option<bitrouter_ai::tenancy::identity::AttemptId>,
-    pub(super) adapter: Option<crate::tenancy::execution::private_adapter::Exchange>,
 }
 
 impl SendAdmission {
-    /// Provider status reaches receipt, health and retry classification only
-    /// after the paired adapter has authenticated it.
     pub(super) async fn send(
         &self,
         client: &super::ModelClient,
@@ -445,33 +376,10 @@ impl SendAdmission {
         scrubber: &mut super::UpstreamErrorScrubber,
     ) -> Result<reqwest::Response> {
         let cancellation = cancellation(ctx)?;
-        if let Some(adapter) = &self.adapter {
-            use crate::inference_contract::private_adapter::{ATTEMPT_HEADER, OUTCOME_HEADER};
-
-            capture_adapter_envelope(scrubber, request.headers().get(ATTEMPT_HEADER));
-            let response = adapter.send(request, &cancellation).await?;
-            capture_adapter_envelope(scrubber, response.headers().get(OUTCOME_HEADER));
-            return Ok(response);
-        }
         client.send(request, &cancellation).await.map_err(|error| {
             transport_failed(ctx, &error);
             scrubber.scrub_error(error.into())
         })
-    }
-}
-
-fn capture_adapter_envelope(
-    scrubber: &mut super::UpstreamErrorScrubber,
-    header: Option<&reqwest::header::HeaderValue>,
-) {
-    if let Some(value) = header.and_then(|header| header.to_str().ok())
-        && let Some((payload, tag)) = value.split_once('.')
-    {
-        for secret in [value, payload, tag] {
-            scrubber
-                .redactor
-                .add_replacement(secret.into(), "[redacted adapter envelope]".into());
-        }
     }
 }
 

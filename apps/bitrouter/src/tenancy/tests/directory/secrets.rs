@@ -1,5 +1,5 @@
 use super::*;
-use bitrouter_ai::tenancy::resources::{Definition, ResourcePut};
+use bitrouter_ai::control::{Report, Version, credentials::CredentialPut};
 use sea_orm::{ConnectionTrait, DatabaseBackend, Statement};
 
 #[tokio::test]
@@ -22,22 +22,15 @@ async fn directory_does_not_project_resource_ciphertext_or_operation_payloads() 
     let server = Server::start(&fixture.service).await?;
     server
         .client
-        .put_resource(
+        .put_upstream_credential(
             &fixture.tenant,
-            &ResourcePut {
-                format: 1,
+            &"secret-slot".try_into()?,
+            &CredentialPut {
+                spec_version: Version::Beta1,
                 operation_id: "directory-secret-operation".try_into()?,
                 installation_id: fixture.installation.clone(),
-                key: ResourceKey {
-                    owner_kind: OwnerKind::Tenant,
-                    owner_id: fixture.tenant.as_str().try_into()?,
-                    resource_kind: ResourceKind::Credential,
-                    resource_id: "secret-slot".try_into()?,
-                },
                 expected_revision: None,
-                definition: Definition::Credential {
-                    secret: "SYNTHETIC_UPSTREAM_SECRET".into(),
-                },
+                secret: "SYNTHETIC_UPSTREAM_SECRET".into(),
             },
         )
         .await?;
@@ -52,7 +45,7 @@ async fn directory_does_not_project_resource_ciphertext_or_operation_payloads() 
         .try_get::<String>("", "payload_json")?;
     ensure!(!ciphertext.contains("SYNTHETIC_UPSTREAM_SECRET"));
     let response = reqwest::Client::new()
-        .get(format!("{}/control/v1/tenancy/directory", server.endpoint))
+        .get(format!("{}/v1beta/control/directory", server.endpoint))
         .bearer_auth(OPERATOR)
         .header("Bitrouter-Installation-Id", fixture.installation.as_str())
         .send()
@@ -69,7 +62,7 @@ async fn directory_does_not_project_resource_ciphertext_or_operation_payloads() 
     ] {
         ensure!(!body.contains(private));
     }
-    let page: DirectoryPageV1 = serde_json::from_str(&body)?;
+    let page: DirectoryPageV1 = serde_json::from_str::<Report<DirectoryPageV1>>(&body)?.result;
     ensure!(page.entries.len() == 3);
     fixture.service.shutdown().await?;
     Ok(())

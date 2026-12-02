@@ -4,8 +4,6 @@ mod actor;
 mod admission;
 mod authority;
 mod cache;
-#[cfg(test)]
-mod catalog;
 mod command;
 mod configuration;
 mod configuration_store;
@@ -20,8 +18,6 @@ mod model;
 mod mutation;
 pub(crate) mod oauth;
 pub(crate) mod operational;
-#[cfg(test)]
-mod ordered;
 pub(crate) mod origin;
 pub(crate) mod ownership;
 mod profile_observation;
@@ -43,7 +39,7 @@ use std::sync::{
 use std::time::Duration;
 
 #[cfg(test)]
-use bitrouter_ai::tenancy::operation::{OperationResult, TenantCapabilities};
+use bitrouter_ai::tenancy::operation::OperationResult;
 use bitrouter_ai::tenancy::{
     authority::{CredentialState, CredentialStatus, Permission},
     identity::{CredentialId, InstallationId, InstanceId, OperationId, PrincipalId, TenantId},
@@ -129,7 +125,6 @@ pub(crate) struct Service {
     obligation_due: Arc<std::sync::Mutex<Option<chrono::DateTime<chrono::Utc>>>>,
     executor: Arc<crate::gateway::pipeline::executor::HttpExecutor>,
     execution_settings: crate::config::tenancy::TenancyConfig,
-    private_adapter: Option<Arc<execution::private_adapter::Peer>>,
     routing: Arc<routing::state::Runtime>,
     operational: Arc<operational::state::Runtime>,
     #[cfg(any(feature = "otel-http", feature = "otel-grpc"))]
@@ -386,12 +381,6 @@ impl Service {
         let capacity = &config.capacity;
         tracing::info!(?capacity, "tenant runtime budgets selected");
         let read_timeout = Duration::from_secs(config.stream_idle_timeout_secs);
-        let private_adapter = config
-            .private_adapter
-            .as_ref()
-            .map(|adapter| execution::private_adapter::Peer::load(adapter, read_timeout))
-            .transpose()?
-            .map(Arc::new);
         // Construct fallible transport state before spawning the owning actor.
         // Tenant profiles share connection pools, never host credential plugins.
         let executor = Arc::new(crate::gateway::pipeline::executor::HttpExecutor::new(
@@ -553,7 +542,6 @@ impl Service {
             admission,
             executor,
             execution_settings: config.clone(),
-            private_adapter,
             routing,
             operational: Arc::default(),
             #[cfg(any(feature = "otel-http", feature = "otel-grpc"))]
@@ -899,12 +887,6 @@ impl Service {
         }
     }
 
-    #[cfg(test)]
-    async fn capabilities(&self, caller: &Caller) -> Result<TenantCapabilities, Failure> {
-        self.with_capability_authority(caller, |state| self.capability_document(state))
-            .await
-    }
-
     async fn with_capability_authority<T>(
         &self,
         caller: &Caller,
@@ -923,22 +905,6 @@ impl Service {
             .map_err(Failure::from)
     }
 
-    #[cfg(test)]
-    fn capability_document(&self, state: &Snapshot) -> Result<TenantCapabilities, ErrorCode> {
-        // All three guarantees derive from the same current eligibility fences;
-        // discovery does not grant authority over any selected retained route.
-        let dispatch_ready = self.dispatch_ready(state);
-        Ok(TenantCapabilities {
-            contract_version: 1,
-            installation_id: state.installation.clone(),
-            instance_id: self.instance.clone(),
-            capability_revision: self.capability_revision(state)?,
-            revision_bound_dispatch: dispatch_ready,
-            strict_receipts: dispatch_ready,
-            dispatch_enabled: dispatch_ready,
-        })
-    }
-
     async fn execute(&self, caller: Caller, command: Command) -> Result<StoredResponse, Failure> {
         if self.stop.is_cancelled() {
             return Err(ErrorCode::AuthorityUnavailable.into());
@@ -953,7 +919,6 @@ impl Service {
         let message = Message {
             caller,
             command,
-            native_adapter_configured: self.private_adapter.is_some(),
             reply,
         };
         self.enqueue(message.into(), safety)?;

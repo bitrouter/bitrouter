@@ -19,10 +19,6 @@ use tokio::{net::TcpListener, sync::Mutex, task::JoinHandle};
 
 type TestResult<T = ()> = Result<T, Box<dyn StdError + Send + Sync>>;
 
-#[cfg(feature = "legacy-conformance")]
-#[path = "gateway_http/execution.rs"]
-mod execution;
-
 #[path = "gateway_http/relay.rs"]
 mod relay;
 
@@ -51,8 +47,6 @@ struct Recorded {
     path: String,
     target: String,
     method: String,
-    #[cfg(feature = "legacy-conformance")]
-    headers: axum::http::HeaderMap,
     credential: Option<String>,
     body: Vec<u8>,
 }
@@ -83,8 +77,6 @@ async fn serve(replies: Vec<Reply>) -> TestResult<Server> {
                     path: parts.uri.path().into(),
                     target: parts.uri.to_string(),
                     method: parts.method.to_string(),
-                    #[cfg(feature = "legacy-conformance")]
-                    headers: parts.headers.clone(),
                     credential: parts
                         .headers
                         .get("authorization")

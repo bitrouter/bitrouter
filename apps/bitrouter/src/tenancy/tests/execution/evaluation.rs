@@ -244,7 +244,7 @@ async fn policy_settlement_uses_owned_store_for_success_error_and_stream_only_wh
         let store = scoped_eval_store(&fixture, &headers).await?;
         let checked: Result<()> = async {
             let router = Router::new().fallback(|| async { StatusCode::NOT_FOUND })
-                .layer(axum::middleware::from_fn_with_state(fixture.service.clone(), crate::tenancy::http::dispatch_legacy));
+                .layer(axum::middleware::from_fn_with_state(fixture.service.clone(), crate::tenancy::http::dispatch));
             let mut request = Request::post("/v1/chat/completions")
                 .body(Body::from(serde_json::to_vec(&json!({"model":MODEL,"stream":stream,
                     "messages":[{"role":"user","content":"Summarize this paragraph."}]}))?))?;

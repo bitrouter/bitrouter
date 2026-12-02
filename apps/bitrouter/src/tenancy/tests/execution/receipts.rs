@@ -43,11 +43,6 @@ pub(in crate::tenancy::tests::execution) mod latency;
 mod lifecycle;
 mod lifetime;
 mod named;
-#[cfg(unix)]
-mod ordered;
-#[cfg(unix)]
-mod provider_technical;
-mod reads;
 mod soft_stop;
 mod terminal;
 mod text_tokens;
@@ -358,22 +353,21 @@ impl Harness {
             credential.secret.as_deref().context("credential")?,
             &revision.revision_id,
         )?;
-        let operators = crate::remote_control::auth::ControlAuth::from_lookup(
-            &crate::config::ControlConfig::default(),
-            |_| Some("receipt-fixture-operator-token-at-least-32-bytes".into()),
-        )?;
         let dispatch = Router::new()
             .route(path, post(|| async { StatusCode::NOT_FOUND }))
             .layer(axum::middleware::from_fn_with_state(
                 fixture.service.clone(),
-                crate::tenancy::http::dispatch_legacy,
+                crate::tenancy::http::dispatch,
             ));
-        let dispatch = dispatch.merge(crate::tenancy::http::inference_router(
+        let router = dispatch.merge(crate::tenancy::http::inference_router(
             Router::new(),
             fixture.service.clone(),
         ));
-        let router =
-            crate::tenancy::http::legacy_router(fixture.service.clone(), operators).merge(dispatch);
+        let operators = crate::remote_control::auth::ControlAuth::from_lookup(
+            &crate::config::ControlConfig::default(),
+            |_| Some("receipt-fixture-operator-token-at-least-32-bytes".into()),
+        )?;
+        let router = crate::tenancy::http::router(fixture.service.clone(), operators).merge(router);
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
         let base = format!("http://{}", listener.local_addr()?);
         let gateway =
@@ -420,44 +414,25 @@ impl Harness {
     }
     async fn receipt(
         &self,
-        client: &reqwest::Client,
+        _client: &reqwest::Client,
         id: &ExecutionId,
     ) -> Result<ExecutionReceipt> {
-        let response = client
-            .get(format!(
-                "{}/control/v1/tenants/{}/executions/{id}",
-                self.base, self.fixture.tenant
-            ))
-            .bearer_auth(self.credential.secret.as_deref().context("secret")?)
-            .header(
-                "bitrouter-installation-id",
-                self.fixture.installation.as_str(),
+        let service = &self.fixture.service;
+        let caller = service
+            .authenticate(self.credential.secret.as_deref().context("secret")?)
+            .await
+            .map_err(failure)?;
+        let bytes = service
+            .read_receipt(
+                caller,
+                self.fixture.tenant.clone(),
+                read::Request::One(id.clone()),
             )
-            .send()
-            .await?;
-        let status = response.status();
-        if status != StatusCode::OK {
-            let service = &self.fixture.service;
-            let current = service.current().map(|_| ()).map_err(|error| error.0.code);
-            let transaction = service.cleanup.disposition();
-            let receipts_ready = service.admission.receipts_ready();
-            let owner_lost = service
-                .owner_lost
-                .as_ref()
-                .is_some_and(tokio_util::sync::CancellationToken::is_cancelled);
-            let body = response.text().await;
-            anyhow::bail!(
-                "receipt read: {status}, body={body:?}, current={current:?}, transaction={transaction:?}, receipts_ready={receipts_ready}, owner_lost={owner_lost}"
-            );
-        }
-        ensure!(
-            response
-                .headers()
-                .get("cache-control")
-                .is_some_and(|value| value == "no-store")
-        );
-        Ok(response.json().await?)
+            .await
+            .map_err(failure)?;
+        Ok(serde_json::from_slice(&bytes)?)
     }
+
     async fn page(&self) -> Result<ExecutionPage> {
         let caller = self
             .fixture
@@ -583,17 +558,6 @@ pub(in crate::tenancy::tests) async fn owned_backend_dispatch(
     let replay = h.receipt(&client, &execution).await?;
     ensure!(serde_json::to_vec(&receipt)? == serde_json::to_vec(&replay)?);
     ensure!(h.calls.load(Ordering::SeqCst) == 1);
-    // The tenant token cannot read the same receipt through another tenant URL.
-    let denied = client
-        .get(format!(
-            "{}/control/v1/tenants/foreign/executions/{}",
-            h.base, execution
-        ))
-        .bearer_auth(h.credential.secret.as_deref().context("secret")?)
-        .header("bitrouter-installation-id", h.fixture.installation.as_str())
-        .send()
-        .await?;
-    ensure!(denied.status() == StatusCode::FORBIDDEN || denied.status() == StatusCode::NOT_FOUND);
     let Harness {
         fixture,
         _gateway: gateway,

@@ -9,8 +9,8 @@ use bitrouter_ai::tenancy::{
     identity::{AuthorityRevision, InstallationId},
     operation::ErrorCode,
     profile_observation::{
-        AdmissionProfileObservationCapabilitiesV1, AdmissionProfileObservationRequestV1,
-        AdmissionProfileObservationSnapshotV1, MAX_BYTES, ProfileObservationV1,
+        AdmissionProfileObservationRequestV1, AdmissionProfileObservationSnapshotV1, MAX_BYTES,
+        ProfileObservationV1,
     },
     validation::Validate,
 };
@@ -78,20 +78,6 @@ impl Service {
 }
 
 impl Read<'_> {
-    pub(in crate::tenancy) fn capabilities(&self) -> Result<Vec<u8>, Failure> {
-        self.finish(&AdmissionProfileObservationCapabilitiesV1 {
-            contract_version: 1,
-            installation_id: self.state.installation.clone(),
-            instance_id: self.service.instance.clone(),
-            authority_revision: self.state.revision,
-            observation_enabled: true,
-            max_profiles: 256,
-            max_request_bytes: 1048576,
-            max_response_bytes: 1048576,
-            profile_versions: [1],
-        })
-    }
-
     pub(in crate::tenancy) async fn sample(
         &self,
         request: &AdmissionProfileObservationRequestV1,

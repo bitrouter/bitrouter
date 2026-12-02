@@ -228,7 +228,6 @@ impl HttpExecutor {
                 .get(reqwest::header::AUTHORIZATION)
                 .cloned();
             let mut native_attempt = None;
-            let mut private_adapter = false;
             let response = async {
                 let routing_guard = if super::tenancy::legacy_routing(ctx) {
                     Some(crate::tenancy::routing::admit(ctx, target)?)
@@ -242,7 +241,6 @@ impl HttpExecutor {
                     &mut request,
                     target,
                     ctx,
-                    Some(true),
                 )
                 .await?;
                 if let Some(guard) = routing_guard {
@@ -251,7 +249,6 @@ impl HttpExecutor {
                 let response = admission
                     .send(&client, request, ctx, &mut error_scrubber)
                     .await;
-                private_adapter = admission.adapter.is_some();
                 native_attempt = admission.attempt_id;
                 response
             }
@@ -292,7 +289,6 @@ impl HttpExecutor {
                 .map_err(|error| error_scrubber.scrub_error(error))?;
             receipt::error_json_text(&mut tenant_attempt, &target.api_protocol, &text)?;
             if status == reqwest::StatusCode::UNAUTHORIZED
-                && !private_adapter
                 && !attempted_auth_refresh
                 && self
                     .refresh_auth_after_unauthorized(target, rejected_authorization.as_ref(), ctx)

@@ -278,36 +278,9 @@ async fn lost_http_waiter_after_real_refresh_keeps_replacement_commit_and_never_
     harness.fixture.service.cleanup.release_gate();
     tokio::time::timeout(TIMEOUT, harness.fixture.service.shutdown()).await??;
     ensure!(harness.row().await?.metadata.generation == 1);
-    let stale_headers = harness.headers.clone();
     let models_before_reopen = harness.provider.models.load(Ordering::SeqCst);
     harness.reopen().await?;
-    ensure!(harness.headers["bitrouter-instance-id"] != stale_headers["bitrouter-instance-id"]);
-    for name in [
-        "authorization",
-        "bitrouter-installation-id",
-        "bitrouter-execution-revision",
-        "bitrouter-correlation-id",
-    ] {
-        ensure!(harness.headers[name] == stale_headers[name]);
-    }
     let client = Harness::client(false)?;
-    let stale = client
-        .post(format!("{}/v1/messages", harness.base))
-        .headers(stale_headers)
-        .json(
-            &json!({"model":MODEL,"messages":[{"role":"user","content":"hello"}],"max_tokens":25}),
-        )
-        .send()
-        .await?;
-    ensure!(stale.status() == StatusCode::CONFLICT);
-    ensure!(!stale.headers().contains_key("bitrouter-execution-id"));
-    let rejected: bitrouter_ai::tenancy::operation::Error = stale.json().await?;
-    ensure!(
-        rejected.code == bitrouter_ai::tenancy::operation::ErrorCode::CapabilityMismatch
-            && rejected.execution_id.is_none()
-            && rejected.dispatch_state
-                == bitrouter_ai::tenancy::operation::DispatchState::NotStarted
-    );
     ensure!(
         harness.provider.refreshes.load(Ordering::SeqCst) == 1
             && harness.provider.models.load(Ordering::SeqCst) == models_before_reopen

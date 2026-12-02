@@ -167,7 +167,7 @@ async fn authenticated_but_wrong_seed_lineage_refuses_audit_and_use_after_restar
     );
     let revision = harness
         .headers
-        .get("bitrouter-execution-revision")
+        .get("x-test-execution-revision")
         .context("revision")?
         .to_str()?
         .try_into()?;

@@ -58,7 +58,6 @@ use crate::{
 const TIMEOUT: Duration = Duration::from_secs(10);
 const SECRET: &str = "owned-upstream-secret";
 
-mod control;
 mod replacement;
 
 /// SDV for real cold dispatch and restart with a near-limit explicit grant.
@@ -316,7 +315,7 @@ async fn dispatch(service: &Service, binding: &HeaderMap) -> Result<(StatusCode,
         .fallback(|| async { StatusCode::NOT_FOUND })
         .layer(axum::middleware::from_fn_with_state(
             service.clone(),
-            crate::tenancy::http::dispatch_legacy,
+            crate::tenancy::http::dispatch,
         ));
     let mut request =
         Request::post("/v1/chat/completions").body(Body::from(serde_json::to_vec(&json!({

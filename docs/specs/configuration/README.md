@@ -118,7 +118,7 @@ namespace fails startup before import. Generic tenant resources and independent
 operator pools keep their existing authority and lifecycle rules. The entire
 catalog is startup-only, including key and admission membership changes.
 Descriptors, BYOK templates and request-local selection follow the
-[service contract](../service-api/README.md#file-configured-catalog-and-request-local-composition).
+[resource contract](../control/README.md#tenant-administration).
 
 ### Process capacity
 
@@ -212,29 +212,7 @@ Startup-only `tenancy.ordered_attempt_limit` is an integer from 1 through 64
 with default 8. It bounds a single ordered execution. A selection above the
 limit is rejected before provider work. The limit does not change ordinary
 dispatch limits, grants or routing defaults. See the
-[ordered dispatch contract](../service-api/README.md#ordered-static-dispatch).
-
-### Private generation adapter
-
-The optional startup-only `tenancy.private_adapter` pairs this installation
-with one operator-controlled adapter. It requires enabled tenancy and accepts
-an `audience`, one to eight exact `endpoints` at the same HTTPS origin, and a
-`key_env` naming an environment variable containing an unpadded base64url
-32-byte key. Omission disables pairing. Secrets stay in the environment and
-peer memory.
-
-Only actual generation sends using a static credential on profiled ordered
-routes to a configured URL receive a signed attempt claim. Provider-side input
-counting is unavailable for paired endpoints. The peer must check the audience, destination,
-body digest and expiry, and redeem the exact attempt against its own live
-authority before making an external call. The private transport does not
-follow redirects, retry or use environment proxies. Terminate TLS at the
-trusted adapter endpoint so that authenticated transport protects the body.
-Core accepts provider
-status only after authenticating the outcome against the same attempt. An
-adapter refusal, missing proof or indeterminate result stops fallback.
-For a streaming success, the authenticated headers admit the stream and the
-protocol decoder still requires a valid terminal.
+[Executions contract](../executions/README.md#submit-and-return-native-output).
 
 ### Provisioning authority and retained settings
 
@@ -250,7 +228,7 @@ Resource import is privileged startup input, read before listeners open. A
 relative import path is resolved against the process working directory, not the
 configuration directory or a tenant-selected directory. Omitting it does not
 delete imported revisions. Resource mutations and evidence use the
-[canonical tenancy API](../service-api/README.md#resource-provisioning).
+[Control API](../control/README.md#tenant-administration).
 
 Origin approval is a bounded list of at most 256 unique exact HTTP(S) origins,
 compared after origin normalization. It is not a URL-prefix or wildcard list:

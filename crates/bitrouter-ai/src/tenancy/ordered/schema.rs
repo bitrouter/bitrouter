@@ -7,7 +7,7 @@ use serde_json::Value;
 
 use super::{
     AcceptedSelection, CandidateDescriptor, CandidateManifest, GenerationProtocol,
-    OrderedCandidateSelection, OrderedCapabilities, OrderedDispatchBinding,
+    OrderedCandidateSelection,
 };
 
 fn contract(name: &str) -> Schema {
@@ -65,6 +65,5 @@ macro_rules! contracts {
 
 contracts! {
     GenerationProtocol, OrderedCandidateSelection, AcceptedSelection,
-    CandidateDescriptor, CandidateManifest, OrderedCapabilities,
-    OrderedDispatchBinding,
+    CandidateDescriptor, CandidateManifest,
 }

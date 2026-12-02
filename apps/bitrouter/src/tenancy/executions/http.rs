@@ -305,6 +305,9 @@ async fn submit(
         return Err(invalid());
     }
 
+    if crate::tenancy::http::retired_execution_body(&value) {
+        return Err(invalid());
+    }
     // Beta support for typed text generation uses no server-side tool loop.
     if value.get("tools").is_some()
         || value.get("background").and_then(serde_json::Value::as_bool) == Some(true)

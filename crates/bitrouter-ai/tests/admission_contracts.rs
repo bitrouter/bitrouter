@@ -350,24 +350,6 @@ fn resource_envelope_keeps_explicit_variants_and_operator_profile_ownership() ->
 }
 
 #[test]
-fn historical_ordered_binding_is_not_implicitly_upgraded_to_send_authority() -> TestResult {
-    use bitrouter_ai::tenancy::ordered::OrderedDispatchBinding;
-    // This former wire shape is deliberately not a new send-capable binding.
-    // Archive consumers must retain their historical codec and original bytes.
-    let historical = r#"{"Bitrouter-Tenancy-Version":"2","Bitrouter-Installation-Id":"installation","Bitrouter-Instance-Id":"instance","Bitrouter-Capability-Revision":"capability","Bitrouter-Execution-Revision":"execution","Bitrouter-Correlation-Id":"correlation","Bitrouter-Receipt-Mode":"strict","selection":{"schema_version":1,"route":{"owner_kind":"tenant","owner_id":"tenant","resource_kind":"route","resource_id":"route","revision_id":"revision"},"candidate_indices":[0]}}"#;
-    let rejected = serde_json::from_str::<OrderedDispatchBinding>(historical);
-    assert!(
-        rejected.is_err_and(|error| error.to_string().contains("missing field `admission_mode`"))
-    );
-    let mut explicit: Value = serde_json::from_str(historical)?;
-    explicit["selection"]["admission_mode"] = json!("legacy");
-    assert!(serde_json::from_value::<OrderedDispatchBinding>(explicit.clone()).is_err());
-    explicit["selection"]["admission_mode"] = json!("unprofiled");
-    serde_json::from_value::<OrderedDispatchBinding>(explicit)?.validate()?;
-    Ok(())
-}
-
-#[test]
 fn actual_profile_and_full_command_serializers_preserve_aggregate_byte_limits() -> TestResult {
     let maximum: AdmissionProfile = serde_json::from_value(json!({"schema_version":1,
         "rate":{"rate_group_id":"g".repeat(128),"member_rpm":u32::MAX},
