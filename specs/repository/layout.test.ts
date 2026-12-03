@@ -15,6 +15,20 @@ test("ownership follows a project and survives renaming its directory", () => {
     expect(checkLayout(snapshot(projectAt(name)))).toEqual([]);
 });
 
+test("a protocol declares its version at its entry even when verified elsewhere", () => {
+  const file = "specs/protocol/example/README.md";
+  const files = {
+    "specs/README.md": "[Example](protocol/example/README.md)",
+    "specs/protocol/example/contract.test.ts": "test('round trip', roundTrip);",
+    [file]: "Project ID: `sample`\nCoverage: [cases](contract.test.ts)",
+  };
+  expect(checkLayout(snapshot(files))).toContain(
+    `Protocol entry needs a versioned contract in its Status line: ${file}`,
+  );
+  files[file] += "\nStatus: proposed, `sample/1.0.0-beta.1`.";
+  expect(checkLayout(snapshot(files))).toEqual([]);
+});
+
 test("a package name or README filename alone cannot admit a design note", () => {
   const tree = snapshot({
     "Cargo.toml": '[workspace]\nmembers = ["crates/*"]',

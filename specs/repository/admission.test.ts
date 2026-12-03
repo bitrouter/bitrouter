@@ -38,7 +38,7 @@ test("two documents cannot own the same protocol identifier", () => {
 });
 
 test("migration debt can move but a new project cannot inherit an unrelated TODO", () => {
-  const rules = { "specs/repository/README.md": "Project ID: `repository`" };
+  const rules = { "specs/repository/README.md": "Project ID: `governance`" };
   const deferred =
     "Project ID: `existing`\nCoverage: TODO exercise denied input.";
   const before = snapshot({ ...rules, "specs/behavior/a/README.md": deferred });

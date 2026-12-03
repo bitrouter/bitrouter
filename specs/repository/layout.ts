@@ -22,6 +22,12 @@ export function projectRoot(file: string): string | undefined {
   return file.match(specRoot)?.[0];
 }
 
+export function contractIdentifier(markdown: string): string | undefined {
+  return /^Status:[^\n]*?`([a-z][a-z0-9-]*\/\d+\.\d+\.\d+(?:[-+][a-z0-9.+-]+)?)`/im.exec(
+    markdown,
+  )?.[1];
+}
+
 function links(markdown: string) {
   const targets: string[] = [];
   const anchors = new Set<string>();
@@ -189,6 +195,13 @@ export function checkLayout(tree: Tree): string[] {
     }
     if (ids.has(info.id)) errors.push(`Duplicate project ID: ${info.id}`);
     ids.add(info.id);
+    if (
+      root.startsWith("specs/protocol/") &&
+      !contractIdentifier(tree.read(info.entry))
+    )
+      errors.push(
+        `Protocol entry needs a versioned contract in its Status line: ${info.entry}`,
+      );
     if (info.deferred && root !== "specs/repository") continue;
     if (
       !info.evidence.length ||

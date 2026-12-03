@@ -1,17 +1,11 @@
-import { project, projectRoot } from "./layout";
+import { contractIdentifier, project, projectRoot } from "./layout";
 import type { Tree } from "./tree";
 
 export function contracts(tree: Tree) {
   const ids = new Map<string, string>();
   for (const file of tree.files) {
     if (!file.startsWith("specs/protocol/") || !file.endsWith(".md")) continue;
-    const status = tree
-      .read(file)
-      .split("\n")
-      .find((line) => line.startsWith("Status:"));
-    const identifier = status?.match(
-      /`([a-z][a-z0-9-]*\/\d+\.\d+\.\d+(?:[-+][a-z0-9.+-]+)?)`/i,
-    )?.[1];
+    const identifier = contractIdentifier(tree.read(file));
     if (!identifier) continue;
     if (ids.has(identifier))
       throw new Error(
@@ -80,7 +74,7 @@ export function admission(
 /** The initial migration may record inherited gaps. Later projects must bring evidence. */
 export function newlyDeferred(base: Tree, candidate: Tree): string[] {
   const before = inventory(base);
-  if (!before.has("repository")) return [];
+  if (![...base.files].some((path) => path.startsWith("specs/"))) return [];
   const errors: string[] = [];
   for (const [id, entry] of inventory(candidate)) {
     if (entry.deferred && !before.get(id)?.deferred) {
