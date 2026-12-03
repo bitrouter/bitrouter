@@ -96,7 +96,7 @@ impl Drop for OwnedChild {
 
 fn binary(name: &str) -> Result<PathBuf> {
     let path = PathBuf::from(std::env::var_os(name).with_context(|| format!(
-        "{name} is required when selecting this ignored acceptance test; see tests/fixtures/sdk_consumer/README.md"
+        "{name} is required when selecting this ignored acceptance test; see specs/behavior/packaged-gateway/README.md"
     ))?);
     ensure!(path.is_absolute(), "{name} must be an absolute path");
     ensure!(
@@ -425,7 +425,7 @@ async fn closed(address: SocketAddr) -> Result<()> {
 }
 
 #[tokio::test]
-#[ignore = "requires an unpacked gateway archive and a separately built SDK consumer; see fixtures/sdk_consumer/README.md"]
+#[ignore = "requires an unpacked gateway archive and a separately built SDK consumer; see specs/behavior/packaged-gateway/README.md"]
 async fn packaged_gateway_independent_sdk_consumer() -> Result<()> {
     // Never silently skip when explicitly selected, and never substitute the
     // workspace CARGO_BIN_EXE_bitrouter for the candidate archive's executable.

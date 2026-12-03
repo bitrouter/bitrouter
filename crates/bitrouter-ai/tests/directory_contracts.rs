@@ -115,7 +115,7 @@ fn directory_schema_matches_public_contract_and_preserves_required_nulls() -> Te
     let schema = schemars::schema_for!(DirectoryPageV1);
     let rendered = format!("{}\n", serde_json::to_string_pretty(&schema)?);
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../docs/specs/service-api/directory.schema.json");
+        .join("../../specs/protocol/service-api/directory.schema.json");
     if std::env::var("BITROUTER_BLESS").as_deref() == Ok("1") {
         std::fs::write(&path, &rendered)?;
     }

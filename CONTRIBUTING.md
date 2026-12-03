@@ -4,10 +4,14 @@ Thanks for your interest in contributing to BitRouter.
 
 This guide covers how to report bugs, request features, submit pull requests, and update the provider registry under [`registry/providers`](registry/providers).
 
+## Before every commit
+
+Read the [repository rules](specs/repository/README.md), review the staged diff against them and run `bun run test:repository`. Spec changes need one approval from the spec reviewers.
+
 ## Before You Start
 
 - Read the project introduction in [`README.md`](README.md)
-- Read the workspace architecture guide in [workspace architecture](docs/development/architecture.md)
+- Read the workspace architecture guide in [workspace architecture](DEVELOPMENT.md)
 - Check existing issues and pull requests before opening a new one
 
 ## Reporting Bugs
@@ -63,6 +67,8 @@ We prefer contributions that are:
 
 ## Updating Provider Support
 
+See the [registry contributor reference](https://github.com/bitrouter/bitrouter-docs/blob/main/docs/oss/registry.md) for feeds, identity reconciliation and publication.
+
 Public providers are defined as YAML files under [`registry/providers`](registry/providers) and generated into `dist/registry/`; BitRouter fetches that registry at runtime and caches it locally. The only compiled-in provider entry under `apps/bitrouter/providers/` is the official hosted gateway, which carries the local zero-config auth/transport defaults. Each registry provider declares how to talk to that upstream: its `api_base`, `api_protocol` data, `auth` scheme (bearer / header / oauth / native), billing class, and served models.
 
 ### Updating an existing provider
@@ -84,7 +90,7 @@ If the provider uses an already-supported wire protocol (Chat Completions, Respo
 4. For stateful auth (OAuth, token-exchange), add an `AuthApplier` in `apps/bitrouter/src/gateway/providers/` keyed by the `auth.handler` name and register it in `apps/bitrouter/src/assemble.rs::build_auth_appliers` (see `copilot`).
 5. Add or update tests, and update user-facing docs + the `/bitrouter` skill when the provider list or env vars change.
 
-If the provider needs a wire that isn't HTTP+JSON+SSE (a vendor SDK owning a binary framing) — rare, and no current registry provider needs it — see the `ApiProtocol::Custom` escape hatch in [`apps/bitrouter/src/gateway/model/protocol/mod.rs`](apps/bitrouter/src/gateway/model/protocol/mod.rs): add an `OutboundAdapter` + `Transport` in a standalone crate and register it on the dispatch executor. See [workspace architecture](docs/development/architecture.md) for where each layer lives.
+If the provider needs a wire that isn't HTTP+JSON+SSE (a vendor SDK owning a binary framing) — rare, and no current registry provider needs it — see the `ApiProtocol::Custom` escape hatch in [`apps/bitrouter/src/gateway/model/protocol/mod.rs`](apps/bitrouter/src/gateway/model/protocol/mod.rs): add an `OutboundAdapter` + `Transport` in a standalone crate and register it on the dispatch executor. See [workspace architecture](DEVELOPMENT.md) for where each layer lives.
 
 ## Questions and Discussion
 

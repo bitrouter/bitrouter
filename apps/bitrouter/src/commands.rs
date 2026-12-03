@@ -673,7 +673,7 @@ async fn choose_auth_method(
 ///
 /// # Why this names a login command, when the ACP path may not
 ///
-/// The ACP authentication guide (`docs/development/acp-authentication.md`)
+/// The ACP authentication guide (`specs/behavior/bro/acp-authentication.md`)
 /// forbids inventing a harness login command. The harness declares it or it is
 /// not offered. That rule governs
 /// the **agent-authentication** axis, and the ACP paths obey it: they read

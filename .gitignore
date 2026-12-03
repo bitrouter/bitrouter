@@ -28,13 +28,7 @@ temp
 .keys/
 skills/bitrouter-e2e-test/
 
-# Local working docs (design specs, plans, submissions) — not tracked
-/docs/superpowers/
 /.superpowers/
-
-# Protocol specifications are versioned contracts, not local working docs.
-!/docs/specs/
-!/docs/specs/**
 
 # Per-repo BitRouter state (session records, worktrees, runtime files)
 .bitrouter/

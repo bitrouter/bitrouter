@@ -206,7 +206,7 @@ fn defaults_schema_exposes_only_optional_nonnull_fields() -> TestResult {
     assert_eq!(schema["properties"]["seed"]["minimum"], json!(i64::MIN));
     assert_eq!(schema["properties"]["seed"]["maximum"], json!(i64::MAX));
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../docs/specs/service-api/generation-defaults.schema.json");
+        .join("../../specs/protocol/service-api/generation-defaults.schema.json");
     let rendered = serde_json::to_string_pretty(&schema)? + "\n";
     if std::env::var_os("BITROUTER_BLESS").is_some() {
         std::fs::write(&path, &rendered)?;

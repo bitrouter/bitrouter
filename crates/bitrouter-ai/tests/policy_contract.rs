@@ -5,7 +5,7 @@ use serde_json::json;
 #[test]
 fn published_policy_schema_matches_the_public_contract() -> Result<(), Box<dyn std::error::Error>> {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../docs/specs/policy/policy.schema.json");
+        .join("../../specs/protocol/policy/policy.schema.json");
     let published: serde_json::Value = serde_json::from_slice(&std::fs::read(path)?)?;
     assert_eq!(
         published,

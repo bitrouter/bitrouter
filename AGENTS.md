@@ -1,9 +1,8 @@
 # BitRouter Development Guidelines
 
-## Documents
+## Before every commit
 
-See [README](README.md), the [documentation policy](docs/DEVELOPMENT.md)
-and [workspace architecture](docs/development/architecture.md).
+Read [the repository rules](specs/repository/README.md), review the staged diff against them and run `bun run test:repository`. See [DEVELOPMENT.md](DEVELOPMENT.md) for the architecture.
 
 ## Guidelines
 
@@ -42,26 +41,7 @@ the listen port (`127.0.0.1:4356`), env var names (`GEMINI_API_KEY`, not
 
 ## Documentation
 
-All development and audit agents **MUST** follow the
-[documentation policy](docs/DEVELOPMENT.md#documentation-policy).
-`docs/specs/` is reserved for deliberately designed and reviewed,
-compatibility-sensitive configuration, artifact and API formats. Keep one
-canonical specification per object; do not create a spec per feature or
-transport. Update schemas/DTOs, examples and compatibility cases together.
-Beta status does not waive design or review. Implementation, architecture and
-boundary conventions belong in `docs/development/` and evolve with the code.
-Retain useful UX and operator instructions.
-
-**Audit references for necessity and correctness.** Preserve or consolidate
-necessary format and engineering documents, then update their consumers.
-Remove unnecessary references and their process-only surrounding text. Do not
-replace a deleted-document link with a Git-history URL just to keep it resolving,
-or strip link markup while leaving an unsupported citation. Check paths,
-anchors, inline filenames, source comments, generated descriptions, skills and
-build/test dependencies. Historical versions are referenced only for an actual
-compatibility or migration need. Do not add plans, progress ledgers, dated
-evidence or experiment outputs to tracked docs. Product documentation is
-authored in `bitrouter-docs`.
+Follow the [specification admission rules](specs/repository/README.md) for all documentation changes. Product guides are maintained in [bitrouter-docs](https://github.com/bitrouter/bitrouter-docs).
 
 1. **The docs site generates its supported-models table** from its committed
    catalog snapshot. Refreshing that snapshot reads the public `/v1/models`

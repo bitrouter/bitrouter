@@ -56,15 +56,17 @@ jobs:
               apps/bro/registry-dist/*) bro=true; registry=true ;;
               apps/bitrouter/registry-dist/*) gateway=true; registry=true ;;
               registry/*|dist/registry/*) registry=true ;;
-              docs/specs/*) shared=true ;;
-              docs/*|README.md|CHANGELOG.md|CONTRIBUTING.md|LICENSE) ;;
+              specs/protocol/*) shared=true ;;
+              specs/behavior/bro/*) bro=true ;;
+              specs/behavior/*) gateway=true ;;
+              specs/*|DEVELOPMENT.md|README.md|CHANGELOG.md|CONTRIBUTING.md|LICENSE) ;;
               # BRO's gateway client, endpoint and tool-loop adapters, plus the real two-product fixture.
               apps/bro/Cargo.toml|apps/bro/src/main.rs|apps/bro/src/gateway.rs|apps/bro/src/runner.rs|apps/bro/src/tree.rs|\
               apps/bro/src/acp.rs|apps/bro/src/acp/serve.rs|apps/bro/src/acp/serve/*|\
               apps/bitrouter/tests/product_process.rs|apps/bitrouter/tests/support/product_bro.rs|.github/scripts/ci-bro-sandbox.sh)
                 bro=true; gateway=true ;;
               apps/bro/*) bro=true ;;
-              helpers/behavior-upstream/*|tests/behavior/*) gateway=true ;;
+              helpers/behavior-upstream/*) gateway=true ;;
               apps/bitrouter/*|templates/*) gateway=true ;;
               *) shared=true ;;
             esac
@@ -84,10 +86,24 @@ jobs:
           "cargo-args=${cargo_args[*]}" >> "$GITHUB_OUTPUT"
   repository-hygiene:
     name: repository-hygiene
-    if: *ordinary-pr
     runs-on: ubuntu-latest
     steps:
     - uses: actions/checkout@v6
+      with:
+        fetch-depth: 0
+        persist-credentials: false
+    - uses: oven-sh/setup-bun@v2
+    - name: Check repository rules and summarize specification changes
+      env:
+        BASE_SHA: ${{ github.event.pull_request.base.sha }}
+      run: |
+        bun specs/repository/check.ts --trees "$BASE_SHA" HEAD
+        if git cat-file -e "$BASE_SHA:specs/repository/check.ts" 2>/dev/null &&
+           ! git diff --quiet "$BASE_SHA" HEAD -- specs/repository; then
+          trusted="$(mktemp -d)"
+          git archive "$BASE_SHA" specs/repository | tar -x -C "$trusted"
+          GITHUB_STEP_SUMMARY=/dev/null bun "$trusted/specs/repository/check.ts" --trees "$BASE_SHA" HEAD
+        fi
     - name: reject tracked files that match gitignore
       shell: bash
       run: |

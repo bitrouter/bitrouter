@@ -221,7 +221,7 @@ Collect the actual OTLP histograms after producer drain. `observe status` does
 not report p99 or prove receipt/export completeness. Receipt durations are first
 terminal queue to actual Durable publication, including retries; SQL COMMIT is
 also measured separately. A final downstream DONE remains a distinct acknowledgement.
-See `docs/RESOURCE_TENANCY_RECEIPT_LATENCY.md` in the source checkout for the
+See the [receipt latency guide](https://github.com/bitrouter/bitrouter-docs/blob/main/docs/oss/receipt-latency.md) for the
 finite histogram, cohort, export reconciliation and qualification requirements.
 Do not infer a20ms pass or any new production capability from enabling it.
 

@@ -1,0 +1,25 @@
+# Repository rules
+
+Before **every commit**, read these rules, review the staged diff and run `bun run test:repository`. The command checks the Git index, so stage new files and fixes before running it.
+
+## Documentation roles
+
+Keep the project introduction, contributor and agent instructions, changelog and short [architecture map](../../DEVELOPMENT.md) at the root. Tool-specific instruction aliases must point to the agent instructions. Cargo package readmes and distributed Agent Skills with their reference material belong with their consumers. Public API dependency lists are machine inputs. Operator manuals and research reports belong in the [product documentation repository](https://github.com/bitrouter/bitrouter-docs). Put development plans, logs and historical UX proposals in their issue or PR.
+
+The [specification index](../README.md) has three collections. Give each independently maintained protocol or behavior one project directory and README. Treat repository governance as one project. Keep supporting Markdown, schemas, examples, images and TS tests inside the owning project. Link supporting material from the project entry, directly or through other project pages. Keep test-only fixtures with their tests. Display assets at the root need an actual root README reference.
+
+Each project entry declares a stable `Project ID` and a `Coverage` line. Link the actual verification source there. A migrated project with deferred automation names the scenario and expected observation after `Coverage: TODO`. The initial migration may defer existing gaps. New projects and already verified projects must supply executable evidence. Keep the ID when moving a project. Each protocol declares its version and stability at the owning document. A project can own more than one versioned interface. Changes to generated schema, examples, consumers and compatibility cases belong in the same change.
+
+## Admission and review
+
+Every addition, revision, move or retirement under this tree goes to the spec reviewers. The PR describes the consumer, the observable obligation and why it belongs in this project. A new project must explain why an existing one cannot own it. For a semantic update, describe old and new outcomes, errors, defaults, both directions of compatibility and migration or rollback. Identify editorial changes explicitly. For retirement or a reduction in coverage, identify remaining consumers, the replacement or end of support, and the evidence a reviewer can use. A stable contract needed by a supported consumer stays available. Keep approved proposals distinguishable from shipped behavior.
+
+CI checks the candidate tree and summarizes changes from the base, including removed projects and verification. The automation App maintains the `spec-change` PR label. The default branch ruleset requires an approval from [spec reviewers](https://github.com/orgs/bitrouter/teams/spec-reviewers) for spec and admission workflow changes. A new reviewable push invalidates stale approvals. Removing a label cannot authorize a merge.
+
+Workspace release versions are independent from contract versions. When preparing a release, update the workspace requirements, plugin manifests, SDK consumer lockfiles, version-pinned examples and changelog together. Regenerate the configuration schema with `cargo run --locked -p dist-helper -- generate-schema`.
+
+Use [the product CI workflow](../../.github/workflows/ci.yml) for deterministic checks. The [release PR suite](../../.github/workflows/behavior-live.yml) owns packaging and live upstream tests. Keep the repository check independent of product builds and credentials.
+
+Project ID: `repository`
+
+Coverage: [layout rules](layout.test.ts) and [change classification](admission.test.ts).

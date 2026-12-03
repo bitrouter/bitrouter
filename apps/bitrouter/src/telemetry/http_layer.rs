@@ -28,8 +28,7 @@
 //!   re-attached on every poll of the wrapped future.
 //!
 //! `bitrouter::observe::http` is a pinned `RUST_LOG` selector for diagnostic
-//! DEBUG events. Filtering these events does not affect span export. See
-//! `docs/CLI.md`.
+//! DEBUG events. Filtering these events does not affect span export. See the [operator CLI reference](https://github.com/bitrouter/bitrouter-docs/blob/main/docs/oss/cli.md#logging-rust_log).
 //!
 //! Specs:
 //! - W3C Trace Context: <https://www.w3.org/TR/trace-context/>
@@ -70,7 +69,7 @@ impl<'a> Extractor for HeaderExtractor<'a> {
 /// clobber any other OpenTelemetry consumer in the process — so
 /// `global::tracer()` here would return a `NoopTracer` and drop every ingress
 /// span silently. The same provider-ownership constraint applies to the
-/// `tracing` bridge; see `docs/development/observability.md`.
+/// `tracing` bridge; see `specs/behavior/gateway/observability.md`.
 pub fn router_wrapper(
     exporter: &OtelExporter,
 ) -> impl Fn(Router) -> Router + Clone + Send + Sync + 'static {
@@ -144,7 +143,7 @@ async fn server_span(
     // The `target:` is pinned deliberately. Without it `tracing` derives the
     // target from `module_path!()`, so moving this file between crates or
     // modules would silently rename it, and `bitrouter::observe::http` is a
-    // documented operator-facing `RUST_LOG` selector (`docs/CLI.md`). Unlike
+    // documented operator-facing `RUST_LOG` selector. Unlike
     // the `tracing`-span implementation this replaced, suppressing it costs
     // only the diagnostic — never the span.
     tracing::debug!(

@@ -1,8 +1,8 @@
 name: PR
 
 on:
-  pull_request:
-    types: [opened, edited, reopened, synchronize]
+  pull_request_target:
+    types: [opened, edited, reopened, synchronize, ready_for_review]
 
 permissions:
   contents: read
@@ -19,10 +19,53 @@ jobs:
       startsWith(github.event.pull_request.head.ref, 'release-plz/')) }}
     runs-on: ubuntu-latest
     steps:
-      - uses: ytanikin/pr-conventional-commits@1.4.2
+      - uses: ytanikin/pr-conventional-commits@b72758283dcbee706975950e96bc4bf323a8d8c0 # v1.4.2
         with:
           task_types: '["feat","fix","docs","test","ci","refactor","perf","chore","revert"]'
           add_label: true
           add_scope_label: false
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  spec-label:
+    name: synchronize spec-change label
+    runs-on: ubuntu-latest
+    permissions: {}
+    concurrency:
+      group: spec-label-${{ github.event.pull_request.number }}
+      cancel-in-progress: true
+    steps:
+      - uses: actions/create-github-app-token@v2
+        id: app
+        with:
+          app-id: ${{ secrets.APP_ID }}
+          private-key: ${{ secrets.APP_PRIVATE_KEY }}
+          permission-contents: read
+          permission-pull-requests: write
+      - name: Reconcile label from the current PR diff
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          NUMBER: ${{ github.event.pull_request.number }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          pr="repos/$GITHUB_REPOSITORY/pulls/$NUMBER"
+          issue="repos/$GITHUB_REPOSITORY/issues/$NUMBER"
+          current="$(gh api "$pr")"
+          head="$(jq -r .head.sha <<< "$current")"
+          base="$(jq -r .base.sha <<< "$current")"
+          ancestor="$(gh api "repos/$GITHUB_REPOSITORY/compare/$base...$head?per_page=1" --jq .merge_base_commit.sha)"
+          # Directory tree IDs cover all descendant names and contents, including deletions.
+          # Comparing against the merge base gives the PR diff even after main advances.
+          spec_tree() {
+            gh api "repos/$GITHUB_REPOSITORY/git/trees/$1" |
+              jq -er 'if .truncated then error("incomplete root tree") else
+                ([.tree[] | select(.path == "specs") | .sha][0] // "absent") end'
+          }
+          old="$(spec_tree "$ancestor")"
+          new="$(spec_tree "$head")"
+          if [[ "$old" != "$new" ]]; then
+            gh api --method POST "$issue/labels" -f 'labels[]=spec-change' --silent
+          elif jq -e 'any(.labels[]; .name == "spec-change")' <<< "$current" > /dev/null; then
+            gh api --method DELETE "$issue/labels/spec-change" --silent
+          fi
