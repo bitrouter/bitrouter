@@ -6,13 +6,13 @@
 
 use std::sync::{Arc, Mutex, MutexGuard};
 
+use bitrouter_ai::executions::FinishReason;
 use bitrouter_ai::tenancy::{
     authority::{OwnerKind, ResourceKind},
     configuration::ResourceRef,
     execution::{Attempt, Outcome, Target, Usage},
     identity::{AttemptId, ExecutionId, InstallationId},
     operation::DispatchState,
-    usage_evidence::Finish,
     validation::Validate,
 };
 use sha2::{Digest, Sha256};
@@ -215,8 +215,8 @@ struct Entry {
     evidence: Evidence,
     terminal_observed: bool,
     /// Latest finish read from an original provider payload; committed only
-    /// with a validated terminal when the usage evidence document is built.
-    finish: Finish,
+    /// with a validated terminal when the journal is frozen.
+    finish: Option<FinishReason>,
     live: bool,
     ordinal: Option<u16>,
 }
@@ -265,6 +265,8 @@ pub(crate) struct Frozen {
     pub(crate) dispatch: DispatchState,
     /// Same order as attempts; status is classification evidence, not diagnostic text.
     pub(crate) http_statuses: Vec<Option<u16>>,
+    /// Same order as attempts; provider finishes committed with validated terminals.
+    pub(crate) finishes: Vec<Option<FinishReason>>,
     pub(crate) candidate_ordinals: Vec<Option<u16>>,
     pub(crate) usage_evidence: super::usage_evidence::Snapshot,
 }
@@ -396,7 +398,7 @@ impl Journal {
             status: None,
             evidence: Evidence::default(),
             terminal_observed: false,
-            finish: Finish::Absent,
+            finish: None,
             live: true,
             ordinal: stamp.ordinal,
         });
@@ -501,6 +503,7 @@ impl Journal {
         entries.sort_by_key(|entry| entry.order);
         let mut attempts = Vec::with_capacity(entries.len());
         let mut statuses = Vec::with_capacity(entries.len());
+        let mut finishes = Vec::with_capacity(entries.len());
         let mut candidate_ordinals = Vec::with_capacity(entries.len());
         let mut dispatch = DispatchState::NotStarted;
         for entry in entries {
@@ -521,6 +524,13 @@ impl Journal {
                 native_usage: evidence.native_usage,
             });
             statuses.push(entry.status);
+            // A disconnect before a validated terminal leaves the finish
+            // unobserved; every validated failure is a provider error terminal.
+            finishes.push(match (entry.terminal_observed, outcome) {
+                (true, Outcome::Failed) => Some(FinishReason::Error),
+                (true, Outcome::Completed) => entry.finish,
+                _ => None,
+            });
             candidate_ordinals.push(entry.ordinal);
         }
         let usage = match &self.ordered {
@@ -535,18 +545,13 @@ impl Journal {
             .filter(|entry| entry.terminal_observed)
             .map(|entry| entry.id.clone())
             .collect();
-        usage_evidence.finishes = state
-            .slots
-            .iter()
-            .flatten()
-            .map(|entry| (entry.id.clone(), entry.finish))
-            .collect();
         Ok(Frozen {
             owner: self.owner.clone(),
             attempts,
             usage,
             dispatch,
             http_statuses: statuses,
+            finishes,
             candidate_ordinals,
             usage_evidence,
         })
@@ -702,7 +707,7 @@ impl AttemptPermit {
 
     /// Record a finish read from an original provider payload. A validated
     /// terminal is final: later payloads cannot rewrite its finish.
-    pub(crate) fn observe_finish(&mut self, finish: Finish) -> Result<(), Error> {
+    pub(crate) fn observe_finish(&mut self, finish: Option<FinishReason>) -> Result<(), Error> {
         self.edit(|entry| {
             if !entry.terminal_observed {
                 entry.finish = finish;

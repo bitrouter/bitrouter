@@ -177,6 +177,7 @@ fn unknown(id: &str) -> Result<Candidate> {
         Disposition {
             dispatch: DispatchState::Unknown,
             statuses: vec![],
+            finishes: Vec::new(),
             auxiliary_digest: None,
         },
     )

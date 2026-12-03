@@ -5,8 +5,8 @@ use bitrouter_ai::tenancy::{
         AcceptedSelection, CandidateManifest, GenerationProtocol, OrderedCandidateSelection,
     },
     usage_evidence::{
-        AttemptEvidence, Capture, Dimension, Estimation, Finish, Frame, Protocol, Quantity,
-        Semantics, Source,
+        AttemptEvidence, Capture, Dimension, Estimation, Frame, Protocol, Quantity, Semantics,
+        Source,
     },
     usage_evidence::{EvidenceBudget, ExecutionUsageEvidence},
     validation::Validate,
@@ -102,7 +102,6 @@ fn evidence(receipt: &ExecutionReceipt) -> ExecutionUsageEvidence {
                 target: a.target.clone(),
                 outcome: a.outcome,
                 terminal_observed: false,
-                finish: Some(Finish::Absent),
             })
             .collect(),
         frames: vec![],
@@ -133,22 +132,14 @@ fn valid<T: DeserializeOwned + Validate>(value: Value) -> bool {
     serde_json::from_value::<T>(value).is_ok_and(|value| value.validate().is_ok())
 }
 fn strict_object<T: Serialize + DeserializeOwned>(value: &T) -> TestResult {
-    strict_object_with_optional(value, &[])
-}
-/// Like `strict_object`, but `optional` keys may be omitted (never null).
-fn strict_object_with_optional<T: Serialize + DeserializeOwned>(
-    value: &T,
-    optional: &[&str],
-) -> TestResult {
     let value = serde_json::to_value(value)?;
     let object = value.as_object().ok_or("object")?;
     assert!(serde_json::from_value::<T>(value.clone()).is_ok());
     for key in object.keys() {
         let mut missing = value.clone();
         missing.as_object_mut().ok_or("object")?.remove(key);
-        assert_eq!(
-            serde_json::from_value::<T>(missing).is_ok(),
-            optional.contains(&key.as_str()),
+        assert!(
+            serde_json::from_value::<T>(missing).is_err(),
             "missing {key}"
         );
         if !object[key].is_null() && key != "candidate_index" {

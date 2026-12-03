@@ -119,6 +119,7 @@ pub(super) async fn seed_prepared(fixture: &mut Fixture, rows: usize) -> Result<
             receipts::Disposition {
                 dispatch: DispatchState::Started,
                 statuses: vec![Some(200)],
+                finishes: Vec::new(),
                 auxiliary_digest: None,
             },
         )?;

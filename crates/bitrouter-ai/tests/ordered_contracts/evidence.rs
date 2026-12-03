@@ -54,8 +54,7 @@ fn strict_evidence_fields_schema_and_no_auxiliary_linkage() -> TestResult {
     let mut evidence = evidence(&receipt);
     evidence.frames.push(frame(&receipt, 0, 0));
     strict_object(&evidence)?;
-    // Documents captured before finish capture omit it; present, it is never null.
-    strict_object_with_optional(&evidence.attempts[0], &["finish"])?;
+    strict_object(&evidence.attempts[0])?;
     strict_object(&evidence.frames[0])?;
     // Quantity validation belongs to its frame, including the invalid marker.
     let baseline = serde_json::to_value(&evidence)?;

@@ -112,16 +112,6 @@ wire_enum! { /// Numeric units are encoded in each closed dimension name.
         CacheWriteFiveMinuteTokens, /// One-hour cache creation tokens.
         CacheWriteOneHourTokens }
 }
-wire_enum! { /// Closed provider finish reason of one physical attempt; never a provider string.
-    Finish { /// Natural stop, including a matched stop sequence.
-        Stop, /// Output token limit reached.
-        Length, /// Stopped to emit client tool calls.
-        ToolCalls, /// Provider content filter or refusal.
-        ContentFilter, /// Provider-reported error terminal, including a mid-stream error event.
-        Error, /// A provider reason outside this closed set.
-        Other, /// No provider finish reason was observed for this attempt.
-        Absent }
-}
 wire_enum! { /// Evidence retention, independent of invocation outcome.
     Capture { /// Capture was installed for this execution.
         Captured, /// Capture was installed, but original observations were lost at recovery.
@@ -250,22 +240,6 @@ pub struct AttemptEvidence {
     pub outcome: Outcome,
     /// Whether the protocol completion boundary was observed.
     pub terminal_observed: bool,
-    /// Provider finish reason, recorded only with a validated terminal. Omitted
-    /// only by documents captured before finish capture, never by a current producer.
-    #[serde(
-        default,
-        deserialize_with = "present_finish",
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub finish: Option<Finish>,
-}
-
-// Absence is the only legacy encoding; an explicit null would not re-encode
-// to the same bytes, so a present `finish` must be a closed value.
-fn present_finish<'de, D: serde::Deserializer<'de>>(
-    deserializer: D,
-) -> Result<Option<Finish>, D::Error> {
-    Finish::deserialize(deserializer).map(Some)
 }
 
 /// Original observations bound to the immutable receipt and its dispatch.
@@ -512,26 +486,10 @@ pub(super) fn validate_observations(
     attempts: &[AttemptEvidence],
     frames: &[Frame],
 ) -> Result<(), ValidationError> {
-    require(
-        attempts.iter().all(|a| a.finish.is_some()) || attempts.iter().all(|a| a.finish.is_none()),
-        "attempt finish capture",
-    )?;
     for attempt in attempts {
         if let Some(target) = &attempt.target {
             target.validate()?;
         }
-        // A finish is committed only with a validated terminal, and every validated
-        // failure is a provider error terminal. Completion does not constrain the
-        // finish beyond that; current producers record `error` only with failure.
-        require(
-            attempt.finish.is_none_or(|finish| {
-                (attempt.terminal_observed || finish == Finish::Absent)
-                    && (!attempt.terminal_observed
-                        || attempt.outcome != Outcome::Failed
-                        || finish == Finish::Error)
-            }),
-            "attempt finish terminal",
-        )?;
         require(
             !attempt.terminal_observed
                 || matches!(attempt.outcome, Outcome::Completed | Outcome::Failed),

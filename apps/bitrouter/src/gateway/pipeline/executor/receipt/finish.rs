@@ -5,26 +5,26 @@
 //! reason and client tool calls) are read here directly.
 
 use crate::gateway::model::protocol::{chat_completions, messages};
-use bitrouter_ai::{tenancy::usage_evidence::Finish, types::FinishReason};
+use bitrouter_ai::{executions::FinishReason as Finish, types::FinishReason};
 use serde_json::Value;
 
-fn closed(reason: Option<FinishReason>) -> Finish {
-    match reason {
-        None => Finish::Absent,
-        Some(FinishReason::Stop) => Finish::Stop,
-        Some(FinishReason::Length) => Finish::Length,
-        Some(FinishReason::ToolCalls) => Finish::ToolCalls,
-        Some(FinishReason::ContentFilter) => Finish::ContentFilter,
-        Some(FinishReason::Error(_)) => Finish::Error,
-        Some(FinishReason::Other(_)) => Finish::Other,
-    }
+/// An unspecified canonical reason is unobserved, never a closed value.
+fn closed(reason: Option<FinishReason>) -> Option<Finish> {
+    Some(match reason? {
+        FinishReason::Stop => Finish::Stop,
+        FinishReason::Length => Finish::Length,
+        FinishReason::ToolCalls => Finish::ToolCalls,
+        FinishReason::ContentFilter => Finish::ContentFilter,
+        FinishReason::Error(_) => Finish::Error,
+        FinishReason::Other(_) => Finish::Other,
+    })
 }
 
 /// A present non-string reason is still a provider reason outside the closed set.
-fn reason(value: &Value, map: impl FnOnce(&str) -> Finish) -> Option<Finish> {
+fn reason(value: &Value, map: impl FnOnce(&str) -> Option<Finish>) -> Option<Finish> {
     match value {
         Value::Null => None,
-        Value::String(reason) => Some(map(reason)),
+        Value::String(reason) => map(reason),
         _ => Some(Finish::Other),
     }
 }
@@ -54,36 +54,38 @@ pub(super) fn messages(holder: &Value) -> Option<Finish> {
 /// Responses terminal `status`, its `incomplete_details.reason`, and client tool calls.
 /// <https://developers.openai.com/api/reference/resources/responses>
 pub(super) fn responses(response: &Value) -> Option<Finish> {
-    reason(response.get("status")?, |status| match status {
-        "completed" => {
-            let tool_calls = response
-                .get("output")
-                .and_then(Value::as_array)
-                .is_some_and(|output| {
-                    output.iter().any(|item| {
-                        matches!(
-                            item.get("type").and_then(Value::as_str),
-                            Some("function_call" | "custom_tool_call")
-                        )
-                    })
-                });
-            if tool_calls {
-                Finish::ToolCalls
-            } else {
-                Finish::Stop
+    reason(response.get("status")?, |status| {
+        Some(match status {
+            "completed" => {
+                let tool_calls = response
+                    .get("output")
+                    .and_then(Value::as_array)
+                    .is_some_and(|output| {
+                        output.iter().any(|item| {
+                            matches!(
+                                item.get("type").and_then(Value::as_str),
+                                Some("function_call" | "custom_tool_call")
+                            )
+                        })
+                    });
+                if tool_calls {
+                    Finish::ToolCalls
+                } else {
+                    Finish::Stop
+                }
             }
-        }
-        "incomplete" => match response
-            .get("incomplete_details")
-            .and_then(|details| details.get("reason"))
-            .and_then(Value::as_str)
-        {
-            Some("max_output_tokens") => Finish::Length,
-            Some("content_filter") => Finish::ContentFilter,
+            "incomplete" => match response
+                .get("incomplete_details")
+                .and_then(|details| details.get("reason"))
+                .and_then(Value::as_str)
+            {
+                Some("max_output_tokens") => Finish::Length,
+                Some("content_filter") => Finish::ContentFilter,
+                _ => Finish::Other,
+            },
+            "failed" => Finish::Error,
             _ => Finish::Other,
-        },
-        "failed" => Finish::Error,
-        _ => Finish::Other,
+        })
     })
 }
 

@@ -179,7 +179,9 @@ async fn named_chat_releases_capacity_with_the_response_body_unpolled() -> Resul
     let occupied = start.elapsed();
 
     let client = GatewayClient::new(&h.base, Some(secret))?;
-    let execution = client.get_execution(TEST_ID).await?;
+    let execution = client
+        .get_execution(TEST_ID, bitrouter_ai::executions::Version::Beta1)
+        .await?;
     let receipt = execution.receipt.context("durable original receipt")?;
     ensure!(execution.state == State::Succeeded && receipt.attempts.len() == 1);
     ensure!(h.calls.load(Ordering::SeqCst) == 1);

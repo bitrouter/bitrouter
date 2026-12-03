@@ -19,21 +19,36 @@ macro_rules! strict_strings {
     };
 }
 
-/// The exact version implemented by these wire types.
+/// The initial wire version, selected when a read names no version.
 pub const SPEC_VERSION: &str = "executions/1.0.0-beta.1";
+/// The wire version that adds each attempt's `finish_reason`.
+pub const SPEC_VERSION_BETA2: &str = "executions/1.0.0-beta.2";
 /// HTTP collection, relative to the service prefix.
 pub const PATH: &str = "v1beta/executions";
 
-/// The supported wire version. Other beta versions fail deserialization.
+/// A supported wire version. Other beta versions fail deserialization.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
 pub enum Version {
     /// Initial caller-addressed wire contract.
     #[default]
     #[serde(rename = "executions/1.0.0-beta.1")]
     Beta1,
+    /// Adds each attempt's closed provider `finish_reason`.
+    #[serde(rename = "executions/1.0.0-beta.2")]
+    Beta2,
 }
 
-strict_strings!(Version, SPEC_VERSION => Beta1);
+strict_strings!(Version, SPEC_VERSION => Beta1, SPEC_VERSION_BETA2 => Beta2);
+
+impl Version {
+    /// The exact contract identifier.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Beta1 => SPEC_VERSION,
+            Self::Beta2 => SPEC_VERSION_BETA2,
+        }
+    }
+}
 
 /// Test whether an ID can be sent as one literal path segment.
 pub fn valid_id(id: &str) -> bool {
@@ -231,6 +246,10 @@ impl View {
                 Some(receipt) => self.state == State::from(receipt.state) && receipt.matches(id),
                 None => matches!(self.state, State::Accepted | State::Running | State::Fenced),
             }
+            && self
+                .receipt
+                .as_ref()
+                .is_none_or(|receipt| receipt.spec_version == self.spec_version)
     }
 }
 
@@ -261,6 +280,7 @@ impl Receipt {
                 !attempt.attempt_id.is_empty()
                     && !attempt.deployment.is_empty()
                     && attempts.insert(attempt.attempt_id.as_str())
+                    && attempt.finish_matches(self.spec_version)
             })
             && (self.state != Outcome::Succeeded
                 || self
@@ -283,7 +303,52 @@ pub struct Attempt {
     /// Qualified usage, if any.
     #[serde(deserialize_with = "nullable")]
     pub usage: Option<Usage>,
+    /// Beta.2 only: the provider finish committed with a validated terminal,
+    /// or `Some(None)` (wire `null`) when none was observed. Beta.1 omits it.
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub finish_reason: Option<Option<FinishReason>>,
 }
+
+impl Attempt {
+    /// Beta.2 carries `finish_reason` on every attempt and beta.1 on none. An
+    /// error finish is a failed terminal; an unknown outcome observed no terminal.
+    fn finish_matches(&self, version: Version) -> bool {
+        match (version, self.finish_reason) {
+            (Version::Beta1, None) => true,
+            (Version::Beta2, Some(None)) => true,
+            (Version::Beta2, Some(Some(FinishReason::Error))) => self.outcome == Outcome::Failed,
+            (Version::Beta2, Some(Some(_))) => {
+                matches!(self.outcome, Outcome::Succeeded | Outcome::Failed)
+            }
+            _ => false,
+        }
+    }
+}
+
+/// A provider's finish reason, normalized to a closed set. Provider strings
+/// and error text are never carried.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FinishReason {
+    /// Natural completion or a stop sequence.
+    Stop,
+    /// The output token limit was reached.
+    Length,
+    /// The model requested tool calls.
+    ToolCalls,
+    /// Output was withheld or stopped by a content policy.
+    ContentFilter,
+    /// The provider reported a terminal error.
+    Error,
+    /// Any other provider reason.
+    Other,
+}
+
+strict_strings!(FinishReason, "stop" => Stop, "length" => Length, "tool_calls" => ToolCalls, "content_filter" => ContentFilter, "error" => Error, "other" => Other);
 
 /// Source of qualified usage counts.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -523,7 +588,7 @@ mod tests {
     fn version_is_an_exact_string() {
         for version in [
             r#"{"executions/1.0.0-beta.1":null}"#,
-            r#""executions/1.0.0-beta.2""#,
+            r#""executions/1.0.0-beta.3""#,
             "null",
         ] {
             assert!(
@@ -531,6 +596,55 @@ mod tests {
                     .is_err()
             );
         }
+    }
+
+    #[test]
+    fn beta2_receipts_carry_a_closed_finish_on_every_attempt() -> Result<(), serde_json::Error> {
+        let receipt = |version: &str, attempts: &str| {
+            serde_json::from_str::<Receipt>(&format!(
+                r#"{{"spec_version":"{version}","execution_id":"ex","revision":1,"state":"failed","attempts":[{attempts}]}}"#
+            ))
+        };
+        let attempt = |extra: &str| {
+            format!(
+                r#"{{"attempt_id":"a","deployment":"d","outcome":"failed","usage":null{extra}}}"#
+            )
+        };
+        let beta2 = receipt(SPEC_VERSION_BETA2, &attempt(r#","finish_reason":"error""#))?;
+        assert!(beta2.matches("ex"));
+        assert_eq!(
+            beta2.attempts[0].finish_reason,
+            Some(Some(FinishReason::Error))
+        );
+        assert!(serde_json::to_string(&beta2)?.contains(r#""finish_reason":"error""#));
+        let unobserved = receipt(SPEC_VERSION_BETA2, &attempt(r#","finish_reason":null"#))?;
+        assert!(unobserved.matches("ex"));
+        assert!(serde_json::to_string(&unobserved)?.contains(r#""finish_reason":null"#));
+        // Beta.2 requires the field; beta.1 never carries it.
+        assert!(!receipt(SPEC_VERSION_BETA2, &attempt(""))?.matches("ex"));
+        assert!(!receipt(SPEC_VERSION, &attempt(r#","finish_reason":null"#))?.matches("ex"));
+        let beta1 = receipt(SPEC_VERSION, &attempt(""))?;
+        assert!(beta1.matches("ex") && !serde_json::to_string(&beta1)?.contains("finish_reason"));
+        // Provider strings never cross the closed set.
+        assert!(
+            receipt(
+                SPEC_VERSION_BETA2,
+                &attempt(r#","finish_reason":"end_turn""#)
+            )
+            .is_err()
+        );
+        let stop = attempt(r#","finish_reason":"stop""#).replace("failed", "unknown");
+        assert!(!receipt(SPEC_VERSION_BETA2, &stop)?.matches("ex"));
+        let error = attempt(r#","finish_reason":"error""#).replace("failed", "succeeded");
+        assert!(!receipt(SPEC_VERSION_BETA2, &error)?.matches("ex"));
+        let view = View {
+            spec_version: Version::Beta1,
+            execution_id: "ex".into(),
+            state: State::Failed,
+            receipt: Some(beta2),
+        };
+        assert!(!view.matches("ex"));
+        Ok(())
     }
 
     #[test]

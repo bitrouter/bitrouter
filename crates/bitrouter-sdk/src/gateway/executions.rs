@@ -4,7 +4,7 @@ use std::pin::Pin;
 
 use bitrouter_ai::executions::{
     FenceRequest, Output, OutputData, PATH, Page, Protocol, Receipt, SPEC_VERSION, Submission,
-    View, valid_id,
+    Version, View, valid_id,
 };
 use futures_core::Stream;
 use futures_util::StreamExt;
@@ -170,6 +170,7 @@ impl GatewayClient {
             events: decode(
                 response,
                 id.to_owned(),
+                submission.spec_version,
                 submission.input.protocol,
                 stream,
                 self.options.max_event_bytes,
@@ -178,20 +179,26 @@ impl GatewayClient {
         }))
     }
 
-    /// Get the latest state of a named execution using current read authority.
+    /// Get the latest state of a named execution in the given wire version,
+    /// using current read authority. Beta.2 adds each attempt's `finish_reason`.
     ///
     /// # Errors
     ///
     /// Returns a client error on invalid ID, invalid response, or service/transport failure.
-    pub async fn get_execution(&self, id: &str) -> Result<View> {
+    pub async fn get_execution(&self, id: &str, version: Version) -> Result<View> {
+        let mut url = self.execution_url(id)?;
+        if version != Version::Beta1 {
+            url.query_pairs_mut()
+                .append_pair("spec_version", version.as_str());
+        }
         let response = self
             .http
-            .get(self.execution_url(id)?)
+            .get(url)
             .header(header::ACCEPT, "application/json")
             .send()
             .await
             .map_err(ClientError::transport)?;
-        self.execution_view(id, response).await
+        self.execution_view(id, version, response).await
     }
 
     /// Prevent first admission of this execution ID, or return the original admission's state.
@@ -199,7 +206,7 @@ impl GatewayClient {
     /// # Errors
     ///
     /// Returns a client error on invalid ID, invalid response, or service/transport failure.
-    pub async fn fence_execution(&self, id: &str) -> Result<View> {
+    pub async fn fence_execution(&self, id: &str, version: Version) -> Result<View> {
         if !valid_id(id) {
             return Err(ClientError::Request("invalid execution ID").into());
         }
@@ -207,11 +214,13 @@ impl GatewayClient {
             .http
             .put(self.url(&format!("{PATH}/{id}/fence"))?)
             .header(header::ACCEPT, "application/json")
-            .json(&FenceRequest::default())
+            .json(&FenceRequest {
+                spec_version: version,
+            })
             .send()
             .await
             .map_err(ClientError::transport)?;
-        self.execution_view(id, response).await
+        self.execution_view(id, version, response).await
     }
 
     /// Read independently authorized lifecycle evidence after an execution.
@@ -270,10 +279,11 @@ impl GatewayClient {
         let page: Page = read_json(response, self.options.max_response_bytes).await?;
         if page.next_cursor.is_empty()
             || page.items.len() > usize::from(limit)
-            || !page
-                .items
-                .iter()
-                .all(|item| valid_id(&item.execution_id) && item.matches(&item.execution_id))
+            || !page.items.iter().all(|item| {
+                item.spec_version == page.spec_version
+                    && valid_id(&item.execution_id)
+                    && item.matches(&item.execution_id)
+            })
         {
             return Err(ClientError::Response("invalid execution feed page").into());
         }
@@ -287,9 +297,9 @@ impl GatewayClient {
         Ok(self.url(&format!("{PATH}/{id}"))?)
     }
 
-    async fn execution_view(&self, id: &str, response: Response) -> Result<View> {
+    async fn execution_view(&self, id: &str, version: Version, response: Response) -> Result<View> {
         let view: View = read_json(response, self.options.max_response_bytes).await?;
-        if !view.matches(id) {
+        if view.spec_version != version || !view.matches(id) {
             return Err(ClientError::Response("invalid execution view").into());
         }
         Ok(view)
@@ -333,6 +343,7 @@ fn validate_location(response: &Response, url: &Url, id: &str) -> Result<()> {
 fn decode(
     response: Response,
     id: String,
+    version: Version,
     protocol: Protocol,
     stream: bool,
     event_limit: usize,
@@ -372,7 +383,7 @@ fn decode(
                         }
                         let facts: Receipt = serde_json::from_str(&frame.data)
                             .map_err(|_| ClientError::Response("invalid execution receipt envelope"))?;
-                        if !facts.matches(&id) {
+                        if facts.spec_version != version || !facts.matches(&id) {
                             Err(ClientError::Response("invalid execution receipt identity or facts"))?;
                         }
                         receipt = true;

@@ -1,9 +1,14 @@
-//! Provider finish reasons through the real decoders into durable usage evidence.
-use super::{text_tokens::evidence, *};
-use bitrouter_ai::tenancy::{
-    execution::Outcome,
-    usage_evidence::{ExecutionUsageEvidence, Finish},
+//! Provider finish reasons through the real decoders into durable receipts,
+//! read back through Executions beta.2 inline and by GET.
+use super::*;
+use bitrouter_ai::executions::{
+    FinishReason as Finish, Outcome, Receipt, State, Submission, Version, View,
 };
+use bitrouter_sdk::gateway::{
+    GatewayClient,
+    executions::{Event, Submitted},
+};
+use futures::StreamExt;
 
 fn sse(events: &[Value], named: bool) -> Result<String> {
     Ok(events
@@ -100,24 +105,41 @@ fn responses_stream(status: &str, incomplete: Option<&str>) -> Result<String> {
     )
 }
 
-async fn observed(protocol: &str, stream: bool, body: String) -> Result<(Outcome, Option<Finish>)> {
+/// Submit once as beta.2 and return the attempt's committed facts. The inline
+/// receipt, when the stream delivers one, equals the receipt read by GET.
+async fn executed(protocol: &str, stream: bool, body: String) -> Result<(Outcome, Option<Finish>)> {
     let harness = Harness::with_reply(protocol, StatusCode::OK, body, stream, None).await?;
     let result: Result<(Outcome, Option<Finish>)> = async {
-        let client = Harness::client(false)?;
-        let response = harness.send(&client).send().await?;
-        let id = execution_id(&response)?;
-        let _ = response.bytes().await;
-        let receipt = harness.receipt(&client, &id).await?;
+        let client = GatewayClient::new(&harness.base, harness.credential.secret.as_deref())?;
+        let request: Submission = serde_json::from_value(json!({
+            "spec_version": "executions/1.0.0-beta.2",
+            "routing": {"policy": harness.revision.revision_id},
+            "input": {"protocol": protocol, "body": harness.request}
+        }))?;
+        let Submitted::Opened(mut events) =
+            client.put_execution("ex_finish", &request, None).await?
+        else {
+            anyhow::bail!("expected first submission");
+        };
+        let mut inline = None;
+        // A native error without a terminal event ends the stream early; the
+        // committed receipt is then recovered by GET.
+        while let Some(Ok(event)) = tokio::time::timeout(TIMEOUT, events.next()).await? {
+            if let Event::Receipt(receipt) = event {
+                inline = Some(receipt);
+            }
+        }
+        let view = settled(&client, "ex_finish", Version::Beta2).await?;
+        let receipt = view.receipt.context("terminal receipt")?;
+        ensure!(inline.as_ref().is_none_or(|inline| inline == &receipt));
         ensure!(receipt.attempts.len() == 1);
-        let document: ExecutionUsageEvidence =
-            serde_json::from_slice(&evidence(&harness, &id).await?)?;
-        document.validate_against(&receipt)?;
-        let attempt = &document.attempts[0];
-        ensure!(
-            attempt.finish.is_none_or(|finish| finish == Finish::Absent)
-                || attempt.terminal_observed
-        );
-        Ok((receipt.attempts[0].outcome, attempt.finish))
+        let legacy = settled(&client, "ex_finish", Version::Beta1).await?;
+        ensure!(legacy.receipt.as_ref() == Some(&as_beta1(&receipt)));
+        let attempt = &receipt.attempts[0];
+        Ok((
+            attempt.outcome,
+            attempt.finish_reason.context("beta.2 finish")?,
+        ))
     }
     .await;
     let stopped = harness.fixture.service.shutdown().await;
@@ -126,14 +148,37 @@ async fn observed(protocol: &str, stream: bool, body: String) -> Result<(Outcome
     Ok(observed)
 }
 
+async fn settled(client: &GatewayClient, id: &str, version: Version) -> Result<View> {
+    let deadline = tokio::time::Instant::now() + TIMEOUT;
+    loop {
+        let view = client.get_execution(id, version).await?;
+        ensure!(view.spec_version == version);
+        if !matches!(view.state, State::Accepted | State::Running) {
+            return Ok(view);
+        }
+        ensure!(tokio::time::Instant::now() < deadline, "receipt pending");
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+}
+
+/// The same committed facts in the beta.1 wire, which never carries a finish.
+fn as_beta1(receipt: &Receipt) -> Receipt {
+    let mut legacy = receipt.clone();
+    legacy.spec_version = Version::Beta1;
+    for attempt in &mut legacy.attempts {
+        attempt.finish_reason = None;
+    }
+    legacy
+}
+
 #[tokio::test]
-async fn chat_finish_reasons_reach_evidence_for_json_and_sse() -> Result<()> {
-    use Outcome::{Completed, Failed};
+async fn chat_finish_reasons_reach_beta2_receipts_for_json_and_sse() -> Result<()> {
+    use Outcome::{Failed, Succeeded};
     for (finish, outcome, expected) in [
-        ("stop", Completed, Finish::Stop),
-        ("length", Completed, Finish::Length),
-        ("content_filter", Completed, Finish::ContentFilter),
-        ("provider_specific", Completed, Finish::Other),
+        ("stop", Succeeded, Finish::Stop),
+        ("length", Succeeded, Finish::Length),
+        ("content_filter", Succeeded, Finish::ContentFilter),
+        ("provider_specific", Succeeded, Finish::Other),
         // An HTTP 200 error finish is a failed provider terminal.
         ("error", Failed, Finish::Error),
     ] {
@@ -143,7 +188,7 @@ async fn chat_finish_reasons_reach_evidence_for_json_and_sse() -> Result<()> {
             } else {
                 chat_json(finish)?
             };
-            let actual = observed("chat_completions", stream, body).await?;
+            let actual = executed("chat_completions", stream, body).await?;
             ensure!(
                 actual == (outcome, Some(expected)),
                 "{finish} stream={stream}: {actual:?}"
@@ -151,14 +196,23 @@ async fn chat_finish_reasons_reach_evidence_for_json_and_sse() -> Result<()> {
         }
     }
     // A provider error chunk after partial output fails the attempt.
-    let actual = observed("chat_completions", true, chat_stream(None, true)?).await?;
+    let actual = executed("chat_completions", true, chat_stream(None, true)?).await?;
     ensure!(actual == (Failed, Some(Finish::Error)), "{actual:?}");
+    // Loss after partial output but before any terminal leaves the finish
+    // unobserved.
+    let mut truncated = chat_stream(None, false)?;
+    truncated.truncate(truncated.rfind("data: [DONE]").context("terminal")?);
+    let (outcome, finish) = executed("chat_completions", true, truncated).await?;
+    ensure!(
+        outcome != Succeeded && finish.is_none(),
+        "{outcome:?} {finish:?}"
+    );
     Ok(())
 }
 
 #[tokio::test]
-async fn messages_stop_reasons_reach_evidence_for_json_and_sse() -> Result<()> {
-    use Outcome::{Completed, Failed};
+async fn messages_stop_reasons_reach_beta2_receipts_for_json_and_sse() -> Result<()> {
+    use Outcome::{Failed, Succeeded};
     for (stop, expected) in [
         ("end_turn", Finish::Stop),
         ("stop_sequence", Finish::Stop),
@@ -172,33 +226,33 @@ async fn messages_stop_reasons_reach_evidence_for_json_and_sse() -> Result<()> {
             } else {
                 messages_json(stop)?
             };
-            let actual = observed("messages", stream, body).await?;
+            let actual = executed("messages", stream, body).await?;
             ensure!(
-                actual == (Completed, Some(expected)),
+                actual == (Succeeded, Some(expected)),
                 "{stop} stream={stream}: {actual:?}"
             );
         }
     }
-    let actual = observed("messages", true, messages_stream(None)?).await?;
+    let actual = executed("messages", true, messages_stream(None)?).await?;
     ensure!(actual == (Failed, Some(Finish::Error)), "{actual:?}");
     Ok(())
 }
 
 #[tokio::test]
-async fn responses_terminal_status_reaches_evidence_for_json_and_sse() -> Result<()> {
-    use Outcome::{Completed, Failed};
+async fn responses_terminal_status_reaches_beta2_receipts_for_json_and_sse() -> Result<()> {
+    use Outcome::{Failed, Succeeded};
     for (status, incomplete, outcome, expected) in [
-        ("completed", None, Completed, Finish::Stop),
+        ("completed", None, Succeeded, Finish::Stop),
         (
             "incomplete",
             Some("max_output_tokens"),
-            Completed,
+            Succeeded,
             Finish::Length,
         ),
         (
             "incomplete",
             Some("content_filter"),
-            Completed,
+            Succeeded,
             Finish::ContentFilter,
         ),
         ("failed", None, Failed, Finish::Error),
@@ -209,7 +263,7 @@ async fn responses_terminal_status_reaches_evidence_for_json_and_sse() -> Result
             } else {
                 serde_json::to_string(&responses_body(status, incomplete)?)?
             };
-            let actual = observed("responses", stream, body).await?;
+            let actual = executed("responses", stream, body).await?;
             ensure!(
                 actual == (outcome, Some(expected)),
                 "{status} {incomplete:?} stream={stream}: {actual:?}"
@@ -262,8 +316,91 @@ async fn chat_error_finish_is_delivered_once_without_fallback() -> Result<()> {
                 );
             }
             let receipt = harness.receipt(&client, &id).await?;
-            ensure!(receipt.attempts.len() == 1 && receipt.attempts[0].outcome == Outcome::Failed);
+            ensure!(
+                receipt.attempts.len() == 1
+                    && receipt.attempts[0].outcome
+                        == bitrouter_ai::tenancy::execution::Outcome::Failed
+            );
             ensure!(harness.calls.load(Ordering::SeqCst) == 1);
+            Ok(())
+        }
+        .await;
+        let stopped = harness.fixture.service.shutdown().await;
+        result?;
+        stopped?;
+    }
+    Ok(())
+}
+
+struct ReleaseCommit(crate::tenancy::Service);
+impl Drop for ReleaseCommit {
+    fn drop(&mut self) {
+        self.0.cleanup.release_gate();
+    }
+}
+
+/// A relay finishes downstream on terminal output. If its Core stream is lost
+/// before the receipt, GET recovers the same committed finish.
+#[tokio::test]
+async fn get_recovers_the_finish_after_terminal_output_before_the_receipt() -> Result<()> {
+    for stream in [false, true] {
+        let body = if stream {
+            chat_stream(Some("length"), false)?
+        } else {
+            chat_json("length")?
+        };
+        let provider_gate = Arc::new(Semaphore::new(0));
+        let mut harness = Harness::with_reply(
+            "chat_completions",
+            StatusCode::OK,
+            body,
+            stream,
+            Some(provider_gate.clone()),
+        )
+        .await?;
+        let result: Result<()> = async {
+            let client = GatewayClient::new(&harness.base, harness.credential.secret.as_deref())?;
+            let request: Submission = serde_json::from_value(json!({
+                "spec_version": "executions/1.0.0-beta.2",
+                "routing": {"policy": harness.revision.revision_id},
+                "input": {"protocol": "chat_completions", "body": harness.request}
+            }))?;
+            let Submitted::Opened(mut events) =
+                client.put_execution("ex_recover", &request, None).await?
+            else {
+                anyhow::bail!("expected first submission");
+            };
+            tokio::time::timeout(TIMEOUT, harness.received.recv())
+                .await?
+                .context("provider request")?;
+            let receipt_gate = harness
+                .fixture
+                .service
+                .cleanup
+                .hold(crate::tenancy::transaction::Phase::Committing);
+            let commit = ReleaseCommit(harness.fixture.service.clone());
+            provider_gate.add_permits(1);
+            loop {
+                let Some(Ok(Event::Output(frame))) =
+                    tokio::time::timeout(TIMEOUT, events.next()).await?
+                else {
+                    anyhow::bail!("missing native output");
+                };
+                if frame.terminal.is_some() {
+                    break;
+                }
+            }
+            tokio::time::timeout(TIMEOUT, receipt_gate.entered.notified()).await?;
+            drop(events);
+            drop(commit);
+            let view = settled(&client, "ex_recover", Version::Beta2).await?;
+            let receipt = view.receipt.context("recovered receipt")?;
+            ensure!(
+                receipt.attempts.len() == 1
+                    && receipt.attempts[0].outcome == Outcome::Succeeded
+                    && receipt.attempts[0].finish_reason == Some(Some(Finish::Length)),
+                "stream={stream}: {receipt:?}"
+            );
             Ok(())
         }
         .await;

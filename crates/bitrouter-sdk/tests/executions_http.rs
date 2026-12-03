@@ -165,9 +165,21 @@ async fn duplicates_never_follow_the_redirect_implicitly() -> Test {
         Submitted::Existing
     ));
     assert_eq!(gets.load(Ordering::SeqCst), 0);
-    assert_eq!(client.get_execution("ex_1").await?.state, State::Accepted);
+    assert_eq!(
+        client
+            .get_execution("ex_1", bitrouter_ai::executions::Version::Beta1)
+            .await?
+            .state,
+        State::Accepted
+    );
     assert_eq!(gets.load(Ordering::SeqCst), 1);
-    assert_eq!(client.fence_execution("ex_1").await?.state, State::Accepted);
+    assert_eq!(
+        client
+            .fence_execution("ex_1", bitrouter_ai::executions::Version::Beta1)
+            .await?
+            .state,
+        State::Accepted
+    );
     assert!(
         matches!(client.execution_feed(None, 100).await, Err(Error::Service(failure))
         if failure.body.as_ref().is_some_and(|body| body.error.code == "feed_unavailable"))
@@ -258,6 +270,67 @@ async fn nonstreaming_native_body_and_receipt_have_separate_bounds() -> Test {
             Some(Err(Error::Client(ClientError::Limit)))
         ));
     }
+    task.abort();
+    Ok(())
+}
+
+#[tokio::test]
+async fn beta2_reads_select_their_version_and_reject_another() -> Test {
+    use axum::extract::RawQuery;
+    use bitrouter_ai::executions::Version;
+    let view = |version: &str| {
+        axum::Json(serde_json::json!({
+            "spec_version": version,
+            "execution_id": "ex_1", "state": "accepted", "receipt": null
+        }))
+    };
+    let (client, task) = server(Router::new().route(
+        LOCATION,
+        get(move |RawQuery(query): RawQuery| async move {
+            match query.as_deref() {
+                None => view("executions/1.0.0-beta.1"),
+                Some("spec_version=executions%2F1.0.0-beta.2") => view("executions/1.0.0-beta.2"),
+                Some(_) => view("unexpected"),
+            }
+        }),
+    ))
+    .await?;
+    assert_eq!(
+        client
+            .get_execution("ex_1", Version::Beta2)
+            .await?
+            .spec_version,
+        Version::Beta2
+    );
+    assert_eq!(
+        client
+            .get_execution("ex_1", Version::Beta1)
+            .await?
+            .spec_version,
+        Version::Beta1
+    );
+    task.abort();
+    // A server that ignores the selection never passes for the requested version.
+    let (client, task) = server(Router::new().route(
+        LOCATION,
+        get(move || async move { view("executions/1.0.0-beta.1") }),
+    ))
+    .await?;
+    assert!(client.get_execution("ex_1", Version::Beta2).await.is_err());
+    task.abort();
+    // The inline receipt must use the submission's version.
+    let (client, task) = server(Router::new().route(
+        LOCATION,
+        put(|| async { created(format!("{SENTINEL}event: receipt\ndata: {RECEIPT}\n\n")) }),
+    ))
+    .await?;
+    let mut request = submission(true)?;
+    request.spec_version = Version::Beta2;
+    let Submitted::Opened(mut events) = client.put_execution("ex_1", &request, None).await? else {
+        return Err("expected first submission".into());
+    };
+    assert!(matches!(events.next().await, Some(Ok(Event::Output(_)))));
+    assert!(matches!(events.next().await, Some(Err(_))));
     task.abort();
     Ok(())
 }

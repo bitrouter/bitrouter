@@ -99,7 +99,6 @@ fn terminal(intent: &Intent) -> Result<Terminal> {
             target: a.target.clone(),
             outcome: a.outcome,
             terminal_observed: true,
-            finish: None,
         })
         .collect();
     Ok(Terminal::Ordered(Arc::new(CandidateV2::new(
@@ -107,6 +106,7 @@ fn terminal(intent: &Intent) -> Result<Terminal> {
         Disposition {
             dispatch: DispatchState::Started,
             statuses: vec![Some(503); intent.selection.candidate_indices.len()],
+            finishes: Vec::new(),
             auxiliary_digest: None,
         },
         e,
@@ -628,6 +628,7 @@ async fn ordered_terminal_cannot_change_intent_ingress_protocol() -> Result<()> 
         Disposition {
             dispatch: DispatchState::Started,
             statuses: vec![Some(503); 9],
+            finishes: Vec::new(),
             auxiliary_digest: None,
         },
         evidence,

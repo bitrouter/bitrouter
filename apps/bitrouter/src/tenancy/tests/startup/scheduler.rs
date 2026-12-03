@@ -48,6 +48,7 @@ async fn seed(url: &str) -> Result<([u8; 32], InstallationId, chrono::DateTime<U
             receipts::Disposition {
                 dispatch: DispatchState::Unknown,
                 statuses: Vec::new(),
+                finishes: Vec::new(),
                 auxiliary_digest: None,
             },
         )?;

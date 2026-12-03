@@ -1,6 +1,9 @@
 //! Versioned public execution facts from the already validated tenant receipt.
 use bitrouter_ai::{
-    executions::{Attempt, Outcome, Receipt, Usage, UsageSource, Version, deployment::Deployment},
+    executions::{
+        Attempt, FinishReason, Outcome, Receipt, Usage, UsageSource, Version,
+        deployment::Deployment,
+    },
     tenancy::{
         execution::{Dispatch, ExecutionReceipt, Outcome as NativeOutcome, Provenance, Target},
         identity::{InstallationId, RevisionId},
@@ -8,23 +11,33 @@ use bitrouter_ai::{
 };
 use sha2::{Digest, Sha256};
 
+/// Project the committed tenant receipt in the requested wire version.
 pub(super) fn committed_receipt(
     id: &str,
     terminal: &crate::tenancy::receipts::store::format::Terminal,
+    version: Version,
 ) -> anyhow::Result<Receipt> {
     use crate::tenancy::receipts::store::format::Terminal;
     let source = match terminal {
         Terminal::Strict(candidate) => &candidate.receipt,
         Terminal::Ordered(candidate) => &candidate.receipt,
     };
-    receipt(id, source)
+    receipt(id, source, &terminal.finishes()?, version)
 }
 
-pub(super) fn receipt(id: &str, source: &ExecutionReceipt) -> anyhow::Result<Receipt> {
+/// `finishes` follows attempt order; a receipt captured before finish
+/// capture has none, so beta.2 reports each attempt's finish as unobserved.
+fn receipt(
+    id: &str,
+    source: &ExecutionReceipt,
+    finishes: &[Option<FinishReason>],
+    version: Version,
+) -> anyhow::Result<Receipt> {
     let attempts = source
         .attempts
         .iter()
-        .map(|attempt| {
+        .enumerate()
+        .map(|(index, attempt)| {
             let deployment = match (&source.dispatch, attempt.candidate_index) {
                 (
                     Dispatch::Ordered {
@@ -70,11 +83,12 @@ pub(super) fn receipt(id: &str, source: &ExecutionReceipt) -> anyhow::Result<Rec
                 deployment,
                 outcome: outcome(attempt.outcome),
                 usage,
+                finish_reason: finish(version, finishes.get(index).copied().flatten()),
             })
         })
         .collect::<anyhow::Result<Vec<_>>>()?;
     let receipt = Receipt {
-        spec_version: Version::Beta1,
+        spec_version: version,
         execution_id: id.to_owned(),
         revision: 1,
         state: outcome(source.outcome),
@@ -82,6 +96,26 @@ pub(super) fn receipt(id: &str, source: &ExecutionReceipt) -> anyhow::Result<Rec
     };
     anyhow::ensure!(receipt.matches(id), "invalid projected receipt");
     Ok(receipt)
+}
+
+/// Beta.1 omits the field; beta.2 always carries it, null when unobserved.
+pub(super) fn finish(
+    version: Version,
+    observed: Option<FinishReason>,
+) -> Option<Option<FinishReason>> {
+    (version == Version::Beta2).then_some(observed)
+}
+
+/// Possible attempts are retained without a finish: none was validated.
+pub(super) fn possible(attempts: &[Attempt], version: Version) -> Vec<Attempt> {
+    attempts
+        .iter()
+        .cloned()
+        .map(|attempt| Attempt {
+            finish_reason: finish(version, None),
+            ..attempt
+        })
+        .collect()
 }
 
 pub(super) fn strict_deployment(

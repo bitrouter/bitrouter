@@ -3,7 +3,7 @@
 
 use super::{ApiProtocol, BitrouterError, Result, SseEvent, StreamPart};
 use crate::tenancy::receipts::{evidence::Protocol, journal::AttemptPermit};
-use bitrouter_ai::tenancy::usage_evidence::{Finish, Source};
+use bitrouter_ai::{executions::FinishReason, tenancy::usage_evidence::Source};
 use serde_json::Value;
 
 mod finish;
@@ -53,10 +53,8 @@ pub(super) fn json(
             ApiProtocol::Messages => finish::messages(body),
             _ => None,
         };
-        // A complete JSON body without a finish reason asserts its absence.
-        permit
-            .observe_finish(finish.unwrap_or(Finish::Absent))
-            .map_err(|_| unavailable())?;
+        // A complete JSON body without a finish reason leaves it unobserved.
+        permit.observe_finish(finish).map_err(|_| unavailable())?;
     }
     Ok(())
 }
@@ -115,7 +113,9 @@ pub(super) fn event(
             .map_err(|_| unavailable())?;
     }
     if let Some(finish) = event_finish(wire, label, &body) {
-        permit.observe_finish(finish).map_err(|_| unavailable())?;
+        permit
+            .observe_finish(Some(finish))
+            .map_err(|_| unavailable())?;
     }
     Ok(())
 }
@@ -146,7 +146,7 @@ fn event_kind<'a>(
 }
 
 /// Finish facts from the same eligible terminal-bearing events as usage.
-fn event_finish(wire: &ApiProtocol, label: Option<&str>, body: &Value) -> Option<Finish> {
+fn event_finish(wire: &ApiProtocol, label: Option<&str>, body: &Value) -> Option<FinishReason> {
     let kind = event_kind(wire, label, body)?;
     match wire {
         ApiProtocol::ChatCompletions => finish::chat(body),

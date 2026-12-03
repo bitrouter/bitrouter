@@ -97,30 +97,6 @@ observed usage MUST NOT turn an unknown execution outcome into a completed one.
 Frames preserve repeated observations in arrival order with zero-based
 contiguous sequence numbers and references to actual attempts.
 
-#### Attempt finish
-
-Every captured attempt carries `finish`, the provider's finish reason as one
-closed value: `stop`, `length`, `tool_calls`, `content_filter`, `error`,
-`other` or `absent`. Provider strings are never retained. Documents captured
-before this field omit it on every attempt and keep their exact bytes and
-digests; a present `finish` is never null. A document never mixes attempts with
-and without `finish`, and current producers always write it, so its presence
-identifies finish capture without a separate version.
-
-| Original protocol | Source | Mapping |
-| --- | --- | --- |
-| Chat Completions | `choices[].finish_reason` (first non-null) | `stop`; `length`; `tool_calls`/`function_call` → `tool_calls`; `content_filter`; `error`; any other value → `other`; null or missing → `absent` |
-| Messages | `stop_reason` (JSON or `message_delta.delta`) | `end_turn`/`stop_sequence` → `stop`; `max_tokens` → `length`; `tool_use` → `tool_calls`; `refusal` → `content_filter`; `pause_turn` or any other value → `other` |
-| Responses | terminal `status` and `incomplete_details.reason` | `completed` → `stop`, or `tool_calls` when output has a `function_call`/`custom_tool_call` item; `incomplete` with `max_output_tokens` → `length`, with `content_filter` → `content_filter`, otherwise `other`; `failed` → `error` |
-| Decisions | none | `absent` |
-
-A finish is committed only with a validated terminal. Without
-`terminal_observed`, `finish` MUST be `absent`, including transport loss after
-partial output. A validated failed terminal — a provider error event, a failed
-Responses status, a Chat error chunk or a Chat `finish_reason: "error"` in an
-HTTP 200 response, even after partial output — has a failed outcome and MUST be
-`error`. HTTP rejections record no finish.
-
 Values MUST come from original upstream payloads before protocol conversion or
 zero-filled canonical projections. Arbitrary upstream keys, strings, response
 IDs, prompts, generated content and tool arguments/results MUST NOT be copied.

@@ -34,6 +34,7 @@ pub(in crate::tenancy) fn terminal() -> Result<Terminal> {
         Disposition {
             dispatch: DispatchState::Started,
             statuses: vec![Some(503)],
+            finishes: Vec::new(),
             auxiliary_digest: None,
         },
     )?)))

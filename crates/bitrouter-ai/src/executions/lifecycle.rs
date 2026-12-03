@@ -65,7 +65,9 @@ pub struct Facts {
 impl Facts {
     /// Check versioned receipt linkage and the state-specific evidence shape.
     pub fn matches(&self, id: &str) -> bool {
-        self.execution.matches(id)
+        // Lifecycle beta.1 embeds exactly the beta.1 execution view.
+        self.execution.spec_version == super::Version::Beta1
+            && self.execution.matches(id)
             && match self.execution.state {
                 State::Fenced => {
                     self.fenced_at.is_some()
