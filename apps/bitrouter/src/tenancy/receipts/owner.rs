@@ -661,6 +661,7 @@ impl Owner {
                 Disposition {
                     dispatch: frozen.dispatch,
                     statuses: frozen.http_statuses,
+                    finishes: frozen.finishes,
                     auxiliary_digest: None,
                 },
                 document,
@@ -686,6 +687,7 @@ impl Owner {
                     Disposition {
                         dispatch: frozen.dispatch,
                         statuses: frozen.http_statuses,
+                        finishes: frozen.finishes,
                         auxiliary_digest: None,
                     },
                     frozen.usage_evidence,

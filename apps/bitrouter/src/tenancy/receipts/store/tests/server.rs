@@ -206,6 +206,7 @@ async fn db_server_both_receipts_commit_rollback_reconnect_scope_and_immutable_c
                 Disposition {
                     dispatch: DispatchState::Unknown,
                     statuses: Vec::new(),
+                    finishes: Vec::new(),
                     auxiliary_digest: None,
                 },
             )?;

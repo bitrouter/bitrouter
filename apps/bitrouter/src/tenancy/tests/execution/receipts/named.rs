@@ -119,7 +119,9 @@ async fn named_chat_writes_original_terminal_before_committed_receipt() -> Resul
             client.put_execution(TEST_ID, &request, None).await?,
             Submitted::Existing
         ));
-        let queried = client.get_execution(TEST_ID).await?;
+        let queried = client
+            .get_execution(TEST_ID, bitrouter_ai::executions::Version::Beta1)
+            .await?;
         ensure!(queried.state == State::Succeeded && queried.receipt.as_ref() == Some(&receipt));
         let lifecycle = client.execution_lifecycle(TEST_ID).await?;
         ensure!(
@@ -135,8 +137,19 @@ async fn named_chat_writes_original_terminal_before_committed_receipt() -> Resul
         let first_output = time(lifecycle.first_output_at.as_deref())?;
         ensure!(time(lifecycle.accepted_at.as_deref())? <= first_output);
         ensure!(first_output <= time(lifecycle.ended_at.as_deref())?);
-        ensure!(client.fence_execution(TEST_ID).await? == queried);
-        ensure!(client.fence_execution("preempted").await?.state == State::Fenced);
+        ensure!(
+            client
+                .fence_execution(TEST_ID, bitrouter_ai::executions::Version::Beta1)
+                .await?
+                == queried
+        );
+        ensure!(
+            client
+                .fence_execution("preempted", bitrouter_ai::executions::Version::Beta1)
+                .await?
+                .state
+                == State::Fenced
+        );
         let refused = client.put_execution("preempted", &request, None).await;
         ensure!(matches!(refused, Err(ExecutionError::Service(error)) if error.status == 409));
         ensure!(h.calls.load(Ordering::SeqCst) == 1);
@@ -262,7 +275,9 @@ async fn named_responses_and_messages_preserve_native_output_and_receipts() -> R
             else {
                 anyhow::bail!("missing durable {protocol} receipt");
             };
-            let view = client.get_execution(TEST_ID).await?;
+            let view = client
+                .get_execution(TEST_ID, bitrouter_ai::executions::Version::Beta1)
+                .await?;
             ensure!(view.receipt.as_ref() == Some(&receipt));
             ensure!(receipt.attempts.len() == 1);
             if failed {
@@ -412,7 +427,12 @@ async fn named_lost_admission_response_keeps_a_queryable_cancellation() -> Resul
         chrono::DateTime::parse_from_rfc3339(accepted)?
             <= chrono::DateTime::parse_from_rfc3339(ended)?
     );
-    ensure!(client.fence_execution(TEST_ID).await? == lifecycle.execution);
+    ensure!(
+        client
+            .fence_execution(TEST_ID, bitrouter_ai::executions::Version::Beta1)
+            .await?
+            == lifecycle.execution
+    );
     ensure!(h.calls.load(Ordering::SeqCst) == 0);
     service.shutdown().await?;
     Ok(())
@@ -584,7 +604,9 @@ async fn named_execution_recovers_unknown_after_an_upstream_send_and_process_exi
     let bearer = proof["bearer"].as_str().context("test bearer")?;
     let client = GatewayClient::new(&base, Some(bearer))?;
     let request: Submission = serde_json::from_value(proof["request"].clone())?;
-    let original = client.get_execution(TEST_ID).await?;
+    let original = client
+        .get_execution(TEST_ID, bitrouter_ai::executions::Version::Beta1)
+        .await?;
     ensure!(original.state == State::Unknown);
     let receipt = original.receipt.as_ref().context("persisted uncertainty")?;
     ensure!(receipt.revision == 1 && receipt.attempts.len() == 1);
@@ -596,12 +618,22 @@ async fn named_execution_recovers_unknown_after_an_upstream_send_and_process_exi
             && attempt.deployment.starts_with("observed1_")
             && attempt.usage.is_none()
     );
-    ensure!(client.fence_execution(TEST_ID).await? == original);
+    ensure!(
+        client
+            .fence_execution(TEST_ID, bitrouter_ai::executions::Version::Beta1)
+            .await?
+            == original
+    );
     ensure!(matches!(
         client.put_execution(TEST_ID, &request, None).await?,
         Submitted::Existing
     ));
-    ensure!(client.get_execution(TEST_ID).await? == original);
+    ensure!(
+        client
+            .get_execution(TEST_ID, bitrouter_ai::executions::Version::Beta1)
+            .await?
+            == original
+    );
     drop(server);
     service.shutdown().await?;
     Ok(())

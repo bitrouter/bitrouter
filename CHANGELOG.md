@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Executions `executions/1.0.0-beta.2` adds `receipt.attempts[].finish_reason`:
+  the provider finish committed with each attempt's validated terminal, as one
+  of `stop`, `length`, `tool_calls`, `content_filter`, `error` or `other`, or
+  `null` when none was observed. A beta.2 submission receives a beta.2 inline
+  receipt; `GET /v1beta/executions/{id}?spec_version=executions/1.0.0-beta.2`
+  and a beta.2 fence read it later. Beta.1 requests and responses are
+  unchanged. The SDK's `get_execution` and `fence_execution` take the version.
+
+### Changed
+
+- A Chat Completions `finish_reason: "error"` in an HTTP 200 response is now an
+  error terminal: the attempt outcome is `failed`, not `completed`. The Chat
+  encoder writes a canonical error finish as `"error"` instead of `"stop"`.
+
 ## [1.0.0-beta.1]
 
 ### Changed

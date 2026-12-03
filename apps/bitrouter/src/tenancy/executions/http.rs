@@ -161,9 +161,7 @@ async fn handle(service: &Service, request: Request) -> Result<Response, Rejecti
             "Receipt feed is disabled.",
         ));
     }
-    if request.uri().query().is_some() {
-        return Err(invalid());
-    }
+    let query = request.uri().query().map(str::to_owned);
     let suffix = path
         .strip_prefix(PATH)
         .and_then(|suffix| suffix.strip_prefix('/'))
@@ -185,6 +183,12 @@ async fn handle(service: &Service, request: Request) -> Result<Response, Rejecti
         }
     };
     let lifecycle_read = operation_path == "lifecycle";
+    // Only a by-ID view selects its version in the query, like the feed.
+    let read_version = match (operation, lifecycle_read, query) {
+        (Operation::Read, false, query) => read_version(query.as_deref())?,
+        (_, _, None) => Version::Beta1,
+        _ => return Err(invalid()),
+    };
     let owner = Arc::new(Owner::resolve(service, request.headers(), operation).await?);
     if matches!(operation, Operation::Submit)
         && crate::tenancy::http::retired_execution_headers(request.headers())
@@ -195,7 +199,12 @@ async fn handle(service: &Service, request: Request) -> Result<Response, Rejecti
     let (parts, body) = request.into_parts();
     if matches!(operation, Operation::Read) {
         let claim = lookup(service, &owner, &id).await?.ok_or_else(missing)?;
-        let facts = view(service, &owner, &id, claim).await?;
+        let version = if lifecycle_read {
+            Version::Beta1
+        } else {
+            read_version
+        };
+        let facts = view(service, &owner, &id, claim, version).await?;
         return Ok(if lifecycle_read {
             Json(facts).into_response()
         } else {
@@ -239,14 +248,14 @@ async fn handle(service: &Service, request: Request) -> Result<Response, Rejecti
     match operation {
         Operation::Read => Err(invalid()),
         Operation::Fence => {
-            wire::fence(&body).map_err(|_| invalid())?;
+            let version = wire::fence(&body).map_err(|_| invalid())?.spec_version;
             let result = claim::execute(service, owner.clone(), id.clone(), Action::Fence).await?;
             let claim = match result {
                 Disposition::Inserted(claim) | Disposition::Existing(claim) => claim,
                 Disposition::Expired => return Err(expired()),
                 Disposition::Observed => return Err(unavailable()),
             };
-            Ok(Json(view(service, &owner, &id, claim).await?.execution).into_response())
+            Ok(Json(view(service, &owner, &id, claim, version).await?.execution).into_response())
         }
         Operation::Submit => {
             let parsed = wire::submission(&body, &parts.headers).map_err(|_| invalid())?;
@@ -286,6 +295,7 @@ async fn submit(
         accept_before,
     } = parsed;
     let protocol = submission.input.protocol;
+    let version = submission.spec_version;
     if protocol == bitrouter_ai::executions::Protocol::Messages {
         let mut versions = headers.get_all("anthropic-version").iter();
         if versions
@@ -396,7 +406,7 @@ async fn submit(
             && let Ok(receipt_owner) = execution.receipt_owner()
             && let Some(terminal) = receipt_owner.committed_terminal()
         {
-            match projection::committed_receipt(&original, &terminal) {
+            match projection::committed_receipt(&original, &terminal, version) {
                 Ok(receipt) => output.receipt(&receipt).await,
                 Err(error) => tracing::debug!(%error, "named execution receipt awaits recovery"),
             }
@@ -459,6 +469,7 @@ async fn view(
     owner: &Arc<Owner>,
     id: &str,
     claim: Claim,
+    version: Version,
 ) -> Result<lifecycle::Facts, Rejection> {
     let (state, receipt, accepted_at, first_output_at, ended_at, fenced_at) = match claim {
         Claim::Fenced { fenced_at } => (
@@ -531,11 +542,11 @@ async fn view(
                 None if uncertain => (
                     State::Unknown,
                     Some(Receipt {
-                        spec_version: Version::Beta1,
+                        spec_version: version,
                         execution_id: id.to_owned(),
                         revision: 1,
                         state: bitrouter_ai::executions::Outcome::Unknown,
-                        attempts: possible_attempts,
+                        attempts: projection::possible(&possible_attempts, version),
                     }),
                     accepted_at,
                     first_output_at,
@@ -573,11 +584,12 @@ async fn view(
                             })
                         );
                     }
-                    let mut facts = projection::receipt(id, source).map_err(|_| unavailable())?;
+                    let mut facts = projection::committed_receipt(id, &terminal, version)
+                        .map_err(|_| unavailable())?;
                     if facts.state == bitrouter_ai::executions::Outcome::Unknown
                         && facts.attempts.is_empty()
                     {
-                        facts.attempts = possible_attempts;
+                        facts.attempts = projection::possible(&possible_attempts, version);
                     }
                     if uncertain {
                         facts.revision = 2;
@@ -609,7 +621,7 @@ async fn view(
             principal_id: owner.principal.clone(),
         },
         execution: View {
-            spec_version: Version::Beta1,
+            spec_version: version,
             execution_id: id.into(),
             state,
             receipt,
@@ -634,6 +646,21 @@ async fn read_terminal(
     .await
     .map_err(|_| unavailable())?
     .map_err(|_| unavailable())
+}
+
+/// `spec_version` is the only by-ID read parameter; omission means beta.1.
+fn read_version(query: Option<&str>) -> Result<Version, Rejection> {
+    let Some(query) = query else {
+        return Ok(Version::Beta1);
+    };
+    let mut pairs = url::form_urlencoded::parse(query.as_bytes());
+    match (pairs.next(), pairs.next()) {
+        (Some((name, value)), None) if name == "spec_version" => {
+            serde_json::from_value(serde_json::Value::String(value.into_owned()))
+                .map_err(|_| invalid())
+        }
+        _ => Err(invalid()),
+    }
 }
 
 fn location(id: &str) -> Result<HeaderValue, Rejection> {

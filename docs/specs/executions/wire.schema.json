@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "Caller-addressed executions, beta.1",
+  "title": "Caller-addressed executions, beta.1 and beta.2",
   "description": "Structural contracts for the Executions API. Validate the definition selected by the HTTP operation. Authorization, native protocol validation, identity and ordering are additional requirements of the specification.",
   "oneOf": [
     {"$ref": "#/$defs/Submission"},
@@ -12,7 +12,10 @@
     {"$ref": "#/$defs/ApiError"}
   ],
   "$defs": {
-    "Version": {"const": "executions/1.0.0-beta.1"},
+    "Version": {"enum": ["executions/1.0.0-beta.1", "executions/1.0.0-beta.2"]},
+    "Beta1": {"properties": {"spec_version": {"const": "executions/1.0.0-beta.1"}}},
+    "Beta2": {"properties": {"spec_version": {"const": "executions/1.0.0-beta.2"}}},
+    "FinishReason": {"enum": ["stop", "length", "tool_calls", "content_filter", "error", "other"]},
     "Protocol": {"enum": ["chat_completions", "responses", "messages"]},
     "ExecutionId": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"},
     "Reference": {"type": "string", "minLength": 1},
@@ -100,9 +103,19 @@
         "state": {"enum": ["accepted", "running", "fenced", "succeeded", "failed", "cancelled", "unknown"]},
         "receipt": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/Receipt"}]}
       },
-      "if": {"properties": {"state": {"enum": ["accepted", "running", "fenced"]}}},
-      "then": {"properties": {"receipt": {"type": "null"}}},
-      "else": {"properties": {"receipt": {"$ref": "#/$defs/Receipt"}}}
+      "allOf": [
+        {
+          "if": {"properties": {"state": {"enum": ["accepted", "running", "fenced"]}}},
+          "then": {"properties": {"receipt": {"type": "null"}}},
+          "else": {"properties": {"receipt": {"$ref": "#/$defs/Receipt"}}}
+        },
+        {
+          "$comment": "A view and its receipt use the same version.",
+          "if": {"$ref": "#/$defs/Beta1"},
+          "then": {"properties": {"receipt": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/Beta1"}]}}},
+          "else": {"properties": {"receipt": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/Beta2"}]}}}
+        }
+      ]
     },
     "Receipt": {
       "type": "object",
@@ -115,8 +128,18 @@
         "state": {"$ref": "#/$defs/Outcome"},
         "attempts": {"type": "array", "items": {"$ref": "#/$defs/Attempt"}}
       },
-      "if": {"properties": {"state": {"const": "succeeded"}}},
-      "then": {"properties": {"attempts": {"contains": {"properties": {"outcome": {"const": "succeeded"}}}}}}
+      "allOf": [
+        {
+          "if": {"properties": {"state": {"const": "succeeded"}}},
+          "then": {"properties": {"attempts": {"contains": {"properties": {"outcome": {"const": "succeeded"}}}}}}
+        },
+        {
+          "$comment": "Beta.2 carries finish_reason on every attempt; beta.1 on none.",
+          "if": {"$ref": "#/$defs/Beta1"},
+          "then": {"properties": {"attempts": {"items": {"not": {"required": ["finish_reason"]}}}}},
+          "else": {"properties": {"attempts": {"items": {"required": ["finish_reason"]}}}}
+        }
+      ]
     },
     "Attempt": {
       "type": "object",
@@ -126,8 +149,22 @@
         "attempt_id": {"$ref": "#/$defs/Reference"},
         "deployment": {"$ref": "#/$defs/Reference"},
         "outcome": {"$ref": "#/$defs/Outcome"},
-        "usage": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/Usage"}]}
-      }
+        "usage": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/Usage"}]},
+        "finish_reason": {
+          "$comment": "Beta.2 only. Null when no validated provider terminal was observed.",
+          "oneOf": [{"type": "null"}, {"$ref": "#/$defs/FinishReason"}]
+        }
+      },
+      "allOf": [
+        {
+          "if": {"required": ["finish_reason"], "properties": {"finish_reason": {"const": "error"}}},
+          "then": {"properties": {"outcome": {"const": "failed"}}}
+        },
+        {
+          "if": {"properties": {"outcome": {"enum": ["cancelled", "unknown"]}}},
+          "then": {"properties": {"finish_reason": {"type": "null"}}}
+        }
+      ]
     },
     "Count": {"type": ["integer", "null"], "minimum": 0},
     "Usage": {
@@ -149,7 +186,10 @@
         "spec_version": {"$ref": "#/$defs/Version"},
         "items": {"type": "array", "maxItems": 100, "items": {"$ref": "#/$defs/Receipt"}},
         "next_cursor": {"type": "string", "minLength": 1}
-      }
+      },
+      "if": {"$ref": "#/$defs/Beta1"},
+      "then": {"properties": {"items": {"items": {"$ref": "#/$defs/Beta1"}}}},
+      "else": {"properties": {"items": {"items": {"$ref": "#/$defs/Beta2"}}}}
     },
     "ApiError": {
       "type": "object",

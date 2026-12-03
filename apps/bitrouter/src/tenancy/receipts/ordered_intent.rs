@@ -170,6 +170,7 @@ impl Intent {
             Disposition {
                 dispatch: DispatchState::Unknown,
                 statuses: Vec::new(),
+                finishes: Vec::new(),
                 auxiliary_digest: None,
             },
             evidence,

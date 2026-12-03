@@ -1,6 +1,7 @@
 //! Bounded immutable bytes, written only by the existing authority actor.
 use super::capacity::Inventory;
 use anyhow::{Context, Result, ensure};
+use bitrouter_ai::executions::FinishReason;
 #[cfg(test)]
 use bitrouter_ai::tenancy::{execution::ExecutionPage, identity::CorrelationId};
 use bitrouter_ai::tenancy::{
@@ -38,6 +39,10 @@ pub(super) const MAX_DISPOSITION: usize = 1024;
 pub(in crate::tenancy) struct Disposition {
     pub dispatch: DispatchState,
     pub statuses: Vec<Option<u16>>,
+    /// Same order as attempts: the provider finish committed with each
+    /// attempt's validated terminal. Receipts captured earlier carry none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty", with = "finish_codes")]
+    pub finishes: Vec<Option<FinishReason>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub auxiliary_digest: Option<String>,
 }
@@ -48,6 +53,8 @@ pub(in crate::tenancy) struct Disposition {
 pub(super) struct StoredDisposition {
     pub(super) dispatch: DispatchState,
     pub(super) statuses: Vec<Option<u16>>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty", with = "finish_codes")]
+    pub(super) finishes: Vec<Option<FinishReason>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) auxiliary_digest: Option<String>,
     pub(super) usage_evidence_digest: String,
@@ -57,9 +64,83 @@ impl StoredDisposition {
         Self {
             dispatch: value.dispatch,
             statuses: value.statuses,
+            finishes: value.finishes,
             auxiliary_digest: value.auxiliary_digest,
             usage_evidence_digest,
         }
+    }
+
+    /// Finishes are bound to attempts: all or none, and only with an outcome
+    /// that a validated provider terminal can produce.
+    pub(super) fn validate_finishes(&self, receipt: &ExecutionReceipt) -> Result<()> {
+        use bitrouter_ai::tenancy::execution::Outcome;
+        ensure!(
+            self.finishes.is_empty() || self.finishes.len() == receipt.attempts.len(),
+            "receipt attempt finish count"
+        );
+        ensure!(
+            self.finishes
+                .iter()
+                .zip(&receipt.attempts)
+                .all(|(finish, attempt)| match finish {
+                    None => true,
+                    Some(FinishReason::Error) => attempt.outcome == Outcome::Failed,
+                    Some(_) => matches!(attempt.outcome, Outcome::Completed | Outcome::Failed),
+                }),
+            "receipt attempt finish outcome"
+        );
+        Ok(())
+    }
+}
+
+/// One-letter codes keep 64 attempts within the disposition byte bound.
+mod finish_codes {
+    use bitrouter_ai::executions::FinishReason;
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
+    const CODES: [(FinishReason, &str); 6] = [
+        (FinishReason::Stop, "s"),
+        (FinishReason::Length, "l"),
+        (FinishReason::ToolCalls, "t"),
+        (FinishReason::ContentFilter, "c"),
+        (FinishReason::Error, "e"),
+        (FinishReason::Other, "o"),
+    ];
+
+    pub(super) fn serialize<S: Serializer>(
+        finishes: &[Option<FinishReason>],
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        finishes
+            .iter()
+            .map(|finish| {
+                finish.and_then(|finish| {
+                    CODES
+                        .iter()
+                        .find(|(reason, _)| *reason == finish)
+                        .map(|(_, code)| *code)
+                })
+            })
+            .collect::<Vec<_>>()
+            .serialize(serializer)
+    }
+
+    pub(super) fn deserialize<'de, D: Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Vec<Option<FinishReason>>, D::Error> {
+        Vec::<Option<String>>::deserialize(deserializer)?
+            .into_iter()
+            .map(|code| {
+                code.map(|code| {
+                    CODES
+                        .iter()
+                        .find(|(_, known)| *known == code)
+                        .map(|(reason, _)| *reason)
+                        .ok_or_else(|| serde::de::Error::custom("unknown finish code"))
+                })
+                .transpose()
+            })
+            .collect()
     }
 }
 
@@ -202,6 +283,7 @@ fn encode_strict(
         disposition.statuses.len() == receipt.attempts.len(),
         "receipt attempt disposition count"
     );
+    disposition.validate_finishes(receipt)?;
     ensure!(
         disposition
             .statuses

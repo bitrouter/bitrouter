@@ -47,6 +47,7 @@ impl CandidateV2 {
         );
         let evidence = super::usage_evidence::storage::Evidence::new(document, &receipt)?;
         let disposition = StoredDisposition::new(disposition, evidence.digest.clone());
+        disposition.validate_finishes(&receipt)?;
         let json = serde_json::to_string(&receipt)?;
         let private_json = serde_json::to_string(&disposition)?;
         ensure!(
@@ -102,6 +103,7 @@ pub(in crate::tenancy) async fn decode(
         Disposition {
             dispatch: disposition.dispatch,
             statuses: disposition.statuses,
+            finishes: disposition.finishes,
             auxiliary_digest: disposition.auxiliary_digest,
         },
         serde_json::from_str(&evidence.json)?,

@@ -133,6 +133,7 @@ async fn complete_mixed_history_scan_preserves_unknowns_and_detects_late_digest_
         Disposition {
             dispatch: DispatchState::Unknown,
             statuses: vec![],
+            finishes: Vec::new(),
             auxiliary_digest: None,
         },
     )?;

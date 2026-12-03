@@ -1,6 +1,7 @@
 # Caller-addressed executions
 
-Status: **proposed, `executions/1.0.0-beta.1`**. This document specifies a
+Status: **proposed, `executions/1.0.0-beta.2`**, with `executions/1.0.0-beta.1`
+retained unchanged. This document specifies a
 contract for implementation and review. Endpoint availability is deployment-specific.
 
 An application can name a generation before submitting it, choose an authorized
@@ -13,21 +14,31 @@ MAY specify requirements on conforming peers.
 
 ## Version and existing interfaces
 
-`/v1beta/executions` is the HTTP collection. `executions/1.0.0-beta.1` is the
-exact contract identifier. Every Executions request **body**, status view,
-independently storable receipt, feed page and API error carries
-this `spec_version`. Output events inherit the contract version and native
+`/v1beta/executions` is the HTTP collection. `executions/1.0.0-beta.1` and
+`executions/1.0.0-beta.2` are the exact contract identifiers. Beta.2 adds
+only each receipt attempt's [`finish_reason`](#attempt-finish-reason); every
+other object has the same shape in both. Every Executions request **body**,
+status view, independently storable receipt, feed page and API error carries
+a `spec_version`. Output events inherit the contract version and native
 protocol of the submission. The URL, SDK version and service build do not
 select the wire revision.
 
-Missing versions and unknown fields in a beta.1 envelope fail validation.
-Writers and readers MUST reject unsupported versions, including a later
-`beta.N`, without dispatch or reinterpretation. A changed wire meaning gets
-a new contract identifier. Further beta revisions can share the URL with
-explicit version selection. Promotion to a stable URL is a separate contract
-decision. GET by ID returns the resource's stored version. On the collection,
-the optional `spec_version` query selects the feed version; omission means
-beta.1, including after a server upgrade.
+Missing versions and unknown fields in an envelope fail validation, including
+`finish_reason` in beta.1. Writers and readers MUST reject unsupported
+versions, including a later `beta.N`, without dispatch or reinterpretation. A
+changed wire meaning gets a new contract identifier. Promotion to a stable URL
+is a separate contract decision.
+
+Both versions share the URL, and each request selects its version explicitly.
+The submission's `spec_version` selects the version of its inline receipt, and
+a fence body's selects the view it returns. A by-ID `GET` accepts the optional
+`spec_version` query and the collection accepts it for the feed; omission
+means beta.1, including after a server upgrade. A version is a representation
+of the same committed facts: one receipt revision read in beta.1 and beta.2
+differs only by `finish_reason`. Error bodies have the same shape in both
+versions; Core labels them `executions/1.0.0-beta.1`. Submissions compare by
+version, so the same ID submitted again under the other version is an
+`id_conflict`.
 
 Existing Chat Completions, Responses and Messages endpoints retain their public
 request/response formats. Clients MUST NOT downgrade an ambiguous Executions
@@ -38,7 +49,7 @@ submission by sending the generation to an older endpoint.
 | Operation | Success |
 | --- | --- |
 | `PUT /v1beta/executions/{id}` with a `Submission` | First success: `201 text/event-stream` carrying native output followed by one committed receipt. Equivalent repeat: `303` with the same `Location`. |
-| `GET /v1beta/executions/{id}` | `200` with a `View` containing current state and the latest receipt when available. |
+| `GET /v1beta/executions/{id}?spec_version={version}` | `200` with a `View` containing current state and the latest receipt when available. The query is optional and is the only one accepted. |
 | `PUT /v1beta/executions/{id}/fence` with a `FenceRequest` | `200` with the resulting `View`. Atomically prevents first admission if it has not happened. |
 | `GET /v1beta/executions?after={cursor}&limit={n}` | Optional audit feed. `200` with a `Page` or `501 feed_unavailable` if disabled. |
 
@@ -291,6 +302,32 @@ deduplicates by owner, execution ID and receipt revision, and may recover known
 outstanding IDs by GET. On cursor expiry it can open a fresh feed and reconcile
 outstanding IDs; expired historical evidence need not be reconstructible.
 
+### Attempt finish reason
+
+In beta.2 every attempt carries `finish_reason`: the provider's finish reason
+committed with that attempt's validated terminal, normalized to `stop`,
+`length`, `tool_calls`, `content_filter`, `error` or `other`. It is `null` when
+no validated provider terminal was observed, including an HTTP rejection, a
+transport loss or EOF before any provider terminal (even after partial
+output), a cancelled or unknown attempt, and receipts committed before finish
+capture. Every validated failed terminal is `error`: a provider
+error event, a Responses `failed` status, a Chat error chunk, or a Chat
+`finish_reason: "error"` in an HTTP 200 response, even after partial output.
+An `error` finish has a `failed` outcome. Each attempt keeps its own finish: a
+later fallback never lends one to an earlier attempt. Provider strings, error
+text and billing decisions are not carried.
+
+| Native protocol | Source | Mapping |
+| --- | --- | --- |
+| Chat Completions | `choices[].finish_reason` (first non-null) | `stop`; `length`; `tool_calls`/`function_call` → `tool_calls`; `content_filter`; `error`; any other value → `other` |
+| Messages | `stop_reason` (JSON or `message_delta.delta`) | `end_turn`/`stop_sequence` → `stop`; `max_tokens` → `length`; `tool_use` → `tool_calls`; `refusal` → `content_filter`; `pause_turn` or any other value → `other` |
+| Responses | terminal `status` and `incomplete_details.reason` | `completed` → `stop`, or `tool_calls` when output has a `function_call`/`custom_tool_call` item; `incomplete` with `max_output_tokens` → `length`, with `content_filter` → `content_filter`, otherwise `other`; `failed` → `error` |
+
+The value is read from the original provider payload before protocol
+conversion, so it does not depend on the native protocol delivered to the
+client. The inline receipt and a later beta.2 read of the same revision carry
+the same finish.
+
 ## Failure and compatibility cases
 
 Before SSE response headers are sent, an Executions error uses JSON with `spec_version`
@@ -313,5 +350,7 @@ error status nor a missing terminal event grants permission to submit a second I
 | Native terminal forwarded while the receipt is pending | Downstream HTTP response finishes; the same Core stream remains open for the receipt |
 | Core connection breaks after terminal output but before the receipt | Preserve the downstream delivery outcome; reconcile the original execution by ID or feed |
 | Core stream truncated before native terminal | Report incomplete output; never synthesize success from EOF or an execution receipt |
+| Beta.1 reader after a beta.2 submission, or a beta.2 read of an earlier receipt | Beta.1 reads omit `finish_reason`; a receipt committed before finish capture reads `null` in beta.2 |
+| Executions stream lost after terminal output, before the receipt | A beta.2 GET of the committed revision returns the same `finish_reason` the inline receipt carried |
 | Restart, downgrade or a later beta reading persisted facts | Read the exact supported revision or fail visibly; never reinterpret or reroute old work |
 | Earlier service or client with only native/ordered APIs | Its existing endpoints retain their original contracts; encountering an unsupported beta route/version is an explicit capability failure |

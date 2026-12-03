@@ -142,6 +142,7 @@ mod tests {
             Disposition {
                 dispatch: DispatchState::Unknown,
                 statuses: Vec::new(),
+                finishes: Vec::new(),
                 auxiliary_digest: None,
             },
         )

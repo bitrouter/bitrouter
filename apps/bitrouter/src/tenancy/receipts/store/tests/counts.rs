@@ -353,6 +353,7 @@ fn unknown_auxiliary_never_rewrites_already_known_model_usage() -> Result<()> {
         Disposition {
             dispatch: DispatchState::Started,
             statuses: vec![Some(200)],
+            finishes: Vec::new(),
             auxiliary_digest: None,
         },
     )?

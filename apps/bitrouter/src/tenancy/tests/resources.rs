@@ -1170,7 +1170,9 @@ async fn execute_published_deployment(
         matches!(refused, Err(ExecutionError::Service(failure)) if failure.status == 403),
         "an execution subject to a revoked deployment dependency must be refused"
     );
-    let persisted = client.get_execution(id).await?;
+    let persisted = client
+        .get_execution(id, bitrouter_ai::executions::Version::Beta1)
+        .await?;
     ensure!(persisted.state == State::Succeeded && persisted.receipt.as_ref() == Some(&receipt));
     Ok(())
 }

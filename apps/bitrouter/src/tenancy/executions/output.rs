@@ -97,6 +97,7 @@ impl OutputChannel {
                     deployment,
                     outcome: projection::outcome(attempt.outcome),
                     usage: None,
+                    finish_reason: None,
                 })
             })
             .collect::<Result<Vec<_>, ErrorCode>>()?;
