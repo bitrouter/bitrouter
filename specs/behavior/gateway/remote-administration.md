@@ -4,7 +4,7 @@ The CLI resolves an explicitly selected remote context to the remote endpoint
 and token environment-variable reference. Remote inspection must use that
 server's facts; it must not silently fall back to a local daemon, read the
 client's files as remote policy state, or substitute local environment values.
-The [CLI reference](https://github.com/bitrouter/bitrouter-docs/blob/main/docs/oss/cli.md#remote-contexts) gives commands and target flags.
+The [client context reference](../../../skills/bitrouter/references/remote-administration.md#client-context) gives commands and target flags.
 
 ## Shared actions and disclosure
 

@@ -6,7 +6,13 @@ The same rules run in the independent `repository-hygiene` job. Tracked files mu
 
 ## Documentation roles
 
-Keep the project introduction, contributor and agent instructions, changelog and short [architecture map](../../DEVELOPMENT.md) at the root. Tool-specific instruction aliases must point to the agent instructions. Cargo package readmes and distributed Agent Skills with their reference material belong with their consumers. Public API dependency lists are machine inputs. Operator manuals and research reports belong in the [product documentation repository](https://github.com/bitrouter/bitrouter-docs). Put development plans, logs and historical UX proposals in their issue or PR.
+Keep the project introduction, contributor and agent instructions, changelog and short [architecture map](../../DEVELOPMENT.md) at the root. Tool-specific instruction aliases must point to the agent instructions. Cargo package readmes and distributed Agent Skills with their reference material belong with their consumers. Public API dependency lists are machine inputs. Put development plans, logs and historical UX proposals in their issue or PR. Downstream publishers own long-form operator manuals and research reports.
+
+## Documentation authority
+
+This repository is the source of truth for OSS protocols, behavior, configuration, CLI and releases. A contributor must be able to understand a contract, reproduce its checks, build and release from this checkout using its declared tools and upstream dependencies. Change the owning spec, schema, CLI help, implementation, tests or shipped skill here as appropriate. The documentation site reads published OSS revisions and prepares its own updates. An OSS change can land independently of a site PR, deployment, secret or notification.
+
+Use local evidence for OSS requirements and primary sources for third-party standards or research. The [downstream publication](publication.json) is a reader of those sources. Keep its checkout, raw files, web pages and credentials out of instructions, dependencies, automation and build inputs. The project README may link to its public homepage for discovery. Provider catalogs may record a display URL, legal URL or historical source as passive metadata. A feed, schema, fixture or asset fetched from the site is an input and must use an upstream source instead.
 
 The [specification index](../README.md) has three collections. Give each independently maintained protocol or behavior one project directory and README. Treat repository governance as one project. Keep supporting Markdown, schemas, examples, images and TS tests inside the owning project. Link supporting material from the project entry, directly or through other project pages. Keep test-only fixtures with their tests. Display assets at the root need an actual root README reference.
 
@@ -24,4 +30,4 @@ Use [the product CI workflow](../../.github/workflows/ci.yml) for deterministic 
 
 Project ID: `repository`
 
-Coverage: [layout rules](layout.test.ts) and [change classification](admission.test.ts).
+Coverage: [layout rules](layout.test.ts), [change classification](admission.test.ts) and [documentation independence](publication.test.ts).

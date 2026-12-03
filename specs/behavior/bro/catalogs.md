@@ -23,8 +23,6 @@ be represented as a pass. Third-party evidence identifies its source. No record
 is not evidence of failure. `session/new`/prompt/cancel lifecycle measurement
 is not currently part of the implemented conformance record.
 
-The [registry contributor guide](https://github.com/bitrouter/bitrouter-docs/blob/main/docs/oss/registry.md) describes current
-fields and placeholders; [validator implementation](../../../helpers/dist-helper/src/registry/agents.rs)
-is the detailed source for accepted kinds and bounds. Unknown executable
+The [catalog validator](../../../helpers/dist-helper/src/registry/agents.rs) defines accepted fields, command placeholders, routing kinds and bounds. Unknown executable
 semantics must fail closed. An additive field is not a grant to execute or a
 promise that older readers preserve it.

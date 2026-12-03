@@ -34,8 +34,8 @@ The user grants a workspace and chooses a native tool mode. BRO records tool
 requests and approval decisions with the turn. It retains the content and
 digest of each explicitly selected skill for subsequent turns. Gateway MCP
 upstreams, service credentials and access policies are configured by the
-service operator. See [local skills](https://github.com/bitrouter/bitrouter-docs/blob/main/docs/oss/cli.md#local-skills) and
-[gateway MCP configuration](https://github.com/bitrouter/bitrouter-docs/blob/main/docs/oss/cli.md#mcp-configuration-and-gateway-inspection).
+service operator. See [local skills](harness-resources.md#local-agent-skills) and
+[gateway MCP configuration](../../../skills/bitrouter/references/cli.md#mcp-configuration).
 
 ## Related behavior
 

@@ -39,8 +39,12 @@ complete field catalog in prose.
 The root rejects unknown fields. Each nested object follows its schema and
 parser rules, including defaults and nullability. The generated schema is the
 catalog of root groups and field units. Environment substitution in the local
-profile precedes parsing and semantic validation. See the [CLI reference](https://github.com/bitrouter/bitrouter-docs/blob/main/docs/oss/cli.md#config-resolution)
-for source selection, substitutions and validation.
+profile precedes parsing and semantic validation. An explicit `--config` selects
+the file. Otherwise the [local resolver](../../../apps/bitrouter/src/paths.rs)
+tries `./bitrouter.yaml`, then `$BITROUTER_HOME/bitrouter.yaml` if a home was
+specified. A missing file at that explicit home is an error. With no configured
+home, it tries `~/.bitrouter/bitrouter.yaml` before using in-memory defaults.
+Run `bitrouter config validate` to check the selected configuration.
 
 `providers.<id>.auth_scheme` selects Messages credential presentation using
 exactly `x-api-key` or `bearer`. Omission or null declares no override: a derived

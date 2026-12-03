@@ -41,24 +41,9 @@ the listen port (`127.0.0.1:4356`), env var names (`GEMINI_API_KEY`, not
 
 ## Documentation
 
-Follow the [specification admission rules](specs/repository/README.md) for all documentation changes. Product guides are maintained in [bitrouter-docs](https://github.com/bitrouter/bitrouter-docs).
+This repository is the source of truth for OSS behavior. Update the owning [specification](specs/README.md), implementation, verification and shipped skill in the same change when their contracts change. Follow the [admission rules](specs/repository/README.md). The public documentation site derives its guides from released revisions.
 
-1. **The docs site generates its supported-models table** from its committed
-   catalog snapshot. Refreshing that snapshot reads the public `/v1/models`
-   catalog and uses this repo's committed `dist/registry/models.json` only as
-   a fallback for open-weight metadata. There is no generated
-   `supported-providers` table; provider discovery is documented in the API
-   reference. When you add, remove, or re-scope a registry entry, rebuild and
-   commit this repo's catalog (`cargo run -p dist-helper -- registry build`,
-   then commit `dist/registry`); `cargo run -p dist-helper -- check` fails if
-   it is stale. Refresh the docs catalog in `bitrouter-docs` rather than
-   hand-maintaining its generated table.
-2. Prose that hardcodes registry-derived facts — the discounted-vs-closed-source
-   families (`gpt-*`, `claude-*`, `gemini-*`, `grok-*`), example model ids, the
-   default discount — now lives in `bitrouter-docs`; update it there when the
-   catalog changes.
-3. On each release, an agent in `bitrouter-docs` drafts a docs update from the
-   changelog for human review — no docs action is needed in this repo.
+For registry changes, edit the inputs in `registry/`, run `cargo run -p dist-helper -- registry build`, commit the generated catalog, and verify it with `cargo run -p dist-helper -- check`. Record release-facing changes in the changelog.
 
 ## Contributing
 

@@ -303,7 +303,7 @@ permission to forget an uncertain transaction or an unjoined producer.
 Startup and offline restore require the current dataset baseline and format-6
 tenant authority header. Validation preserves authority, receipt history and
 existing cleanup obligations. See the
-[offline evidence and restore commands](https://github.com/bitrouter/bitrouter-docs/blob/main/docs/oss/cli.md#offline-db-evidence-unix-sqlite-only)
+[offline evidence and restore commands](../../../skills/bitrouter/references/cli.md#local-db-only-offline-evidence)
 for current-format backup procedures. Public request, attempt and evidence
 limits and offline bundle limits remain independent of host capacity.
 

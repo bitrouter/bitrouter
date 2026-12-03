@@ -1,7 +1,7 @@
 # Request evidence and model Policy evaluation
 
 Gateway admission and settlement own request identity and usage. Optional
-[trajectory capture](https://github.com/bitrouter/bitrouter-docs/blob/main/docs/oss/cli.md#bitrouter-trajectory) records structural request
+[trajectory capture](../../../skills/bitrouter/references/cli.md#durable-trajectory-operations) records structural request
 evidence. BRO retains its own thread history, approvals and tool effects in
 its local home.
 
@@ -20,5 +20,5 @@ gateway when attributing outcomes, including unavailable usage.
 
 An operator uses frozen evidence to author [model Policy](../../protocol/policy/README.md)
 and publishes it with compare-and-swap. A tenant configuration operation
-selects the exact immutable revision to activate. See [Eval CLI](https://github.com/bitrouter/bitrouter-docs/blob/main/docs/oss/cli.md#bitrouter-eval)
+selects the exact immutable revision to activate. See [Eval CLI](../../../skills/bitrouter/references/cli.md#generic-eval-exchange)
 and [tenant service ownership](README.md#model-only-policy-boundary).

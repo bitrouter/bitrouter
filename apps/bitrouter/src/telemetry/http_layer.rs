@@ -28,7 +28,7 @@
 //!   re-attached on every poll of the wrapped future.
 //!
 //! `bitrouter::observe::http` is a pinned `RUST_LOG` selector for diagnostic
-//! DEBUG events. Filtering these events does not affect span export. See the [operator CLI reference](https://github.com/bitrouter/bitrouter-docs/blob/main/docs/oss/cli.md#logging-rust_log).
+//! DEBUG events. Use `RUST_LOG=bitrouter::observe::http=debug` to see them. Filtering these events does not affect span export.
 //!
 //! Specs:
 //! - W3C Trace Context: <https://www.w3.org/TR/trace-context/>

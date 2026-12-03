@@ -67,7 +67,7 @@ We prefer contributions that are:
 
 ## Updating Provider Support
 
-See the [registry contributor reference](https://github.com/bitrouter/bitrouter-docs/blob/main/docs/oss/registry.md) for feeds, identity reconciliation and publication.
+See the [registry specification](specs/protocol/registry/README.md) for feeds, identity reconciliation and publication.
 
 Public providers are defined as YAML files under [`registry/providers`](registry/providers) and generated into `dist/registry/`; BitRouter fetches that registry at runtime and caches it locally. The only compiled-in provider entry under `apps/bitrouter/providers/` is the official hosted gateway, which carries the local zero-config auth/transport defaults. Each registry provider declares how to talk to that upstream: its `api_base`, `api_protocol` data, `auth` scheme (bearer / header / oauth / native), billing class, and served models.
 
@@ -76,7 +76,7 @@ Public providers are defined as YAML files under [`registry/providers`](registry
 1. Edit the matching YAML file under [`registry/providers/`](registry/providers) (for example, `openai.yaml` or `anthropic.yaml`).
 2. Update fields such as `api_base`, `api_protocol`, `auth`, billing, pricing, or served model mappings.
 3. Regenerate and verify the generated registry artifacts: `cargo run -p dist-helper -- registry build && cargo run -p dist-helper -- check`.
-4. Update docs (in `bitrouter-docs`) if the public provider list or onboarding guidance changes — the `supported-*` tables regenerate on the docs site from the committed `dist/registry`.
+4. Update the shipped [provider guidance](skills/bitrouter/references/providers.md) if onboarding or configuration changes. Downstream publishers can read the catalog from the release.
 
 The README's model-catalog chart also regenerates from the committed `dist/registry` — the `Registry Chart` workflow renders it on every push to `main` that touches the catalog and pushes the SVGs to the orphan `charts` branch, so there is nothing to update by hand. To preview it locally, run `cargo run -p dist-helper -- chart` and open `dist/charts/registry-by-lab.svg` (that directory is build output, not committed).
 
@@ -86,9 +86,9 @@ If the provider uses an already-supported wire protocol (Chat Completions, Respo
 
 1. Add a provider definition under [`registry/providers/`](registry/providers) as `<id>.yaml` (the `name` field must match the stem). Providers are fetched from the registry at runtime, not compiled into the binary — only the `bitrouter` cloud gateway is compiled in.
 2. `bearer` / `header` auth needs no Rust. For a regional or per-account base URL, use `${VAR}` in `api_base` (resolved from the environment at merge time, e.g. `${AWS_REGION}`); an unset var with no `:-default` drops the provider from routing.
-3. For a model catalog, add `auto_sync: { feed: models_dev, key: <models.dev slug> }` and leave `models: []` — the sync fills pricing. Then regenerate the dist: `cargo run -p dist-helper -- registry sync --write && cargo run -p dist-helper -- registry build` (the docs site's `supported-*` tables regenerate from the committed `dist/registry`).
+3. For a model catalog, add `auto_sync: { feed: models_dev, key: <models.dev slug> }` and leave `models: []` — the sync fills pricing. Then regenerate the dist: `cargo run -p dist-helper -- registry sync --write && cargo run -p dist-helper -- registry build`.
 4. For stateful auth (OAuth, token-exchange), add an `AuthApplier` in `apps/bitrouter/src/gateway/providers/` keyed by the `auth.handler` name and register it in `apps/bitrouter/src/assemble.rs::build_auth_appliers` (see `copilot`).
-5. Add or update tests, and update user-facing docs + the `/bitrouter` skill when the provider list or env vars change.
+5. Add or update tests, and update the relevant local specs and shipped `/bitrouter` skill when the provider list or env vars change.
 
 If the provider needs a wire that isn't HTTP+JSON+SSE (a vendor SDK owning a binary framing) — rare, and no current registry provider needs it — see the `ApiProtocol::Custom` escape hatch in [`apps/bitrouter/src/gateway/model/protocol/mod.rs`](apps/bitrouter/src/gateway/model/protocol/mod.rs): add an `OutboundAdapter` + `Transport` in a standalone crate and register it on the dispatch executor. See [workspace architecture](DEVELOPMENT.md) for where each layer lives.
 

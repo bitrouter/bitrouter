@@ -4,6 +4,7 @@ import { admission, newlyDeferred } from "./admission";
 import { checkLayout } from "./layout";
 import { git, readTree } from "./tree";
 import { checkTrackedFiles } from "./tracked-files";
+import { checkPublication } from "./publication";
 
 const [mode, baseArg, treeArg] = process.argv.slice(2);
 if (mode && (mode !== "--trees" || !baseArg || !treeArg))
@@ -15,6 +16,7 @@ const after = readTree(candidate);
 const errors = [
   ...checkLayout(after),
   ...checkTrackedFiles(candidate, after),
+  ...checkPublication(after),
   ...newlyDeferred(before, after),
 ];
 const changes = git(

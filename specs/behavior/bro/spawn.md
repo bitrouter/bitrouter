@@ -22,5 +22,5 @@ The one-shot prompt declines permission requests. Adapter transport and
 process cleanup belong to the local BRO invocation. The workspace, session
 state and approval records stay with the local owner.
 
-See [local BRO commands](https://github.com/bitrouter/bitrouter-docs/blob/main/docs/oss/cli.md#local-bro-threads-and-agents) and
+See [local BRO commands](../../../skills/bitrouter/references/cli.md) and
 [ACP authentication](acp-authentication.md).

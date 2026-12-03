@@ -18,7 +18,7 @@ to bind project skills to the thread. BRO validates the selected instructions,
 records their digests and supplies the frozen text to the model when preparing
 a request. Skill content cannot grant permissions or execute tools. Use
 `bro skills explain --thread ID --turn ID` to see the revisions used by a
-recorded turn. See [local skill commands](https://github.com/bitrouter/bitrouter-docs/blob/main/docs/oss/cli.md#local-bro-threads-and-agents).
+recorded turn. Use `bro skills --help` to list the commands supported by the installed binary.
 
 ## ACP and gateway MCP
 

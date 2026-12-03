@@ -3,7 +3,7 @@
 Serialized router
 and checker configuration belongs to the
 [configuration spec](../../protocol/configuration/README.md); operator setup and
-custom-host registration are in the [guardrails guide](https://github.com/bitrouter/bitrouter-docs/blob/main/docs/oss/request-checks.md).
+custom-host registration are in the [request-check guide](../../../skills/bitrouter/references/guardrails.md).
 
 ## Author and host ownership
 
@@ -19,7 +19,7 @@ Use `bitrouter::host::serve_with_extensions` to share foreground service startup
 control endpoints, configuration baseline, reload and shutdown. Use
 `assemble::build_app_with_extensions` when the embedding host owns its own
 lifecycle. The [runnable custom host](../../../apps/bitrouter/examples/native_regex_checker.rs)
-and [regex author guide](https://github.com/bitrouter/bitrouter-docs/blob/main/docs/oss/regex-checker.md) show the current
+and [regex checker implementation](../../../extensions/regex-checker/matcher/src/lib.rs) show the current
 API. A configured ID/revision must match a registration even if unbound; valid
 unconfigured registrations remain inactive and produce a sorted diagnostic.
 Duplicate or invalid registration poisons activation even if its immediate error

@@ -193,7 +193,7 @@ On macOS, BRO runs `/bin/bash` under Seatbelt in a private working copy and
 publishes changes after checking the original files. On Linux, it runs
 `/bin/sh` with bubblewrap when the workspace sandbox is available. The
 executor checks availability before starting and refuses shell execution
-if it cannot establish the sandbox. See [workspace execution](https://github.com/bitrouter/bitrouter-docs/blob/main/docs/oss/cli.md#local-bro-threads-and-agents).
+if it cannot establish the sandbox. See [shell sandbox implementation](../../../apps/bro/src/tools/shell.rs).
 
 ### Execution and outcomes
 

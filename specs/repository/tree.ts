@@ -4,6 +4,7 @@ export interface Tree {
   files: Set<string>;
   read(path: string): string;
   symlinks: Set<string>;
+  matchingText(terms: string[]): string[];
 }
 
 export function git(...args: string[]): string {
@@ -32,6 +33,25 @@ export function readTree(ref: string): Tree {
   return {
     files,
     symlinks,
+    matchingText(terms) {
+      try {
+        // Match the requested Git blobs, including staged edits. Git skips binary files.
+        const result = git(
+          "grep",
+          "-IlizF",
+          ...terms.flatMap((term) => ["-e", term]),
+          ref,
+          "--",
+        );
+        return result
+          .split("\0")
+          .filter(Boolean)
+          .map((hit) => hit.slice(ref.length + 1));
+      } catch (error) {
+        if ((error as { status?: number }).status === 1) return [];
+        throw error;
+      }
+    },
     read(path) {
       const oid = objects.get(path);
       if (!oid) throw new Error(`Missing tracked file: ${path}`);
