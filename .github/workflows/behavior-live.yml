@@ -53,16 +53,11 @@ jobs:
         with:
           fetch-depth: 2
           persist-credentials: false
+      - uses: oven-sh/setup-bun@v2
       - name: Verify the PR head matches the candidate merge tree
         env:
           PR_HEAD: ${{ github.event.pull_request.head.sha }}
-        run: |
-          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          test "$(git rev-parse HEAD^2)" = "$PR_HEAD"
-          if [[ "$(git rev-parse HEAD^{tree})" != "$(git rev-parse "$PR_HEAD^{tree}")" ]]; then
-            echo "::error::Update the release PR against main and run both checks again"
-            exit 1
-          fi
+        run: bun .github/scripts/ci/behavior.ts candidate
       - uses: actions-rust-lang/setup-rust-toolchain@v1
         with:
           toolchain: 1.99.1
@@ -70,12 +65,7 @@ jobs:
         id: candidate
         env:
           BITROUTER_BUILD_REVISION: ${{ github.sha }}
-        run: |
-          cargo build --locked -p bitrouter --bin bitrouter
-          mkdir -p behavior-bin
-          tar -czf behavior-bin/bitrouter.tar.gz -C target/debug bitrouter
-          printf '%s\n' "$GITHUB_SHA" > behavior-bin/tests.sha
-          printf 'artifact-name=%s\n' "$BEHAVIOR_ARTIFACT_NAME" >> "$GITHUB_OUTPUT"
+        run: bun .github/scripts/ci/behavior.ts build
       - uses: actions/upload-artifact@v6
         with:
           name: ${{ env.BEHAVIOR_ARTIFACT_NAME }}
@@ -98,22 +88,15 @@ jobs:
         with:
           name: ${{ needs.build.outputs.artifact-name }}
           path: behavior-bin
+      - uses: oven-sh/setup-bun@v2
       - name: Verify and unpack the candidate gateway
-        run: |
-          test "$(cat behavior-bin/tests.sha)" = "$GITHUB_SHA"
-          tar -xzf behavior-bin/bitrouter.tar.gz -C behavior-bin
-          chmod +x behavior-bin/bitrouter
-          behavior-bin/bitrouter --json build-info | jq -e --arg sha "$GITHUB_SHA" \
-            '.product == "bitrouter" and .source_revision == $sha'
+        run: bun .github/scripts/ci/behavior.ts unpack
       - uses: actions/setup-node@v4
         with:
           node-version: '22.19.0'
-      - uses: oven-sh/setup-bun@v2
       - name: Install behavior dependencies
         run: bun install --frozen-lockfile --ignore-scripts
       - name: Run live agent behavior against DeepSeek
         env:
           DEEPSEEK_BEHAVIOR_API_KEY: ${{ secrets.DEEPSEEK_BEHAVIOR_API_KEY }}
-        run: |
-          export BITROUTER_TEST_NODE="$(command -v node)"
-          bun run test:behavior:live
+        run: bun .github/scripts/ci/behavior.ts live

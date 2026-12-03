@@ -30,11 +30,19 @@ jobs:
   spec-label:
     name: synchronize spec-change label
     runs-on: ubuntu-latest
-    permissions: {}
+    permissions:
+      contents: read
     concurrency:
       group: spec-label-${{ github.event.pull_request.number }}
       cancel-in-progress: true
     steps:
+      # pull_request_target executes the labeler from the trusted base commit.
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          sparse-checkout: specs/repository
+      - uses: oven-sh/setup-bun@v2
       - uses: actions/create-github-app-token@v2
         id: app
         with:
@@ -46,26 +54,4 @@ jobs:
         env:
           GH_TOKEN: ${{ steps.app.outputs.token }}
           NUMBER: ${{ github.event.pull_request.number }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          pr="repos/$GITHUB_REPOSITORY/pulls/$NUMBER"
-          issue="repos/$GITHUB_REPOSITORY/issues/$NUMBER"
-          current="$(gh api "$pr")"
-          head="$(jq -r .head.sha <<< "$current")"
-          base="$(jq -r .base.sha <<< "$current")"
-          ancestor="$(gh api "repos/$GITHUB_REPOSITORY/compare/$base...$head?per_page=1" --jq .merge_base_commit.sha)"
-          # Directory tree IDs cover all descendant names and contents, including deletions.
-          # Comparing against the merge base gives the PR diff even after main advances.
-          spec_tree() {
-            gh api "repos/$GITHUB_REPOSITORY/git/trees/$1" |
-              jq -er 'if .truncated then error("incomplete root tree") else
-                ([.tree[] | select(.path == "specs") | .sha][0] // "absent") end'
-          }
-          old="$(spec_tree "$ancestor")"
-          new="$(spec_tree "$head")"
-          if [[ "$old" != "$new" ]]; then
-            gh api --method POST "$issue/labels" -f 'labels[]=spec-change' --silent
-          elif jq -e 'any(.labels[]; .name == "spec-change")' <<< "$current" > /dev/null; then
-            gh api --method DELETE "$issue/labels/spec-change" --silent
-          fi
+        run: bun specs/repository/spec-label.ts

@@ -7,7 +7,7 @@
 #   cargo +nightly-2026-05-05 public-api -p bitrouter-ai --all-features --simplified
 #   cargo +nightly-2026-05-05 public-api -p bitrouter-sdk --features http2 --simplified
 #
-# Extract foreign path roots as in .github/workflows/ci.yml, excluding the
+# Extract foreign path roots as in .github/scripts/ci/public-api.ts, excluding the
 # package itself, core/std/alloc and built-in primitive type paths; update that
 # package's public-api-deps.txt.
 # Recheck after integrating concurrent API changes. A renderer-pin change also

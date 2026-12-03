@@ -2,6 +2,8 @@
 
 Before **every commit**, read these rules, review the staged diff and run `bun run test:repository`. The command checks the Git index, so stage new files and fixes before running it.
 
+The same rules run in the independent `repository-hygiene` job. Tracked files must respect the repository's versioned `.gitignore` patterns. Executable sources and fixtures use the project's supported runtimes and exclude standalone Python files. CI reruns the base revision's rules when a PR edits the rules themselves.
+
 ## Documentation roles
 
 Keep the project introduction, contributor and agent instructions, changelog and short [architecture map](../../DEVELOPMENT.md) at the root. Tool-specific instruction aliases must point to the agent instructions. Cargo package readmes and distributed Agent Skills with their reference material belong with their consumers. Public API dependency lists are machine inputs. Operator manuals and research reports belong in the [product documentation repository](https://github.com/bitrouter/bitrouter-docs). Put development plans, logs and historical UX proposals in their issue or PR.

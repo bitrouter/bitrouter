@@ -3,6 +3,7 @@ import { appendFileSync } from "node:fs";
 import { admission, newlyDeferred } from "./admission";
 import { checkLayout } from "./layout";
 import { git, readTree } from "./tree";
+import { checkTrackedFiles } from "./tracked-files";
 
 const [mode, baseArg, treeArg] = process.argv.slice(2);
 if (mode && (mode !== "--trees" || !baseArg || !treeArg))
@@ -11,7 +12,11 @@ const base = baseArg ?? "HEAD";
 const candidate = treeArg ?? git("write-tree").trim();
 const before = readTree(base);
 const after = readTree(candidate);
-const errors = [...checkLayout(after), ...newlyDeferred(before, after)];
+const errors = [
+  ...checkLayout(after),
+  ...checkTrackedFiles(candidate, after),
+  ...newlyDeferred(before, after),
+];
 const changes = git(
   "diff",
   "--name-only",
