@@ -46,7 +46,7 @@ function links(markdown: string) {
     strong(value) {
       return value;
     },
-    em(value) {
+    emphasis(value) {
       return value;
     },
     heading(title) {
@@ -86,9 +86,9 @@ export function project(tree: Tree, root: string) {
 function cargoReadmes(tree: Tree): Set<string> {
   const allowed = new Set<string>();
   if (!tree.files.has("Cargo.toml")) return allowed;
-  const ws = Bun.TOML.parse(tree.read("Cargo.toml")).workspace as
-    | { members?: string[]; exclude?: string[] }
-    | undefined;
+  const { workspace: ws } = Bun.TOML.parse(tree.read("Cargo.toml")) as {
+    workspace?: { members?: string[]; exclude?: string[] };
+  };
   const patterns = (items: string[] = []) =>
     items.map((glob) => new Bun.Glob(glob));
   const members = patterns(ws?.members),
@@ -101,9 +101,9 @@ function cargoReadmes(tree: Tree): Set<string> {
       excluded.some((g) => g.match(dir))
     )
       continue;
-    const pkg = Bun.TOML.parse(tree.read(file)).package as
-      | { readme?: string | boolean; publish?: boolean | string[] }
-      | undefined;
+    const { package: pkg } = Bun.TOML.parse(tree.read(file)) as {
+      package?: { readme?: string | boolean; publish?: boolean | string[] };
+    };
     if (!pkg || pkg.publish === false || pkg.readme === false) continue;
     const readme = typeof pkg.readme === "string" ? pkg.readme : "README.md";
     allowed.add(path.join(dir, readme));

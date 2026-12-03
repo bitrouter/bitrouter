@@ -56,6 +56,15 @@ test("supporting material must be reachable within its project and links resolve
       expect.stringContaining("Unreferenced project material"),
     ]),
   );
+  expect(
+    checkLayout(
+      snapshot({
+        ...files,
+        [root + "/README.md"]: entry + "\n[example](case.md#worked-example)",
+        [root + "/case.md"]: "## *Worked* example\n",
+      }),
+    ),
+  ).toEqual([]);
 });
 
 test("root display assets need a real README image or link", () => {
