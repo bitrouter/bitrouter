@@ -319,4 +319,6 @@ error status nor a missing terminal event grants permission to submit a second I
 
 Project ID: `executions`
 
-Coverage: [Rust contract checks](../../../crates/bitrouter-sdk/tests/executions_http.rs).
+Coverage: [Rust contract checks](../../../crates/bitrouter-sdk/tests/executions_http.rs),
+[lifecycle shape checks](../../../crates/bitrouter-ai/src/executions/lifecycle.rs) and
+[lifecycle `beta.2` failure attribution](../../../apps/bitrouter/src/tenancy/tests/execution/receipts/named/attribution.rs).

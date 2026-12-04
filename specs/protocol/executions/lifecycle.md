@@ -1,12 +1,15 @@
 # Execution lifecycle evidence
 
-Status: proposed, `executions-lifecycle/1.0.0-beta.1`. This is an additive
+Status: proposed, `executions-lifecycle/1.0.0-beta.1` and
+`executions-lifecycle/1.0.0-beta.2`. This document owns both versions of an additive
 read interface to [caller-addressed executions](README.md). It uses the same
 installation, tenant, principal, execution ID, and current read authority.
 An ordinary execution view and the SSE receipt keep their existing schema.
 
 `GET /v1beta/executions/{id}/lifecycle` returns `200 application/json`.
-The object contains exactly these required fields.
+Without a version query it returns `beta.1`. The `beta.1` object contains
+exactly these required fields. [`beta.2`](#output-progress-and-failure-attribution-beta2)
+adds optional fields and is selected explicitly.
 
 | Field | Meaning |
 | --- | --- |
