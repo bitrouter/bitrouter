@@ -254,6 +254,16 @@ silent upstream or an unread output slot cannot indefinitely hold capacity.
 Dropping the preparation waiter cancels its owned provider call, including before
 response headers. Already admitted settlement work remains retained until its
 actual producers and durable receipt settle. No timer retries provider work.
+
+`tenancy.progress_floor_secs` defaults to 300 seconds. It is the progress floor
+of a streaming caller-addressed execution: the upstream reader ends the attempt
+as a failed upstream stall when no valid native output arrives within the floor.
+The output channel times upstream progress and pauses that clock while Core is
+blocked on a caller that does not read, so a slow or departed caller is never
+reported as an upstream stall. A caller disconnect does not stop the upstream
+reader: frames are dropped, and output is still counted until the native
+terminal. The cause and the output counts are committed with the terminal
+receipt and read through lifecycle `beta.2`.
 These are startup-only host settings, not tenant-controlled public contracts.
 All configured durations must be positive integer seconds, at most 31,536,000
 (one year); zero, overflow and values outside that bound are rejected.

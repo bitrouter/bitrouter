@@ -27,6 +27,96 @@ pub(in crate::tenancy) struct Identity {
 pub(in crate::tenancy) struct NamedLifecycle {
     pub first_output_at: std::sync::OnceLock<chrono::DateTime<chrono::Utc>>,
     pub terminal_at: std::sync::OnceLock<chrono::DateTime<chrono::Utc>>,
+    /// Valid native output observed from the upstream, recorded with the terminal.
+    pub output: Mutex<NamedOutput>,
+    /// The first classified cause of a failure, before its terminal is prepared.
+    pub cause: std::sync::OnceLock<NamedCause>,
+}
+
+#[derive(Default)]
+pub(in crate::tenancy) struct NamedOutput {
+    pub events: u64,
+    pub bytes: u64,
+    pub last_at: Option<chrono::DateTime<chrono::Utc>>,
+}
+
+pub(in crate::tenancy) struct NamedCause {
+    pub party: bitrouter_ai::executions::lifecycle::Party,
+    pub class: bitrouter_ai::executions::lifecycle::FailureClass,
+    pub observed_at: chrono::DateTime<chrono::Utc>,
+    pub progress_floor_secs: Option<u64>,
+}
+
+impl NamedLifecycle {
+    pub(in crate::tenancy) fn observe_output(&self, bytes: usize) {
+        let now = chrono::Utc::now();
+        self.first_output_at.get_or_init(|| now);
+        if let Ok(mut output) = self.output.lock() {
+            output.events = output.events.saturating_add(1);
+            output.bytes = output
+                .bytes
+                .saturating_add(u64::try_from(bytes).unwrap_or(u64::MAX));
+            output.last_at = Some(now);
+        }
+    }
+
+    /// Persisted with the terminal receipt in the same transaction. Attribution
+    /// prefers the attempt's own facts over the gateway error, which can merge
+    /// route failures. Core refusal, caller cancellation, request rejection and
+    /// a stall are causes the attempt facts cannot show.
+    fn evidence(
+        &self,
+        outcome: Outcome,
+        last_attempt: Option<(Option<u16>, Outcome)>,
+        terminal_at: chrono::DateTime<chrono::Utc>,
+    ) -> anyhow::Result<super::store::NamedEvidence> {
+        use bitrouter_ai::executions::lifecycle::{Failure, FailureClass, Party};
+        let output = self
+            .output
+            .lock()
+            .map_err(|_| anyhow::anyhow!("named output unavailable"))?;
+        let output = bitrouter_ai::executions::lifecycle::Output {
+            events: output.events,
+            bytes: output.bytes,
+            last_output_at: output.last_at.map(|at| at.to_rfc3339()),
+        };
+        let failure = matches!(outcome, Outcome::Failed | Outcome::Cancelled).then(|| {
+            let cause = self.cause.get();
+            let recorded = cause.map(|cause| (cause.party, cause.class));
+            let (party, class) = match (recorded, last_attempt) {
+                (
+                    Some(
+                        recorded @ ((Party::Upstream, FailureClass::UpstreamStall)
+                        | (Party::Platform | Party::Caller | Party::Request, _)),
+                    ),
+                    _,
+                ) => recorded,
+                (_, Some((Some(400 | 413 | 422), _))) => {
+                    (Party::Request, FailureClass::RequestRejected)
+                }
+                (_, Some((Some(300..), _))) => (Party::Upstream, FailureClass::UpstreamError),
+                (Some(recorded @ (Party::Upstream, FailureClass::UpstreamTimeout)), _) => recorded,
+                (_, Some((_, Outcome::Failed))) => {
+                    (Party::Upstream, FailureClass::UpstreamDisconnect)
+                }
+                (recorded, _) => recorded.unwrap_or((Party::Platform, FailureClass::PlatformFault)),
+            };
+            Failure {
+                party,
+                class,
+                upstream_status: last_attempt.and_then(|(status, _)| status),
+                observed_at: cause
+                    .map_or(terminal_at, |cause| cause.observed_at)
+                    .to_rfc3339(),
+                progress_floor_secs: cause.and_then(|cause| {
+                    cause
+                        .progress_floor_secs
+                        .filter(|_| class == FailureClass::UpstreamStall)
+                }),
+            }
+        });
+        Ok(super::store::NamedEvidence { output, failure })
+    }
 }
 
 enum Phase {
@@ -607,6 +697,27 @@ impl Owner {
         let recorded_at = terminal_at
             .to_rfc3339_opts(chrono::SecondsFormat::Secs, true)
             .try_into()?;
+        let receipt_outcome = if unknown && self.identity.ordered.is_some() {
+            Outcome::Unknown
+        } else {
+            outcome
+        };
+        let named = self
+            .named_lifecycle
+            .as_ref()
+            .map(|lifecycle| {
+                lifecycle.evidence(
+                    receipt_outcome,
+                    frozen.attempts.last().map(|attempt| {
+                        (
+                            frozen.http_statuses.last().copied().flatten(),
+                            attempt.outcome,
+                        )
+                    }),
+                    terminal_at,
+                )
+            })
+            .transpose()?;
         let terminal = if let Some((selection, attempt_limit)) = &self.identity.ordered {
             anyhow::ensure!(auxiliary.is_empty(), "ordered receipt auxiliary work");
             anyhow::ensure!(
@@ -662,6 +773,7 @@ impl Owner {
                     dispatch: frozen.dispatch,
                     statuses: frozen.http_statuses,
                     auxiliary_digest: None,
+                    named,
                 },
                 document,
             )?))
@@ -687,6 +799,7 @@ impl Owner {
                         dispatch: frozen.dispatch,
                         statuses: frozen.http_statuses,
                         auxiliary_digest: None,
+                        named,
                     },
                     frozen.usage_evidence,
                 )?

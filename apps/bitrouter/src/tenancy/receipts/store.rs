@@ -40,6 +40,17 @@ pub(in crate::tenancy) struct Disposition {
     pub statuses: Vec<Option<u16>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub auxiliary_digest: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub named: Option<NamedEvidence>,
+}
+
+/// Caller-addressed execution progress and failure attribution, committed with
+/// the terminal receipt and exposed by the `beta.2` lifecycle read.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(in crate::tenancy) struct NamedEvidence {
+    pub output: bitrouter_ai::executions::lifecycle::Output,
+    pub failure: Option<bitrouter_ai::executions::lifecycle::Failure>,
 }
 
 // The durable disposition binds the receipt to its required usage evidence.
@@ -51,6 +62,8 @@ pub(super) struct StoredDisposition {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) auxiliary_digest: Option<String>,
     pub(super) usage_evidence_digest: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) named: Option<NamedEvidence>,
 }
 impl StoredDisposition {
     pub(super) fn new(value: Disposition, usage_evidence_digest: String) -> Self {
@@ -59,6 +72,7 @@ impl StoredDisposition {
             statuses: value.statuses,
             auxiliary_digest: value.auxiliary_digest,
             usage_evidence_digest,
+            named: value.named,
         }
     }
 }

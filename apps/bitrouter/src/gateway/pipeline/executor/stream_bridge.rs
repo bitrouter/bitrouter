@@ -343,6 +343,14 @@ impl HttpExecutor {
                 }))
             };
             futures::pin_mut!(events);
+            // The progress floor applies to caller-addressed streams only.
+            let stall = async {
+                match named.as_ref().and_then(|execution| execution.named_output()) {
+                    Some(output) => output.stalled().await,
+                    None => std::future::pending().await,
+                }
+            };
+            futures::pin_mut!(stall);
             loop {
                 let event = tokio::select! {
                     biased;
@@ -352,6 +360,15 @@ impl HttpExecutor {
                         return;
                     }
                     event = events.next() => event,
+                    () = &mut stall => {
+                        if let Some(output) = named.as_ref().and_then(|execution| execution.named_output()) {
+                            output.record_stall();
+                        }
+                        receipt::interrupted(&mut tenant_attempt);
+                        drop(tenant_attempt.take());
+                        yield Err(BitrouterError::UpstreamTimeout);
+                        return;
+                    }
                 };
                 let Some(event) = event else { break };
                 match event {
@@ -446,6 +463,7 @@ impl HttpExecutor {
                                     yield Ok(StreamPart::Usage { usage: reported.clone() });
                                     if let BitrouterError::UpstreamInvalidResponse { usage, .. } = &mut error { *usage = Some(Box::new(reported)); }
                                 }
+                                if named.is_some() { receipt::interrupted(&mut tenant_attempt); }
                                 drop(tenant_attempt.take()); yield Err(error_scrubber.scrub_error(error));
                                 return;
                             }
@@ -458,6 +476,7 @@ impl HttpExecutor {
                                 hop.transport_failed(matches!(error, BitrouterError::UpstreamTimeout));
                             }
                         }
+                        if named.is_some() { receipt::interrupted(&mut tenant_attempt); }
                         drop(tenant_attempt.take()); yield Err(error_scrubber.scrub_error(error));
                         return;
                     }
@@ -483,11 +502,13 @@ impl HttpExecutor {
                     }
                 }
                 Err(e) => {
+                    if named.is_some() { receipt::interrupted(&mut tenant_attempt); }
                     drop(tenant_attempt.take()); yield Err(error_scrubber.scrub_error(classify_stream_decoder_error(e)));
                     return;
                 }
             }
             if !terminal {
+                if named.is_some() { receipt::interrupted(&mut tenant_attempt); }
                 drop(tenant_attempt.take()); yield Err(BitrouterError::UpstreamInvalidResponse { message: "upstream stream ended without a model terminal part".into(), usage: None });
                 return;
             }

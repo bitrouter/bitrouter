@@ -207,6 +207,7 @@ async fn db_server_both_receipts_commit_rollback_reconnect_scope_and_immutable_c
                     dispatch: DispatchState::Unknown,
                     statuses: Vec::new(),
                     auxiliary_digest: None,
+                    named: None,
                 },
             )?;
             ensure!(commit(&reopened, &unknown).await?);

@@ -4,7 +4,7 @@ use std::pin::Pin;
 
 use bitrouter_ai::executions::{
     FenceRequest, Output, OutputData, PATH, Page, Protocol, Receipt, SPEC_VERSION, Submission,
-    View, valid_id,
+    View, lifecycle, valid_id,
 };
 use futures_core::Stream;
 use futures_util::StreamExt;
@@ -219,23 +219,41 @@ impl GatewayClient {
     /// # Errors
     ///
     /// Returns a client error on invalid identity, evidence, or transport failure.
-    pub async fn execution_lifecycle(
+    pub async fn execution_lifecycle(&self, id: &str) -> Result<lifecycle::Facts> {
+        self.execution_lifecycle_version(id, lifecycle::Version::Beta1)
+            .await
+    }
+
+    /// Read lifecycle evidence in an explicitly selected version. `beta.2`
+    /// adds output progress and attributed failure evidence.
+    ///
+    /// # Errors
+    ///
+    /// Returns a client error on invalid identity, evidence, a different
+    /// returned version, or transport failure.
+    pub async fn execution_lifecycle_version(
         &self,
         id: &str,
-    ) -> Result<bitrouter_ai::executions::lifecycle::Facts> {
+        version: lifecycle::Version,
+    ) -> Result<lifecycle::Facts> {
         if !valid_id(id) {
             return Err(ClientError::Request("invalid execution ID").into());
         }
+        let mut url = self.url(&format!("{PATH}/{id}/lifecycle"))?;
+        // Beta.1 keeps its original request without a version query.
+        if version != lifecycle::Version::Beta1 {
+            url.query_pairs_mut()
+                .append_pair(lifecycle::VERSION_QUERY, version.as_str());
+        }
         let response = self
             .http
-            .get(self.url(&format!("{PATH}/{id}/lifecycle"))?)
+            .get(url)
             .header(header::ACCEPT, "application/json")
             .send()
             .await
             .map_err(ClientError::transport)?;
-        let facts: bitrouter_ai::executions::lifecycle::Facts =
-            read_json(response, self.options.max_response_bytes).await?;
-        if !facts.matches(id) {
+        let facts: lifecycle::Facts = read_json(response, self.options.max_response_bytes).await?;
+        if facts.spec_version != version || !facts.matches(id) {
             return Err(ClientError::Response("invalid execution lifecycle evidence").into());
         }
         Ok(facts)

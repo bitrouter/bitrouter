@@ -313,5 +313,6 @@ error status nor a missing terminal event grants permission to submit a second I
 | Native terminal forwarded while the receipt is pending | Downstream HTTP response finishes; the same Core stream remains open for the receipt |
 | Core connection breaks after terminal output but before the receipt | Preserve the downstream delivery outcome; reconcile the original execution by ID or feed |
 | Core stream truncated before native terminal | Report incomplete output; never synthesize success from EOF or an execution receipt |
+| Upstream stream broken or abandoned at the progress floor after acceptance | `failed` attempt and execution with incomplete usage; the [lifecycle read](lifecycle.md#output-progress-and-failure-attribution-beta2) attributes it |
 | Restart, downgrade or a later beta reading persisted facts | Read the exact supported revision or fail visibly; never reinterpret or reroute old work |
 | Earlier service or client with only native/ordered APIs | Its existing endpoints retain their original contracts; encountering an unsupported beta route/version is an explicit capability failure |

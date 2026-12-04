@@ -161,9 +161,6 @@ async fn handle(service: &Service, request: Request) -> Result<Response, Rejecti
             "Receipt feed is disabled.",
         ));
     }
-    if request.uri().query().is_some() {
-        return Err(invalid());
-    }
     let suffix = path
         .strip_prefix(PATH)
         .and_then(|suffix| suffix.strip_prefix('/'))
@@ -172,6 +169,12 @@ async fn handle(service: &Service, request: Request) -> Result<Response, Rejecti
     if !valid_id(id) {
         return Err(invalid());
     }
+    // Only the lifecycle read selects a version; omission keeps beta.1.
+    let version = match (operation_path, request.uri().query()) {
+        (_, None) => lifecycle::Version::Beta1,
+        ("lifecycle", Some(query)) => lifecycle_version(query).ok_or_else(invalid)?,
+        _ => return Err(invalid()),
+    };
     let operation = match (method, operation_path) {
         (&Method::GET, "" | "lifecycle") => Operation::Read,
         (&Method::PUT, "fence") => Operation::Fence,
@@ -195,7 +198,7 @@ async fn handle(service: &Service, request: Request) -> Result<Response, Rejecti
     let (parts, body) = request.into_parts();
     if matches!(operation, Operation::Read) {
         let claim = lookup(service, &owner, &id).await?.ok_or_else(missing)?;
-        let facts = view(service, &owner, &id, claim).await?;
+        let facts = view(service, &owner, &id, claim, version).await?;
         return Ok(if lifecycle_read {
             Json(facts).into_response()
         } else {
@@ -246,7 +249,12 @@ async fn handle(service: &Service, request: Request) -> Result<Response, Rejecti
                 Disposition::Expired => return Err(expired()),
                 Disposition::Observed => return Err(unavailable()),
             };
-            Ok(Json(view(service, &owner, &id, claim).await?.execution).into_response())
+            Ok(Json(
+                view(service, &owner, &id, claim, lifecycle::Version::Beta1)
+                    .await?
+                    .execution,
+            )
+            .into_response())
         }
         Operation::Submit => {
             let parsed = wire::submission(&body, &parts.headers).map_err(|_| invalid())?;
@@ -370,7 +378,10 @@ async fn submit(
         .clone();
     let (output, mut receiver) = OutputChannel::new(
         protocol,
-        Duration::from_secs(service.execution_settings.stream_idle_timeout_secs),
+        (
+            Duration::from_secs(service.execution_settings.stream_idle_timeout_secs),
+            Duration::from_secs(service.execution_settings.progress_floor_secs),
+        ),
         owner.clone(),
         id.clone(),
         &receipt_owner,
@@ -459,7 +470,9 @@ async fn view(
     owner: &Arc<Owner>,
     id: &str,
     claim: Claim,
+    version: lifecycle::Version,
 ) -> Result<lifecycle::Facts, Rejection> {
+    let mut named = None;
     let (state, receipt, accepted_at, first_output_at, ended_at, fenced_at) = match claim {
         Claim::Fenced { fenced_at } => (
             State::Fenced,
@@ -573,6 +586,7 @@ async fn view(
                             })
                         );
                     }
+                    named = terminal.named().map_err(|_| unavailable())?;
                     let mut facts = projection::receipt(id, source).map_err(|_| unavailable())?;
                     if facts.state == bitrouter_ai::executions::Outcome::Unknown
                         && facts.attempts.is_empty()
@@ -600,9 +614,20 @@ async fn view(
             }
         }
     };
+    // Progress belongs to a settled terminal; attribution to failed or
+    // cancelled work. Beta.1 carries neither.
+    let (output, failure) = match (version, named) {
+        (lifecycle::Version::Beta2, Some(named)) => (
+            ended_at.is_some().then_some(named.output),
+            named
+                .failure
+                .filter(|_| matches!(state, State::Failed | State::Cancelled)),
+        ),
+        _ => (None, None),
+    };
     owner.check(&service.authority, Operation::Read)?;
     Ok(lifecycle::Facts {
-        spec_version: lifecycle::Version::Beta1,
+        spec_version: version,
         owner: lifecycle::Owner {
             installation_id: owner.installation.clone(),
             tenant_id: owner.tenant.clone(),
@@ -618,6 +643,8 @@ async fn view(
         first_output_at,
         ended_at,
         fenced_at,
+        output,
+        failure,
     })
 }
 
@@ -665,4 +692,14 @@ fn is_json(headers: &HeaderMap) -> bool {
         .and_then(|value| value.to_str().ok())
         .and_then(|value| value.split(';').next())
         .is_some_and(|value| value.trim().eq_ignore_ascii_case("application/json"))
+}
+
+fn lifecycle_version(query: &str) -> Option<lifecycle::Version> {
+    let mut pairs = url::form_urlencoded::parse(query.as_bytes());
+    match (pairs.next(), pairs.next()) {
+        (Some((key, value)), None) if key == lifecycle::VERSION_QUERY => {
+            lifecycle::Version::parse(&value)
+        }
+        _ => None,
+    }
 }

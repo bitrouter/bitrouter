@@ -31,15 +31,23 @@ pub(crate) struct OutputChannel {
     receipt_owner: Weak<ReceiptOwner>,
     protocol: Protocol,
     idle: Duration,
+    progress_floor: Duration,
+    progress: std::sync::Mutex<Progress>,
     failed: AtomicBool,
     terminal: AtomicBool,
     complete_json: std::sync::Mutex<Option<String>>,
 }
 
+/// Upstream progress, excluding time spent blocked on the caller's reads.
+struct Progress {
+    last: tokio::time::Instant,
+    sending: bool,
+}
+
 impl OutputChannel {
     pub(super) fn new(
         protocol: Protocol,
-        idle: Duration,
+        (idle, progress_floor): (Duration, Duration),
         owner: Arc<Owner>,
         id: String,
         receipt_owner: &Arc<ReceiptOwner>,
@@ -53,6 +61,11 @@ impl OutputChannel {
                 receipt_owner: Arc::downgrade(receipt_owner),
                 protocol,
                 idle,
+                progress_floor,
+                progress: std::sync::Mutex::new(Progress {
+                    last: tokio::time::Instant::now(),
+                    sending: false,
+                }),
                 failed: AtomicBool::new(false),
                 terminal: AtomicBool::new(false),
                 complete_json: std::sync::Mutex::new(None),
@@ -145,6 +158,88 @@ impl OutputChannel {
         Ok(())
     }
 
+    /// Resolve once the upstream has made no output progress for the configured
+    /// floor. Time blocked on a caller that does not read is not counted.
+    pub(crate) async fn stalled(&self) {
+        loop {
+            let (last, sending) = match self.progress.lock() {
+                Ok(progress) => (progress.last, progress.sending),
+                Err(_) => return,
+            };
+            let due = last + self.progress_floor;
+            if sending {
+                tokio::time::sleep(self.progress_floor).await;
+            } else if tokio::time::Instant::now() >= due {
+                return;
+            } else {
+                tokio::time::sleep_until(due).await;
+            }
+        }
+    }
+
+    /// Record that the upstream made no output progress within the floor.
+    pub(crate) fn record_stall(&self) {
+        use bitrouter_ai::executions::lifecycle::{FailureClass, Party};
+        self.record_cause(
+            Party::Upstream,
+            FailureClass::UpstreamStall,
+            Some(self.progress_floor.as_secs()),
+        );
+    }
+
+    /// Record a failure cause that the attempt facts cannot show, before the
+    /// terminal receipt is prepared. The first recorded cause wins. Core's own
+    /// refusal of admitted work is a platform fault, whatever error it surfaced
+    /// as. Upstream errors are attributed from the attempt's status and outcome.
+    pub(crate) fn record_error(
+        &self,
+        error: &crate::gateway::error::BitrouterError,
+        rejected: bool,
+    ) {
+        use crate::gateway::error::BitrouterError as Error;
+        use bitrouter_ai::executions::lifecycle::{FailureClass, Party};
+        let (party, class) = match error {
+            _ if rejected => (Party::Platform, FailureClass::PlatformFault),
+            Error::Cancelled => (Party::Caller, FailureClass::CallerCancelled),
+            Error::Incompatible { .. }
+            | Error::BadRequest { .. }
+            | Error::UpstreamBadRequest { .. }
+            | Error::UpstreamPolicyViolation { .. } => {
+                (Party::Request, FailureClass::RequestRejected)
+            }
+            Error::UpstreamTimeout => (Party::Upstream, FailureClass::UpstreamTimeout),
+            _ => return,
+        };
+        self.record_cause(party, class, None);
+    }
+
+    fn record_cause(
+        &self,
+        party: bitrouter_ai::executions::lifecycle::Party,
+        class: bitrouter_ai::executions::lifecycle::FailureClass,
+        progress_floor_secs: Option<u64>,
+    ) {
+        if let Some(owner) = self.receipt_owner.upgrade()
+            && let Some(lifecycle) = &owner.named_lifecycle
+        {
+            lifecycle
+                .cause
+                .get_or_init(|| crate::tenancy::receipts::owner::NamedCause {
+                    party,
+                    class,
+                    observed_at: chrono::Utc::now(),
+                    progress_floor_secs,
+                });
+        }
+    }
+
+    fn progressed(&self, sending: bool) {
+        if let Ok(mut progress) = self.progress.lock() {
+            progress.last = tokio::time::Instant::now();
+            progress.sending = sending;
+        }
+    }
+
     pub(crate) async fn finish_json(&self) -> crate::gateway::error::Result<()> {
         let data = self
             .complete_json
@@ -165,9 +260,11 @@ impl OutputChannel {
     }
 
     async fn output(&self, data: &str, event: Option<String>, id: Option<String>, streaming: bool) {
-        if self.failed.load(Ordering::Acquire) || self.terminal.load(Ordering::Acquire) {
+        if self.terminal.load(Ordering::Acquire) {
             return;
         }
+        self.progressed(false);
+        let bytes = data.len();
         let data = if data == "[DONE]" && streaming {
             Ok(OutputData::Sentinel(ChatSentinel::Done))
         } else {
@@ -193,9 +290,17 @@ impl OutputChannel {
         if let Some(owner) = self.receipt_owner.upgrade()
             && let Some(lifecycle) = &owner.named_lifecycle
         {
-            lifecycle.first_output_at.get_or_init(chrono::Utc::now);
+            lifecycle.observe_output(bytes);
         }
-        if self.frame("output", &output).await && output.terminal.is_some() {
+        // A caller that stopped reading never stops the upstream reader. Its
+        // frames are dropped while their output still counts as progress.
+        if self.failed.load(Ordering::Acquire) {
+            return;
+        }
+        self.progressed(true);
+        let delivered = self.frame("output", &output).await;
+        self.progressed(false);
+        if delivered && output.terminal.is_some() {
             self.terminal.store(true, Ordering::Release);
         }
     }

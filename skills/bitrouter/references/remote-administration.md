@@ -80,6 +80,7 @@ tenancy:
   submission_timeout_secs: 60
   execution_timeout_secs: null
   stream_idle_timeout_secs: 120
+  progress_floor_secs: 300
   resource_origins: []
 ```
 

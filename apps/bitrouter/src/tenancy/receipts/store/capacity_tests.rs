@@ -178,6 +178,7 @@ fn unknown(id: &str) -> Result<Candidate> {
             dispatch: DispatchState::Unknown,
             statuses: vec![],
             auxiliary_digest: None,
+            named: None,
         },
     )
 }
