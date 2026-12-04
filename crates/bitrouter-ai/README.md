@@ -23,7 +23,7 @@ subjects, results and frozen snapshots.
 
 `executions` defines named submissions and receipts. `tenancy` defines
 resource, execution and usage evidence payloads under the
-[service API](../../docs/specs/service-api/README.md).
+[service API](../../specs/protocol/service-api/README.md).
 
 JSON decoding preserves finite pricing values and object insertion order
 independently of application feature unification. Nested tool schemas can form

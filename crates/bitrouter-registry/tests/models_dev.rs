@@ -87,7 +87,7 @@ fn sdv_fallback_cannot_overwrite_manual_execution_data() -> TestResult {
 #[test]
 fn sdv_worked_example_is_admitted_without_activation() -> TestResult {
     let directory = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../docs/specs/registry-v1/examples");
+        .join("../../specs/protocol/registry/examples");
     let config: Value = registry_json::from_str(&std::fs::read_to_string(
         directory.join("models-dev-feed.json"),
     )?)?;

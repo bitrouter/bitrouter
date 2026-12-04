@@ -188,7 +188,7 @@ fn metric_validation_is_intrinsic_and_error_diagnostics_do_not_echo_payloads()
 fn published_eval_schemas_match_the_contract() -> Result<(), Box<dyn std::error::Error>> {
     use bitrouter_ai::eval::{EvalSnapshot, EvalSubject, EvaluationResult};
 
-    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/specs/eval");
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../specs/protocol/eval");
     for (file, schema) in [
         ("subject.schema.json", schemars::schema_for!(EvalSubject)),
         (

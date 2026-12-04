@@ -537,7 +537,7 @@ impl OtelExporter {
         //    dead code**: a host that builds its own ingress span as a
         //    `tracing` span and installs `otel::subscriber` reaches us only
         //    here. Removing the bridge would silently export orphaned model
-        //    roots for those hosts. See `docs/development/observability.md`.
+        //    roots for those hosts. See `specs/behavior/gateway/observability.md`.
         // 3. The inbound `traceparent`, for a deployment with no ingress span
         //    of its own.
         let parent_context = {
@@ -1146,7 +1146,7 @@ impl ObserveHook for OtelExporter {
                         // DEBUG, not WARN: this is per-request and on the hot
                         // path, and a deployment that trips it trips it on
                         // every request. The pinned target is how an operator
-                        // reaches it — see `docs/CLI.md`.
+                        // reaches it.
                         tracing::debug!(
                             target: "bitrouter::observe::span_attributes",
                             key = %key,

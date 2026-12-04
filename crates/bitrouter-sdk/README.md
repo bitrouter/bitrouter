@@ -65,7 +65,7 @@ BITROUTER_URL=http://127.0.0.1:4356 cargo run -p bitrouter --example axum_gatewa
 
 It listens on loopback port 4357; deployment identity, middleware and business
 logic remain application-owned. Unscoped public reply methods do not add tenant dispatch
-authority. Use the [Executions API](../../docs/specs/executions/README.md) for
+authority. Use the [Executions API](../../specs/protocol/executions/README.md) for
 caller-addressed requests with a durable receipt.
 
 Use `with_options` and `TransportOptions` to configure connect/read/total timeouts
@@ -136,7 +136,7 @@ drafts and activation. `publish_deployment` publishes a retained configuration
 and returns opaque references bound to exact provider targets. An operation ID
 can recover a deployment's references with `tenant_operation_details` after a
 lost response. Access credential secrets are only returned on the first issuance
-response. The [Control API](../../docs/specs/control/README.md) describes the
+response. The [Control API](../../specs/protocol/control/README.md) describes the
 authorization and replay rules.
 
 For native inference use `GatewayClient` with the tenant credential and the

@@ -238,7 +238,7 @@ fn authority_availability_and_zero_rpm_follow_actual_sampler_priority() -> TestR
 #[test]
 fn separate_profile_read_schemas_preserve_required_null_and_ref_bounds() -> TestResult {
     let directory =
-        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/specs/service-api");
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../specs/protocol/service-api");
     for (name, schema) in [
         (
             "profile-observation-request.schema.json",

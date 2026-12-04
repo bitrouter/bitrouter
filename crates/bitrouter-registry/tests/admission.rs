@@ -31,7 +31,7 @@ fn schema_checks_positive_weight_without_binary64_underflow() -> Result<(), Regi
 #[test]
 fn packaged_schema_matches_normative_copy() -> Result<(), Box<dyn std::error::Error>> {
     let file = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../docs/specs/registry-v1/registry.schema.json");
+        .join("../../specs/protocol/registry/registry.schema.json");
     assert_eq!(
         std::fs::read_to_string(file)?,
         bitrouter_registry::document::SCHEMA
@@ -141,7 +141,7 @@ fn accepts_beta6_fixture_and_preserves_exact_unknown_information()
 #[test]
 fn beta7_example_is_enabled_and_beta6_remains_opt_in() -> Result<(), Box<dyn std::error::Error>> {
     let file = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../docs/specs/registry-v1/examples/registry.json");
+        .join("../../specs/protocol/registry/examples/registry.json");
     let bytes = std::fs::read(file)?;
     let value: ::serde_json::Value = ::serde_json::from_slice(&bytes)?;
     let schema: ::serde_json::Value = ::serde_json::from_str(bitrouter_registry::document::SCHEMA)?;

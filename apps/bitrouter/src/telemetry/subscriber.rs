@@ -41,7 +41,7 @@ use crate::telemetry::exporter::OtelExporter;
 ///
 /// Switching to an API-crate handle is therefore not a signature change; it is
 /// a decision to install the global provider, with the silent-failure mode
-/// that implies. See `docs/development/observability.md`.
+/// that implies. See `specs/behavior/gateway/observability.md`.
 ///
 /// The return type is `impl Layer<S>` rather than the concrete
 /// `OpenTelemetryLayer<S, Tracer>` so that no `opentelemetry*` type appears

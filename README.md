@@ -78,7 +78,7 @@ The random baseline used the same model mix, showing that the savings come from 
 
 Results use the strict 80-task common-valid set and frozen API prices. This is a research benchmark, not an official Terminal-Bench submission.
 
-See the [full study and limitations](benchmarks/002-2026-09-07-tbench-v2.1-router-random-study.md) and the [`BitRouterAI/benchmarks`](https://huggingface.co/datasets/BitRouterAI/benchmarks) dataset for reproducible results.
+The [frozen study dataset](https://huggingface.co/datasets/BitRouterAI/benchmarks/tree/a9ea4fe7a120a4ab1d2b3af99c665ef3f815ad00/terminal-bench-2.1/router-random-study) contains the evaluation protocol, results and limitations.
 
 ## Install
 
@@ -91,7 +91,7 @@ cargo install --locked --path apps/bro
 ```
 
 Each release has separate installers and archives for the two packages. Official
-macOS builds target Apple Silicon. The gateway archive provides a minimal service build. See [distribution profiles](docs/DISTRIBUTION.md)
+macOS builds target Apple Silicon. The gateway archive provides a minimal service build. See [installation receipts and updates](skills/bitrouter/references/updating.md)
 for artifact ownership and how to update each product.
 
 ## Quick start
@@ -116,7 +116,7 @@ bro acp list
 Replace `provider/model` with a selector from `bitrouter models`. Set
 `BITROUTER_API_KEY` in the BRO environment when the gateway requires a bearer token. Provider keys and gateway databases belong on the service host.
 Use `bitrouter policy --help` and `bitrouter tenancy --help` to inspect the
-service administration commands. See the [command reference](docs/CLI.md).
+service administration commands. See the [gateway and BRO command reference](skills/bitrouter/references/cli.md).
 
 ## Models & providers
 
@@ -152,7 +152,8 @@ Want a first-party provider integration, or building an open-source agent/harnes
 
 ## Development
 
-- [Development guide](docs/DEVELOPMENT.md) — documentation policy and engineering guide index
+- [Specifications](specs/README.md) — protocol, behavior and repository rules
+- [Development guide](DEVELOPMENT.md) — workspace architecture and source map
 - [`CONTRIBUTING.md`](CONTRIBUTING.md) — contribution workflow, issue reporting, and provider updates
 - [`CLAUDE.md`](CLAUDE.md) — guidance for AI coding agents working in this repository
 - [`skills/`](skills) — the `/bitrouter` Agent Skill (source of truth)

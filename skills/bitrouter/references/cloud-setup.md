@@ -6,7 +6,7 @@ The user chose **BitRouter Cloud** (managed proxy at `api.bitrouter.ai`, one bil
 
 Fastest demo path. Send the user here:
 
-1. Visit <https://bitrouter.ai>.
+1. Open the [Cloud console](https://cloud.bitrouter.ai).
 2. Sign up (email / OAuth — handled by the console's better-auth).
 3. Top up credits via Stripe checkout on the console's billing page.
 4. Use the in-browser playground to send chat requests against any supported model.
@@ -19,7 +19,7 @@ This is the path agents should default to for any "I want to call BitRouter from
 
 ### Mint a key
 
-1. <https://bitrouter.ai> → Dashboard → API Keys.
+1. Open the [Cloud console](https://cloud.bitrouter.ai) → API Keys.
 2. Click "Create key", give it a device name (e.g. `laptop`, `prod-worker`).
 3. Copy the `brk_…` string immediately — it is shown once and only a server-side verifier is retained.
 

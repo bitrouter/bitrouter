@@ -1,0 +1,6 @@
+{
+  "repository": "bitrouter/bitrouter-docs",
+  "homepage": "bitrouter.ai",
+  "documentationHost": "docs.bitrouter.ai",
+  "dispatchSecret": "DOCS_DISPATCH_TOKEN"
+}
