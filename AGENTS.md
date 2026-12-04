@@ -4,6 +4,10 @@
 
 Read [the repository rules](specs/repository/README.md), review the staged diff against them and run `bun run test:repository`. See [DEVELOPMENT.md](DEVELOPMENT.md) for the architecture.
 
+## Before merging a spec PR
+
+Check the PR diff for files added, edited, deleted or moved into, within or out of `specs/`. **An agent may merge such a PR, enable auto-merge or queue it for merging only when a human user explicitly authorizes merging that PR.** Without that authorization, leave it open. Apply this rule even if the `spec-change` label is missing or CI has passed. Permission to implement changes or open the PR covers those actions only.
+
 ## Guidelines
 
 1. **NEVER** use `#[allow(xxx)]` to bypass checks.

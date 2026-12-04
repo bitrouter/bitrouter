@@ -6,7 +6,7 @@ This guide covers how to report bugs, request features, submit pull requests, an
 
 ## Before every commit
 
-Read the [repository rules](specs/repository/README.md), review the staged diff against them and run `bun run test:repository`. Spec changes need one approval from the spec reviewers.
+Read the [repository rules](specs/repository/README.md), review the staged diff against them and run `bun run test:repository`. PRs that change `specs/` receive the `spec-change` label. Agents must obtain [explicit human authorization to merge](AGENTS.md#before-merging-a-spec-pr).
 
 ## Before You Start
 
