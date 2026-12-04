@@ -499,7 +499,7 @@ pub enum McpUpstreamProtocol {
     /// responses, and modern rejection codes fail the connection. Opting in
     /// also lets upstreams answer `tools/call` with MRTR `input_required` or a
     /// Tasks `task` handle; neither is a shape this gateway can carry, so both
-    /// surface as explicit errors (see `docs/development/gateway.md`).
+    /// surface as explicit errors (see `specs/behavior/gateway/README.md`).
     #[serde(rename = "2026-07-28")]
     V2026_07_28,
 }

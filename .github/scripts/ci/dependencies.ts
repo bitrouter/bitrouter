@@ -1,0 +1,193 @@
+import { env, output, run, tasks } from "./process";
+
+function tree(
+  pkg: string,
+  flags: string[] = [],
+  edges = "normal,build",
+  extra: string[] = [],
+) {
+  return output("cargo", [
+    "tree",
+    "--locked",
+    "-p",
+    pkg,
+    ...flags,
+    "-e",
+    edges,
+    "--prefix",
+    "none",
+    ...extra,
+  ]);
+}
+function reject(list: string, pattern: RegExp, message: string) {
+  const match = list.split(/\r?\n/).find((line) => pattern.test(line));
+  if (match) throw new Error(message + ": " + match);
+}
+const noDefault = ["--no-default-features"];
+const all = ["--all-features"];
+
+function production() {
+  const profiles: string[] = JSON.parse(env("FEATURES"));
+  for (const features of profiles) {
+    const enabled = new Set(features.split(","));
+    const flags = [...noDefault, "--features", features];
+    run("cargo", [
+      "check",
+      "--locked",
+      "-p",
+      "bitrouter",
+      ...flags,
+      "--bin",
+      "bitrouter",
+    ]);
+    const list = tree("bitrouter", flags);
+    if (!features) reject(list, /^h2 v/, "minimal HTTP/1 gateway pulled h2");
+    reject(list, /^agent-client-protocol\S* v/, "service feature pulled ACP");
+    const owners = tree("bitrouter", flags, "normal,build", [
+      "-i",
+      "jsonschema",
+      "--depth",
+      "1",
+    ]);
+    reject(
+      owners,
+      /^(?!(?:jsonschema|bitrouter-registry) v).+/,
+      "unexpected schema validator owner",
+    );
+    if (!enabled.has("mcp") && !enabled.has("server-tools"))
+      reject(
+        list,
+        /^(rmcp|process-wrap) v/,
+        "profile without MCP pulled its transport runtime",
+      );
+    if (!enabled.has("otel-http") && !enabled.has("otel-grpc"))
+      reject(
+        list,
+        /^(opentelemetry\S*|tracing-opentelemetry) v/,
+        "profile without OTLP pulled exporter dependencies",
+      );
+    if (!enabled.has("otel-grpc"))
+      reject(list, /^tonic v/, "profile without gRPC pulled tonic");
+    if (!enabled.has("db-postgres"))
+      reject(
+        list,
+        /^sqlx-postgres v/,
+        "profile without PostgreSQL pulled its driver",
+      );
+    if (!enabled.has("db-mysql"))
+      reject(list, /^sqlx-mysql v/, "profile without MySQL pulled its driver");
+  }
+  // The full binary has its own archive job. Link each reduced production profile separately.
+  const profile = env("PROFILE");
+  if (profile === "full") return;
+  const link: Record<string, string[]> = {
+    minimal: noDefault,
+    default: [],
+    databases: [...noDefault, "--features", "db-postgres,http2"],
+    grpc: [...noDefault, "--features", "otel-grpc"],
+  };
+  if (!Object.hasOwn(link, profile))
+    throw new Error("Unknown gateway profile " + profile);
+  run("cargo", [
+    "build",
+    "--locked",
+    "-p",
+    "bitrouter",
+    ...link[profile],
+    "--bin",
+    "bitrouter",
+  ]);
+}
+function gateway() {
+  for (const flags of [
+    [],
+    noDefault,
+    [...noDefault, "--features", "db-postgres,http2"],
+    all,
+  ]) {
+    reject(
+      tree("bitrouter", flags, "normal,build,dev"),
+      /^(bitrouter-bro|agent-client-protocol\S*) v/,
+      "service build or test closure includes BRO/ACP",
+    );
+  }
+}
+function libraries() {
+  for (const flags of [[], noDefault, all]) {
+    const ai = tree("bitrouter-ai", flags);
+    reject(
+      ai,
+      /^(axum|axum-core|hyper|hyper-util) v/,
+      "AI contracts pulled an HTTP framework",
+    );
+    reject(
+      ai,
+      /^(bitrouter(-sdk|-bro|-build|-update)?|reqwest|tokio(-\S*)?|sea-orm(-\S*)?|sqlx(-\S*)?|opentelemetry\S*|tracing-opentelemetry|agent-client-protocol\S*|rmcp) v/,
+      "AI contracts pulled runtime dependencies",
+    );
+    reject(
+      tree("bitrouter-sdk", flags),
+      /^(bitrouter(-bro|-build|-update)?|axum|sea-orm(-\S*)?|sqlx(-\S*)?|opentelemetry\S*|tracing-opentelemetry|agent-client-protocol\S*|rmcp) v/,
+      "SDK pulled service, execution or UI dependencies",
+    );
+  }
+  reject(
+    tree("bitrouter-guardrails", all),
+    /^(bitrouter(-sdk)?|axum|opentelemetry\S*) v/,
+    "matcher depends on its host",
+  );
+}
+tasks({
+  production,
+  gateway,
+  libraries,
+  matcher: () =>
+    reject(
+      tree("bitrouter"),
+      /^bitrouter-guardrails v/,
+      "default service links the optional matcher",
+    ),
+  bro: () =>
+    reject(
+      tree("bitrouter-bro", all, "normal,build,dev"),
+      /^(bitrouter|bitrouter-registry|bitrouter-guardrails|sea-orm(-\S*)?|sqlx-(postgres|mysql)|axum|rmcp) v/,
+      "BRO builds gateway implementation dependencies",
+    ),
+  yaml: () =>
+    reject(
+      output("cargo", ["tree", "--prefix", "none"]),
+      /^(serde_yaml|serde_yml) v/,
+      "deprecated YAML parser in the dependency graph",
+    ),
+  "sdk-no-http2": () => {
+    run("cargo", [
+      "check",
+      "--locked",
+      "-p",
+      "bitrouter-sdk",
+      ...noDefault,
+      "--lib",
+    ]);
+    run("cargo", [
+      "check",
+      "--all-targets",
+      "--locked",
+      "-p",
+      "bitrouter-sdk",
+      ...noDefault,
+      "--test",
+      "transport_protocol",
+    ]);
+  },
+  "library-builds": () => {
+    for (const [pkg, flags] of [
+      ["bitrouter-registry", all],
+      ["bitrouter-ai", []],
+      ["bitrouter-ai", all],
+      ["bitrouter-sdk", []],
+      ["bitrouter-sdk", all],
+      ["bitrouter-guardrails", all],
+    ] as const)
+      run("cargo", ["check", "--all-targets", "-p", pkg, ...flags]);
+  },
+});

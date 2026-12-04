@@ -86,7 +86,7 @@ fn published_resource_schemas_match_the_public_contract() -> Result<(), Box<dyn 
 {
     use bitrouter_ai::tenancy::resources::ResourceStatus;
     let directory = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../docs/specs/resource-provisioning");
+        .join("../../specs/protocol/service-api/resource-provisioning");
     for (name, schema) in [
         ("put.schema.json", schemars::schema_for!(ResourcePut)),
         ("revoke.schema.json", schemars::schema_for!(ResourceRevoke)),

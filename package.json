@@ -7,8 +7,9 @@
     "release:plan": "bun helpers/dist-helper/packaging/release-plan.mjs",
     "release:verify-archives": "bun helpers/dist-helper/packaging/verify-archives.mjs",
     "release:guard-installers": "bun helpers/dist-helper/packaging/guard-installers.mjs",
-    "test:behavior": "vitest run --config tests/behavior/vitest.config.ts",
-    "test:behavior:live": "vitest run --config tests/behavior/vitest.live.config.ts",
+    "test:repository": "bun specs/repository/check.ts",
+    "test:behavior": "vitest run --config specs/behavior/vitest.config.ts",
+    "test:behavior:live": "vitest run --config specs/behavior/vitest.live.config.ts",
     "install:claude-native": "bun node_modules/@anthropic-ai/claude-code/install.cjs"
   },
   "devDependencies": {

@@ -1,8 +1,8 @@
 name: PR
 
 on:
-  pull_request:
-    types: [opened, edited, reopened, synchronize]
+  pull_request_target:
+    types: [opened, edited, reopened, synchronize, ready_for_review]
 
 permissions:
   contents: read
@@ -19,10 +19,39 @@ jobs:
       startsWith(github.event.pull_request.head.ref, 'release-plz/')) }}
     runs-on: ubuntu-latest
     steps:
-      - uses: ytanikin/pr-conventional-commits@1.4.2
+      - uses: ytanikin/pr-conventional-commits@b72758283dcbee706975950e96bc4bf323a8d8c0 # v1.4.2
         with:
           task_types: '["feat","fix","docs","test","ci","refactor","perf","chore","revert"]'
           add_label: true
           add_scope_label: false
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  spec-label:
+    name: synchronize spec-change label
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    concurrency:
+      group: spec-label-${{ github.event.pull_request.number }}
+      cancel-in-progress: true
+    steps:
+      # pull_request_target executes the labeler from the trusted base commit.
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          sparse-checkout: specs/repository
+      - uses: oven-sh/setup-bun@v2
+      - uses: actions/create-github-app-token@v2
+        id: app
+        with:
+          app-id: ${{ secrets.APP_ID }}
+          private-key: ${{ secrets.APP_PRIVATE_KEY }}
+          permission-contents: read
+          permission-pull-requests: write
+      - name: Reconcile label from the current PR diff
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          NUMBER: ${{ github.event.pull_request.number }}
+        run: bun specs/repository/spec-label.ts

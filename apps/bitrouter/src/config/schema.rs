@@ -71,8 +71,8 @@ mod tests {
         let value: serde_json::Value = serde_json::from_str(&render()?)?;
         assert_eq!(value["x-bitrouter-spec-version"], SPEC_VERSION);
         for document in [
-            include_str!("../../../../docs/specs/README.md"),
-            include_str!("../../../../docs/specs/configuration/README.md"),
+            include_str!("../../../../specs/protocol/README.md"),
+            include_str!("../../../../specs/protocol/configuration/README.md"),
         ] {
             assert!(document.contains(&format!("`{SPEC_VERSION}`")));
         }

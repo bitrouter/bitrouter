@@ -48,7 +48,7 @@ client = OpenAI(base_url="http://localhost:4356/v1", api_key="unused")
 client.chat.completions.create(model="azure/gpt-4o", messages=[...])
 ```
 
-> Azure's `api-version` query parameter and per-region routing aren't covered by the BitRouter v1 schema in detail — confirm against the live docs at <https://bitrouter.ai> if your setup needs them.
+> Use the endpoint and deployment name from your Azure resource. Check Azure-specific `api-version` requirements against [Microsoft’s Azure OpenAI API reference](https://learn.microsoft.com/azure/ai-services/openai/reference-preview).
 
 ## C) Together / Groq / Fireworks / Perplexity / DeepInfra
 
