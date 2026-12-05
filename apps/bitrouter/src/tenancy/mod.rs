@@ -644,6 +644,12 @@ impl Service {
         &self.http_registry
     }
 
+    /// Cancelled once the PostgreSQL owner session is lost. Ownership is never
+    /// reacquired in-process, so the host exits for its supervisor to restart.
+    pub(crate) fn owner_lost(&self) -> Option<CancellationToken> {
+        self.owner_lost.clone()
+    }
+
     /// Fence new dispatch before acknowledging process stop. This does not wait
     /// for SQL, disk probes, receipt accounting or a producer to finish.
     pub(crate) fn stop_dispatch(&self) -> anyhow::Result<()> {
@@ -714,7 +720,11 @@ impl Service {
         };
         tokio::select! {
             biased;
-            () = self.cleanup.quarantined() => Err(anyhow::anyhow!("tenant transaction cleanup is unconfirmed; owner retained")),
+            () = self.cleanup.quarantined() => Err(if self.owner_lost.as_ref().is_some_and(CancellationToken::is_cancelled) {
+                anyhow::anyhow!("tenancy owner session was lost; restart to reacquire ownership")
+            } else {
+                anyhow::anyhow!("tenant transaction cleanup is unconfirmed; owner retained")
+            }),
             result = draining => {
                 result?;
                 self.cleanup.ensure_clean()

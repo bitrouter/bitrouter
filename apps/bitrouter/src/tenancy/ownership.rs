@@ -102,6 +102,14 @@ impl Lease {
     }
 }
 
+/// A slow owner ping is reported but does not fence ownership.
+#[cfg(feature = "db-postgres")]
+const OWNER_PING_WARNING: std::time::Duration = std::time::Duration::from_secs(2);
+/// Stays below SQLx's default 30 s pool acquire timeout and the 30 s shutdown
+/// bound, so queued tenant work outlives a stalled ping that later answers.
+#[cfg(feature = "db-postgres")]
+const OWNER_PING_DEADLINE: std::time::Duration = std::time::Duration::from_secs(15);
+
 #[cfg(feature = "db-postgres")]
 pub(super) async fn monitor_postgres(
     db: &sea_orm::DatabaseConnection,
@@ -113,6 +121,7 @@ pub(super) async fn monitor_postgres(
     let pool = db.get_postgres_connection_pool();
     let lost = owner.lost();
     let mut interval = tokio::time::interval(std::time::Duration::from_secs(1));
+    interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     loop {
         tokio::select! {
             _ = stop.cancelled() => break,
@@ -121,8 +130,32 @@ pub(super) async fn monitor_postgres(
                 // Busy transactions retain the session. Waiting for that pool
                 // slot is not evidence of lost ownership and is never timed.
                 let Some(mut connection) = pool.try_acquire() else { continue; };
-                let result = tokio::time::timeout(std::time::Duration::from_secs(2), connection.ping()).await;
-                if !matches!(result, Ok(Ok(()))) {
+                // Session advisory locks end only with their backend session, so
+                // a reply on this socket proves ownership was retained. Dropping
+                // an unanswered ping desynchronizes the protocol, so the same ping
+                // is awaited; only an error or the deadline proves loss.
+                let answered = {
+                    let mut ping = connection.ping();
+                    match tokio::time::timeout(OWNER_PING_WARNING, &mut ping).await {
+                        Ok(result) => result.is_ok(),
+                        Err(_) => {
+                            tracing::warn!(
+                                reason = "tenancy_owner_ping_slow",
+                                "tenancy owner session ping is slow; awaiting the same session"
+                            );
+                            let late = tokio::time::timeout(
+                                OWNER_PING_DEADLINE - OWNER_PING_WARNING,
+                                &mut ping,
+                            )
+                            .await;
+                            if matches!(late, Ok(Ok(()))) {
+                                tracing::info!("tenancy owner session answered late; ownership retained");
+                            }
+                            matches!(late, Ok(Ok(())))
+                        }
+                    }
+                };
+                if !answered {
                     lost.cancel();
                     proof.quarantine();
                     // Bound shutdown of the already fenced session. A timeout

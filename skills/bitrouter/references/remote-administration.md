@@ -40,8 +40,9 @@ Storage defaults to a literal SQLite file on Unix. With `db-postgres`, an
 explicit PostgreSQL URL supports one owning process using a database-scoped
 session advisory lock. Connect directly to PostgreSQL or through a session-affine
 endpoint, since transaction or statement pooling cannot retain a session lock.
-All tenancy transactions use that physical session;
-losing it fences dispatch and requires a process restart. SQLite memory
+All tenancy transactions use that physical session. A slow reply only logs a
+warning; an error or 15 seconds without a reply fences dispatch and the process
+exits non-zero, so run it under a supervisor that restarts it. SQLite memory
 databases and encoded paths are rejected. The host coding-task API is unavailable.
 Set `tenancy.expected_installation_id` to require an existing installation before
 schema changes or recovery. `tenancy.expected_wrapping_key_sha256` optionally
