@@ -1720,3 +1720,7 @@ each actual feed; the fictional examples above are not provider configurations.
 Project ID: `registry`
 
 Coverage: [Rust contract checks](../../../crates/bitrouter-registry/tests/admission.rs).
+
+## Version compatibility
+
+The split version fields and required-feature declarations govern admission. Preserve unknown descriptive members on round-trip. Unknown mandatory requirements prevent use of the affected data. See the [shared compatibility rules](../README.md#compatibility-over-a-supported-major).
