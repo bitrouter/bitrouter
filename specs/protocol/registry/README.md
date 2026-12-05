@@ -159,8 +159,8 @@ values reject the artifact; there is no v0/unversioned fallback in the v1 reader
 `spec_revision` identifies a revision of this contract, independently of the
 catalog snapshot. Its major MUST match `version`.
 
-During beta, readers MUST accept only explicitly supported prerelease revisions;
-support for `1.0.0-beta.7` does not imply support for `beta.8` or stable `1.0.0`.
+During beta, an installed reader accepts its single active prerelease. Reader
+feature settings cannot enable an older, future, or stable wire revision.
 An incompatible beta edit increments `spec_revision`, even though `version`
 remains 1. Production defaults MUST NOT follow an unpinned beta artifact stream.
 

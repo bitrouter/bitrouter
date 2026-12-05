@@ -1,16 +1,12 @@
 # BitRouter service API
 
-Status: **accepted, `service-api/1.0.0-beta.6`**. The [code constant](../../../crates/bitrouter-ai/src/control/mod.rs)
-identifies this contract independently of transport versions. This is the single
-compatibility contract for BitRouter-owned service messages and API formats.
+Status: **accepted, `service-api/1.0.0-beta.6`**. This contract covers the shared service records and transport bindings described below.
+[Control](../control/README.md) and [Executions](../executions/README.md) own
+their respective wire envelopes. Service records retain their existing wire discriminators.
 The revision is distinct from each existing URL namespace, ACP version, schema
 version and beta-negotiation value. Beta changes can be incompatible, but must
 be identified and reviewed explicitly. MUST, MUST NOT, SHOULD and MAY express
 requirements on conforming peers.
-
-Current installations use the [Control HTTP API](../control/README.md).
-This document specifies retained service data and the Eval exchange.
-Caller-addressed inference uses the [Executions API](../executions/README.md).
 
 ## Scope and compatibility review
 

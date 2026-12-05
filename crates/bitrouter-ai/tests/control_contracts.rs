@@ -211,8 +211,8 @@ fn contract_namespace_table_matches_public_constants() {
             include_str!("../../../specs/protocol/control/README.md"),
         ),
         (
-            bitrouter_ai::control::SPEC_VERSION,
-            include_str!("../../../specs/protocol/service-api/README.md"),
+            bitrouter_ai::executions::SPEC_VERSION,
+            include_str!("../../../specs/protocol/executions/README.md"),
         ),
         (
             bitrouter_ai::policy::SPEC_VERSION,

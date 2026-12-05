@@ -29,7 +29,9 @@ carry `Cache-Control: no-store`.
 Discovery returns `spec_version: "control/1.0.0-beta.1"`. Clients MUST reject
 discovery with a missing or unsupported version before dispatching a control
 action. An action descriptor supplies its HTTP method, absolute path, input/output
-JSON schemas and required scope. A descriptor is informative. The server rechecks the current
+JSON schemas and required scope. Its integer version identifies the installed
+shape of that action. The SDK checks the shape before dispatch. Discovery never
+selects an alternate action decoder. A descriptor is informative. The server rechecks the current
 scope on every request. Availability also depends on whether the host has the
 corresponding administration or reload service. When tenant management is
 available to the authenticated credential, discovery includes its persistent

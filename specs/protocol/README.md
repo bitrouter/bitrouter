@@ -81,7 +81,8 @@ per family and supported stable major. Mark new features with the minor that
 introduced them. Tags preserve older text. Maintain parallel major adapters
 only while both majors have an explicit support commitment.
 
-A live beta reader accepts its explicitly supported prerelease. Advance the
+A live beta reader accepts its single active prerelease. Its installed contract
+determines admission. Callers cannot enable retired revisions. Advance the
 beta number when changing a closed grammar, defaults, authorization, or
 observable semantics. Coordinate producers and consumers at cutover. Retiring a
 wire writer or reader never releases an existing execution ID or invalidates

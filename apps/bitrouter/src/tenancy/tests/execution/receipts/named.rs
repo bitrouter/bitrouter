@@ -340,6 +340,13 @@ async fn named_retired_id_refuses_late_submission_and_all_reads() -> Result<()> 
         .send()
         .await?;
     ensure!(removed.status() == StatusCode::NOT_FOUND);
+    let selector = client
+        .get(&resource)
+        .query(&[("spec_version", "executions/1.0.0-beta.1")])
+        .bearer_auth(bearer)
+        .send()
+        .await?;
+    ensure!(selector.status() == StatusCode::BAD_REQUEST);
     for request in [
         client
             .put(&resource)

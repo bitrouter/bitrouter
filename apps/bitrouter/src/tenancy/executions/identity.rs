@@ -9,6 +9,9 @@ use serde::{
 use serde_json::value::RawValue;
 use sha2::{Digest, Sha256};
 
+// Frozen with the first persisted execution IDs. Independent of the live wire tag.
+const IDENTITY_REVISION: &[u8] = b"executions/1.0.0-beta.1";
+
 pub(super) type Fingerprint = [u8; 32];
 
 pub(super) fn fingerprint(
@@ -18,7 +21,8 @@ pub(super) fn fingerprint(
 ) -> Result<Fingerprint, serde_json::Error> {
     let raw: &RawValue = serde_json::from_slice(body)?;
     let mut hash = Sha256::new();
-    hash.update(b"executions/1.0.0-beta.1\0");
+    hash.update(IDENTITY_REVISION);
+    hash.update([0]);
     hash.update(digest(raw, 0)?);
     if messages {
         for name in ["anthropic-version", "anthropic-beta"] {
@@ -129,7 +133,7 @@ impl<'de> Visitor<'de> for Children {
             if self.depth == 1 && entry.key() == "spec_version" {
                 let mut hash = Sha256::new();
                 hash.update(b"S");
-                bytes(&mut hash, b"executions/1.0.0-beta.1");
+                bytes(&mut hash, IDENTITY_REVISION);
                 entry.insert(hash.finalize().into());
             } else {
                 entry.insert(value);
