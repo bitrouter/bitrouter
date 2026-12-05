@@ -8,7 +8,8 @@ const surfaces = {
     required: [
       "pub enum bitrouter_ai::stream::ProtocolEnd",
       "pub struct bitrouter_ai::stream::ServerEvent<T>",
-      "pub const bitrouter_ai::control::SPEC_VERSION",
+      "pub const bitrouter_ai::control::CONTROL_SPEC_VERSION",
+      "pub const bitrouter_ai::executions::SPEC_VERSION",
       "pub struct bitrouter_ai::tenancy::resources::ResourcePut",
       "pub struct bitrouter_ai::tenancy::admission::AdmissionProfile",
       "pub enum bitrouter_ai::tenancy::admission::AdmissionMode",

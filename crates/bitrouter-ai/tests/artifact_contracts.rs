@@ -85,7 +85,7 @@ fn contract_crate_keeps_its_dependency_boundary() -> Result<(), Box<dyn std::err
         // runs against the entire contract dependency tree.
         let contract = matches!(
             name,
-            "serde" | "serde_json" | "thiserror" | "schemars" | "sha2" | "base64"
+            "serde" | "serde_json" | "thiserror" | "schemars" | "sha2" | "base64" | "semver"
         );
         let binding = matches!(name, "axum" | "futures-core" | "futures-util");
         let fixture = development
