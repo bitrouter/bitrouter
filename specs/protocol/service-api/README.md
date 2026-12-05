@@ -425,7 +425,7 @@ Project ID: `service-api`
 
 Coverage: [Rust contract checks](../../../crates/bitrouter-ai/tests/directory_contracts.rs).
 
-Supporting schemas cover [directory](directory.schema.json), [generation-defaults](generation-defaults.schema.json), [ordered-dispatch](ordered-dispatch.schema.json), [profile-observation-entry](profile-observation-entry.schema.json), [profile-observation-request](profile-observation-request.schema.json), [profile-observation-snapshot](profile-observation-snapshot.schema.json).
+Supporting schemas cover [directory](directory.schema.json), [generation-defaults](generation-defaults.schema.json), [retained ordered-dispatch records](../../../crates/bitrouter-ai/src/tenancy/ordered/wire-schema.json), [profile-observation-entry](profile-observation-entry.schema.json), [profile-observation-request](profile-observation-request.schema.json), [profile-observation-snapshot](profile-observation-snapshot.schema.json).
 
 ## Version compatibility
 

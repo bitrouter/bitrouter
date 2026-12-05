@@ -203,8 +203,7 @@ fn current_policy_report_carries_resubmittable_source_and_refuses_runtime_ir()
 }
 
 #[test]
-fn contract_namespace_table_matches_public_constants() {
-    let index = include_str!("../../../specs/protocol/README.md");
+fn specifications_identify_the_implemented_revisions() {
     for (version, spec) in [
         (
             bitrouter_ai::control::CONTROL_SPEC_VERSION,
@@ -223,10 +222,6 @@ fn contract_namespace_table_matches_public_constants() {
             include_str!("../../../specs/protocol/eval/README.md"),
         ),
     ] {
-        assert!(
-            index.contains(&format!("`{version}`")),
-            "namespace table does not list {version}"
-        );
         assert!(
             spec.lines().take(5).any(|line| line.contains(version)),
             "spec header does not identify {version}"

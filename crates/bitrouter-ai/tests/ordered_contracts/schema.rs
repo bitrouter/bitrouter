@@ -27,9 +27,6 @@ fn exported() -> Result<Vec<(String, Value)>, serde_json::Error> {
 
 #[test]
 fn all_ordered_wire_types_export_closed_self_contained_schemas() -> TestResult {
-    let canonical = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../specs/protocol/service-api/ordered-dispatch.schema.json");
-    assert_eq!(std::fs::read_to_string(canonical)?, PACKAGED);
     let bundle: Value = serde_json::from_str(PACKAGED)?;
     assert_eq!(
         bundle["$schema"],
