@@ -221,6 +221,26 @@
     },
     {
       "availability": {
+        "checked_at": "2026-12-05T03:30:10.357558804Z",
+        "scope": "public",
+        "source_url": "https://models.dev/api.json?type=all"
+      },
+      "description": "Multimodal GLM flagship model for coding, agents, and complex project delivery",
+      "interfaces": [],
+      "name": "GLM-5.4",
+      "provider_model_id": "ZHIPU/GLM-5.4",
+      "status": "staging",
+      "sync": {
+        "field_owners": {
+          "/description": "directory",
+          "/name": "directory",
+          "/status": "directory"
+        },
+        "owner": "directory"
+      }
+    },
+    {
+      "availability": {
         "checked_at": "2026-11-29T02:56:26.126933412Z",
         "scope": "public",
         "source_url": "https://models.dev/api.json?type=all"
@@ -2007,6 +2027,26 @@
           "/description": "directory",
           "/name": "directory"
         }
+      }
+    },
+    {
+      "availability": {
+        "checked_at": "2026-12-05T03:30:10.357558804Z",
+        "scope": "public",
+        "source_url": "https://models.dev/api.json?type=all"
+      },
+      "description": "Qwen 4 small MoE (35B total, 3B active) with vision, tool calling and reasoning",
+      "interfaces": [],
+      "name": "Qwen4 35B-A3B",
+      "provider_model_id": "qwen4-35b-a3b",
+      "status": "staging",
+      "sync": {
+        "field_owners": {
+          "/description": "directory",
+          "/name": "directory",
+          "/status": "directory"
+        },
+        "owner": "directory"
       }
     },
     {
