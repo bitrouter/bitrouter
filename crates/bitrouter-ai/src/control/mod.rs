@@ -2,9 +2,6 @@
 //!
 //! These credentials and scopes are independent of inference authorization.
 
-/// Canonical service-message contract; independent of transport and software versions.
-pub const SPEC_VERSION: &str = "service-api/1.0.0-beta.6";
-
 pub mod action;
 pub mod administration;
 pub mod credentials;
@@ -19,16 +16,16 @@ pub mod status;
 
 use serde::{Deserialize, Serialize};
 
-/// Version of the Control HTTP contract, independent of its URL and the binary version.
-pub const CONTROL_SPEC_VERSION: &str = "control/1.0.0-beta.1";
-
-/// Exact Control wire revision supported by this implementation.
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub enum Version {
-    /// The first version of the standalone Control contract.
-    #[serde(rename = "control/1.0.0-beta.1")]
-    Beta1,
+tagged_beta! {
+    /// Version of the Control HTTP contract, independent of its URL and the binary version.
+    CONTROL_SPEC_VERSION = "control/1.0.0-beta.1";
+    /// Exact Control wire revision supported by this implementation.
+    #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+    pub enum Version {
+        /// The first version of the standalone Control contract.
+        Beta1
+    }
 }
 
 /// Versioned request for a typed tenant-management mutation.

@@ -163,3 +163,7 @@ refused without conversion or inference replay under the
 Project ID: `policy`
 
 Coverage: [Rust contract checks](../../../crates/bitrouter-ai/tests/policy_contract.rs).
+
+## Version compatibility
+
+Validate the version and every routing constraint before publishing or evaluating source. Preserve retained source bytes and digest when reading older records. See the [shared compatibility rules](../README.md#compatibility-over-a-supported-major).

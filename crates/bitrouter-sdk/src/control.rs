@@ -138,7 +138,7 @@ impl ControlClient {
             .await?;
         let header: CapabilityProtocol = serde_json::from_str(raw.get())
             .map_err(|_| Error::Response("invalid remote control protocol envelope"))?;
-        if header.spec_version != CONTROL_SPEC_VERSION {
+        if !bitrouter_ai::revision::accepts(CONTROL_SPEC_VERSION, &header.spec_version) {
             return Err(Error::ControlProtocolVersion {
                 server: header.spec_version,
                 client: CONTROL_SPEC_VERSION,

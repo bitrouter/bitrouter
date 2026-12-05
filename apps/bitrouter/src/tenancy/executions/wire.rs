@@ -153,6 +153,26 @@ mod tests {
     use super::*;
 
     #[test]
+    fn equivalent_upgrade_reuses_the_persisted_beta_one_hash() -> anyhow::Result<()> {
+        // Frozen by the beta.1 encoder for the original admitted request.
+        const ORIGINAL: &str = "1f72d4386c132bed0d5db28f984d7028a5c27614fdef8f2752f4a2741aa36a27";
+        let old = r#"{"spec_version":"executions/1.0.0-beta.1","input":{"protocol":"chat_completions","body":{"model":"m","spec_version":"native-1"}}}"#;
+        let current = old.replacen("beta.1", "beta.2", 1);
+        let headers = HeaderMap::new();
+        assert!(submission(old.as_bytes(), &headers).is_err());
+        let hash = |request: &str| -> anyhow::Result<String> {
+            Ok(hex::encode(
+                submission(request.as_bytes(), &headers)
+                    .map_err(|_| anyhow::anyhow!("invalid current submission"))?
+                    .fingerprint,
+            ))
+        };
+        assert_eq!(hash(&current)?, ORIGINAL);
+        assert_ne!(hash(&current.replace("native-1", "native-2"))?, ORIGINAL);
+        Ok(())
+    }
+
+    #[test]
     fn accepts_only_positive_quality_matching_sse() -> anyhow::Result<()> {
         let mut headers = HeaderMap::new();
         assert!(accepts_events(&headers));
@@ -180,7 +200,7 @@ mod tests {
         headers.append("anthropic-beta", "native".parse()?);
         headers.append("authorization", "Bearer ignored-here".parse()?);
         let body = br#"{
-          "spec_version":"executions/1.0.0-beta.1",
+          "spec_version":"executions/1.0.0-beta.2",
           "routing":{"targets":["dep"]},
           "limits":{"accept_before":"2026-12-01T10:15:16Z"},
           "input":{"protocol":"messages","body":{"model":"m","other":9007199254740993.0}}
@@ -197,8 +217,8 @@ mod tests {
         );
         assert_eq!(native_headers(&headers, Protocol::Messages).len(), 1);
         assert!(native_headers(&headers, Protocol::ChatCompletions).is_empty());
-        assert!(fence(br#"{"spec_version":"executions/1.0.0-beta.1"}"#).is_ok());
-        assert!(fence(br#"{"spec_version":"executions/1.0.0-beta.1","other":0}"#).is_err());
+        assert!(fence(br#"{"spec_version":"executions/1.0.0-beta.2"}"#).is_ok());
+        assert!(fence(br#"{"spec_version":"executions/1.0.0-beta.2","other":0}"#).is_err());
         Ok(())
     }
 }

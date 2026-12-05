@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Executions submissions, replay status and receipts use `executions/1.0.0-beta.2`.
+  Read the receipt by the original execution ID after an interrupted stream.
+  Existing IDs, fences and committed evidence survive the coordinated upgrade.
+  Consumers of the retained ordered evidence schema can use the packaged
+  [wire schema](crates/bitrouter-ai/src/tenancy/ordered/wire-schema.json).
+- Registry readers select the wire revision from the installed implementation.
+  `ReaderPolicy` configures feature support. Remove any caller-provided
+  `stable_v1` or `beta_revisions` settings when updating the Rust crate.
+
 ## [1.0.0-beta.1]
 
 ### Changed
