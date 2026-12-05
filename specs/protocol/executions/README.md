@@ -200,7 +200,8 @@ or a duplicate submission is never a substitute for the required receipt event.
 
 Authenticate the caller and validate the envelope. Reject duplicate JSON keys,
 including in the native input, before a parser discards them. Compare submissions
-by the admitted semantic contract, input, explicit routing and limits. Equivalent version-only changes described below preserve identity. JSON member order, whitespace
+by the admitted semantic contract, input, explicit routing and limits. Equivalent
+version-only changes described below preserve identity. JSON member order, whitespace
 and equivalent string escaping are insignificant. Array order is significant.
 Compare JSON numbers by exact decimal value (e.g. `1` equals `1.0`); validation
 must reject unrepresentable values rather than rounding distinct inputs into
@@ -246,7 +247,10 @@ For a given owner, ID and receipt revision, the inline receipt, nested GET
 receipt and enabled feed expose identical evidence. A new representation alone
 never advances the revision. Optional `output` records observed native data
 event and byte counts and last output time. Optional `failure` records class,
-observation time and the associated attempt ID for upstream causes. Omit
+observation time and the associated attempt ID for upstream causes.
+An optional `upstream_status` records the observed HTTP status for that
+attempt, including HTTP 200 with a native error. A positive
+`progress_floor_secs` may accompany an observed `upstream_stall`. Omit
 uncollected evidence, including on historical rows. An explicit zero requires
 observation. Core observation does not prove delivery to the caller.
 
@@ -341,4 +345,4 @@ error status nor a missing terminal event grants permission to submit a second I
 
 Project ID: `executions`
 
-Coverage: [Rust contract checks](../../../crates/bitrouter-sdk/tests/executions_http.rs).
+Coverage: [HTTP SDK contract](../../../crates/bitrouter-sdk/tests/executions_http.rs), [admission fingerprint compatibility](../../../apps/bitrouter/src/tenancy/executions/wire.rs), and [gateway delivery and restart recovery](../../../apps/bitrouter/src/tenancy/tests/execution/receipts/named.rs).

@@ -318,10 +318,18 @@ pub struct Receipt {
     #[serde(deserialize_with = "nullable")]
     pub ended_at: Option<String>,
     /// Output statistics when recorded. Missing measurements stay unknown.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub output: Option<OutputProgress>,
     /// Qualified failure evidence when recorded.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub failure: Option<FailureObservation>,
     /// Positive monotonic revision for this execution.
     #[serde(deserialize_with = "crate::tenancy::number::full_integer")]
@@ -366,6 +374,12 @@ impl Receipt {
             })
             && self.failure.as_ref().is_none_or(|failure| {
                 observation_time(&failure.observed_at)
+                    && failure.upstream_status.is_none_or(|status| {
+                        (100..=599).contains(&status) && failure.attempt_id.is_some()
+                    })
+                    && failure.progress_floor_secs.is_none_or(|seconds| {
+                        seconds > 0 && failure.class == FailureClass::UpstreamStall
+                    })
                     && matches!(self.state, Outcome::Failed | Outcome::Cancelled)
                     && failure.attempt_id.as_ref().is_none_or(|a| {
                         self.attempts.iter().any(|attempt| &attempt.attempt_id == a)
@@ -415,12 +429,26 @@ pub struct FailureObservation {
     /// Attempt to which this observation applies, if any.
     #[serde(deserialize_with = "nullable")]
     pub attempt_id: Option<String>,
+    /// Observed upstream HTTP status, including a success status with a native error.
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub upstream_status: Option<u16>,
+    /// Effective idle threshold when a progress-floor expiry was observed.
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub progress_floor_secs: Option<u64>,
     /// UTC RFC 3339 time of observation.
     pub observed_at: String,
 }
 
 /// Closed classification of execution failures.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum FailureClass {
     /// Upstream reported an error.
@@ -438,6 +466,11 @@ pub enum FailureClass {
     /// Execution failed locally.
     PlatformFault,
 }
+
+strict_strings!(FailureClass,
+    "upstream_error" => UpstreamError, "upstream_disconnect" => UpstreamDisconnect,
+    "upstream_timeout" => UpstreamTimeout, "upstream_stall" => UpstreamStall,
+    "request_rejected" => RequestRejected, "caller_cancelled" => CallerCancelled, "platform_fault" => PlatformFault);
 
 /// Observed upstream work.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -687,6 +720,44 @@ fn nullable<'de, D: Deserializer<'de>, T: Deserialize<'de>>(d: D) -> Result<Opti
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn historical_receipts_and_optional_observations_keep_distinct_meanings()
+    -> Result<(), serde_json::Error> {
+        use serde_json::json;
+        let at = "2026-01-01T00:00:00Z";
+        let mut wire = json!({
+            "spec_version": SPEC_VERSION, "execution_id": "ex", "state":"failed", "revision": 1,
+            "owner":{"installation_id":"i","tenant_id":"t","principal_id":"p"},
+            "accepted_at":at,"first_output_at":null,"ended_at":at,
+            "attempts":[{"attempt_id":"a","deployment":"d","outcome":"failed","usage":null}]
+        });
+        let receipt: Receipt = serde_json::from_value(wire.clone())?;
+        assert!(receipt.matches("ex") && receipt.output.is_none() && receipt.failure.is_none());
+        let mut view = View::from(receipt);
+        assert!(view.matches("ex"));
+        view.ended_at = None;
+        assert!(!view.matches("ex"));
+        wire["output"] = json!({"events":0,"bytes":0,"last_output_at":null});
+        wire["failure"] = json!({"attempt_id":"a","class":"upstream_stall","observed_at":at,"progress_floor_secs":3,"upstream_status":200});
+        let valid = |wire| -> Result<bool, serde_json::Error> {
+            Ok(serde_json::from_value::<Receipt>(wire)?.matches("ex"))
+        };
+        assert!(valid(wire.clone())?);
+        for (field, value) in [
+            ("attempt_id", json!("other")),
+            ("observed_at", json!("future")),
+            ("upstream_status", json!(99)),
+            ("progress_floor_secs", json!(0)),
+        ] {
+            let mut wrong = wire.clone();
+            wrong["failure"][field] = value;
+            assert!(!valid(wrong)?);
+        }
+        wire["output"] = json!(null);
+        assert!(serde_json::from_value::<Receipt>(wire).is_err());
+        Ok(())
+    }
 
     #[test]
     fn version_is_an_exact_string() {
