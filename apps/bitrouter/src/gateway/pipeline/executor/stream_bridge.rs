@@ -246,9 +246,25 @@ impl HttpExecutor {
                 if let Some(guard) = routing_guard {
                     guard.sent()?;
                 }
-                let response = admission
-                    .send(&client, request, ctx, &mut error_scrubber)
-                    .await;
+                let named_output = named
+                    .as_ref()
+                    .and_then(|execution| execution.named_output());
+                let send = admission.send(&client, request, ctx, &mut error_scrubber);
+                // The progress floor covers the wait for response headers.
+                let response = match named_output {
+                    Some(output) => {
+                        output.dispatched();
+                        tokio::select! {
+                            response = send => response,
+                            () = output.stalled() => {
+                                output.record_stall();
+                                receipt::interrupted(&mut tenant_attempt);
+                                Err(BitrouterError::UpstreamTimeout)
+                            }
+                        }
+                    }
+                    None => send.await,
+                };
                 native_attempt = admission.attempt_id;
                 response
             }
@@ -458,6 +474,17 @@ impl HttpExecutor {
                                     let public = error_scrubber.scrub_body(&sse.data);
                                     output.native_frame(&public, native_event, native_id).await;
                                 }
+                                if let Some(output) = named.as_ref().and_then(|execution| execution.named_output()) {
+                                    use bitrouter_ai::executions::lifecycle::{FailureClass, Party};
+                                    use crate::gateway::model::error::ModelError;
+                                    // A native error event is the provider's verdict, not a
+                                    // disconnect. Its category decides who caused it.
+                                    let request = matches!(&e, ModelError::PolicyViolation { .. } | ModelError::Provider { status: 400 | 413 | 422, .. });
+                                    output.record_upstream(
+                                        if request { Party::Request } else { Party::Upstream },
+                                        if request { FailureClass::RequestRejected } else { FailureClass::UpstreamError },
+                                    );
+                                }
                                 let mut error = classify_stream_decoder_error(e);
                                 if let Some(reported) = reported {
                                     yield Ok(StreamPart::Usage { usage: reported.clone() });
@@ -476,7 +503,13 @@ impl HttpExecutor {
                                 hop.transport_failed(matches!(error, BitrouterError::UpstreamTimeout));
                             }
                         }
-                        if named.is_some() { receipt::interrupted(&mut tenant_attempt); }
+                        if let Some(output) = named.as_ref().and_then(|execution| execution.named_output()) {
+                            use bitrouter_ai::executions::lifecycle::{FailureClass, Party};
+                            if !cancellation.is_cancelled() {
+                                output.record_upstream(Party::Upstream, if matches!(error, BitrouterError::UpstreamTimeout) { FailureClass::UpstreamTimeout } else { FailureClass::UpstreamDisconnect });
+                            }
+                            receipt::interrupted(&mut tenant_attempt);
+                        }
                         drop(tenant_attempt.take()); yield Err(error_scrubber.scrub_error(error));
                         return;
                     }
@@ -508,7 +541,11 @@ impl HttpExecutor {
                 }
             }
             if !terminal {
-                if named.is_some() { receipt::interrupted(&mut tenant_attempt); }
+                if let Some(output) = named.as_ref().and_then(|execution| execution.named_output()) {
+                    use bitrouter_ai::executions::lifecycle::{FailureClass, Party};
+                    output.record_upstream(Party::Upstream, FailureClass::UpstreamDisconnect);
+                    receipt::interrupted(&mut tenant_attempt);
+                }
                 drop(tenant_attempt.take()); yield Err(BitrouterError::UpstreamInvalidResponse { message: "upstream stream ended without a model terminal part".into(), usage: None });
                 return;
             }

@@ -82,18 +82,22 @@ the caller nor the caller's consumption is part of this count.
 
 | `class` | `party` | Cause |
 | --- | --- | --- |
-| `upstream_error` | `upstream` | The upstream answered with a non-success status other than 400, 413 or 422. |
-| `upstream_disconnect` | `upstream` | The upstream connection broke, or an accepted response ended without a valid native terminal. |
+| `upstream_error` | `upstream` | The upstream answered with a non-success status other than 400, 413 or 422, sent a native error event of another category on an accepted stream, or sent invalid native output. |
+| `upstream_disconnect` | `upstream` | Core observed the upstream connection break, or an accepted response end without a valid native terminal. |
 | `upstream_timeout` | `upstream` | The upstream transport read timed out. |
 | `upstream_stall` | `upstream` | The upstream sent no valid native output for the progress floor (see below). |
-| `request_rejected` | `request` | Core, or the upstream with 400, 413, 422 or a content-policy refusal, rejected the request. |
+| `request_rejected` | `request` | Core rejected the request, or the upstream did with a 400, 413 or 422 status, a native error event of that category on an accepted stream, or a content-policy refusal. |
 | `caller_cancelled` | `caller` | The caller cancelled the work. |
 | `platform_fault` | `platform` | Core refused or could not finish admitted work: authority, storage, lifetime, shutdown or an internal fault. Core also reports this when it has no more specific evidence. |
 
-Attribution prefers the attempt's own facts: the observed status and the
-attempt outcome in the receipt. Causes those facts cannot show come from Core's
-own observation: Core's refusal, caller cancellation, request rejection,
-transport timeout and a stall. Attribution never adds an attempt: a
+Attribution prefers the attempt's own facts: the observed HTTP status in the
+receipt. An accepted response that then fails is classified by what Core
+observed on it: a native error event and its category, invalid native output,
+a transport break, a premature end, a transport timeout or a stall.
+`upstream_status` stays the observed HTTP status, for example `200` for a
+native error event on an accepted stream. Other causes come from Core's own
+observation: Core's refusal, caller cancellation and request rejection. A
+failed attempt without such evidence is not attributed to the upstream. Attribution never adds an attempt: a
 singleton `routing.targets` execution makes exactly one upstream attempt. A
 caller that wants a replacement after an upstream failure submits a new
 execution ID.
@@ -107,17 +111,21 @@ version have neither, so a `beta.2` read omits both for them.
 The operator setting `tenancy.progress_floor_secs` (default 300 seconds) is the
 progress floor of a streaming caller-addressed execution. Core ends the
 execution as `failed`, with class `upstream_stall`, when no valid native output
-arrives within the floor of acceptance or of the previous output. Time Core
-spends blocked on a caller that does not read does not count against the
-upstream. A non-streaming execution produces no intermediate output. It is
+arrives within the floor of the upstream request being sent or of the previous
+output. The floor covers the wait for response headers. Time spent in local
+admission before the send, and time Core spends blocked on a caller that does
+not read, do not count against the upstream. Timing ends at the native
+terminal. Trailing data and EOF after it remain bounded by the transport idle
+timeout and validated separately. A non-streaming execution produces no intermediate output. It is
 bounded by the transport idle timeout, `tenancy.stream_idle_timeout_secs`, and
 a timeout is reported as `upstream_timeout`. A per-execution floor needs a new
 submission version.
 
 ### Broken and abandoned streams
 
-When an accepted upstream stream breaks, or Core abandons it at the progress
-floor, the attempt and the execution are `failed`. They are not `unknown`:
+When an accepted upstream stream breaks, or Core abandons the attempt at the
+progress floor, including before response headers arrive, the attempt and the
+execution are `failed`. They are not `unknown`:
 Core observed that the generation did not complete, and it closed the
 connection. The attempt's usage evidence is incomplete. A crash or restart with
 an unresolved send still yields `unknown`.

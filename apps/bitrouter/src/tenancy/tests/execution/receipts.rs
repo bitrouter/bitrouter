@@ -142,14 +142,20 @@ impl Harness {
     async fn new(protocol: &str, status: StatusCode, body: Value) -> Result<Self> {
         Self::with_reply(protocol, status, serde_json::to_string(&body)?, false, None).await
     }
-    /// Serve a scripted streaming body under the given progress floor.
-    async fn scripted(protocol: &str, body: Script, progress_floor_secs: u64) -> Result<Self> {
+    /// Serve a scripted streaming body under the given progress floor. A gate
+    /// holds the response headers until it releases a permit.
+    async fn scripted(
+        protocol: &str,
+        body: Script,
+        progress_floor_secs: u64,
+        gate: Option<Arc<Semaphore>>,
+    ) -> Result<Self> {
         Self::with_storage(
             protocol,
             StatusCode::OK,
             String::new(),
             true,
-            None,
+            gate,
             false,
             (
                 crate::telemetry::receipt_latency::Sink::default(),

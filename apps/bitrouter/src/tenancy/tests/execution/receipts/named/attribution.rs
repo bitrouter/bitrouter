@@ -12,13 +12,19 @@ const REST: &str = concat!(
     "data: [DONE]\n\n",
 );
 
+const MESSAGE_START: &str = "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"id\":\"msg_native\",\"type\":\"message\",\"role\":\"assistant\",\"model\":\"model-a\",\"content\":[],\"stop_reason\":null,\"stop_sequence\":null,\"usage\":{\"input_tokens\":11,\"output_tokens\":0}}}\n\n";
+
 type Chunk = std::result::Result<axum::body::Bytes, std::io::Error>;
 
 fn submission(h: &Harness) -> Result<Submission> {
+    submission_for(h, PROTOCOL)
+}
+
+fn submission_for(h: &Harness, protocol: &str) -> Result<Submission> {
     Ok(serde_json::from_value(json!({
         "spec_version": "executions/1.0.0-beta.1",
         "routing": {"policy": h.revision.revision_id},
-        "input": {"protocol": PROTOCOL, "body": h.request}
+        "input": {"protocol": protocol, "body": h.request}
     }))?)
 }
 
@@ -161,7 +167,7 @@ async fn named_disconnect_after_partial_output_is_upstream_attributed() -> Resul
             };
             axum::body::Body::from_stream(stream)
         });
-        let h = Harness::scripted(PROTOCOL, script, 300).await?;
+        let h = Harness::scripted(PROTOCOL, script, 300, None).await?;
         let client = GatewayClient::new(&h.base, h.credential.secret.as_deref())?;
         let frames = submit(&client, &submission(&h)?, None).await?;
         ensure!(
@@ -196,7 +202,7 @@ async fn named_stall_past_the_progress_floor_is_a_seller_stall() -> Result<()> {
                 futures::stream::iter([Ok(axum::body::Bytes::from_static(CHUNK.as_bytes()))]);
             axum::body::Body::from_stream(first.chain(futures::stream::pending::<Chunk>()))
         });
-        let h = Harness::scripted(PROTOCOL, script, 1).await?;
+        let h = Harness::scripted(PROTOCOL, script, 1, None).await?;
         let client = GatewayClient::new(&h.base, h.credential.secret.as_deref())?;
         let frames = submit(&client, &submission(&h)?, None).await?;
         ensure!(frames.len() == 1);
@@ -230,7 +236,7 @@ async fn named_caller_disconnect_is_not_attributed_to_the_seller() -> Result<()>
             axum::body::Body::from_stream(stream)
         });
         // The upstream pause stays under the floor; only the caller leaves.
-        let h = Harness::scripted(PROTOCOL, script, 5).await?;
+        let h = Harness::scripted(PROTOCOL, script, 5, None).await?;
         let client = GatewayClient::new(&h.base, h.credential.secret.as_deref())?;
         let frames = submit(&client, &submission(&h)?, Some(1)).await?;
         ensure!(frames.len() == 1 && frames[0].terminal.is_none());
@@ -240,6 +246,117 @@ async fn named_caller_disconnect_is_not_attributed_to_the_seller() -> Result<()>
         ensure!(facts.failure.is_none());
         let output = facts.output.as_ref().context("output progress")?;
         ensure!(output.events == 4, "{output:?}");
+        h.fixture.service.shutdown().await?;
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn named_native_error_events_are_not_disconnects() -> Result<()> {
+    for (native, party, class) in [
+        (
+            Some("invalid_request_error"),
+            Party::Request,
+            FailureClass::RequestRejected,
+        ),
+        (
+            Some("overloaded_error"),
+            Party::Upstream,
+            FailureClass::UpstreamError,
+        ),
+        (None, Party::Upstream, FailureClass::UpstreamDisconnect),
+    ] {
+        let script: Script = Arc::new(move || {
+            let stream = async_stream::stream! {
+                yield Ok::<_, std::io::Error>(axum::body::Bytes::from_static(MESSAGE_START.as_bytes()));
+                tokio::time::sleep(Duration::from_millis(200)).await;
+                match native {
+                    Some(kind) => yield Ok(axum::body::Bytes::from(format!(
+                        "event: error\ndata: {{\"type\":\"error\",\"error\":{{\"type\":\"{kind}\",\"message\":\"native\"}}}}\n\n"
+                    ))),
+                    None => yield Err(std::io::Error::other("seller dropped the connection")),
+                }
+            };
+            axum::body::Body::from_stream(stream)
+        });
+        let h = Harness::scripted("messages", script, 300, None).await?;
+        let client = GatewayClient::new(&h.base, h.credential.secret.as_deref())?;
+        let frames = submit(&client, &submission_for(&h, "messages")?, None).await?;
+        ensure!(!frames.is_empty(), "{native:?}: partial output");
+        let facts = settled(&client).await?;
+        ensure!(
+            facts.execution.state == State::Failed,
+            "{native:?}: {facts:?}"
+        );
+        let receipt = facts.execution.receipt.as_ref().context("receipt")?;
+        ensure!(receipt.attempts[0].outcome == Outcome::Failed);
+        let failure = facts.failure.as_ref().context("failure evidence")?;
+        // The HTTP status stays the observed 200; the native category decides.
+        ensure!(
+            failure.party == party
+                && failure.class == class
+                && failure.upstream_status == Some(200),
+            "{native:?}: {failure:?}"
+        );
+        h.fixture.service.shutdown().await?;
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn named_progress_floor_covers_the_wait_for_headers() -> Result<()> {
+    {
+        let script: Script = Arc::new(|| axum::body::Body::from(CHUNK));
+        // The gate never opens: the upstream accepts the request and stays silent.
+        let gate = Arc::new(Semaphore::new(0));
+        let h = Harness::scripted(PROTOCOL, script, 1, Some(gate)).await?;
+        let client = GatewayClient::new(&h.base, h.credential.secret.as_deref())?;
+        let frames = submit(&client, &submission(&h)?, None).await?;
+        ensure!(frames.is_empty());
+        let facts = settled(&client).await?;
+        ensure!(facts.execution.state == State::Failed, "{facts:?}");
+        let receipt = facts.execution.receipt.as_ref().context("receipt")?;
+        ensure!(receipt.attempts[0].outcome == Outcome::Failed);
+        let failure = facts.failure.as_ref().context("failure evidence")?;
+        ensure!(
+            failure.party == Party::Upstream
+                && failure.class == FailureClass::UpstreamStall
+                && failure.upstream_status.is_none()
+                && failure.progress_floor_secs == Some(1),
+            "{failure:?}"
+        );
+        let output = facts.output.as_ref().context("output progress")?;
+        ensure!(output.events == 0 && output.last_output_at.is_none());
+        let silent = time(Some(&failure.observed_at))? - time(facts.accepted_at.as_deref())?;
+        ensure!(silent >= chrono::TimeDelta::seconds(1), "{silent}");
+        ensure!(h.calls.load(Ordering::SeqCst) == 1);
+        h.fixture.service.shutdown().await?;
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn named_progress_floor_ends_at_the_native_terminal() -> Result<()> {
+    {
+        let script: Script = Arc::new(|| {
+            // The native terminal arrives, then EOF waits past the floor.
+            let stream = async_stream::stream! {
+                yield Ok::<_, std::io::Error>(axum::body::Bytes::from_static(CHUNK.as_bytes()));
+                yield Ok(axum::body::Bytes::from_static(REST.as_bytes()));
+                tokio::time::sleep(Duration::from_millis(2500)).await;
+            };
+            axum::body::Body::from_stream(stream)
+        });
+        let h = Harness::scripted(PROTOCOL, script, 1, None).await?;
+        let client = GatewayClient::new(&h.base, h.credential.secret.as_deref())?;
+        let frames = submit(&client, &submission(&h)?, None).await?;
+        ensure!(
+            frames.last().is_some_and(|frame| frame.terminal.is_some()),
+            "{frames:?}"
+        );
+        let facts = settled(&client).await?;
+        ensure!(facts.execution.state == State::Succeeded, "{facts:?}");
+        ensure!(facts.failure.is_none());
         h.fixture.service.shutdown().await?;
     }
     Ok(())

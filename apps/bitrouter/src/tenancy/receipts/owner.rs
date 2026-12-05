@@ -95,10 +95,9 @@ impl NamedLifecycle {
                     (Party::Request, FailureClass::RequestRejected)
                 }
                 (_, Some((Some(300..), _))) => (Party::Upstream, FailureClass::UpstreamError),
-                (Some(recorded @ (Party::Upstream, FailureClass::UpstreamTimeout)), _) => recorded,
-                (_, Some((_, Outcome::Failed))) => {
-                    (Party::Upstream, FailureClass::UpstreamDisconnect)
-                }
+                // An accepted response fails by what Core observed on it: a
+                // native error event, a transport break or a premature end.
+                // Without that evidence the seller is not blamed.
                 (recorded, _) => recorded.unwrap_or((Party::Platform, FailureClass::PlatformFault)),
             };
             Failure {

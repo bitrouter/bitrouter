@@ -699,11 +699,12 @@ impl AttemptPermit {
     }
 
     /// A caller-addressed execution observed its accepted upstream response end
-    /// without a valid terminal: the stream broke, or Core abandoned a stall.
-    /// The generation failed. Its counts cannot be certified as final.
+    /// without a valid terminal: the stream broke, or Core abandoned a stall,
+    /// including one before the response headers arrived. The generation
+    /// failed. Its counts cannot be certified as final.
     pub(crate) fn interrupted(&mut self) {
         let edited = self.edit(|entry| {
-            if entry.phase == Phase::Armed && entry.status.is_some_and(|status| status < 300) {
+            if entry.phase == Phase::Armed && entry.status.is_none_or(|status| status < 300) {
                 entry.phase = Phase::Failed;
                 entry.evidence.mark_incomplete();
             }

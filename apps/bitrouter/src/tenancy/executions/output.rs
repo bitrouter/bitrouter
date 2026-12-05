@@ -38,10 +38,12 @@ pub(crate) struct OutputChannel {
     complete_json: std::sync::Mutex<Option<String>>,
 }
 
-/// Upstream progress, excluding time spent blocked on the caller's reads.
+/// Upstream generation progress, excluding time spent blocked on the caller's
+/// reads. Timing ends once the upstream has sent its native terminal.
 struct Progress {
     last: tokio::time::Instant,
     sending: bool,
+    ended: bool,
 }
 
 impl OutputChannel {
@@ -65,6 +67,7 @@ impl OutputChannel {
                 progress: std::sync::Mutex::new(Progress {
                     last: tokio::time::Instant::now(),
                     sending: false,
+                    ended: false,
                 }),
                 failed: AtomicBool::new(false),
                 terminal: AtomicBool::new(false),
@@ -158,16 +161,26 @@ impl OutputChannel {
         Ok(())
     }
 
+    /// Start the progress floor when Core sends the upstream request, so local
+    /// admission waits are not counted as upstream silence.
+    pub(crate) fn dispatched(&self) {
+        self.progressed(false);
+    }
+
     /// Resolve once the upstream has made no output progress for the configured
-    /// floor. Time blocked on a caller that does not read is not counted.
+    /// floor, counted from dispatch through the wait for response headers.
+    /// Time blocked on a caller that does not read is not counted, and timing
+    /// ends at the native terminal; trailing data waits on the idle timeout.
     pub(crate) async fn stalled(&self) {
         loop {
-            let (last, sending) = match self.progress.lock() {
-                Ok(progress) => (progress.last, progress.sending),
+            let (last, sending, ended) = match self.progress.lock() {
+                Ok(progress) => (progress.last, progress.sending, progress.ended),
                 Err(_) => return,
             };
             let due = last + self.progress_floor;
-            if sending {
+            if ended {
+                return std::future::pending().await;
+            } else if sending {
                 tokio::time::sleep(self.progress_floor).await;
             } else if tokio::time::Instant::now() >= due {
                 return;
@@ -185,6 +198,16 @@ impl OutputChannel {
             FailureClass::UpstreamStall,
             Some(self.progress_floor.as_secs()),
         );
+    }
+
+    /// Record an upstream failure observed on an accepted stream: a native error
+    /// event, invalid output, a transport break or a premature end.
+    pub(crate) fn record_upstream(
+        &self,
+        party: bitrouter_ai::executions::lifecycle::Party,
+        class: bitrouter_ai::executions::lifecycle::FailureClass,
+    ) {
+        self.record_cause(party, class, None);
     }
 
     /// Record a failure cause that the attempt facts cannot show, before the
@@ -208,6 +231,7 @@ impl OutputChannel {
                 (Party::Request, FailureClass::RequestRejected)
             }
             Error::UpstreamTimeout => (Party::Upstream, FailureClass::UpstreamTimeout),
+            Error::UpstreamInvalidResponse { .. } => (Party::Upstream, FailureClass::UpstreamError),
             _ => return,
         };
         self.record_cause(party, class, None);
@@ -286,6 +310,11 @@ impl OutputChannel {
         if !output.valid_for(self.protocol, streaming) {
             self.failed.store(true, Ordering::Release);
             return;
+        }
+        if output.terminal.is_some()
+            && let Ok(mut progress) = self.progress.lock()
+        {
+            progress.ended = true;
         }
         if let Some(owner) = self.receipt_owner.upgrade()
             && let Some(lifecycle) = &owner.named_lifecycle
