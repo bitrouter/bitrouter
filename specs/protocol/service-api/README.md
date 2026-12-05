@@ -430,3 +430,7 @@ Project ID: `service-api`
 Coverage: [Rust contract checks](../../../crates/bitrouter-ai/tests/directory_contracts.rs).
 
 Supporting schemas cover [directory](directory.schema.json), [generation-defaults](generation-defaults.schema.json), [ordered-dispatch](ordered-dispatch.schema.json), [profile-observation-entry](profile-observation-entry.schema.json), [profile-observation-request](profile-observation-request.schema.json), [profile-observation-snapshot](profile-observation-snapshot.schema.json).
+
+## Version compatibility
+
+Apply compatibility at the owned message boundary, including credential binding, cursor scope and stored evidence. Native inference payloads retain their upstream contracts. See the [shared compatibility rules](../README.md#compatibility-over-a-supported-major).

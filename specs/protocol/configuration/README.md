@@ -317,3 +317,7 @@ data/configuration/key copy, never a downgraded new store.
 Project ID: `configuration`
 
 Coverage: [Rust contract checks](../../../apps/bitrouter/src/config/schema.rs).
+
+## Version compatibility
+
+Existing YAML uses its established unversioned entry point. Keep omitted-field behavior and reject unknown configuration keys at load. The generated schema annotation identifies this closed grammar. See the [shared compatibility rules](../README.md#compatibility-over-a-supported-major).

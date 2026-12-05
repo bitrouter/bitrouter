@@ -2360,6 +2360,16 @@
           "minimum": 1,
           "type": "integer"
         },
+        "progress_floor_secs": {
+          "default": null,
+          "description": "Optional progress floor of a caller-addressed streaming execution: Core\nends it as an upstream stall when no native output arrives for this long\nafter the upstream send or the previous output. Time blocked on a caller\nthat does not read is not counted. Omitted, no floor applies.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
         "resource_import": {
           "default": null,
           "description": "Privileged JSON manifest imported before listeners open. Relative paths\nare relative to the server process's working directory, never a tenant.",

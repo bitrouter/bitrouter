@@ -48,12 +48,27 @@ mod terminal;
 mod text_tokens;
 mod wire;
 
+/// Produce a fresh provider body per call, for streams that break or stall.
+type Script = Arc<dyn Fn() -> axum::body::Body + Send + Sync>;
+/// A scripted provider body and the gateway progress floor it runs under.
+struct Scripted {
+    body: Script,
+    progress_floor_secs: Option<u64>,
+}
+/// Receipt observer, optional owned storage and initial fixture, and script.
+type Storage<'a> = (
+    crate::telemetry::receipt_latency::Sink,
+    Option<&'a std::path::Path>,
+    Option<(Fixture, crate::tenancy::ownership::Lease)>,
+    Option<Scripted>,
+);
 const TIMEOUT: Duration = Duration::from_secs(10);
 #[derive(Clone)]
 struct Reply {
     status: StatusCode,
     content_type: &'static str,
     body: String,
+    script: Option<Script>,
     received: mpsc::Sender<Value>,
     received_messages_headers: Arc<tokio::sync::Mutex<HeaderMap>>,
     calls: Arc<AtomicUsize>,
@@ -92,6 +107,14 @@ async fn provider(
             Err(_) => return StatusCode::SERVICE_UNAVAILABLE.into_response(),
         }
     }
+    if let Some(script) = &reply.script {
+        return (
+            reply.status,
+            [("content-type", reply.content_type)],
+            script(),
+        )
+            .into_response();
+    }
     (
         reply.status,
         [("content-type", reply.content_type)],
@@ -118,6 +141,33 @@ struct Harness {
 impl Harness {
     async fn new(protocol: &str, status: StatusCode, body: Value) -> Result<Self> {
         Self::with_reply(protocol, status, serde_json::to_string(&body)?, false, None).await
+    }
+    /// Serve a scripted streaming body under the given progress floor. A gate
+    /// holds the response headers until it releases a permit.
+    async fn scripted(
+        protocol: &str,
+        body: Script,
+        progress_floor_secs: Option<u64>,
+        gate: Option<Arc<Semaphore>>,
+    ) -> Result<Self> {
+        Self::with_storage(
+            protocol,
+            StatusCode::OK,
+            String::new(),
+            true,
+            gate,
+            false,
+            (
+                crate::telemetry::receipt_latency::Sink::default(),
+                None,
+                None,
+                Some(Scripted {
+                    body,
+                    progress_floor_secs,
+                }),
+            ),
+        )
+        .await
     }
     async fn with_reply(
         protocol: &str,
@@ -186,7 +236,7 @@ impl Harness {
             stream,
             gate,
             additional_resources,
-            (observation.0, observation.1, None),
+            (observation.0, observation.1, None, None),
         )
         .await
     }
@@ -211,6 +261,7 @@ impl Harness {
                 crate::telemetry::receipt_latency::Sink::default(),
                 None,
                 initial,
+                None,
             ),
         )
         .await
@@ -222,13 +273,9 @@ impl Harness {
         stream: bool,
         gate: Option<Arc<Semaphore>>,
         additional_resources: bool,
-        observation: (
-            crate::telemetry::receipt_latency::Sink,
-            Option<&std::path::Path>,
-            Option<(Fixture, crate::tenancy::ownership::Lease)>,
-        ),
+        observation: Storage<'_>,
     ) -> Result<Self> {
-        let (observer, storage_path, initial) = observation;
+        let (observer, storage_path, initial, scripted) = observation;
         let (path, request) = match protocol {
             "chat_completions" => (
                 "/v1/chat/completions",
@@ -265,6 +312,7 @@ impl Harness {
             received_messages_headers: received_messages_headers.clone(),
             calls: calls.clone(),
             gate,
+            script: scripted.as_ref().map(|scripted| scripted.body.clone()),
         });
         let provider =
             AbortOnDropHandle::new(tokio::spawn(
@@ -341,6 +389,9 @@ impl Harness {
                 )
                 .await?;
             }
+        }
+        if let Some(scripted) = &scripted {
+            fixture.service.execution_settings.progress_floor_secs = scripted.progress_floor_secs;
         }
         let revision = draft(&fixture, &route, "receipt-draft", 25).await?;
         let credential = fixture.issue("receipt-client").await?;

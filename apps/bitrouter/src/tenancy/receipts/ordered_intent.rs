@@ -171,6 +171,7 @@ impl Intent {
                 dispatch: DispatchState::Unknown,
                 statuses: Vec::new(),
                 auxiliary_digest: None,
+                named: None,
             },
             evidence,
         )?)))

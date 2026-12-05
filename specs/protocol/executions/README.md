@@ -1,6 +1,6 @@
 # Caller-addressed executions
 
-Status: **proposed, `executions/1.0.0-beta.1`**. This document specifies a
+Status: **proposed, `executions/1.0.0-beta.2`**. This document specifies a
 contract for implementation and review. Endpoint availability is deployment-specific.
 
 An application can name a generation before submitting it, choose an authorized
@@ -13,21 +13,22 @@ MAY specify requirements on conforming peers.
 
 ## Version and existing interfaces
 
-`/v1beta/executions` is the HTTP collection. `executions/1.0.0-beta.1` is the
+`/v1beta/executions` is the HTTP collection. `executions/1.0.0-beta.2` is the
 exact contract identifier. Every Executions request **body**, status view,
 independently storable receipt, feed page and API error carries
 this `spec_version`. Output events inherit the contract version and native
 protocol of the submission. The URL, SDK version and service build do not
 select the wire revision.
 
-Missing versions and unknown fields in a beta.1 envelope fail validation.
+Missing versions and unknown fields in a beta.2 envelope fail validation.
 Writers and readers MUST reject unsupported versions, including a later
 `beta.N`, without dispatch or reinterpretation. A changed wire meaning gets
-a new contract identifier. Further beta revisions can share the URL with
-explicit version selection. Promotion to a stable URL is a separate contract
-decision. GET by ID returns the resource's stored version. On the collection,
-the optional `spec_version` query selects the feed version; omission means
-beta.1, including after a server upgrade.
+a new contract identifier. Serve one active beta at a time. Ordinary GET and fence project the active
+representation, including for old records. They have no version selector.
+Stop new admission, drain streams and record outstanding IDs before switching
+writers and readers. Recover outstanding work by the original ID. Restore an
+older binary only against an isolated, compatible store or after verifying it
+can read every outstanding obligation. See the [shared compatibility rules](../README.md#compatibility-over-a-supported-major).
 
 Existing Chat Completions, Responses and Messages endpoints retain their public
 request/response formats. Clients MUST NOT downgrade an ambiguous Executions
@@ -74,7 +75,7 @@ For example, send the following body to `PUT /v1beta/executions/ex_781` with
 
 ```json
 {
-  "spec_version": "executions/1.0.0-beta.1",
+  "spec_version": "executions/1.0.0-beta.2",
   "routing": {"targets": ["dep_B@7"]},
   "input": {
     "protocol": "chat_completions",
@@ -115,7 +116,7 @@ First success sets `Location: /v1beta/executions/{id}` and
 model output. An explicit `Accept` that excludes SSE on a first submission
 yields `406` before dispatch. A duplicate returns
 `303 See Other` with that Location. Following it performs a status GET; the
-status representation is not model output. Beta.1 guarantees recovery of the
+status representation is not model output. Beta.2 guarantees recovery of the
 execution identity and facts. It does not promise regeneration, output storage
 or stream resumption. Clients can use their original ID even if they never
 received a response header.
@@ -142,7 +143,7 @@ event: output
 data: {"data":{"id":"chatcmpl-1","object":"chat.completion","created":1796083200,"model":"example/text","choices":[{"index":0,"message":{"role":"assistant","content":"Hello"},"finish_reason":"stop"}]},"terminal":true}
 
 event: receipt
-data: {"spec_version":"executions/1.0.0-beta.1","execution_id":"ex_781","revision":1,"state":"succeeded","attempts":[{"attempt_id":"a1","deployment":"dep_B@7","outcome":"succeeded","usage":{"source":"provider","uncached_input_tokens":12,"cached_input_tokens":4,"output_tokens":7}}]}
+data: {"spec_version":"executions/1.0.0-beta.2","execution_id":"ex_781","revision":1,"state":"succeeded","attempts":[{"attempt_id":"a1","deployment":"dep_B@7","outcome":"succeeded","usage":{"source":"provider","uncached_input_tokens":12,"cached_input_tokens":4,"output_tokens":7}}],"owner":{"installation_id":"installation","tenant_id":"tenant","principal_id":"principal"},"accepted_at":"2026-01-01T00:00:00Z","first_output_at":"2026-01-01T00:00:00Z","ended_at":"2026-01-01T00:00:00Z"}
 
 ```
 
@@ -158,7 +159,7 @@ event: output
 data: {"data":"[DONE]","terminal":true}
 
 event: receipt
-data: {"spec_version":"executions/1.0.0-beta.1","execution_id":"ex_781","revision":1,"state":"succeeded","attempts":[{"attempt_id":"a1","deployment":"dep_B@7","outcome":"succeeded","usage":{"source":"provider","uncached_input_tokens":12,"cached_input_tokens":4,"output_tokens":7}}]}
+data: {"spec_version":"executions/1.0.0-beta.2","execution_id":"ex_781","revision":1,"state":"succeeded","attempts":[{"attempt_id":"a1","deployment":"dep_B@7","outcome":"succeeded","usage":{"source":"provider","uncached_input_tokens":12,"cached_input_tokens":4,"output_tokens":7}}],"owner":{"installation_id":"installation","tenant_id":"tenant","principal_id":"principal"},"accepted_at":"2026-01-01T00:00:00Z","first_output_at":"2026-01-01T00:00:00Z","ended_at":"2026-01-01T00:00:00Z"}
 
 ```
 
@@ -199,17 +200,18 @@ or a duplicate submission is never a substitute for the required receipt event.
 
 Authenticate the caller and validate the envelope. Reject duplicate JSON keys,
 including in the native input, before a parser discards them. Compare submissions
-by the version, input, explicit routing and limits. JSON member order, whitespace
+by the admitted semantic contract, input, explicit routing and limits. Equivalent
+version-only changes described below preserve identity. JSON member order, whitespace
 and equivalent string escaping are insignificant. Array order is significant.
 Compare JSON numbers by exact decimal value (e.g. `1` equals `1.0`); validation
 must reject unrepresentable values rather than rounding distinct inputs into
 the same submission. Optional fields may be omitted; explicit null is accepted
 only where the schema allows it. Compare `accept_before` by its submitted
 string. Raw credentials, trace IDs and server-selected defaults do not enter the
-comparison. Beta.1 admits `anthropic-version` and ordered `anthropic-beta`
+comparison. Beta.2 admits `anthropic-version` and ordered `anthropic-beta`
 values for Messages as semantic headers. Compare their values after trimming
 HTTP outer whitespace, preserving value order and absence. Other headers
-cannot add upstream execution semantics in beta.1.
+cannot add upstream execution semantics in beta.2.
 
 New admission MUST atomically claim the scoped ID, persist the request identity
 and frozen execution intent before an upstream send. An authorized repeat with
@@ -233,8 +235,71 @@ authorize the caller to use a different ID for a replacement.
 
 ## Execution facts and receipt feed
 
-The separately versioned [lifecycle read](lifecycle.md) can expose durable
-observation times to an authorized execution reader.
+The authenticated owner contains `installation_id`, `tenant_id` and stable
+`principal_id`. Both the view and each independently storable receipt carry
+this identity and UTC RFC 3339 milestones. `accepted_at` records admission
+before any send. `first_output_at` is null without a recorded native output.
+`ended_at` is present only for settled work. A fenced view has only
+`fenced_at` set. The first 201 response also exposes the original admission
+time in `BitRouter-Execution-Accepted-At`.
+
+For a given owner, ID and receipt revision, the inline receipt, nested GET
+receipt and enabled feed expose identical evidence. A new representation alone
+never advances the revision. Optional `output` records observed native data
+event and byte counts and last output time. Optional `failure` records class,
+observation time and the associated attempt ID for upstream causes.
+An optional `upstream_status` records the observed HTTP status for that
+attempt, including HTTP 200 with a native error. A positive
+`progress_floor_secs` may accompany an observed `upstream_stall`. Omit
+uncollected evidence, including on historical rows. An explicit zero requires
+observation. Core observation does not prove delivery to the caller.
+
+### Output and failure evidence
+
+Core counts `output` as it reads valid native events from the upstream,
+including after the caller stops reading or disconnects. It records `output` on
+each settled receipt of an execution admitted with collection enabled, and
+omits it for `unknown` outcomes. `events` is zero exactly when
+`first_output_at` and `last_output_at` are null.
+
+`failure` appears only on `failed` and `cancelled` receipts. `observed_at` is
+when Core observed the cause, at or before `ended_at`.
+
+| `class` | Cause | `attempt_id` |
+| --- | --- | --- |
+| `upstream_error` | Non-success status other than 400, 413 or 422; a native error event of another category on an accepted stream; or invalid native output | The attempt |
+| `request_rejected` | Upstream 400, 413 or 422 status, a native error event of that category, or a content-policy refusal | The attempt |
+| `request_rejected` | Core rejected the request | null |
+| `upstream_disconnect` | Core observed the upstream connection break, or an accepted response end without a native terminal | The attempt |
+| `upstream_timeout` | The upstream transport read timed out | The attempt |
+| `upstream_stall` | The configured progress floor expired | The attempt |
+| `caller_cancelled` | The caller cancelled the work | null |
+| `platform_fault` | Core refused or could not finish admitted work, or has no qualifying evidence | null |
+
+Attribution prefers the attempt's observed HTTP status over the gateway error,
+which can merge route failures. A failed attempt without qualifying evidence
+is not attributed to the upstream. Attribution never adds an attempt: a
+singleton `routing.targets` execution makes exactly one upstream attempt, and a
+caller that wants a replacement submits a new execution ID.
+
+The optional operator setting `tenancy.progress_floor_secs` is the progress
+floor of a streaming execution. It is off unless configured; omission keeps
+only the transport idle timeout. When configured, Core fails the execution as
+`upstream_stall` when no valid native output arrives within the floor of the
+upstream send or the previous output. The floor covers the wait for response
+headers. Local admission before the send, time blocked on a caller that does
+not read, and SSE keepalive comments do not count as upstream progress. Timing
+ends at the native terminal; trailing data and EOF remain bounded by the
+transport idle timeout. A non-streaming execution is bounded by
+`tenancy.stream_idle_timeout_secs`, and its timeout is `upstream_timeout`.
+A per-execution floor needs a new submission version.
+
+The beta.1 admission grammar has the same execution semantics as beta.2.
+Preserve its stored fingerprint when comparing validated beta.2 replays,
+including all native fields and semantic headers. An equal replay returns
+303; changed semantics conflict; neither dispatches. A beta.1 submission to
+a beta.2 service fails before dispatch. Fences and retired IDs retain their
+original scope. Historical digests continue to verify against original bytes.
 
 A `View` has `accepted` or `running` while work is pending, `fenced` when first
 admission was prevented, and `succeeded`, `failed`, `cancelled` or `unknown`
@@ -244,12 +309,14 @@ An absent receipt or unavailable count MUST NOT be interpreted as zero.
 
 ```json
 {
-  "spec_version": "executions/1.0.0-beta.1",
+  "spec_version": "executions/1.0.0-beta.2",
   "execution_id": "ex_781",
+  "owner": {"installation_id": "installation", "tenant_id": "tenant", "principal_id": "principal"}, "accepted_at": "2026-01-01T00:00:00Z", "first_output_at": "2026-01-01T00:00:00Z", "ended_at": "2026-01-01T00:00:00Z", "fenced_at": null,
   "state": "succeeded",
   "receipt": {
-    "spec_version": "executions/1.0.0-beta.1",
+    "spec_version": "executions/1.0.0-beta.2",
     "execution_id": "ex_781",
+    "owner": {"installation_id": "installation", "tenant_id": "tenant", "principal_id": "principal"}, "accepted_at": "2026-01-01T00:00:00Z", "first_output_at": "2026-01-01T00:00:00Z", "ended_at": "2026-01-01T00:00:00Z",
     "revision": 1,
     "state": "succeeded",
     "attempts": [{
@@ -313,9 +380,10 @@ error status nor a missing terminal event grants permission to submit a second I
 | Native terminal forwarded while the receipt is pending | Downstream HTTP response finishes; the same Core stream remains open for the receipt |
 | Core connection breaks after terminal output but before the receipt | Preserve the downstream delivery outcome; reconcile the original execution by ID or feed |
 | Core stream truncated before native terminal | Report incomplete output; never synthesize success from EOF or an execution receipt |
+| Upstream stream broken, or abandoned at the progress floor, after the send | `failed` attempt and execution with incomplete usage and a classified `failure`; a crash with an unresolved send stays `unknown` |
 | Restart, downgrade or a later beta reading persisted facts | Read the exact supported revision or fail visibly; never reinterpret or reroute old work |
 | Earlier service or client with only native/ordered APIs | Its existing endpoints retain their original contracts; encountering an unsupported beta route/version is an explicit capability failure |
 
 Project ID: `executions`
 
-Coverage: [Rust contract checks](../../../crates/bitrouter-sdk/tests/executions_http.rs).
+Coverage: [HTTP SDK contract](../../../crates/bitrouter-sdk/tests/executions_http.rs), [admission fingerprint compatibility](../../../apps/bitrouter/src/tenancy/executions/wire.rs), [gateway delivery and restart recovery](../../../apps/bitrouter/src/tenancy/tests/execution/receipts/named.rs), [output and failure evidence with pre-upgrade recovery](../../../apps/bitrouter/src/tenancy/tests/execution/receipts/named/attribution.rs), and [a Control-published singleton target](../../../apps/bitrouter/src/tenancy/tests/resources/pinned_attribution.rs).

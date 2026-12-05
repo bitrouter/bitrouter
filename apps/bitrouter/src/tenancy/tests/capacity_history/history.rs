@@ -76,6 +76,7 @@ fn candidate(h: &Harness, reference: &ResourceRef, id: &str) -> Result<Candidate
             dispatch: DispatchState::Started,
             statuses: vec![Some(200); 8],
             auxiliary_digest: None,
+            named: None,
         },
     )?
     .with_usage_evidence(evidence)?;

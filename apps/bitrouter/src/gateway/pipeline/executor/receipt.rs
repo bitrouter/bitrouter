@@ -164,6 +164,13 @@ pub(super) fn complete(permit: &mut Option<AttemptPermit>, successful: bool) -> 
     Ok(())
 }
 
+/// Record an observed broken or abandoned accepted response as a failed attempt.
+pub(super) fn interrupted(permit: &mut Option<AttemptPermit>) {
+    if let Some(permit) = permit {
+        permit.interrupted();
+    }
+}
+
 pub(super) fn batch(
     permit: &Option<AttemptPermit>,
     parts: &[StreamPart],

@@ -80,8 +80,13 @@ tenancy:
   submission_timeout_secs: 60
   execution_timeout_secs: null
   stream_idle_timeout_secs: 120
+  progress_floor_secs: null
   resource_origins: []
 ```
+
+`progress_floor_secs` is off unless set. Set it, for example to `300`, to fail a
+caller-addressed stream as an upstream stall when no native output arrives for
+that long. SSE keepalives do not count as output.
 
 `tenancy.capacity` selects finite process budgets independently of stored tenant
 and key counts. Omission preserves the lightweight defaults. For example, a

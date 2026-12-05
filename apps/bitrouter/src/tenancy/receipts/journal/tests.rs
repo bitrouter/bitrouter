@@ -856,6 +856,7 @@ fn technical_operation_uses_actual_arm_ids_without_merging_same_named_targets() 
                 dispatch: DispatchState::Started,
                 statuses,
                 auxiliary_digest: None,
+                named: None,
             },
         )?,
     ));

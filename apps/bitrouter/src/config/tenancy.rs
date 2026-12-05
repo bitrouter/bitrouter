@@ -52,6 +52,11 @@ pub struct TenancyConfig {
     /// total execution lifetime. Progress renews this bound.
     #[serde(default = "default_stream_idle_timeout")]
     pub stream_idle_timeout_secs: u64,
+    /// Optional progress floor of a caller-addressed streaming execution: Core
+    /// ends it as an upstream stall when no native output arrives for this long
+    /// after the upstream send or the previous output. Time blocked on a caller
+    /// that does not read is not counted. Omitted, no floor applies.
+    pub progress_floor_secs: Option<u64>,
 }
 
 const fn default_submission_timeout() -> u64 {
@@ -76,6 +81,7 @@ impl Default for TenancyConfig {
             submission_timeout_secs: default_submission_timeout(),
             execution_timeout_secs: None,
             stream_idle_timeout_secs: default_stream_idle_timeout(),
+            progress_floor_secs: None,
         }
     }
 }
@@ -266,6 +272,7 @@ impl TenancyConfig {
                 "stream_idle_timeout_secs",
                 Some(self.stream_idle_timeout_secs),
             ),
+            ("progress_floor_secs", self.progress_floor_secs),
         ] {
             if let Some(seconds) = seconds {
                 // One year is below the runtime timer range on supported hosts.
@@ -338,11 +345,16 @@ mod tests {
         assert_eq!(defaults.submission_timeout_secs, 60);
         assert_eq!(defaults.execution_timeout_secs, None);
         assert_eq!(defaults.stream_idle_timeout_secs, 120);
+        assert_eq!(defaults.progress_floor_secs, None);
+        let enabled: super::TenancyConfig = serde_saphyr::from_str("progress_floor_secs: 300")?;
+        assert_eq!(enabled.progress_floor_secs, Some(300));
+        enabled.validate_lifetime()?;
         assert!(defaults.resource_origins.is_empty());
         for field in [
             "submission_timeout_secs",
             "execution_timeout_secs",
             "stream_idle_timeout_secs",
+            "progress_floor_secs",
         ] {
             for invalid in ["0", "31536001", "18446744073709551615"] {
                 let settings: super::TenancyConfig =

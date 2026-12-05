@@ -31,7 +31,7 @@ const LOCATION: &str = "/v1beta/executions/ex_1";
 const SENTINEL: &str = "event: output\r\ndata: {\"data\":\"[DONE]\",\"terminal\":true}\r\n\r\n";
 const JSON: &str = "event: output\ndata: {\"data\":{\"choices\":[]},\"terminal\":true}\n\n";
 const RECEIPT: &str = concat!(
-    r#"{"spec_version":"executions/1.0.0-beta.1","execution_id":"ex_1","revision":1,"state":"succeeded","attempts":["#,
+    r#"{"spec_version":"executions/1.0.0-beta.2","execution_id":"ex_1","owner":{"installation_id":"installation","tenant_id":"tenant","principal_id":"principal"},"accepted_at":"2026-01-01T00:00:00Z","first_output_at":"2026-01-01T00:00:00Z","ended_at":"2026-01-01T00:00:00Z","revision":1,"state":"succeeded","attempts":["#,
     r#"{"attempt_id":"a1","deployment":"dep","outcome":"succeeded","usage":{"source":"provider","uncached_input_tokens":null,"cached_input_tokens":0,"output_tokens":5}}]}"#,
 );
 
@@ -48,7 +48,7 @@ async fn server(
 
 fn submission(stream: bool) -> Result<Submission, serde_json::Error> {
     serde_json::from_value(serde_json::json!({
-        "spec_version": "executions/1.0.0-beta.1",
+        "spec_version": "executions/1.0.0-beta.2",
         "routing": {"targets": ["dep"]},
         "input": {"protocol": "chat_completions", "body": {"model": "m", "stream": stream}}
     }))
@@ -129,8 +129,8 @@ async fn duplicates_never_follow_the_redirect_implicitly() -> Test {
                     async move {
                         observed.fetch_add(1, Ordering::SeqCst);
                         axum::Json(serde_json::json!({
-                            "spec_version": "executions/1.0.0-beta.1",
-                            "execution_id": "ex_1", "state": "accepted", "receipt": null
+                            "spec_version": "executions/1.0.0-beta.2",
+                            "execution_id": "ex_1", "state": "accepted", "receipt": null, "fenced_at": null, "owner": {"installation_id": "installation", "tenant_id": "tenant", "principal_id": "principal"}, "accepted_at": "2026-01-01T00:00:00Z", "first_output_at": null, "ended_at": null
                         }))
                     }
                 },
@@ -140,8 +140,8 @@ async fn duplicates_never_follow_the_redirect_implicitly() -> Test {
             "/v1beta/executions/ex_1/fence",
             put(|| async {
                 axum::Json(serde_json::json!({
-                    "spec_version": "executions/1.0.0-beta.1",
-                    "execution_id": "ex_1", "state": "accepted", "receipt": null
+                    "spec_version": "executions/1.0.0-beta.2",
+                    "execution_id": "ex_1", "state": "accepted", "receipt": null, "fenced_at": null, "owner": {"installation_id": "installation", "tenant_id": "tenant", "principal_id": "principal"}, "accepted_at": "2026-01-01T00:00:00Z", "first_output_at": null, "ended_at": null
                 }))
             }),
         )
@@ -151,7 +151,7 @@ async fn duplicates_never_follow_the_redirect_implicitly() -> Test {
                 (
                     StatusCode::NOT_IMPLEMENTED,
                     axum::Json(serde_json::json!({
-                        "spec_version": "executions/1.0.0-beta.1",
+                        "spec_version": "executions/1.0.0-beta.2",
                         "error": {"code": "feed_unavailable", "message": "Feed unavailable."}
                     })),
                 )
