@@ -15,12 +15,13 @@ pub const SPEC_VERSION: &str = "eval/1.0.0-beta.1";
 
 /// Closed discriminator for evaluation exchange documents.
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub enum SpecVersion {
     /// The model-routing evaluation exchange.
     #[serde(rename = "eval/1.0.0-beta.1")]
     Beta1,
 }
+exact_beta_version!(SpecVersion, SPEC_VERSION, Self::Beta1);
 
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]

@@ -116,7 +116,7 @@ First success sets `Location: /v1beta/executions/{id}` and
 model output. An explicit `Accept` that excludes SSE on a first submission
 yields `406` before dispatch. A duplicate returns
 `303 See Other` with that Location. Following it performs a status GET; the
-status representation is not model output. Beta.1 guarantees recovery of the
+status representation is not model output. Beta.2 guarantees recovery of the
 execution identity and facts. It does not promise regeneration, output storage
 or stream resumption. Clients can use their original ID even if they never
 received a response header.
@@ -200,14 +200,14 @@ or a duplicate submission is never a substitute for the required receipt event.
 
 Authenticate the caller and validate the envelope. Reject duplicate JSON keys,
 including in the native input, before a parser discards them. Compare submissions
-by the version, input, explicit routing and limits. JSON member order, whitespace
+by the admitted semantic contract, input, explicit routing and limits. Equivalent version-only changes described below preserve identity. JSON member order, whitespace
 and equivalent string escaping are insignificant. Array order is significant.
 Compare JSON numbers by exact decimal value (e.g. `1` equals `1.0`); validation
 must reject unrepresentable values rather than rounding distinct inputs into
 the same submission. Optional fields may be omitted; explicit null is accepted
 only where the schema allows it. Compare `accept_before` by its submitted
 string. Raw credentials, trace IDs and server-selected defaults do not enter the
-comparison. Beta.1 admits `anthropic-version` and ordered `anthropic-beta`
+comparison. Beta.2 admits `anthropic-version` and ordered `anthropic-beta`
 values for Messages as semantic headers. Compare their values after trimming
 HTTP outer whitespace, preserving value order and absence. Other headers
 cannot add upstream execution semantics in beta.2.

@@ -41,7 +41,7 @@ pub enum Event {
     /// One native output frame, possibly the terminal native event.
     Output(Output),
     /// The durably committed receipt for the submitted execution.
-    Receipt(Receipt),
+    Receipt(Box<Receipt>),
 }
 
 /// Response to a named submission.
@@ -347,7 +347,7 @@ fn decode(
                             Err(ClientError::Response("invalid execution receipt identity or facts"))?;
                         }
                         receipt = true;
-                        yield Event::Receipt(facts);
+                        yield Event::Receipt(Box::new(facts));
                     }
                     _ => Err(ClientError::Response("unexpected execution stream event"))?,
                 }

@@ -120,7 +120,9 @@ async fn named_chat_writes_original_terminal_before_committed_receipt() -> Resul
             Submitted::Existing
         ));
         let queried = client.get_execution(TEST_ID).await?;
-        ensure!(queried.state == State::Succeeded && queried.receipt.as_ref() == Some(&receipt));
+        ensure!(
+            queried.state == State::Succeeded && queried.receipt.as_ref() == Some(receipt.as_ref())
+        );
         let time = |value: Option<&str>| -> Result<_> {
             Ok(chrono::DateTime::parse_from_rfc3339(
                 value.context("lifecycle timestamp")?,
@@ -257,7 +259,7 @@ async fn named_responses_and_messages_preserve_native_output_and_receipts() -> R
                 anyhow::bail!("missing durable {protocol} receipt");
             };
             let view = client.get_execution(TEST_ID).await?;
-            ensure!(view.receipt.as_ref() == Some(&receipt));
+            ensure!(view.receipt.as_ref() == Some(receipt.as_ref()));
             ensure!(receipt.attempts.len() == 1);
             if failed {
                 ensure!(view.state == State::Failed);

@@ -24,12 +24,13 @@ pub const CONTROL_SPEC_VERSION: &str = "control/1.0.0-beta.1";
 
 /// Exact Control wire revision supported by this implementation.
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub enum Version {
     /// The first version of the standalone Control contract.
     #[serde(rename = "control/1.0.0-beta.1")]
     Beta1,
 }
+exact_beta_version!(Version, CONTROL_SPEC_VERSION, Self::Beta1);
 
 /// Versioned request for a typed tenant-management mutation.
 #[derive(Serialize, Deserialize)]

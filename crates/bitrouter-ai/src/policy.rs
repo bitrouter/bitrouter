@@ -9,13 +9,14 @@ use std::{fmt, str::FromStr};
 pub const SPEC_VERSION: &str = "policy/1.0.0-beta.1";
 
 /// Closed discriminator: unsupported contracts cannot silently become defaults.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub enum SpecVersion {
     /// Initial independently versioned model-only policy contract.
     #[serde(rename = "policy/1.0.0-beta.1")]
     Beta1,
 }
+exact_beta_version!(SpecVersion, SPEC_VERSION, Self::Beta1);
 
 // A label's wire spelling is shared by Serde, route keys and the JSON schema.
 macro_rules! route_labels {

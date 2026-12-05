@@ -46,7 +46,7 @@ pub enum Version {
     Beta2,
 }
 
-strict_strings!(Version, SPEC_VERSION => Beta2);
+exact_beta_version!(Version, SPEC_VERSION, Self::Beta2);
 
 /// Test whether an ID can be sent as one literal path segment.
 pub fn valid_id(id: &str) -> bool {
@@ -250,10 +250,27 @@ pub struct View {
     pub receipt: Option<Receipt>,
 }
 
+fn observation_time(value: &str) -> bool {
+    use crate::tenancy::identity::Timestamp;
+    match value.strip_suffix("+00:00") {
+        Some(utc) => Timestamp::try_from(format!("{utc}Z")).is_ok(),
+        None => Timestamp::try_from(value).is_ok(),
+    }
+}
+
 impl View {
     /// Check the identity and the relationship between current state and receipt.
     pub fn matches(&self, id: &str) -> bool {
         self.execution_id == id
+            && [
+                &self.accepted_at,
+                &self.first_output_at,
+                &self.ended_at,
+                &self.fenced_at,
+            ]
+            .into_iter()
+            .flatten()
+            .all(|s| observation_time(s))
             && match &self.receipt {
                 Some(receipt) => {
                     self.state == State::from(receipt.state)
@@ -337,14 +354,19 @@ impl Receipt {
         let mut attempts = std::collections::HashSet::new();
         self.execution_id == id
             && self.revision > 0
+            && observation_time(&self.accepted_at)
+            && self.first_output_at.as_deref().is_none_or(observation_time)
+            && self.ended_at.as_deref().is_none_or(observation_time)
             && (self.ended_at.is_some() == (self.state != Outcome::Unknown))
             && self.output.as_ref().is_none_or(|out| {
-                (out.events > 0) == out.last_output_at.is_some()
+                out.last_output_at.as_deref().is_none_or(observation_time)
+                    && (out.events > 0) == out.last_output_at.is_some()
                     && (out.events > 0) == self.first_output_at.is_some()
                     && (out.events > 0 || out.bytes == 0)
             })
             && self.failure.as_ref().is_none_or(|failure| {
-                matches!(self.state, Outcome::Failed | Outcome::Cancelled)
+                observation_time(&failure.observed_at)
+                    && matches!(self.state, Outcome::Failed | Outcome::Cancelled)
                     && failure.attempt_id.as_ref().is_none_or(|a| {
                         self.attempts.iter().any(|attempt| &attempt.attempt_id == a)
                     })
@@ -671,6 +693,7 @@ mod tests {
         for version in [
             r#"{"executions/1.0.0-beta.2":null}"#,
             r#""executions/1.0.0-beta.3""#,
+            r#""executions/1.0.0-beta.1""#,
             "null",
         ] {
             assert!(
