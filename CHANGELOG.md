@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- PostgreSQL tenancy no longer fences on one slow owner-session ping. A late
+  reply keeps ownership; an error or 15 seconds without a reply fences dispatch
+  and the gateway exits non-zero for its supervisor to restart, instead of
+  running on and returning 503 to every tenant request.
+
 ## [1.0.0-beta.1]
 
 ### Changed
