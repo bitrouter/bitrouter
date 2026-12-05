@@ -77,6 +77,36 @@ where
     }
 }
 
+/// Treat loss of the tenancy owner session as a termination request. The
+/// session is never replaced in-process, so only a restarted host can serve.
+async fn terminate_on_owner_loss(
+    signals: impl std::future::Future<Output = Result<()>>,
+    owner_lost: Option<tokio_util::sync::CancellationToken>,
+) -> Result<()> {
+    let Some(owner_lost) = owner_lost else {
+        return signals.await;
+    };
+    tokio::select! {
+        result = signals => result,
+        () = owner_lost.cancelled() => {
+            tracing::error!(
+                reason = "tenancy_owner_lost",
+                "tenancy owner session lost — shutting down for restart"
+            );
+            Ok(())
+        }
+    }
+}
+
+/// A host that lost its owner session exits non-zero, so its supervisor restarts it.
+fn owner_retained(owner_lost: Option<&tokio_util::sync::CancellationToken>) -> Result<()> {
+    anyhow::ensure!(
+        !owner_lost.is_some_and(tokio_util::sync::CancellationToken::is_cancelled),
+        "tenancy owner session was lost; restart to reacquire ownership"
+    );
+    Ok(())
+}
+
 /// Combine results only after every shutdown future has been driven to completion.
 fn combine_shutdown_results(primary: Result<()>, secondary: Result<()>) -> Result<()> {
     match (primary, secondary) {
@@ -354,6 +384,10 @@ async fn serve_with_options(
         pid_guard = Some(PidFile::create(&pid_path).await?);
         let remote_listen = remote_control.as_ref().map(|server| server.listen());
         let tenancy_http = assembled.tenancy.clone();
+        let owner_lost = assembled
+            .tenancy
+            .as_ref()
+            .and_then(crate::tenancy::Service::owner_lost);
         let ready_listen = listen.clone();
 
         let http_app = app.clone();
@@ -556,8 +590,9 @@ async fn serve_with_options(
         // the shutdown path below (observe flush, pid-file cleanup) runs in every
         // graceful termination mode. On Unix that's SIGINT (ctrl-C) and SIGTERM
         // (systemd / `kill`); on Windows it's the console control events
-        // (Ctrl-C / Ctrl-Break / window close / system shutdown).
-        let term = async {
+        // (Ctrl-C / Ctrl-Break / window close / system shutdown). Losing the
+        // PostgreSQL tenancy owner session takes the same path and exits non-zero.
+        let signals = async {
             #[cfg(unix)]
             {
                 use tokio::signal::unix::{SignalKind, signal};
@@ -585,6 +620,7 @@ async fn serve_with_options(
                 Ok::<(), anyhow::Error>(())
             }
         };
+        let term = terminate_on_owner_loss(signals, owner_lost.clone());
 
         // Control/termination requests signal the SDK server and then keep polling
         // that same future until axum and every required finalizer finish. An HTTP
@@ -609,7 +645,7 @@ async fn serve_with_options(
             tracing::warn!(%error, "registry refresh worker ended unexpectedly");
         }
 
-        result
+        result.and(owner_retained(owner_lost.as_ref()))
     }
     .await;
 
@@ -879,6 +915,33 @@ mod tests {
     }
 
     use super::*;
+    #[tokio::test]
+    async fn tenancy_owner_loss_terminates_and_fails_the_host() -> anyhow::Result<()> {
+        let signals = std::future::pending::<anyhow::Result<()>>();
+        tokio::time::timeout(
+            std::time::Duration::from_millis(50),
+            terminate_on_owner_loss(signals, None),
+        )
+        .await
+        .err()
+        .context("a host without a PostgreSQL owner terminated without a signal")?;
+        owner_retained(None)?;
+
+        let lost = tokio_util::sync::CancellationToken::new();
+        let signals = std::future::pending::<anyhow::Result<()>>();
+        let term = tokio::spawn(terminate_on_owner_loss(signals, Some(lost.clone())));
+        tokio::task::yield_now().await;
+        anyhow::ensure!(!term.is_finished(), "a retained owner terminated the host");
+        owner_retained(Some(&lost))?;
+        lost.cancel();
+        tokio::time::timeout(std::time::Duration::from_secs(1), term).await???;
+        let error = owner_retained(Some(&lost))
+            .err()
+            .context("a lost owner reported a clean host exit")?;
+        anyhow::ensure!(error.to_string().contains("owner session was lost"));
+        Ok(())
+    }
+
     #[tokio::test]
     async fn outer_shutdown_keeps_http_future_until_required_drain_recovers() -> anyhow::Result<()>
     {
