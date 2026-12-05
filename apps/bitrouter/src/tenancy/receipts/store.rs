@@ -44,13 +44,13 @@ pub(in crate::tenancy) struct Disposition {
     pub named: Option<NamedEvidence>,
 }
 
-/// Caller-addressed execution progress and failure attribution, committed with
-/// the terminal receipt and exposed by the `beta.2` lifecycle read.
+/// Caller-addressed execution output and failure evidence, committed with the
+/// terminal receipt and projected onto the execution receipt.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(in crate::tenancy) struct NamedEvidence {
-    pub output: bitrouter_ai::executions::lifecycle::Output,
-    pub failure: Option<bitrouter_ai::executions::lifecycle::Failure>,
+    pub output: bitrouter_ai::executions::OutputProgress,
+    pub failure: Option<bitrouter_ai::executions::FailureObservation>,
 }
 
 // The durable disposition binds the receipt to its required usage evidence.

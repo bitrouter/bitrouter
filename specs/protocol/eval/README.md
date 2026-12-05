@@ -130,3 +130,7 @@ or freezing evidence leaves the active Policy and configuration intact.
 Project ID: `eval`
 
 Coverage: [Rust contract checks](../../../crates/bitrouter-ai/tests/eval_contracts.rs).
+
+## Version compatibility
+
+Retain original subjects, snapshots and results with their version and digest. A projection cannot replace evidence used for offline verification. Reject unsupported evaluation semantics before scoring. See the [shared compatibility rules](../README.md#compatibility-over-a-supported-major).

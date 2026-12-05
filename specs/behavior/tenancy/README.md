@@ -264,7 +264,7 @@ blocked on a caller that does not read, so a slow or departed caller is never
 reported as an upstream stall, and it stops at the native terminal. A caller disconnect does not stop the upstream
 reader: frames are dropped, and output is still counted until the native
 terminal. The cause and the output counts are committed with the terminal
-receipt and read through lifecycle `beta.2`.
+receipt and projected onto the execution receipt's `output` and `failure`.
 These are startup-only host settings, not tenant-controlled public contracts.
 All configured durations must be positive integer seconds, at most 31,536,000
 (one year); zero, overflow and values outside that bound are rejected.

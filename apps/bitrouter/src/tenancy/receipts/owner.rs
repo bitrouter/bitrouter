@@ -41,8 +41,7 @@ pub(in crate::tenancy) struct NamedOutput {
 }
 
 pub(in crate::tenancy) struct NamedCause {
-    pub party: bitrouter_ai::executions::lifecycle::Party,
-    pub class: bitrouter_ai::executions::lifecycle::FailureClass,
+    pub class: bitrouter_ai::executions::FailureClass,
     pub observed_at: chrono::DateTime<chrono::Utc>,
     pub progress_floor_secs: Option<u64>,
 }
@@ -60,58 +59,68 @@ impl NamedLifecycle {
         }
     }
 
-    /// Persisted with the terminal receipt in the same transaction. Attribution
-    /// prefers the attempt's own facts over the gateway error, which can merge
-    /// route failures. Core refusal, caller cancellation, request rejection and
-    /// a stall are causes the attempt facts cannot show.
+    /// Persisted with the terminal receipt in the same transaction and
+    /// projected onto the execution receipt. Attribution prefers the attempt's
+    /// observed HTTP status over the gateway error, which can merge route
+    /// failures. Core refusal, caller cancellation, request rejection, native
+    /// error events, transport breaks and stalls are recorded as observed.
+    /// Upstream causes name their attempt; without one, Core has no upstream
+    /// evidence and reports a platform fault.
     fn evidence(
         &self,
         outcome: Outcome,
-        last_attempt: Option<(Option<u16>, Outcome)>,
+        last_attempt: Option<(String, Option<u16>)>,
         terminal_at: chrono::DateTime<chrono::Utc>,
     ) -> anyhow::Result<super::store::NamedEvidence> {
-        use bitrouter_ai::executions::lifecycle::{Failure, FailureClass, Party};
+        use bitrouter_ai::executions::{FailureClass as Class, FailureObservation, OutputProgress};
         let output = self
             .output
             .lock()
             .map_err(|_| anyhow::anyhow!("named output unavailable"))?;
-        let output = bitrouter_ai::executions::lifecycle::Output {
+        let output = OutputProgress {
             events: output.events,
             bytes: output.bytes,
             last_output_at: output.last_at.map(|at| at.to_rfc3339()),
         };
         let failure = matches!(outcome, Outcome::Failed | Outcome::Cancelled).then(|| {
             let cause = self.cause.get();
-            let recorded = cause.map(|cause| (cause.party, cause.class));
-            let (party, class) = match (recorded, last_attempt) {
+            let status = last_attempt.as_ref().and_then(|(_, status)| *status);
+            let class = match (cause.map(|cause| cause.class), status) {
                 (
                     Some(
-                        recorded @ ((Party::Upstream, FailureClass::UpstreamStall)
-                        | (Party::Platform | Party::Caller | Party::Request, _)),
+                        recorded @ (Class::UpstreamStall
+                        | Class::PlatformFault
+                        | Class::CallerCancelled
+                        | Class::RequestRejected),
                     ),
                     _,
                 ) => recorded,
-                (_, Some((Some(400 | 413 | 422), _))) => {
-                    (Party::Request, FailureClass::RequestRejected)
-                }
-                (_, Some((Some(300..), _))) => (Party::Upstream, FailureClass::UpstreamError),
-                // An accepted response fails by what Core observed on it: a
-                // native error event, a transport break or a premature end.
-                // Without that evidence the seller is not blamed.
-                (recorded, _) => recorded.unwrap_or((Party::Platform, FailureClass::PlatformFault)),
+                (_, Some(400 | 413 | 422)) => Class::RequestRejected,
+                (_, Some(300..)) => Class::UpstreamError,
+                (recorded, _) => recorded.unwrap_or(Class::PlatformFault),
             };
-            Failure {
-                party,
+            let upstream = !matches!(
                 class,
-                upstream_status: last_attempt.and_then(|(status, _)| status),
+                Class::PlatformFault | Class::CallerCancelled | Class::RequestRejected
+            );
+            let attempt_id = last_attempt
+                .map(|(attempt, _)| attempt)
+                .filter(|_| upstream || (class == Class::RequestRejected && status.is_some()));
+            let class = if upstream && attempt_id.is_none() {
+                Class::PlatformFault
+            } else {
+                class
+            };
+            FailureObservation {
+                class,
+                upstream_status: status.filter(|_| attempt_id.is_some()),
+                attempt_id,
+                progress_floor_secs: cause
+                    .and_then(|cause| cause.progress_floor_secs)
+                    .filter(|_| class == Class::UpstreamStall),
                 observed_at: cause
                     .map_or(terminal_at, |cause| cause.observed_at)
                     .to_rfc3339(),
-                progress_floor_secs: cause.and_then(|cause| {
-                    cause
-                        .progress_floor_secs
-                        .filter(|_| class == FailureClass::UpstreamStall)
-                }),
             }
         });
         Ok(super::store::NamedEvidence { output, failure })
@@ -709,8 +718,8 @@ impl Owner {
                     receipt_outcome,
                     frozen.attempts.last().map(|attempt| {
                         (
+                            attempt.attempt_id.to_string(),
                             frozen.http_statuses.last().copied().flatten(),
-                            attempt.outcome,
                         )
                     }),
                     terminal_at,

@@ -17,7 +17,7 @@ use crate::tenancy::{Service, execution::TenantExecution, receipts::owner::Owner
 use axum::body::Bytes;
 use bitrouter_ai::{
     executions::{
-        Attempt, ChatSentinel, Output, OutputData, Protocol, Receipt, Terminal,
+        Attempt, ChatSentinel, FailureClass, Output, OutputData, Protocol, Receipt, Terminal,
         deployment::Deployment,
     },
     tenancy::operation::ErrorCode,
@@ -196,64 +196,49 @@ impl OutputChannel {
 
     /// Record that the upstream made no output progress within the floor.
     pub(crate) fn record_stall(&self) {
-        use bitrouter_ai::executions::lifecycle::{FailureClass, Party};
         self.record_cause(
-            Party::Upstream,
             FailureClass::UpstreamStall,
             self.progress_floor.map(|floor| floor.as_secs()),
         );
     }
 
-    /// Record an upstream failure observed on an accepted stream: a native error
-    /// event, invalid output, a transport break or a premature end.
-    pub(crate) fn record_upstream(
-        &self,
-        party: bitrouter_ai::executions::lifecycle::Party,
-        class: bitrouter_ai::executions::lifecycle::FailureClass,
-    ) {
-        self.record_cause(party, class, None);
+    /// Record a failure observed on an accepted stream: a native error event,
+    /// invalid output, a transport break or a premature end.
+    pub(crate) fn record_upstream(&self, class: FailureClass) {
+        self.record_cause(class, None);
     }
 
     /// Record a failure cause that the attempt facts cannot show, before the
     /// terminal receipt is prepared. The first recorded cause wins. Core's own
     /// refusal of admitted work is a platform fault, whatever error it surfaced
-    /// as. Upstream errors are attributed from the attempt's status and outcome.
+    /// as. Upstream errors are attributed from the attempt's status.
     pub(crate) fn record_error(
         &self,
         error: &crate::gateway::error::BitrouterError,
         rejected: bool,
     ) {
         use crate::gateway::error::BitrouterError as Error;
-        use bitrouter_ai::executions::lifecycle::{FailureClass, Party};
-        let (party, class) = match error {
-            _ if rejected => (Party::Platform, FailureClass::PlatformFault),
-            Error::Cancelled => (Party::Caller, FailureClass::CallerCancelled),
+        let class = match error {
+            _ if rejected => FailureClass::PlatformFault,
+            Error::Cancelled => FailureClass::CallerCancelled,
             Error::Incompatible { .. }
             | Error::BadRequest { .. }
             | Error::UpstreamBadRequest { .. }
-            | Error::UpstreamPolicyViolation { .. } => {
-                (Party::Request, FailureClass::RequestRejected)
-            }
-            Error::UpstreamTimeout => (Party::Upstream, FailureClass::UpstreamTimeout),
-            Error::UpstreamInvalidResponse { .. } => (Party::Upstream, FailureClass::UpstreamError),
+            | Error::UpstreamPolicyViolation { .. } => FailureClass::RequestRejected,
+            Error::UpstreamTimeout => FailureClass::UpstreamTimeout,
+            Error::UpstreamInvalidResponse { .. } => FailureClass::UpstreamError,
             _ => return,
         };
-        self.record_cause(party, class, None);
+        self.record_cause(class, None);
     }
 
-    fn record_cause(
-        &self,
-        party: bitrouter_ai::executions::lifecycle::Party,
-        class: bitrouter_ai::executions::lifecycle::FailureClass,
-        progress_floor_secs: Option<u64>,
-    ) {
+    fn record_cause(&self, class: FailureClass, progress_floor_secs: Option<u64>) {
         if let Some(owner) = self.receipt_owner.upgrade()
             && let Some(lifecycle) = &owner.named_lifecycle
         {
             lifecycle
                 .cause
                 .get_or_init(|| crate::tenancy::receipts::owner::NamedCause {
-                    party,
                     class,
                     observed_at: chrono::Utc::now(),
                     progress_floor_secs,

@@ -475,15 +475,12 @@ impl HttpExecutor {
                                     output.native_frame(&public, native_event, native_id).await;
                                 }
                                 if let Some(output) = named.as_ref().and_then(|execution| execution.named_output()) {
-                                    use bitrouter_ai::executions::lifecycle::{FailureClass, Party};
+                                    use bitrouter_ai::executions::FailureClass;
                                     use crate::gateway::model::error::ModelError;
                                     // A native error event is the provider's verdict, not a
                                     // disconnect. Its category decides who caused it.
                                     let request = matches!(&e, ModelError::PolicyViolation { .. } | ModelError::Provider { status: 400 | 413 | 422, .. });
-                                    output.record_upstream(
-                                        if request { Party::Request } else { Party::Upstream },
-                                        if request { FailureClass::RequestRejected } else { FailureClass::UpstreamError },
-                                    );
+                                    output.record_upstream(if request { FailureClass::RequestRejected } else { FailureClass::UpstreamError });
                                 }
                                 let mut error = classify_stream_decoder_error(e);
                                 if let Some(reported) = reported {
@@ -504,9 +501,9 @@ impl HttpExecutor {
                             }
                         }
                         if let Some(output) = named.as_ref().and_then(|execution| execution.named_output()) {
-                            use bitrouter_ai::executions::lifecycle::{FailureClass, Party};
+                            use bitrouter_ai::executions::FailureClass;
                             if !cancellation.is_cancelled() {
-                                output.record_upstream(Party::Upstream, if matches!(error, BitrouterError::UpstreamTimeout) { FailureClass::UpstreamTimeout } else { FailureClass::UpstreamDisconnect });
+                                output.record_upstream(if matches!(error, BitrouterError::UpstreamTimeout) { FailureClass::UpstreamTimeout } else { FailureClass::UpstreamDisconnect });
                             }
                             receipt::interrupted(&mut tenant_attempt);
                         }
@@ -542,8 +539,7 @@ impl HttpExecutor {
             }
             if !terminal {
                 if let Some(output) = named.as_ref().and_then(|execution| execution.named_output()) {
-                    use bitrouter_ai::executions::lifecycle::{FailureClass, Party};
-                    output.record_upstream(Party::Upstream, FailureClass::UpstreamDisconnect);
+                    output.record_upstream(bitrouter_ai::executions::FailureClass::UpstreamDisconnect);
                     receipt::interrupted(&mut tenant_attempt);
                 }
                 drop(tenant_attempt.take()); yield Err(BitrouterError::UpstreamInvalidResponse { message: "upstream stream ended without a model terminal part".into(), usage: None });

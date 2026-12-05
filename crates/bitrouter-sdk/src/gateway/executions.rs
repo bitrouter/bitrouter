@@ -3,8 +3,7 @@
 use std::pin::Pin;
 
 use bitrouter_ai::executions::{
-    FenceRequest, Output, OutputData, PATH, Page, Protocol, Receipt, SPEC_VERSION, Submission,
-    View, lifecycle, valid_id,
+    FenceRequest, Output, OutputData, PATH, Page, Protocol, Receipt, Submission, View, valid_id,
 };
 use futures_core::Stream;
 use futures_util::StreamExt;
@@ -42,7 +41,7 @@ pub enum Event {
     /// One native output frame, possibly the terminal native event.
     Output(Output),
     /// The durably committed receipt for the submitted execution.
-    Receipt(Receipt),
+    Receipt(Box<Receipt>),
 }
 
 /// Response to a named submission.
@@ -151,7 +150,7 @@ impl GatewayClient {
         }
         let mut values = response
             .headers()
-            .get_all(bitrouter_ai::executions::lifecycle::ACCEPTED_AT_HEADER)
+            .get_all(bitrouter_ai::executions::ACCEPTED_AT_HEADER)
             .iter();
         let accepted_at = values
             .next()
@@ -214,51 +213,6 @@ impl GatewayClient {
         self.execution_view(id, response).await
     }
 
-    /// Read independently authorized lifecycle evidence after an execution.
-    ///
-    /// # Errors
-    ///
-    /// Returns a client error on invalid identity, evidence, or transport failure.
-    pub async fn execution_lifecycle(&self, id: &str) -> Result<lifecycle::Facts> {
-        self.execution_lifecycle_version(id, lifecycle::Version::Beta1)
-            .await
-    }
-
-    /// Read lifecycle evidence in an explicitly selected version. `beta.2`
-    /// adds output progress and attributed failure evidence.
-    ///
-    /// # Errors
-    ///
-    /// Returns a client error on invalid identity, evidence, a different
-    /// returned version, or transport failure.
-    pub async fn execution_lifecycle_version(
-        &self,
-        id: &str,
-        version: lifecycle::Version,
-    ) -> Result<lifecycle::Facts> {
-        if !valid_id(id) {
-            return Err(ClientError::Request("invalid execution ID").into());
-        }
-        let mut url = self.url(&format!("{PATH}/{id}/lifecycle"))?;
-        // Beta.1 keeps its original request without a version query.
-        if version != lifecycle::Version::Beta1 {
-            url.query_pairs_mut()
-                .append_pair(lifecycle::VERSION_QUERY, version.as_str());
-        }
-        let response = self
-            .http
-            .get(url)
-            .header(header::ACCEPT, "application/json")
-            .send()
-            .await
-            .map_err(ClientError::transport)?;
-        let facts: lifecycle::Facts = read_json(response, self.options.max_response_bytes).await?;
-        if facts.spec_version != version || !facts.matches(id) {
-            return Err(ClientError::Response("invalid execution lifecycle evidence").into());
-        }
-        Ok(facts)
-    }
-
     /// Read a page of the optional execution receipt feed.
     ///
     /// # Errors
@@ -272,7 +226,6 @@ impl GatewayClient {
         let mut url = self.url(PATH)?;
         {
             let mut query = url.query_pairs_mut();
-            query.append_pair("spec_version", SPEC_VERSION);
             query.append_pair("limit", &limit.to_string());
             if let Some(cursor) = after {
                 query.append_pair("after", cursor);
@@ -394,7 +347,7 @@ fn decode(
                             Err(ClientError::Response("invalid execution receipt identity or facts"))?;
                         }
                         receipt = true;
-                        yield Event::Receipt(facts);
+                        yield Event::Receipt(Box::new(facts));
                     }
                     _ => Err(ClientError::Response("unexpected execution stream event"))?,
                 }

@@ -245,3 +245,7 @@ routes authorized by its current binding.
 Project ID: `control`
 
 Coverage: [Rust contract checks](../../../crates/bitrouter-ai/tests/control_contracts.rs).
+
+## Version compatibility
+
+Check the qualified version and closed command before mutations. Compatibility preserves resource revisions, compare-and-swap preconditions, and authorization. Newly introduced mandatory controls require explicit support. See the [shared compatibility rules](../README.md#compatibility-over-a-supported-major).

@@ -9,7 +9,7 @@ use axum::{
     response::{IntoResponse, Response},
 };
 use bitrouter_ai::{
-    executions::{ApiError, ErrorDetail, Receipt, State, Version, View, lifecycle, valid_id},
+    executions::{ApiError, ErrorDetail, Receipt, State, Version, View, valid_id},
     tenancy::{execution::Outcome, operation::ErrorCode},
 };
 use chrono::Utc;
@@ -39,7 +39,7 @@ impl IntoResponse for Rejection {
         (
             self.0,
             Json(ApiError {
-                spec_version: Version::Beta1,
+                spec_version: Version::Beta2,
                 error: ErrorDetail {
                     code: self.1.into(),
                     message: self.2.into(),
@@ -161,6 +161,9 @@ async fn handle(service: &Service, request: Request) -> Result<Response, Rejecti
             "Receipt feed is disabled.",
         ));
     }
+    if request.uri().query().is_some() {
+        return Err(invalid());
+    }
     let suffix = path
         .strip_prefix(PATH)
         .and_then(|suffix| suffix.strip_prefix('/'))
@@ -169,16 +172,11 @@ async fn handle(service: &Service, request: Request) -> Result<Response, Rejecti
     if !valid_id(id) {
         return Err(invalid());
     }
-    // Only the lifecycle read selects a version; omission keeps beta.1.
-    let version = match (operation_path, request.uri().query()) {
-        (_, None) => lifecycle::Version::Beta1,
-        ("lifecycle", Some(query)) => lifecycle_version(query).ok_or_else(invalid)?,
-        _ => return Err(invalid()),
-    };
     let operation = match (method, operation_path) {
-        (&Method::GET, "" | "lifecycle") => Operation::Read,
+        (&Method::GET, "") => Operation::Read,
         (&Method::PUT, "fence") => Operation::Fence,
         (&Method::PUT, "") => Operation::Submit,
+        (_, path) if !matches!(path, "" | "fence") => return Err(missing()),
         _ => {
             return Err(Rejection(
                 StatusCode::METHOD_NOT_ALLOWED,
@@ -187,7 +185,6 @@ async fn handle(service: &Service, request: Request) -> Result<Response, Rejecti
             ));
         }
     };
-    let lifecycle_read = operation_path == "lifecycle";
     let owner = Arc::new(Owner::resolve(service, request.headers(), operation).await?);
     if matches!(operation, Operation::Submit)
         && crate::tenancy::http::retired_execution_headers(request.headers())
@@ -198,12 +195,8 @@ async fn handle(service: &Service, request: Request) -> Result<Response, Rejecti
     let (parts, body) = request.into_parts();
     if matches!(operation, Operation::Read) {
         let claim = lookup(service, &owner, &id).await?.ok_or_else(missing)?;
-        let facts = view(service, &owner, &id, claim, version).await?;
-        return Ok(if lifecycle_read {
-            Json(facts).into_response()
-        } else {
-            Json(facts.execution).into_response()
-        });
+        let facts = view(service, &owner, &id, claim).await?;
+        return Ok(Json(facts).into_response());
     }
     if !is_json(&parts.headers) {
         return Err(Rejection(
@@ -249,12 +242,7 @@ async fn handle(service: &Service, request: Request) -> Result<Response, Rejecti
                 Disposition::Expired => return Err(expired()),
                 Disposition::Observed => return Err(unavailable()),
             };
-            Ok(Json(
-                view(service, &owner, &id, claim, lifecycle::Version::Beta1)
-                    .await?
-                    .execution,
-            )
-            .into_response())
+            Ok(Json(view(service, &owner, &id, claim).await?).into_response())
         }
         Operation::Submit => {
             let parsed = wire::submission(&body, &parts.headers).map_err(|_| invalid())?;
@@ -410,7 +398,20 @@ async fn submit(
             && let Ok(receipt_owner) = execution.receipt_owner()
             && let Some(terminal) = receipt_owner.committed_terminal()
         {
-            match projection::committed_receipt(&original, &terminal) {
+            let milestones = receipt_owner.named_lifecycle.as_ref();
+            let source = projection::source(&terminal);
+            let receipt = if source.outcome == Outcome::Unknown {
+                match lookup(&run_service, &owner, &original).await {
+                    Ok(Some(claim)) => view(&run_service, &owner, &original, claim).await.ok().and_then(|v| v.receipt)
+                        .ok_or_else(|| anyhow::anyhow!("committed uncertain receipt unavailable")),
+                    _ => Err(anyhow::anyhow!("committed claim unavailable")),
+                }
+            } else {
+                terminal.named().and_then(|evidence| projection::receipt(&original, source, &owner, accepted_at,
+                    milestones.and_then(|m| m.first_output_at.get().copied()),
+                    milestones.and_then(|m| m.terminal_at.get().copied()), evidence))
+            };
+            match receipt {
                 Ok(receipt) => output.receipt(&receipt).await,
                 Err(error) => tracing::debug!(%error, "named execution receipt awaits recovery"),
             }
@@ -447,7 +448,7 @@ async fn submit(
         [
             (header::LOCATION, location(&id)?),
             (
-                header::HeaderName::from_static(lifecycle::ACCEPTED_AT_HEADER),
+                header::HeaderName::from_static(bitrouter_ai::executions::ACCEPTED_AT_HEADER),
                 observed,
             ),
             (
@@ -473,9 +474,7 @@ async fn view(
     owner: &Arc<Owner>,
     id: &str,
     claim: Claim,
-    version: lifecycle::Version,
-) -> Result<lifecycle::Facts, Rejection> {
-    let mut named = None;
+) -> Result<View, Rejection> {
     let (state, receipt, accepted_at, first_output_at, ended_at, fenced_at) = match claim {
         Claim::Fenced { fenced_at } => (
             State::Fenced,
@@ -541,40 +540,35 @@ async fn view(
                     uncertain |= uncertainty_observed_at.is_some();
                 }
             }
-            let accepted_at = Some(accepted_at.to_rfc3339());
-            let first_output_at = first_output_at.map(|time| time.to_rfc3339());
+            let accepted = Some(accepted_at.to_rfc3339());
+            let first = first_output_at.map(|time| time.to_rfc3339());
             match terminal {
                 None if uncertain => (
                     State::Unknown,
                     Some(Receipt {
-                        spec_version: Version::Beta1,
+                        spec_version: Version::Beta2,
                         execution_id: id.to_owned(),
                         revision: 1,
                         state: bitrouter_ai::executions::Outcome::Unknown,
                         attempts: possible_attempts,
+                        owner: projection::owner(owner),
+                        accepted_at: accepted_at.to_rfc3339(),
+                        first_output_at: first.clone(),
+                        ended_at: None,
+                        output: None,
+                        failure: None,
                     }),
-                    accepted_at,
-                    first_output_at,
+                    accepted,
+                    first,
                     None,
                     None,
                 ),
-                None => (
-                    State::Accepted,
-                    None,
-                    accepted_at,
-                    first_output_at,
-                    None,
-                    None,
-                ),
+                None => (State::Accepted, None, accepted, first, None, None),
                 Some(terminal) => {
-                    use crate::tenancy::receipts::store::format::Terminal;
                     if terminal.facts().principal != &owner.principal {
                         return Err(unavailable());
                     }
-                    let source = match &terminal {
-                        Terminal::Strict(candidate) => &candidate.receipt,
-                        Terminal::Ordered(candidate) => &candidate.receipt,
-                    };
+                    let source = projection::source(&terminal);
                     if source.execution_revision != configuration_revision {
                         return Err(unavailable());
                     }
@@ -589,8 +583,16 @@ async fn view(
                             })
                         );
                     }
-                    named = terminal.named().map_err(|_| unavailable())?;
-                    let mut facts = projection::receipt(id, source).map_err(|_| unavailable())?;
+                    let mut facts = projection::receipt(
+                        id,
+                        source,
+                        owner,
+                        accepted_at,
+                        first_output_at,
+                        terminal_at,
+                        terminal.named().map_err(|_| unavailable())?,
+                    )
+                    .map_err(|_| unavailable())?;
                     if facts.state == bitrouter_ai::executions::Outcome::Unknown
                         && facts.attempts.is_empty()
                     {
@@ -605,49 +607,22 @@ async fn view(
                     } else {
                         Some(terminal_at.ok_or_else(unavailable)?.to_rfc3339())
                     };
-                    (
-                        state,
-                        Some(facts),
-                        accepted_at,
-                        first_output_at,
-                        ended_at,
-                        None,
-                    )
+                    (state, Some(facts), accepted, first, ended_at, None)
                 }
             }
         }
     };
-    // Progress belongs to a settled terminal; attribution to failed or
-    // cancelled work. Beta.1 carries neither.
-    let (output, failure) = match (version, named) {
-        (lifecycle::Version::Beta2, Some(named)) => (
-            ended_at.is_some().then_some(named.output),
-            named
-                .failure
-                .filter(|_| matches!(state, State::Failed | State::Cancelled)),
-        ),
-        _ => (None, None),
-    };
     owner.check(&service.authority, Operation::Read)?;
-    Ok(lifecycle::Facts {
-        spec_version: version,
-        owner: lifecycle::Owner {
-            installation_id: owner.installation.clone(),
-            tenant_id: owner.tenant.clone(),
-            principal_id: owner.principal.clone(),
-        },
-        execution: View {
-            spec_version: Version::Beta1,
-            execution_id: id.into(),
-            state,
-            receipt,
-        },
+    Ok(View {
+        spec_version: Version::Beta2,
+        owner: projection::owner(owner),
+        execution_id: id.into(),
+        state,
+        receipt,
         accepted_at,
         first_output_at,
         ended_at,
         fenced_at,
-        output,
-        failure,
     })
 }
 
@@ -695,14 +670,4 @@ fn is_json(headers: &HeaderMap) -> bool {
         .and_then(|value| value.to_str().ok())
         .and_then(|value| value.split(';').next())
         .is_some_and(|value| value.trim().eq_ignore_ascii_case("application/json"))
-}
-
-fn lifecycle_version(query: &str) -> Option<lifecycle::Version> {
-    let mut pairs = url::form_urlencoded::parse(query.as_bytes());
-    match (pairs.next(), pairs.next()) {
-        (Some((key, value)), None) if key == lifecycle::VERSION_QUERY => {
-            lifecycle::Version::parse(&value)
-        }
-        _ => None,
-    }
 }

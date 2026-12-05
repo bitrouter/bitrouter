@@ -122,7 +122,18 @@ impl<'de> Visitor<'de> for Children {
             let std::collections::btree_map::Entry::Vacant(entry) = members.entry(key) else {
                 return Err(de::Error::custom("duplicate execution JSON key"));
             };
-            entry.insert(map.next_value_seed(Children { depth: self.depth })?);
+            let value = map.next_value_seed(Children { depth: self.depth })?;
+            // Wire validation has already selected an equivalent submission grammar.
+            // Preserve the original persisted hash domain and top-level member.
+            // Native objects can independently carry a semantic spec_version.
+            if self.depth == 1 && entry.key() == "spec_version" {
+                let mut hash = Sha256::new();
+                hash.update(b"S");
+                bytes(&mut hash, b"executions/1.0.0-beta.1");
+                entry.insert(hash.finalize().into());
+            } else {
+                entry.insert(value);
+            }
         }
         let mut hash = Sha256::new();
         hash.update(b"O");

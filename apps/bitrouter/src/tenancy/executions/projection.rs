@@ -8,19 +8,35 @@ use bitrouter_ai::{
 };
 use sha2::{Digest, Sha256};
 
-pub(super) fn committed_receipt(
-    id: &str,
-    terminal: &crate::tenancy::receipts::store::format::Terminal,
-) -> anyhow::Result<Receipt> {
-    use crate::tenancy::receipts::store::format::Terminal;
-    let source = match terminal {
-        Terminal::Strict(candidate) => &candidate.receipt,
-        Terminal::Ordered(candidate) => &candidate.receipt,
-    };
-    receipt(id, source)
+pub(super) fn owner(owner: &super::authority::Owner) -> bitrouter_ai::executions::Owner {
+    bitrouter_ai::executions::Owner {
+        installation_id: owner.installation.clone(),
+        tenant_id: owner.tenant.clone(),
+        principal_id: owner.principal.clone(),
+    }
 }
 
-pub(super) fn receipt(id: &str, source: &ExecutionReceipt) -> anyhow::Result<Receipt> {
+pub(super) fn source(
+    terminal: &crate::tenancy::receipts::store::format::Terminal,
+) -> &ExecutionReceipt {
+    use crate::tenancy::receipts::store::format::Terminal;
+    match terminal {
+        Terminal::Strict(candidate) => &candidate.receipt,
+        Terminal::Ordered(candidate) => &candidate.receipt,
+    }
+}
+
+pub(super) fn receipt(
+    id: &str,
+    source: &ExecutionReceipt,
+    scope: &super::authority::Owner,
+    accepted: chrono::DateTime<chrono::Utc>,
+    first: Option<chrono::DateTime<chrono::Utc>>,
+    ended: Option<chrono::DateTime<chrono::Utc>>,
+    evidence: Option<crate::tenancy::receipts::store::NamedEvidence>,
+) -> anyhow::Result<Receipt> {
+    let first = first.map(|time| time.max(accepted));
+    let ended = ended.map(|time| time.max(first.unwrap_or(accepted)));
     let attempts = source
         .attempts
         .iter()
@@ -74,7 +90,25 @@ pub(super) fn receipt(id: &str, source: &ExecutionReceipt) -> anyhow::Result<Rec
         })
         .collect::<anyhow::Result<Vec<_>>>()?;
     let receipt = Receipt {
-        spec_version: Version::Beta1,
+        spec_version: Version::Beta2,
+        owner: owner(scope),
+        accepted_at: accepted.to_rfc3339(),
+        first_output_at: first.map(|t| t.to_rfc3339()),
+        ended_at: ended
+            .filter(|_| source.outcome != NativeOutcome::Unknown)
+            .map(|t| t.to_rfc3339()),
+        // Measured output belongs to a settled terminal and failure evidence to
+        // failed or cancelled work. Uncollected evidence stays absent.
+        output: evidence
+            .as_ref()
+            .filter(|_| source.outcome != NativeOutcome::Unknown)
+            .map(|evidence| evidence.output.clone()),
+        failure: evidence.and_then(|evidence| evidence.failure).filter(|_| {
+            matches!(
+                source.outcome,
+                NativeOutcome::Failed | NativeOutcome::Cancelled
+            )
+        }),
         execution_id: id.to_owned(),
         revision: 1,
         state: outcome(source.outcome),

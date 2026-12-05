@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "Caller-addressed executions, beta.1",
+  "title": "Caller-addressed executions, beta.2",
   "description": "Structural contracts for the Executions API. Validate the definition selected by the HTTP operation. Authorization, native protocol validation, identity and ordering are additional requirements of the specification.",
   "oneOf": [
     {"$ref": "#/$defs/Submission"},
@@ -12,7 +12,7 @@
     {"$ref": "#/$defs/ApiError"}
   ],
   "$defs": {
-    "Version": {"const": "executions/1.0.0-beta.1"},
+    "Version": {"const": "executions/1.0.0-beta.2"},
     "Protocol": {"enum": ["chat_completions", "responses", "messages"]},
     "ExecutionId": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"},
     "Reference": {"type": "string", "minLength": 1},
@@ -90,11 +90,19 @@
       "required": ["spec_version"],
       "properties": {"spec_version": {"$ref": "#/$defs/Version"}}
     },
+    "Owner": {"type": "object", "additionalProperties": false, "required": ["installation_id", "tenant_id", "principal_id"], "properties": {"installation_id": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$"}, "tenant_id": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$"}, "principal_id": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$"}}},
+    "OutputProgress": {"type": "object", "additionalProperties": false, "required": ["events", "bytes", "last_output_at"], "properties": {"events": {"type": "integer", "minimum": 0}, "bytes": {"type": "integer", "minimum": 0}, "last_output_at": {"type": ["string", "null"], "format": "date-time"}}},
+    "FailureObservation": {"type": "object", "additionalProperties": false, "required": ["attempt_id", "class", "observed_at"], "properties": {"attempt_id": {"type": ["string", "null"]}, "class": {"enum": ["upstream_error", "upstream_disconnect", "upstream_timeout", "upstream_stall", "request_rejected", "caller_cancelled", "platform_fault"]}, "observed_at": {"type": "string", "format": "date-time"}, "upstream_status": {"type": "integer", "minimum": 100, "maximum": 599}, "progress_floor_secs": {"type": "integer", "minimum": 1, "maximum": 18446744073709551615}}},
     "View": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["spec_version", "execution_id", "state", "receipt"],
+      "required": ["spec_version", "execution_id", "state", "receipt", "owner", "accepted_at", "first_output_at", "ended_at", "fenced_at"],
       "properties": {
+        "owner": {"$ref": "#/$defs/Owner"},
+        "accepted_at": {"type": ["string", "null"], "format": "date-time"},
+        "first_output_at": {"type": ["string", "null"], "format": "date-time"},
+        "ended_at": {"type": ["string", "null"], "format": "date-time"},
+        "fenced_at": {"type": ["string", "null"], "format": "date-time"},
         "spec_version": {"$ref": "#/$defs/Version"},
         "execution_id": {"$ref": "#/$defs/ExecutionId"},
         "state": {"enum": ["accepted", "running", "fenced", "succeeded", "failed", "cancelled", "unknown"]},
@@ -107,8 +115,14 @@
     "Receipt": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["spec_version", "execution_id", "revision", "state", "attempts"],
+      "required": ["spec_version", "execution_id", "revision", "state", "attempts", "owner", "accepted_at", "first_output_at", "ended_at"],
       "properties": {
+        "owner": {"$ref": "#/$defs/Owner"},
+        "accepted_at": {"type": "string", "format": "date-time"},
+        "first_output_at": {"type": ["string", "null"], "format": "date-time"},
+        "ended_at": {"type": ["string", "null"], "format": "date-time"},
+        "output": {"$ref": "#/$defs/OutputProgress"},
+        "failure": {"$ref": "#/$defs/FailureObservation"},
         "spec_version": {"$ref": "#/$defs/Version"},
         "execution_id": {"$ref": "#/$defs/ExecutionId"},
         "revision": {"type": "integer", "minimum": 1},

@@ -203,17 +203,18 @@ async fn ordered_1_8_9_64_attempts_preserve_ordinals_and_explicit_format_reads()
         persist_intent(&db, &intent).await?;
         // Caller-addressed evidence round-trips beside the largest status list.
         let named = (count == 64).then(|| store::NamedEvidence {
-            output: bitrouter_ai::executions::lifecycle::Output {
+            output: bitrouter_ai::executions::OutputProgress {
                 events: 3,
                 bytes: 120,
                 last_output_at: Some("2026-12-03T00:00:01+00:00".into()),
             },
-            failure: Some(bitrouter_ai::executions::lifecycle::Failure {
-                party: bitrouter_ai::executions::lifecycle::Party::Upstream,
-                class: bitrouter_ai::executions::lifecycle::FailureClass::UpstreamStall,
+            // Production attempt IDs are UUIDs.
+            failure: Some(bitrouter_ai::executions::FailureObservation {
+                class: bitrouter_ai::executions::FailureClass::UpstreamStall,
+                attempt_id: Some("00000000-0000-4000-8000-000000000064".into()),
                 upstream_status: Some(503),
-                observed_at: "2026-12-03T00:05:01+00:00".into(),
                 progress_floor_secs: Some(300),
+                observed_at: "2026-12-03T00:05:01+00:00".into(),
             }),
         });
         let candidate = terminal_with(&intent, named.clone())?;

@@ -1091,7 +1091,7 @@ async fn execute_published_deployment(
         axum::serve(listener, router).await
     }));
     let submission: Submission = serde_json::from_value(serde_json::json!({
-        "spec_version": "executions/1.0.0-beta.1",
+        "spec_version": "executions/1.0.0-beta.2",
         "routing": {"targets": [deployment]},
         "input": {"protocol": "chat_completions", "body": {
             "model": route,
