@@ -4,7 +4,20 @@ use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::value::RawValue;
 
 pub mod deployment;
-pub mod lifecycle;
+/// Authenticated namespace of the original execution.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Owner {
+    /// Persistent service installation.
+    pub installation_id: crate::tenancy::identity::InstallationId,
+    /// Owning tenant.
+    pub tenant_id: crate::tenancy::identity::TenantId,
+    /// Stable principal, independent of bearer rotation.
+    pub principal_id: crate::tenancy::identity::PrincipalId,
+}
+
+/// UTC first admission decision on a newly created stream.
+pub const ACCEPTED_AT_HEADER: &str = "bitrouter-execution-accepted-at";
 
 macro_rules! strict_strings {
     ($name:ident, $($wire:pat => $variant:ident),+ $(,)?) => {
@@ -20,20 +33,20 @@ macro_rules! strict_strings {
 }
 
 /// The exact version implemented by these wire types.
-pub const SPEC_VERSION: &str = "executions/1.0.0-beta.1";
+pub const SPEC_VERSION: &str = "executions/1.0.0-beta.2";
 /// HTTP collection, relative to the service prefix.
 pub const PATH: &str = "v1beta/executions";
 
 /// The supported wire version. Other beta versions fail deserialization.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
 pub enum Version {
-    /// Initial caller-addressed wire contract.
+    /// Unified execution and evidence contract.
     #[default]
-    #[serde(rename = "executions/1.0.0-beta.1")]
-    Beta1,
+    #[serde(rename = "executions/1.0.0-beta.2")]
+    Beta2,
 }
 
-strict_strings!(Version, SPEC_VERSION => Beta1);
+strict_strings!(Version, SPEC_VERSION => Beta2);
 
 /// Test whether an ID can be sent as one literal path segment.
 pub fn valid_id(id: &str) -> bool {
@@ -216,6 +229,20 @@ pub struct View {
     pub spec_version: Version,
     /// Caller's execution ID.
     pub execution_id: String,
+    /// Original authenticated scope.
+    pub owner: Owner,
+    /// First admission decision, if admitted.
+    #[serde(deserialize_with = "nullable")]
+    pub accepted_at: Option<String>,
+    /// First valid native output observed by Core.
+    #[serde(deserialize_with = "nullable")]
+    pub first_output_at: Option<String>,
+    /// Settled terminal observation.
+    #[serde(deserialize_with = "nullable")]
+    pub ended_at: Option<String>,
+    /// Durable decision preventing first admission.
+    #[serde(deserialize_with = "nullable")]
+    pub fenced_at: Option<String>,
     /// Latest visible execution state.
     pub state: State,
     /// Latest committed receipt for terminal work.
@@ -228,8 +255,29 @@ impl View {
     pub fn matches(&self, id: &str) -> bool {
         self.execution_id == id
             && match &self.receipt {
-                Some(receipt) => self.state == State::from(receipt.state) && receipt.matches(id),
-                None => matches!(self.state, State::Accepted | State::Running | State::Fenced),
+                Some(receipt) => {
+                    self.state == State::from(receipt.state)
+                        && receipt.matches(id)
+                        && self.owner == receipt.owner
+                        && self.accepted_at.as_ref() == Some(&receipt.accepted_at)
+                        && self.first_output_at == receipt.first_output_at
+                        && self.ended_at == receipt.ended_at
+                        && self.fenced_at.is_none()
+                }
+                None => {
+                    self.ended_at.is_none()
+                        && match self.state {
+                            State::Fenced => {
+                                self.fenced_at.is_some()
+                                    && self.accepted_at.is_none()
+                                    && self.first_output_at.is_none()
+                            }
+                            State::Accepted | State::Running => {
+                                self.accepted_at.is_some() && self.fenced_at.is_none()
+                            }
+                            _ => false,
+                        }
+                }
             }
     }
 }
@@ -242,6 +290,22 @@ pub struct Receipt {
     pub spec_version: Version,
     /// Caller's execution ID.
     pub execution_id: String,
+    /// Original authenticated scope.
+    pub owner: Owner,
+    /// First admission decision, if admitted.
+    pub accepted_at: String,
+    /// First valid native output observed by Core.
+    #[serde(deserialize_with = "nullable")]
+    pub first_output_at: Option<String>,
+    /// Settled terminal observation.
+    #[serde(deserialize_with = "nullable")]
+    pub ended_at: Option<String>,
+    /// Output statistics when recorded. Missing measurements stay unknown.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub output: Option<OutputProgress>,
+    /// Qualified failure evidence when recorded.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub failure: Option<FailureObservation>,
     /// Positive monotonic revision for this execution.
     #[serde(deserialize_with = "crate::tenancy::number::full_integer")]
     pub revision: u64,
@@ -251,12 +315,47 @@ pub struct Receipt {
     pub attempts: Vec<Attempt>,
 }
 
+impl From<Receipt> for View {
+    fn from(receipt: Receipt) -> Self {
+        Self {
+            spec_version: receipt.spec_version,
+            owner: receipt.owner.clone(),
+            execution_id: receipt.execution_id.clone(),
+            state: receipt.state.into(),
+            accepted_at: Some(receipt.accepted_at.clone()),
+            first_output_at: receipt.first_output_at.clone(),
+            ended_at: receipt.ended_at.clone(),
+            fenced_at: None,
+            receipt: Some(receipt),
+        }
+    }
+}
+
 impl Receipt {
     /// Check execution identity and intrinsic receipt invariants.
     pub fn matches(&self, id: &str) -> bool {
         let mut attempts = std::collections::HashSet::new();
         self.execution_id == id
             && self.revision > 0
+            && (self.ended_at.is_some() == (self.state != Outcome::Unknown))
+            && self.output.as_ref().is_none_or(|out| {
+                (out.events > 0) == out.last_output_at.is_some()
+                    && (out.events > 0) == self.first_output_at.is_some()
+                    && (out.events > 0 || out.bytes == 0)
+            })
+            && self.failure.as_ref().is_none_or(|failure| {
+                matches!(self.state, Outcome::Failed | Outcome::Cancelled)
+                    && failure.attempt_id.as_ref().is_none_or(|a| {
+                        self.attempts.iter().any(|attempt| &attempt.attempt_id == a)
+                    })
+                    && (failure.attempt_id.is_some()
+                        || matches!(
+                            failure.class,
+                            FailureClass::PlatformFault
+                                | FailureClass::RequestRejected
+                                | FailureClass::CallerCancelled
+                        ))
+            })
             && self.attempts.iter().all(|attempt| {
                 !attempt.attempt_id.is_empty()
                     && !attempt.deployment.is_empty()
@@ -268,6 +367,54 @@ impl Receipt {
                     .iter()
                     .any(|attempt| attempt.outcome == Outcome::Succeeded))
     }
+}
+
+/// Aggregate valid native output observed by Core.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct OutputProgress {
+    /// Number of native data events.
+    #[serde(deserialize_with = "crate::tenancy::number::full_integer")]
+    pub events: u64,
+    /// Total UTF-8 bytes of native data.
+    #[serde(deserialize_with = "crate::tenancy::number::full_integer")]
+    pub bytes: u64,
+    /// Last observation, absent for measured zero output.
+    #[serde(deserialize_with = "nullable")]
+    pub last_output_at: Option<String>,
+}
+
+/// Evidence about a classified failure. The class identifies the responsible party.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FailureObservation {
+    /// Cause observed by Core.
+    pub class: FailureClass,
+    /// Attempt to which this observation applies, if any.
+    #[serde(deserialize_with = "nullable")]
+    pub attempt_id: Option<String>,
+    /// UTC RFC 3339 time of observation.
+    pub observed_at: String,
+}
+
+/// Closed classification of execution failures.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FailureClass {
+    /// Upstream reported an error.
+    UpstreamError,
+    /// Upstream disconnected before the native terminal.
+    UpstreamDisconnect,
+    /// Upstream transport timed out.
+    UpstreamTimeout,
+    /// Upstream stopped producing valid output.
+    UpstreamStall,
+    /// The request was rejected locally or by an upstream.
+    RequestRejected,
+    /// Caller cancelled execution.
+    CallerCancelled,
+    /// Execution failed locally.
+    PlatformFault,
 }
 
 /// Observed upstream work.
@@ -522,8 +669,8 @@ mod tests {
     #[test]
     fn version_is_an_exact_string() {
         for version in [
-            r#"{"executions/1.0.0-beta.1":null}"#,
-            r#""executions/1.0.0-beta.2""#,
+            r#"{"executions/1.0.0-beta.2":null}"#,
+            r#""executions/1.0.0-beta.3""#,
             "null",
         ] {
             assert!(

@@ -3,8 +3,7 @@
 use std::pin::Pin;
 
 use bitrouter_ai::executions::{
-    FenceRequest, Output, OutputData, PATH, Page, Protocol, Receipt, SPEC_VERSION, Submission,
-    View, valid_id,
+    FenceRequest, Output, OutputData, PATH, Page, Protocol, Receipt, Submission, View, valid_id,
 };
 use futures_core::Stream;
 use futures_util::StreamExt;
@@ -151,7 +150,7 @@ impl GatewayClient {
         }
         let mut values = response
             .headers()
-            .get_all(bitrouter_ai::executions::lifecycle::ACCEPTED_AT_HEADER)
+            .get_all(bitrouter_ai::executions::ACCEPTED_AT_HEADER)
             .iter();
         let accepted_at = values
             .next()
@@ -214,33 +213,6 @@ impl GatewayClient {
         self.execution_view(id, response).await
     }
 
-    /// Read independently authorized lifecycle evidence after an execution.
-    ///
-    /// # Errors
-    ///
-    /// Returns a client error on invalid identity, evidence, or transport failure.
-    pub async fn execution_lifecycle(
-        &self,
-        id: &str,
-    ) -> Result<bitrouter_ai::executions::lifecycle::Facts> {
-        if !valid_id(id) {
-            return Err(ClientError::Request("invalid execution ID").into());
-        }
-        let response = self
-            .http
-            .get(self.url(&format!("{PATH}/{id}/lifecycle"))?)
-            .header(header::ACCEPT, "application/json")
-            .send()
-            .await
-            .map_err(ClientError::transport)?;
-        let facts: bitrouter_ai::executions::lifecycle::Facts =
-            read_json(response, self.options.max_response_bytes).await?;
-        if !facts.matches(id) {
-            return Err(ClientError::Response("invalid execution lifecycle evidence").into());
-        }
-        Ok(facts)
-    }
-
     /// Read a page of the optional execution receipt feed.
     ///
     /// # Errors
@@ -254,7 +226,6 @@ impl GatewayClient {
         let mut url = self.url(PATH)?;
         {
             let mut query = url.query_pairs_mut();
-            query.append_pair("spec_version", SPEC_VERSION);
             query.append_pair("limit", &limit.to_string());
             if let Some(cursor) = after {
                 query.append_pair("after", cursor);

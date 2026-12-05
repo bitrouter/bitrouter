@@ -180,6 +180,15 @@ fn version_revision_and_envelope_features_fail_with_upgrade_guidance() -> Result
         stable_v1: true,
         ..ReaderPolicy::default()
     };
+    for revision in ["1.0.0", "1.4.9", "1.99.0+build.2"] {
+        value["spec_revision"] = json!(revision);
+        Document::from_value(value.clone(), &policy)?;
+    }
+    for revision in ["2.0.0", "1.4.0-rc.1", "1.0", "policy/1.0.0"] {
+        value["spec_revision"] = json!(revision);
+        assert!(Document::from_value(value.clone(), &policy).is_err());
+    }
+    value["spec_revision"] = json!("1.99.0");
     Document::from_value(value.clone(), &policy)?;
     value["requires"] = json!(["future.required.v1"]);
     let error = Document::from_value(value, &policy)
