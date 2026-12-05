@@ -11,6 +11,8 @@ mod admission;
 mod model_policy;
 #[cfg(unix)]
 mod native_catalog;
+#[cfg(unix)]
+mod pinned_attribution;
 mod profile_observation;
 mod shared_admission;
 

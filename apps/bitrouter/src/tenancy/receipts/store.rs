@@ -474,6 +474,66 @@ fn decode(
     Ok((receipt, disposition, digest))
 }
 
+/// Rewrite a committed strict terminal as a build without execution evidence
+/// wrote it, keeping its integrity columns consistent.
+#[cfg(test)]
+pub(in crate::tenancy) async fn strip_named_evidence(
+    db: &impl ConnectionTrait,
+    installation: &InstallationId,
+    tenant: &TenantId,
+    id: &ExecutionId,
+) -> Result<()> {
+    let backend = db.get_database_backend();
+    let query = point(installation, tenant, id)
+        .columns([Alias::new("receipt_json"), Alias::new("disposition_json")])
+        .to_owned();
+    let row = db
+        .query_one(backend.build(&query))
+        .await?
+        .context("committed terminal")?;
+    let json: String = row.try_get("", "receipt_json")?;
+    let private: String = row.try_get("", "disposition_json")?;
+    let mut disposition: StoredDisposition = serde_json::from_str(&private)?;
+    ensure!(
+        disposition.named.take().is_some(),
+        "terminal has no evidence"
+    );
+    let private = serde_json::to_string(&disposition)?;
+    let content = digest(&json, &private);
+    // The receipt row and the evidence bound to it share one digest.
+    for (table, values) in [
+        (
+            TABLE,
+            vec![
+                (Alias::new("disposition_json"), private.clone().into()),
+                (Alias::new("content_digest"), content.clone().into()),
+                (
+                    Alias::new("byte_count"),
+                    i64::try_from(json.len() + private.len())?.into(),
+                ),
+            ],
+        ),
+        (
+            "tenancy_usage_evidence",
+            vec![(Alias::new("receipt_digest"), content.clone().into())],
+        ),
+        (
+            "tenancy_receipt_auxiliary",
+            vec![(Alias::new("receipt_digest"), content.clone().into())],
+        ),
+    ] {
+        let update = Query::update()
+            .table(Alias::new(table))
+            .values(values)
+            .and_where(Expr::col(Alias::new("installation_id")).eq(installation.as_str()))
+            .and_where(Expr::col(Alias::new("tenant_id")).eq(tenant.as_str()))
+            .and_where(Expr::col(Alias::new("execution_id")).eq(id.as_str()))
+            .to_owned();
+        db.execute(backend.build(&update)).await?;
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 pub(in crate::tenancy) async fn lookup(
     db: &impl ConnectionTrait,

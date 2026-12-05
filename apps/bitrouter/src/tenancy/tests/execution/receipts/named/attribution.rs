@@ -371,3 +371,66 @@ async fn named_progress_floor_ignores_keepalives() -> Result<()> {
     }
     Ok(())
 }
+
+#[tokio::test]
+async fn named_pre_upgrade_receipt_recovers_without_evidence() -> Result<()> {
+    use sea_orm::{ConnectionTrait as _, DatabaseBackend, Statement};
+    let body = json!({"error":{"message":"seller fault","type":"server_error"}});
+    let h = Harness::with_reply(
+        PROTOCOL,
+        StatusCode::INTERNAL_SERVER_ERROR,
+        serde_json::to_string(&body)?,
+        false,
+        None,
+    )
+    .await?;
+    let client = GatewayClient::new(&h.base, h.credential.secret.as_deref())?;
+    let request = submission(&h)?;
+    let seen = submit(&client, &request, None).await?;
+    let (_, upgraded) = settled(&client, seen.receipt.as_ref()).await?;
+    ensure!(upgraded.failure.is_some() && upgraded.output.is_some());
+    // Model the same terminal as committed by a build without evidence.
+    let claim = h
+        .fixture
+        .db
+        .query_one(Statement::from_sql_and_values(
+            DatabaseBackend::Sqlite,
+            "SELECT internal_id FROM tenancy_named_executions WHERE caller_id = ?",
+            [TEST_ID.into()],
+        ))
+        .await?
+        .context("named claim")?;
+    let internal: String = claim.try_get("", "internal_id")?;
+    crate::tenancy::receipts::store::strip_named_evidence(
+        &h.fixture.db,
+        &h.fixture.installation,
+        &h.fixture.tenant,
+        &internal.try_into()?,
+    )
+    .await?;
+    let historical = client.get_execution(TEST_ID).await?;
+    let receipt = historical.receipt.context("historical receipt")?;
+    // Uncollected evidence stays unknown; recorded facts are unchanged.
+    ensure!(
+        receipt.output.is_none() && receipt.failure.is_none(),
+        "{receipt:?}"
+    );
+    ensure!(
+        receipt.state == upgraded.state
+            && receipt.attempts == upgraded.attempts
+            && receipt.owner == upgraded.owner
+            && receipt.accepted_at == upgraded.accepted_at
+            && receipt.first_output_at == upgraded.first_output_at
+            && receipt.ended_at == upgraded.ended_at
+            && receipt.revision == upgraded.revision
+    );
+    // Recovery by the original ID neither fails nor dispatches again.
+    ensure!(matches!(
+        client.put_execution(TEST_ID, &request, None).await?,
+        Submitted::Existing
+    ));
+    ensure!(client.get_execution(TEST_ID).await?.receipt.as_ref() == Some(&receipt));
+    ensure!(h.calls.load(Ordering::SeqCst) == 1);
+    h.fixture.service.shutdown().await?;
+    Ok(())
+}
