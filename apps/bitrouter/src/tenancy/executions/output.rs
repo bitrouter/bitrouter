@@ -31,7 +31,7 @@ pub(crate) struct OutputChannel {
     receipt_owner: Weak<ReceiptOwner>,
     protocol: Protocol,
     idle: Duration,
-    progress_floor: Duration,
+    progress_floor: Option<Duration>,
     progress: std::sync::Mutex<Progress>,
     failed: AtomicBool,
     terminal: AtomicBool,
@@ -49,7 +49,7 @@ struct Progress {
 impl OutputChannel {
     pub(super) fn new(
         protocol: Protocol,
-        (idle, progress_floor): (Duration, Duration),
+        (idle, progress_floor): (Duration, Option<Duration>),
         owner: Arc<Owner>,
         id: String,
         receipt_owner: &Arc<ReceiptOwner>,
@@ -171,17 +171,21 @@ impl OutputChannel {
     /// floor, counted from dispatch through the wait for response headers.
     /// Time blocked on a caller that does not read is not counted, and timing
     /// ends at the native terminal; trailing data waits on the idle timeout.
+    /// Without a configured floor this never resolves.
     pub(crate) async fn stalled(&self) {
+        let Some(floor) = self.progress_floor else {
+            return std::future::pending().await;
+        };
         loop {
             let (last, sending, ended) = match self.progress.lock() {
                 Ok(progress) => (progress.last, progress.sending, progress.ended),
                 Err(_) => return,
             };
-            let due = last + self.progress_floor;
+            let due = last + floor;
             if ended {
                 return std::future::pending().await;
             } else if sending {
-                tokio::time::sleep(self.progress_floor).await;
+                tokio::time::sleep(floor).await;
             } else if tokio::time::Instant::now() >= due {
                 return;
             } else {
@@ -196,7 +200,7 @@ impl OutputChannel {
         self.record_cause(
             Party::Upstream,
             FailureClass::UpstreamStall,
-            Some(self.progress_floor.as_secs()),
+            self.progress_floor.map(|floor| floor.as_secs()),
         );
     }
 

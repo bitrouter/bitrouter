@@ -167,7 +167,7 @@ async fn named_disconnect_after_partial_output_is_upstream_attributed() -> Resul
             };
             axum::body::Body::from_stream(stream)
         });
-        let h = Harness::scripted(PROTOCOL, script, 300, None).await?;
+        let h = Harness::scripted(PROTOCOL, script, Some(300), None).await?;
         let client = GatewayClient::new(&h.base, h.credential.secret.as_deref())?;
         let frames = submit(&client, &submission(&h)?, None).await?;
         ensure!(
@@ -202,7 +202,7 @@ async fn named_stall_past_the_progress_floor_is_a_seller_stall() -> Result<()> {
                 futures::stream::iter([Ok(axum::body::Bytes::from_static(CHUNK.as_bytes()))]);
             axum::body::Body::from_stream(first.chain(futures::stream::pending::<Chunk>()))
         });
-        let h = Harness::scripted(PROTOCOL, script, 1, None).await?;
+        let h = Harness::scripted(PROTOCOL, script, Some(1), None).await?;
         let client = GatewayClient::new(&h.base, h.credential.secret.as_deref())?;
         let frames = submit(&client, &submission(&h)?, None).await?;
         ensure!(frames.len() == 1);
@@ -236,7 +236,7 @@ async fn named_caller_disconnect_is_not_attributed_to_the_seller() -> Result<()>
             axum::body::Body::from_stream(stream)
         });
         // The upstream pause stays under the floor; only the caller leaves.
-        let h = Harness::scripted(PROTOCOL, script, 5, None).await?;
+        let h = Harness::scripted(PROTOCOL, script, Some(5), None).await?;
         let client = GatewayClient::new(&h.base, h.credential.secret.as_deref())?;
         let frames = submit(&client, &submission(&h)?, Some(1)).await?;
         ensure!(frames.len() == 1 && frames[0].terminal.is_none());
@@ -279,7 +279,7 @@ async fn named_native_error_events_are_not_disconnects() -> Result<()> {
             };
             axum::body::Body::from_stream(stream)
         });
-        let h = Harness::scripted("messages", script, 300, None).await?;
+        let h = Harness::scripted("messages", script, Some(300), None).await?;
         let client = GatewayClient::new(&h.base, h.credential.secret.as_deref())?;
         let frames = submit(&client, &submission_for(&h, "messages")?, None).await?;
         ensure!(!frames.is_empty(), "{native:?}: partial output");
@@ -309,7 +309,7 @@ async fn named_progress_floor_covers_the_wait_for_headers() -> Result<()> {
         let script: Script = Arc::new(|| axum::body::Body::from(CHUNK));
         // The gate never opens: the upstream accepts the request and stays silent.
         let gate = Arc::new(Semaphore::new(0));
-        let h = Harness::scripted(PROTOCOL, script, 1, Some(gate)).await?;
+        let h = Harness::scripted(PROTOCOL, script, Some(1), Some(gate)).await?;
         let client = GatewayClient::new(&h.base, h.credential.secret.as_deref())?;
         let frames = submit(&client, &submission(&h)?, None).await?;
         ensure!(frames.is_empty());
@@ -347,7 +347,7 @@ async fn named_progress_floor_ends_at_the_native_terminal() -> Result<()> {
             };
             axum::body::Body::from_stream(stream)
         });
-        let h = Harness::scripted(PROTOCOL, script, 1, None).await?;
+        let h = Harness::scripted(PROTOCOL, script, Some(1), None).await?;
         let client = GatewayClient::new(&h.base, h.credential.secret.as_deref())?;
         let frames = submit(&client, &submission(&h)?, None).await?;
         ensure!(
@@ -357,6 +357,66 @@ async fn named_progress_floor_ends_at_the_native_terminal() -> Result<()> {
         let facts = settled(&client).await?;
         ensure!(facts.execution.state == State::Succeeded, "{facts:?}");
         ensure!(facts.failure.is_none());
+        h.fixture.service.shutdown().await?;
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn named_progress_floor_is_off_unless_configured() -> Result<()> {
+    {
+        let script: Script = Arc::new(|| {
+            // Silence well past any short floor, then a normal end.
+            let stream = async_stream::stream! {
+                yield Ok::<_, std::io::Error>(axum::body::Bytes::from_static(CHUNK.as_bytes()));
+                tokio::time::sleep(Duration::from_millis(1500)).await;
+                yield Ok(axum::body::Bytes::from_static(REST.as_bytes()));
+            };
+            axum::body::Body::from_stream(stream)
+        });
+        // An existing configuration that omits the setting keeps its behavior.
+        let h = Harness::scripted(PROTOCOL, script, None, None).await?;
+        ensure!(
+            h.fixture
+                .service
+                .execution_settings
+                .progress_floor_secs
+                .is_none()
+        );
+        let client = GatewayClient::new(&h.base, h.credential.secret.as_deref())?;
+        submit(&client, &submission(&h)?, None).await?;
+        let facts = settled(&client).await?;
+        ensure!(facts.execution.state == State::Succeeded, "{facts:?}");
+        ensure!(facts.failure.is_none());
+        h.fixture.service.shutdown().await?;
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn named_progress_floor_ignores_keepalives() -> Result<()> {
+    {
+        let script: Script = Arc::new(|| {
+            // SSE comments keep the transport alive but are not native output.
+            let stream = async_stream::stream! {
+                yield Ok::<_, std::io::Error>(axum::body::Bytes::from_static(CHUNK.as_bytes()));
+                for _ in 0..20 {
+                    tokio::time::sleep(Duration::from_millis(200)).await;
+                    yield Ok(axum::body::Bytes::from_static(b": keepalive\n\n"));
+                }
+            };
+            axum::body::Body::from_stream(stream)
+        });
+        let h = Harness::scripted(PROTOCOL, script, Some(1), None).await?;
+        let client = GatewayClient::new(&h.base, h.credential.secret.as_deref())?;
+        submit(&client, &submission(&h)?, None).await?;
+        let facts = settled(&client).await?;
+        ensure!(facts.execution.state == State::Failed, "{facts:?}");
+        let failure = facts.failure.as_ref().context("failure evidence")?;
+        ensure!(
+            failure.class == FailureClass::UpstreamStall && failure.progress_floor_secs == Some(1),
+            "{failure:?}"
+        );
         h.fixture.service.shutdown().await?;
     }
     Ok(())

@@ -254,8 +254,9 @@ Dropping the preparation waiter cancels its owned provider call, including befor
 response headers. Already admitted settlement work remains retained until its
 actual producers and durable receipt settle. No timer retries provider work.
 
-`tenancy.progress_floor_secs` defaults to 300 seconds. It is the progress floor
-of a streaming caller-addressed execution: the upstream reader ends the attempt
+`tenancy.progress_floor_secs` is optional and off by default, so an existing
+configuration keeps its behavior. When set, it is the progress floor of a
+streaming caller-addressed execution: the upstream reader ends the attempt
 as a failed upstream stall when no valid native output arrives within the floor.
 The clock starts when the upstream request is sent, so local admission waits do
 not count, and it covers the wait for response headers. It pauses while Core is

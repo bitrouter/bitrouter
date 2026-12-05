@@ -53,7 +53,7 @@ type Script = Arc<dyn Fn() -> axum::body::Body + Send + Sync>;
 /// A scripted provider body and the gateway progress floor it runs under.
 struct Scripted {
     body: Script,
-    progress_floor_secs: u64,
+    progress_floor_secs: Option<u64>,
 }
 /// Receipt observer, optional owned storage and initial fixture, and script.
 type Storage<'a> = (
@@ -147,7 +147,7 @@ impl Harness {
     async fn scripted(
         protocol: &str,
         body: Script,
-        progress_floor_secs: u64,
+        progress_floor_secs: Option<u64>,
         gate: Option<Arc<Semaphore>>,
     ) -> Result<Self> {
         Self::with_storage(

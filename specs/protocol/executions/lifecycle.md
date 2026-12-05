@@ -108,15 +108,19 @@ version have neither, so a `beta.2` read omits both for them.
 
 ### Progress floor
 
-The operator setting `tenancy.progress_floor_secs` (default 300 seconds) is the
-progress floor of a streaming caller-addressed execution. Core ends the
+The optional operator setting `tenancy.progress_floor_secs` is the progress
+floor of a streaming caller-addressed execution. It is off unless configured:
+omitting it keeps the earlier behavior, in which only the transport idle
+timeout bounds silence. SSE keepalive comments are not native output and do not
+renew the floor. When it is configured, Core ends the
 execution as `failed`, with class `upstream_stall`, when no valid native output
 arrives within the floor of the upstream request being sent or of the previous
 output. The floor covers the wait for response headers. Time spent in local
 admission before the send, and time Core spends blocked on a caller that does
 not read, do not count against the upstream. Timing ends at the native
 terminal. Trailing data and EOF after it remain bounded by the transport idle
-timeout and validated separately. A non-streaming execution produces no intermediate output. It is
+timeout and validated separately. A non-streaming execution produces no
+intermediate output. It is
 bounded by the transport idle timeout, `tenancy.stream_idle_timeout_secs`, and
 a timeout is reported as `upstream_timeout`. A per-execution floor needs a new
 submission version.

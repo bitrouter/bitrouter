@@ -2361,11 +2361,14 @@
           "type": "integer"
         },
         "progress_floor_secs": {
-          "default": 300,
-          "description": "Progress floor of a caller-addressed streaming execution: Core ends it as\nan upstream stall when no native output arrives for this long after\nacceptance or the previous output. Time blocked on a caller that does not\nread is not counted.",
+          "default": null,
+          "description": "Optional progress floor of a caller-addressed streaming execution: Core\nends it as an upstream stall when no native output arrives for this long\nafter the upstream send or the previous output. Time blocked on a caller\nthat does not read is not counted. Omitted, no floor applies.",
           "format": "uint64",
           "minimum": 0,
-          "type": "integer"
+          "type": [
+            "integer",
+            "null"
+          ]
         },
         "resource_import": {
           "default": null,

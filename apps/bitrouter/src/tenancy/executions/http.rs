@@ -380,7 +380,10 @@ async fn submit(
         protocol,
         (
             Duration::from_secs(service.execution_settings.stream_idle_timeout_secs),
-            Duration::from_secs(service.execution_settings.progress_floor_secs),
+            service
+                .execution_settings
+                .progress_floor_secs
+                .map(Duration::from_secs),
         ),
         owner.clone(),
         id.clone(),
