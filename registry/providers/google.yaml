@@ -1042,6 +1042,46 @@
     },
     {
       "availability": {
+        "checked_at": "2026-12-02T17:21:17.125280941Z",
+        "scope": "account",
+        "source_url": "https://generativelanguage.googleapis.com/v1beta/models"
+      },
+      "description": "Gemini 4 Live",
+      "interfaces": [],
+      "name": "Gemini 4 Live",
+      "provider_model_id": "gemini-4-live",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/description": "catalog",
+          "/name": "catalog",
+          "/status": "catalog"
+        },
+        "owner": "catalog"
+      }
+    },
+    {
+      "availability": {
+        "checked_at": "2026-12-02T17:21:17.125280941Z",
+        "scope": "account",
+        "source_url": "https://generativelanguage.googleapis.com/v1beta/models"
+      },
+      "description": "Gemini 4 Live Translate",
+      "interfaces": [],
+      "name": "Gemini 4 Live Translate",
+      "provider_model_id": "gemini-4-live-translate",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/description": "catalog",
+          "/name": "catalog",
+          "/status": "catalog"
+        },
+        "owner": "catalog"
+      }
+    },
+    {
+      "availability": {
         "checked_at": "2026-11-19T03:04:42.035653715Z",
         "scope": "account",
         "source_url": "https://generativelanguage.googleapis.com/v1beta/models"

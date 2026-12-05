@@ -2738,6 +2738,26 @@
     },
     {
       "availability": {
+        "checked_at": "2026-12-05T03:30:25.151078574Z",
+        "scope": "public",
+        "source_url": "https://opencode.ai/zen/v1/models"
+      },
+      "description": "Subquadratic's long-context reasoning model that reads up to 4M tokens in one request, with tool calling, structured outputs, and image and PDF input",
+      "interfaces": [],
+      "name": "SubQ Savant 1.4 Free",
+      "provider_model_id": "subq-savant-1.4-free",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/description": "catalog",
+          "/name": "catalog",
+          "/status": "catalog"
+        },
+        "owner": "catalog"
+      }
+    },
+    {
+      "availability": {
         "checked_at": "2026-11-21T03:04:41.582335836Z",
         "scope": "public",
         "source_url": "https://opencode.ai/zen/v1/models"
@@ -2766,6 +2786,26 @@
       "interfaces": [],
       "name": "text-embedding-3-small",
       "provider_model_id": "text-embedding-3-small",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/description": "catalog",
+          "/name": "catalog",
+          "/status": "catalog"
+        },
+        "owner": "catalog"
+      }
+    },
+    {
+      "availability": {
+        "checked_at": "2026-12-05T03:30:25.151078574Z",
+        "scope": "public",
+        "source_url": "https://opencode.ai/zen/v1/models"
+      },
+      "description": "Stealth reasoning model, free for a limited time",
+      "interfaces": [],
+      "name": "Tinsel Alpha Free",
+      "provider_model_id": "tinsel-alpha-free",
       "status": "active",
       "sync": {
         "field_owners": {

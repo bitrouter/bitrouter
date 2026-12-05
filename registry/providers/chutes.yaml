@@ -498,6 +498,22 @@
     },
     {
       "availability": {
+        "checked_at": "2026-12-05T03:30:18.027269287Z",
+        "scope": "public",
+        "source_url": "https://llm.chutes.ai/v1/models"
+      },
+      "interfaces": [],
+      "provider_model_id": "zai-org/GLM-5.2-W4AFP8-TEE",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/status": "catalog"
+        },
+        "owner": "catalog"
+      }
+    },
+    {
+      "availability": {
         "checked_at": "2026-11-14T05:57:10.951390928Z",
         "scope": "public",
         "source_url": "https://llm.chutes.ai/v1/models"

@@ -202,6 +202,26 @@
           "/name": "directory"
         }
       }
+    },
+    {
+      "availability": {
+        "checked_at": "2026-12-03T21:26:28.375331665Z",
+        "scope": "public",
+        "source_url": "https://models.dev/api.json?type=all"
+      },
+      "description": "MiniMax flagship natively multimodal model for long-horizon coding and agentic tasks",
+      "interfaces": [],
+      "name": "MiniMax-M4",
+      "provider_model_id": "MiniMax-M4",
+      "status": "staging",
+      "sync": {
+        "field_owners": {
+          "/description": "directory",
+          "/name": "directory",
+          "/status": "directory"
+        },
+        "owner": "directory"
+      }
     }
   ],
   "name": "minimax_cn",

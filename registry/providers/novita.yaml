@@ -334,6 +334,26 @@
     },
     {
       "availability": {
+        "checked_at": "2026-12-03T21:26:30.039738548Z",
+        "scope": "public",
+        "source_url": "https://api.novita.ai/openai/models"
+      },
+      "description": "",
+      "interfaces": [],
+      "name": "DeepSeek V4 Pro 0813",
+      "provider_model_id": "deepseek/deepseek-v4-pro-0813-byteplus",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/description": "catalog",
+          "/name": "catalog",
+          "/status": "catalog"
+        },
+        "owner": "catalog"
+      }
+    },
+    {
+      "availability": {
         "checked_at": "2026-11-14T05:57:17.285377385Z",
         "scope": "public",
         "source_url": "https://api.novita.ai/openai/models"
@@ -1754,11 +1774,11 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-22T02:01:25.011947495Z",
+        "checked_at": "2026-12-03T21:26:30.039738548Z",
         "scope": "public",
         "source_url": "https://api.novita.ai/openai/models"
       },
-      "description": "Qwen4‑max is the new‑generation MoE flagship model of the Qwen4 family, with 2.4T total parameters and 71B activated parameters. Boasting million‑token context window and native vision capability, it delivers major improvements in coding and office productivity. It can autonomously drive long‑cycle projects and deliver complete outputs in tens of days, supporting hundreds of professional domains such as law, finance, design and scientific research for end‑to‑end production‑grade results. Native visual understanding runs through planning, execution and verification, enabling deep semantic analysis of ultra‑long documents and long‑form videos. Powered by Live‑Delivery mechanism, it performs self‑planning and closed‑loop iteration for long‑horizon tasks, steadily iterating deliverables for real‑world complex workflows。（Tips：Maximum output in non-thinking mode is 131k）",
+      "description": "Qwen4‑max is the new‑generation MoE flagship model of the Qwen4 family, with 2.4T total parameters and 71B activated parameters. Boasting million‑token context window and native vision capability, it delivers major improvements in coding and office productivity. It can autonomously drive long‑cycle projects and deliver complete outputs in tens of days, supporting hundreds of professional domains such as law, finance, design and scientific research for end‑to‑end production‑grade results. Native visual understanding runs through planning, execution and verification, enabling deep semantic analysis of ultra‑long documents and long‑form videos. Powered by Live‑Delivery mechanism, it performs self‑planning and closed‑loop iteration for long‑horizon tasks, steadily iterating deliverables for real‑world complex workflows。",
       "interfaces": [],
       "name": "Qwen4 Max",
       "provider_model_id": "qwen/qwen4-max",
@@ -2212,6 +2232,26 @@
       "interfaces": [],
       "name": "GLM 5.3 Flash",
       "provider_model_id": "zai-org/glm-5.3-flash",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/description": "catalog",
+          "/name": "catalog",
+          "/status": "catalog"
+        },
+        "owner": "catalog"
+      }
+    },
+    {
+      "availability": {
+        "checked_at": "2026-12-03T21:26:30.039738548Z",
+        "scope": "public",
+        "source_url": "https://api.novita.ai/openai/models"
+      },
+      "description": "GLM-5.3-Flash is a native multimodal model from Z.ai. It is suited for efficient coding and long-horizon agent tasks. Its hybrid sparse and linear attention architecture maintains accurate long-context behavior while reducing compute overhead.",
+      "interfaces": [],
+      "name": "GLM 5.3 Flash Z Ai",
+      "provider_model_id": "zai-org/glm-5.3-flash-z-ai",
       "status": "active",
       "sync": {
         "field_owners": {

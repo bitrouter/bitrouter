@@ -270,6 +270,26 @@
       }
     },
     {
+      "availability": {
+        "checked_at": "2026-12-03T21:26:31.298740612Z",
+        "scope": "public",
+        "source_url": "https://opencode.ai/zen/go/v1/models"
+      },
+      "description": "Multimodal GLM flagship model for coding, agents, and complex project delivery",
+      "interfaces": [],
+      "name": "GLM-5.4",
+      "provider_model_id": "glm-5.4",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/description": "catalog",
+          "/name": "catalog",
+          "/status": "catalog"
+        },
+        "owner": "catalog"
+      }
+    },
+    {
       "canonical_id": "openai/gpt-5.6-luna",
       "description": "Cost-efficient GPT-5.6 model for fast, high-volume workloads",
       "interfaces": [
@@ -730,6 +750,26 @@
           "/description": "catalog",
           "/name": "catalog"
         }
+      }
+    },
+    {
+      "availability": {
+        "checked_at": "2026-12-03T21:26:31.298740612Z",
+        "scope": "public",
+        "source_url": "https://opencode.ai/zen/go/v1/models"
+      },
+      "description": "MiniMax flagship natively multimodal model for long-horizon coding and agentic tasks",
+      "interfaces": [],
+      "name": "MiniMax M4",
+      "provider_model_id": "minimax-m4",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/description": "catalog",
+          "/name": "catalog",
+          "/status": "catalog"
+        },
+        "owner": "catalog"
       }
     },
     {
