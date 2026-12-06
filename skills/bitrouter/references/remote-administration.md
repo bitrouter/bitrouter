@@ -81,8 +81,14 @@ tenancy:
   submission_timeout_secs: 60
   execution_timeout_secs: null
   stream_idle_timeout_secs: 120
+  progress_floor_secs: null
   resource_origins: []
 ```
+
+Configuration beta.7 accepts `progress_floor_secs` from 1 to 31,536,000 seconds.
+Omission or `null` disables it. For example, `300` fails a caller-addressed
+stream as an upstream stall after 300 seconds without native output. SSE
+keepalives do not count as output. Remove this key before using a beta.6 binary.
 
 `tenancy.capacity` selects finite process budgets independently of stored tenant
 and key counts. Omission preserves the lightweight defaults. For example, a

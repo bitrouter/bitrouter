@@ -82,6 +82,7 @@ pub(super) async fn seed(h: &Harness, reference: &ResourceRef) -> Result<Retaine
                 dispatch: DispatchState::Unknown,
                 statuses: vec![None; count],
                 auxiliary_digest: None,
+                named: None,
             },
         )?;
         if index == 2 {

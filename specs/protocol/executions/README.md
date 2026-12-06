@@ -254,6 +254,46 @@ attempt, including HTTP 200 with a native error. A positive
 uncollected evidence, including on historical rows. An explicit zero requires
 observation. Core observation does not prove delivery to the caller.
 
+### Output and failure evidence
+
+Core counts `output` as it reads valid native events from the upstream,
+including after the caller stops reading or disconnects. It records `output` on
+each settled receipt of an execution admitted with collection enabled, and
+omits it for `unknown` outcomes. `events` is zero exactly when
+`first_output_at` and `last_output_at` are null.
+
+`failure` appears only on `failed` and `cancelled` receipts. `observed_at` is
+when Core observed the cause, at or before `ended_at`.
+
+| `class` | Cause | `attempt_id` |
+| --- | --- | --- |
+| `upstream_error` | Non-success status other than 400, 413 or 422; a native terminal error of another category in a JSON response or stream; or invalid native output | The attempt |
+| `request_rejected` | Upstream 400, 413 or 422 status, a native failure of that category in a JSON response or stream, or a content-policy refusal | The attempt |
+| `request_rejected` | Core rejected the request | null |
+| `upstream_disconnect` | Core observed the upstream connection break, or an accepted response end without a native terminal | The attempt |
+| `upstream_timeout` | The upstream transport read timed out | The attempt |
+| `upstream_stall` | The configured progress floor expired | The attempt |
+| `caller_cancelled` | The caller cancelled the work | null |
+| `platform_fault` | Core refused or could not finish admitted work, or has no qualifying evidence | null |
+
+Attribution prefers the attempt's observed HTTP status over the gateway error,
+which can merge route failures. A failed attempt without qualifying evidence
+is not attributed to the upstream. Attribution never adds an attempt: a
+singleton `routing.targets` execution makes exactly one upstream attempt, and a
+caller that wants a replacement submits a new execution ID.
+
+The optional operator setting `tenancy.progress_floor_secs` is the progress
+floor of a streaming execution. It is off unless configured; omission keeps
+only the transport idle timeout. When configured, Core fails the execution as
+`upstream_stall` when no valid native output arrives within the floor of the
+upstream send or the previous output. The floor covers the wait for response
+headers. Local admission before the send, time blocked on a caller that does
+not read, and SSE keepalive comments do not count as upstream progress. Timing
+ends at the native terminal; trailing data and EOF remain bounded by the
+transport idle timeout. A non-streaming execution is bounded by
+`tenancy.stream_idle_timeout_secs`, and its timeout is `upstream_timeout`.
+A per-execution floor needs a new submission version.
+
 The beta.1 admission grammar has the same execution semantics as beta.2.
 Preserve its stored fingerprint when comparing validated beta.2 replays,
 including all native fields and semantic headers. An equal replay returns
@@ -340,9 +380,10 @@ error status nor a missing terminal event grants permission to submit a second I
 | Native terminal forwarded while the receipt is pending | Downstream HTTP response finishes; the same Core stream remains open for the receipt |
 | Core connection breaks after terminal output but before the receipt | Preserve the downstream delivery outcome; reconcile the original execution by ID or feed |
 | Core stream truncated before native terminal | Report incomplete output; never synthesize success from EOF or an execution receipt |
+| Upstream stream broken, or abandoned at the progress floor, after the send | `failed` attempt and execution with incomplete usage and a classified `failure`; a crash with an unresolved send stays `unknown` |
 | Restart, downgrade or a later beta reading persisted facts | Read the exact supported revision or fail visibly; never reinterpret or reroute old work |
 | Earlier service or client with only native/ordered APIs | Its existing endpoints retain their original contracts; encountering an unsupported beta route/version is an explicit capability failure |
 
 Project ID: `executions`
 
-Coverage: [HTTP SDK contract](../../../crates/bitrouter-sdk/tests/executions_http.rs), [admission fingerprint compatibility](../../../apps/bitrouter/src/tenancy/executions/wire.rs), and [gateway delivery and restart recovery](../../../apps/bitrouter/src/tenancy/tests/execution/receipts/named.rs).
+Coverage: [HTTP SDK contract](../../../crates/bitrouter-sdk/tests/executions_http.rs), [admission fingerprint compatibility](../../../apps/bitrouter/src/tenancy/executions/wire.rs), [gateway delivery and restart recovery](../../../apps/bitrouter/src/tenancy/tests/execution/receipts/named.rs), [output and failure evidence with pre-upgrade recovery](../../../apps/bitrouter/src/tenancy/tests/execution/receipts/named/attribution.rs), and [a Control-published singleton target](../../../apps/bitrouter/src/tenancy/tests/resources/pinned_attribution.rs).

@@ -120,6 +120,7 @@ pub(super) async fn seed_prepared(fixture: &mut Fixture, rows: usize) -> Result<
                 dispatch: DispatchState::Started,
                 statuses: vec![Some(200)],
                 auxiliary_digest: None,
+                named: None,
             },
         )?;
         let staged = receipts::stage_terminal(&tx, &candidate).await?;

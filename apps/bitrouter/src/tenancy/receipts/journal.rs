@@ -698,6 +698,23 @@ impl AttemptPermit {
         })
     }
 
+    /// A caller-addressed execution observed its accepted upstream response end
+    /// without a valid terminal: the stream broke, or Core abandoned a stall,
+    /// including one before the response headers arrived. The generation
+    /// failed. Its counts cannot be certified as final.
+    pub(crate) fn interrupted(&mut self) {
+        let edited = self.edit(|entry| {
+            if entry.phase == Phase::Armed && entry.status.is_none_or(|status| status < 300) {
+                entry.phase = Phase::Failed;
+                entry.evidence.mark_incomplete();
+            }
+            Ok(())
+        });
+        if edited.is_err() {
+            tracing::debug!("interrupted attempt is no longer live");
+        }
+    }
+
     /// Only after the existing protocol validator accepts its terminal (and SSE
     /// EOF/trailing-event checks). A later local failure/drop cannot erase it.
     pub(crate) fn validated_completion(&mut self, successful: bool) -> Result<(), Error> {

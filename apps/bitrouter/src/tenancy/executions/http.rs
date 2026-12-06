@@ -366,7 +366,13 @@ async fn submit(
         .clone();
     let (output, mut receiver) = OutputChannel::new(
         protocol,
-        Duration::from_secs(service.execution_settings.stream_idle_timeout_secs),
+        (
+            Duration::from_secs(service.execution_settings.stream_idle_timeout_secs),
+            service
+                .execution_settings
+                .progress_floor_secs
+                .map(Duration::from_secs),
+        ),
         owner.clone(),
         id.clone(),
         &receipt_owner,
@@ -400,9 +406,11 @@ async fn submit(
                         .ok_or_else(|| anyhow::anyhow!("committed uncertain receipt unavailable")),
                     _ => Err(anyhow::anyhow!("committed claim unavailable")),
                 }
-            } else { projection::receipt(&original, source, &owner, accepted_at,
-                milestones.and_then(|m| m.first_output_at.get().copied()),
-                milestones.and_then(|m| m.terminal_at.get().copied())) };
+            } else {
+                terminal.named().and_then(|evidence| projection::receipt(&original, source, &owner, accepted_at,
+                    milestones.and_then(|m| m.first_output_at.get().copied()),
+                    milestones.and_then(|m| m.terminal_at.get().copied()), evidence))
+            };
             match receipt {
                 Ok(receipt) => output.receipt(&receipt).await,
                 Err(error) => tracing::debug!(%error, "named execution receipt awaits recovery"),
@@ -582,6 +590,7 @@ async fn view(
                         accepted_at,
                         first_output_at,
                         terminal_at,
+                        terminal.named().map_err(|_| unavailable())?,
                     )
                     .map_err(|_| unavailable())?;
                     if facts.state == bitrouter_ai::executions::Outcome::Unknown

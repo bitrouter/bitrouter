@@ -1578,9 +1578,10 @@ impl Executor for HttpExecutor {
             }
             let retry_after =
                 parse_retry_after(response.headers().get(reqwest::header::RETRY_AFTER));
-            let text = response_body::read(response, ctx)
-                .await
-                .map_err(|error| error_scrubber.scrub_error(error))?;
+            let text = response_body::read(response, ctx).await.map_err(|error| {
+                receipt::body_error(named.as_deref(), &mut tenant_attempt, &error);
+                error_scrubber.scrub_error(error)
+            })?;
 
             if status.is_success() {
                 break (
@@ -1627,7 +1628,9 @@ impl Executor for HttpExecutor {
                 receipt::complete(&mut tenant_attempt, false)?;
                 if let Some(execution) = &named {
                     let public = error_scrubber.scrub_body(&text);
-                    execution.check_named_delivery()?.native_json(&public).await;
+                    let output = execution.check_named_delivery()?;
+                    output.record_native_error(&failure);
+                    output.native_json(&public).await;
                 }
                 return Err(error_scrubber.scrub_error(failure.into()));
             }

@@ -33,6 +33,7 @@ pub(super) fn receipt(
     accepted: chrono::DateTime<chrono::Utc>,
     first: Option<chrono::DateTime<chrono::Utc>>,
     ended: Option<chrono::DateTime<chrono::Utc>>,
+    evidence: Option<crate::tenancy::receipts::store::NamedEvidence>,
 ) -> anyhow::Result<Receipt> {
     let first = first.map(|time| time.max(accepted));
     let ended = ended.map(|time| time.max(first.unwrap_or(accepted)));
@@ -96,8 +97,18 @@ pub(super) fn receipt(
         ended_at: ended
             .filter(|_| source.outcome != NativeOutcome::Unknown)
             .map(|t| t.to_rfc3339()),
-        output: None,
-        failure: None,
+        // Measured output belongs to a settled terminal and failure evidence to
+        // failed or cancelled work. Uncollected evidence stays absent.
+        output: evidence
+            .as_ref()
+            .filter(|_| source.outcome != NativeOutcome::Unknown)
+            .map(|evidence| evidence.output.clone()),
+        failure: evidence.and_then(|evidence| evidence.failure).filter(|_| {
+            matches!(
+                source.outcome,
+                NativeOutcome::Failed | NativeOutcome::Cancelled
+            )
+        }),
         execution_id: id.to_owned(),
         revision: 1,
         state: outcome(source.outcome),
