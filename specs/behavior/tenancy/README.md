@@ -37,7 +37,7 @@ retains workspace context and agent state in its local home.
 
 | Component | Responsibility |
 | --- | --- |
-| `bitrouter-ai` | Public types, intrinsic validation, explicit stream endings and bounded framing; optional default-off Axum integration |
+| `bitrouter-ai` | Public types, intrinsic validation and explicit stream endings; optional schema definitions |
 | `bitrouter-sdk` | Pooled HTTP transport, caller-scoped dispatch, bounded JSON/SSE decoding, protected management and evidence reads |
 | `bitrouter` | Authentication and resource authority, encrypted immutable configuration, routing, execution custody, technical evidence and durable recovery |
 | Consumer service | External identity, business roles, prices, credits, payments, public API compatibility and reconciliation against execution identities |

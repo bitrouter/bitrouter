@@ -22,14 +22,19 @@ providers:
 models:
   # alias OpenRouter-only models so client code stays clean
   llama-70b:
-    upstream_id: "openrouter/meta-llama/llama-3.1-70b-instruct"
+    endpoints:
+      - { provider: openrouter, service_id: meta-llama/llama-3.1-70b-instruct }
   qwen-72b:
-    upstream_id: "openrouter/qwen/qwen-2.5-72b-instruct"
+    endpoints:
+      - { provider: openrouter, service_id: qwen/qwen-2.5-72b-instruct }
 
 inherit_defaults: true
 ```
 
-Once direct providers are credentialed, point your code at the BitRouter alias (`gpt-4o`, `claude-sonnet-4-5`, etc.) and OpenRouter only gets hit when you ask for an OpenRouter-specific model.
+Use a canonical selector such as `openai/gpt-4o` for automatic provider ordering.
+OpenRouter remains eligible when it serves that model, including as a fallback.
+The aliases above explicitly select OpenRouter. Pin `openai:openai/gpt-4o` or
+define a direct-provider alias when OpenRouter must be excluded.
 
 ## Path B: replace OpenRouter entirely
 
@@ -42,7 +47,7 @@ model="anthropic/claude-3.5-sonnet"
 
 # new: same form, but routed locally and only billed once
 model="openai/gpt-4o"
-model="anthropic/claude-sonnet-4-5"
+model="anthropic/claude-sonnet-4.5"
 ```
 
 ## Client switch
@@ -61,15 +66,17 @@ client = OpenAI(
 )
 ```
 
-If you used OpenRouter's stat-tracking headers (`HTTP-Referer`, `X-Title`), they pass through unchanged when you keep the `openrouter` provider in BitRouter — the daemon forwards request headers untouched.
+Inbound headers are not forwarded wholesale. If your integration needs
+`HTTP-Referer` or `X-Title`, declare the intended header rules under the
+provider's `headers` configuration and verify the resulting upstream request.
 
 ## Verify
 
 ```bash
 bitrouter start
 bitrouter providers list                  # openrouter should show active: yes
-bitrouter route openrouter/meta-llama/llama-3.1-70b-instruct
-bitrouter route openai/gpt-4o             # direct, not via openrouter
+bitrouter route openrouter:meta-llama/llama-3.1-70b-instruct
+bitrouter route openai:openai/gpt-4o       # explicitly pin the direct provider
 
 curl http://localhost:4356/v1/chat/completions \
   -H "Content-Type: application/json" \
@@ -82,12 +89,11 @@ A common reason to migrate is to stop paying OpenRouter's markup on models you c
 
 ```yaml
 models:
-  # client asks for "gpt-4o" — bitrouter hits openai directly,
-  # not openrouter/openai/gpt-4o
+  # These aliases select only the named provider.
   gpt-4o:
-    upstream_id: "openai/gpt-4o"
+    endpoints: [{ provider: openai, service_id: gpt-4o }]
   claude-sonnet:
-    upstream_id: "anthropic/claude-sonnet-4-5"
+    endpoints: [{ provider: anthropic, service_id: claude-sonnet-4-5 }]
 ```
 
 Then your application code keeps requesting `gpt-4o` / `claude-sonnet`, and you've stripped the cloud aggregator off the path without touching the client.

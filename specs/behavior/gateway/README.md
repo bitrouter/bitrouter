@@ -44,10 +44,11 @@ the upstream outcome unknown.
 
 ## Owned tenant service
 
-The opt-in [tenant service](../tenancy/README.md) uses an exclusively owned local
-SQLite database and a protected control listener. It supports immutable resource
-publication, revision-bound SDK dispatch and durable execution receipts with
-separate native usage evidence.
+The opt-in [tenant service](../tenancy/README.md) uses an exclusively owned
+file-backed SQLite database on Unix or, with `db-postgres`, a PostgreSQL database
+under a session advisory lock. It uses a protected control listener and supports
+immutable resource publication, revision-bound SDK dispatch and durable
+execution receipts with separate native usage evidence.
 [Tenant routing](../tenancy/tenant-routing.md) describes the actual-send limits and health
 state inside the authorized retained candidate set.
 
@@ -65,9 +66,8 @@ evaluators submit facts about the exact configuration and can freeze the
 evidence. An authorized operator publishes an immutable Policy revision and
 activates it with an explicit compare-and-swap operation.
 
-Before startup, storage validates the current schema and retained authority.
-Shared instances also validate the authenticated head and its publications
-before registration and recovery. An uncertain upstream outcome remains
+Before startup, storage validates the current schema and retained authority
+under single-process ownership. Shared gateway mode is retired. An uncertain upstream outcome remains
 unknown during reconciliation. See [tenant service](../tenancy/README.md) for
 receipt and configuration ownership.
 

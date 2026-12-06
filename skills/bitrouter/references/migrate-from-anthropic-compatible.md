@@ -23,7 +23,7 @@ client = Anthropic()
 # new — same SDK, different base
 client = Anthropic(base_url="http://localhost:4356", api_key="unused")
 client.messages.create(
-    model="anthropic/claude-sonnet-4-5",
+    model="anthropic/claude-sonnet-4.5",
     max_tokens=256,
     messages=[{"role": "user", "content": "hi"}],
 )
@@ -56,13 +56,13 @@ The built-in Vertex Express integration is retired with native Gemini protocol s
 So for this Anthropic-shaped migration: if your Claude traffic runs through
 Vertex, there's no drop-in registry provider yet — use Anthropic's own API (`anthropic`)
 or Bedrock (`aws-bedrock`) instead, or run Claude-on-Vertex behind your own
-proxy and add it as a custom `anthropic`-protocol provider (see section D).
+proxy and add it as a custom Messages-protocol provider (see section D).
 Full native Vertex support (partner models + service-account auth) is a possible
 future addition.
 
 ## D) Any other Anthropic-Messages-shaped endpoint
 
-Some self-hosted gateways and aggregators (LiteLLM in `/messages` mode, Helicone in pass-through, a custom proxy your team runs) speak Anthropic Messages. Add them as a custom provider with `api_protocol` set to `anthropic`:
+Some self-hosted gateways and aggregators (LiteLLM in `/messages` mode, Helicone in pass-through, a custom proxy your team runs) speak Anthropic Messages. Add them as a custom provider with `api_protocol` set to `messages`:
 
 ```yaml
 providers:
@@ -90,19 +90,19 @@ client = Anthropic(base_url="http://localhost:4356", api_key="unused")
 
 ## Cross-protocol bonus
 
-Once you're proxying through BitRouter, the same daemon can serve the **OpenAI** SDK against the **Anthropic** provider (and vice versa) — BitRouter cross-protocol-routes. So you can keep the Anthropic SDK in code that already uses it, and use the OpenAI SDK against `model="anthropic/claude-sonnet-4-5"` in code that wants one client.
+Once you're proxying through BitRouter, the same daemon can serve the **OpenAI** SDK against the **Anthropic** provider (and vice versa) — BitRouter cross-protocol-routes. So you can keep the Anthropic SDK in code that already uses it, and use the OpenAI SDK against `model="anthropic/claude-sonnet-4.5"` in code that wants one client.
 
 ## Verify
 
 ```bash
 bitrouter start
 bitrouter providers list                  # anthropic active: yes
-bitrouter route anthropic/claude-sonnet-4-5
+bitrouter route anthropic/claude-sonnet-4.5
 
 curl http://localhost:4356/v1/messages \
   -H "Content-Type: application/json" \
   -d '{
-    "model":"anthropic/claude-sonnet-4-5",
+    "model":"anthropic/claude-sonnet-4.5",
     "max_tokens":5,
     "messages":[{"role":"user","content":"ping"}]
   }'

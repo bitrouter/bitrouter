@@ -28,27 +28,30 @@ That's it — the registry-backed `openai` provider auto-enabled when the env va
 
 ## B) Azure OpenAI
 
-Azure's per-deployment naming maps onto BitRouter's `models[]` list. Credentials and base URL go on a custom provider:
+Use Azure's OpenAI-compatible `/openai/v1` endpoint. Explicit model entries map
+canonical IDs to your deployment names with `provider_model_id`:
 
 ```yaml
 providers:
   azure:
-    api_base: "https://YOUR_RESOURCE.openai.azure.com"
-    api_key: "${AZURE_OPENAI_KEY}"
+    api_base: "https://YOUR_RESOURCE.openai.azure.com/openai/v1"
+    api_key: "${AZURE_OPENAI_API_KEY}"
+    api_protocol: [{ "*": chat_completions }]
     models:
-      - { id: "gpt-4o",        upstream_id: "gpt4-deployment" }
-      - { id: "gpt-4o-mini",   upstream_id: "gpt4-mini-deployment" }
-      - { id: "text-embedding-3-large", upstream_id: "embedding-deployment" }
+      - { id: "openai/gpt-4o", provider_model_id: "gpt4-deployment" }
+      - { id: "openai/gpt-4o-mini", provider_model_id: "gpt4-mini-deployment" }
 ```
 
 Then:
 
 ```python
 client = OpenAI(base_url="http://localhost:4356/v1", api_key="unused")
-client.chat.completions.create(model="azure/gpt-4o", messages=[...])
+client.chat.completions.create(model="azure:openai/gpt-4o", messages=[...])
 ```
 
-> Use the endpoint and deployment name from your Azure resource. Check Azure-specific `api-version` requirements against [Microsoft’s Azure OpenAI API reference](https://learn.microsoft.com/azure/ai-services/openai/reference-preview).
+Use the endpoint and deployment name from your Azure resource. The explicit
+provider pin keeps this request on Azure. BitRouter's generation endpoints do
+not expose embeddings.
 
 ## C) Together / Groq / Fireworks / Perplexity / DeepInfra
 
@@ -78,7 +81,7 @@ providers:
 Client side, nothing changes vs. raw OpenAI — only the model identifier changes:
 
 ```python
-client.chat.completions.create(model="groq/llama-3.1-70b-versatile", messages=[...])
+client.chat.completions.create(model="groq:<model-id-from-bitrouter-models>", messages=[...])
 ```
 
 ## D) Local: Ollama / LM Studio / vLLM
@@ -105,7 +108,11 @@ Tags help with use-case routing — `RoutingPrefs.require_tags: [local]` keeps r
 
 ## E) Anything else OpenAI-shaped
 
-Same recipe: drop in a custom provider with `api_base` + `api_key` (or omit for unauthenticated local endpoints), list models or set `auto_discover: true`. If the endpoint uses a non-standard request format, it's not actually OpenAI-compatible — open an issue at <https://github.com/bitrouter/bitrouter/issues> for adapter support, or write a `provider/model`-specific `api_protocol` mapping in your config.
+Same recipe: add a custom provider with `api_base` + `api_key` (or omit for
+unauthenticated local endpoints), then list models or set `auto_discover: true`.
+`api_protocol` selects an implemented adapter; it cannot implement a new wire
+format. Request adapter support at <https://github.com/bitrouter/bitrouter/issues>
+when an endpoint needs an unsupported protocol.
 
 ## Client switch (universal)
 
@@ -122,11 +129,11 @@ The Anthropic SDK works too if you happen to call Claude models — point it at 
 bitrouter start
 bitrouter providers list                  # all the providers you added should be active
 bitrouter models                          # routable surface
-bitrouter route azure/gpt-4o              # whatever id you expect
+bitrouter route azure:openai/gpt-4o       # the configured Azure deployment
 
 curl http://localhost:4356/v1/chat/completions \
   -H "Content-Type: application/json" \
-  -d '{"model":"azure/gpt-4o","messages":[{"role":"user","content":"ping"}],"max_tokens":5}'
+  -d '{"model":"azure:openai/gpt-4o","messages":[{"role":"user","content":"ping"}],"max_tokens":5}'
 ```
 
 If anything fails verification, see `diagnose.md`.

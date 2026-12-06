@@ -1,6 +1,9 @@
 # Providers & routing
 
-How to configure `providers:`, `models:`, `mcp_servers:`, and `agents:` in `bitrouter.yaml`. Reflects the v1 schema in `apps/bitrouter/src/config/mod.rs` — fields and strategies not listed here do not exist.
+Configure gateway `providers:`, `models:` and `mcp_servers:` in `bitrouter.yaml`.
+The [generated schema](../../../dist/schema/bitrouter.config.schema.json) is the
+complete field catalog; this guide covers common settings. BRO configures direct
+ACP adapters separately, as described below.
 
 Credential priority for a selected account is: an explicit per-call key override,
 then the selected stored credential, then an application-permitted environment
@@ -14,8 +17,8 @@ session or stored OAuth credential takes priority. Model calls never open login.
 BitRouter already knows how to talk to these providers — their `api_base`,
 `api_protocol`, and credential env var come from the public provider catalog
 (below), so listing one with an empty body in `bitrouter.yaml` enables it and the
-catalog fills the rest. The application ships a committed offline baseline and
-refreshes it at startup/reload; fetched metadata takes precedence. The hosted
+catalog fills the rest. The application loads source-bound cached data or its
+committed offline baseline without waiting for HTTP, then refreshes in the background. The hosted
 `bitrouter` gateway also has compiled-in auth/transport defaults.
 
 | Provider id | Env var | Auth | Notes |
@@ -199,8 +202,8 @@ Per-account `api_base` is allowed for multi-region setups — empty inherits the
 providers:
   openai:
     rate_limits:
-      "gpt-4*":      { requests_per_minute: 60,  tokens_per_minute: 90000 }
-      "gpt-4o-mini": { requests_per_minute: 200, tokens_per_minute: 200000 }
+      - "gpt-4*":      { requests_per_minute: 60,  tokens_per_minute: 90000 }
+      - "gpt-4o-mini": { requests_per_minute: 200, tokens_per_minute: 200000 }
 ```
 
 Glob-prefix patterns, same precedence as `api_protocol`. Each `(provider, pattern)` bucket gets an independent window.
@@ -277,18 +280,22 @@ providers:
 
 ## Virtual models
 
-The top-level `models:` block defines named models that don't map 1:1 to a single provider. The full schema is broader than this skill covers — see `apps/bitrouter/src/config/mod.rs::VirtualModel`. The pattern that 90% of users want is a simple alias:
+The top-level `models:` block defines named models that don't map 1:1 to a single provider. The full schema is broader than this skill covers — see `apps/bitrouter/src/config/mod.rs::VirtualModel`. A single endpoint creates an explicit provider alias:
 
 ```yaml
 models:
   fast:
-    # routes to whichever provider declares this id first
-    upstream_id: "claude-haiku-4-5"
+    endpoints:
+      - { provider: anthropic, service_id: claude-haiku-4-5 }
   cheap-coder:
-    upstream_id: "opencode-go/glm-5.1"
+    endpoints:
+      - { provider: opencode-go, service_id: glm-5.1 }
 ```
 
-See [adaptive routing](adaptive-routing.md) for routed selectors and policy examples. Validate the configuration with `bitrouter config validate`.
+Copy provider and service IDs from your configured catalog. `strategy: priority`
+(the default) preserves endpoint order for fallback; `cascade` applies the
+request's provider filters and ordering. See [adaptive routing](adaptive-routing.md)
+for policy examples. Validate the configuration with `bitrouter config validate`.
 
 ## MCP servers
 

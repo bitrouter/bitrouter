@@ -29,8 +29,8 @@ There is no remote extension protocol, dynamic loader or permission sandbox.
 Changing linked code requires rebuilding the same custom host; changing
 startup-bound code/rules or bindings requires its explicit restart. An official
 CLI restart must not replace a custom executable and silently lose its
-registrations. Application Plugin/global/output hooks retain their own
-explicit host assembly and are not replaced by input-only request checks.
+registrations. Global pipeline and output-hook assembly are private application
+implementation details; the public registration API supports input-only checks.
 
 ## Request entry and checking
 
@@ -114,7 +114,7 @@ extension ignores the immediate error. Valid registrations absent from
 configuration remain inactive, allocate no execution state and produce a sorted
 startup diagnostic.
 
-`bro config validate` verifies declarations but cannot prove which callbacks a
+`bitrouter config validate` verifies declarations but cannot prove which callbacks a
 custom binary contains. Former HTTP `endpoint`, `credential_env` and
 `contract_version` fields fail explicitly with migration guidance. Checker
 declaration and router-binding changes require restart; reload does not swap

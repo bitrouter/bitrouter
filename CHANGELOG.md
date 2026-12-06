@@ -112,7 +112,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   client. ACP host consumers use `bitrouter::harness::acp` under `harness`;
   agent configuration lives in `bitrouter::config::agent`. Existing YAML, wire
   behavior and full-product CLI commands are preserved. See
-  [the AI migration notes](crates/bitrouter-ai/README.md#alpha-api-migration)
+  [the AI contract guide](crates/bitrouter-ai/README.md)
   and [SDK guide](crates/bitrouter-sdk/README.md) for replacement imports and
   the independent gateway profile.
 

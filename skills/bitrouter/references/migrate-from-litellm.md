@@ -9,7 +9,7 @@ LiteLLM's `model_list` maps cleanly to BitRouter's `providers:` (credentials + b
 | LiteLLM | BitRouter |
 |---|---|
 | `model_list[].model_name` | `models.<alias>` |
-| `model_list[].litellm_params.model` (e.g. `openai/gpt-4o`) | `models.<alias>.upstream_id` (same `provider/model` form) |
+| `model_list[].litellm_params.model` (e.g. `openai/gpt-4o`) | `models.<alias>.endpoints` with explicit `provider` and `service_id` |
 | `model_list[].litellm_params.api_key` | `providers.<id>.api_key` (or omit — registry providers auto-resolve from env) |
 | `model_list[].litellm_params.api_base` | `providers.<id>.api_base` (only needed for custom endpoints) |
 | Default port `:8000` | `:4356` |
@@ -46,11 +46,11 @@ providers:
 
 models:
   gpt-4:
-    upstream_id: "openai/gpt-4o"
+    endpoints: [{ provider: openai, service_id: gpt-4o }]
   claude:
-    upstream_id: "anthropic/claude-sonnet-4-5"
+    endpoints: [{ provider: anthropic, service_id: claude-sonnet-4-5 }]
   fast:
-    upstream_id: "anthropic/claude-haiku-4-5"
+    endpoints: [{ provider: anthropic, service_id: claude-haiku-4-5 }]
 
 inherit_defaults: true
 ```
@@ -93,34 +93,19 @@ pkill -f 'litellm' || true
 | LiteLLM | BitRouter equivalent |
 |---|---|
 | `master_key` | `bitrouter key sign --user <id>` (mint `brvk_…` virtual keys); set `server.skip_auth: false` |
-| `router_settings.fallbacks` | Provider `accounts` with `account_strategy: failover`, or per-pattern `derives` |
+| `router_settings.fallbacks` | Ordered `models.<alias>.endpoints` with `strategy: priority`; account failover is configured separately |
 | `router_settings.routing_strategy: simple-shuffle` | `account_strategy: balance` on a multi-account provider |
 | `litellm_params.rpm` / `tpm` | `providers.<id>.rate_limits` (glob-prefix pattern map) |
 | Callbacks / logging | `bitrouter observe status`; OTel exporter via env (`OTEL_EXPORTER_OTLP_ENDPOINT`) |
 
 For richer routing (`derives`, multi-account, per-pattern `api_protocol`), see `providers.md`.
 
-## Docker Compose
+## Container deployments
 
-```yaml
-# old
-services:
-  litellm:
-    image: ghcr.io/berriai/litellm:latest
-    ports: ["8000:8000"]
-
-# new — pin a tag in production
-services:
-  bitrouter:
-    image: ghcr.io/bitrouter/bitrouter:latest    # TODO: confirm image path
-    ports: ["4356:4356"]
-    volumes:
-      - ~/.bitrouter:/root/.bitrouter
-    environment:
-      - OPENAI_API_KEY
-      - ANTHROPIC_API_KEY
-      - GEMINI_API_KEY
-      - OPENROUTER_API_KEY
-```
+This checkout publishes gateway archives and installers, not the container image
+previously shown here. Build your own image from a pinned service release or
+install the gateway on the service host. Mount the selected configuration and
+state paths, supply provider credentials there, and configure authenticated
+ingress and private reachability before exposing the service to other containers.
 
 If anything fails verification, see `diagnose.md`.
