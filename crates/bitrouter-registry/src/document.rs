@@ -12,7 +12,7 @@ use serde::Serialize;
 use serde::de::{MapAccess, SeqAccess, Visitor};
 use serde_json::Value;
 
-/// Current normative prerelease. Stable support is deliberately opt-in.
+/// Wire revision implemented by this reader.
 pub const SPEC_REVISION: &str = "1.0.0-beta.7";
 /// Promoted same-revision stream. Ordinary source PRs do not publish this branch.
 pub const DEFAULT_SOURCE_URL: &str = "https://raw.githubusercontent.com/bitrouter/bitrouter/registry-v1/dist/registry/v1/1.0.0-beta.7/registry.json";
@@ -63,10 +63,6 @@ impl RegistryError {
 /// Capabilities declared by the installed reader, independently of the document.
 #[derive(Debug, Clone)]
 pub struct ReaderPolicy {
-    /// Whether compatible stable 1.x.y revisions are accepted.
-    pub stable_v1: bool,
-    /// Exact accepted beta revision strings.
-    pub beta_revisions: BTreeSet<String>,
     /// Implemented feature contracts; unknown required features fail closed.
     pub features: BTreeSet<String>,
 }
@@ -74,8 +70,6 @@ pub struct ReaderPolicy {
 impl Default for ReaderPolicy {
     fn default() -> Self {
         Self {
-            stable_v1: false,
-            beta_revisions: [SPEC_REVISION.into()].into(),
             features: ["pricing.metered.v1".into()].into(),
         }
     }
@@ -95,18 +89,6 @@ impl ReaderPolicy {
             })
         })
     }
-
-    fn accepts_revision(&self, revision: &str) -> bool {
-        if self.beta_revisions.contains(revision) {
-            return valid_revision(revision);
-        }
-        self.stable_v1
-            && semver::Version::parse(revision).is_ok_and(|v| v.major == 1 && v.pre.is_empty())
-    }
-}
-
-fn valid_revision(revision: &str) -> bool {
-    semver::Version::parse(revision).is_ok_and(|v| v.major == 1)
 }
 
 /// One validated document, retaining every unknown nested field and exact number.
@@ -129,6 +111,10 @@ impl Document {
     /// # Errors
     /// Returns structural, identity, or compatibility errors for the candidate.
     pub fn from_value(value: Value, policy: &ReaderPolicy) -> Result<Self, RegistryError> {
+        Self::admit(value, policy, SPEC_REVISION)
+    }
+
+    fn admit(value: Value, policy: &ReaderPolicy, installed: &str) -> Result<Self, RegistryError> {
         validate_resources(&value)?;
         if value.get("version").and_then(integer) != Some(1) {
             return Err(RegistryError::unsupported(
@@ -143,14 +129,11 @@ impl Document {
             .ok_or_else(|| {
                 RegistryError::invalid("/spec_revision", "Expected a revision string")
             })?;
-        if !policy.accepts_revision(revision) {
+        if !bitrouter_ai::revision::accepts(installed, revision) {
             return Err(RegistryError::unsupported(
                 "registry.unsupported_revision",
                 "/spec_revision",
-                format!(
-                    "Revision is not supported; accepted beta revisions: {:?}; stable v1: {}",
-                    policy.beta_revisions, policy.stable_v1
-                ),
+                format!("Incompatible with installed registry revision {installed}"),
             ));
         }
         let schema = validator()?;
@@ -713,4 +696,32 @@ fn validate_price(price: &Value, path: &str) -> Result<(), RegistryError> {
         _ => {}
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Document, ReaderPolicy, RegistryError};
+    use registry_json::json;
+
+    #[test]
+    fn stable_reader_retains_peer_revision_and_checks_required_features()
+    -> Result<(), RegistryError> {
+        let policy = ReaderPolicy::default();
+        for revision in ["1.0.0", "1.8.6+packaged", "1.99.0"] {
+            let mut value = json!({
+                "version": 1, "spec_revision": revision, "as_of": "2026-10-23T00:00:00Z",
+                "data": {"models": [], "providers": []}, "future_optional": 42
+            });
+            assert_eq!(
+                Document::admit(value.clone(), &policy, "1.8.6")?.value(),
+                &value
+            );
+            value["requires"] = json!(["future.required.v1"]);
+            let error = Document::admit(value, &policy, "1.8.6")
+                .err()
+                .ok_or_else(|| RegistryError::invalid("", "Unknown feature was admitted"))?;
+            assert_eq!(error.code, "registry.unsupported_feature");
+        }
+        Ok(())
+    }
 }

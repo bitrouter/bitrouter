@@ -8,9 +8,11 @@ and generated schema define host settings.
 
 Tenancy is an explicit opt-in to one owning process. File-backed SQLite on Unix
 uses an exclusive file lease. PostgreSQL requires `db-postgres` and holds a
-database-scoped session advisory lock on one physical connection; losing that
-session fences dispatch until restart. Transaction-pooling endpoints cannot
-retain this ownership. It requires authenticated inference, an
+database-scoped session advisory lock on one physical connection. The owner
+session is never replaced. A late reply proves the lock is retained, so a slow
+liveness ping only warns; an error or 15 seconds without a reply fences dispatch,
+and the host exits non-zero so its supervisor restarts it. Transaction-pooling
+endpoints cannot retain this ownership. It requires authenticated inference, an
 enabled control listener and an explicit `control:tenancy` operator credential.
 Startup validates the configuration and obtains ownership before
 opening listeners; decoding public types does not enable these capabilities.

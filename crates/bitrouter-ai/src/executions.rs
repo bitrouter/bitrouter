@@ -32,21 +32,20 @@ macro_rules! strict_strings {
     };
 }
 
-/// The exact version implemented by these wire types.
-pub const SPEC_VERSION: &str = "executions/1.0.0-beta.2";
 /// HTTP collection, relative to the service prefix.
 pub const PATH: &str = "v1beta/executions";
 
-/// The supported wire version. Other beta versions fail deserialization.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
-pub enum Version {
-    /// Unified execution and evidence contract.
-    #[default]
-    #[serde(rename = "executions/1.0.0-beta.2")]
-    Beta2,
+tagged_beta! {
+    /// The exact version implemented by these wire types.
+    SPEC_VERSION = "executions/1.0.0-beta.2";
+    /// The supported wire version. Other beta versions fail deserialization.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
+    pub enum Version {
+        /// Unified execution and evidence contract.
+        #[default]
+        Beta2
+    }
 }
-
-exact_beta_version!(Version, SPEC_VERSION, Self::Beta2);
 
 /// Test whether an ID can be sent as one literal path segment.
 pub fn valid_id(id: &str) -> bool {
@@ -225,7 +224,7 @@ impl From<Outcome> for State {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct View {
-    /// Stored wire version.
+    /// Wire revision of this response projection.
     pub spec_version: Version,
     /// Caller's execution ID.
     pub execution_id: String,
@@ -303,7 +302,7 @@ impl View {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Receipt {
-    /// Stored wire version.
+    /// Wire revision of this response projection.
     pub spec_version: Version,
     /// Caller's execution ID.
     pub execution_id: String,
@@ -681,7 +680,7 @@ strict_strings!(ChatSentinel, "[DONE]" => Done);
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Page {
-    /// Stored wire version of the page's receipts.
+    /// Wire revision of the projected page and receipts.
     pub spec_version: Version,
     /// Published receipt revisions.
     pub items: Vec<Receipt>,

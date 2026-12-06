@@ -6,20 +6,20 @@ compatibility consequences. Admission and review follow the
 
 | Object | Canonical specification | Why it needs a maintained format contract |
 | --- | --- | --- |
-| Published model/provider registry | [Registry v1](registry/README.md), `registry/1.0.0-beta.7` | Independent publishers/readers, persisted caches, identities, schema and revision compatibility |
-| Application configuration | [Configuration formats](configuration/README.md), `configuration/1.0.0-beta.6` | Existing YAML files, defaults, startup tenancy, routing weights and strict readers |
-| Portable model-routing policy | [Policy](policy/README.md), `policy/1.0.0-beta.1` | Independently authored policy files, SDK submissions, retained source and model-only execution semantics |
-| Control HTTP API | [Control](control/README.md), `control/1.0.0-beta.1` | Authorized management clients, resource revisions, guarded writes and recovery |
-| BitRouter-owned service messages and APIs | [Service API](service-api/README.md), `service-api/1.0.0-beta.6` | Independently updated clients/services, authentication and instance binding, resource revisions, usage evidence, errors, replay, cursors and persistent identities |
-| Caller-addressed executions | [Executions](executions/README.md), `executions/1.0.0-beta.2` | Independent submitters and receipt readers rely on scoped caller IDs, immutable routing intent, durable replay and versioned facts |
-| Routing evaluation artifacts | [Eval](eval/README.md), `eval/1.0.0-beta.1` | Subjects, results and frozen snapshots retained independently by external evaluators and offline learners |
+| Published model/provider registry | [Registry v1](registry/README.md) | Independent publishers/readers, persisted caches, identities, schema and revision compatibility |
+| Application configuration | [Configuration formats](configuration/README.md) | Existing YAML files, defaults, startup tenancy, routing weights and strict readers |
+| Portable model-routing policy | [Policy](policy/README.md) | Independently authored policy files, SDK submissions, retained source and model-only execution semantics |
+| Control HTTP API | [Control](control/README.md) | Authorized management clients, resource revisions, guarded writes and recovery |
+| BitRouter-owned service messages and APIs | [Service API](service-api/README.md) | Independently updated clients/services, authentication and instance binding, resource revisions, usage evidence, errors, replay, cursors and persistent identities |
+| Caller-addressed executions | [Executions](executions/README.md) | Independent submitters and receipt readers rely on scoped caller IDs, immutable routing intent, durable replay and versioned facts |
+| Routing evaluation artifacts | [Eval](eval/README.md) | Subjects, results and frozen snapshots retained independently by external evaluators and offline learners |
 
 ## Contract identifiers and revision dimensions
 
 A normative contract is identified as `<namespace>/<SemVer>`, for example
 `policy/1.0.0-beta.1` or `registry/1.0.0-beta.7`. The complete string is a
 qualified contract identifier; only its suffix is a SemVer version. Namespaces
-are lowercase, exact and centrally listed here. Versions from different
+are lowercase and exact. Each linked specification declares its current revision. Versions from different
 namespaces are unrelated. Build metadata MUST NOT select different semantics.
 Beta support is explicit: accepting beta.1 does not imply beta.2 or stable 1.0.0.
 An incompatible beta change increments `beta.N`; published semantics are not
@@ -81,7 +81,8 @@ per family and supported stable major. Mark new features with the minor that
 introduced them. Tags preserve older text. Maintain parallel major adapters
 only while both majors have an explicit support commitment.
 
-A live beta reader accepts its explicitly supported prerelease. Advance the
+A live beta reader accepts its single active prerelease. Its installed contract
+determines admission. Callers cannot enable retired revisions. Advance the
 beta number when changing a closed grammar, defaults, authorization, or
 observable semantics. Coordinate producers and consumers at cutover. Retiring a
 wire writer or reader never releases an existing execution ID or invalidates

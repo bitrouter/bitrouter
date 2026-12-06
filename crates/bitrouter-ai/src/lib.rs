@@ -6,21 +6,23 @@
 
 #![forbid(unsafe_code)]
 
-// All active tagged beta formats use a JSON string. Serde's default
-// unit-enum decoder also accepts an externally tagged object with null.
-macro_rules! exact_beta_version {
-    ($ty:ty, $active:expr, $version:expr) => {
+// Generate the writer, schema and reader from the same wire spelling.
+macro_rules! tagged_beta {
+    (
+        $(#[$const_doc:meta])* $constant:ident = $wire:literal;
+        $(#[$type_attr:meta])* pub enum $ty:ident { $(#[$variant_attr:meta])* $variant:ident }
+    ) => {
+        $(#[$const_doc])* pub const $constant: &str = $wire;
+        $(#[$type_attr])* pub enum $ty {
+            $(#[$variant_attr])* #[serde(rename = $wire)] $variant,
+        }
         impl<'de> serde::Deserialize<'de> for $ty {
             fn deserialize<D: serde::Deserializer<'de>>(decoder: D) -> Result<Self, D::Error> {
                 let value = <String as serde::Deserialize>::deserialize(decoder)?;
-                if value == $active {
-                    Ok($version)
+                if crate::revision::accepts($constant, &value) {
+                    Ok(Self::$variant)
                 } else {
-                    Err(serde::de::Error::custom(concat!(
-                        "unsupported ",
-                        stringify!($ty),
-                        " revision"
-                    )))
+                    Err(serde::de::Error::custom(concat!("unsupported ", stringify!($ty), " revision")))
                 }
             }
         }
@@ -47,6 +49,7 @@ pub mod executions;
 pub mod gateway;
 pub mod policy;
 pub mod protocol;
+pub mod revision;
 pub mod routing;
 pub mod stream;
 pub mod tenancy;
