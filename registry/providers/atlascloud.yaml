@@ -69,6 +69,26 @@
   "models": [
     {
       "availability": {
+        "checked_at": "2026-12-05T03:30:13.441760483Z",
+        "scope": "public",
+        "source_url": "https://api.atlascloud.ai/api/v1/models?type=Text"
+      },
+      "description": "AWS-oriented model for practical reasoning, reliable assistance, and enterprise workflows.",
+      "interfaces": [],
+      "name": "Ergo 1.0",
+      "provider_model_id": "amazon/ergo-1.0",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/description": "catalog",
+          "/name": "catalog",
+          "/status": "catalog"
+        },
+        "owner": "catalog"
+      }
+    },
+    {
+      "availability": {
         "checked_at": "2026-11-14T05:57:07.164708996Z",
         "scope": "public",
         "source_url": "https://api.atlascloud.ai/v1/models"
@@ -3145,6 +3165,66 @@
       "interfaces": [],
       "name": "MiMo V2.5 Pro",
       "provider_model_id": "xiaomi/mimo-v2.5-pro",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/description": "catalog",
+          "/name": "catalog",
+          "/status": "catalog"
+        },
+        "owner": "catalog"
+      }
+    },
+    {
+      "availability": {
+        "checked_at": "2026-12-05T03:30:13.441760483Z",
+        "scope": "public",
+        "source_url": "https://api.atlascloud.ai/api/v1/models?type=Text"
+      },
+      "description": "Lightweight model optimized for instant responses, efficient inference, and high-volume tasks.",
+      "interfaces": [],
+      "name": "MiMo V2.6 Flash",
+      "provider_model_id": "xiaomi/mimo-v2.6-flash",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/description": "catalog",
+          "/name": "catalog",
+          "/status": "catalog"
+        },
+        "owner": "catalog"
+      }
+    },
+    {
+      "availability": {
+        "checked_at": "2026-12-05T03:30:13.441760483Z",
+        "scope": "public",
+        "source_url": "https://api.atlascloud.ai/api/v1/models?type=Text"
+      },
+      "description": "Flagship MiMo model for deep reasoning, complex coding, and autonomous task execution.",
+      "interfaces": [],
+      "name": "MiMo V2.6 Pro",
+      "provider_model_id": "xiaomi/mimo-v2.6-pro",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/description": "catalog",
+          "/name": "catalog",
+          "/status": "catalog"
+        },
+        "owner": "catalog"
+      }
+    },
+    {
+      "availability": {
+        "checked_at": "2026-12-05T03:30:13.441760483Z",
+        "scope": "public",
+        "source_url": "https://api.atlascloud.ai/api/v1/models?type=Text"
+      },
+      "description": "High-speed flagship model built for rapid reasoning, responsive coding, and real-time agents.",
+      "interfaces": [],
+      "name": "MiMo V2.6 Pro Ultraspeed",
+      "provider_model_id": "xiaomi/mimo-v2.6-pro-ultraspeed",
       "status": "active",
       "sync": {
         "field_owners": {
