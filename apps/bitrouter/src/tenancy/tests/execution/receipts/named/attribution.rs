@@ -309,7 +309,7 @@ async fn named_progress_floor_ends_at_the_native_terminal() -> Result<()> {
         );
         let (view, receipt) = settled(&client, seen.receipt.as_ref()).await?;
         ensure!(view.state == State::Succeeded, "{view:?}");
-        ensure!(receipt.failure.is_none());
+        ensure!(seen.receipt.is_some() && receipt.failure.is_none());
         h.fixture.service.shutdown().await?;
     }
     Ok(())
@@ -340,7 +340,7 @@ async fn named_progress_floor_is_off_unless_configured() -> Result<()> {
         let seen = submit(&client, &submission(&h)?, None).await?;
         let (view, receipt) = settled(&client, seen.receipt.as_ref()).await?;
         ensure!(view.state == State::Succeeded, "{view:?}");
-        ensure!(receipt.failure.is_none());
+        ensure!(seen.receipt.is_some() && receipt.failure.is_none());
         h.fixture.service.shutdown().await?;
     }
     Ok(())
@@ -432,5 +432,107 @@ async fn named_pre_upgrade_receipt_recovers_without_evidence() -> Result<()> {
     ensure!(client.get_execution(TEST_ID).await?.receipt.as_ref() == Some(&receipt));
     ensure!(h.calls.load(Ordering::SeqCst) == 1);
     h.fixture.service.shutdown().await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn truncated_or_malformed_native_stream_preserves_observed_output() -> Result<()> {
+    let chat_without_done = format!(
+        "{CHUNK}{}",
+        REST.strip_suffix("data: [DONE]\n\n")
+            .context("chat sentinel")?
+    );
+    let cases = [
+        (
+            PROTOCOL,
+            chat_without_done.into_bytes(),
+            3,
+            FailureClass::UpstreamDisconnect,
+        ),
+        ("responses", Vec::new(), 0, FailureClass::UpstreamDisconnect),
+        (
+            PROTOCOL,
+            b"data: \xff\n\n".to_vec(),
+            0,
+            FailureClass::UpstreamError,
+        ),
+    ];
+    for (protocol, bytes, events, class) in cases {
+        let expected_bytes: usize = std::str::from_utf8(&bytes)
+            .unwrap_or_default()
+            .lines()
+            .filter_map(|line| line.strip_prefix("data: "))
+            .map(str::len)
+            .sum();
+        let script: Script = Arc::new(move || axum::body::Body::from(bytes.clone()));
+        let h = Harness::scripted(protocol, script, None, None).await?;
+        let client = GatewayClient::new(&h.base, h.credential.secret.as_deref())?;
+        let seen = submit(&client, &submission_for(&h, protocol)?, None).await?;
+        ensure!(seen.frames.len() == events && seen.frames.iter().all(|f| f.terminal.is_none()));
+        ensure!(seen.receipt.is_none());
+        let (view, receipt) = settled(&client, None).await?;
+        ensure!(
+            view.state == State::Failed && receipt.attempts[0].outcome == Outcome::Failed,
+            "{receipt:?}"
+        );
+        let failure = attributed(&receipt, class)?;
+        ensure!(failure.upstream_status == Some(200) && failure.progress_floor_secs.is_none());
+        let output = receipt.output.as_ref().context("output evidence")?;
+        ensure!(
+            output.events == u64::try_from(events)?
+                && output.bytes == u64::try_from(expected_bytes)?,
+            "{output:?}"
+        );
+        ensure!(output.last_output_at.is_some() == (events > 0));
+        ensure!(h.calls.load(Ordering::SeqCst) == 1);
+        h.fixture.service.shutdown().await?;
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn responses_failed_terminal_has_same_attribution_in_json_and_sse() -> Result<()> {
+    for (code, class) in [
+        ("server_error", FailureClass::UpstreamError),
+        ("invalid_request_error", FailureClass::RequestRejected),
+        ("content_policy_violation", FailureClass::RequestRejected),
+    ] {
+        let mut failed = json_response("responses", Value::Null)?;
+        failed["status"] = json!("failed");
+        failed["output"] = json!([]);
+        failed["error"] = json!({"code":code,"message":"fixture error"});
+        for stream in [false, true] {
+            let body = if stream {
+                format!(
+                    "event: response.failed\ndata: {}\n\n",
+                    json!({"type":"response.failed","response":failed})
+                )
+            } else {
+                failed.to_string()
+            };
+            let h = Harness::with_reply("responses", StatusCode::OK, body, stream, None).await?;
+            let client = GatewayClient::new(&h.base, h.credential.secret.as_deref())?;
+            let seen = submit(&client, &submission_for(&h, "responses")?, None).await?;
+            ensure!(
+                matches!(seen.frames.as_slice(), [frame] if frame.terminal.is_some()),
+                "{code} stream={stream}"
+            );
+            let inline = seen
+                .receipt
+                .context("inline receipt after response.failed")?;
+            let (view, receipt) = settled(&client, Some(&inline)).await?;
+            ensure!(view.state == State::Failed && receipt.attempts[0].outcome == Outcome::Failed);
+            let failure = attributed(&receipt, class)?;
+            ensure!(failure.upstream_status == Some(200));
+            ensure!(
+                receipt
+                    .output
+                    .as_ref()
+                    .is_some_and(|o| o.events == 1 && o.bytes > 0)
+            );
+            ensure!(h.calls.load(Ordering::SeqCst) == 1);
+            h.fixture.service.shutdown().await?;
+        }
+    }
     Ok(())
 }

@@ -56,6 +56,7 @@ pub struct TenancyConfig {
     /// ends it as an upstream stall when no native output arrives for this long
     /// after the upstream send or the previous output. Time blocked on a caller
     /// that does not read is not counted. Omitted, no floor applies.
+    #[schemars(range(min = 1, max = 31536000))]
     pub progress_floor_secs: Option<u64>,
 }
 

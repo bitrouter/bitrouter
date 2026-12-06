@@ -85,9 +85,10 @@ tenancy:
   resource_origins: []
 ```
 
-`progress_floor_secs` is off unless set. Set it, for example to `300`, to fail a
-caller-addressed stream as an upstream stall when no native output arrives for
-that long. SSE keepalives do not count as output.
+Configuration beta.7 accepts `progress_floor_secs` from 1 to 31,536,000 seconds.
+Omission or `null` disables it. For example, `300` fails a caller-addressed
+stream as an upstream stall after 300 seconds without native output. SSE
+keepalives do not count as output. Remove this key before using a beta.6 binary.
 
 `tenancy.capacity` selects finite process budgets independently of stored tenant
 and key counts. Omission preserves the lightweight defaults. For example, a

@@ -1,6 +1,6 @@
 # BitRouter configuration formats
 
-Status: **accepted, `configuration/1.0.0-beta.6`**.
+Status: **accepted, `configuration/1.0.0-beta.7`**.
 
 Beta.6 removes shared gateway and its separate Operator listener. Single-instance
 tenant authority and PostgreSQL remain supported. A former shared configuration
@@ -319,5 +319,11 @@ Project ID: `configuration`
 Coverage: [Rust contract checks](../../../apps/bitrouter/src/config/schema.rs).
 
 ## Version compatibility
+
+Beta.7 adds the optional tenancy setting `progress_floor_secs` for streaming
+Executions. Omission or null keeps the floor disabled. An integer from 1 through
+31,536,000 sets the maximum seconds without native output. Beta.6 configurations
+retain their behavior on beta.7. Remove the key before starting a beta.6
+binary, whose closed reader rejects it.
 
 Existing YAML uses its established unversioned entry point. Keep omitted-field behavior and reject unknown configuration keys at load. The generated schema annotation identifies this closed grammar. See the [shared compatibility rules](../README.md#compatibility-over-a-supported-major).

@@ -328,7 +328,9 @@ impl HttpExecutor {
         let protocol = adapter.protocol();
         let limit = response_body::limit(ctx);
         let cancellation = super::tenancy::cancellation(ctx)?;
-        response_body::check_length(&response, limit)?;
+        response_body::check_length(&response, limit).inspect_err(|error| {
+            receipt::body_error(named.as_deref(), &mut tenant_attempt, error);
+        })?;
         let byte_stream = response_body::bounded(response.bytes_stream(), limit);
         let operational = tenant_attempt
             .as_ref()
@@ -475,12 +477,7 @@ impl HttpExecutor {
                                     output.native_frame(&public, native_event, native_id).await;
                                 }
                                 if let Some(output) = named.as_ref().and_then(|execution| execution.named_output()) {
-                                    use bitrouter_ai::executions::FailureClass;
-                                    use crate::gateway::model::error::ModelError;
-                                    // A native error event is the provider's verdict, not a
-                                    // disconnect. Its category decides who caused it.
-                                    let request = matches!(&e, ModelError::PolicyViolation { .. } | ModelError::Provider { status: 400 | 413 | 422, .. });
-                                    output.record_upstream(if request { FailureClass::RequestRejected } else { FailureClass::UpstreamError });
+                                    output.record_native_error(&e);
                                 }
                                 let mut error = classify_stream_decoder_error(e);
                                 if let Some(reported) = reported {
@@ -500,17 +497,26 @@ impl HttpExecutor {
                                 hop.transport_failed(matches!(error, BitrouterError::UpstreamTimeout));
                             }
                         }
-                        if let Some(output) = named.as_ref().and_then(|execution| execution.named_output()) {
-                            use bitrouter_ai::executions::FailureClass;
-                            if !cancellation.is_cancelled() {
-                                output.record_upstream(if matches!(error, BitrouterError::UpstreamTimeout) { FailureClass::UpstreamTimeout } else { FailureClass::UpstreamDisconnect });
-                            }
-                            receipt::interrupted(&mut tenant_attempt);
+                        if cancellation.is_cancelled() {
+                            if named.is_some() { receipt::interrupted(&mut tenant_attempt); }
+                        } else {
+                            receipt::body_error(named.as_deref(), &mut tenant_attempt, &error);
                         }
                         drop(tenant_attempt.take()); yield Err(error_scrubber.scrub_error(error));
                         return;
                     }
                 }
+            }
+            // Some adapters synthesize a canonical Finish at EOF. A named
+            // execution requires a terminal in the original provider protocol.
+            if let Some(output) = named.as_ref().and_then(|execution| execution.named_output())
+                && !output.observed_native_terminal()
+            {
+                output.record_upstream(bitrouter_ai::executions::FailureClass::UpstreamDisconnect);
+                receipt::interrupted(&mut tenant_attempt);
+                drop(tenant_attempt.take());
+                yield Err(BitrouterError::UpstreamInvalidResponse { message: "upstream stream ended without a native terminal".into(), usage: None });
+                return;
             }
             match decoder.finish() {
                 Ok(parts) => {
@@ -532,14 +538,17 @@ impl HttpExecutor {
                     }
                 }
                 Err(e) => {
-                    if named.is_some() { receipt::interrupted(&mut tenant_attempt); }
+                    if let Some(output) = named.as_ref().and_then(|execution| execution.named_output()) {
+                        output.record_native_error(&e);
+                        receipt::interrupted(&mut tenant_attempt);
+                    }
                     drop(tenant_attempt.take()); yield Err(error_scrubber.scrub_error(classify_stream_decoder_error(e)));
                     return;
                 }
             }
             if !terminal {
                 if let Some(output) = named.as_ref().and_then(|execution| execution.named_output()) {
-                    output.record_upstream(bitrouter_ai::executions::FailureClass::UpstreamDisconnect);
+                    output.record_upstream(bitrouter_ai::executions::FailureClass::UpstreamError);
                     receipt::interrupted(&mut tenant_attempt);
                 }
                 drop(tenant_attempt.take()); yield Err(BitrouterError::UpstreamInvalidResponse { message: "upstream stream ended without a model terminal part".into(), usage: None });

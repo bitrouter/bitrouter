@@ -2,7 +2,7 @@
 //! deployment, with the actual upstream send count.
 use super::*;
 use bitrouter_ai::control::{Version, credentials::CredentialPut};
-use bitrouter_ai::executions::{FailureClass, Outcome, Receipt, State, Submission};
+use bitrouter_ai::executions::{FailureClass, Outcome, Receipt, Routing, State, Submission};
 use bitrouter_ai::tenancy::identity::ResourceId;
 use bitrouter_sdk::control::ControlClient;
 use bitrouter_sdk::gateway::{
@@ -81,13 +81,13 @@ async fn run(client: &GatewayClient, id: &str, submission: &Submission) -> Resul
     }
 }
 
-#[tokio::test]
-async fn control_published_target_attributes_failures_with_one_send() -> Result<()> {
+async fn with_published_target(
+    config: crate::config::tenancy::TenancyConfig,
+    router: axum::Router,
+    streaming: bool,
+    check: impl AsyncFnOnce(&GatewayClient, &Submission, &[String]) -> Result<()>,
+) -> Result<()> {
     let home = tempfile::tempdir()?;
-    let config = crate::config::tenancy::TenancyConfig {
-        progress_floor_secs: Some(1),
-        ..Default::default()
-    };
     let fixture = owned_fixture(home.path(), &config).await?;
     let token = "o".repeat(32);
     let discovery_token = "d".repeat(32);
@@ -119,8 +119,6 @@ async fn control_published_target_attributes_failures_with_one_send() -> Result<
 
     let upstream = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
     let upstream_base = format!("http://{}/v1", upstream.local_addr()?);
-    let calls = Arc::new(AtomicUsize::new(0));
-    let router = provider(calls.clone());
     let _upstream = tokio_util::task::AbortOnDropHandle::new(tokio::spawn(async move {
         axum::serve(upstream, router).await
     }));
@@ -136,9 +134,13 @@ async fn control_published_target_attributes_failures_with_one_send() -> Result<
                 expected_revision: None,
                 definition: Definition::Route {
                     routing: serde_json::json!({
-                        "providers": {"mock": {"api_base": upstream_base, "api_protocol": [{"*": "chat_completions"}], "models": [{"id": "model-a"}]}}
+                        "providers": {"mock": {"api_base": upstream_base, "api_protocol": [{"*": "chat_completions"}], "models": [{"id": "model-a"}, {"id": "model-b"}]}},
+                        "models": {"pinned-chain": {"strategy": "priority", "endpoints": [
+                            {"provider":"mock","service_id":"model-a"},
+                            {"provider":"mock","service_id":"model-b"}
+                        ]}}
                     }),
-                    selector: "mock:model-a".into(),
+                    selector: "pinned-chain".into(),
                     policy: None,
                     credentials: vec![bitrouter_ai::tenancy::resources::CredentialBinding {
                         provider: "mock".into(),
@@ -168,8 +170,8 @@ async fn control_published_target_attributes_failures_with_one_send() -> Result<
             },
         )
         .await?;
-    let [deployment] = published.deployment_refs.as_slice() else {
-        anyhow::bail!("expected one target for the pinned route");
+    let [first, _] = published.deployment_refs.as_slice() else {
+        anyhow::bail!("expected two distinct published targets");
     };
     let active = control
         .active_revision(&fixture.installation, &fixture.tenant)
@@ -206,60 +208,150 @@ async fn control_published_target_attributes_failures_with_one_send() -> Result<
     let client = GatewayClient::new(&gateway, Some(&tenant_token))?;
     let submission: Submission = serde_json::from_value(serde_json::json!({
         "spec_version": "executions/1.0.0-beta.2",
-        "routing": {"targets": [deployment]},
+        "routing": {"targets": [first]},
         "input": {"protocol": "chat_completions", "body": {
             "model": route_id,
             "messages": [{"role": "user", "content": "hello"}],
-            "stream": true
+            "stream": streaming
         }}
     }))?;
 
-    for (id, expected) in [
-        ("pinned-header-stall", Some(FailureClass::UpstreamStall)),
-        ("pinned-seller-error", Some(FailureClass::UpstreamError)),
-        ("pinned-late-eof", None),
-    ] {
-        let before = calls.load(Ordering::SeqCst);
-        let receipt = run(&client, id, &submission).await?;
-        // A pinned deployment makes exactly one upstream send per execution.
-        ensure!(
-            calls.load(Ordering::SeqCst) == before + 1,
-            "{id}: upstream sends"
-        );
-        let [attempt] = receipt.attempts.as_slice() else {
-            anyhow::bail!("{id}: expected one attempt");
-        };
-        ensure!(&attempt.deployment == deployment, "{id}: {attempt:?}");
-        let output = receipt.output.as_ref().context("output progress")?;
-        match expected {
-            Some(class) => {
-                ensure!(receipt.state == Outcome::Failed, "{id}: {receipt:?}");
-                let failure = receipt.failure.as_ref().context("failure evidence")?;
-                ensure!(
-                    failure.class == class
-                        && failure.attempt_id.as_deref() == Some(attempt.attempt_id.as_str()),
-                    "{id}: {failure:?}"
-                );
-                ensure!(output.events == 0, "{id}: {output:?}");
-                match class {
-                    FailureClass::UpstreamStall => ensure!(
-                        failure.upstream_status.is_none() && failure.progress_floor_secs == Some(1),
-                        "{id}: {failure:?}"
-                    ),
-                    _ => ensure!(failure.upstream_status == Some(500), "{id}: {failure:?}"),
-                }
-            }
-            None => {
-                // Timing stops at the native terminal; a late EOF is not a stall.
-                ensure!(receipt.state == Outcome::Succeeded && receipt.failure.is_none());
-                ensure!(output.events == 4, "{id}: {output:?}");
-            }
-        }
-    }
-    ensure!(client.get_execution("pinned-late-eof").await?.state == State::Succeeded);
-
+    check(&client, &submission, &published.deployment_refs).await?;
     shutdown.cancel();
     serving.await??;
     fixture.service.shutdown().await?;
     Ok(())
+}
+
+#[tokio::test]
+async fn control_published_target_attributes_failures_with_one_send() -> Result<()> {
+    let config = crate::config::tenancy::TenancyConfig {
+        progress_floor_secs: Some(1),
+        ..Default::default()
+    };
+    let calls = Arc::new(AtomicUsize::new(0));
+    with_published_target(
+        config,
+        provider(calls.clone()),
+        true,
+        async |client, submission, deployments| {
+            for (id, expected) in [
+                ("pinned-header-stall", Some(FailureClass::UpstreamStall)),
+                ("pinned-seller-error", Some(FailureClass::UpstreamError)),
+                ("pinned-late-eof", None),
+            ] {
+                let before = calls.load(Ordering::SeqCst);
+                let receipt = run(client, id, submission).await?;
+                // A pinned deployment makes exactly one upstream send per execution.
+                ensure!(
+                    calls.load(Ordering::SeqCst) == before + 1,
+                    "{id}: upstream sends"
+                );
+                let [attempt] = receipt.attempts.as_slice() else {
+                    anyhow::bail!("{id}: expected one attempt");
+                };
+                ensure!(attempt.deployment == deployments[0], "{id}: {attempt:?}");
+                let output = receipt.output.as_ref().context("output progress")?;
+                match expected {
+                    Some(class) => {
+                        ensure!(receipt.state == Outcome::Failed, "{id}: {receipt:?}");
+                        let failure = receipt.failure.as_ref().context("failure evidence")?;
+                        ensure!(
+                            failure.class == class
+                                && failure.attempt_id.as_deref()
+                                    == Some(attempt.attempt_id.as_str()),
+                            "{id}: {failure:?}"
+                        );
+                        ensure!(output.events == 0, "{id}: {output:?}");
+                        match class {
+                            FailureClass::UpstreamStall => ensure!(
+                                failure.upstream_status.is_none()
+                                    && failure.progress_floor_secs == Some(1),
+                                "{id}: {failure:?}"
+                            ),
+                            _ => ensure!(failure.upstream_status == Some(500), "{id}: {failure:?}"),
+                        }
+                    }
+                    None => {
+                        // Timing stops at the native terminal; a late EOF is not a stall.
+                        ensure!(receipt.state == Outcome::Succeeded && receipt.failure.is_none());
+                        ensure!(output.events == 4, "{id}: {output:?}");
+                    }
+                }
+            }
+            ensure!(client.get_execution("pinned-late-eof").await?.state == State::Succeeded);
+
+            Ok(())
+        },
+    )
+    .await
+}
+
+#[tokio::test]
+async fn pinned_json_body_timeout_recovers_failed_receipt_without_resending() -> Result<()> {
+    let calls = Arc::new(AtomicUsize::new(0));
+    let observed = calls.clone();
+    let router = axum::Router::new().route(
+        "/v1/chat/completions",
+        axum::routing::post(move || {
+            observed.fetch_add(1, Ordering::SeqCst);
+            async {
+                let body = async_stream::stream! {
+                    yield Ok::<_, std::io::Error>(axum::body::Bytes::from_static(b" "));
+                    std::future::pending::<()>().await;
+                };
+                (
+                    [("content-type", "application/json")],
+                    axum::body::Body::from_stream(body),
+                )
+            }
+        }),
+    );
+    let config = crate::config::tenancy::TenancyConfig {
+        stream_idle_timeout_secs: 1,
+        ..Default::default()
+    };
+    with_published_target(
+        config,
+        router,
+        false,
+        async |client, submission, deployments| {
+            let mut with_fallback = submission.clone();
+            with_fallback.routing = Some(Routing::Targets {
+                targets: deployments.to_vec(),
+            });
+            for (id, submission) in [
+                ("pinned-read-timeout", submission),
+                ("timeout-with-fallback", &with_fallback),
+            ] {
+                let before = calls.load(Ordering::SeqCst);
+                let receipt = run(client, id, submission).await?;
+                ensure!(receipt.state == Outcome::Failed, "{receipt:?}");
+                let [attempt] = receipt.attempts.as_slice() else {
+                    anyhow::bail!("expected one attempt");
+                };
+                ensure!(attempt.deployment == deployments[0] && attempt.outcome == Outcome::Failed);
+                let failure = receipt.failure.as_ref().context("failure evidence")?;
+                ensure!(
+                    failure.class == FailureClass::UpstreamTimeout
+                        && failure.upstream_status == Some(200)
+                );
+                ensure!(
+                    failure.attempt_id.as_deref() == Some(attempt.attempt_id.as_str())
+                        && failure.progress_floor_secs.is_none()
+                );
+                let output = receipt.output.as_ref().context("output progress")?;
+                ensure!(output.events == 0 && output.bytes == 0 && output.last_output_at.is_none());
+                ensure!(receipt.first_output_at.is_none() && attempt.usage.is_none());
+                ensure!(matches!(
+                    client.put_execution(id, submission, None).await?,
+                    Submitted::Existing
+                ));
+                ensure!(client.get_execution(id).await?.receipt.as_ref() == Some(&receipt));
+                ensure!(calls.load(Ordering::SeqCst) == before + 1);
+            }
+            Ok(())
+        },
+    )
+    .await
 }

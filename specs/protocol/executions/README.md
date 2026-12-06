@@ -267,8 +267,8 @@ when Core observed the cause, at or before `ended_at`.
 
 | `class` | Cause | `attempt_id` |
 | --- | --- | --- |
-| `upstream_error` | Non-success status other than 400, 413 or 422; a native error event of another category on an accepted stream; or invalid native output | The attempt |
-| `request_rejected` | Upstream 400, 413 or 422 status, a native error event of that category, or a content-policy refusal | The attempt |
+| `upstream_error` | Non-success status other than 400, 413 or 422; a native terminal error of another category in a JSON response or stream; or invalid native output | The attempt |
+| `request_rejected` | Upstream 400, 413 or 422 status, a native failure of that category in a JSON response or stream, or a content-policy refusal | The attempt |
 | `request_rejected` | Core rejected the request | null |
 | `upstream_disconnect` | Core observed the upstream connection break, or an accepted response end without a native terminal | The attempt |
 | `upstream_timeout` | The upstream transport read timed out | The attempt |

@@ -2364,7 +2364,8 @@
           "default": null,
           "description": "Optional progress floor of a caller-addressed streaming execution: Core\nends it as an upstream stall when no native output arrives for this long\nafter the upstream send or the previous output. Time blocked on a caller\nthat does not read is not counted. Omitted, no floor applies.",
           "format": "uint64",
-          "minimum": 0,
+          "maximum": 31536000,
+          "minimum": 1,
           "type": [
             "integer",
             "null"
@@ -3039,5 +3040,5 @@
   },
   "title": "BitRouter config",
   "type": "object",
-  "x-bitrouter-spec-version": "configuration/1.0.0-beta.6"
+  "x-bitrouter-spec-version": "configuration/1.0.0-beta.7"
 }

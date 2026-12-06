@@ -34,7 +34,7 @@ pub(crate) struct OutputChannel {
     progress_floor: Option<Duration>,
     progress: std::sync::Mutex<Progress>,
     failed: AtomicBool,
-    terminal: AtomicBool,
+    native_terminal: AtomicBool,
     complete_json: std::sync::Mutex<Option<String>>,
 }
 
@@ -43,7 +43,6 @@ pub(crate) struct OutputChannel {
 struct Progress {
     last: tokio::time::Instant,
     sending: bool,
-    ended: bool,
 }
 
 impl OutputChannel {
@@ -67,10 +66,9 @@ impl OutputChannel {
                 progress: std::sync::Mutex::new(Progress {
                     last: tokio::time::Instant::now(),
                     sending: false,
-                    ended: false,
                 }),
                 failed: AtomicBool::new(false),
-                terminal: AtomicBool::new(false),
+                native_terminal: AtomicBool::new(false),
                 complete_json: std::sync::Mutex::new(None),
             },
             receiver,
@@ -177,12 +175,12 @@ impl OutputChannel {
             return std::future::pending().await;
         };
         loop {
-            let (last, sending, ended) = match self.progress.lock() {
-                Ok(progress) => (progress.last, progress.sending, progress.ended),
+            let (last, sending) = match self.progress.lock() {
+                Ok(progress) => (progress.last, progress.sending),
                 Err(_) => return,
             };
             let due = last + floor;
-            if ended {
+            if self.observed_native_terminal() {
                 return std::future::pending().await;
             } else if sending {
                 tokio::time::sleep(floor).await;
@@ -192,6 +190,11 @@ impl OutputChannel {
                 tokio::time::sleep_until(due).await;
             }
         }
+    }
+
+    /// True once a validated native terminal arrived, even if the receiver disconnected.
+    pub(crate) fn observed_native_terminal(&self) -> bool {
+        self.native_terminal.load(Ordering::Acquire)
     }
 
     /// Record that the upstream made no output progress within the floor.
@@ -206,6 +209,20 @@ impl OutputChannel {
     /// invalid output, a transport break or a premature end.
     pub(crate) fn record_upstream(&self, class: FailureClass) {
         self.record_cause(class, None);
+    }
+
+    /// Preserve the provider's original verdict before the pipeline aggregates route errors.
+    pub(crate) fn record_native_error(&self, error: &crate::gateway::model::error::ModelError) {
+        use crate::gateway::model::error::ModelError;
+        let class = match error {
+            ModelError::PolicyViolation { .. }
+            | ModelError::Provider {
+                status: 400 | 413 | 422,
+                ..
+            } => FailureClass::RequestRejected,
+            _ => FailureClass::UpstreamError,
+        };
+        self.record_upstream(class);
     }
 
     /// Record a failure cause that the attempt facts cannot show, before the
@@ -273,7 +290,7 @@ impl OutputChannel {
     }
 
     async fn output(&self, data: &str, event: Option<String>, id: Option<String>, streaming: bool) {
-        if self.terminal.load(Ordering::Acquire) {
+        if self.observed_native_terminal() {
             return;
         }
         self.progressed(false);
@@ -300,10 +317,8 @@ impl OutputChannel {
             self.failed.store(true, Ordering::Release);
             return;
         }
-        if output.terminal.is_some()
-            && let Ok(mut progress) = self.progress.lock()
-        {
-            progress.ended = true;
+        if output.terminal.is_some() {
+            self.native_terminal.store(true, Ordering::Release);
         }
         if let Some(owner) = self.receipt_owner.upgrade()
             && let Some(lifecycle) = &owner.named_lifecycle
@@ -316,26 +331,23 @@ impl OutputChannel {
             return;
         }
         self.progressed(true);
-        let delivered = self.frame("output", &output).await;
+        self.frame("output", &output).await;
         self.progressed(false);
-        if delivered && output.terminal.is_some() {
-            self.terminal.store(true, Ordering::Release);
-        }
     }
 
     pub(super) async fn receipt(&self, receipt: &Receipt) {
-        if self.terminal.load(Ordering::Acquire) {
+        if self.observed_native_terminal() {
             self.frame("receipt", receipt).await;
         }
     }
 
-    async fn frame(&self, event: &str, value: &impl serde::Serialize) -> bool {
+    async fn frame(&self, event: &str, value: &impl serde::Serialize) {
         if self.failed.load(Ordering::Acquire) {
-            return false;
+            return;
         }
         let Ok(payload) = serde_json::to_string(value) else {
             self.failed.store(true, Ordering::Release);
-            return false;
+            return;
         };
         // The original JSON can contain structural line breaks. SSE joins data
         // lines with LF before the JSON decoder sees the outer frame.
@@ -353,6 +365,5 @@ impl OutputChannel {
         if !sent {
             self.failed.store(true, Ordering::Release);
         }
-        sent
     }
 }
