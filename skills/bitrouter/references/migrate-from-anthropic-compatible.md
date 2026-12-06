@@ -39,10 +39,13 @@ Bedrock API key:
 
 ```bash
 export AWS_BEARER_TOKEN_BEDROCK=...    # generate a Bedrock API key in the AWS console
-export AWS_REGION=us-west-2            # optional; defaults to us-east-1
 bitrouter reload                       # or restart
 bitrouter providers list               # aws-bedrock → ACTIVE
 ```
+
+The catalog uses a concrete `us-east-1` endpoint. To use another endpoint,
+set `providers.aws-bedrock.api_base` in `bitrouter.yaml` to that endpoint's
+complete OpenAI-compatible base URL. `AWS_REGION` alone does not change it.
 
 Claude models on Bedrock route as e.g. `anthropic/claude-opus-4.8`
 (`bitrouter models --provider aws-bedrock` is authoritative). Native-Converse-only

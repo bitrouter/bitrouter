@@ -26,9 +26,9 @@ committed offline baseline without waiting for HTTP, then refreshes in the backg
 | `openai` | `OPENAI_API_KEY` | Bearer | Chat Completions default; Responses API also live |
 | `anthropic` | `ANTHROPIC_API_KEY` | Header `x-api-key` | Messages API |
 | `google` | `GEMINI_API_KEY` | Bearer | Gemini OpenAI-compatible Chat endpoint; `GEMINI_API_KEY` remains the env var |
-| `aws-bedrock` | `AWS_BEARER_TOKEN_BEDROCK` | Bearer | Bedrock `bedrock-mantle` OpenAI-compatible endpoints; region via `AWS_REGION` (default `us-east-1`). Native Converse features (cross-region profiles, Guardrails) not served |
-| `azure` | `AZURE_OPENAI_API_KEY` | Bearer | Azure OpenAI `/openai/v1` surface; set `AZURE_OPENAI_RESOURCE` to your resource name (unset ⇒ provider inactive). Entra ID tokens also work as the bearer |
-| `openrouter` | `OPENROUTER_API_KEY` | Bearer | Forwards every OpenRouter model |
+| `aws-bedrock` | `AWS_BEARER_TOKEN_BEDROCK` | Bearer | Bedrock `bedrock-mantle` OpenAI-compatible endpoints; the catalog endpoint is `us-east-1`; configure a concrete `api_base` for another region. Native Converse features (cross-region profiles, Guardrails) not served |
+| `azure` | `AZURE_OPENAI_API_KEY` | Bearer | Azure OpenAI `/openai/v1` surface; configure your resource’s concrete `api_base` ending in `/openai/v1`. Entra ID tokens also work as the bearer |
+| `openrouter` | `OPENROUTER_API_KEY` | Bearer | Routes catalog offers with a supported, verified interface |
 | `claude-code` | `CLAUDE_CODE_OAUTH_TOKEN` or local OAuth | Claude Code subscription | `bitrouter providers login claude-code`, or a long-lived `claude setup-token` value for headless use; distinct from `anthropic` API-key billing |
 | `github-copilot` | — (local OAuth) | Device flow | `bitrouter providers login github-copilot`; per-model protocol map (Claude → Anthropic, gpt-5.x-codex → Responses, rest → Chat) |
 | `openai-codex` | — (local PKCE) | ChatGPT subscription | `bitrouter providers login openai-codex` |
@@ -36,7 +36,8 @@ committed offline baseline without waiting for HTTP, then refreshes in the backg
 | `opencode-zen` | `OPENCODE_ZEN_API_KEY` | Bearer | Per-family protocol routing |
 | `opencode-go` | `OPENCODE_ZEN_API_KEY` (shared) | Bearer | Low-cost subscription tier — same credential as Zen |
 
-Zero-config mode auto-enables every API-key provider whose env var is present;
+Zero-config mode auto-enables API-key providers with a usable concrete endpoint
+and a declared credential present in the environment;
 an API-key provider without its credential gets `active: false` and falls out of
 the routing table. Local-OAuth/PKCE providers (`claude-code`, `github-copilot`,
 `openai-codex`, `supergrok`) are enabled by `bitrouter providers login`, not an env var. **First run with no network
@@ -165,9 +166,11 @@ providers:
       - { id: "my-org/mixtral-8x22b" }
 ```
 
-> Azure OpenAI and Amazon Bedrock are registry providers now (see
-> *Known providers*) — you do not hand-write them here. Set their env vars (and
-> `AZURE_OPENAI_RESOURCE` / `AWS_REGION`) and they self-enable.
+Azure requires a local provider entry with its concrete resource endpoint;
+see the [Azure example](migrate-from-openai-compatible.md#b-azure-openai).
+Bedrock uses the catalog's concrete `us-east-1` endpoint when enabled by its key.
+For another endpoint, override `providers.aws-bedrock.api_base` explicitly.
+`AZURE_OPENAI_RESOURCE` and `AWS_REGION` do not substitute registry URLs.
 
 `api_protocol` accepts an ordered glob-prefix pattern map: `[{ "claude-*": messages }, { "gpt-5.5-codex": responses }, { "*": chat_completions }]` is valid and matches most-specific-first.
 
@@ -192,7 +195,7 @@ providers:
 ```
 
 - `failover` (default): try `primary` first; drop to `backup` on retryable failure (5xx / 429 / timeout / credit-exhaustion).
-- `balance`: process-random rotation so each account roughly shares load; the remaining accounts still act as failover targets for that request.
+- `balance`: round-robin rotation so each account shares the first-choice load; the remaining accounts still act as failover targets for that request.
 
 Per-account `api_base` is allowed for multi-region setups — empty inherits the provider's.
 
@@ -289,7 +292,7 @@ models:
       - { provider: anthropic, service_id: claude-haiku-4-5 }
   cheap-coder:
     endpoints:
-      - { provider: opencode-go, service_id: glm-5.1 }
+      - { provider: openai, service_id: gpt-4o-mini }
 ```
 
 Copy provider and service IDs from your configured catalog. `strategy: priority`
