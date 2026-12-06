@@ -201,6 +201,46 @@
     },
     {
       "availability": {
+        "checked_at": "2026-12-06T03:07:05.183459149Z",
+        "scope": "public",
+        "source_url": "https://models.dev/api.json?type=all"
+      },
+      "description": "MiniMax flagship natively multimodal model for long-horizon coding and agentic tasks",
+      "interfaces": [],
+      "name": "MiniMax-M4",
+      "provider_model_id": "MiniMax/MiniMax-M4",
+      "status": "staging",
+      "sync": {
+        "field_owners": {
+          "/description": "directory",
+          "/name": "directory",
+          "/status": "directory"
+        },
+        "owner": "directory"
+      }
+    },
+    {
+      "availability": {
+        "checked_at": "2026-12-06T03:07:05.183459149Z",
+        "scope": "public",
+        "source_url": "https://models.dev/api.json?type=all"
+      },
+      "description": "Flagship GLM model for long-horizon coding, agents, and complex project delivery",
+      "interfaces": [],
+      "name": "GLM-5.3",
+      "provider_model_id": "ZHIPU/GLM-5.3",
+      "status": "staging",
+      "sync": {
+        "field_owners": {
+          "/description": "directory",
+          "/name": "directory",
+          "/status": "directory"
+        },
+        "owner": "directory"
+      }
+    },
+    {
+      "availability": {
         "checked_at": "2026-12-01T10:34:01.127376383Z",
         "scope": "public",
         "source_url": "https://models.dev/api.json?type=all"
@@ -209,6 +249,46 @@
       "interfaces": [],
       "name": "GLM-5.3-Flash",
       "provider_model_id": "ZHIPU/GLM-5.3-Flash",
+      "status": "staging",
+      "sync": {
+        "field_owners": {
+          "/description": "directory",
+          "/name": "directory",
+          "/status": "directory"
+        },
+        "owner": "directory"
+      }
+    },
+    {
+      "availability": {
+        "checked_at": "2026-12-06T03:07:05.183459149Z",
+        "scope": "public",
+        "source_url": "https://models.dev/api.json?type=all"
+      },
+      "description": "High-speed GLM-5.3-Flash serving option for coding and agent workflows",
+      "interfaces": [],
+      "name": "GLM-5.3-FlashX",
+      "provider_model_id": "ZHIPU/GLM-5.3-FlashX",
+      "status": "staging",
+      "sync": {
+        "field_owners": {
+          "/description": "directory",
+          "/name": "directory",
+          "/status": "directory"
+        },
+        "owner": "directory"
+      }
+    },
+    {
+      "availability": {
+        "checked_at": "2026-12-05T03:30:10.357558804Z",
+        "scope": "public",
+        "source_url": "https://models.dev/api.json?type=all"
+      },
+      "description": "Multimodal GLM flagship model for coding, agents, and complex project delivery",
+      "interfaces": [],
+      "name": "GLM-5.4",
+      "provider_model_id": "ZHIPU/GLM-5.4",
       "status": "staging",
       "sync": {
         "field_owners": {
@@ -755,6 +835,46 @@
       "interfaces": [],
       "name": "kimi/kimi-k2.5",
       "provider_model_id": "kimi/kimi-k2.5",
+      "status": "staging",
+      "sync": {
+        "field_owners": {
+          "/description": "directory",
+          "/name": "directory",
+          "/status": "directory"
+        },
+        "owner": "directory"
+      }
+    },
+    {
+      "availability": {
+        "checked_at": "2026-12-06T03:07:05.183459149Z",
+        "scope": "public",
+        "source_url": "https://models.dev/api.json?type=all"
+      },
+      "description": "Multimodal Kimi model with 1M context and always-on thinking for long-horizon agent work",
+      "interfaces": [],
+      "name": "Kimi K3",
+      "provider_model_id": "kimi/kimi-k3",
+      "status": "staging",
+      "sync": {
+        "field_owners": {
+          "/description": "directory",
+          "/name": "directory",
+          "/status": "directory"
+        },
+        "owner": "directory"
+      }
+    },
+    {
+      "availability": {
+        "checked_at": "2026-12-06T03:07:05.183459149Z",
+        "scope": "public",
+        "source_url": "https://models.dev/api.json?type=all"
+      },
+      "description": "Multimodal Kimi model with a 1M-token context window and always-on reasoning, for coding, 3D creation and financial research",
+      "interfaces": [],
+      "name": "Kimi K3.1 Pro",
+      "provider_model_id": "kimi/kimi-k3.1-pro",
       "status": "staging",
       "sync": {
         "field_owners": {
@@ -2011,6 +2131,26 @@
     },
     {
       "availability": {
+        "checked_at": "2026-12-05T03:30:10.357558804Z",
+        "scope": "public",
+        "source_url": "https://models.dev/api.json?type=all"
+      },
+      "description": "Qwen 4 small MoE (35B total, 3B active) with vision, tool calling and reasoning",
+      "interfaces": [],
+      "name": "Qwen4 35B-A3B",
+      "provider_model_id": "qwen4-35b-a3b",
+      "status": "staging",
+      "sync": {
+        "field_owners": {
+          "/description": "directory",
+          "/name": "directory",
+          "/status": "directory"
+        },
+        "owner": "directory"
+      }
+    },
+    {
+      "availability": {
         "checked_at": "2026-11-25T04:50:54.556435245Z",
         "scope": "public",
         "source_url": "https://models.dev/api.json?type=all"
@@ -2119,6 +2259,26 @@
       "interfaces": [],
       "name": "Step 3.7 Flash",
       "provider_model_id": "stepfun/step-3.7-flash",
+      "status": "staging",
+      "sync": {
+        "field_owners": {
+          "/description": "directory",
+          "/name": "directory",
+          "/status": "directory"
+        },
+        "owner": "directory"
+      }
+    },
+    {
+      "availability": {
+        "checked_at": "2026-12-06T03:07:05.183459149Z",
+        "scope": "public",
+        "source_url": "https://models.dev/api.json?type=all"
+      },
+      "description": "StepFun's flagship model for agentic work, coding and professional tasks, with native text, image and video input and a 1M-token context window",
+      "interfaces": [],
+      "name": "Step 5",
+      "provider_model_id": "stepfun/step-5",
       "status": "staging",
       "sync": {
         "field_owners": {
