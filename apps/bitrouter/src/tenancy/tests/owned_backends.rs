@@ -9,6 +9,8 @@ use std::time::Duration;
 
 #[cfg(feature = "db-postgres")]
 mod acquisition;
+#[cfg(feature = "db-postgres")]
+mod stall;
 
 async fn exercise(url: &str) -> Result<()> {
     let owned = crate::db::connect_owned_tenancy(url).await?;
@@ -279,6 +281,13 @@ async fn postgres_idle_acquisition_cancellation_retains_owner_session() -> Resul
 #[cfg(feature = "db-postgres")]
 #[tokio::test]
 #[ignore = "requires BITROUTER_TEST_MIGRATION_DATABASE_URL and dedicated CREATEDB"]
+async fn postgres_slow_owner_ping_retains_ownership_until_deadline() -> Result<()> {
+    stall::exercise().await
+}
+
+#[cfg(feature = "db-postgres")]
+#[tokio::test]
+#[ignore = "requires BITROUTER_TEST_MIGRATION_DATABASE_URL and dedicated CREATEDB"]
 async fn postgres_owner_loss_fences_without_reconnection() -> Result<()> {
     use sea_orm::{DatabaseBackend, Statement, TransactionTrait};
     let fixture = crate::db::migration::server_fixture::OwnedServer::new(
@@ -330,6 +339,10 @@ async fn postgres_owner_loss_fences_without_reconnection() -> Result<()> {
         })
         .await?;
         ensure!(service.current().is_err());
+        ensure!(
+            service.owner_lost().is_some_and(|lost| lost.is_cancelled()),
+            "owner loss was not published to the host"
+        );
         service.stop.cancel();
         tokio::time::timeout(Duration::from_secs(5), db.close())
             .await
