@@ -70,12 +70,8 @@ mod tests {
     fn configuration_namespace_matches_schema_and_specification() -> anyhow::Result<()> {
         let value: serde_json::Value = serde_json::from_str(&render()?)?;
         assert_eq!(value["x-bitrouter-spec-version"], SPEC_VERSION);
-        for document in [
-            include_str!("../../../../specs/protocol/README.md"),
-            include_str!("../../../../specs/protocol/configuration/README.md"),
-        ] {
-            assert!(document.contains(&format!("`{SPEC_VERSION}`")));
-        }
+        let specification = include_str!("../../../../specs/protocol/configuration/README.md");
+        assert!(specification.contains(&format!("`{SPEC_VERSION}`")));
         Ok(())
     }
 

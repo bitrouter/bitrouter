@@ -1,16 +1,12 @@
 # BitRouter service API
 
-Status: **accepted, `service-api/1.0.0-beta.6`**. The [code constant](../../../crates/bitrouter-ai/src/control/mod.rs)
-identifies this contract independently of transport versions. This is the single
-compatibility contract for BitRouter-owned service messages and API formats.
+Status: **accepted, `service-api/1.0.0-beta.6`**. This contract covers the shared service records and transport bindings described below.
+[Control](../control/README.md) and [Executions](../executions/README.md) own
+their respective wire envelopes. Service records retain their existing wire discriminators.
 The revision is distinct from each existing URL namespace, ACP version, schema
 version and beta-negotiation value. Beta changes can be incompatible, but must
 be identified and reviewed explicitly. MUST, MUST NOT, SHOULD and MAY express
 requirements on conforming peers.
-
-Current installations use the [Control HTTP API](../control/README.md).
-This document specifies retained service data and the Eval exchange.
-Caller-addressed inference uses the [Executions API](../executions/README.md).
 
 ## Scope and compatibility review
 
@@ -429,4 +425,8 @@ Project ID: `service-api`
 
 Coverage: [Rust contract checks](../../../crates/bitrouter-ai/tests/directory_contracts.rs).
 
-Supporting schemas cover [directory](directory.schema.json), [generation-defaults](generation-defaults.schema.json), [ordered-dispatch](ordered-dispatch.schema.json), [profile-observation-entry](profile-observation-entry.schema.json), [profile-observation-request](profile-observation-request.schema.json), [profile-observation-snapshot](profile-observation-snapshot.schema.json).
+Supporting schemas cover [directory](directory.schema.json), [generation-defaults](generation-defaults.schema.json), [retained ordered-dispatch records](../../../crates/bitrouter-ai/src/tenancy/ordered/wire-schema.json), [profile-observation-entry](profile-observation-entry.schema.json), [profile-observation-request](profile-observation-request.schema.json), [profile-observation-snapshot](profile-observation-snapshot.schema.json).
+
+## Version compatibility
+
+Apply compatibility at the owned message boundary, including credential binding, cursor scope and stored evidence. Native inference payloads retain their upstream contracts. See the [shared compatibility rules](../README.md#compatibility-over-a-supported-major).

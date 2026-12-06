@@ -20,7 +20,7 @@ async fn named_chat_loopback_latency() -> Result<()> {
     let client = Harness::client(false)?;
     let secret = h.credential.secret.as_deref().context("test credential")?;
     let execution = json!({
-        "spec_version": "executions/1.0.0-beta.1",
+        "spec_version": "executions/1.0.0-beta.2",
         "routing": {"policy": h.revision.revision_id},
         "input": {"protocol": PROTOCOL, "body": h.request}
     });
@@ -158,7 +158,7 @@ async fn named_chat_releases_capacity_with_the_response_body_unpolled() -> Resul
         .header("content-type", "application/json")
         .header("accept", "text/event-stream")
         .body(axum::body::Body::from(serde_json::to_vec(&json!({
-            "spec_version": "executions/1.0.0-beta.1",
+            "spec_version": "executions/1.0.0-beta.2",
             "routing": {"policy": h.revision.revision_id},
             "input": {"protocol": PROTOCOL, "body": h.request}
         }))?))?;
