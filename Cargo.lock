@@ -587,7 +587,7 @@ dependencies = [
 
 [[package]]
 name = "bitrouter"
-version = "1.0.0-beta.1"
+version = "1.0.0-beta.2"
 dependencies = [
  "anyhow",
  "async-stream",
@@ -674,7 +674,7 @@ dependencies = [
 
 [[package]]
 name = "bitrouter-ai"
-version = "1.0.0-beta.1"
+version = "1.0.0-beta.2"
 dependencies = [
  "base64 0.22.1",
  "jsonschema",
@@ -690,7 +690,7 @@ dependencies = [
 
 [[package]]
 name = "bitrouter-behavior-upstream"
-version = "1.0.0-beta.1"
+version = "1.0.0-beta.2"
 dependencies = [
  "anyhow",
  "serde_json",
@@ -700,7 +700,7 @@ dependencies = [
 
 [[package]]
 name = "bitrouter-bro"
-version = "1.0.0-beta.1"
+version = "1.0.0-beta.2"
 dependencies = [
  "agent-client-protocol-schema",
  "anyhow",
@@ -734,7 +734,7 @@ dependencies = [
 
 [[package]]
 name = "bitrouter-guardrails"
-version = "1.0.0-beta.1"
+version = "1.0.0-beta.2"
 dependencies = [
  "futures",
  "regex",
@@ -746,7 +746,7 @@ dependencies = [
 
 [[package]]
 name = "bitrouter-registry"
-version = "1.0.0-beta.1"
+version = "1.0.0-beta.2"
 dependencies = [
  "bitrouter-ai",
  "chrono",
@@ -771,7 +771,7 @@ dependencies = [
 
 [[package]]
 name = "bitrouter-sdk"
-version = "1.0.0-beta.1"
+version = "1.0.0-beta.2"
 dependencies = [
  "async-stream",
  "axum",
@@ -794,7 +794,7 @@ dependencies = [
 
 [[package]]
 name = "bitrouter-skills"
-version = "1.0.0-beta.1"
+version = "1.0.0-beta.2"
 dependencies = [
  "anyhow",
  "rustix 1.1.4",
@@ -806,7 +806,7 @@ dependencies = [
 
 [[package]]
 name = "bitrouter-update"
-version = "1.0.0-beta.1"
+version = "1.0.0-beta.2"
 dependencies = [
  "anyhow",
  "axotag",
@@ -1541,7 +1541,7 @@ dependencies = [
 
 [[package]]
 name = "dist-helper"
-version = "1.0.0-beta.1"
+version = "1.0.0-beta.2"
 dependencies = [
  "anyhow",
  "bitrouter-ai",
