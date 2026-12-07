@@ -7,7 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- More file input forms are accepted:
+  - Messages plain-text documents (`source.type: text`), which Messages targets
+    receive back as `text` sources.
+  - Messages document `title`, carried as the filename to Chat and Responses
+    targets. A filename reaching a Messages target becomes the document `title`.
+  - Inbound Responses `input_file.file_url`, typed from the filename or URL path
+    extension.
+
+  See [file inputs](specs/behavior/gateway/file-inputs.md).
+
 ### Changed
+
+- File inputs a target cannot carry are refused before dispatch:
+  - a Responses `input_file` with more than one payload
+  - a non-PDF or untyped URL document bound for Messages
+  - an untyped URL file bound for Generate Content
+- A Responses tool-output URL file now reaches the upstream as `file_url`.
 
 - Executions submissions, replay status and receipts use `executions/1.0.0-beta.2`.
   Read the receipt by the original execution ID after an interrupted stream.
