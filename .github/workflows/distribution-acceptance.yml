@@ -312,7 +312,7 @@ jobs:
       run: |
         set -euo pipefail
         scratch="$(mktemp -d "$RUNNER_TEMP/source-install.XXXXXXXX")"
-        cargo package --locked --no-verify --target-dir "$scratch/pkg" --workspace --exclude "$PEER" --exclude dist-helper
+        bash .github/scripts/package.sh --locked --no-verify --target-dir "$scratch/pkg" --workspace --exclude "$PEER" --exclude dist-helper
         version="$(cargo metadata --locked --no-deps --format-version 1 | jq -er --arg p "$PRODUCT" '.packages[] | select(.name == $p).version')"
         test -f "$scratch/pkg/package/$PRODUCT-$version.crate"
         test ! -e "$scratch/pkg/package/$PEER-$version.crate"

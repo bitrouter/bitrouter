@@ -36,8 +36,8 @@ jobs:
           save-if: false
       # Stage workspace packages locally so new versions of their dependencies
       # can resolve during verification without coming from crates.io.
-      - name: Validate packaging
-        run: cargo package --workspace --locked
+      - name: Validate packaging and reject Cargo warnings
+        run: bash .github/scripts/package.sh --workspace --locked
 
   build:
     name: build behavior binary

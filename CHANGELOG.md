@@ -7,72 +7,55 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Added
+## [1.0.0-beta.2]
 
-- Executions `executions/1.0.0-beta.2` receipts carry
-  `attempts[].finish_reason`: the provider finish committed with each
-  attempt's validated terminal, as one of `stop`, `length`, `tool_calls`,
-  `content_filter`, `error` or `other`, or `null` when none was observed.
+### Gateway core and BRO
 
-- More file input forms are accepted:
-  - Messages plain-text documents (`source.type: text`), which Messages targets
-    receive back as `text` sources.
-  - Messages document `title`, carried as the filename to Chat and Responses
-    targets. A filename reaching a Messages target becomes the document `title`.
-  - Inbound Responses `input_file.file_url`, typed from the filename or URL path
-    extension.
-  - Provider file references in message content: Chat `file.file_id`,
-    Responses `input_file.file_id` and `input_image.file_id`, and Messages
-    `source.type: file`. Upload the file to the provider with the credential of
-    the account the route serves first.
+Beta.1 split BitRouter into two independently installable programs. The gateway
+(`bitrouter`) holds provider credentials, routes inference and records tenant
+usage. The `bitrouter-bro` package installs `bro`, which runs agents where
+the workspace lives. BRO keeps thread
+checkpoints, tool results and approvals on that machine, so an operator can
+inspect a pending action or resume a thread. Use `bro core install` to install
+a local gateway, or set `BITROUTER_ENDPOINT` to use an existing one. Each
+executable has its own update command. [Installation and updates](skills/bitrouter/references/updating.md)
 
-  See [file inputs](specs/behavior/gateway/file-inputs.md).
+### Protocols and specifications
 
-### Changed
+The specifications now separate wire contracts, observable gateway and BRO
+behavior, and repository rules. Each protocol names its own revision,
+independently of the package version. [Specification index](specs/README.md)
 
-- File inputs a target cannot carry are refused before dispatch:
-  - a Responses `input_file` with more than one payload
-  - a non-PDF or untyped URL document bound for Messages
-  - an untyped URL file bound for Generate Content
-- A Responses tool-output URL file now reaches the upstream as `file_url`.
-- A request carrying a provider file reference, including a Responses
-  tool-output `file_id`, is dispatched to exactly one target without fallback.
-  - The target stays in the protocol family the reference arrived on.
-  - A multi-account `failover` provider serves it from its first declared
-    account.
-  - A route spanning providers, or a `balance` provider, is refused with HTTP
-    400.
-- `bitrouter_ai::types::DataContent` gains a `ProviderFile { id }` variant. Rust
-  consumers that match it exhaustively must handle the new variant when
-  updating the crate.
+- **Control.** Installation administration moves to `/v1beta/control` on a
+  separate listener with management credentials. Clients can discover which
+  operations they may perform. Existing shared-gateway installations need to
+  migrate their configuration and database layout before starting the
+  single-instance gateway. [Control API](specs/protocol/control/README.md)
+- **Executions.** A caller can assign an ID before submitting a generation. If
+  the stream drops, it can use that ID to retrieve the outcome without issuing
+  a second generation. The `executions/1.0.0-beta.2` receipt records the
+  provider's finish reason for each attempt when one was observed. A Chat
+  completion with an error finish is recorded as failed even if the provider
+  returned HTTP 200. [Executions](specs/protocol/executions/README.md)
+- **Policy and Eval.** An evaluator can test a specific routing revision and
+  retain a snapshot of its results. Changing live routing requires an operator
+  to publish and activate a policy revision. [Policy](specs/protocol/policy/README.md) · [Eval](specs/protocol/eval/README.md)
 
-- Executions submissions, replay status and receipts use `executions/1.0.0-beta.2`.
-  Read the receipt by the original execution ID after an interrupted stream.
-  Existing IDs, fences and committed evidence survive the coordinated upgrade.
-  Consumers of the retained ordered evidence schema can use the packaged
-  [wire schema](crates/bitrouter-ai/src/tenancy/ordered/wire-schema.json).
-- Registry readers select the wire revision from the installed implementation.
-  `ReaderPolicy` configures feature support. Remove any caller-provided
-  `stable_v1` or `beta_revisions` settings when updating the Rust crate.
+### Client compatibility
 
-- A Chat Completions `finish_reason: "error"` in an HTTP 200 response is now an
-  error terminal: the attempt outcome is `failed`, not `completed`, even when
-  the message also carries a refusal. The Chat encoder writes a canonical error
-  finish as `"error"` instead of `"stop"`.
+The gateway accepts Messages text documents and titles, Responses file URLs,
+and provider file IDs. Requests with a provider file ID stay on one eligible
+target without fallback. A conversion that would lose file data fails before
+dispatch. [File inputs](specs/behavior/gateway/file-inputs.md)
 
-### Fixed
+PostgreSQL tenancy now tolerates a slow ownership check. If the gateway loses
+its database lock, it stops dispatching and exits so its supervisor can restart it.
 
-- PostgreSQL tenancy no longer fences on one slow owner-session ping. A late
-  reply keeps ownership; an error or 15 seconds without a reply fences dispatch
-  and the gateway exits non-zero for its supervisor to restart, instead of
-  running on and returning 503 to every tenant request.
-- File inputs no longer lose data silently. Messages `document` and `image`
-  sources other than `base64` and `url` (`text`, `content`, `file`) are refused
-  with `model_conversion_incompatible` instead of being sent as empty data, as
-  is a Chat `file` part naming both `file_id` and `file_data`. URL documents
-  reach Responses upstreams as `file_url`, are refused for Chat upstreams, and
-  a Messages URL document is typed `application/pdf`. See
-  [file inputs](specs/behavior/gateway/file-inputs.md).
+Upgrade the Rust `bitrouter-ai` and `bitrouter-sdk` crates together. Move
+administration code from `OperatorClient` to `ControlClient` and handle
+`DataContent::ProviderFile` in exhaustive matches. For registry readers,
+remove `stable_v1` and `beta_revisions` from `ReaderPolicy`. The installed
+reader selects the wire revision it supports.
 
 ## [1.0.0-beta.1]
 

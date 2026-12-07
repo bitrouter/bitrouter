@@ -1,6 +1,13 @@
 import { expect, test } from "bun:test";
 import { checkResults, selection } from "./jobs";
 
+test("the required product check waits for every CI job", async () => {
+  const workflow = Bun.file(new URL("../../workflows/ci.yml", import.meta.url));
+  const { jobs } = Bun.YAML.parse(await workflow.text());
+  const { "test-ubuntu": aggregate, ...dependencies } = jobs;
+  expect(aggregate.needs.toSorted()).toEqual(Object.keys(dependencies).sort());
+});
+
 test("CI selection covers both sides of product moves and falls back on an unknown base", () => {
   expect(selection(["specs/repository/layout.ts"])["cargo-args"]).toBe("");
   expect(selection(["specs/behavior/bro/README.md"])["cargo-args"]).toBe(

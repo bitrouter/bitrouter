@@ -3,7 +3,7 @@ resolver = "3"
 members = ["crates/*", "apps/*", "extensions/*/*", "helpers/*"]
 
 [workspace.package]
-version = "1.0.0-beta.1"
+version = "1.0.0-beta.2"
 edition = "2024"
 license = "Apache-2.0"
 authors = ["Archer <archer@bitrouter.ai>"]
@@ -14,28 +14,13 @@ repository = "https://github.com/bitrouter/bitrouter"
 rust-version = "1.93"
 
 [workspace.dependencies]
-# Cross-platform OS keyring reader (macOS Keychain / Linux Secret Service /
-# Windows Credential Manager). Used to import the Antigravity `agy` CLI session,
-# which stores its Google OAuth token in the OS keyring. The Linux backend is
-# `async-secret-service` (pure-Rust zbus — avoids the C `libdbus-1-dev` system
-# dependency `sync-secret-service` would pull) driven by `async-io`'s block-on
-# (independent of tokio, so the sync `Entry` API is safe to call from bitrouter's
-# async CLI); `crypto-rust` keeps the session crypto dependency-light.
-keyring = { version = "3", default-features = false, features = [
-    "apple-native",
-    "windows-native",
-    "async-secret-service",
-    "async-io",
-    "crypto-rust",
-] }
-
 # internal crates
-bitrouter-skills = { path = "helpers/bitrouter-skills", version = "1.0.0-beta.1" }
-bitrouter-update = { path = "crates/bitrouter-update", version = "1.0.0-beta.1" }
-bitrouter-ai = { path = "crates/bitrouter-ai", version = "1.0.0-beta.1" }
-bitrouter-registry = { path = "crates/bitrouter-registry", version = "1.0.0-beta.1" }
-bitrouter-sdk = { path = "crates/bitrouter-sdk", version = "1.0.0-beta.1", default-features = false }
-bitrouter-guardrails = { path = "extensions/regex-checker/matcher", version = "1.0.0-beta.1" }
+bitrouter-skills = { path = "helpers/bitrouter-skills", version = "1.0.0-beta.2" }
+bitrouter-update = { path = "crates/bitrouter-update", version = "1.0.0-beta.2" }
+bitrouter-ai = { path = "crates/bitrouter-ai", version = "1.0.0-beta.2" }
+bitrouter-registry = { path = "crates/bitrouter-registry", version = "1.0.0-beta.2" }
+bitrouter-sdk = { path = "crates/bitrouter-sdk", version = "1.0.0-beta.2", default-features = false }
+bitrouter-guardrails = { path = "extensions/regex-checker/matcher", version = "1.0.0-beta.2" }
 
 # Safe syscall wrappers. Used by the app's ACP runtime for `killpg(2)` and
 # native runtime process control without requiring unsafe blocks.
