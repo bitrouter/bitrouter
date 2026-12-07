@@ -8,7 +8,7 @@ their adapter contracts. There is no file upload endpoint.
 
 Each requirement is marked **shipped** or **proposed**. A proposed requirement
 is the approved direction and is not implemented; until it ships, the current
-outcome stated beside it applies. Phases P1 and P2 order the proposed work.
+outcome stated beside it applies. Phase P2 is the remaining proposed work.
 
 Vendor references: [Responses and Chat file inputs](https://developers.openai.com/api/docs/guides/file-inputs),
 [Messages PDF support](https://platform.claude.com/docs/en/build-with-claude/pdf-support),
@@ -20,39 +20,48 @@ and [Messages citations](https://platform.claude.com/docs/en/build-with-claude/c
 Every accepted file becomes one canonical file part with an IANA media type, one
 payload and an optional filename. The payload is inline base64 bytes, a URL the
 upstream fetches, or (proposed, P2) a provider file reference. The gateway does
-not decode the bytes, and never fetches a URL to inline it. A media type other
-than image, audio or video requires the file-input capability when a route is
-chosen ([capability projection](../../../apps/bitrouter/src/gateway/model/capabilities.rs)).
+not interpret the bytes, and never fetches a URL to inline it. A media type
+other than image, audio or video requires the file-input capability when a route
+is chosen ([capability projection](../../../apps/bitrouter/src/gateway/model/capabilities.rs)).
 
 ## Accepted wire forms
 
 | Form | Chat Completions | Responses | Messages | Status |
 | --- | --- | --- | --- | --- |
 | Inline data | `file.file_data` data URL | `input_file.file_data` data URL | `document`/`image` `source.type: base64` | shipped |
-| URL | none in the vendor protocol | `input_file.file_url` | `source.type: url` | Messages shipped; Responses proposed (P1), refused today |
-| Plain-text document | — | — | `source.type: text` | proposed (P1), refused today |
+| URL | none in the vendor protocol | `input_file.file_url` | `source.type: url` | shipped |
+| Plain-text document | — | — | `document` `source.type: text` | shipped |
+| Document name | `file.filename` | `input_file.filename` | `document` `title` | shipped |
 | Provider file reference in message content | `file.file_id` | `input_file.file_id`, `input_image.file_id` | `source.type: file` | proposed (P2), refused today |
 | Provider file reference in tool output | — | `function_call_output` `input_file`/`input_image` `file_id` | — | shipped |
 | Custom-content document | — | — | `source.type: content` | refused |
 
-An inbound Responses `file_url` carries no media type. The adapter infers it from
-the filename extension, otherwise it records `application/octet-stream`, which
-only a Responses target accepts (proposed, P1). A Messages `text` source becomes
-an inline `text/plain` part; a Messages target renders it back as a `text`
-source, because Messages base64 sources carry only PDF (proposed, P1).
+A Responses `file_url` carries no media type. The adapter infers it from the
+extension of the filename, then of the URL path, and otherwise records
+`application/octet-stream`. A Messages `text` source becomes an inline
+`text/plain` part. A Messages `title` becomes the filename.
 
 ## Refusals
 
 The following are refused before any upstream attempt with HTTP 400
-`model_conversion_incompatible` and a conversion report naming the location:
+`model_conversion_incompatible` and a conversion report naming the location.
+All are shipped.
 
-- **Shipped:** a Messages image or document source other than `base64` with
-  `data` or `url` with `url`; a `file` image inside a Messages `tool_result`; a
-  document carrying `title`, `context` or `citations`; a file in Chat system or
-  developer content or in Messages system content; a Messages document inside
-  `tool_result`; a Chat `file`
-  part or Responses `input_file` part whose payload is not `file_data`; a Chat
-  `file` part carrying both `file_id` and `file_data`.
+- **Messages ingress:**
+  - an image source other than `base64` with `data` or `url` with `url`
+  - a document source other than those or `text` with `data`
+  - a `file` image inside `tool_result`
+  - a document inside `tool_result`
+  - a document carrying `context`, `citations` or a non-string `title`
+  - a file in system content
+- **Chat ingress:**
+  - a file in system or developer content
+  - a `file` part whose payload is not `file_data`
+  - a `file` part carrying both `file_id` and `file_data`
+- **Responses ingress:**
+  - an `input_file` part whose only payload is `file_id`
+  - an `input_file` part carrying more than one of `file_id`, `file_data` and
+    `file_url`
 
 An unrecognized source kind is never read as empty inline data.
 
@@ -62,21 +71,27 @@ Inline data projects across all four upstream protocols. Images and documents
 are distinguished by media type: `image/*` uses the target's image form, other
 types its file or document form.
 
-- **Filename (shipped):** Chat and Responses targets retain the filename of a
-  non-image file. Messages and Generate Content targets refuse a named file.
-  Proposed (P1): a Messages target carries the filename as the document
-  `title`, and an inbound Messages `title` becomes the filename; a Generate
-  Content target still refuses it. `context` and `citations` stay refused across
-  protocols.
-- **URL on Responses targets (shipped):** a URL file renders as `file_url`.
-- **URL on Chat targets (shipped):** a URL document, in message content or tool
-  output, is refused because Chat file parts have no URL form. Image and audio
-  URLs keep their own part types.
-- **URL from Messages (shipped):** a Messages URL document carries no media
-  type and is recorded as `application/pdf`, the only type Messages accepts for
-  URL documents.
-- **URL on Generate Content targets (shipped):** a URL renders as `fileData`; a
-  URL file from Generate Content refuses projection to another protocol.
+- **Filename:**
+  - Chat and Responses targets retain the filename of a non-image file.
+  - A Messages target carries the filename of a document as its `title`, and
+    refuses a named image or audio file.
+  - A Generate Content target refuses a named file.
+  - `context` and `citations` stay refused across protocols.
+- **Plain text on Messages targets:** a `text/plain` inline file renders as a
+  `text` source, because Messages base64 sources carry only PDF. Plain text that
+  is not valid UTF-8 is refused.
+- **URL on Responses targets:** a URL file renders as `file_url`, in message
+  content and tool output.
+- **URL on Chat targets:** a URL document, in message content or tool output, is
+  refused because Chat file parts have no URL form. Image and audio URLs keep
+  their own part types.
+- **URL on Messages targets:** a URL document must be `application/pdf`, the
+  only type Messages accepts for URL documents; any other URL document is
+  refused. An inbound Messages URL document is recorded as `application/pdf`.
+- **Untyped URL:** a URL file recorded as `application/octet-stream` reaches
+  only Responses targets.
+- **URL on Generate Content targets:** a typed URL renders as `fileData`; a URL
+  file from Generate Content refuses projection to another protocol.
 
 ## Provider file references
 
@@ -123,28 +138,46 @@ rules 1 and 4. That needs its own admission review.
 
 ## Compatibility
 
-- **Unrepresentable Messages sources (shipped):** these requests previously
-  succeeded upstream with empty or mislabeled data. They are now refused, which
-  is a visible failure in place of silent data loss. Rollback restores silent
+- **Unrepresentable Messages sources:** these requests previously succeeded
+  upstream with empty or mislabeled data. They are now refused, which is a
+  visible failure in place of silent data loss. Rollback restores silent
   acceptance.
-- **URL and payload fixes (shipped):** a URL document bound for a Chat target
-  previously reached the upstream as a URL inside `file_data`; it is now refused
-  before dispatch. Responses upstreams receive `file_url` in place of a URL in
-  `file_data`. A Messages URL document is projected as `application/pdf` in
-  place of the invalid `application/`. A Chat `file` part with both `file_id`
-  and `file_data` previously dropped `file_id`; it is now refused. Rollback
-  restores each earlier outcome.
-- **P1 and P2:** these turn current refusals into accepted requests. A client
-  that worked before keeps working. Rollback restores the refusals.
+- **URL and payload fixes:**
+  - A URL document bound for a Chat target previously reached the upstream as a
+    URL inside `file_data`. It is now refused before dispatch.
+  - Responses upstreams receive `file_url` in place of a URL in `file_data`, in
+    message content and tool output.
+  - A Messages URL document is projected as `application/pdf` in place of the
+    invalid `application/`.
+  - A Chat `file` part with both `file_id` and `file_data` previously dropped
+    `file_id`. It is now refused.
+  - Rollback restores each earlier outcome.
+- **Newly accepted inputs:** plain-text documents, document titles and inbound
+  Responses `file_url` were refused and are now accepted. A Messages target
+  previously refused a named document and now carries it as `title`.
+- **Newly refused or retyped inputs:**
+  - A Responses `input_file` with several payloads previously kept `file_data`
+    silently. It is now refused.
+  - A Messages target previously received any URL document as a `url` source,
+    which Messages reads as a PDF. A non-PDF or untyped URL document is now
+    refused before dispatch.
+  - An untyped URL file is now refused for Generate Content targets.
+  - A Responses tool-output `file_url` previously parsed as
+    `application/octet-stream`. It now takes the type of its URL path
+    extension.
+- **Rollback** restores each earlier outcome.
+- **P2** turns current refusals into accepted requests. A client that worked
+  before keeps working. Rollback restores the refusals.
 - No persisted state changes. A canonical reference payload is a new serialized
   form and leaves existing trajectory digests unchanged.
 
 ## Verification
 
 [Protocol conversion tests](../../../apps/bitrouter/src/gateway/model/protocol/tests.rs)
-cover source admission and file round trips;
+cover source admission, plain-text documents, URL media inference, titles and
+file round trips;
 [projection attribute tests](../../../apps/bitrouter/src/tests/model_projection_attributes.rs)
 cover filename projection; and
 [projection admission tests](../../../apps/bitrouter/src/tests/model_projection_admission.rs)
-cover tool-output references. Each proposed phase adds its parse, render and
-refusal cases to these suites in the same change.
+cover tool-output references. Phase P2 adds its parse, render and refusal cases
+to these suites in the same change.

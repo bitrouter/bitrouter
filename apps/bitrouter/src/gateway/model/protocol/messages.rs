@@ -13,6 +13,7 @@
 use crate::gateway::model::conversion::ReportAdmission;
 use crate::gateway::model::protocol::values::{
     extra_value_for_protocol, extras_for_protocol, render_tool_result_output, synthesize_source_id,
+    text_from_base64,
 };
 use bitrouter_ai::protocol::messages::{
     MessagesOutputConfig, MessagesOutputFormat, MessagesRequest, MessagesTool,
@@ -504,6 +505,27 @@ fn parse_anthropic_source(
     Some((media_type, data))
 }
 
+/// Parse a document's plain-text `source` into an inline `text/plain` file.
+/// Canonical inline payloads are base64, so the text is encoded here and
+/// decoded again when a Messages target renders it.
+/// <https://platform.claude.com/docs/en/build-with-claude/citations>
+fn parse_anthropic_text_source(
+    source: Option<&serde_json::Value>,
+) -> Option<(String, DataContent)> {
+    use base64::Engine;
+    let source = source?;
+    if source.get("type").and_then(|t| t.as_str()) != Some("text") {
+        return None;
+    }
+    let text = source.get("data").and_then(|d| d.as_str())?;
+    Some((
+        "text/plain".to_string(),
+        DataContent::Base64 {
+            data: base64::engine::general_purpose::STANDARD.encode(text),
+        },
+    ))
+}
+
 /// Parse the `content` of an Anthropic `tool_result` block into a canonical
 /// [`ToolResultOutput`], honoring the block's `is_error` flag.
 ///
@@ -749,15 +771,24 @@ fn parse_content(value: &serde_json::Value) -> Result<Vec<Content>> {
                         } else {
                             "application/pdf"
                         };
+                        let document = block_type == "document";
                         // An unrepresentable source yields no part; request
                         // ingress admission refuses it before conversion.
-                        if let Some((media_type, data)) =
-                            parse_anthropic_source(block.get("source"), fallback)
-                        {
+                        let parsed =
+                            parse_anthropic_source(block.get("source"), fallback).or_else(|| {
+                                document
+                                    .then(|| parse_anthropic_text_source(block.get("source")))
+                                    .flatten()
+                            });
+                        if let Some((media_type, data)) = parsed {
                             out.push(Content::File {
                                 media_type,
                                 data,
-                                filename: None,
+                                // A document `title` is the canonical filename.
+                                filename: document
+                                    .then(|| block.get("title").and_then(|t| t.as_str()))
+                                    .flatten()
+                                    .map(str::to_string),
                                 // Preserve a block-level `cache_control` breakpoint.
                                 provider_metadata: parse_cache_control(block),
                             });
@@ -953,10 +984,15 @@ fn ingress_admission(
                 if kind != Some("tool_result") {
                     non_tool_seen = true;
                 }
+                // `title` maps to the canonical filename; `context` and
+                // `citations` have no canonical form.
                 if kind == Some("document")
-                    && ["title", "context", "citations"]
+                    && (["context", "citations"]
                         .iter()
                         .any(|key| value.get(*key).is_some_and(|value| !value.is_null()))
+                        || value
+                            .get("title")
+                            .is_some_and(|title| !title.is_null() && !title.is_string()))
                 {
                     report.push_ingress(
                         &ApiProtocol::Messages,
@@ -2056,10 +2092,23 @@ fn render_content_block(c: &Content) -> Option<serde_json::Value> {
         Content::File {
             media_type,
             data,
+            filename,
             provider_metadata,
-            ..
         } => {
             let source = match data {
+                // Base64 sources carry only PDF, so plain text rides a `text`
+                // source. Admission refuses plain text that is not UTF-8.
+                // <https://platform.claude.com/docs/en/build-with-claude/citations>
+                DataContent::Base64 { data } if media_type == "text/plain" => {
+                    match text_from_base64(data) {
+                        Some(text) => serde_json::json!({
+                            "type": "text", "media_type": media_type, "data": text
+                        }),
+                        None => serde_json::json!({
+                            "type": "base64", "media_type": media_type, "data": data
+                        }),
+                    }
+                }
                 DataContent::Base64 { data } => serde_json::json!({
                     "type": "base64", "media_type": media_type, "data": data
                 }),
@@ -2075,6 +2124,13 @@ fn render_content_block(c: &Content) -> Option<serde_json::Value> {
                 "document"
             };
             let mut block = serde_json::json!({ "type": block_type, "source": source });
+            // A document carries the filename as its `title`; admission
+            // refuses a named image.
+            if block_type == "document"
+                && let (Some(filename), Some(fields)) = (filename, block.as_object_mut())
+            {
+                fields.insert("title".to_string(), filename.clone().into());
+            }
             apply_cache_control(&mut block, provider_metadata);
             Some(block)
         }

@@ -3995,21 +3995,19 @@ fn messages_parse_request_rejects_unsigned_thinking_without_erasing_history()
 fn messages_parse_request_refuses_unrepresentable_sources()
 -> crate::gateway::model::error::Result<()> {
     let adapter = adapter_for(ApiProtocol::Messages)?;
-    let sources = [
-        serde_json::json!({"type":"text","media_type":"text/plain","data":"plain words"}),
-        serde_json::json!({"type":"content","content":[{"type":"text","text":"chunk"}]}),
-        serde_json::json!({"type":"file","file_id":"file_011"}),
+    let text = serde_json::json!({"type":"text","media_type":"text/plain","data":"plain words"});
+    let file = serde_json::json!({"type":"file","file_id":"file_011"});
+    let blocks = [
+        serde_json::json!({"type":"document","source":{"type":"content","content":[{"type":"text","text":"chunk"}]}}),
+        serde_json::json!({"type":"document","source":file}),
+        serde_json::json!({"type":"image","source":file}),
+        serde_json::json!({"type":"image","source":text}),
+        serde_json::json!({
+            "type":"tool_result",
+            "tool_use_id":"toolu_1",
+            "content":[{"type":"image","source":file}]
+        }),
     ];
-    let mut blocks = Vec::new();
-    for source in &sources {
-        blocks.push(serde_json::json!({"type":"document","source":source}));
-    }
-    blocks.push(serde_json::json!({"type":"image","source":sources[2]}));
-    blocks.push(serde_json::json!({
-        "type":"tool_result",
-        "tool_use_id":"toolu_1",
-        "content":[{"type":"image","source":sources[2]}]
-    }));
     for block in blocks {
         let body = serde_json::json!({
             "model": "claude",
@@ -5321,8 +5319,7 @@ fn audio_round_trips_through_chat_completions() -> crate::gateway::model::error:
 }
 
 #[test]
-fn unnamed_pdf_file_renders_to_messages_document_block() -> crate::gateway::model::error::Result<()>
-{
+fn pdf_file_renders_to_messages_document_block() -> crate::gateway::model::error::Result<()> {
     let mut prompt = image_file_prompt();
     prompt.messages = vec![Message {
         role: Role::User,
@@ -5336,38 +5333,42 @@ fn unnamed_pdf_file_renders_to_messages_document_block() -> crate::gateway::mode
         }],
     }];
     assert!(required_capabilities(&prompt).contains(&Capability::FileInput));
-    let original = prompt.clone();
-    let report = request_projection_report(ApiProtocol::Messages, &prompt)?;
-    assert_eq!(
-        report.issues[0].reason,
-        crate::gateway::conversion_report::ConversionReason::FileNameOmissionUnclassified
-    );
-    assert_eq!(prompt, original);
+    let req = adapter_for(ApiProtocol::Messages)?.render_request(&prompt)?;
+    let block = &req["messages"][0]["content"][0];
+    assert_eq!(block["type"], "document");
+    assert_eq!(block["title"], "doc.pdf");
+    assert_eq!(block["source"]["media_type"], "application/pdf");
+    assert_eq!(block["source"]["data"], IMG_B64);
     if let Content::File { filename, .. } = &mut prompt.messages[0].content[0] {
         *filename = None;
     }
     let req = adapter_for(ApiProtocol::Messages)?.render_request(&prompt)?;
-    let block = &req["messages"][0]["content"][0];
-    assert_eq!(block["type"], "document");
-    assert_eq!(block["source"]["media_type"], "application/pdf");
-    assert_eq!(block["source"]["data"], IMG_B64);
+    assert!(req["messages"][0]["content"][0].get("title").is_none());
     Ok(())
 }
 
-fn url_pdf_prompt() -> Prompt {
+fn file_prompt(media_type: &str, data: DataContent, filename: Option<&str>) -> Prompt {
     let mut prompt = image_file_prompt();
     prompt.messages = vec![Message {
         role: Role::User,
         content: vec![Content::File {
-            media_type: "application/pdf".to_string(),
-            data: DataContent::Url {
-                url: "https://example.invalid/doc.pdf".to_string(),
-            },
-            filename: None,
+            media_type: media_type.to_string(),
+            data,
+            filename: filename.map(str::to_string),
             provider_metadata: Default::default(),
         }],
     }];
     prompt
+}
+
+fn url_pdf_prompt() -> Prompt {
+    file_prompt(
+        "application/pdf",
+        DataContent::Url {
+            url: "https://example.invalid/doc.pdf".to_string(),
+        },
+        None,
+    )
 }
 
 /// Responses carries a URL file as `file_url`, not inside `file_data`.
@@ -5439,6 +5440,181 @@ fn chat_file_with_id_and_data_is_refused() -> crate::gateway::model::error::Resu
     assert_eq!(
         report.issues[0].reason,
         crate::gateway::conversion_report::ConversionReason::InputContentUnrepresentable
+    );
+    Ok(())
+}
+
+/// A Messages `text` source becomes an inline `text/plain` file and renders
+/// back to Messages as a `text` source, since Messages base64 sources carry only
+/// PDF.
+/// <https://platform.claude.com/docs/en/build-with-claude/citations>
+#[test]
+fn messages_text_document_round_trips() -> crate::gateway::model::error::Result<()> {
+    let adapter = adapter_for(ApiProtocol::Messages)?;
+    let prompt = adapter.parse_request(serde_json::json!({
+        "model": "claude",
+        "max_tokens": 8,
+        "messages": [{"role":"user","content":[{
+            "type":"document",
+            "source":{"type":"text","media_type":"text/plain","data":"plain words"}
+        }]}]
+    }))?;
+    let (media_type, data) = first_file(&prompt);
+    assert_eq!(media_type, "text/plain");
+    assert_eq!(
+        data,
+        &DataContent::Base64 {
+            data: "cGxhaW4gd29yZHM=".to_string()
+        }
+    );
+    let block = &adapter.render_request(&prompt)?["messages"][0]["content"][0];
+    assert_eq!(
+        block["source"],
+        serde_json::json!({"type":"text","media_type":"text/plain","data":"plain words"})
+    );
+    Ok(())
+}
+
+/// Plain text that is not UTF-8 has no Messages `text` source rendering.
+#[test]
+fn non_utf8_text_file_is_refused_for_messages() -> crate::gateway::model::error::Result<()> {
+    let prompt = file_prompt(
+        "text/plain",
+        DataContent::Base64 {
+            data: "//4=".to_string(),
+        },
+        None,
+    );
+    let report = request_projection_report(ApiProtocol::Messages, &prompt)?;
+    assert_eq!(
+        report.issues[0].reason,
+        crate::gateway::conversion_report::ConversionReason::InputContentUnrepresentable
+    );
+    Ok(())
+}
+
+/// An inbound Responses `file_url` carries no media type: it is inferred from
+/// the filename, then the URL path, and is otherwise unknown.
+/// <https://developers.openai.com/api/docs/guides/file-inputs>
+#[test]
+fn responses_file_url_infers_media_type() -> crate::gateway::model::error::Result<()> {
+    let adapter = adapter_for(ApiProtocol::Responses)?;
+    for (part, expected) in [
+        (
+            serde_json::json!({"type":"input_file","file_url":"https://example.invalid/f","filename":"report.pdf"}),
+            "application/pdf",
+        ),
+        (
+            serde_json::json!({"type":"input_file","file_url":"https://example.invalid/t.csv?sig=1"}),
+            "text/csv",
+        ),
+        (
+            serde_json::json!({"type":"input_file","file_url":"https://example.invalid/blob"}),
+            "application/octet-stream",
+        ),
+    ] {
+        let prompt = adapter.parse_request(serde_json::json!({
+            "model": "m",
+            "input": [{"role":"user","content":[part.clone()]}]
+        }))?;
+        let (media_type, data) = first_file(&prompt);
+        assert_eq!(media_type, expected, "{part}");
+        assert_eq!(
+            data,
+            &DataContent::Url {
+                url: part["file_url"].as_str().unwrap_or_default().to_string()
+            }
+        );
+    }
+    Ok(())
+}
+
+/// A Responses `input_file` naming more than one payload is refused rather than
+/// silently keeping one.
+#[test]
+fn responses_file_with_two_payloads_is_refused() -> crate::gateway::model::error::Result<()> {
+    let body = serde_json::json!({
+        "model": "m",
+        "input": [{"role":"user","content":[{
+            "type":"input_file",
+            "file_url":"https://example.invalid/doc.pdf",
+            "file_data":format!("data:application/pdf;base64,{IMG_B64}")
+        }]}]
+    });
+    let Err(ModelError::Incompatible { report }) =
+        adapter_for(ApiProtocol::Responses)?.parse_request(body)
+    else {
+        return Err(ModelError::invalid_request(
+            "conflicting file payload was admitted",
+        ));
+    };
+    assert_eq!(
+        report.issues[0].reason,
+        crate::gateway::conversion_report::ConversionReason::InputContentUnrepresentable
+    );
+    Ok(())
+}
+
+/// Messages URL documents are PDFs, so a URL file of another or unknown type is
+/// refused; only a Responses target accepts an untyped URL file.
+#[test]
+fn non_pdf_url_file_is_refused_for_messages() -> crate::gateway::model::error::Result<()> {
+    for media_type in ["application/octet-stream", "text/csv"] {
+        let prompt = file_prompt(
+            media_type,
+            DataContent::Url {
+                url: "https://example.invalid/blob".to_string(),
+            },
+            None,
+        );
+        let report = request_projection_report(ApiProtocol::Messages, &prompt)?;
+        assert_eq!(
+            report.issues[0].reason,
+            crate::gateway::conversion_report::ConversionReason::InputContentUnrepresentable,
+            "{media_type}"
+        );
+        adapter_for(ApiProtocol::Responses)?.render_request(&prompt)?;
+    }
+    Ok(())
+}
+
+/// A Messages document `title` is the canonical filename, in both directions.
+/// `context` stays refused.
+/// <https://platform.claude.com/docs/en/build-with-claude/citations>
+#[test]
+fn messages_document_title_maps_to_filename() -> crate::gateway::model::error::Result<()> {
+    let adapter = adapter_for(ApiProtocol::Messages)?;
+    let document = serde_json::json!({
+        "type":"document",
+        "title":"report.pdf",
+        "source":{"type":"url","url":"https://example.invalid/doc.pdf"}
+    });
+    let prompt = adapter.parse_request(serde_json::json!({
+        "model": "claude",
+        "max_tokens": 8,
+        "messages": [{"role":"user","content":[document.clone()]}]
+    }))?;
+    let filename = prompt.messages[0].content.iter().find_map(|c| match c {
+        Content::File { filename, .. } => filename.clone(),
+        _ => None,
+    });
+    assert_eq!(filename.as_deref(), Some("report.pdf"));
+    assert_eq!(
+        adapter.render_request(&prompt)?["messages"][0]["content"][0],
+        document
+    );
+    let mut with_context = document;
+    with_context["context"] = serde_json::json!("background");
+    let Err(ModelError::Incompatible { report }) = adapter.parse_request(serde_json::json!({
+        "model": "claude",
+        "max_tokens": 8,
+        "messages": [{"role":"user","content":[with_context]}]
+    })) else {
+        return Err(ModelError::invalid_request("document context was admitted"));
+    };
+    assert_eq!(
+        report.issues[0].reason,
+        crate::gateway::conversion_report::ConversionReason::InputAttributeUnclassified
     );
     Ok(())
 }
@@ -6032,11 +6208,9 @@ fn tool_result_content_round_trips_through_responses() -> crate::gateway::model:
 #[test]
 fn tool_result_content_responses_file_url_round_trips_as_url()
 -> crate::gateway::model::error::Result<()> {
-    // A non-image file delivered by URL renders as `input_file.file_data` =
-    // the URL, and re-parses as a URL-form Media part. The media subtype is not
-    // carried on the wire (a bare URL has no type hint), so it degrades to the
-    // generic `application/octet-stream` — the type still round-trips, only the
-    // subtype is lost, which is the faithful behavior for an untyped URL slot.
+    // A non-image file delivered by URL renders as `input_file.file_url` and
+    // re-parses as a URL-form Media part. The wire carries no media type, so it
+    // is inferred from the URL path extension.
     let output = ToolResultOutput::Content {
         value: vec![ToolResultContentPart::Media {
             media_type: "application/pdf".to_string(),
@@ -6050,13 +6224,13 @@ fn tool_result_content_responses_file_url_round_trips_as_url()
         back,
         ToolResultOutput::Content {
             value: vec![ToolResultContentPart::Media {
-                media_type: "application/octet-stream".to_string(),
+                media_type: "application/pdf".to_string(),
                 data: DataContent::Url {
                     url: "https://example.invalid/report.pdf".to_string(),
                 },
             }],
         },
-        "a URL-form file part round-trips as a URL, degrading only its subtype"
+        "a URL-form file part round-trips as a URL"
     );
     Ok(())
 }
@@ -6065,7 +6239,7 @@ fn tool_result_content_responses_file_url_round_trips_as_url()
 fn tool_result_content_renders_responses_part_array() -> crate::gateway::model::error::Result<()> {
     // The rendered Responses wire carries the multimodal result as a part array:
     // text → input_text, image/* → input_image (image_url), other media →
-    // input_file (file_data). It must NOT collapse to a string.
+    // input_file (file_url for a URL). It must NOT collapse to a string.
     // <https://github.com/vercel/ai/blob/8e650ab809ac47de5d16f26bf544a9a73b0d39a3/packages/openai/src/responses/convert-to-openai-responses-input.ts>
     let output = ToolResultOutput::Content {
         value: vec![
@@ -6107,7 +6281,7 @@ fn tool_result_content_renders_responses_part_array() -> crate::gateway::model::
         format!("data:image/png;base64,{IMG_B64}")
     );
     assert_eq!(parts[2]["type"], "input_file");
-    assert_eq!(parts[2]["file_data"], "https://example.invalid/a.pdf");
+    assert_eq!(parts[2]["file_url"], "https://example.invalid/a.pdf");
     Ok(())
 }
 

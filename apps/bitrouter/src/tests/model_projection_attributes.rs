@@ -224,7 +224,10 @@ fn file_names_are_preserved_or_reported_as_unclassified_omissions() -> TestResul
         for (protocol, adapter) in adapters() {
             let keeps_name = (protocol == ApiProtocol::Responses
                 && !media_type.starts_with("image/"))
-                || (protocol == ApiProtocol::ChatCompletions && media_type == "application/pdf");
+                || (matches!(
+                    protocol,
+                    ApiProtocol::ChatCompletions | ApiProtocol::Messages
+                ) && media_type == "application/pdf");
             if keeps_name {
                 assert!(
                     adapter
