@@ -14,7 +14,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   attempt's validated terminal, as one of `stop`, `length`, `tool_calls`,
   `content_filter`, `error` or `other`, or `null` when none was observed.
 
+- More file input forms are accepted:
+  - Messages plain-text documents (`source.type: text`), which Messages targets
+    receive back as `text` sources.
+  - Messages document `title`, carried as the filename to Chat and Responses
+    targets. A filename reaching a Messages target becomes the document `title`.
+  - Inbound Responses `input_file.file_url`, typed from the filename or URL path
+    extension.
+
+  See [file inputs](specs/behavior/gateway/file-inputs.md).
+
 ### Changed
+
+- File inputs a target cannot carry are refused before dispatch:
+  - a Responses `input_file` with more than one payload
+  - a non-PDF or untyped URL document bound for Messages
+  - an untyped URL file bound for Generate Content
+- A Responses tool-output URL file now reaches the upstream as `file_url`.
 
 - Executions submissions, replay status and receipts use `executions/1.0.0-beta.2`.
   Read the receipt by the original execution ID after an interrupted stream.
@@ -36,6 +52,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   reply keeps ownership; an error or 15 seconds without a reply fences dispatch
   and the gateway exits non-zero for its supervisor to restart, instead of
   running on and returning 503 to every tenant request.
+- File inputs no longer lose data silently. Messages `document` and `image`
+  sources other than `base64` and `url` (`text`, `content`, `file`) are refused
+  with `model_conversion_incompatible` instead of being sent as empty data, as
+  is a Chat `file` part naming both `file_id` and `file_data`. URL documents
+  reach Responses upstreams as `file_url`, are refused for Chat upstreams, and
+  a Messages URL document is typed `application/pdf`. See
+  [file inputs](specs/behavior/gateway/file-inputs.md).
 
 ## [1.0.0-beta.1]
 

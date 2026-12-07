@@ -535,6 +535,18 @@ pub fn request_admission(prompt: &Prompt, protocol: &ApiProtocol) -> ConversionR
                 }
             }
             if let Content::File {
+                media_type, data, ..
+            } = content
+                && file_payload_unrepresentable(protocol, media_type, data)
+            {
+                report.push_projection(
+                    protocol,
+                    location,
+                    ConversionReason::InputContentUnrepresentable,
+                    ConversionEffect::TaskSemantics,
+                );
+            }
+            if let Content::File {
                 media_type,
                 filename: Some(_),
                 ..
@@ -545,6 +557,10 @@ pub fn request_admission(prompt: &Prompt, protocol: &ApiProtocol) -> ConversionR
                         !media_type.starts_with("image/") && !media_type.starts_with("audio/")
                     }
                     ApiProtocol::Responses => !media_type.starts_with("image/"),
+                    // A Messages document carries the filename as its `title`.
+                    ApiProtocol::Messages => {
+                        !media_type.starts_with("image/") && !media_type.starts_with("audio/")
+                    }
                     _ => false,
                 };
                 if !retains_name {
@@ -565,9 +581,13 @@ pub fn request_admission(prompt: &Prompt, protocol: &ApiProtocol) -> ConversionR
                     let refused = match protocol {
                         ApiProtocol::Decisions => true,
                         ApiProtocol::Responses => false,
-                        ApiProtocol::ChatCompletions => {
-                            matches!(value, ToolResultContentPart::FileId { .. })
-                        }
+                        ApiProtocol::ChatCompletions => match value {
+                            ToolResultContentPart::FileId { .. } => true,
+                            ToolResultContentPart::Media { media_type, data } => {
+                                chat_file_lacks_url_form(media_type, data)
+                            }
+                            ToolResultContentPart::Text { .. } => false,
+                        },
                         ApiProtocol::Messages => match value {
                             ToolResultContentPart::Text { .. } => false,
                             ToolResultContentPart::Media { media_type, .. } => {
@@ -607,6 +627,45 @@ pub fn request_admission(prompt: &Prompt, protocol: &ApiProtocol) -> ConversionR
         }
     }
     report
+}
+
+/// Whether the target protocol has no wire form for a message-content file
+/// payload:
+/// - Chat Completions has no URL document (see [`chat_file_lacks_url_form`]).
+/// - Messages URL documents are PDFs, and plain text must be UTF-8 to ride a
+///   `text` source.
+/// - Only Responses accepts a URL file of unknown type.
+///
+/// <https://platform.claude.com/docs/en/build-with-claude/pdf-support>
+fn file_payload_unrepresentable(
+    protocol: &ApiProtocol,
+    media_type: &str,
+    data: &bitrouter_ai::types::DataContent,
+) -> bool {
+    use bitrouter_ai::types::DataContent;
+    match (protocol, data) {
+        (ApiProtocol::Responses, _) => false,
+        (ApiProtocol::ChatCompletions, _) => chat_file_lacks_url_form(media_type, data),
+        (ApiProtocol::Messages, DataContent::Url { .. }) => {
+            !media_type.starts_with("image/") && media_type != "application/pdf"
+        }
+        (ApiProtocol::Messages, DataContent::Base64 { data }) => {
+            media_type == "text/plain"
+                && crate::gateway::model::protocol::values::text_from_base64(data).is_none()
+        }
+        (_, DataContent::Url { .. }) => media_type == "application/octet-stream",
+        (_, DataContent::Base64 { .. }) => false,
+    }
+}
+
+/// Chat Completions `file` parts carry inline `file_data` or a `file_id`, never
+/// a URL, so a URL document has no Chat rendering. Images and audio keep their
+/// own part types.
+/// <https://developers.openai.com/api/docs/guides/file-inputs?api-mode=chat>
+fn chat_file_lacks_url_form(media_type: &str, data: &bitrouter_ai::types::DataContent) -> bool {
+    matches!(data, bitrouter_ai::types::DataContent::Url { .. })
+        && !media_type.starts_with("image/")
+        && !media_type.starts_with("audio/")
 }
 
 fn history_refusal(

@@ -449,6 +449,19 @@ fn ingress_admission(
                         ConversionReason::UnclassifiedInputContent,
                         ConversionEffect::Unknown,
                     ))
+                } else if part.get("type").and_then(serde_json::Value::as_str) == Some("file")
+                    && part.get("file").is_some_and(|file| {
+                        ["file_id", "file_data"]
+                            .iter()
+                            .all(|key| file.get(*key).is_some_and(|value| !value.is_null()))
+                    })
+                {
+                    // The canonical part carries one payload; dropping the
+                    // reference would silently change which file is read.
+                    Some((
+                        ConversionReason::InputContentUnrepresentable,
+                        ConversionEffect::TaskSemantics,
+                    ))
                 } else if system && !matches!(parsed, Some(Content::Text { .. })) && !empty_text {
                     Some((
                         ConversionReason::InputContentUnrepresentable,

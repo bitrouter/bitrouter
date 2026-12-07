@@ -138,6 +138,7 @@ confer native consent or workspace authority. Keep those boundaries with
 
 ## Related behavior
 
+- [File inputs](file-inputs.md)
 - [Configuration-state comparison](configuration-state.md)
 - [Compiled extensions and request checks](extensions.md)
 - [Observation and export](observability.md)

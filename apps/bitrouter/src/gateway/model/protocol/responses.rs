@@ -18,7 +18,8 @@
 use crate::gateway::model::conversion::ReportAdmission;
 use crate::gateway::model::protocol::values::{
     data_from_url, data_to_url, extra_value_for_protocol, extras_for_protocol,
-    parse_untyped_tool_result, render_tool_result_output, synthesize_source_id,
+    media_type_from_path, parse_untyped_tool_result, render_tool_result_output,
+    synthesize_source_id,
 };
 use bitrouter_ai::protocol::responses::{
     ResponsesReasoningConfig, ResponsesRequest, ResponsesText, ResponsesTextFormat, ResponsesTool,
@@ -38,10 +39,11 @@ use crate::gateway::model::protocol::{
 use crate::gateway::model::stream::{SseFrame, StreamError};
 use crate::gateway::model::target::ModelTarget;
 use bitrouter_ai::types::{
-    ApiProtocol, Content, FinishReason, GenerateResult, GenerationParams, Message, NativeReasoning,
-    Prompt, ProviderMetadata, ReasoningTextKind, ResponseFormat, ResponseOutputCommitment, Role,
-    Source, StreamPart, Tool, ToolCallBoundary, ToolChoice, ToolResultContentPart,
-    ToolResultOutput, Usage, UsageOrigin, provider_namespace, set_provider_metadata,
+    ApiProtocol, Content, DataContent, FinishReason, GenerateResult, GenerationParams, Message,
+    NativeReasoning, Prompt, ProviderMetadata, ReasoningTextKind, ResponseFormat,
+    ResponseOutputCommitment, Role, Source, StreamPart, Tool, ToolCallBoundary, ToolChoice,
+    ToolResultContentPart, ToolResultOutput, Usage, UsageOrigin, provider_namespace,
+    set_provider_metadata,
 };
 
 const GATEWAY_CONTINUATION_PREFIX: &str = "brc_";
@@ -1574,20 +1576,62 @@ fn parse_responses_part(part: &serde_json::Value) -> Option<Content> {
             })
         }
         "input_file" => {
-            let file_data = part.get("file_data").and_then(|d| d.as_str())?;
-            let (media_type, data) = data_from_url(file_data);
+            let filename = part
+                .get("filename")
+                .and_then(|f| f.as_str())
+                .map(str::to_string);
+            let (media_type, data) = parse_input_file_payload(part, filename.as_deref())?;
             Some(Content::File {
-                media_type: media_type.unwrap_or_else(|| "application/octet-stream".to_string()),
+                media_type,
                 data,
-                filename: part
-                    .get("filename")
-                    .and_then(|f| f.as_str())
-                    .map(str::to_string),
+                filename,
                 provider_metadata: ProviderMetadata::new(),
             })
         }
         _ => None,
     }
+}
+
+/// Parse the inline or URL payload of an `input_file` part. `file_data` is a
+/// `data:` URL; `file_url` carries no media type, so it is inferred from the
+/// filename, then the URL path, and is otherwise `application/octet-stream`.
+/// A `file_id`-only part has no canonical payload and yields `None`.
+/// <https://developers.openai.com/api/docs/guides/file-inputs>
+fn parse_input_file_payload(
+    part: &serde_json::Value,
+    filename: Option<&str>,
+) -> Option<(String, DataContent)> {
+    let (media_type, data) = match part.get("file_data").and_then(|d| d.as_str()) {
+        Some(file_data) => data_from_url(file_data),
+        None => {
+            let url = part.get("file_url").and_then(|u| u.as_str())?;
+            let media_type = filename
+                .and_then(media_type_from_path)
+                .or_else(|| media_type_from_path(url))
+                .map(str::to_string);
+            (
+                media_type,
+                DataContent::Url {
+                    url: url.to_string(),
+                },
+            )
+        }
+    };
+    Some((
+        media_type.unwrap_or_else(|| "application/octet-stream".to_string()),
+        data,
+    ))
+}
+
+/// The mutually exclusive payload fields of an `input_file` part.
+const INPUT_FILE_PAYLOADS: [&str; 3] = ["file_id", "file_data", "file_url"];
+
+/// Count the payload fields an `input_file` / `input_image` part sets; a part
+/// carries exactly one.
+fn payload_count(part: &serde_json::Value, keys: &[&str]) -> usize {
+    keys.iter()
+        .filter(|key| part.get(**key).is_some_and(|value| !value.is_null()))
+        .count()
 }
 
 /// Parse a Responses `output_text` part's `annotations[]` into canonical
@@ -2063,12 +2107,28 @@ fn ingress_admission(
                 if let Some(content) = value.get("content").filter(|value| !value.is_null()) {
                     if let Some(parts) = content.as_array() {
                         for (block, part) in parts.iter().enumerate() {
-                            if parse_responses_part(part).is_none() {
+                            let refusal = if parse_responses_part(part).is_none() {
+                                Some((
+                                    ConversionReason::UnclassifiedInputContent,
+                                    ConversionEffect::Unknown,
+                                ))
+                            } else if part.get("type").and_then(serde_json::Value::as_str)
+                                == Some("input_file")
+                                && payload_count(part, &INPUT_FILE_PAYLOADS) > 1
+                            {
+                                Some((
+                                    ConversionReason::InputContentUnrepresentable,
+                                    ConversionEffect::TaskSemantics,
+                                ))
+                            } else {
+                                None
+                            };
+                            if let Some((reason, effect)) = refusal {
                                 report.push_ingress(
                                     &ApiProtocol::Responses,
                                     ConversionLocation::InputContent { item, block },
-                                    ConversionReason::UnclassifiedInputContent,
-                                    ConversionEffect::Unknown,
+                                    reason,
+                                    effect,
                                 );
                             }
                         }
@@ -2091,23 +2151,9 @@ fn ingress_admission(
                                 ConversionEffect::Unknown,
                             ))
                         } else if match part.get("type").and_then(serde_json::Value::as_str) {
-                            Some("input_file") => {
-                                ["file_id", "file_data", "file_url"]
-                                    .iter()
-                                    .filter(|key| {
-                                        part.get(**key).is_some_and(|value| !value.is_null())
-                                    })
-                                    .count()
-                                    > 1
-                            }
+                            Some("input_file") => payload_count(part, &INPUT_FILE_PAYLOADS) > 1,
                             Some("input_image") => {
-                                ["file_id", "image_url"]
-                                    .iter()
-                                    .filter(|key| {
-                                        part.get(**key).is_some_and(|value| !value.is_null())
-                                    })
-                                    .count()
-                                    > 1
+                                payload_count(part, &["file_id", "image_url"]) > 1
                             }
                             _ => false,
                         } {
@@ -3073,9 +3119,16 @@ fn render_message_items(m: &Message) -> Vec<serde_json::Value> {
                     }
                     image
                 } else {
-                    let mut file = serde_json::json!({
-                        "type": "input_file", "file_data": data_to_url(data, media_type)
-                    });
+                    // A URL rides `file_url`; inline bytes ride `file_data`.
+                    // <https://developers.openai.com/api/docs/guides/file-inputs>
+                    let mut file = match data {
+                        DataContent::Url { url } => {
+                            serde_json::json!({ "type": "input_file", "file_url": url })
+                        }
+                        DataContent::Base64 { .. } => serde_json::json!({
+                            "type": "input_file", "file_data": data_to_url(data, media_type)
+                        }),
+                    };
                     if let Some(name) = filename {
                         file["filename"] = serde_json::Value::String(name.clone());
                     }
@@ -3219,13 +3272,15 @@ fn render_responses_tool_output_part(part: &ToolResultContentPart) -> serde_json
                     "type": "input_image", "image_url": data_to_url(data, media_type)
                 })
             } else {
-                // The reference renders a `url`-form file as `file_url` and a
-                // `data`-form file as `file_data`; `to_url` already collapses
-                // inline bytes into a `data:` URL, so both land in `file_data`
-                // here — a value the Responses wire accepts for either form.
-                serde_json::json!({
-                    "type": "input_file", "file_data": data_to_url(data, media_type)
-                })
+                // A URL rides `file_url`; inline bytes ride `file_data`.
+                match data {
+                    DataContent::Url { url } => {
+                        serde_json::json!({ "type": "input_file", "file_url": url })
+                    }
+                    DataContent::Base64 { .. } => serde_json::json!({
+                        "type": "input_file", "file_data": data_to_url(data, media_type)
+                    }),
+                }
             }
         }
         ToolResultContentPart::FileId { media_type, id } => {
@@ -3286,17 +3341,10 @@ fn parse_responses_tool_output_part(part: &serde_json::Value) -> Option<ToolResu
                     id: id.to_string(),
                 });
             }
-            // The data form carries `file_data` (a `data:` URL); the url form
-            // carries `file_url`. Either resolves through the shared parser.
-            let payload = part
-                .get("file_data")
-                .or_else(|| part.get("file_url"))
-                .and_then(|d| d.as_str())?;
-            let (media_type, data) = data_from_url(payload);
-            Some(ToolResultContentPart::Media {
-                media_type: media_type.unwrap_or_else(|| "application/octet-stream".to_string()),
-                data,
-            })
+            // Tool output carries no filename (ingress refuses one), so a
+            // `file_url` media type comes from the URL path alone.
+            let (media_type, data) = parse_input_file_payload(part, None)?;
+            Some(ToolResultContentPart::Media { media_type, data })
         }
         _ => None,
     }

@@ -48,6 +48,42 @@ pub(crate) fn data_to_url(data: &DataContent, media_type: &str) -> String {
     }
 }
 
+/// Infer an IANA media type from the extension of a file name or URL path, for
+/// wire forms that carry a file without its type.
+pub(crate) fn media_type_from_path(path: &str) -> Option<&'static str> {
+    let name = path.split(['?', '#']).next()?.rsplit('/').next()?;
+    let (_, extension) = name.rsplit_once('.')?;
+    let media_type = match extension.to_ascii_lowercase().as_str() {
+        "pdf" => "application/pdf",
+        "txt" => "text/plain",
+        "md" => "text/markdown",
+        "csv" => "text/csv",
+        "html" | "htm" => "text/html",
+        "json" => "application/json",
+        "xml" => "application/xml",
+        "doc" => "application/msword",
+        "docx" => "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        "xlsx" => "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        "pptx" => "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+        "png" => "image/png",
+        "jpg" | "jpeg" => "image/jpeg",
+        "gif" => "image/gif",
+        "webp" => "image/webp",
+        _ => return None,
+    };
+    Some(media_type)
+}
+
+/// Decode inline base64 bytes as UTF-8 text, for wire forms that carry plain
+/// text documents as text rather than bytes.
+pub(crate) fn text_from_base64(data: &str) -> Option<String> {
+    use base64::Engine;
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(data)
+        .ok()?;
+    String::from_utf8(bytes).ok()
+}
+
 /// Decode the existing URL-or-data-URI representation without changing its
 /// historical fallback to a URL for other inputs.
 pub(crate) fn data_from_url(value: &str) -> (Option<String>, DataContent) {
