@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Delegated Executions recovery.** An audit reader issued for the submitting
+  principal can now fence that principal's executions as well as read them,
+  including after the submitting credential is revoked or the tenant is
+  suspended. It still cannot submit. [Executions](specs/protocol/executions/README.md#operations-and-authority)
+
 ## [1.0.0-beta.2]
 
 ### Gateway core and BRO

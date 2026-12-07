@@ -56,6 +56,22 @@ policy use additionally requires a current execution grant on those resources.
 A known ID, cursor or deployment reference grants no access. An audit reader
 can be delegated access to a specific owner's facts. Each read credential must
 resolve to exactly one owner namespace for these paths; refuse ambiguous scope.
+
+**Delegated recovery.** An installation administrator issues an audit-reader
+access credential (Control `{"kind":"audit_reader"}`) for one tenant and the
+submitting `principal_id`. That credential resolves to exactly that owner
+namespace and can perform status reads and fences for its executions by ID.
+It cannot submit, and it cannot reach another principal's IDs, which appear as
+`404`. Its authority does not depend on the owner's other credentials or on
+the tenant lifecycle. It keeps working after the submitting credential is
+revoked and while the tenant is `suspended` or `deleting`, so a service can
+settle outstanding work for an owner it is shutting off. The administrator
+can issue the reader before or after suspending the tenant. A fence by the reader
+has the ordinary fence semantics: it prevents a first admission that has not
+happened and otherwise returns the original state. Revoking or expiring the
+reader ends the delegation. Bound credentials keep the ordinary rules:
+fencing needs current submit authority, and a revoked credential or inactive
+tenant is refused.
 The feed applies the same boundary as per-ID reads, so two principals' locally
 identical IDs cannot collide in a page. Clients cannot set the owner in the body.
 
@@ -413,4 +429,4 @@ error status nor a missing terminal event grants permission to submit a second I
 
 Project ID: `executions`
 
-Coverage: [HTTP SDK contract](../../../crates/bitrouter-sdk/tests/executions_http.rs), [admission fingerprint compatibility](../../../apps/bitrouter/src/tenancy/executions/wire.rs), [gateway delivery and restart recovery](../../../apps/bitrouter/src/tenancy/tests/execution/receipts/named.rs), [output and failure evidence with pre-upgrade recovery](../../../apps/bitrouter/src/tenancy/tests/execution/receipts/named/attribution.rs), and [a Control-published singleton target](../../../apps/bitrouter/src/tenancy/tests/resources/pinned_attribution.rs).
+Coverage: [HTTP SDK contract](../../../crates/bitrouter-sdk/tests/executions_http.rs), [admission fingerprint compatibility](../../../apps/bitrouter/src/tenancy/executions/wire.rs), [gateway delivery and restart recovery](../../../apps/bitrouter/src/tenancy/tests/execution/receipts/named.rs), [output and failure evidence with pre-upgrade recovery](../../../apps/bitrouter/src/tenancy/tests/execution/receipts/named/attribution.rs), [delegated recovery by an audit reader](../../../apps/bitrouter/src/tenancy/tests/execution/receipts/named/delegated.rs), and [a Control-published singleton target](../../../apps/bitrouter/src/tenancy/tests/resources/pinned_attribution.rs).
