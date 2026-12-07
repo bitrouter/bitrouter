@@ -37,7 +37,7 @@ retains workspace context and agent state in its local home.
 
 | Component | Responsibility |
 | --- | --- |
-| `bitrouter-ai` | Public types, intrinsic validation, explicit stream endings and bounded framing; optional default-off Axum integration |
+| `bitrouter-ai` | Public types, intrinsic validation and explicit stream endings; optional schema definitions |
 | `bitrouter-sdk` | Pooled HTTP transport, caller-scoped dispatch, bounded JSON/SSE decoding, protected management and evidence reads |
 | `bitrouter` | Authentication and resource authority, encrypted immutable configuration, routing, execution custody, technical evidence and durable recovery |
 | Consumer service | External identity, business roles, prices, credits, payments, public API compatibility and reconciliation against execution identities |
@@ -142,8 +142,8 @@ copying. Immutable resource artifacts and hidden ordinary child projections keep
 their representation; the complete persisted plaintext still has a 1 MiB limit.
 
 Effect eligibility is checked separately from grant-only reads. Revision
-activation, queued admission, cached execution, provider arm, continuation,
-counting and OAuth effects consult current route-key protection. The authority
+activation, queued admission, cached execution, provider arm, continuation
+and OAuth effects consult current route-key protection. The authority
 guard spans the final check and arm, so publication acknowledgement prevents new
 eligible arms. Already-armed work keeps its terminal obligation. Operational
 state is process-local, intended for one owning instance, and cannot provide a
@@ -158,7 +158,7 @@ refund that timestamp; arming rechecks authority without charging again. Exact
 budget independent of the profile's RPM ceiling. When that budget is full, the
 gateway refuses new charges and preserves the live window.
 
-Manifest observation takes one synchronous read snapshot for all candidates.
+Admission-profile observation takes one synchronous read snapshot for all candidates.
 Its optional read-only group association shares the same counter namespace but
 does not enable rate admission or acquire another member's circuit probe. Reads
 do not allocate windows or reconstruct them from receipts. No lock crosses I/O.
@@ -172,26 +172,31 @@ queue loss or export failure cannot change admission, receipts or recovery.
 
 ## Client dispatch
 
-A `GatewayClient` owns the shared connection pool. Its
-`tenant(bearer, &binding)` helper binds one credential and all seven validated
-capability headers per call, without changing the pool's default credential.
-Chat Completions, Messages and Responses support JSON/SSE; Decisions uses JSON.
+Construct a `GatewayClient` with the gateway origin and issued tenant bearer.
+Ordinary native methods use that credential and the tenant's active configuration
+or authorized file-catalog route. Chat Completions, Messages and Responses
+support JSON/SSE; Decisions uses JSON. The retired capability-binding helper and
+its routing headers are not supported by current ingress.
 The transport can select HTTP/1.1 or feature-gated HTTP/2 prior knowledge. It
 does not probe another protocol or replay inference after an uncertain result.
 
 Discovery describes available facilities; live service authority is still
 checked for each attempt. Keep admitted execution identity separately from
 caller correlation. A trusted `not_started` refusal is different from unknown
-delivery. Query the original execution with current authority after a lost
-response; a missing receipt is not proof that provider work never ran.
-Management writes instead recover by their original stable operation ID.
+delivery. For caller-addressed inference, submit with the
+[Executions API](../../protocol/executions/README.md) and recover by the original
+scoped caller ID with current authority. Ordinary native calls do not provide
+that caller-addressed recovery guarantee. A missing receipt is not proof that
+provider work never ran. Management writes instead recover by their original
+stable operation ID.
 See the [SDK usage guide](../../../crates/bitrouter-sdk/README.md) for concrete types,
 transport limits and response metadata.
 
 ## Execution ownership
 
-An admitted invocation receives a fresh execution identity and one receipt owner
-in the existing execution registry. The owner binds the installation, tenant,
+An admitted invocation has one execution identity and receipt owner in the
+existing execution registry. Ordinary native calls allocate a fresh identity;
+caller-addressed submissions retain their scoped caller ID and replay rules. The owner binds the installation, tenant,
 principal, correlation and immutable configuration revision. Reusing a correlation
 identifier creates another execution; it never deduplicates inference.
 
@@ -201,8 +206,10 @@ provider work, required finalization or durable receipt work remains unsettled.
 The existing task tracker owns preparation, stream polling and rendering. Returned
 bodies use bounded, revocable handoffs rather than retaining the execution owner.
 
-Each invocation permits at most eight actual model attempts. A private permit is
-reserved before upstream request authentication and armed only after the last current-authority
+Strict dispatch permits at most eight actual model attempts. Explicit ordered
+selection and file-catalog dispatch use the configured `tenancy.ordered_attempt_limit`,
+which defaults to eight and can be raised to 64. A private permit is reserved
+before upstream request authentication and armed only after the last current-authority
 check binds the actual authenticated request. Attempt facts preserve the configured
 provider identifier, exact retained target and configured credential slot. They
 exclude credential secrets, raw account labels, prompts and model output.
@@ -216,10 +223,11 @@ unsupported evidence cannot be repaired by canonical defaults. A local output
 failure does not erase a provider completion already observed and validated.
 
 The sole authority writer persists an immutable terminal candidate through its
-existing transaction custody. Connected JSON success and the final SSE success
-signal wait for acknowledged receipt commit. Earlier provisional stream frames,
-including protocol finish metadata, do not assert durable completion. The final
-delivery signal remains in the caller's actual body poll.
+existing transaction custody. Provider output and durable completion are separate
+facts. Caller-addressed Executions flushes native terminal output before receipt
+persistence, then emits the committed receipt. The terminal output alone does
+not assert durable completion. Native endpoints retain their own protocol
+termination behavior; consumers needing a recoverable receipt use Executions.
 
 HTTP continuation publication and receipt persistence have separate obligations.
 A committed receipt cannot prove that continuation cleanup succeeded. Only the
@@ -346,13 +354,10 @@ unchanged or temporarily increase writes. Admission uses a fresh volume free-spa
 probe plus outstanding physical write estimates; maintenance retains its own
 write custody and cannot manufacture free-space credit from a predicted ratio.
 
-With tenancy enabled, the native execution journal shares the database's physical
-write budget. Journal appends use ordinary capacity; a refused append retains
-recovery responsibility and cannot establish a clean stopped owner. Recording a
-valid stopped-owner proof uses maintenance capacity. Native terminal appends have
-no separate completion reservation guarantee. Gateway receipt completion retains
-its existing protected maintenance path. Without tenancy, native storage keeps
-its existing behavior.
+BRO stores its local checkpoints independently of the gateway database. Its
+thread history and tool effects do not share the gateway's receipt storage or
+physical write budget. Gateway receipt completion retains its own protected
+maintenance path.
 
 The database lease excludes cooperating writers to that database, not other
 users of the filesystem. Concurrent external consumption, filesystem metadata,
@@ -403,12 +408,14 @@ without per-tenant labels, backlog queries or another worker.
 
 ## Reading evidence
 
-The protected control listener exposes the existing execution and correlation
-GET operations. Reads require current tenant-wide receipt authority or a
-separately issued audit credential. They verify installation and tenant ownership,
-use bounded pagination, and recheck authorization after waits. Responses use
-`Cache-Control: no-store`. A missing receipt is never proof that no model call
-occurred.
+Caller-addressed execution status and receipts use
+`GET /v1beta/executions/{id}` on the inference listener. The optional audit feed
+uses the same collection with bounded pagination. Reads require current owner
+or delegated audit authority and recheck it after waits. Responses use
+`Cache-Control: no-store`. These paths recover named submissions, not arbitrary
+ordinary-native execution or correlation IDs. A missing receipt is never proof
+that no model call occurred. The retired Control receipt/evidence GETs are not
+available; see the [Executions contract](../../protocol/executions/README.md).
 
 ## Native usage evidence
 
@@ -450,18 +457,17 @@ These controls remain process-local. Resource, receipt and evidence reads
 recheck current scope after waits; telemetry is diagnostic and never substitutes
 for the durable receipt or grants execution authority.
 
-Ordered per-call canonical defaults use a closed body object and a digest in
-selection identity. Ingress validates and removes the object before protocol
-parsing; immutable route-cache entries never hold per-call defaults. Merge the
-nine fields into canonical parameters before retained fallback defaults and
-policy validation. Typed null and empty stop preserve default filling, while
-opaque source extras block canonical promotion. Send authority requires the exact
-execution binding and its declared enforcement mode.
+Generation parameters use their native request fields and retained
+route/configuration defaults. Ingress rejects retired routing headers and
+reserved BitRouter body members, including `bitrouter_generation_defaults`,
+before provider work. A per-call option does not mutate the retained route
+cache or grant authority. Historical selection digests remain evidence of their
+original records; they do not enable a retired per-call defaults object.
 
 ## Related behavior
 
 - [Request evidence and model Policy evaluation](evidence-learning.md)
-- [Owned OAuth and controlled input counting](tenancy-auxiliary.md)
+- [Owned OAuth and retained auxiliary evidence](tenancy-auxiliary.md)
 - [Tenant routing runtime](tenant-routing.md)
 
 Project ID: `tenancy`

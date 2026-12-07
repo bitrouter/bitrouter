@@ -1,9 +1,10 @@
-# Owned OAuth and controlled input counting
+# Owned OAuth and retained auxiliary evidence
 
-These consumers extend the existing execution owner and authority transaction
-actor. They add no public endpoint, public authority type, service or Cargo
-feature. Dispatch and strict receipts require the opt-in, single-instance Unix SQLite
-profile and live authority, storage and admission fences. See the
+Owned OAuth extends the existing execution owner and authority transaction
+actor. It adds no separate public endpoint, public authority type, service or
+Cargo feature. Dispatch requires the opt-in, single-process tenant service and
+live authority, storage and admission fences. The service supports file-backed
+SQLite on Unix and PostgreSQL with `db-postgres`. See the
 [tenancy API](../../protocol/control/README.md#tenant-administration) for public formats.
 Functional behavior does not itself establish performance qualification.
 
@@ -15,20 +16,19 @@ and client ID. Production accepts only the existing registration values; tests
 use an explicit loopback exception. No provider-name lookup, host credential file
 or ambient auth plugin can supply a missing owned credential.
 
-Migration 037 adds encrypted live credential slots and private auxiliary receipt
-facts. The retained resource revision describes the immutable seed lineage. The
+Encrypted live credential slots and private auxiliary receipt facts retain
+the credential lineage. The resource revision describes the immutable seed. The
 live slot carries a monotonic generation and Ready, RefreshStarted or quarantined
 state. Reimporting an identical seed preserves the live generation and ciphertext;
 it cannot restore a missing slot or replace another revision occupying that slot.
 Startup authenticates both the encrypted token and its retained resource lineage.
 
-The current OAuth consumer supports retained HTTP Messages routes to Claude Code,
+The current OAuth consumer supports retained native Messages routes to Claude Code,
 with one candidate per selected chain and no learned policy or passthrough headers.
 Reserved auth and Claude Code headers cannot be overridden by fixed header rules.
-Native Generation OAuth remains unsupported and is rejected before provider I/O.
-Static native Messages requests keep their existing behavior. The native OAuth
-refusal is a remaining integration boundary, not evidence that all provider
-profiles are complete.
+Ordinary `/v1/messages` requests use that consumer after tenant admission.
+Explicit ordered deployment selection rejects OAuth before provider I/O. Other
+protocols and arbitrary OAuth registrations remain outside this consumer.
 
 Every refresh belongs to the original execution and exact credential generation.
 Current permissions are checked after credential reads and immediately before
@@ -49,23 +49,20 @@ admission independently of retained slot count.
 Invalid responses and ambiguous sends cannot trigger another refresh. SQL
 uncertainty retains the real owner and its database file lease.
 
-## Controlled input counting
+## Historical input-count evidence
 
-The current counting consumer is native Generation through one fixed Responses
-candidate using static credentials, with no learned policy or passthrough headers.
-It rejects server-managed continuation references and OAuth. The initial count,
-optional context reduction and optional second count stay within the original
-execution, candidate and credential identity.
+The gateway retains validation and read compatibility for input-count facts in
+existing terminal receipts. Their version-2 envelope binds at most two ordered
+observations to the original credential, candidate and prompt/request digests.
+Known counts, explicit rejections, unsent work and unknown outcomes remain
+distinct. Reading or validating those records does not repeat the count request.
 
-The private count proof binds the prompt and actual outbound request. Model send
-requires the exact counted prompt, even if an embedding caller omits the public
-counting extension. A context rebuild must reduce the original history and is
-counted again before dispatch; it cannot substitute an unrelated conversation.
-The expected generation request uses the same streaming choice as the actual
-executor, including native stream observation. Count payloads omit
-generation-only stream fields while the proof still binds the complete
-authenticated generation request. Current authority and the original deadline
-remain necessary after every wait.
+The current execution pipeline does not run automatic input counting, context
+reduction or a second count. Retained configuration fields and historical facts
+do not enable those operations. A profiled target requiring
+`input_token_counting` is rejected. See the
+[retained evidence validator](../../../apps/bitrouter/src/tenancy/receipts/auxiliary/count.rs)
+and [profiled-target validation](../../../apps/bitrouter/src/tenancy/resources/execution.rs).
 
 ## SQLite transaction ownership
 
@@ -87,9 +84,9 @@ provider/transaction retry, new queue or renewed timeout participates.
 
 ## Receipts and cleanup
 
-Refresh and counting facts occupy mutually exclusive, bounded auxiliary state in
-the existing receipt owner. They do not create model attempts or invent model
-token usage. Auxiliary facts are committed with the terminal receipt; reads and
+Current refresh facts and historical count facts occupy mutually exclusive,
+bounded auxiliary state. They do not create model attempts or invent model
+token usage. Refresh facts are committed with the terminal receipt; reads and
 startup inventory validate the immutable digest and unknown-work projection.
 Started refreshes without a terminal receipt and later unknown terminal receipts
 share one capacity entry for their execution.

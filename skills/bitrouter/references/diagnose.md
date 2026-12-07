@@ -7,7 +7,7 @@ Real diagnostic flow against the v1 binary. There is no `bro doctor` — diagnos
 ## First six checks
 
 ```bash
-bro --version                           # 1. installed?
+bitrouter --version                         # 1. gateway installed?
 bitrouter status                              # 2. daemon running?
 bitrouter providers list                      # 3. providers configured + active?
 bitrouter providers check <id>                # 3b. endpoint answers its model list?
@@ -16,7 +16,8 @@ bitrouter route openai/gpt-4o                 # 5. one specific model resolves?
 tail -n 80 ~/.bitrouter/bitrouter.log         # 6. recent daemon output
 ```
 
-`bitrouter status` prints `bro is stopped` (exit 0) when no daemon answers the control socket — that's the answer to the question, not a failure. Look at the log next.
+`bitrouter status` reports `running: false` (exit 0) when no daemon answers the
+control socket. With `--human`, it prints `bitrouter is stopped`. Look at the log next.
 
 ## Symptom: gateway still reports the previous version
 
@@ -94,11 +95,15 @@ bitrouter start
 
 A live daemon already holds the socket. Either `bitrouter restart` or `bitrouter stop && bitrouter start`. The `start` path automatically cleans up stale pid files when no process matches.
 
-If the daemon exits within 250ms of spawn, `bitrouter start` quotes the failure log tail back to stderr — read it. Common causes:
+If the daemon exits while `bitrouter start` waits for readiness (up to 15 seconds),
+the command prints the failure log tail to stderr. Common causes:
 
 - **Port collision.** `lsof -i :4356` to see what's bound. Edit `server.listen` to a free port, restart.
 - **Config parse error.** The log tail shows the YAML line; fix and retry.
-- **Database lock.** Stale sqlite lock from a SIGKILL'd previous run — `rm ~/.bitrouter/bitrouter.db-shm ~/.bitrouter/bitrouter.db-wal` (the main `.db` file is safe to keep).
+- **Database ownership or recovery.** Check for another live writer and retain
+  the database together with its `-wal` and `-shm` files. Stop competing writers
+  cleanly and inspect the startup error. Do not delete the WAL to clear a lock;
+  it can contain committed data needed for recovery.
 
 ## Symptom: "connection refused" from a client
 
@@ -111,7 +116,8 @@ If `bitrouter status` says running but curl fails:
 
 - **Wrong port.** Old skill versions said 8787 — the real default is **4356**.
 - **`0.0.0.0` vs `127.0.0.1`.** `bitrouter init` writes `127.0.0.1:4356` for safety. Code default for `ServerConfig` is `0.0.0.0:4356`. Both serve localhost clients — but if the client is in a container/VM hitting the host, you need `0.0.0.0`.
-- **Firewall.** macOS: `sudo pfctl -d` to test (temporary). Linux: `sudo ufw allow 4356`.
+- **Firewall.** Check the rule for the intended client and port. Prefer an
+  existing private tunnel or a scoped rule when connecting from another host.
 
 ## Symptom: provider errors at request time
 
@@ -167,7 +173,11 @@ bitrouter mcp check                 # MCP server liveness, latency, capabilities
 bro acp list                  # inspect the bundled adapter catalog
 ```
 
-`mcp check` shows per-server transport, latency, advertised tools, or the error inline. `agents check [agent]` exits non-zero when an ACP adapter preflight fails — check that the `command` / `args` in your `agents:` config resolve on PATH (`npx`, `uvx`, etc.).
+`mcp check` shows per-server transport, latency, advertised tools, or the error
+inline. `bro acp list` identifies bundled adapters and their routing support.
+Check that the selected adapter's launcher is on PATH (`npx`, `uvx`, etc.).
+Explicit stdio commands use BRO's `acp serve --direct --config agents.yaml`
+configuration, separately from the gateway's `bitrouter.yaml`.
 
 ## Symptom: degraded latency
 

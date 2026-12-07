@@ -1,17 +1,24 @@
 # ACP authentication boundaries
 
 ACP agent authentication and provider routing authentication are independent.
-The external harness authenticates its own upstream account; the daemon obtains
-provider credentials through its configured provider login/import path. A
+An independently configured direct adapter authenticates its own upstream
+account; the gateway obtains provider credentials through its configured
+provider login/import path. A
 failure on one axis must not be presented as a failure of the other.
 
-The shared ACP client retains `initialize.authMethods` and recognizes
-`auth_required` by its protocol error code, not diagnostic text. It can invoke
-the selected declared authentication method. A frontend may offer only methods
-it can actually drive; it must not invent a harness-specific login command,
-claim authentication on cancellation, or retry a failed task under a new
-identity merely because login was attempted. Terminal authentication is an
-explicit capability and requires appropriate terminal ownership.
+For a gateway-bound launch, BRO supplies the selected gateway endpoint and
+client bearer through the catalog-specific environment/configuration binding.
+When the adapter advertises provider management, BRO also sets and confirms the
+binding with `providers/set` and `providers/list`; a mismatch aborts before a
+prompt or usable manager session. It uses a temporary home and forwards only
+runtime environment plumbing; provider credentials and existing agent login
+profiles are not inherited.
+
+The one-shot prompt does not perform an interactive adapter login. The manager
+owns authentication interactions on an external stdio connection and handles
+forwarded permission requests. Direct adapters use their explicitly supplied
+configuration and environment. BRO does not turn an adapter login into a
+provider credential or retry a paid prompt after failure.
 
 Provider-login commands are different: a configured provider may explicitly use
 its vendor CLI to acquire or import a credential. It does not need to launch an

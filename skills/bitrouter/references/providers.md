@@ -1,6 +1,9 @@
 # Providers & routing
 
-How to configure `providers:`, `models:`, `mcp_servers:`, and `agents:` in `bitrouter.yaml`. Reflects the v1 schema in `apps/bitrouter/src/config/mod.rs` — fields and strategies not listed here do not exist.
+Configure gateway `providers:`, `models:` and `mcp_servers:` in `bitrouter.yaml`.
+The [generated schema](../../../dist/schema/bitrouter.config.schema.json) is the
+complete field catalog; this guide covers common settings. BRO configures direct
+ACP adapters separately, as described below.
 
 Credential priority for a selected account is: an explicit per-call key override,
 then the selected stored credential, then an application-permitted environment
@@ -14,8 +17,8 @@ session or stored OAuth credential takes priority. Model calls never open login.
 BitRouter already knows how to talk to these providers — their `api_base`,
 `api_protocol`, and credential env var come from the public provider catalog
 (below), so listing one with an empty body in `bitrouter.yaml` enables it and the
-catalog fills the rest. The application ships a committed offline baseline and
-refreshes it at startup/reload; fetched metadata takes precedence. The hosted
+catalog fills the rest. The application loads source-bound cached data or its
+committed offline baseline without waiting for HTTP, then refreshes in the background. The hosted
 `bitrouter` gateway also has compiled-in auth/transport defaults.
 
 | Provider id | Env var | Auth | Notes |
@@ -23,9 +26,9 @@ refreshes it at startup/reload; fetched metadata takes precedence. The hosted
 | `openai` | `OPENAI_API_KEY` | Bearer | Chat Completions default; Responses API also live |
 | `anthropic` | `ANTHROPIC_API_KEY` | Header `x-api-key` | Messages API |
 | `google` | `GEMINI_API_KEY` | Bearer | Gemini OpenAI-compatible Chat endpoint; `GEMINI_API_KEY` remains the env var |
-| `aws-bedrock` | `AWS_BEARER_TOKEN_BEDROCK` | Bearer | Bedrock `bedrock-mantle` OpenAI-compatible endpoints; region via `AWS_REGION` (default `us-east-1`). Native Converse features (cross-region profiles, Guardrails) not served |
-| `azure` | `AZURE_OPENAI_API_KEY` | Bearer | Azure OpenAI `/openai/v1` surface; set `AZURE_OPENAI_RESOURCE` to your resource name (unset ⇒ provider inactive). Entra ID tokens also work as the bearer |
-| `openrouter` | `OPENROUTER_API_KEY` | Bearer | Forwards every OpenRouter model |
+| `aws-bedrock` | `AWS_BEARER_TOKEN_BEDROCK` | Bearer | Bedrock `bedrock-mantle` OpenAI-compatible endpoints; the catalog endpoint is `us-east-1`; configure a concrete `api_base` for another region. Native Converse features (cross-region profiles, Guardrails) not served |
+| `azure` | `AZURE_OPENAI_API_KEY` | Bearer | Azure OpenAI `/openai/v1` surface; configure your resource’s concrete `api_base` ending in `/openai/v1`. Entra ID tokens also work as the bearer |
+| `openrouter` | `OPENROUTER_API_KEY` | Bearer | Routes catalog offers with a supported, verified interface |
 | `claude-code` | `CLAUDE_CODE_OAUTH_TOKEN` or local OAuth | Claude Code subscription | `bitrouter providers login claude-code`, or a long-lived `claude setup-token` value for headless use; distinct from `anthropic` API-key billing |
 | `github-copilot` | — (local OAuth) | Device flow | `bitrouter providers login github-copilot`; per-model protocol map (Claude → Anthropic, gpt-5.x-codex → Responses, rest → Chat) |
 | `openai-codex` | — (local PKCE) | ChatGPT subscription | `bitrouter providers login openai-codex` |
@@ -33,7 +36,8 @@ refreshes it at startup/reload; fetched metadata takes precedence. The hosted
 | `opencode-zen` | `OPENCODE_ZEN_API_KEY` | Bearer | Per-family protocol routing |
 | `opencode-go` | `OPENCODE_ZEN_API_KEY` (shared) | Bearer | Low-cost subscription tier — same credential as Zen |
 
-Zero-config mode auto-enables every API-key provider whose env var is present;
+Zero-config mode auto-enables API-key providers with a usable concrete endpoint
+and a declared credential present in the environment;
 an API-key provider without its credential gets `active: false` and falls out of
 the routing table. Local-OAuth/PKCE providers (`claude-code`, `github-copilot`,
 `openai-codex`, `supergrok`) are enabled by `bitrouter providers login`, not an env var. **First run with no network
@@ -162,9 +166,11 @@ providers:
       - { id: "my-org/mixtral-8x22b" }
 ```
 
-> Azure OpenAI and Amazon Bedrock are registry providers now (see
-> *Known providers*) — you do not hand-write them here. Set their env vars (and
-> `AZURE_OPENAI_RESOURCE` / `AWS_REGION`) and they self-enable.
+Azure requires a local provider entry with its concrete resource endpoint;
+see the [Azure example](migrate-from-openai-compatible.md#b-azure-openai).
+Bedrock uses the catalog's concrete `us-east-1` endpoint when enabled by its key.
+For another endpoint, override `providers.aws-bedrock.api_base` explicitly.
+`AZURE_OPENAI_RESOURCE` and `AWS_REGION` do not substitute registry URLs.
 
 `api_protocol` accepts an ordered glob-prefix pattern map: `[{ "claude-*": messages }, { "gpt-5.5-codex": responses }, { "*": chat_completions }]` is valid and matches most-specific-first.
 
@@ -189,7 +195,7 @@ providers:
 ```
 
 - `failover` (default): try `primary` first; drop to `backup` on retryable failure (5xx / 429 / timeout / credit-exhaustion).
-- `balance`: process-random rotation so each account roughly shares load; the remaining accounts still act as failover targets for that request.
+- `balance`: round-robin rotation so each account shares the first-choice load; the remaining accounts still act as failover targets for that request.
 
 Per-account `api_base` is allowed for multi-region setups — empty inherits the provider's.
 
@@ -199,8 +205,8 @@ Per-account `api_base` is allowed for multi-region setups — empty inherits the
 providers:
   openai:
     rate_limits:
-      "gpt-4*":      { requests_per_minute: 60,  tokens_per_minute: 90000 }
-      "gpt-4o-mini": { requests_per_minute: 200, tokens_per_minute: 200000 }
+      - "gpt-4*":      { requests_per_minute: 60,  tokens_per_minute: 90000 }
+      - "gpt-4o-mini": { requests_per_minute: 200, tokens_per_minute: 200000 }
 ```
 
 Glob-prefix patterns, same precedence as `api_protocol`. Each `(provider, pattern)` bucket gets an independent window.
@@ -277,18 +283,22 @@ providers:
 
 ## Virtual models
 
-The top-level `models:` block defines named models that don't map 1:1 to a single provider. The full schema is broader than this skill covers — see `apps/bitrouter/src/config/mod.rs::VirtualModel`. The pattern that 90% of users want is a simple alias:
+The top-level `models:` block defines named models that don't map 1:1 to a single provider. The full schema is broader than this skill covers — see `apps/bitrouter/src/config/mod.rs::VirtualModel`. A single endpoint creates an explicit provider alias:
 
 ```yaml
 models:
   fast:
-    # routes to whichever provider declares this id first
-    upstream_id: "claude-haiku-4-5"
+    endpoints:
+      - { provider: anthropic, service_id: claude-haiku-4-5 }
   cheap-coder:
-    upstream_id: "opencode-go/glm-5.1"
+    endpoints:
+      - { provider: openai, service_id: gpt-4o-mini }
 ```
 
-See [adaptive routing](adaptive-routing.md) for routed selectors and policy examples. Validate the configuration with `bitrouter config validate`.
+Copy provider and service IDs from your configured catalog. `strategy: priority`
+(the default) preserves endpoint order for fallback; `cascade` applies the
+request's provider filters and ordering. See [adaptive routing](adaptive-routing.md)
+for policy examples. Validate the configuration with `bitrouter config validate`.
 
 ## MCP servers
 

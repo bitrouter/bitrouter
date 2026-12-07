@@ -1,7 +1,7 @@
 # Remote router administration
 
 Use `--context NAME` to select the router host before choosing an action.
-Inference endpoints (`--base-url`) do not select a control host or move agents.
+BRO inference endpoints (`bro --endpoint`) do not select a control host or move agents.
 The client needs only a named endpoint and its control-token environment variable.
 Provider credentials, router config, and metering stay on the server.
 
@@ -20,6 +20,9 @@ control:
     - id: operator
       token_env: ROUTER_OPERATOR_TOKEN
       scopes: [control:read, control:reload]
+    - id: tenant-manager
+      token_env: ROUTER_TENANCY_TOKEN
+      scopes: [control:tenancy]
 ```
 
 Set distinct bearer tokens of at least 32 bytes in the host environment before
@@ -72,7 +75,8 @@ ID is exactly `operator.<configured ID>`; use
 updates. Token rotation preserves this identity; renaming the configured ID
 changes it. Ordinary principals cannot use the reserved `operator.` prefix.
 
-Execution lifetime is configured by the host at startup:
+Execution lifetime is configured by the host at startup. This tenancy fragment
+requires the control configuration above and `server.skip_auth: false`:
 
 ```yaml
 tenancy:
@@ -282,8 +286,9 @@ read that revision. Never create a replacement operation ID just to resolve a
 lost response. Non-applied operation reports exit nonzero but retain their single
 JSON result; `--human` provides the corresponding human view.
 
-Capability discovery succeeds even if dispatch is disabled. Require all three
-dispatch flags before strict inference; these client commands do not turn them on.
+Discovery reports this caller's management capabilities and installation ID.
+It does not grant inference authority. Use an issued tenant execution credential
+and an authorized active configuration or explicit deployment targets for inference.
 
 ## Client context
 
@@ -295,7 +300,6 @@ bitrouter context add workstation \
   --token-env WORKSTATION_CONTROL_TOKEN
 bitrouter --context workstation status
 bitrouter --context workstation models
-bitrouter --context workstation code
 ```
 
 Plain HTTP is accepted only for a loopback URL, such as an SSH port-forward.
@@ -303,9 +307,10 @@ Redirects are rejected. Do not combine a remote context with local `--config`
 or `--socket`. Authentication, capability, and transport errors never fall back
 to the client's router configuration or database.
 
-Capabilities determine what the selected server can answer. Older servers can
-still provide their existing reads; upgrading a client does not enable actions
-the server does not advertise. Remote ACP and native harness execution remain
+Capabilities determine what the selected server can answer. The client requires
+the supported `control/1.0.0-beta.1` discovery version and validates action shapes;
+an older unversioned Control server requires a matching client or a server upgrade.
+Upgrading a client does not enable actions the server does not advertise. Remote ACP and native harness execution remain
 unavailable. Agent checks, MCP diagnostics, login, config editing, and service
 start/stop/restart continue to require host-local execution.
 

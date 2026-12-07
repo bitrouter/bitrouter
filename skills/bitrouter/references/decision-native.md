@@ -1,31 +1,22 @@
-# Native context and SDK routing
+# Native BRO context and gateway decisions
 
-BRO's native Core no longer calls a decision backend for skill relevance,
-task classification, or selecting lossy context representations. Skills are
-explicit `--skill` constraints. Context preparation keeps complete admitted
-source groups; exceeding the hard bound is a capacity failure, not permission
-to omit evidence automatically. Native execution, fixed/policy model routes,
-permissions, budgets, checkpoints and conditional recovery remain available.
+BRO prepares Chat Completions requests from the thread's frozen skills, prompt,
+committed model replies and tool results. It bounds the complete serialized
+request to 512 KiB and rejects an oversized context. It does not select lossy
+summaries or run semantic skill relevance automatically.
 
-The generation model can still request `context_search`, `context_recall`,
-`context_publish`, `context_extract`, and `context_read_artifact`. These operations
-retain source provenance; publishing a summary does not automatically select it
-for a later prompt. Root/child evidence scope and protected tool pairing remain
-owned by Core.
+Select skills explicitly with `--skill` on `bro task run` or `bro thread create`.
+Use `bro skills list/show/read/write` to inspect and maintain local directories;
+use `npx skills` to acquire skills. BRO freezes selected skill text and digests
+in its local checkpoint. It has no model-facing `context_search`,
+`context_recall`, `context_publish`, `context_extract` or `context_read_artifact`
+tools. See [native tools](../../../specs/behavior/bro/native-tools.md).
 
-`decision_model:` remains an optional SDK routing assessment backend. Its typed
-executor and `/v1/systemone` configuration serve model-policy evaluation for
-caller-owned requests; they do not enable native automatic context or skill
-selection. The separate public `/v1/decisions` operation remains supported.
-Do not remove SDK routing or provider Decisions support when disabling native
-agent decisions. Those paths have separate consumers and tests.
+Gateway routing is independent. `decision_model:` configures the optional
+routing assessment backend used by model Policy. The public `/v1/decisions`
+operation remains available through the gateway and SDK; it does not enable
+native automatic context or skill selection. See [model-only routing](adaptive-routing.md).
 
-Historical acknowledged decision records remain readable for accounting and
-recovery validation. Interrupted historical attempts are not repeated. New
-native and ACP skill preparations produce no semantic decision request.
-
-Use `bro skills list/show/read/write` on existing local directory files. Install
-or acquire updates with `npx skills`. A native Turn retains its original file
-manifest and verifies bytes before use; there is no retained-version directory.
-MCP skills retain independent source grants, explicit content consent, origin,
-complete manifests, on-demand verification and conditional cache reuse.
+Gateway MCP skills retain their own source grants, explicit content consent,
+origin and cache validation. A cached MCP resource does not grant BRO workspace
+permissions or attach a local skill to a thread.

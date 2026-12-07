@@ -179,9 +179,9 @@ totals or zero cost for unseen work.
 
 `estimation` distinguishes unrecorded estimator provenance (`not_captured`),
 affirmatively observed non-use of an estimator (`not_used`), and an estimate
-actually used (`captured`). Non-use is recorded by the installed stream
-finalizer or the successful non-streaming native generate-content executor,
-which does not install that estimator. Absence of an observation MUST remain
+actually used (`captured`). The installed stream finalizer can record non-use.
+Historical non-streaming native GenerateContent records may also retain explicit
+non-use; that executor is retired. Absence of an observation MUST remain
 `not_captured`; it MUST NOT be inferred to mean `not_used`. Only `captured`
 permits a nonnull `estimate`.
 

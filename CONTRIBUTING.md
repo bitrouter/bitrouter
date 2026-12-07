@@ -69,12 +69,17 @@ We prefer contributions that are:
 
 See the [registry specification](specs/protocol/registry/README.md) for feeds, identity reconciliation and publication.
 
-Public providers are defined as YAML files under [`registry/providers`](registry/providers) and generated into `dist/registry/`; BitRouter fetches that registry at runtime and caches it locally. The only compiled-in provider entry under `apps/bitrouter/providers/` is the official hosted gateway, which carries the local zero-config auth/transport defaults. Each registry provider declares how to talk to that upstream: its `api_base`, `api_protocol` data, `auth` scheme (bearer / header / oauth / native), billing class, and served models.
+Public providers are defined under [`registry/providers`](registry/providers)
+and published as Registry v1 artifacts under `dist/registry/v1/`. BitRouter loads
+the source-bound registry with a cache and bundled offline baseline. The built-in
+hosted provider supplies local zero-config authentication defaults. Provider
+records declare concrete endpoints, authentication, native offers and verified
+interfaces. Follow the [Registry v1 contract](specs/protocol/registry/README.md).
 
 ### Updating an existing provider
 
 1. Edit the matching YAML file under [`registry/providers/`](registry/providers) (for example, `openai.yaml` or `anthropic.yaml`).
-2. Update fields such as `api_base`, `api_protocol`, `auth`, billing, pricing, or served model mappings.
+2. Update the relevant endpoint, authentication, offer, interface or tariff fields. Preserve native offer identity and change canonical bindings only with verified correspondence.
 3. Regenerate and verify the generated registry artifacts: `cargo run -p dist-helper -- registry build && cargo run -p dist-helper -- check`.
 4. Update the shipped [provider guidance](skills/bitrouter/references/providers.md) if onboarding or configuration changes. Downstream publishers can read the catalog from the release.
 
@@ -82,15 +87,18 @@ The README's model-catalog chart also regenerates from the committed `dist/regis
 
 ### Adding a new provider
 
-If the provider uses an already-supported wire protocol (Chat Completions, Responses, Messages, Generate Content):
+For an already-supported public generation wire (Chat Completions, Responses or Messages):
 
-1. Add a provider definition under [`registry/providers/`](registry/providers) as `<id>.yaml` (the `name` field must match the stem). Providers are fetched from the registry at runtime, not compiled into the binary — only the `bitrouter` cloud gateway is compiled in.
-2. `bearer` / `header` auth needs no Rust. For a regional or per-account base URL, use `${VAR}` in `api_base` (resolved from the environment at merge time, e.g. `${AWS_REGION}`); an unset var with no `:-default` drops the provider from routing.
-3. For a model catalog, add `auto_sync: { feed: models_dev, key: <models.dev slug> }` and leave `models: []` — the sync fills pricing. Then regenerate the dist: `cargo run -p dist-helper -- registry sync --write && cargo run -p dist-helper -- registry build`.
-4. For stateful auth (OAuth, token-exchange), add an `AuthApplier` in `apps/bitrouter/src/gateway/providers/` keyed by the `auth.handler` name and register it in `apps/bitrouter/src/assemble.rs::build_auth_appliers` (see `copilot`).
+1. Add a provider definition under [`registry/providers/`](registry/providers) as `<id>.yaml`, with `name` matching the stem.
+2. `bearer` / `header` auth needs no Rust. Registry URLs must be concrete and cannot contain environment templates. Put deployment-specific endpoint overrides in local `bitrouter.yaml` instead.
+3. Configure explicit `auto_sync.feeds` according to the registry contract. Prefer a verified provider model-list feed; the reviewed `models_dev` fallback imports staging offers with empty interfaces and cannot establish tariff authority. Run `cargo run -p dist-helper -- registry sync --write`, review the complete proposal, then build and check the artifacts.
+4. For stateful auth (OAuth, token-exchange), implement an application `AuthApplier` under `apps/bitrouter/src/gateway/providers/` keyed by `auth.handler` and register it in `apps/bitrouter/src/assemble.rs::build_auth_appliers` (see `copilot`). This is an internal gateway change.
 5. Add or update tests, and update the relevant local specs and shipped `/bitrouter` skill when the provider list or env vars change.
 
-If the provider needs a wire that isn't HTTP+JSON+SSE (a vendor SDK owning a binary framing) — rare, and no current registry provider needs it — see the `ApiProtocol::Custom` escape hatch in [`apps/bitrouter/src/gateway/model/protocol/mod.rs`](apps/bitrouter/src/gateway/model/protocol/mod.rs): add an `OutboundAdapter` + `Transport` in a standalone crate and register it on the dispatch executor. See [workspace architecture](DEVELOPMENT.md) for where each layer lives.
+An additional wire or transport requires a gateway implementation change.
+Protocol adapters and executor registration are private application interfaces;
+the public embedding API registers request checks. See
+[workspace architecture](DEVELOPMENT.md) for ownership.
 
 ## Questions and Discussion
 

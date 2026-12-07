@@ -9,6 +9,7 @@ Use `bitrouter build-info` or `bro build-info` to identify the installed build.
 | Configure and start a gateway | `bitrouter init`, `bitrouter serve` |
 | Inspect providers, routes, requests and service status | `bitrouter providers`, `bitrouter route`, `bitrouter requests`, `bitrouter status` |
 | Manage model Policy, Eval and tenant configuration | `bitrouter policy`, `bitrouter eval`, `bitrouter tenancy` |
+| Inspect or install BRO's local gateway companion | `bro core status`, `bro core install`, `bro core update` |
 | Verify a native task after model completion | `bro task run PROMPT --workspace PATH --check COMMAND` |
 | Run a native local task | `bro task run PROMPT --workspace PATH` |
 | Inspect and operate a local thread | `bro thread list`, `bro thread history ID`, `bro thread pending ID`, `bro thread resume ID --turn TURN` |
@@ -74,7 +75,7 @@ the supported ownership profile. Use `bitrouter tenancy` for tenant configuratio
 | `bitrouter status [--config PATH] [--socket PATH]` | Passive status: pid / listen / model count / providers / socket, installed and daemon versions when available, and `spend`. Reports `stopped` (exit 0) when no daemon is reachable — and still reports spend, which is on disk and outlives the daemon. **`spend` is two independent facts**: `spend.spent` (money already gone — `estimated_micro_usd` over `window`, `requests`, `unpriced`) comes from the local metering database on *any* deployment; `spend.limit` (money left — `balance_micro_usd`, `pending_micro_usd`, `remaining_micro_usd`) appears only where a cap exists, today a metered cloud account's prepaid credit. `spent` is an **estimate and a floor**: requests with no charge evidence are excluded rather than summed as zero, and `unpriced` counts them — non-zero means the figure understates by an unknown amount, so never read it as a total. A `limit` is the opposite, an authoritative ledger. No `spend` key at all means no metering database was readable, which is *not* the same as `estimated_micro_usd: 0`. Machine-wide, not per-caller. |
 | `bitrouter requests [--limit N] [--since RFC3339 --until RFC3339] [--model ID] [--provider ID]` | Newest-first settled requests (time, model, provider actually used, tokens, cost, latency, status) + the filtered-window spend and host-wide trailing-minute rate. **JSON by default**; `--human` renders the table. The time pair is required together and spans at most seven days; `limit` is 1–500. Reads the metering store directly and works with no daemon (`mode: history_only`). Portable to named remote contexts. `status --requests` is a hidden compatibility spelling. |
 
-Configuration status uses the target-owned optional `config_state`: saved input availability, running `in_sync/reload_required/restart_required/mixed/unknown`, safe changed-field categories, and separate model-policy/access-policy evidence. Missing evidence from an older daemon stays unknown. Code inspectors consume this same report. Live responses never combine a client's alternate config with the daemon's source. A source-specific local locator preserves access to the running endpoint after socket edits or invalid/deleted YAML, and validates its daemon instance; `--socket` overrides it. `init` and `policy init` report `config_activation: saved_only`, not runtime activation.
+Configuration status uses the target-owned optional `config_state`: saved input availability, running `in_sync/reload_required/restart_required/mixed/unknown`, safe changed-field categories, and separate model-policy/access-policy evidence. Missing evidence from an older daemon stays unknown. Live responses never combine a client's alternate config with the daemon's source. A source-specific local locator preserves access to the running endpoint after socket edits or invalid/deleted YAML, and validates its daemon instance; `--socket` overrides it. `init` and `policy init` report `config_activation: saved_only`, not runtime activation.
 
 Use the owning service manager to restart a foreground gateway.
 After restart, check the running version with `bitrouter status` for a local
@@ -193,11 +194,11 @@ All commands honor --config and normal config precedence. Add can create a missi
 
 Saving validates a private candidate (including static MCP/host and policy rules); unset variables may use validation placeholders. It neither installs nor starts MCP processes, contacts upstreams, reloads nor restarts. Receipts say saved_only/running unknown and explain startup restart requirements. Use `bitrouter status` for target-owned evidence and explicitly restart after active work; route reload does not replace native MCP bindings. Check/tools/gateway/relay retain existing behavior. Hidden `mcp search QUERY` remains separate registry discovery. Versioned skill installation is not implemented by these commands.
 
-Native tool errors and execution denials remain typed in the durable journal.
-Model prompts represent them as JSON containing an explicit `status` and the
-original typed `output`, so Chat Completions and Responses preserve the failure
-meaning without a protocol-native error flag. Prompt byte limits include this
-representation.
+BRO retains typed tool outcomes and approval decisions in its local checkpoints.
+Its Chat Completions context renders text/error text directly, JSON/error JSON
+as JSON text, and execution denials as their reason. Inspect the checkpoint for
+the original typed outcome; model-visible text alone is not a durable success
+or failure receipt. The complete serialized request is bounded to 512 KiB.
 
 
 ### Local DB-only offline evidence
