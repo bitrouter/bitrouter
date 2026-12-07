@@ -109,6 +109,14 @@ pub enum Error {
     /// schema.
     #[error("decoding server response: {0}")]
     Decode(#[from] serde_json::Error),
+
+    /// A BYOK secret could not be sealed: it was empty or the service's
+    /// public key was malformed.
+    #[error("sealing BYOK secret: {message}")]
+    Sealing {
+        /// What was wrong.
+        message: String,
+    },
 }
 
 /// Server-side error envelope returned by management endpoints.

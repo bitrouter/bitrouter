@@ -75,6 +75,10 @@ pub(crate) enum CloudAction {
             conflicts_with_all = ["client_id", "scope"]
         )]
         api_key: Option<String>,
+        /// Read the BitRouter API key from standard input instead, so it
+        /// never appears in argv or shell history.
+        #[arg(long, conflicts_with_all = ["api_key", "client_id", "scope"])]
+        api_key_stdin: bool,
     },
     /// Sign out: revoke the stored token at the server (best-effort) and
     /// delete the local credentials file.
@@ -508,8 +512,9 @@ pub struct PresetUpdateArgs {
 pub enum ByokAction {
     /// List every BYOK row on the account.
     List(JsonFlag),
-    /// Upsert a BYOK row. Ciphertext must be sealed by the caller
-    /// against the cloud's current X25519 public key.
+    /// Upsert a BYOK row. Pipe the provider key with `--key-stdin` to seal
+    /// it here against the cloud's current public key, or pass a ciphertext
+    /// sealed elsewhere.
     Set(ByokSetArgs),
     /// Remove a BYOK row by provider id.
     Delete(ByokDeleteArgs),
@@ -520,16 +525,20 @@ pub struct ByokSetArgs {
     /// Upstream provider id (e.g. `anthropic`).
     #[arg(long)]
     pub provider: String,
+    /// Read the provider key from standard input and seal it against the
+    /// cloud's current public key. The plaintext never leaves this machine.
+    #[arg(long, conflicts_with_all = ["ciphertext_b64", "kek_id", "key_prefix"])]
+    pub key_stdin: bool,
     /// Base64-encoded sealed-box ciphertext.
-    #[arg(long)]
-    pub ciphertext_b64: String,
+    #[arg(long, required_unless_present = "key_stdin")]
+    pub ciphertext_b64: Option<String>,
     /// KEK id used to seal `--ciphertext-b64`. Must match the cloud's
     /// current `primary_kek_id`.
-    #[arg(long)]
-    pub kek_id: String,
+    #[arg(long, required_unless_present = "key_stdin")]
+    pub kek_id: Option<String>,
     /// Operator-visible prefix of the underlying plaintext.
-    #[arg(long)]
-    pub key_prefix: String,
+    #[arg(long, required_unless_present = "key_stdin")]
+    pub key_prefix: Option<String>,
     /// Override API base for the provider.
     #[arg(long)]
     pub api_base: Option<String>,
@@ -594,7 +603,16 @@ async fn run_inner(
             client_id,
             scope,
             api_key,
+            api_key_stdin,
         } => {
+            let api_key = if api_key_stdin {
+                Some(
+                    crate::commands::read_api_key_from_stdin("--api-key-stdin")
+                        .map_err(SdkError::Auth)?,
+                )
+            } else {
+                api_key
+            };
             let credential = login(
                 Arc::clone(&manager),
                 LoginInputs {
@@ -1309,11 +1327,31 @@ async fn run_byok(
             emit(flag.json, &resp, format_byok_list)
         }
         ByokAction::Set(args) => {
+            let sealed = if args.key_stdin {
+                let secret = crate::commands::read_api_key_from_stdin("--key-stdin")
+                    .map_err(SdkError::Auth)?;
+                client.byok_encryption_pubkey().await?.seal(&secret)?
+            } else {
+                match (args.ciphertext_b64, args.kek_id, args.key_prefix) {
+                    (Some(ciphertext_b64), Some(kek_id), Some(key_prefix)) => byok::SealedSecret {
+                        ciphertext_b64,
+                        kek_id,
+                        key_prefix,
+                    },
+                    _ => {
+                        return Err(SdkError::BadRequest {
+                            message: "pass --key-stdin, or all of --ciphertext-b64, --kek-id \
+                                      and --key-prefix"
+                                .to_owned(),
+                        });
+                    }
+                }
+            };
             let body = byok::UpsertByokKeyRequest {
                 provider_name: args.provider,
-                ciphertext_b64: args.ciphertext_b64,
-                kek_id: args.kek_id,
-                key_prefix: args.key_prefix,
+                ciphertext_b64: sealed.ciphertext_b64,
+                kek_id: sealed.kek_id,
+                key_prefix: sealed.key_prefix,
                 api_base: args.api_base,
             };
             let resp = client.upsert_byok_key(&body).await?;

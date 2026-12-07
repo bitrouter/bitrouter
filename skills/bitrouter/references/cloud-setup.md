@@ -81,7 +81,7 @@ bitrouter cloud login
 For CI or another non-interactive environment, store an existing BitRouter key without discovery or browser approval:
 
 ```bash
-bitrouter cloud login --api-key "$BITROUTER_API_KEY"
+printf %s "$BITROUTER_API_KEY" | bitrouter cloud login --api-key-stdin
 bitrouter cloud whoami
 ```
 

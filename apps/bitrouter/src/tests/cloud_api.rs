@@ -111,6 +111,45 @@ fn run_cli(data_home: &Path, args: &[&str], stdin: Option<&[u8]>) -> anyhow::Res
 }
 
 #[tokio::test]
+async fn api_key_stdin_login_stores_the_piped_key() -> anyhow::Result<()> {
+    let server = MockServer::start().await;
+    let data_home = TempDir::new()?;
+
+    let login = run_cli(
+        data_home.path(),
+        &[
+            "cloud",
+            "login",
+            "--api-key-stdin",
+            "--oauth-as",
+            &server.uri(),
+        ],
+        Some(format!("{API_KEY}\n").as_bytes()),
+    )?;
+
+    assert!(
+        login.status.success(),
+        "stderr={}",
+        String::from_utf8_lossy(&login.stderr)
+    );
+    assert!(!String::from_utf8_lossy(&login.stdout).contains(API_KEY));
+    let stored = CredentialsStore::load(credentials_path(data_home.path()))?
+        .current()
+        .cloned()
+        .ok_or_else(|| anyhow::anyhow!("piped key was not stored"))?;
+    assert_eq!(stored.kind(), CredentialKind::ApiKey);
+    assert_eq!(stored.base_url(), server.uri());
+
+    let conflicting = run_cli(
+        data_home.path(),
+        &["cloud", "login", "--api-key-stdin", "--api-key", API_KEY],
+        Some(b""),
+    )?;
+    assert!(!conflicting.status.success());
+    Ok(())
+}
+
+#[tokio::test]
 async fn api_key_login_and_models_request_share_credentials() -> anyhow::Result<()> {
     let server = MockServer::start().await;
     let data_home = TempDir::new().unwrap();

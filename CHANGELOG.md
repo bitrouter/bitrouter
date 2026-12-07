@@ -17,6 +17,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   caller-held bearer (`cloud::management::ManagementClient::with_bearer`) and
   the account-independent command tree (`cloud::cli::ManagementAction`,
   `cloud::cli::run_management`). The `bitrouter cloud` commands are unchanged.
+- **BYOK and routing.** The client fetches the BYOK public key and seals
+  provider secrets locally (`EncryptionPubkey::seal`, libsodium sealed box), and
+  covers named BYOK connections, custom providers and namespace routing
+  presets. `bitrouter cloud byok set --key-stdin` seals a piped key, and
+  `bitrouter cloud login --api-key-stdin` reads a key from stdin so it never
+  appears in argv. The default sign-in scope adds `routing_preset:read` and
+  `routing_preset:write`.
 
 ## [1.0.0-beta.2]
 

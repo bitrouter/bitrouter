@@ -37,7 +37,8 @@ pub const DEFAULT_CLIENT_ID: &str = "bitrouter-cli";
 ///   - `namespace:write` — create / delete namespaces (console-only)
 ///
 /// `namespace:read` is included so `bitrouter cloud namespace list`
-/// works out of the box. The actual issued scope is still the
+/// works out of the box; `routing_preset:read`/`routing_preset:write` so
+/// routing presets can be read and written. The actual issued scope is still the
 /// intersection `caller_role ∩ client_allowed_scopes ∩ requested`, so a
 /// user without the role for one of these scopes silently drops it at
 /// issuance — they only get the broad set their role admits.
@@ -46,7 +47,8 @@ pub const DEFAULT_SCOPE: &str = "inference:invoke usage:read \
                                  billing:read \
                                  policy:read policy:write \
                                  byok:read byok:write \
-                                 namespace:read";
+                                 namespace:read \
+                                 routing_preset:read routing_preset:write";
 
 /// Environment variable for the authorization server base URL.
 pub const AS_ENV: &str = "BITROUTER_OAUTH_AS";

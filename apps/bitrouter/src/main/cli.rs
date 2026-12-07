@@ -1927,19 +1927,6 @@ async fn reload(socket: &Path) -> Result<DaemonActionReport> {
 /// Read a provider API key from stdin (for `providers login --key-stdin`).
 /// Consumes the whole stream and trims surrounding whitespace/newline so a
 /// `printf %s "$KEY" | …` pipe and an `echo "$KEY" | …` pipe both work.
-fn read_api_key_from_stdin() -> Result<String> {
-    use std::io::Read;
-    let mut buf = String::new();
-    std::io::stdin()
-        .read_to_string(&mut buf)
-        .context("reading API key from stdin")?;
-    let key = buf.trim().to_string();
-    if key.is_empty() {
-        anyhow::bail!("no API key on stdin (--key-stdin)");
-    }
-    Ok(key)
-}
-
 async fn key(action: KeyAction) -> Result<KeySignReport> {
     match action {
         KeyAction::Sign { user, db, policy } => {
@@ -2577,7 +2564,7 @@ async fn providers(action: ProviderAction, output: &Output) -> Result<()> {
                 anyhow::bail!("{message}");
             }
             let api_key = if key_stdin {
-                Some(read_api_key_from_stdin()?)
+                Some(commands::read_api_key_from_stdin("--key-stdin")?)
             } else {
                 api_key
             };
@@ -2600,6 +2587,7 @@ async fn providers(action: ProviderAction, output: &Output) -> Result<()> {
                         client_id: None,
                         scope: None,
                         api_key,
+                        api_key_stdin: false,
                     },
                     output.format(),
                 )

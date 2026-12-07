@@ -31,7 +31,11 @@
 //!   and per-principal listing
 //! - [`budgets`] ✱ — `…/budgets*` (typed sugar)
 //! - [`presets`] ✱ — `…/presets*` (typed sugar)
-//! - [`byok`] — `/v1/byok/keys*`
+//! - [`byok`] — `/v1/byok/keys*`, `/v1/byok/encryption-pubkey` and
+//!   client-side sealing
+//! - [`connections`] — `/v1/byok/connections*`
+//! - [`custom_providers`] — `/v1/custom-providers*`
+//! - [`routing_presets`] ✱ — `…/routing-presets*`
 //!
 //! ## Errors
 //!
@@ -56,11 +60,14 @@ use serde::de::DeserializeOwned;
 pub(crate) mod billing;
 pub mod budgets;
 pub mod byok;
+pub mod connections;
+pub mod custom_providers;
 pub mod error;
 pub mod keys;
 pub mod namespaces;
 pub mod policies;
 pub mod presets;
+pub mod routing_presets;
 pub mod types;
 pub mod usage;
 
@@ -272,6 +279,36 @@ impl ManagementClient {
     pub(super) async fn delete_json<Resp: DeserializeOwned>(&self, path: &str) -> Result<Resp> {
         let req = self.authed(Method::DELETE, path).await?;
         execute_json(req).await
+    }
+
+    pub(super) async fn delete_json_body<Body: Serialize, Resp: DeserializeOwned>(
+        &self,
+        path: &str,
+        body: &Body,
+    ) -> Result<Resp> {
+        let req = self.authed(Method::DELETE, path).await?.json(body);
+        execute_json(req).await
+    }
+
+    /// Send a `DELETE` with a JSON body to an endpoint that answers any 2xx,
+    /// typically `204 No Content`, without a body to decode.
+    pub(super) async fn delete_no_content<Body: Serialize>(
+        &self,
+        path: &str,
+        body: &Body,
+    ) -> Result<()> {
+        let resp = self
+            .authed(Method::DELETE, path)
+            .await?
+            .json(body)
+            .send()
+            .await?;
+        let status = resp.status();
+        if status.is_success() {
+            return Ok(());
+        }
+        let body_bytes = resp.bytes().await?;
+        Err(map_error_response(status, &body_bytes))
     }
 }
 

@@ -171,6 +171,8 @@ sea-orm-migration = { version = "1", default-features = false, features = [
 sha2 = "0.11"
 hmac = "0.13"
 ring = "0.17"
+# libsodium-compatible sealed boxes for BYOK secrets
+crypto_box = { version = "0.9", features = ["seal"] }
 base64 = "0.22"
 rand = "0.10"
 hex = "0.4"

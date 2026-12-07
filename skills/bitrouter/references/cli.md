@@ -140,8 +140,9 @@ OAuth 2.0 device-flow or non-interactive API-key sign-in against BitRouter Cloud
 
 | Command | Effect |
 |---|---|
-| `bitrouter cloud login [--oauth-as URL] [--client-id ID] [--scope SCOPE]` | RFC 8628 device-flow login. Prints an approval URL, polls the token endpoint, and persists access + refresh tokens to `$XDG_DATA_HOME/bitrouter/account-credentials.json` (mode 0600 on Unix). Auto-refreshes within 60 s of access-token expiry on every subsequent call. Defaults: AS `https://api.bitrouter.ai`, client id `bitrouter-cli`, scope set covering `inference:invoke usage:read keys:* billing:read policy:* byok:* namespace:read`. |
+| `bitrouter cloud login [--oauth-as URL] [--client-id ID] [--scope SCOPE]` | RFC 8628 device-flow login. Prints an approval URL, polls the token endpoint, and persists access + refresh tokens to `$XDG_DATA_HOME/bitrouter/account-credentials.json` (mode 0600 on Unix). Auto-refreshes within 60 s of access-token expiry on every subsequent call. Defaults: AS `https://api.bitrouter.ai`, client id `bitrouter-cli`, scope set covering `inference:invoke usage:read keys:* billing:read policy:* byok:* namespace:read routing_preset:*`. |
 | `bitrouter cloud login --api-key <BRK_API_KEY> [--oauth-as URL]` | Non-interactive CI login. Validates `brk_<token_id>.<secret>` and stores it without a network request. Conflicts with OAuth-only `--client-id` and `--scope`; never prints the key. |
+| `bitrouter cloud login --api-key-stdin [--oauth-as URL]` | Same as `--api-key`, but reads the key from stdin so it never appears in argv or shell history: `printf %s "$KEY" \| bitrouter cloud login --api-key-stdin`. |
 | `bitrouter cloud logout` | OAuth: best-effort RFC 7009 revoke, then delete the local file. API key: local deletion only. |
 | `bitrouter cloud whoami` | Print auth type (`oauth` or `api_key`) and non-secret local metadata. Reads the on-disk file only — no network. |
 
@@ -180,7 +181,7 @@ Typed wrappers over the common Cloud management workflows. Requires either login
 | `bitrouter cloud policy list/get/create/update/delete/bind/unbind/disable/enable/bindings/effective/for-principal` | Generic CRUD over policy registry. `create` and `update --spec` accept a JSON file path or `-` for stdin. `effective` and `for-principal` answer "what would happen for this principal" without making an actual inference call. Scope: `policy:read` / `policy:write`. |
 | `bitrouter cloud budget list/get/create/update/delete` | Typed sugar over budget-kind policies. |
 | `bitrouter cloud preset list/get/create/update/delete` | Typed sugar over preset-kind policies. |
-| `bitrouter cloud byok list/set/delete` | BYOK provider keys. `set` takes already-sealed ciphertext (`--ciphertext-b64` + `--kek-id` matching the cloud's current X25519 public key). Scope: `byok:read` / `byok:write`. |
+| `bitrouter cloud byok list/set/delete` | BYOK provider keys. `set --provider P --key-stdin` reads the provider key from stdin and seals it locally against the cloud's current X25519 public key; alternatively pass a ciphertext sealed elsewhere (`--ciphertext-b64` + `--kek-id` + `--key-prefix`). Scope: `byok:read` / `byok:write`. |
 
 ## MCP configuration
 

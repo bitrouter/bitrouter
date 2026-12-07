@@ -1,16 +1,17 @@
 //! `/v1/byok/keys*` — list, upsert, and delete the caller's per-
 //! provider bring-your-own-key entries.
 //!
-//! The
-//! cloud only stores already-sealed ciphertext — callers seal against
-//! the cloud's current X25519 public key (fetched separately via
-//! `GET /v1/byok/encryption-pubkey`; not covered by this client
-//! today) and pass the base64-encoded sealed-box body in
-//! [`UpsertByokKeyRequest::ciphertext_b64`].
+//! The cloud only stores already-sealed ciphertext: fetch its current
+//! X25519 public key with [`ManagementClient::byok_encryption_pubkey`],
+//! seal the provider secret with [`EncryptionPubkey::seal`] and send the
+//! result. The plaintext never leaves the machine.
 
+use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD as BASE64;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
+use super::error::Error;
 use super::{ManagementClient, Result};
 
 /// One BYOK key row on the wire.
@@ -86,7 +87,90 @@ pub struct DeleteByokKeyResponse {
     pub deleted: bool,
 }
 
+/// Response from `GET /v1/byok/encryption-pubkey`: the service's current
+/// X25519 sealed-box public key and its fingerprint.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EncryptionPubkey {
+    /// Fingerprint of the key. Send it as `kek_id` with every ciphertext
+    /// sealed against this key.
+    pub kek_id: String,
+    /// Standard-alphabet base64 of the 32-byte X25519 public key.
+    pub public_key: String,
+}
+
+/// A provider secret sealed for BYOK storage. Its fields serialize under the
+/// names every BYOK write body uses.
+#[derive(Clone, PartialEq, Eq, Serialize)]
+pub struct SealedSecret {
+    /// Standard-alphabet base64 of the sealed box.
+    pub ciphertext_b64: String,
+    /// Fingerprint of the key the secret was sealed against.
+    pub kek_id: String,
+    /// Operator-visible prefix of the secret.
+    pub key_prefix: String,
+}
+
+impl std::fmt::Debug for SealedSecret {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SealedSecret")
+            .field("ciphertext_bytes", &self.ciphertext_b64.len())
+            .field("kek_id", &self.kek_id)
+            .field("key_prefix", &self.key_prefix)
+            .finish()
+    }
+}
+
+impl EncryptionPubkey {
+    /// Seal `secret` against this key with an anonymous sealed box
+    /// (libsodium `crypto_box_seal`: an ephemeral X25519 public key followed
+    /// by the XSalsa20-Poly1305 box), the format the service opens with its
+    /// matching secret key. Surrounding whitespace is removed first, and the
+    /// key prefix keeps the first and last four characters (bullets for a
+    /// secret of eight characters or fewer), as the Console does.
+    pub fn seal(&self, secret: &str) -> Result<SealedSecret> {
+        let secret = secret.trim();
+        if secret.is_empty() {
+            return Err(sealing("the secret is empty"));
+        }
+        let key: [u8; crypto_box::KEY_SIZE] = BASE64
+            .decode(&self.public_key)
+            .ok()
+            .and_then(|bytes| bytes.try_into().ok())
+            .ok_or_else(|| sealing("the BYOK public key is not 32 base64-encoded bytes"))?;
+        let ciphertext = crypto_box::PublicKey::from(key)
+            .seal(&mut crypto_box::aead::OsRng, secret.as_bytes())
+            .map_err(|_| sealing("the secret could not be sealed"))?;
+        Ok(SealedSecret {
+            ciphertext_b64: BASE64.encode(ciphertext),
+            kek_id: self.kek_id.clone(),
+            key_prefix: key_prefix(secret),
+        })
+    }
+}
+
+fn sealing(message: &str) -> Error {
+    Error::Sealing {
+        message: message.to_owned(),
+    }
+}
+
+fn key_prefix(secret: &str) -> String {
+    let chars: Vec<char> = secret.chars().collect();
+    if chars.len() <= 8 {
+        return "•".repeat(chars.len().max(4));
+    }
+    let head: String = chars[..4].iter().collect();
+    let tail: String = chars[chars.len() - 4..].iter().collect();
+    format!("{head}…{tail}")
+}
+
 impl ManagementClient {
+    /// `GET /v1/byok/encryption-pubkey` — the key to seal BYOK secrets
+    /// against.
+    pub async fn byok_encryption_pubkey(&self) -> Result<EncryptionPubkey> {
+        self.get_json("/v1/byok/encryption-pubkey").await
+    }
+
     /// `GET /v1/byok/keys` — list every BYOK row on the account.
     pub async fn list_byok_keys(&self) -> Result<ByokKeyListResponse> {
         self.get_json("/v1/byok/keys").await
