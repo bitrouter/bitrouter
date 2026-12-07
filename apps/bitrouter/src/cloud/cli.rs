@@ -11,10 +11,16 @@
 //! `policy create` / `policy update` and every `preset create` /
 //! `preset update` clause) are read from a file path or `-` for stdin.
 //!
-//! All errors flow through one place ([`run`]); 403 responses whose
-//! description matches the server's `missing required scope: <s>` shape
-//! get a tailored re-login hint pointing the user at
-//! `bitrouter cloud login --scope "<existing scopes> <missing>"`.
+//! The commands that need no local account store — `api`, `namespace`,
+//! `keys`, `usage`, `requests`, `policy`, `budget`, `preset`, `byok` — form
+//! [`ManagementAction`]. Another program can mount that tree in its own CLI
+//! and run it with [`run_management`] against a [`ManagementClient`] it
+//! built from its own origin and bearer.
+//!
+//! Inside this application all errors flow through one place (`run`); 403
+//! responses whose description matches the server's
+//! `missing required scope: <s>` shape get a tailored re-login hint pointing
+//! the user at `bitrouter cloud login --scope "<existing scopes> <missing>"`.
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -35,14 +41,12 @@ use super::management::{
     ManagementClient, billing, budgets, byok, keys, namespaces, policies, presets, usage,
 };
 
-/// `bitrouter cloud …`. All variants land in [`run`].
+/// `bitrouter cloud …`. All variants land in `run`.
 #[derive(Subcommand)]
-pub enum CloudAction {
+pub(crate) enum CloudAction {
     /// Print the cloud identity stored on this machine alongside the
     /// `/v1/*` base URL the CLI will target.
     Whoami,
-    /// Make an authenticated request to a relative BitRouter Cloud API endpoint.
-    Api(ApiArgs),
     /// Sign in to BitRouter Cloud from this terminal.
     ///
     /// Prints a verification URL — open it, approve, and this CLI stores an
@@ -83,6 +87,22 @@ pub enum CloudAction {
         #[arg(long = "client-id", value_name = "ID")]
         client_id: Option<String>,
     },
+    /// Credit balance and Stripe checkout.
+    Billing {
+        #[command(subcommand)]
+        action: BillingAction,
+    },
+    #[command(flatten)]
+    Management(ManagementAction),
+}
+
+/// The `cloud` commands that run against one origin with one bearer and
+/// need no local account store. Mount it in a clap tree with
+/// `#[command(flatten)]` and run it with [`run_management`].
+#[derive(Subcommand)]
+pub enum ManagementAction {
+    /// Make an authenticated request to a relative BitRouter Cloud API endpoint.
+    Api(ApiArgs),
     /// Inspect the namespaces you own and the one this CLI is bound to.
     Namespace {
         #[command(subcommand)]
@@ -97,11 +117,6 @@ pub enum CloudAction {
     Usage(UsageArgs),
     /// Page through recent inference requests.
     Requests(RequestsArgs),
-    /// Credit balance and Stripe checkout.
-    Billing {
-        #[command(subcommand)]
-        action: BillingAction,
-    },
     /// Generic CRUD over the typed policy registry.
     Policy {
         #[command(subcommand)]
@@ -203,7 +218,7 @@ pub struct RequestsArgs {
 // ===== Billing =====
 
 #[derive(Debug, Subcommand)]
-pub enum BillingAction {
+pub(crate) enum BillingAction {
     /// Show the account's credit balance.
     Balance(JsonFlag),
     /// Start a Stripe checkout session for a credit top-up.
@@ -212,7 +227,7 @@ pub enum BillingAction {
 }
 
 #[derive(Debug, clap::Args)]
-pub struct CheckoutArgs {
+pub(crate) struct CheckoutArgs {
     /// Amount in USD cents.
     #[arg(long)]
     pub amount_cents: i64,
@@ -555,7 +570,7 @@ pub struct JsonFlag {
 // =====================================================================
 
 /// Entry point dispatched by `apps/bitrouter/src/main.rs`.
-pub async fn run(action: CloudAction, format: crate::output::Format) -> Result<()> {
+pub(crate) async fn run(action: CloudAction, format: crate::output::Format) -> Result<()> {
     let _ = CLOUD_FORMAT.set(format);
     let manager = super::default_manager()?;
     let result = run_inner(action, Arc::clone(&manager)).await;
@@ -574,7 +589,6 @@ async fn run_inner(
 ) -> std::result::Result<(), SdkError> {
     match action {
         CloudAction::Whoami => whoami(manager).await,
-        CloudAction::Api(args) => super::api::run(args, manager).await.map_err(SdkError::Auth),
         CloudAction::Login {
             authorization_server,
             client_id,
@@ -626,15 +640,48 @@ async fn run_inner(
                 "signed out".to_string()
             })
         }
-        CloudAction::Namespace { action } => run_namespace(action, manager).await,
-        CloudAction::Keys { action } => run_keys(action, manager).await,
-        CloudAction::Usage(args) => run_usage(args, manager).await,
-        CloudAction::Requests(args) => run_requests(args, manager).await,
-        CloudAction::Billing { action } => run_billing(action, manager).await,
-        CloudAction::Policy { action } => run_policy(action, manager).await,
-        CloudAction::Budget { action } => run_budget(action, manager).await,
-        CloudAction::Preset { action } => run_preset(action, manager).await,
-        CloudAction::Byok { action } => run_byok(action, manager).await,
+        CloudAction::Billing { action } => run_billing(action, &client(manager).await?).await,
+        CloudAction::Management(action) => {
+            run_management_action(action, &client(manager).await?).await
+        }
+    }
+}
+
+/// Run one [`ManagementAction`] against `client` and print its result to
+/// standard output: JSON when `json` is true or the leaf's `--json` flag is
+/// set, otherwise the human-readable summary.
+///
+/// The output mode is fixed by the first call in a process.
+pub async fn run_management(
+    action: ManagementAction,
+    client: &ManagementClient,
+    json: bool,
+) -> Result<()> {
+    let format = if json {
+        crate::output::Format::Json
+    } else {
+        crate::output::Format::Human
+    };
+    let _ = CLOUD_FORMAT.set(format);
+    run_management_action(action, client)
+        .await
+        .map_err(Into::into)
+}
+
+async fn run_management_action(
+    action: ManagementAction,
+    client: &ManagementClient,
+) -> std::result::Result<(), SdkError> {
+    match action {
+        ManagementAction::Api(args) => super::api::run(args, client).await.map_err(SdkError::Auth),
+        ManagementAction::Namespace { action } => run_namespace(action, client).await,
+        ManagementAction::Keys { action } => run_keys(action, client).await,
+        ManagementAction::Usage(args) => run_usage(args, client).await,
+        ManagementAction::Requests(args) => run_requests(args, client).await,
+        ManagementAction::Policy { action } => run_policy(action, client).await,
+        ManagementAction::Budget { action } => run_budget(action, client).await,
+        ManagementAction::Preset { action } => run_preset(action, client).await,
+        ManagementAction::Byok { action } => run_byok(action, client).await,
     }
 }
 
@@ -708,9 +755,8 @@ fn credential_kind_name(kind: CredentialKind) -> &'static str {
 
 async fn run_namespace(
     action: NamespaceAction,
-    manager: Arc<CredentialManager>,
+    client: &ManagementClient,
 ) -> std::result::Result<(), SdkError> {
-    let client = client(manager).await?;
     match action {
         NamespaceAction::List(flag) => {
             let resp = client.list_namespaces().await?;
@@ -754,9 +800,8 @@ fn format_namespace_list(resp: &namespaces::NamespaceListResponse, active: Optio
 
 async fn run_keys(
     action: KeysAction,
-    manager: Arc<CredentialManager>,
+    client: &ManagementClient,
 ) -> std::result::Result<(), SdkError> {
-    let client = client(manager).await?;
     match action {
         KeysAction::List(flag) => emit(flag.json, &client.list_keys().await?, format_keys_list),
         KeysAction::Mint(args) => {
@@ -807,9 +852,8 @@ fn format_mint_key(resp: &keys::MintApiKeyResponse) -> String {
 
 async fn run_usage(
     args: UsageArgs,
-    manager: Arc<CredentialManager>,
+    client: &ManagementClient,
 ) -> std::result::Result<(), SdkError> {
-    let client = client(manager).await?;
     let resp = client
         .usage_aggregate(&usage::UsageQuery {
             from: args.from,
@@ -831,9 +875,8 @@ async fn run_usage(
 
 async fn run_requests(
     args: RequestsArgs,
-    manager: Arc<CredentialManager>,
+    client: &ManagementClient,
 ) -> std::result::Result<(), SdkError> {
-    let client = client(manager).await?;
     let resp = client
         .list_requests(&usage::RequestsQuery {
             limit: args.limit,
@@ -869,9 +912,8 @@ fn format_requests(resp: &usage::RequestsResponse) -> String {
 
 async fn run_billing(
     action: BillingAction,
-    manager: Arc<CredentialManager>,
+    client: &ManagementClient,
 ) -> std::result::Result<(), SdkError> {
-    let client = client(manager).await?;
     match action {
         BillingAction::Balance(flag) => {
             let resp = client.billing_balance().await?;
@@ -904,9 +946,8 @@ async fn run_billing(
 
 async fn run_policy(
     action: PolicyAction,
-    manager: Arc<CredentialManager>,
+    client: &ManagementClient,
 ) -> std::result::Result<(), SdkError> {
-    let client = client(manager).await?;
     match action {
         PolicyAction::List(args) => {
             let resp = client
@@ -1082,9 +1123,8 @@ fn format_effective_policy(p: &policies::EffectivePolicy) -> String {
 
 async fn run_budget(
     action: BudgetAction,
-    manager: Arc<CredentialManager>,
+    client: &ManagementClient,
 ) -> std::result::Result<(), SdkError> {
-    let client = client(manager).await?;
     match action {
         BudgetAction::List(flag) => {
             let resp = client.list_budgets().await?;
@@ -1163,9 +1203,8 @@ fn format_budget_one(b: &budgets::BudgetEnvelope) -> String {
 
 async fn run_preset(
     action: PresetAction,
-    manager: Arc<CredentialManager>,
+    client: &ManagementClient,
 ) -> std::result::Result<(), SdkError> {
-    let client = client(manager).await?;
     match action {
         PresetAction::List(flag) => {
             let resp = client.list_presets().await?;
@@ -1262,9 +1301,8 @@ fn format_preset_one(p: &presets::PresetEnvelope) -> String {
 
 async fn run_byok(
     action: ByokAction,
-    manager: Arc<CredentialManager>,
+    client: &ManagementClient,
 ) -> std::result::Result<(), SdkError> {
-    let client = client(manager).await?;
     match action {
         ByokAction::List(flag) => {
             let resp = client.list_byok_keys().await?;
@@ -1490,7 +1528,7 @@ mod tests {
             CloudHarness::try_parse_from(["test", "api", "/v1/models", "--include"]).unwrap();
 
         match parsed.action {
-            CloudAction::Api(args) => {
+            CloudAction::Management(ManagementAction::Api(args)) => {
                 assert_eq!(args.endpoint, "/v1/models");
                 assert!(args.include);
             }

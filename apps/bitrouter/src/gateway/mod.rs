@@ -11,7 +11,7 @@ pub(crate) mod metering;
 pub(crate) mod model;
 pub(crate) mod observability;
 pub(crate) mod pipeline;
-pub(crate) mod providers;
+pub mod providers;
 pub(crate) mod routing;
 pub(crate) mod transport;
 

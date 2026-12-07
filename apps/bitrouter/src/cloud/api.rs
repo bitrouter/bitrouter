@@ -2,9 +2,8 @@
 
 use std::io::{IsTerminal, Read, Write};
 use std::path::PathBuf;
-use std::sync::Arc;
 
-use crate::cloud::account::manager::CredentialManager;
+use crate::cloud::management::ManagementClient;
 use anyhow::{Context, Result};
 use futures::StreamExt;
 use reqwest::header::{CONTENT_TYPE, HeaderMap, HeaderName, HeaderValue};
@@ -379,8 +378,8 @@ struct PreparedRequest {
 }
 
 /// Execute `bitrouter cloud api` using the process standard streams.
-pub async fn run(args: ApiArgs, manager: Arc<CredentialManager>) -> Result<()> {
-    let client = CloudApiClient::from_manager(manager).await?;
+pub(crate) async fn run(args: ApiArgs, management: &ManagementClient) -> Result<()> {
+    let client = CloudApiClient::from_management(management)?;
     let stdout_is_terminal = std::io::stdout().is_terminal();
     let mut stdin = std::io::stdin().lock();
     let mut stdout = std::io::stdout().lock();
@@ -397,7 +396,7 @@ pub async fn run(args: ApiArgs, manager: Arc<CredentialManager>) -> Result<()> {
 }
 
 /// Execute an API request with injectable streams for deterministic tests.
-pub async fn run_with_io(
+pub(crate) async fn run_with_io(
     args: ApiArgs,
     client: CloudApiClient,
     stdin: &mut dyn Read,
@@ -772,6 +771,7 @@ mod tests {
     use std::sync::{Arc, Mutex as StdMutex};
     use std::time::Duration;
 
+    use crate::cloud::account::manager::CredentialManager;
     use crate::gateway::providers::hosted::credentials::StoredCredential;
     use axum::Router;
     use axum::body::{Body, Bytes};
@@ -825,7 +825,9 @@ mod tests {
                 base_url.to_owned(),
             ))
             .await?;
-        CloudApiClient::from_manager(manager).await
+        CloudApiClient::from_management(
+            &crate::cloud::management::ManagementClient::from_manager(manager).await?,
+        )
     }
 
     async fn execute_for_test(

@@ -272,3 +272,36 @@ async fn management_http_errors_keep_wire_taxonomy() -> anyhow::Result<()> {
     }
     Ok(())
 }
+
+#[tokio::test]
+async fn static_bearer_targets_its_namespace_or_me() -> anyhow::Result<()> {
+    let server = MockServer::start().await;
+    for (namespace, segment) in [(None, "me"), (Some("ns-9"), "ns-9")] {
+        Mock::given(method("GET"))
+            .and(path(format!("/v1/namespaces/{segment}/keys")))
+            .and(header("authorization", "Bearer brk_static.secret"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": [] })))
+            .expect(1)
+            .mount(&server)
+            .await;
+        let client = ManagementClient::with_bearer(
+            &format!("{}/", server.uri()),
+            "brk_static.secret",
+            namespace.map(str::to_owned),
+        )?;
+        assert_eq!(client.base_url(), server.uri());
+        assert!(client.list_keys().await?.data.is_empty());
+    }
+    server.verify().await;
+    Ok(())
+}
+
+#[test]
+fn static_bearer_refuses_insecure_origins() {
+    for base_url in ["http://api.example.test", "http://localhost.example.test"] {
+        assert!(matches!(
+            ManagementClient::with_bearer(base_url, "brk_static.secret", None),
+            Err(Error::Auth(_))
+        ));
+    }
+}

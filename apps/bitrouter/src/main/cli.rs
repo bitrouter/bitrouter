@@ -879,7 +879,9 @@ async fn async_main() {
     let raw_cloud_api = matches!(
         &cli.command,
         Some(Command::Cloud {
-            action: crate::cloud::cli::CloudAction::Api(_)
+            action: crate::cloud::cli::CloudAction::Management(
+                crate::cloud::cli::ManagementAction::Api(_)
+            )
         })
     );
     let output = crate::output::Output::from_flags(cli.json, cli.human || cli.human_short);
@@ -3801,7 +3803,10 @@ mod tests {
 
         match cli.command {
             Some(Command::Cloud {
-                action: crate::cloud::cli::CloudAction::Api(args),
+                action:
+                    crate::cloud::cli::CloudAction::Management(
+                        crate::cloud::cli::ManagementAction::Api(args),
+                    ),
             }) => assert_eq!(args.headers, ["X-Test: value"]),
             _ => anyhow::bail!("expected cloud API command"),
         }

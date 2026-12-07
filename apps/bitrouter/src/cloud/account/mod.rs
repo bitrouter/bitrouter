@@ -1,9 +1,10 @@
-//! Application BitRouter Cloud account persistence, assembly and settings.
+//! BitRouter Cloud account settings, and this application's account
+//! persistence and assembly.
 
 /// Account credential persistence and schema.
-pub mod credentials;
+pub(crate) mod credentials;
 /// Account credential resolution for hosted requests.
-pub mod manager;
+pub(crate) mod manager;
 /// Account OAuth configuration resolution.
 pub mod settings;
 

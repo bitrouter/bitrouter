@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Cloud protocol client
+
+- **Library.** `bitrouter::cloud` is now public for programs that reuse the
+  BitRouter Cloud protocol: OAuth settings and defaults
+  (`cloud::account::settings`), device-flow sign-in with caller-chosen
+  authorization server, client id and scope (`cloud::auth::device_login`),
+  token revocation (`cloud::auth::revoke`), the typed management client with a
+  caller-held bearer (`cloud::management::ManagementClient::with_bearer`) and
+  the account-independent command tree (`cloud::cli::ManagementAction`,
+  `cloud::cli::run_management`). The `bitrouter cloud` commands are unchanged.
+
 ## [1.0.0-beta.2]
 
 ### Gateway core and BRO

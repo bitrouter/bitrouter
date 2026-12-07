@@ -2,16 +2,17 @@
 //!
 //! These integrations select no storage paths, accounts, catalogs or login UI.
 
-pub mod anthropic;
-pub mod claude_code;
-pub mod codex;
-pub mod copilot;
-pub mod google_chat;
-pub mod retired;
-pub mod supergrok;
+pub(crate) mod anthropic;
+pub(crate) mod claude_code;
+pub(crate) mod codex;
+pub(crate) mod copilot;
+pub(crate) mod google_chat;
+pub(crate) mod retired;
+pub(crate) mod supergrok;
 
-pub mod login;
+pub(crate) mod login;
 
+/// The hosted BitRouter Cloud provider. Only its credential types are public.
 pub mod hosted;
 
-pub mod auth;
+pub(crate) mod auth;

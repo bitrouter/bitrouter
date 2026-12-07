@@ -1,6 +1,5 @@
 //! Raw BitRouter Cloud HTTP API client.
 
-use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::{Context, Result};
@@ -8,7 +7,7 @@ use reqwest::Url;
 use reqwest::header::{ACCEPT, AUTHORIZATION, HeaderMap, HeaderValue};
 use reqwest::{Method, StatusCode, Version};
 
-use crate::cloud::account::manager::CredentialManager;
+use crate::cloud::management::{BearerSource, ManagementClient};
 
 /// A raw HTTP request to a relative BitRouter Cloud endpoint.
 pub struct ApiRequest {
@@ -103,7 +102,7 @@ impl ApiResponse {
 pub struct CloudApiClient {
     base_url: Url,
     http: reqwest::Client,
-    manager: Arc<CredentialManager>,
+    bearer: BearerSource,
 }
 
 impl std::fmt::Debug for CloudApiClient {
@@ -116,24 +115,9 @@ impl std::fmt::Debug for CloudApiClient {
 }
 
 impl CloudApiClient {
-    /// Build a client from the current hosted account credential.
-    pub async fn from_manager(manager: Arc<CredentialManager>) -> Result<Self> {
-        let credential = manager
-            .current()
-            .await
-            .context("reading BitRouter Cloud credentials")?
-            .with_context(|| {
-                format!(
-                    "no stored credentials — run `{} cloud login` first",
-                    crate::commands::invocation::name()
-                )
-            })?;
-        let base_url = Url::parse(credential.base_url()).with_context(|| {
-            format!(
-                "parsing the BitRouter Cloud URL stored in {}",
-                manager.path().display()
-            )
-        })?;
+    /// Build a raw client for the origin and bearer of a management client.
+    pub fn from_management(client: &ManagementClient) -> Result<Self> {
+        let base_url = Url::parse(client.base_url()).context("parsing the BitRouter Cloud URL")?;
         let http = reqwest::Client::builder()
             .user_agent(concat!("bitrouter/", env!("CARGO_PKG_VERSION")))
             .connect_timeout(Duration::from_secs(30))
@@ -143,7 +127,7 @@ impl CloudApiClient {
         Ok(Self {
             base_url,
             http,
-            manager,
+            bearer: client.bearer_source().clone(),
         })
     }
 
@@ -179,12 +163,7 @@ impl CloudApiClient {
     }
 
     async fn current_bearer(&self) -> Result<String> {
-        self.manager
-            .session()
-            .resolve_bearer(None, Some(self.base_url.as_str()))
-            .await
-            .map(|credential| credential.secret().to_owned())
-            .map_err(|error| anyhow::anyhow!(error))
+        self.bearer.resolve(self.base_url.as_str()).await
     }
 }
 
@@ -218,6 +197,10 @@ fn redacted_endpoint(endpoint: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Arc;
+
+    use crate::cloud::account::manager::CredentialManager;
+    use crate::cloud::management::ManagementClient;
     use crate::gateway::providers::hosted::credentials::StoredCredential;
     use reqwest::header::{AUTHORIZATION, HeaderMap, HeaderValue};
     use wiremock::matchers::{header, method, path};
@@ -236,7 +219,8 @@ mod tests {
                 base_url.to_owned(),
             ))
             .await?;
-        let client = CloudApiClient::from_manager(manager).await?;
+        let client =
+            CloudApiClient::from_management(&ManagementClient::from_manager(manager).await?)?;
         Ok((directory, client))
     }
 
@@ -383,7 +367,8 @@ mod tests {
                 },
             ))
             .await?;
-        let client = CloudApiClient::from_manager(manager).await?;
+        let client =
+            CloudApiClient::from_management(&ManagementClient::from_manager(manager).await?)?;
         Mock::given(method("GET"))
             .and(path("/v1/models"))
             .and(header("authorization", "Bearer user-override"))
