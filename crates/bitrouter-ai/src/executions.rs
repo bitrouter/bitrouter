@@ -395,6 +395,7 @@ impl Receipt {
                 !attempt.attempt_id.is_empty()
                     && !attempt.deployment.is_empty()
                     && attempts.insert(attempt.attempt_id.as_str())
+                    && attempt.finish_matches()
             })
             && (self.state != Outcome::Succeeded
                 || self
@@ -484,7 +485,45 @@ pub struct Attempt {
     /// Qualified usage, if any.
     #[serde(deserialize_with = "nullable")]
     pub usage: Option<Usage>,
+    /// Provider finish committed with this attempt's validated terminal, or
+    /// null when none was observed. Always written; a record retained before
+    /// finish capture reads as null.
+    #[serde(default, deserialize_with = "nullable")]
+    pub finish_reason: Option<FinishReason>,
 }
+
+impl Attempt {
+    /// An error finish is a failed terminal; a cancelled or unknown attempt
+    /// observed no terminal.
+    fn finish_matches(&self) -> bool {
+        match self.finish_reason {
+            None => true,
+            Some(FinishReason::Error) => self.outcome == Outcome::Failed,
+            Some(_) => matches!(self.outcome, Outcome::Succeeded | Outcome::Failed),
+        }
+    }
+}
+
+/// A provider's finish reason, normalized to a closed set. Provider strings
+/// and error text are never carried.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FinishReason {
+    /// Natural completion or a stop sequence.
+    Stop,
+    /// The output token limit was reached.
+    Length,
+    /// The model requested tool calls.
+    ToolCalls,
+    /// Output was withheld or stopped by a content policy.
+    ContentFilter,
+    /// The provider reported a terminal error.
+    Error,
+    /// Any other provider reason.
+    Other,
+}
+
+strict_strings!(FinishReason, "stop" => Stop, "length" => Length, "tool_calls" => ToolCalls, "content_filter" => ContentFilter, "error" => Error, "other" => Other);
 
 /// Source of qualified usage counts.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -719,6 +758,35 @@ fn nullable<'de, D: Deserializer<'de>, T: Deserialize<'de>>(d: D) -> Result<Opti
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn attempts_carry_a_closed_finish_bound_to_their_outcome() -> Result<(), serde_json::Error> {
+        use serde_json::json;
+        let at = "2026-01-01T00:00:00Z";
+        let receipt = |outcome: &str, finish: serde_json::Value| {
+            let attempt = json!({"attempt_id":"a","deployment":"d","outcome":outcome,"usage":null,"finish_reason":finish});
+            serde_json::from_value::<Receipt>(json!({
+                "spec_version": SPEC_VERSION, "execution_id": "ex", "state": "failed",
+                "revision": 1, "owner": {"installation_id":"i","tenant_id":"t","principal_id":"p"},
+                "accepted_at": at, "first_output_at": null, "ended_at": at,
+                "attempts": [attempt]
+            }))
+        };
+        let failed = receipt("failed", json!("error"))?;
+        assert!(failed.matches("ex"));
+        assert_eq!(failed.attempts[0].finish_reason, Some(FinishReason::Error));
+        assert!(serde_json::to_string(&failed)?.contains(r#""finish_reason":"error""#));
+        // Always written, null when unobserved.
+        let unobserved = receipt("failed", json!(null))?;
+        assert!(unobserved.matches("ex"));
+        assert!(serde_json::to_string(&unobserved)?.contains(r#""finish_reason":null"#));
+        // Provider strings never cross the closed set.
+        assert!(receipt("failed", json!("end_turn")).is_err());
+        // An error finish is a failed terminal; an unknown attempt observed none.
+        assert!(!receipt("succeeded", json!("error"))?.matches("ex"));
+        assert!(!receipt("unknown", json!("stop"))?.matches("ex"));
+        Ok(())
+    }
 
     #[test]
     fn historical_receipts_and_optional_observations_keep_distinct_meanings()

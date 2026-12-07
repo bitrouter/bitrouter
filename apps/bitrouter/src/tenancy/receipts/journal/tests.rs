@@ -855,6 +855,7 @@ fn technical_operation_uses_actual_arm_ids_without_merging_same_named_targets() 
             crate::tenancy::receipts::store::Disposition {
                 dispatch: DispatchState::Started,
                 statuses,
+                finishes: Vec::new(),
                 auxiliary_digest: None,
                 named: None,
             },
@@ -869,5 +870,64 @@ fn technical_operation_uses_actual_arm_ids_without_merging_same_named_targets() 
     ensure!(data.operations[1].attempt_ids == actual[2..]);
     ensure!(data.operations[0].selected_attempt_id.is_none());
     ensure!(data.operations[1].selected_attempt_id.as_ref() == actual.last());
+    Ok(())
+}
+
+/// Each attempt keeps its own finish. A rejected or lost attempt never carries
+/// a finish, even one its payload reported, and never lends one to a fallback.
+#[test]
+fn finishes_are_committed_per_attempt_only_with_a_validated_terminal() -> Result<()> {
+    use bitrouter_ai::executions::FinishReason;
+    let owner = owner("execution")?;
+    let journal = Journal::owned(owner.clone());
+    let stamp = stamp(&owner, "actual")?;
+    let mut rejected = journal.reserve(stamp.clone())?;
+    rejected.arm(&stamp)?;
+    rejected.observe_finish(Some(FinishReason::Stop))?;
+    rejected.http_status(503)?;
+    drop(rejected);
+    let mut lost = journal.reserve(stamp.clone())?;
+    lost.arm(&stamp)?;
+    lost.http_status(200)?;
+    lost.observe_finish(Some(FinishReason::Stop))?;
+    drop(lost);
+    let mut failed = journal.reserve(stamp.clone())?;
+    failed.arm(&stamp)?;
+    failed.http_status(200)?;
+    failed.validated_completion(false)?;
+    drop(failed);
+    let mut fallback = journal.reserve(stamp.clone())?;
+    fallback.arm(&stamp)?;
+    fallback.http_status(200)?;
+    fallback.observe_finish(Some(FinishReason::Length))?;
+    fallback.validated_completion(true)?;
+    // A validated terminal is final.
+    fallback.observe_finish(Some(FinishReason::Other))?;
+    drop(fallback);
+    let frozen = journal.freeze()?;
+    ensure!(
+        frozen
+            .attempts
+            .iter()
+            .map(|attempt| attempt.outcome)
+            .collect::<Vec<_>>()
+            == [
+                Outcome::Failed,
+                Outcome::Unknown,
+                Outcome::Failed,
+                Outcome::Completed
+            ]
+    );
+    ensure!(
+        frozen.finishes
+            == [
+                None,
+                None,
+                Some(FinishReason::Error),
+                Some(FinishReason::Length)
+            ],
+        "{:?}",
+        frozen.finishes
+    );
     Ok(())
 }

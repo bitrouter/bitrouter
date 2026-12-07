@@ -34,6 +34,7 @@ pub(super) fn candidate(
         Disposition {
             dispatch: DispatchState::NotStarted,
             statuses: Vec::new(),
+            finishes: Vec::new(),
             auxiliary_digest: None,
             named: None,
         },
@@ -297,3 +298,91 @@ mod server;
 mod counts;
 
 mod ordered;
+
+#[test]
+fn finish_codes_fit_the_bound_and_keep_legacy_bytes() -> Result<()> {
+    let legacy = r#"{"dispatch":"started","statuses":[200],"usage_evidence_digest":"d"}"#;
+    let stored: StoredDisposition = serde_json::from_str(legacy)?;
+    ensure!(stored.finishes.is_empty() && serde_json::to_string(&stored)? == legacy);
+    let full = StoredDisposition {
+        dispatch: DispatchState::Started,
+        statuses: vec![Some(503); 64],
+        finishes: vec![Some(FinishReason::ContentFilter); 64],
+        auxiliary_digest: Some("a".repeat(64)),
+        usage_evidence_digest: "e".repeat(64),
+        named: Some(NamedEvidence {
+            output: bitrouter_ai::executions::OutputProgress {
+                events: u64::MAX,
+                bytes: u64::MAX,
+                last_output_at: Some("2026-12-06T00:00:00.000000000+00:00".into()),
+            },
+            failure: Some(bitrouter_ai::executions::FailureObservation {
+                class: bitrouter_ai::executions::FailureClass::UpstreamDisconnect,
+                attempt_id: Some("a".repeat(64)),
+                upstream_status: Some(599),
+                progress_floor_secs: Some(u64::MAX),
+                observed_at: "2026-12-06T00:00:00.000000000+00:00".into(),
+            }),
+        }),
+    };
+    let encoded = serde_json::to_string(&full)?;
+    ensure!(encoded.len() <= MAX_DISPOSITION, "{}", encoded.len());
+    let decoded: StoredDisposition = serde_json::from_str(&encoded)?;
+    ensure!(decoded.finishes == full.finishes);
+    let mixed = r#"{"dispatch":"started","statuses":[200,503],"finishes":"e-","usage_evidence_digest":"d"}"#;
+    let mixed: StoredDisposition = serde_json::from_str(mixed)?;
+    ensure!(mixed.finishes == [Some(FinishReason::Error), None]);
+    ensure!(
+        serde_json::from_str::<StoredDisposition>(
+            r#"{"dispatch":"started","statuses":[200],"finishes":"x","usage_evidence_digest":"d"}"#
+        )
+        .is_err()
+    );
+    Ok(())
+}
+
+#[test]
+fn finishes_must_match_attempts_and_their_outcomes() -> Result<()> {
+    let mut receipt = candidate("installation", "tenant", "finish", "principal")?.receipt;
+    receipt.attempts = vec![bitrouter_ai::tenancy::execution::Attempt {
+        attempt_id: "attempt".try_into()?,
+        candidate_index: None,
+        observed_http_status: Some(200),
+        target: None,
+        outcome: Outcome::Completed,
+        usage: receipt.usage.clone(),
+        native_usage: Vec::new(),
+    }];
+    let stored = |finishes| StoredDisposition {
+        dispatch: DispatchState::Started,
+        statuses: vec![Some(200)],
+        finishes,
+        auxiliary_digest: None,
+        usage_evidence_digest: String::new(),
+        named: None,
+    };
+    ensure!(stored(Vec::new()).validate_finishes(&receipt).is_ok());
+    ensure!(stored(vec![None]).validate_finishes(&receipt).is_ok());
+    ensure!(
+        stored(vec![Some(FinishReason::Stop)])
+            .validate_finishes(&receipt)
+            .is_ok()
+    );
+    ensure!(
+        stored(vec![Some(FinishReason::Error)])
+            .validate_finishes(&receipt)
+            .is_err()
+    );
+    ensure!(
+        stored(vec![None, None])
+            .validate_finishes(&receipt)
+            .is_err()
+    );
+    receipt.attempts[0].outcome = Outcome::Unknown;
+    ensure!(
+        stored(vec![Some(FinishReason::Stop)])
+            .validate_finishes(&receipt)
+            .is_err()
+    );
+    Ok(())
+}

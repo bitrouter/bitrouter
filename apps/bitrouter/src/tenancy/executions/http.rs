@@ -407,9 +407,9 @@ async fn submit(
                     _ => Err(anyhow::anyhow!("committed claim unavailable")),
                 }
             } else {
-                terminal.named().and_then(|evidence| projection::receipt(&original, source, &owner, accepted_at,
+                projection::receipt(&original, &terminal, &owner, accepted_at,
                     milestones.and_then(|m| m.first_output_at.get().copied()),
-                    milestones.and_then(|m| m.terminal_at.get().copied()), evidence))
+                    milestones.and_then(|m| m.terminal_at.get().copied()))
             };
             match receipt {
                 Ok(receipt) => output.receipt(&receipt).await,
@@ -585,12 +585,11 @@ async fn view(
                     }
                     let mut facts = projection::receipt(
                         id,
-                        source,
+                        &terminal,
                         owner,
                         accepted_at,
                         first_output_at,
                         terminal_at,
-                        terminal.named().map_err(|_| unavailable())?,
                     )
                     .map_err(|_| unavailable())?;
                     if facts.state == bitrouter_ai::executions::Outcome::Unknown

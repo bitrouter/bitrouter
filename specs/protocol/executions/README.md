@@ -328,7 +328,8 @@ An absent receipt or unavailable count MUST NOT be interpreted as zero.
         "uncached_input_tokens": 12,
         "cached_input_tokens": 4,
         "output_tokens": 7
-      }
+      },
+      "finish_reason": "stop"
     }]
   }
 }
@@ -357,6 +358,32 @@ returns `410 cursor_expired`. A reader saves a cursor after durable consumption,
 deduplicates by owner, execution ID and receipt revision, and may recover known
 outstanding IDs by GET. On cursor expiry it can open a fresh feed and reconcile
 outstanding IDs; expired historical evidence need not be reconstructible.
+
+### Attempt finish reason
+
+Every attempt carries `finish_reason`: the provider's finish reason committed
+with that attempt's validated terminal, normalized to `stop`, `length`,
+`tool_calls`, `content_filter`, `error` or `other`. It is `null` when no
+validated provider terminal was observed, including an HTTP rejection, a
+transport loss or an end of response before any provider terminal (even after
+partial output), a cancelled or unknown attempt, and receipts committed before
+finish capture. Every validated failed terminal is `error`: a provider error
+event, a Responses `failed` status, a Chat error chunk, or a Chat
+`finish_reason: "error"` in an HTTP 200 response, even after partial output or
+alongside a refusal. An `error` finish has a `failed` outcome. Each attempt
+keeps its own finish; a later fallback never lends one to an earlier attempt.
+Provider strings, error text and billing decisions are not carried.
+
+| Native protocol | Source | Mapping |
+| --- | --- | --- |
+| Chat Completions | `choices[0].finish_reason` | `stop`; `length`; `tool_calls`/`function_call` → `tool_calls`; `content_filter`; `error`; any other value → `other`. In a complete response, a nonempty `message.refusal` maps any value but `error` to `content_filter` |
+| Messages | `stop_reason` (JSON or `message_delta.delta`) | `end_turn`/`stop_sequence` → `stop`; `max_tokens` → `length`; `tool_use` → `tool_calls`; `refusal` → `content_filter`; `pause_turn` or any other value → `other` |
+| Responses | terminal `status` and `incomplete_details.reason` | `completed` → `stop`, or `tool_calls` when output has a `function_call`/`custom_tool_call` item; `incomplete` with `max_output_tokens` → `length`, with `content_filter` → `content_filter`, otherwise `other`; `failed` → `error` |
+
+The value is read from the original provider payload, using the same
+normalization that decides the attempt outcome, so it does not depend on the
+native protocol delivered to the client. The inline receipt, a later GET and
+the feed expose the same finish for the same revision.
 
 ## Failure and compatibility cases
 

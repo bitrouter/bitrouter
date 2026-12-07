@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Executions `executions/1.0.0-beta.2` receipts carry
+  `attempts[].finish_reason`: the provider finish committed with each
+  attempt's validated terminal, as one of `stop`, `length`, `tool_calls`,
+  `content_filter`, `error` or `other`, or `null` when none was observed.
+
 - More file input forms are accepted:
   - Messages plain-text documents (`source.type: text`), which Messages targets
     receive back as `text` sources.
@@ -49,6 +54,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Registry readers select the wire revision from the installed implementation.
   `ReaderPolicy` configures feature support. Remove any caller-provided
   `stable_v1` or `beta_revisions` settings when updating the Rust crate.
+
+- A Chat Completions `finish_reason: "error"` in an HTTP 200 response is now an
+  error terminal: the attempt outcome is `failed`, not `completed`, even when
+  the message also carries a refusal. The Chat encoder writes a canonical error
+  finish as `"error"` instead of `"stop"`.
 
 ### Fixed
 

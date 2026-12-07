@@ -108,6 +108,7 @@ pub(super) async fn check(database: &mut database::Fixture) -> Result<()> {
                 Disposition {
                     dispatch: DispatchState::NotStarted,
                     statuses: Vec::new(),
+                    finishes: Vec::new(),
                     auxiliary_digest: None,
                     named: None,
                 },
@@ -305,6 +306,7 @@ pub(super) async fn check(database: &mut database::Fixture) -> Result<()> {
             Disposition {
                 dispatch: DispatchState::Unknown,
                 statuses: Vec::new(),
+                finishes: Vec::new(),
                 auxiliary_digest: None,
                 named: None,
             },

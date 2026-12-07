@@ -109,6 +109,7 @@ fn terminal_with(intent: &Intent, named: Option<store::NamedEvidence>) -> Result
         Disposition {
             dispatch: DispatchState::Started,
             statuses: vec![Some(503); intent.selection.candidate_indices.len()],
+            finishes: Vec::new(),
             auxiliary_digest: None,
             named,
         },
@@ -648,6 +649,7 @@ async fn ordered_terminal_cannot_change_intent_ingress_protocol() -> Result<()> 
         Disposition {
             dispatch: DispatchState::Started,
             statuses: vec![Some(503); 9],
+            finishes: Vec::new(),
             auxiliary_digest: None,
             named: None,
         },

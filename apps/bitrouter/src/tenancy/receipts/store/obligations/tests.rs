@@ -28,6 +28,7 @@ fn unknown(id: &str) -> Result<Candidate> {
         Disposition {
             dispatch: DispatchState::Unknown,
             statuses: vec![],
+            finishes: Vec::new(),
             auxiliary_digest: None,
             named: None,
         },
@@ -75,6 +76,7 @@ async fn canonical_outcome_and_attempt_unknown_count_but_incomplete_usage_does_n
             Disposition {
                 dispatch: DispatchState::Unknown,
                 statuses: if attempt { vec![None] } else { vec![] },
+                finishes: Vec::new(),
                 auxiliary_digest: None,
                 named: None,
             },

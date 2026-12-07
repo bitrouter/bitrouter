@@ -1,6 +1,9 @@
 //! Versioned public execution facts from the already validated tenant receipt.
 use bitrouter_ai::{
-    executions::{Attempt, Outcome, Receipt, Usage, UsageSource, Version, deployment::Deployment},
+    executions::{
+        Attempt, FinishReason, Outcome, Receipt, Usage, UsageSource, Version,
+        deployment::Deployment,
+    },
     tenancy::{
         execution::{Dispatch, ExecutionReceipt, Outcome as NativeOutcome, Provenance, Target},
         identity::{InstallationId, RevisionId},
@@ -26,21 +29,26 @@ pub(super) fn source(
     }
 }
 
+/// Project a committed terminal with the named evidence and attempt-ordered
+/// finishes from its private disposition.
 pub(super) fn receipt(
     id: &str,
-    source: &ExecutionReceipt,
+    terminal: &crate::tenancy::receipts::store::format::Terminal,
     scope: &super::authority::Owner,
     accepted: chrono::DateTime<chrono::Utc>,
     first: Option<chrono::DateTime<chrono::Utc>>,
     ended: Option<chrono::DateTime<chrono::Utc>>,
-    evidence: Option<crate::tenancy::receipts::store::NamedEvidence>,
 ) -> anyhow::Result<Receipt> {
+    let source = self::source(terminal);
+    let evidence = terminal.named()?;
+    let finishes: Vec<Option<FinishReason>> = terminal.finishes()?;
     let first = first.map(|time| time.max(accepted));
     let ended = ended.map(|time| time.max(first.unwrap_or(accepted)));
     let attempts = source
         .attempts
         .iter()
-        .map(|attempt| {
+        .enumerate()
+        .map(|(index, attempt)| {
             let deployment = match (&source.dispatch, attempt.candidate_index) {
                 (
                     Dispatch::Ordered {
@@ -86,6 +94,8 @@ pub(super) fn receipt(
                 deployment,
                 outcome: outcome(attempt.outcome),
                 usage,
+                // Attempt-ordered; a receipt committed before finish capture has none.
+                finish_reason: finishes.get(index).copied().flatten(),
             })
         })
         .collect::<anyhow::Result<Vec<_>>>()?;

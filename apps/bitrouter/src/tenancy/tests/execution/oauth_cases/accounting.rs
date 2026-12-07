@@ -348,7 +348,7 @@ async fn coherent_auxiliary_projection_corruption_cannot_discharge_pending_refre
             }
             let replacement = receipts::Candidate::new(public, receipts::Disposition {
                 dispatch: bitrouter_ai::tenancy::operation::DispatchState::NotStarted,
-                statuses: Vec::new(), auxiliary_digest: None, named: None,
+                statuses: Vec::new(), finishes: Vec::new(), auxiliary_digest: None, named: None,
             })?.with_auxiliary(changed)?.with_preserved_usage_evidence_for_test(&original_candidate)?;
             let transaction = harness.fixture.db.begin().await?;
             let check: Result<()> = async {

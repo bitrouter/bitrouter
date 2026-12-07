@@ -98,6 +98,11 @@ impl Terminal {
             Self::Ordered(c) => &c.private_json,
         }
     }
+    /// Attempt-ordered provider finishes; empty for receipts captured before them.
+    pub fn finishes(&self) -> Result<Vec<Option<bitrouter_ai::executions::FinishReason>>> {
+        let disposition: super::StoredDisposition = serde_json::from_str(self.private_json())?;
+        Ok(disposition.finishes)
+    }
     pub fn digest(&self) -> &str {
         match self {
             Self::Strict(c) => &c.digest,

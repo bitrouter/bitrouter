@@ -133,6 +133,7 @@ fn case() -> Result<Case> {
         Disposition {
             dispatch: DispatchState::NotStarted,
             statuses: Vec::new(),
+            finishes: Vec::new(),
             auxiliary_digest: None,
             named: None,
         },

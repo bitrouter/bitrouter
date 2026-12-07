@@ -67,6 +67,7 @@ fn sizable(id: &str) -> Result<Candidate> {
         Disposition {
             dispatch: DispatchState::Started,
             statuses: vec![Some(200); 8],
+            finishes: Vec::new(),
             auxiliary_digest: None,
             named: None,
         },

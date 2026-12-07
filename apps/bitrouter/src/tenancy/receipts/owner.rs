@@ -780,6 +780,7 @@ impl Owner {
                 Disposition {
                     dispatch: frozen.dispatch,
                     statuses: frozen.http_statuses,
+                    finishes: frozen.finishes,
                     auxiliary_digest: None,
                     named,
                 },
@@ -806,6 +807,7 @@ impl Owner {
                     Disposition {
                         dispatch: frozen.dispatch,
                         statuses: frozen.http_statuses,
+                        finishes: frozen.finishes,
                         auxiliary_digest: None,
                         named,
                     },

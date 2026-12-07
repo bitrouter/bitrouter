@@ -45,6 +45,7 @@ fn candidate() -> Result<Candidate> {
         Disposition {
             dispatch: DispatchState::NotStarted,
             statuses: vec![],
+            finishes: Vec::new(),
             auxiliary_digest: None,
             named: None,
         },
@@ -289,6 +290,7 @@ async fn strict_writer_stores_capture_and_restart_refuses_missing_evidence() -> 
             let private = serde_json::to_string(&Disposition {
                 dispatch: DispatchState::NotStarted,
                 statuses: vec![],
+                finishes: Vec::new(),
                 auxiliary_digest: None,
                 named: None,
             })?;

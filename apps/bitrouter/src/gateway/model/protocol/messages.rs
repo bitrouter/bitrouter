@@ -852,7 +852,7 @@ fn parse_role(role: &str) -> Result<Role> {
     }
 }
 
-fn stop_reason_to_finish(s: &str) -> Option<FinishReason> {
+pub(crate) fn stop_reason_to_finish(s: &str) -> Option<FinishReason> {
     match s {
         "end_turn" | "stop_sequence" => Some(FinishReason::Stop),
         "max_tokens" => Some(FinishReason::Length),

@@ -81,6 +81,7 @@ pub(super) async fn seed(h: &Harness, reference: &ResourceRef) -> Result<Retaine
             Disposition {
                 dispatch: DispatchState::Unknown,
                 statuses: vec![None; count],
+                finishes: Vec::new(),
                 auxiliary_digest: None,
                 named: None,
             },

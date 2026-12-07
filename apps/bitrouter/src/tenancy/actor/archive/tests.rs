@@ -47,6 +47,7 @@ async fn seeded() -> Result<(DatabaseConnection, Candidate)> {
         Disposition {
             dispatch: DispatchState::NotStarted,
             statuses: Vec::new(),
+            finishes: Vec::new(),
             auxiliary_digest: None,
             named: None,
         },

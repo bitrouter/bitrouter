@@ -17,6 +17,7 @@
     "ExecutionId": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"},
     "Reference": {"type": "string", "minLength": 1},
     "Outcome": {"enum": ["succeeded", "failed", "cancelled", "unknown"]},
+    "FinishReason": {"enum": ["stop", "length", "tool_calls", "content_filter", "error", "other"]},
     "Submission": {
       "type": "object",
       "additionalProperties": false,
@@ -135,13 +136,27 @@
     "Attempt": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["attempt_id", "deployment", "outcome", "usage"],
+      "required": ["attempt_id", "deployment", "outcome", "usage", "finish_reason"],
       "properties": {
         "attempt_id": {"$ref": "#/$defs/Reference"},
         "deployment": {"$ref": "#/$defs/Reference"},
         "outcome": {"$ref": "#/$defs/Outcome"},
-        "usage": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/Usage"}]}
-      }
+        "usage": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/Usage"}]},
+        "finish_reason": {
+          "$comment": "Null when no validated provider terminal was observed.",
+          "oneOf": [{"type": "null"}, {"$ref": "#/$defs/FinishReason"}]
+        }
+      },
+      "allOf": [
+        {
+          "if": {"properties": {"finish_reason": {"const": "error"}}},
+          "then": {"properties": {"outcome": {"const": "failed"}}}
+        },
+        {
+          "if": {"properties": {"outcome": {"enum": ["cancelled", "unknown"]}}},
+          "then": {"properties": {"finish_reason": {"type": "null"}}}
+        }
+      ]
     },
     "Count": {"type": ["integer", "null"], "minimum": 0},
     "Usage": {
