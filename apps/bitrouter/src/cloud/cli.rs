@@ -606,6 +606,15 @@ async fn run_inner(
             } else {
                 api_key
             };
+            // Without an explicit server, offer the registry's hosted accounts.
+            let ambient = std::env::var(crate::cloud::account::settings::AS_ENV)
+                .is_ok_and(|value| !value.is_empty());
+            let authorization_server = match authorization_server {
+                None if api_key.is_none() && !ambient => crate::onboarding::choose_hosted_account()
+                    .await
+                    .map_err(SdkError::Auth)?,
+                explicit => explicit,
+            };
             let credential = login(
                 Arc::clone(&manager),
                 LoginInputs {

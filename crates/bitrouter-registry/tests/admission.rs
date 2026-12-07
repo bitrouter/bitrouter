@@ -96,6 +96,57 @@ fn known_url_and_http_auth_rules_reject_malformed_input() {
 }
 
 #[test]
+fn hosted_account_requires_an_operator_and_https_urls() -> Result<(), RegistryError> {
+    let account = json!({
+        "authorization_server": "https://accounts.example.test",
+        "operator": "Example Operator",
+        "recommended": true,
+        "portal_url": "https://console.example.test/billing",
+        "client_download_url": "https://example.test/download"
+    });
+    let mut value = minimal();
+    let mut p = provider();
+    p["hosted_account"] = account.clone();
+    value["data"]["providers"] = json!([p]);
+    Document::from_value(value, &ReaderPolicy::default())?;
+    for (field, invalid) in [
+        (
+            "authorization_server",
+            json!("http://accounts.example.test"),
+        ),
+        (
+            "authorization_server",
+            json!("https://user@accounts.example.test"),
+        ),
+        ("portal_url", json!("ftp://console.example.test")),
+        ("client_download_url", json!("https://")),
+        ("recommended", json!("yes")),
+        ("operator", json!("")),
+    ] {
+        let mut broken = account.clone();
+        broken[field] = invalid;
+        let mut value = minimal();
+        let mut p = provider();
+        p["hosted_account"] = broken;
+        value["data"]["providers"] = json!([p]);
+        assert!(
+            Document::from_value(value, &ReaderPolicy::default()).is_err(),
+            "{field}"
+        );
+    }
+    let mut missing = account;
+    if let Some(fields) = missing.as_object_mut() {
+        fields.remove("operator");
+    }
+    let mut value = minimal();
+    let mut p = provider();
+    p["hosted_account"] = missing;
+    value["data"]["providers"] = json!([p]);
+    assert!(Document::from_value(value, &ReaderPolicy::default()).is_err());
+    Ok(())
+}
+
+#[test]
 fn valid_documentation_fragments_and_numeric_depth_boundary_are_accepted()
 -> Result<(), RegistryError> {
     let mut value = minimal();

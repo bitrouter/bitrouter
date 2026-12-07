@@ -415,7 +415,14 @@ pub(crate) fn config_path(explicit: Option<&std::path::Path>) -> Result<PathBuf>
 }
 
 /// Persist onboarding atomically; an interrupted wizard never marks itself complete.
-fn save_config(flags: &OnboardingFlags, providers: &BTreeSet<String>) -> Result<PathBuf> {
+/// Write the configured providers into the Router configuration.
+/// `hosted_api_base` points the hosted provider at the hosted account chosen
+/// in the wizard, when that account is not the hosted provider itself.
+fn save_config(
+    flags: &OnboardingFlags,
+    providers: &BTreeSet<String>,
+    hosted_api_base: Option<&str>,
+) -> Result<PathBuf> {
     use std::io::Write;
     let path = config_path(flags.config.as_deref())?;
     if let Some(parent) = path.parent() {
@@ -448,13 +455,19 @@ fn save_config(flags: &OnboardingFlags, providers: &BTreeSet<String>) -> Result<
             .as_object_mut()
             .context("providers must be a YAML mapping")?;
         for provider in providers {
-            entries.entry(provider.clone()).or_insert_with(|| {
+            let entry = entries.entry(provider.clone()).or_insert_with(|| {
                 if provider == PROVIDER_ID {
                     serde_json::json!({"auto_discover": true})
                 } else {
                     serde_json::json!({})
                 }
             });
+            if provider == PROVIDER_ID
+                && let Some(api_base) = hosted_api_base
+                && let Some(entry) = entry.as_object_mut()
+            {
+                entry.insert("api_base".to_owned(), serde_json::json!(api_base));
+            }
         }
     }
     if existing && !flags.force && value == original {
@@ -539,7 +552,8 @@ async fn run_headless(
     // --- Step 1: credentials (flag-driven; interactive OAuth reported-and-skipped) ---
     apply_flag_credentials(&flags, &mut configured, &mut skipped, true, manager).await?;
 
-    let path = save_config(&flags, &configured)?;
+    // Headless runs never select a hosted account from the registry.
+    let path = save_config(&flags, &configured, None)?;
     let resources = resources::run(&flags.resources, &path, false).await?;
     let incomplete = resources.iter().any(|resource| resource.status == "failed");
     let after = flags.after.unwrap_or(AfterAction::Exit);
@@ -580,13 +594,13 @@ async fn apply_flag_credentials(
     // Cloud: a brk_ key is non-interactive; a bare --cloud-login needs the
     // device flow (headless skips, interactive runs it).
     if let Some(key) = flags.api_key.as_deref() {
-        seed_cloud_api_key(key, Arc::clone(&manager)).await?;
+        seed_cloud_api_key(key, None, Arc::clone(&manager)).await?;
         configured.insert(cloud.to_string());
     } else if flags.cloud_login {
         if headless {
             skipped.push(cloud.to_string());
         } else {
-            match seed_cloud_interactive(Arc::clone(&manager)).await {
+            match seed_cloud_interactive(None, Arc::clone(&manager)).await {
                 Ok(()) => {
                     configured.insert(cloud.to_string());
                 }
@@ -643,11 +657,15 @@ async fn apply_flag_credentials(
 /// directly (not `cloud::cli::run`) so onboarding emits a single result
 /// envelope on stdout — `login` writes only progress to stderr and persists
 /// the credential to the store.
-async fn seed_cloud_api_key(key: &str, manager: Arc<CredentialManager>) -> Result<()> {
+async fn seed_cloud_api_key(
+    key: &str,
+    authorization_server: Option<&str>,
+    manager: Arc<CredentialManager>,
+) -> Result<()> {
     cloud_login(
         manager,
         LoginInputs {
-            authorization_server: None,
+            authorization_server: authorization_server.map(str::to_owned),
             client_id: None,
             scope: None,
             api_key: Some(key.to_string()),
@@ -712,16 +730,18 @@ async fn run_interactive(
     .await?;
     let seeded_from_flags =
         flags.api_key.is_some() || flags.cloud_login || !flags.providers.is_empty();
+    let mut hosted_api_base = None;
     if flags.use_detected && signals.is_configured() {
         eprintln!("Step 1/3 — Credentials");
         note("using the detected credential(s)");
     } else if !seeded_from_flags {
-        interactive_credentials(&flags, &mut configured, &mut skipped, manager).await?;
+        hosted_api_base =
+            interactive_credentials(&flags, &mut configured, &mut skipped, manager).await?;
     }
 
     // Persist Router progress before optional operations; never rewrite it
     // after the MCP publisher has committed its source-owned transaction.
-    let path = save_config(&flags, &configured)?;
+    let path = save_config(&flags, &configured, hosted_api_base.as_deref())?;
     let resources = resources::run(&flags.resources, &path, true).await?;
 
     // --- Step 3: finish ---
@@ -745,7 +765,9 @@ async fn run_interactive(
     }
 }
 
-/// Providers offered by the OSS registry, with no special placement for Cloud.
+/// Providers offered by the registry: hosted accounts first, recommended
+/// ones before the rest, then every other public active provider, each group
+/// in display-name order.
 fn provider_choices(
     data: &crate::gateway::catalog::RegistryData,
 ) -> Vec<&crate::gateway::catalog::types::RegistryProvider> {
@@ -755,7 +777,13 @@ fn provider_choices(
         .filter(|provider| provider.is_active() && provider.is_public())
         .collect();
     providers.sort_by_key(|provider| {
+        let group = match &provider.hosted_account {
+            Some(account) if account.recommended => 0,
+            Some(_) => 1,
+            None => 2,
+        };
         (
+            group,
             provider
                 .display_name
                 .as_deref()
@@ -767,22 +795,94 @@ fn provider_choices(
     providers
 }
 
+/// Load the registry with the settings of the Router configuration at
+/// `config` (or the resolved default), ignoring a configuration that `force`
+/// is about to replace.
+async fn registry_data(
+    config: Option<&std::path::Path>,
+    force: bool,
+) -> Result<Option<crate::gateway::catalog::RegistryData>> {
+    let path = config_path(config)?;
+    let registry = if path.is_file() && !force {
+        serde_saphyr::from_str::<crate::config::Config>(&std::fs::read_to_string(path)?)?.registry
+    } else {
+        crate::config::RegistryConfig::default()
+    };
+    Ok(crate::gateway::catalog::bundled::load(&registry).await)
+}
+
+/// Ask which registry-listed hosted account `cloud login` signs in to, in
+/// the same order and with the same labels as the `init` menu. Returns `None`
+/// for the default authorization server, when no hosted account is listed,
+/// or without a terminal.
+pub(crate) async fn choose_hosted_account() -> Result<Option<String>> {
+    use crate::prompt::Item;
+
+    if !crate::prompt::terminal() {
+        return Ok(None);
+    }
+    let data = registry_data(None, false).await?;
+    let accounts: Vec<_> = data
+        .as_ref()
+        .map(provider_choices)
+        .unwrap_or_default()
+        .into_iter()
+        .filter_map(|provider| {
+            provider
+                .hosted_account
+                .as_ref()
+                .map(|account| (provider_label(provider), account))
+        })
+        .collect();
+    if accounts.is_empty() {
+        return Ok(None);
+    }
+    let mut items: Vec<_> = accounts
+        .iter()
+        .map(|(label, account)| Item::new(label, &account.authorization_server))
+        .collect();
+    items.push(Item::new(
+        "Default authorization server",
+        crate::cloud::account::settings::DEFAULT_AS,
+    ));
+    let selected = crate::prompt::select(
+        "Sign in",
+        "Choose the hosted account to sign in to",
+        items,
+        0,
+    )
+    .await?;
+    Ok(accounts
+        .get(selected)
+        .map(|(_, account)| account.authorization_server.clone()))
+}
+
+/// The menu label for a provider: its display name, and for a hosted account
+/// the operator and whether the registry recommends it.
+fn provider_label(provider: &crate::gateway::catalog::types::RegistryProvider) -> String {
+    let name = provider.display_name.as_deref().unwrap_or(&provider.name);
+    match &provider.hosted_account {
+        Some(account) if account.recommended => {
+            format!("{name} — operated by {} · recommended", account.operator)
+        }
+        Some(account) => format!("{name} — operated by {}", account.operator),
+        None => name.to_owned(),
+    }
+}
+
+/// The interactive provider menu. Returns the API base the hosted provider
+/// must use when the user signed in to a hosted account other than the
+/// hosted provider itself.
 async fn interactive_credentials(
     flags: &OnboardingFlags,
     configured: &mut BTreeSet<String>,
     skipped: &mut Vec<String>,
     manager: Arc<CredentialManager>,
-) -> Result<()> {
+) -> Result<Option<String>> {
     use crate::prompt::Item;
 
-    let path = config_path(flags.config.as_deref())?;
-    let registry = if path.is_file() && !flags.force {
-        serde_saphyr::from_str::<crate::config::Config>(&std::fs::read_to_string(path)?)?.registry
-    } else {
-        crate::config::RegistryConfig::default()
-    };
     note("loading providers from the registry…");
-    let data = crate::gateway::catalog::bundled::load(&registry).await;
+    let data = registry_data(flags.config.as_deref(), flags.force).await?;
     let providers = data.as_ref().map(provider_choices).unwrap_or_default();
     for provider in &providers {
         if provider
@@ -802,6 +902,7 @@ async fn interactive_credentials(
     } else {
         providers.len()
     };
+    let mut hosted_api_base = None;
     loop {
         let mut items: Vec<_> = providers
             .iter()
@@ -813,10 +914,7 @@ async fn interactive_credentials(
                 };
                 Item::new(
                     &provider.name,
-                    format!(
-                        "{}{status}",
-                        provider.display_name.as_deref().unwrap_or(&provider.name)
-                    ),
+                    format!("{}{status}", provider_label(provider)),
                 )
             })
             .collect();
@@ -830,10 +928,12 @@ async fn interactive_credentials(
         ));
         selected = crate::prompt::select("Step 1/3 — Providers", &help, items, selected).await?;
         let Some(provider) = providers.get(selected) else {
-            return Ok(());
+            return Ok(hosted_api_base);
         };
         let id = &provider.name;
-        let result = if id == PROVIDER_ID {
+        let account = provider.hosted_account.as_ref();
+        let result = if account.is_some() || id == PROVIDER_ID {
+            let authorization_server = account.map(|account| account.authorization_server.as_str());
             let method = crate::prompt::select(
                 &format!(
                     "Log in to {}",
@@ -848,10 +948,10 @@ async fn interactive_credentials(
             )
             .await?;
             if method == 0 {
-                seed_cloud_interactive(Arc::clone(&manager)).await
+                seed_cloud_interactive(authorization_server, Arc::clone(&manager)).await
             } else {
                 let key = crate::commands::read_api_key(id).await?;
-                seed_cloud_api_key(&key, Arc::clone(&manager)).await
+                seed_cloud_api_key(&key, authorization_server, Arc::clone(&manager)).await
             }
         } else {
             crate::commands::login_registry_provider(provider)
@@ -859,6 +959,18 @@ async fn interactive_credentials(
                 .map(|_| ())
         };
         match result {
+            Ok(()) if account.is_some() || id == PROVIDER_ID => {
+                // A hosted account's credential belongs to the hosted provider,
+                // which then targets that account's API.
+                hosted_api_base = provider.api_base.clone().filter(|_| id != PROVIDER_ID);
+                if let Some(account) = account {
+                    print_hosted_account_links(account);
+                }
+                configured.insert(PROVIDER_ID.to_owned());
+                skipped.retain(|skipped_id| skipped_id != id);
+                help = format!("{id} configured. Add another provider, or Continue.");
+                selected = providers.len();
+            }
             Ok(()) => {
                 configured.insert(id.clone());
                 skipped.retain(|skipped_id| skipped_id != id);
@@ -881,14 +993,34 @@ async fn interactive_credentials(
     }
 }
 
+/// Point the user at the hosted account's own portal and client, when the
+/// registry names them.
+fn print_hosted_account_links(account: &crate::gateway::catalog::types::RegistryHostedAccount) {
+    if let Some(url) = &account.portal_url {
+        note(&format!(
+            "manage your {} account at {url}",
+            account.operator
+        ));
+    }
+    if let Some(url) = &account.client_download_url {
+        note(&format!(
+            "{}'s own client is available at {url}",
+            account.operator
+        ));
+    }
+}
+
 /// The cloud device-flow sign-in. Calls the Cloud login flow directly (not
 /// `cloud::cli::run`) so onboarding emits a single result envelope on stdout;
 /// `login` drives the device-flow prompts on stderr and persists the token.
-async fn seed_cloud_interactive(manager: Arc<CredentialManager>) -> Result<()> {
+async fn seed_cloud_interactive(
+    authorization_server: Option<&str>,
+    manager: Arc<CredentialManager>,
+) -> Result<()> {
     cloud_login(
         manager,
         LoginInputs {
-            authorization_server: None,
+            authorization_server: authorization_server.map(str::to_owned),
             client_id: None,
             scope: None,
             api_key: None,
@@ -1124,6 +1256,66 @@ mod tests {
             .map(|provider| provider.name.as_str())
             .collect();
         assert_eq!(ids, ["alpha", "bitrouter", "zulu"]);
+        Ok(())
+    }
+
+    #[test]
+    fn hosted_accounts_lead_the_menu_recommended_first_with_operator_labels() -> Result<()> {
+        let account = |recommended: bool| {
+            serde_json::json!({
+                "authorization_server": "https://accounts.example.test",
+                "operator": "Example Operator",
+                "recommended": recommended
+            })
+        };
+        let data: crate::gateway::catalog::RegistryData =
+            serde_json::from_value(serde_json::json!({
+                "providers": [
+                    {"name": "alpha", "display_name": "Alpha", "status": "active"},
+                    {"name": "beta-host", "display_name": "Beta Host", "status": "active",
+                     "hosted_account": account(false)},
+                    {"name": "zeta-host", "display_name": "Zeta Host", "status": "active",
+                     "hosted_account": account(true)},
+                    {"name": "gone-host", "status": "withdrawn", "hosted_account": account(true)}
+                ], "canonical": []
+            }))?;
+        let choices = provider_choices(&data);
+        let ids: Vec<_> = choices
+            .iter()
+            .map(|provider| provider.name.as_str())
+            .collect();
+        assert_eq!(ids, ["zeta-host", "beta-host", "alpha"]);
+        let labels: Vec<_> = choices
+            .iter()
+            .map(|provider| provider_label(provider))
+            .collect();
+        assert_eq!(
+            labels,
+            [
+                "Zeta Host — operated by Example Operator · recommended",
+                "Beta Host — operated by Example Operator",
+                "Alpha",
+            ]
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn hosted_account_choice_points_the_hosted_provider_at_its_api() -> Result<()> {
+        let directory = tempfile::tempdir()?;
+        let config = directory.path().join("bitrouter.yaml");
+        let flags = OnboardingFlags {
+            config: Some(config.clone()),
+            ..OnboardingFlags::default()
+        };
+        let providers = BTreeSet::from([PROVIDER_ID.to_owned(), "openai".to_owned()]);
+        save_config(&flags, &providers, Some("https://api.example.test/v1"))?;
+        let saved: serde_json::Value = serde_saphyr::from_str(&std::fs::read_to_string(&config)?)?;
+        assert_eq!(
+            saved["providers"][PROVIDER_ID],
+            serde_json::json!({"auto_discover": true, "api_base": "https://api.example.test/v1"})
+        );
+        assert_eq!(saved["providers"]["openai"], serde_json::json!({}));
         Ok(())
     }
 

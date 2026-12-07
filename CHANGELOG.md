@@ -30,6 +30,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   at the `portal_url` the authorization server advertises
   (`cloud::auth::portal_url`).
 
+### Hosted accounts
+
+- **Registry.** A provider record can carry an optional `hosted_account`
+  (authorization server, operator, `recommended`, portal and client download
+  URLs). [Registry](specs/protocol/registry/README.md)
+- **CLI.** Interactive `bitrouter init` lists hosted accounts before other
+  providers, recommended ones first, with their operator. Choosing one signs in
+  at its authorization server and points the hosted provider at its API.
+  Interactive `bitrouter cloud login` offers the same list when no server is
+  given. `init --yes` never selects a hosted account.
+
 ## [1.0.0-beta.2]
 
 ### Gateway core and BRO

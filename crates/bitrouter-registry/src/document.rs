@@ -483,6 +483,12 @@ fn validate_semantics(value: &Value) -> Result<(), RegistryError> {
         for field in ["api_base", "doc_url"] {
             check_https(provider, field, &format!("/data/providers/{i}"))?;
         }
+        if let Some(account) = provider.get("hosted_account") {
+            let base = format!("/data/providers/{i}/hosted_account");
+            for field in ["authorization_server", "portal_url", "client_download_url"] {
+                check_https(account, field, &base)?;
+            }
+        }
         if let Some(auth) = provider.get("auth") {
             check_auth(auth, &format!("/data/providers/{i}/auth"))?;
         }
@@ -585,7 +591,7 @@ fn check_timestamp(value: &Value, field: &str, path: &str) -> Result<(), Registr
 
 fn check_https(value: &Value, field: &str, path: &str) -> Result<(), RegistryError> {
     if let Some(raw) = value.get(field).and_then(Value::as_str) {
-        let endpoint = matches!(field, "api_base" | "base_url");
+        let endpoint = matches!(field, "api_base" | "base_url" | "authorization_server");
         let valid = url::Url::parse(raw).is_ok_and(|url| {
             url.scheme() == "https"
                 && url.host_str().is_some()

@@ -404,6 +404,18 @@ an acquired credential is used. There is no redundant `required_config` list:
 authentication, acquisition policy, and a resolved endpoint are the concrete
 prerequisites. New execution restrictions need a scoped `requires` feature.
 
+Optional `hosted_account` marks the provider as a hosted account: an
+operator-run service that speaks the BitRouter Cloud account protocol, which a
+client can sign in to. Its members are `authorization_server` (required
+absolute HTTPS origin of the OAuth authorization server, without userinfo or
+fragment), `operator` (required nonempty label naming who runs the service),
+`recommended` (boolean, default false), `portal_url` (optional HTTPS URL where
+the account holder manages billing and keys), and `client_download_url`
+(optional HTTPS URL of the operator's own client). The provider's
+`display_name` names the account. `hosted_account` is descriptive: it grants
+no invocation, auth or routing eligibility, and section 11.5 defines how
+BitRouter lists it.
+
 `status` is required: `active`, `staging`, `suspended`, `withdrawn` are known.
 Only `active` permits invocation. An active provider MAY temporarily have an
 empty inventory; it then offers zero static routes. Sync never changes provider
@@ -1694,6 +1706,32 @@ required semantics reject or disable only their prescribed scope. Neither a
 beta revision nor a new major is adopted automatically. A later protocol major
 needs its own explicit artifact location and supporting software; existing v1
 consumers keep the stable v1 stream.
+
+### 11.5 Hosted account listing
+
+BitRouter offers hosted accounts where a user chooses where to sign in: the
+provider menu of interactive `bitrouter init` and the account prompt of
+interactive `bitrouter cloud login`. The rules are:
+
+1. Only providers that are `active`, not `private`, and carry a valid
+   `hosted_account` are listed as hosted accounts.
+2. Hosted accounts come before other providers. Accounts with
+   `recommended: true` come first; each group is ordered by display name
+   (falling back to `name`, compared case-insensitively), then by `name`.
+3. Each entry shows the display name and `operated by <operator>`, plus
+   `recommended` when the registry recommends it.
+4. `recommended` affects order only. A non-interactive run, including
+   `bitrouter init --yes` and `bitrouter cloud login` without a terminal, never
+   selects a hosted account; `cloud login` then uses its explicit or default
+   authorization server. An explicit `--oauth-as`, `BITROUTER_OAUTH_AS` or
+   `--api-key` also skips the prompt.
+5. Selecting a hosted account signs in at its `authorization_server`. In
+   `init`, the signed-in credential configures the hosted provider, whose API
+   base becomes the selected provider's `api_base`; `portal_url` and
+   `client_download_url` are shown when present.
+
+The listing reads the same registry source as the rest of BitRouter
+(section 11.1); a disabled or empty registry lists no hosted accounts.
 
 ## 12. Conformance and stable freeze
 

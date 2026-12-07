@@ -226,6 +226,28 @@ pub struct RegistryProvider {
     /// How a caller pays this provider (`usage_token` | `subscription`).
     #[serde(default)]
     pub billing: Billing,
+    /// Sign-in details when this provider is a hosted account.
+    #[serde(default)]
+    pub hosted_account: Option<RegistryHostedAccount>,
+}
+
+/// A hosted account the CLI offers for sign-in: an operator-run service that
+/// speaks the BitRouter Cloud protocol at its authorization server.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, Deserialize)]
+pub struct RegistryHostedAccount {
+    /// Authorization-server origin for the device flow and API-key sign-in.
+    pub authorization_server: String,
+    /// Who runs the service, shown next to the display name.
+    pub operator: String,
+    /// Listed before other hosted accounts. Never selects the account.
+    #[serde(default)]
+    pub recommended: bool,
+    /// Where the account holder manages billing and keys.
+    #[serde(default)]
+    pub portal_url: Option<String>,
+    /// Where the operator's own command-line client can be downloaded.
+    #[serde(default)]
+    pub client_download_url: Option<String>,
 }
 
 impl RegistryProvider {

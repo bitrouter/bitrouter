@@ -178,6 +178,35 @@
       "required": [],
       "additionalProperties": true
     },
+    "hosted_account": {
+      "type": "object",
+      "properties": {
+        "authorization_server": {
+          "type": "string",
+          "pattern": "^https://"
+        },
+        "operator": {
+          "type": "string",
+          "minLength": 1
+        },
+        "recommended": {
+          "type": "boolean"
+        },
+        "portal_url": {
+          "type": "string",
+          "pattern": "^https://"
+        },
+        "client_download_url": {
+          "type": "string",
+          "pattern": "^https://"
+        }
+      },
+      "required": [
+        "authorization_server",
+        "operator"
+      ],
+      "additionalProperties": true
+    },
     "auth": {
       "type": "object",
       "properties": {
@@ -643,6 +672,9 @@
         },
         "requires": {
           "$ref": "#/$defs/requires"
+        },
+        "hosted_account": {
+          "$ref": "#/$defs/hosted_account"
         }
       },
       "required": [
