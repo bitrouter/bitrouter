@@ -3999,8 +3999,7 @@ fn messages_parse_request_refuses_unrepresentable_sources()
     let file = serde_json::json!({"type":"file","file_id":"file_011"});
     let blocks = [
         serde_json::json!({"type":"document","source":{"type":"content","content":[{"type":"text","text":"chunk"}]}}),
-        serde_json::json!({"type":"document","source":file}),
-        serde_json::json!({"type":"image","source":file}),
+        serde_json::json!({"type":"document","source":{"type":"file"}}),
         serde_json::json!({"type":"image","source":text}),
         serde_json::json!({
             "type":"tool_result",
@@ -5617,6 +5616,128 @@ fn messages_document_title_maps_to_filename() -> crate::gateway::model::error::R
         crate::gateway::conversion_report::ConversionReason::InputAttributeUnclassified
     );
     Ok(())
+}
+
+fn provider_file(id: &str) -> DataContent {
+    DataContent::ProviderFile { id: id.to_string() }
+}
+
+/// A Chat `file_id` is a provider file reference; it renders as `file_id` on
+/// Chat and Responses targets and keeps its filename.
+/// <https://developers.openai.com/api/docs/guides/file-inputs?api-mode=chat>
+#[test]
+fn chat_file_id_round_trips_across_openai_protocols() -> crate::gateway::model::error::Result<()> {
+    let prompt = adapter_for(ApiProtocol::ChatCompletions)?.parse_request(serde_json::json!({
+        "model": "m",
+        "messages": [{"role":"user","content":[{"type":"file","file":{
+            "file_id":"file-abc", "filename":"report.pdf"
+        }}]}]
+    }))?;
+    let (media_type, data) = first_file(&prompt);
+    assert_eq!(media_type, "application/octet-stream");
+    assert_eq!(data, &provider_file("file-abc"));
+
+    let chat = adapter_for(ApiProtocol::ChatCompletions)?.render_request(&prompt)?;
+    assert_eq!(
+        chat["messages"][0]["content"][0],
+        serde_json::json!({"type":"file","file":{"file_id":"file-abc","filename":"report.pdf"}})
+    );
+    let responses = adapter_for(ApiProtocol::Responses)?.render_request(&prompt)?;
+    assert_eq!(
+        responses["input"][0]["content"][0],
+        serde_json::json!({"type":"input_file","file_id":"file-abc","filename":"report.pdf"})
+    );
+    Ok(())
+}
+
+/// A Responses `input_image.file_id` stays an image reference: Responses
+/// renders it back, and Chat, whose images have no `file_id`, refuses it.
+#[test]
+fn responses_image_file_id_round_trips() -> crate::gateway::model::error::Result<()> {
+    let adapter = adapter_for(ApiProtocol::Responses)?;
+    let prompt = adapter.parse_request(serde_json::json!({
+        "model": "m",
+        "input": [{"role":"user","content":[{"type":"input_image","file_id":"file-img"}]}]
+    }))?;
+    let (media_type, data) = first_file(&prompt);
+    assert_eq!(media_type, "image/*");
+    assert_eq!(data, &provider_file("file-img"));
+    assert_eq!(
+        adapter.render_request(&prompt)?["input"][0]["content"][0],
+        serde_json::json!({"type":"input_image","file_id":"file-img"})
+    );
+    let report = request_projection_report(ApiProtocol::ChatCompletions, &prompt)?;
+    assert_eq!(
+        report.issues[0].reason,
+        crate::gateway::conversion_report::ConversionReason::InputContentUnrepresentable
+    );
+    Ok(())
+}
+
+/// A Responses `input_image` naming both `file_id` and `image_url` is refused.
+#[test]
+fn responses_image_with_two_payloads_is_refused() -> crate::gateway::model::error::Result<()> {
+    let body = serde_json::json!({
+        "model": "m",
+        "input": [{"role":"user","content":[{
+            "type":"input_image",
+            "file_id":"file-img",
+            "image_url":"https://example.invalid/a.png"
+        }]}]
+    });
+    let Err(ModelError::Incompatible { report }) =
+        adapter_for(ApiProtocol::Responses)?.parse_request(body)
+    else {
+        return Err(ModelError::invalid_request(
+            "conflicting image payload was admitted",
+        ));
+    };
+    assert_eq!(
+        report.issues[0].reason,
+        crate::gateway::conversion_report::ConversionReason::InputContentUnrepresentable
+    );
+    Ok(())
+}
+
+/// A Messages `file` source is a Files API reference; documents keep their
+/// `title`, and images stay image blocks.
+/// <https://platform.claude.com/docs/en/build-with-claude/files>
+#[test]
+fn messages_file_source_round_trips() -> crate::gateway::model::error::Result<()> {
+    let adapter = adapter_for(ApiProtocol::Messages)?;
+    let blocks = vec![
+        serde_json::json!({
+            "type":"document",
+            "title":"report.pdf",
+            "source":{"type":"file","file_id":"file_011"}
+        }),
+        serde_json::json!({"type":"image","source":{"type":"file","file_id":"file_012"}}),
+    ];
+    let prompt = adapter.parse_request(serde_json::json!({
+        "model": "claude",
+        "max_tokens": 8,
+        "messages": [{"role":"user","content":blocks.clone()}]
+    }))?;
+    assert_eq!(first_file(&prompt).1, &provider_file("file_011"));
+    assert_eq!(
+        adapter.render_request(&prompt)?["messages"][0]["content"],
+        serde_json::Value::Array(blocks)
+    );
+    Ok(())
+}
+
+/// Generate Content has no provider file reference form.
+#[test]
+fn provider_file_is_refused_for_generate_content() {
+    let prompt = file_prompt("application/pdf", provider_file("file-abc"), None);
+    let report = crate::gateway::model::conversion::request_admission(
+        &prompt,
+        &ApiProtocol::Custom("generate_content".into()),
+    );
+    assert_eq!(
+        report.issues[0].reason,
+        crate::gateway::conversion_report::ConversionReason::InputContentUnrepresentable
+    );
 }
 
 #[test]

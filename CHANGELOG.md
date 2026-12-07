@@ -16,6 +16,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     targets. A filename reaching a Messages target becomes the document `title`.
   - Inbound Responses `input_file.file_url`, typed from the filename or URL path
     extension.
+  - Provider file references in message content: Chat `file.file_id`,
+    Responses `input_file.file_id` and `input_image.file_id`, and Messages
+    `source.type: file`. Upload the file to the provider with the credential of
+    the account the route serves first.
 
   See [file inputs](specs/behavior/gateway/file-inputs.md).
 
@@ -26,6 +30,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - a non-PDF or untyped URL document bound for Messages
   - an untyped URL file bound for Generate Content
 - A Responses tool-output URL file now reaches the upstream as `file_url`.
+- A request carrying a provider file reference, including a Responses
+  tool-output `file_id`, is dispatched to exactly one target without fallback.
+  - The target stays in the protocol family the reference arrived on.
+  - A multi-account `failover` provider serves it from its first declared
+    account.
+  - A route spanning providers, or a `balance` provider, is refused with HTTP
+    400.
 
 - Executions submissions, replay status and receipts use `executions/1.0.0-beta.2`.
   Read the receipt by the original execution ID after an interrupted stream.

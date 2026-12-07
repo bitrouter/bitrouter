@@ -41,10 +41,13 @@ pub(crate) fn render_tool_result_output(output: &ToolResultOutput) -> String {
 }
 
 /// Render the URL field used by the existing Chat and Responses media codecs.
-pub(crate) fn data_to_url(data: &DataContent, media_type: &str) -> String {
+/// A provider file reference has no URL form and yields `None`; callers render
+/// it as a `file_id` where the wire has one.
+pub(crate) fn data_to_url(data: &DataContent, media_type: &str) -> Option<String> {
     match data {
-        DataContent::Base64 { data } => format!("data:{media_type};base64,{data}"),
-        DataContent::Url { url } => url.clone(),
+        DataContent::Base64 { data } => Some(format!("data:{media_type};base64,{data}")),
+        DataContent::Url { url } => Some(url.clone()),
+        DataContent::ProviderFile { .. } => None,
     }
 }
 

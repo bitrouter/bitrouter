@@ -747,8 +747,7 @@ pub enum ToolResultContentPart {
 
 /// The payload of a [`Content::File`] part. The Vercel AI SDK models this as
 /// `Uint8Array | string | URL`; a faithful-passthrough router never decodes the
-/// bytes, so we keep only the two wire forms every provider accepts: an inline
-/// base64 blob or a URL.
+/// bytes, so it keeps an inline base64 blob, a URL, or a provider file id.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum DataContent {
@@ -761,6 +760,12 @@ pub enum DataContent {
     Url {
         /// The resource URL.
         url: String,
+    },
+    /// A file the client uploaded to the upstream provider, named by the id
+    /// that provider issued. Only the issuing provider account can resolve it.
+    ProviderFile {
+        /// The provider-issued file id.
+        id: String,
     },
 }
 

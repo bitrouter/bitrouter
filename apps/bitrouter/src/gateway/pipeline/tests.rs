@@ -5545,12 +5545,15 @@ async fn projection_admission_routes_file_results_without_asset_loss_or_failure_
             .expect(1)
             .mount(&server)
             .await;
-        let mut rejected = target("a-lossy");
+        // A provider file reference stays with one provider: its Chat target
+        // cannot carry the tool-output file and is skipped before dispatch.
+        let mut rejected = target("openai");
         rejected.api_base = server.uri();
-        let mut accepted = target("z-preserving");
+        let mut accepted = target("openai");
         accepted.api_base = server.uri();
         accepted.api_protocol = ApiProtocol::Responses;
         let mut req = request();
+        req.inbound_protocol = Some(ApiProtocol::Responses);
         *req.input.generation_prompt_mut().ok_or_else(|| crate::gateway::error::BitrouterError::internal("expected generation fixture"))? =ResponsesAdapter.parse_request(serde_json::json!({"model":"test-model","stream":streamed,"input":[
             {"type":"function_call","call_id":"c","name":"f","arguments":"{}"},
             {"type":"function_call_output","call_id":"c","output":[{"type":"input_text","text":"before"},{"type":"input_file","file_id":"file-secret"},{"type":"input_text","text":"after"}]}
@@ -6425,5 +6428,69 @@ async fn auth_recovery_rebuilds_nonstream_and_stream_request_bodies() -> Result<
                 .await?;
         }
     }
+    Ok(())
+}
+
+fn provider_file_request() -> PipelineRequest {
+    let mut request = request();
+    request.inbound_protocol = Some(ApiProtocol::ChatCompletions);
+    if let crate::gateway::pipeline::types::PipelineInput::Generation(prompt) = &mut request.input {
+        prompt.messages = vec![Message {
+            role: Role::User,
+            content: vec![Content::File {
+                media_type: "application/pdf".into(),
+                data: DataContent::ProviderFile {
+                    id: "file-abc".into(),
+                },
+                filename: None,
+                provider_metadata: Default::default(),
+            }],
+        }];
+    }
+    request
+}
+
+/// A provider file reference resolves only at the issuing account: a chain
+/// spanning providers is refused before dispatch, and a retryable failure on
+/// the single pinned target does not fall back to another account.
+#[tokio::test]
+async fn provider_file_reference_dispatches_one_target_without_fallback() -> Result<()> {
+    let pipeline = pipeline_with(
+        routing_table(&["a-provider", "b-provider"]),
+        Arc::new(MockExecutor::new(Vec::new())),
+        |_b| {},
+    );
+    let Err(error) = pipeline.execute(provider_file_request()).await else {
+        return Err(BitrouterError::internal(
+            "cross-provider reference was routed",
+        ));
+    };
+    assert!(error.to_string().contains("provider:model"), "{error}");
+
+    let pipeline = pipeline_with(
+        routing_table(&["a-provider", "a-provider"]),
+        Arc::new(MockExecutor::new(vec![
+            MockResponse::Error(BitrouterError::UpstreamRateLimited {
+                retry_after: None,
+                detail: None,
+            }),
+            MockResponse::Generate(GenerateResult {
+                content: vec![Content::Text {
+                    text: "second account".into(),
+                    provider_metadata: Default::default(),
+                }],
+                usage: None,
+                finish_reason: None,
+                response_id: None,
+                stop_details: None,
+                provider_metadata: Default::default(),
+            }),
+        ])),
+        |_b| {},
+    );
+    assert!(matches!(
+        pipeline.execute(provider_file_request()).await,
+        Err(BitrouterError::UpstreamRateLimited { .. })
+    ));
     Ok(())
 }

@@ -1458,6 +1458,12 @@ fn render_part(c: &Content) -> Result<Option<Value>> {
                 DataContent::Url { url } => {
                     json!({"fileData":{"mimeType":media_type,"fileUri":url}})
                 }
+                // Admission refuses a provider reference for GenerateContent.
+                DataContent::ProviderFile { .. } => {
+                    return Err(invalid_response(
+                        "provider file reference has no GenerateContent projection",
+                    ));
+                }
             };
             apply_thought_signature(&mut part, provider_metadata);
             Some(part)

@@ -44,6 +44,7 @@ pub mod builder;
 pub mod context;
 pub mod execution;
 pub mod executor;
+pub(crate) mod file_reference;
 pub mod hooks;
 pub mod native;
 pub mod native_auth;

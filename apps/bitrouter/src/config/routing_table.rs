@@ -321,6 +321,7 @@ fn build_registry_targets(
     prefs: &RoutingPrefs,
     eligible: fn(&ApiProtocol) -> bool,
 ) -> Result<Vec<RoutingTarget>> {
+    refuse_rotating_accounts(provider_id, provider, prefs)?;
     let Some((projected, selected)) =
         crate::gateway::catalog::execution::select(provider, model_id, native_only, prefs)
     else {
@@ -343,6 +344,28 @@ fn build_registry_targets(
     Ok(targets)
 }
 
+/// Refuse a provider whose primary account rotates per request when the
+/// request carries a provider file reference: the reference resolves only at
+/// the account that issued it, and the client cannot know which account a
+/// `balance` provider serves next. A `failover` provider keeps its declared
+/// order, so its first account serves the request.
+fn refuse_rotating_accounts(
+    provider_id: &str,
+    provider: &crate::config::ProviderConfig,
+    prefs: &RoutingPrefs,
+) -> Result<()> {
+    if prefs.provider_file_reference
+        && provider.accounts.len() > 1
+        && provider.account_strategy == crate::config::AccountStrategy::Balance
+    {
+        return Err(BitrouterError::bad_request(format!(
+            "provider '{provider_id}' balances requests across accounts, so it cannot \
+             serve a provider file reference issued to one account"
+        )));
+    }
+    Ok(())
+}
+
 fn build_targets_for_prefs(
     provider_id: &str,
     provider: &crate::config::ProviderConfig,
@@ -353,6 +376,7 @@ fn build_targets_for_prefs(
     if provider.registry.is_some() {
         build_registry_targets(provider_id, provider, model_id, false, prefs, eligible)
     } else {
+        refuse_rotating_accounts(provider_id, provider, prefs)?;
         build_targets(
             provider_id,
             provider,
@@ -956,6 +980,8 @@ pub(crate) fn merge_prefs(base: &mut RoutingPrefs, extra: &RoutingPrefs) {
             base.require_capabilities.push(*capability);
         }
     }
+    // A request fact, not a router preference: carry it through unchanged.
+    base.provider_file_reference |= extra.provider_file_reference;
     // Carry the request's inbound protocol so target construction can route natively.
     if extra.inbound_protocol.is_some() {
         base.inbound_protocol = extra.inbound_protocol.clone();
@@ -1724,6 +1750,52 @@ providers:
                 hop.account_label
             );
         }
+    }
+
+    #[tokio::test]
+    async fn provider_file_reference_refuses_balance_and_keeps_failover_order() -> Result<()> {
+        // A provider file reference resolves only at the account that issued
+        // it: `failover` serves it from the first declared account, while a
+        // rotating `balance` primary is refused.
+        let prefs = RoutingPrefs {
+            provider_file_reference: true,
+            ..Default::default()
+        };
+        let accounts = r#"
+    accounts:
+      - { label: first, api_key: key-a }
+      - { label: second, api_key: key-b }
+"#;
+        let failover = table(&format!(
+            "providers:\n  openai:\n    api_base: https://api.openai.com/v1\n    models: [{{ id: gpt-5 }}]{accounts}"
+        ));
+        for _ in 0..2 {
+            let chain = failover
+                .route_chain("openai:gpt-5", &prefs, &CallerContext::local())
+                .await?;
+            assert_eq!(chain[0].account_label.as_deref(), Some("first"));
+        }
+        let balance = table(&format!(
+            "providers:\n  openai:\n    api_base: https://api.openai.com/v1\n    models: [{{ id: gpt-5 }}]\n    account_strategy: balance{accounts}"
+        ));
+        assert!(
+            balance
+                .route_chain("openai:gpt-5", &prefs, &CallerContext::local())
+                .await
+                .is_err()
+        );
+        assert_eq!(
+            balance
+                .route_chain(
+                    "openai:gpt-5",
+                    &RoutingPrefs::default(),
+                    &CallerContext::local()
+                )
+                .await?
+                .len(),
+            2
+        );
+        Ok(())
     }
 
     #[tokio::test]
