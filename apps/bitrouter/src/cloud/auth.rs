@@ -249,6 +249,17 @@ pub(crate) async fn logout(manager: Arc<CredentialManager>, inputs: LoginInputs)
     Ok(())
 }
 
+/// Read `portal_url`, where account holders manage billing and keys, from
+/// the RFC 8414 metadata of `authorization_server`. `None` when the server
+/// advertises none, or a URL that is neither `https://` nor loopback.
+pub async fn portal_url(authorization_server: &str) -> Result<Option<String>> {
+    let authorization_server = authorization_server.trim_end_matches('/');
+    let metadata = metadata::fetch(&http_client()?, authorization_server)
+        .await
+        .with_context(|| format!("fetching AS metadata for {authorization_server}"))?;
+    Ok(metadata.portal_url)
+}
+
 /// Revoke an OAuth token pair at the authorization server and with the
 /// client id that issued it (RFC 7009): the refresh token first, which
 /// usually invalidates the access token too, then the access token.
@@ -509,6 +520,40 @@ mod tests {
                 .all(|body| body.contains("client_id=downstream-cli"))
         );
         server.verify().await;
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn portal_url_is_read_from_metadata_and_must_be_secure() -> anyhow::Result<()> {
+        for (advertised, expected) in [
+            (
+                Some("https://console.example.test/billing"),
+                Some("https://console.example.test/billing"),
+            ),
+            (Some("http://console.example.test/billing"), None),
+            (None, None),
+        ] {
+            let server = MockServer::start().await;
+            let uri = server.uri();
+            let mut metadata = json!({
+                "issuer": uri,
+                "device_authorization_endpoint": format!("{uri}/oauth/device"),
+                "token_endpoint": format!("{uri}/oauth/token"),
+            });
+            if let Some(url) = advertised {
+                metadata["portal_url"] = json!(url);
+            }
+            Mock::given(method("GET"))
+                .and(path("/.well-known/oauth-authorization-server"))
+                .respond_with(ResponseTemplate::new(200).set_body_json(metadata))
+                .mount(&server)
+                .await;
+            assert_eq!(
+                portal_url(&format!("{uri}/")).await?.as_deref(),
+                expected,
+                "{advertised:?}"
+            );
+        }
         Ok(())
     }
 

@@ -1,6 +1,6 @@
 //! Typed HTTP client for the BitRouter Cloud `/v1/*` management surface.
 //!
-//! The surface — `keys`, `usage`, `billing`, `policies`, `budgets`,
+//! The surface — `keys`, `usage`, `policies`, `budgets`,
 //! `presets`, `byok` — is the same one the web console
 //! consumes. It accepts either a `brk_` API key or an OAuth access token.
 //! Inside this application the client resolves a fresh, origin-confined bearer
@@ -14,7 +14,7 @@
 //! The CLI's credential is namespace-baked, so the client captures its
 //! `namespace_id` at construction and resolves the `{nsid}` segment
 //! implicitly — callers never pass a namespace argument. User-level
-//! endpoints (`namespaces`, `billing`, `byok`) ignore the namespace and
+//! endpoints (`namespaces`, `byok`) ignore the namespace and
 //! key on the subject user server-side.
 //!
 //! ## Endpoint coverage
@@ -26,7 +26,6 @@
 //! - [`namespaces`] — `/v1/namespaces` (list, read-only)
 //! - [`keys`] ✱ — `/v1/namespaces/{nsid}/keys`
 //! - [`usage`] ✱ — `…/usage`, `…/requests`
-//! - `billing` — `/v1/billing/*` (used only by this application's CLI)
 //! - [`policies`] ✱ — `…/policies*`, including `…/policies/effective`
 //!   and per-principal listing
 //! - [`budgets`] ✱ — `…/budgets*` (typed sugar)
@@ -57,7 +56,6 @@ use reqwest::{Method, StatusCode};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
-pub(crate) mod billing;
 pub mod budgets;
 pub mod byok;
 pub mod connections;
@@ -364,6 +362,7 @@ fn map_error_response(status: StatusCode, body: &[u8]) -> Error {
             message,
             missing_scope: None,
         },
+        402 => Error::PaymentRequired { message },
         404 => Error::NotFound { message },
         409 => Error::Conflict { message },
         s => Error::Server { status: s, message },

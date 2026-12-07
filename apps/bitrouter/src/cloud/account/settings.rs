@@ -31,7 +31,8 @@ pub const DEFAULT_CLIENT_ID: &str = "bitrouter-cli";
 /// namespace-baked credential, which is what the device flow issues.
 /// Control-plane scopes are deliberately left out (and can't be granted
 /// to a namespace-baked CLI token anyway — the server refuses them):
-///   - `billing:write` — initiates a Stripe checkout flow
+///   - `billing:read` / `billing:write` — billing belongs to the hosted
+///     service's own client and portal, not this CLI
 ///   - `user:write` — account settings, including deletion
 ///   - `clients:write` — registering OAuth clients (namespace-scoped)
 ///   - `namespace:write` — create / delete namespaces (console-only)
@@ -44,7 +45,6 @@ pub const DEFAULT_CLIENT_ID: &str = "bitrouter-cli";
 /// issuance — they only get the broad set their role admits.
 pub const DEFAULT_SCOPE: &str = "inference:invoke usage:read \
                                  keys:read keys:write \
-                                 billing:read \
                                  policy:read policy:write \
                                  byok:read byok:write \
                                  namespace:read \

@@ -140,11 +140,11 @@ OAuth 2.0 device-flow or non-interactive API-key sign-in against BitRouter Cloud
 
 | Command | Effect |
 |---|---|
-| `bitrouter cloud login [--oauth-as URL] [--client-id ID] [--scope SCOPE]` | RFC 8628 device-flow login. Prints an approval URL, polls the token endpoint, and persists access + refresh tokens to `$XDG_DATA_HOME/bitrouter/account-credentials.json` (mode 0600 on Unix). Auto-refreshes within 60 s of access-token expiry on every subsequent call. Defaults: AS `https://api.bitrouter.ai`, client id `bitrouter-cli`, scope set covering `inference:invoke usage:read keys:* billing:read policy:* byok:* namespace:read routing_preset:*`. |
+| `bitrouter cloud login [--oauth-as URL] [--client-id ID] [--scope SCOPE]` | RFC 8628 device-flow login. Prints an approval URL, polls the token endpoint, and persists access + refresh tokens to `$XDG_DATA_HOME/bitrouter/account-credentials.json` (mode 0600 on Unix). Auto-refreshes within 60 s of access-token expiry on every subsequent call. Defaults: AS `https://api.bitrouter.ai`, client id `bitrouter-cli`, scope set covering `inference:invoke usage:read keys:* policy:* byok:* namespace:read routing_preset:*`. |
 | `bitrouter cloud login --api-key <BRK_API_KEY> [--oauth-as URL]` | Non-interactive CI login. Validates `brk_<token_id>.<secret>` and stores it without a network request. Conflicts with OAuth-only `--client-id` and `--scope`; never prints the key. |
 | `bitrouter cloud login --api-key-stdin [--oauth-as URL]` | Same as `--api-key`, but reads the key from stdin so it never appears in argv or shell history: `printf %s "$KEY" \| bitrouter cloud login --api-key-stdin`. |
 | `bitrouter cloud logout` | OAuth: best-effort RFC 7009 revoke, then delete the local file. API key: local deletion only. |
-| `bitrouter cloud whoami` | Print auth type (`oauth` or `api_key`) and non-secret local metadata. Reads the on-disk file only — no network. |
+| `bitrouter cloud whoami` | Print auth type (`oauth` or `api_key`) and non-secret local metadata from the on-disk file, plus the account's `portal_url` (where to manage billing) when the authorization server advertises one. |
 
 ## BitRouter Cloud raw API (`bitrouter cloud api`)
 
@@ -171,13 +171,12 @@ Typed wrappers over the common Cloud management workflows. Requires either login
 
 | Command | Effect |
 |---|---|
-| `bitrouter cloud whoami` | Cloud base URL + local subject/scope from the credentials file. Offline. |
+| `bitrouter cloud whoami` | Cloud base URL + local subject/scope from the credentials file, and the billing portal URL from the authorization server's metadata (best effort). |
 | `bitrouter cloud namespace list/current` | Inspect available workspaces and the one this CLI session is baked to. Lifecycle operations require the Console or raw `cloud api` with the right control-plane scope. |
 | `bitrouter cloud keys list / mint / revoke` | List `brk_…` API keys, mint a new one (plaintext shown once), revoke by id. Scopes: `keys:read` / `keys:write`. |
 | `bitrouter cloud usage [--from RFC3339] [--to RFC3339]` | Aggregate spend (micro-USD) + token counts over a window (default last 30 days). Scope: `usage:read`. |
 | `bitrouter cloud requests [--limit N] [--offset N]` | Paged request history. Scope: `usage:read`. |
-| `bitrouter cloud billing balance` | Credit balance + pending debits + available (`max(balance - pending, 0)`). Scope: `billing:read`. |
-| `bitrouter cloud billing checkout --amount-cents N` | Start a Stripe checkout session for a credit top-up. Returns a hosted URL. Scope: `billing:write` (opt-in via `--scope` at login). |
+| `bitrouter cloud billing …` | Removed. Billing belongs to the hosted service; the hidden command fails with "manage billing at `<portal_url>`". A `402 Payment Required` from any `cloud` command prints the same hint. |
 | `bitrouter cloud policy list/get/create/update/delete/bind/unbind/disable/enable/bindings/effective/for-principal` | Generic CRUD over policy registry. `create` and `update --spec` accept a JSON file path or `-` for stdin. `effective` and `for-principal` answer "what would happen for this principal" without making an actual inference call. Scope: `policy:read` / `policy:write`. |
 | `bitrouter cloud budget list/get/create/update/delete` | Typed sugar over budget-kind policies. |
 | `bitrouter cloud preset list/get/create/update/delete` | Typed sugar over preset-kind policies. |

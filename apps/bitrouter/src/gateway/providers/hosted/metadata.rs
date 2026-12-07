@@ -38,6 +38,10 @@ pub struct AsMetadata {
     /// revocation. Optional; `None` when absent.
     #[serde(default)]
     pub revocation_endpoint: Option<String>,
+    /// Where account holders manage billing and keys. Kept only when it is
+    /// an `https://` (or loopback) URL.
+    #[serde(default)]
+    pub portal_url: Option<String>,
 }
 
 /// Compose the well-known metadata URL for a given AS base URL.
@@ -99,7 +103,7 @@ pub async fn fetch(client: &reqwest::Client, authorization_server: &str) -> Resu
             usage: None,
         }
     })?;
-    let parsed: AsMetadata = serde_json::from_slice(&body).map_err(|_| {
+    let mut parsed: AsMetadata = serde_json::from_slice(&body).map_err(|_| {
         crate::gateway::model::error::ModelError::InvalidResponse {
             message: "hosted metadata response is malformed".into(),
             usage: None,
@@ -117,6 +121,9 @@ pub async fn fetch(client: &reqwest::Client, authorization_server: &str) -> Resu
             ModelError::configuration("hosted metadata advertises an insecure endpoint")
         })?;
     }
+    parsed.portal_url = parsed
+        .portal_url
+        .filter(|url| require_secure_endpoint(url).is_ok());
     Ok(parsed)
 }
 

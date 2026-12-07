@@ -14,6 +14,7 @@ mod hosted {
                 device_authorization_endpoint: format!("{}/device", server.uri()),
                 token_endpoint: format!("{}/token", server.uri()),
                 revocation_endpoint: Some(format!("{}/revoke", server.uri())),
+                portal_url: None,
             },
             flow::LoginParams {
                 authorization_server: server.uri(),

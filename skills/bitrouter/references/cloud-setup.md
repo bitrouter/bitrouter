@@ -91,15 +91,7 @@ Mechanism: RFC 8628 device-authorization grant against the AS advertised at `htt
 
 Override the AS for a self-hosted deployment: `bitrouter cloud login --oauth-as https://my-self-hosted.example.com`.
 
-Sensitive scopes are off the default grant set — opt in at login time:
-
-```bash
-# To use `bitrouter cloud billing checkout`:
-bitrouter cloud login --scope "inference:invoke usage:read keys:read keys:write \
-                              billing:read billing:write \
-                              policy:read policy:write byok:read byok:write \
-                              namespace:read"
-```
+Billing is managed in the hosted account's portal, not through this CLI; `bitrouter cloud whoami` prints the portal URL when the authorization server advertises one.
 
 ### Auto-enable for the local daemon
 
@@ -126,11 +118,10 @@ Cloud and BYOK coexist — providers with `${PROVIDER_API_KEY}` in the environme
 After sign-in, typed `bitrouter cloud …` subcommands cover common management operations:
 
 ```bash
-bitrouter cloud whoami                 # cloud base URL + local subject/scope
+bitrouter cloud whoami                 # cloud base URL, local subject/scope, billing portal
 bitrouter cloud usage                  # last 30 days of spend (micro-USD)
 bitrouter cloud keys list              # provisioned brk_… API keys
 bitrouter cloud keys mint --name laptop --scope "policy:read"
-bitrouter cloud billing balance        # credit balance
 bitrouter cloud policy list            # account-bound policies
 bitrouter cloud byok list              # BYOK provider keys
 ```

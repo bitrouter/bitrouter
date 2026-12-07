@@ -24,6 +24,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `bitrouter cloud login --api-key-stdin` reads a key from stdin so it never
   appears in argv. The default sign-in scope adds `routing_preset:read` and
   `routing_preset:write`.
+- **Billing removed.** `bitrouter cloud billing` and the `billing:read` default
+  scope are gone: billing belongs to the hosted service. The hidden
+  `cloud billing` command, `cloud whoami` and any `402 Payment Required` point
+  at the `portal_url` the authorization server advertises
+  (`cloud::auth::portal_url`).
 
 ## [1.0.0-beta.2]
 

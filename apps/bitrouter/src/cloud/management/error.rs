@@ -74,6 +74,14 @@ pub enum Error {
         missing_scope: Option<String>,
     },
 
+    /// `402 Payment Required`: the account cannot pay for the request. The
+    /// authorization server's `portal_url` says where to manage billing.
+    #[error("payment required: {message}")]
+    PaymentRequired {
+        /// Human-facing description from the server.
+        message: String,
+    },
+
     /// Server-reported `404 not_found`.
     #[error("not found: {message}")]
     NotFound {
@@ -129,6 +137,11 @@ pub(super) struct ErrorBody {
 impl ErrorBody {
     /// Promote a deserialised body + status into an [`Error`].
     pub(super) fn into_error(self, status: u16) -> Error {
+        if status == 402 {
+            return Error::PaymentRequired {
+                message: self.error_description,
+            };
+        }
         match self.error.as_str() {
             "bad_request" => Error::BadRequest {
                 message: self.error_description,
@@ -199,6 +212,24 @@ mod tests {
             other => anyhow::bail!("expected Server, got {other:?}"),
         }
         Ok(())
+    }
+
+    #[test]
+    fn payment_required_is_typed_whatever_the_code() {
+        for code in ["payment_required", "insufficient_balance"] {
+            let body = ErrorBody {
+                error: code.into(),
+                error_description: "top up to continue".into(),
+            };
+            assert!(matches!(
+                body.into_error(402),
+                Error::PaymentRequired { message } if message == "top up to continue"
+            ));
+        }
+        assert!(matches!(
+            super::super::map_error_response(reqwest::StatusCode::PAYMENT_REQUIRED, b"no credit"),
+            Error::PaymentRequired { message } if message == "no credit"
+        ));
     }
 
     #[test]

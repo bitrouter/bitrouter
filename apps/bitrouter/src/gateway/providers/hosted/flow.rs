@@ -331,6 +331,7 @@ mod tests {
             device_authorization_endpoint: "https://as.example.com/device".into(),
             token_endpoint: "https://as.example.com/token".into(),
             revocation_endpoint: None,
+            portal_url: None,
         }
     }
 
@@ -356,6 +357,7 @@ mod tests {
             device_authorization_endpoint: server.uri(),
             token_endpoint: server.uri(),
             revocation_endpoint: None,
+            portal_url: None,
         };
 
         let error = match poll_token_endpoint(

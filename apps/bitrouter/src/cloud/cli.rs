@@ -2,7 +2,7 @@
 //! endpoints on the application-owned management client.
 //!
 //! The subcommand tree is grouped by resource (`keys`, `usage`,
-//! `billing`, `policy`, `budget`, `preset`, `byok`) plus a top-level
+//! `policy`, `budget`, `preset`, `byok`) plus a top-level
 //! `whoami` that prints the local identity + the configured cloud base
 //! URL. Every leaf accepts `--json` for raw response output; the default
 //! is a compact human-readable form.
@@ -38,7 +38,7 @@ use super::auth::{LoginInputs, login, logout};
 use super::management::error::Error as SdkError;
 use super::management::types::{BudgetWindow as SdkBudgetWindow, PolicyKind as SdkPolicyKind};
 use super::management::{
-    ManagementClient, billing, budgets, byok, keys, namespaces, policies, presets, usage,
+    ManagementClient, budgets, byok, keys, namespaces, policies, presets, usage,
 };
 
 /// `bitrouter cloud …`. All variants land in `run`.
@@ -91,10 +91,13 @@ pub(crate) enum CloudAction {
         #[arg(long = "client-id", value_name = "ID")]
         client_id: Option<String>,
     },
-    /// Credit balance and Stripe checkout.
+    /// Removed: billing belongs to the hosted service. Prints where to
+    /// manage it and fails.
+    #[command(hide = true, disable_help_flag = true)]
     Billing {
-        #[command(subcommand)]
-        action: BillingAction,
+        /// Whatever followed `billing`; ignored.
+        #[arg(trailing_var_arg = true, allow_hyphen_values = true, hide = true)]
+        args: Vec<String>,
     },
     #[command(flatten)]
     Management(ManagementAction),
@@ -215,26 +218,6 @@ pub struct RequestsArgs {
     /// Offset into the result set.
     #[arg(long)]
     pub offset: Option<u64>,
-    #[command(flatten)]
-    pub json: JsonFlag,
-}
-
-// ===== Billing =====
-
-#[derive(Debug, Subcommand)]
-pub(crate) enum BillingAction {
-    /// Show the account's credit balance.
-    Balance(JsonFlag),
-    /// Start a Stripe checkout session for a credit top-up.
-    /// Requires the `billing:write` scope.
-    Checkout(CheckoutArgs),
-}
-
-#[derive(Debug, clap::Args)]
-pub(crate) struct CheckoutArgs {
-    /// Amount in USD cents.
-    #[arg(long)]
-    pub amount_cents: i64,
     #[command(flatten)]
     pub json: JsonFlag,
 }
@@ -582,6 +565,16 @@ pub struct JsonFlag {
 pub(crate) async fn run(action: CloudAction, format: crate::output::Format) -> Result<()> {
     let _ = CLOUD_FORMAT.set(format);
     let manager = super::default_manager()?;
+    if let CloudAction::Billing { .. } = action {
+        let place = match account_portal_url(&manager).await {
+            Some(url) => url,
+            None => "your hosted account's portal".to_owned(),
+        };
+        anyhow::bail!(
+            "`{} cloud billing` was removed; manage billing at {place}",
+            crate::commands::invocation::name()
+        );
+    }
     let result = run_inner(action, Arc::clone(&manager)).await;
     match result {
         Ok(()) => Ok(()),
@@ -658,7 +651,8 @@ async fn run_inner(
                 "signed out".to_string()
             })
         }
-        CloudAction::Billing { action } => run_billing(action, &client(manager).await?).await,
+        // `run` answers the tombstone before dispatching here.
+        CloudAction::Billing { .. } => Ok(()),
         CloudAction::Management(action) => {
             run_management_action(action, &client(manager).await?).await
         }
@@ -710,8 +704,12 @@ async fn client(
 }
 
 async fn whoami(manager: Arc<CredentialManager>) -> std::result::Result<(), SdkError> {
-    // Offline — reads the local credentials file (works without network).
+    // Reads the local credentials file; the portal URL is best-effort.
     let client = client(Arc::clone(&manager)).await?;
+    let portal_url = super::auth::portal_url(client.base_url())
+        .await
+        .ok()
+        .flatten();
     let current = manager
         .current()
         .await
@@ -734,6 +732,7 @@ async fn whoami(manager: Arc<CredentialManager>) -> std::result::Result<(), SdkE
         "scope": scope.clone(),
         "subject": subject.clone(),
         "credentials_path": manager.path().display().to_string(),
+        "portal_url": portal_url.clone(),
     });
     emit(false, &body, |_| {
         let mut out = format!(
@@ -752,6 +751,9 @@ async fn whoami(manager: Arc<CredentialManager>) -> std::result::Result<(), SdkE
                 out.push_str(&format!("\nsubject:        {sub}"));
             }
             out.push_str(&format!("\ncredentials:    {}", manager.path().display()));
+            if let Some(url) = &portal_url {
+                out.push_str(&format!("\nbilling:        manage billing at {url}"));
+            }
         } else {
             out.push_str(&format!(
                 "\n(not signed in — run `{} cloud login`)",
@@ -924,40 +926,6 @@ fn format_requests(resp: &usage::RequestsResponse) -> String {
     }
     out.push_str(&format!("\nlimit={} offset={}\n", resp.limit, resp.offset));
     out
-}
-
-// ----- Billing -----
-
-async fn run_billing(
-    action: BillingAction,
-    client: &ManagementClient,
-) -> std::result::Result<(), SdkError> {
-    match action {
-        BillingAction::Balance(flag) => {
-            let resp = client.billing_balance().await?;
-            emit(flag.json, &resp, |r| {
-                format!(
-                    "balance:    {} {} (micro-USD)\npending:    {} {}\navailable:  {} {}\n",
-                    r.balance_micro_usd,
-                    r.currency,
-                    r.pending_debits_micro_usd,
-                    r.currency,
-                    r.available_micro_usd,
-                    r.currency,
-                )
-            })
-        }
-        BillingAction::Checkout(args) => {
-            let resp = client
-                .create_checkout_session(&billing::CheckoutSessionRequest {
-                    amount_cents: args.amount_cents,
-                })
-                .await?;
-            emit(args.json.json, &resp, |r| {
-                format!("session id: {}\ncheckout url: {}\n", r.id, r.url)
-            })
-        }
-    }
 }
 
 // ----- Policy -----
@@ -1471,8 +1439,24 @@ fn split_scope_args(scopes: &[String]) -> Vec<String> {
     out
 }
 
+/// The portal of the signed-in account's authorization server, or of the
+/// default one when nobody is signed in. Best-effort.
+async fn account_portal_url(manager: &CredentialManager) -> Option<String> {
+    let origin = match manager.current().await.ok().flatten() {
+        Some(credential) => credential.base_url().to_owned(),
+        None => crate::cloud::account::settings::DEFAULT_AS.to_owned(),
+    };
+    super::auth::portal_url(&origin).await.ok().flatten()
+}
+
 async fn print_error_hint(err: &SdkError, manager: &CredentialManager) {
     match err {
+        SdkError::PaymentRequired { .. } => {
+            if let Some(url) = account_portal_url(manager).await {
+                eprintln!();
+                eprintln!("  Manage billing at {url}");
+            }
+        }
         SdkError::NotSignedIn => {
             eprintln!();
             eprintln!("  Sign in first:");
