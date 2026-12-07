@@ -37,6 +37,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     account.
   - A route spanning providers, or a `balance` provider, is refused with HTTP
     400.
+- `bitrouter_ai::types::DataContent` gains a `ProviderFile { id }` variant. Rust
+  consumers that match it exhaustively must handle the new variant when
+  updating the crate.
 
 - Executions submissions, replay status and receipts use `executions/1.0.0-beta.2`.
   Read the receipt by the original execution ID after an interrupted stream.
