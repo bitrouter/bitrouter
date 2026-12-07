@@ -38,10 +38,11 @@ use crate::gateway::model::protocol::{
 use crate::gateway::model::stream::{SseFrame, StreamError};
 use crate::gateway::model::target::ModelTarget;
 use bitrouter_ai::types::{
-    ApiProtocol, Content, FinishReason, GenerateResult, GenerationParams, Message, NativeReasoning,
-    Prompt, ProviderMetadata, ReasoningTextKind, ResponseFormat, ResponseOutputCommitment, Role,
-    Source, StreamPart, Tool, ToolCallBoundary, ToolChoice, ToolResultContentPart,
-    ToolResultOutput, Usage, UsageOrigin, provider_namespace, set_provider_metadata,
+    ApiProtocol, Content, DataContent, FinishReason, GenerateResult, GenerationParams, Message,
+    NativeReasoning, Prompt, ProviderMetadata, ReasoningTextKind, ResponseFormat,
+    ResponseOutputCommitment, Role, Source, StreamPart, Tool, ToolCallBoundary, ToolChoice,
+    ToolResultContentPart, ToolResultOutput, Usage, UsageOrigin, provider_namespace,
+    set_provider_metadata,
 };
 
 const GATEWAY_CONTINUATION_PREFIX: &str = "brc_";
@@ -3073,9 +3074,16 @@ fn render_message_items(m: &Message) -> Vec<serde_json::Value> {
                     }
                     image
                 } else {
-                    let mut file = serde_json::json!({
-                        "type": "input_file", "file_data": data_to_url(data, media_type)
-                    });
+                    // A URL rides `file_url`; inline bytes ride `file_data`.
+                    // <https://developers.openai.com/api/docs/guides/file-inputs>
+                    let mut file = match data {
+                        DataContent::Url { url } => {
+                            serde_json::json!({ "type": "input_file", "file_url": url })
+                        }
+                        DataContent::Base64 { .. } => serde_json::json!({
+                            "type": "input_file", "file_data": data_to_url(data, media_type)
+                        }),
+                    };
                     if let Some(name) = filename {
                         file["filename"] = serde_json::Value::String(name.clone());
                     }

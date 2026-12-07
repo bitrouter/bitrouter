@@ -3988,6 +3988,50 @@ fn messages_parse_request_rejects_unsigned_thinking_without_erasing_history()
     Ok(())
 }
 
+/// Anthropic `text`, `content` and `file` sources have no canonical form; they
+/// are refused rather than misread as empty base64.
+/// <https://platform.claude.com/docs/en/build-with-claude/pdf-support>
+#[test]
+fn messages_parse_request_refuses_unrepresentable_sources()
+-> crate::gateway::model::error::Result<()> {
+    let adapter = adapter_for(ApiProtocol::Messages)?;
+    let sources = [
+        serde_json::json!({"type":"text","media_type":"text/plain","data":"plain words"}),
+        serde_json::json!({"type":"content","content":[{"type":"text","text":"chunk"}]}),
+        serde_json::json!({"type":"file","file_id":"file_011"}),
+    ];
+    let mut blocks = Vec::new();
+    for source in &sources {
+        blocks.push(serde_json::json!({"type":"document","source":source}));
+    }
+    blocks.push(serde_json::json!({"type":"image","source":sources[2]}));
+    blocks.push(serde_json::json!({
+        "type":"tool_result",
+        "tool_use_id":"toolu_1",
+        "content":[{"type":"image","source":sources[2]}]
+    }));
+    for block in blocks {
+        let body = serde_json::json!({
+            "model": "claude",
+            "max_tokens": 8,
+            "messages": [{"role":"user","content":[block.clone()]}]
+        });
+        let Err(crate::gateway::model::error::ModelError::Incompatible { report }) =
+            adapter.parse_request(body)
+        else {
+            return Err(crate::gateway::model::error::ModelError::invalid_request(
+                format!("unrepresentable source was admitted: {block}"),
+            ));
+        };
+        assert_eq!(
+            report.issues[0].reason,
+            crate::gateway::conversion_report::ConversionReason::UnclassifiedInputContent,
+            "{block}"
+        );
+    }
+    Ok(())
+}
+
 /// #454-1 — reasoning content is not dropped across any of the four protocols.
 #[test]
 fn regression_454_1_reasoning_survives_all_protocols() -> crate::gateway::model::error::Result<()> {
@@ -5307,6 +5351,95 @@ fn unnamed_pdf_file_renders_to_messages_document_block() -> crate::gateway::mode
     assert_eq!(block["type"], "document");
     assert_eq!(block["source"]["media_type"], "application/pdf");
     assert_eq!(block["source"]["data"], IMG_B64);
+    Ok(())
+}
+
+fn url_pdf_prompt() -> Prompt {
+    let mut prompt = image_file_prompt();
+    prompt.messages = vec![Message {
+        role: Role::User,
+        content: vec![Content::File {
+            media_type: "application/pdf".to_string(),
+            data: DataContent::Url {
+                url: "https://example.invalid/doc.pdf".to_string(),
+            },
+            filename: None,
+            provider_metadata: Default::default(),
+        }],
+    }];
+    prompt
+}
+
+/// Responses carries a URL file as `file_url`, not inside `file_data`.
+/// <https://developers.openai.com/api/docs/guides/file-inputs>
+#[test]
+fn url_file_renders_to_responses_file_url() -> crate::gateway::model::error::Result<()> {
+    let req = adapter_for(ApiProtocol::Responses)?.render_request(&url_pdf_prompt())?;
+    let part = &req["input"][0]["content"][0];
+    assert_eq!(part["type"], "input_file");
+    assert_eq!(part["file_url"], "https://example.invalid/doc.pdf");
+    assert!(part.get("file_data").is_none(), "{part}");
+    Ok(())
+}
+
+/// Chat Completions file parts have no URL form, so a URL file is refused.
+/// <https://developers.openai.com/api/docs/guides/file-inputs?api-mode=chat>
+#[test]
+fn url_file_is_refused_for_chat_completions() -> crate::gateway::model::error::Result<()> {
+    let report = request_projection_report(ApiProtocol::ChatCompletions, &url_pdf_prompt())?;
+    assert_eq!(
+        report.issues[0].reason,
+        crate::gateway::conversion_report::ConversionReason::InputContentUnrepresentable
+    );
+    Ok(())
+}
+
+/// A Messages URL document carries no media type; Messages URL documents are PDFs.
+/// <https://platform.claude.com/docs/en/build-with-claude/pdf-support>
+#[test]
+fn messages_url_document_parses_as_pdf() -> crate::gateway::model::error::Result<()> {
+    let body = serde_json::json!({
+        "model": "claude",
+        "max_tokens": 8,
+        "messages": [{"role":"user","content":[{
+            "type":"document",
+            "source":{"type":"url","url":"https://example.invalid/doc.pdf"}
+        }]}]
+    });
+    let prompt = adapter_for(ApiProtocol::Messages)?.parse_request(body)?;
+    let (media_type, data) = first_file(&prompt);
+    assert_eq!(media_type, "application/pdf");
+    assert_eq!(
+        data,
+        &DataContent::Url {
+            url: "https://example.invalid/doc.pdf".to_string()
+        }
+    );
+    Ok(())
+}
+
+/// A Chat `file` part naming both `file_id` and `file_data` is refused rather
+/// than silently dropping the reference.
+#[test]
+fn chat_file_with_id_and_data_is_refused() -> crate::gateway::model::error::Result<()> {
+    let body = serde_json::json!({
+        "model": "m",
+        "messages": [{"role":"user","content":[{"type":"file","file":{
+            "file_id":"file-abc",
+            "file_data":format!("data:application/pdf;base64,{IMG_B64}")
+        }}]}]
+    });
+    let Err(ModelError::Incompatible { report }) =
+        adapter_for(ApiProtocol::ChatCompletions)?.parse_request(body)
+    else {
+        return Err(ModelError::invalid_request(
+            "conflicting file payload was admitted",
+        ));
+    };
+    assert_eq!(
+        report.issues[0].reason,
+        crate::gateway::conversion_report::ConversionReason::InputContentUnrepresentable
+    );
     Ok(())
 }
 
