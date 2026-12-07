@@ -76,7 +76,7 @@ pub struct Config {
     pub upstream: UpstreamConfig,
     /// Database connection settings.
     pub database: DatabaseConfig,
-    /// Explicit local or shared gateway authority. A database URL does not opt in.
+    /// Single-instance gateway authority mode. Defaults to local.
     pub gateway_state: gateway_state::GatewayStateConfig,
     /// Generic evaluation exchange authorities and admission scopes.
     pub eval: EvalConfig,
@@ -499,7 +499,7 @@ pub enum McpUpstreamProtocol {
     /// responses, and modern rejection codes fail the connection. Opting in
     /// also lets upstreams answer `tools/call` with MRTR `input_required` or a
     /// Tasks `task` handle; neither is a shape this gateway can carry, so both
-    /// surface as explicit errors (see `docs/development/gateway.md`).
+    /// surface as explicit errors (see `specs/behavior/gateway/README.md`).
     #[serde(rename = "2026-07-28")]
     V2026_07_28,
 }
@@ -1448,14 +1448,11 @@ where
 }
 
 /// Validate an already resolved document without interpreting environment references
-/// again. Shared publications must not depend on a joining worker's environment.
+/// again.
 pub(crate) fn parse_resolved(document: &str) -> Result<Config> {
     let mut config: Config = serde_saphyr::from_str(document)
         .map_err(|e| BitrouterError::bad_request(format!("invalid bitrouter.yaml: {e}")))?;
     resolve_derivations(&mut config)?;
-    config
-        .gateway_state
-        .validate(&config.database.url, config.server.skip_auth)?;
     config.tenancy.validate(&config).map_err(|error| {
         BitrouterError::bad_request(format!("invalid tenancy configuration: {error}"))
     })?;

@@ -1,6 +1,5 @@
 use bitrouter_ai::tenancy::{
     profile_observation::{
-        AdmissionProfileObservationCapabilitiesV1 as Capabilities,
         AdmissionProfileObservationRequestV1 as Request,
         AdmissionProfileObservationSnapshotV1 as Snapshot, ProfileObservationV1,
     },
@@ -21,9 +20,6 @@ fn entry() -> Value {
 }
 fn snapshot() -> Value {
     json!({"schema_version":1,"installation_id":"installation","instance_id":"instance","authority_revision":7,"observed_at":"2026-11-03T00:00:00Z","profiles":[entry()]})
-}
-fn capabilities() -> Value {
-    json!({"contract_version":1,"installation_id":"installation","instance_id":"instance","authority_revision":7,"observation_enabled":true,"max_profiles":256,"max_request_bytes":1048576,"max_response_bytes":1048576,"profile_versions":[1]})
 }
 fn valid<T: DeserializeOwned + Validate>(value: Value) -> bool {
     serde_json::from_value::<T>(value).is_ok_and(|v| v.validate().is_ok())
@@ -59,7 +55,6 @@ fn closed<T: DeserializeOwned + Serialize + Validate>(value: Value) -> TestResul
 
 #[test]
 fn all_profile_read_objects_are_closed_with_required_nullable_fields() -> TestResult {
-    closed::<Capabilities>(capabilities())?;
     closed::<Request>(request())?;
     closed::<Snapshot>(snapshot())?;
     closed::<ProfileObservationV1>(entry())?;
@@ -76,15 +71,6 @@ fn all_profile_read_objects_are_closed_with_required_nullable_fields() -> TestRe
 #[test]
 fn exact_integral_numeric_spellings_normalize_without_float_rounding() -> TestResult {
     for (original, replacements) in [
-        (
-            capabilities(),
-            vec![
-                ("\"contract_version\":1", "\"contract_version\":1e0"),
-                ("[1]", "[1.0]"),
-                ("256", "2.56e2"),
-                ("1048576", "1048576.0"),
-            ],
-        ),
         (
             request(),
             vec![
@@ -113,9 +99,7 @@ fn exact_integral_numeric_spellings_normalize_without_float_rounding() -> TestRe
         for (from, to) in replacements {
             raw = raw.replace(from, to);
         }
-        let canonical = if original.get("contract_version").is_some() {
-            serde_json::to_value(serde_json::from_str::<Capabilities>(&raw)?)?
-        } else if original
+        let canonical = if original
             .get("profiles")
             .and_then(Value::as_array)
             .and_then(|v| v.first())
@@ -152,10 +136,6 @@ fn exact_integral_numeric_spellings_normalize_without_float_rounding() -> TestRe
             );
         }
     }
-    let raw = serde_json::to_string(&capabilities())?;
-    for bad in ["[1.1]", "[256,1]", "[]", "[1,2]"] {
-        assert!(serde_json::from_str::<Capabilities>(&raw.replace("[1]", bad)).is_err());
-    }
     Ok(())
 }
 
@@ -185,20 +165,6 @@ fn refs_are_distinct_full_operator_policy_pins_with_exact_batch_bounds() -> Test
         value["profiles"][0]["profile"][field] = json!(bad);
         assert!(!valid::<Snapshot>(value));
     }
-    for field in ["max_profiles", "max_request_bytes", "max_response_bytes"] {
-        for bad in [
-            0,
-            if field == "max_profiles" {
-                257
-            } else {
-                1048577
-            },
-        ] {
-            let mut value = capabilities();
-            value[field] = json!(bad);
-            assert!(!valid::<Capabilities>(value));
-        }
-    }
     for version in [0, 2] {
         let mut value = request();
         value["schema_version"] = json!(version);
@@ -206,9 +172,6 @@ fn refs_are_distinct_full_operator_policy_pins_with_exact_batch_bounds() -> Test
         let mut value = snapshot();
         value["schema_version"] = json!(version);
         assert!(!valid::<Snapshot>(value));
-        let mut value = capabilities();
-        value["contract_version"] = json!(version);
-        assert!(!valid::<Capabilities>(value));
     }
     Ok(())
 }
@@ -275,12 +238,8 @@ fn authority_availability_and_zero_rpm_follow_actual_sampler_priority() -> TestR
 #[test]
 fn separate_profile_read_schemas_preserve_required_null_and_ref_bounds() -> TestResult {
     let directory =
-        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/specs/service-api");
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../specs/protocol/service-api");
     for (name, schema) in [
-        (
-            "profile-observation-capabilities.schema.json",
-            schemars::schema_for!(Capabilities),
-        ),
         (
             "profile-observation-request.schema.json",
             schemars::schema_for!(Request),

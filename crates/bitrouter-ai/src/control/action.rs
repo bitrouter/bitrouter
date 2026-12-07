@@ -20,6 +20,30 @@ pub enum Action {
 }
 
 impl Action {
+    /// Absolute HTTP path of this built-in action on the management listener.
+    pub const fn path(self) -> &'static str {
+        match self {
+            Self::Status => "/v1beta/control/status",
+            Self::Models => "/v1beta/control/diagnostics/models",
+            Self::Route => "/v1beta/control/diagnostics/route-preview",
+            Self::Requests => "/v1beta/control/diagnostics/requests",
+            Self::Providers => "/v1beta/control/diagnostics/providers",
+            Self::Observe => "/v1beta/control/diagnostics/telemetry",
+            Self::PolicyStatus => "/v1beta/control/diagnostics/policies/status",
+            Self::PolicyShow => "/v1beta/control/diagnostics/policies/show",
+            Self::Agents => "/v1beta/control/diagnostics/agents",
+            Self::Reload => "/v1beta/control/reload",
+        }
+    }
+
+    /// HTTP method of this action. Route preview is a read-only POST.
+    pub const fn method(self) -> &'static str {
+        match self {
+            Self::Route | Self::Reload => "POST",
+            _ => "GET",
+        }
+    }
+
     /// The key used in `CapabilitiesReport::action_descriptors`.
     pub const fn id(self) -> &'static str {
         match self {

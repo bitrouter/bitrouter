@@ -167,7 +167,7 @@ fn grant_scope_schemas_preserve_shapes_without_the_old_cardinality_ceiling() -> 
         (
             "service directory schema",
             scoped(include_str!(
-                "../../../docs/specs/service-api/directory.schema.json"
+                "../../../specs/protocol/service-api/directory.schema.json"
             ))?,
         ),
         (

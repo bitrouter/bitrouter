@@ -1,5 +1,5 @@
 //! Packaged schemas for the current usage observation contract.
-use super::{ExecutionUsageEvidence, UsageEvidenceCapabilities};
+use super::ExecutionUsageEvidence;
 use schemars::{JsonSchema, Schema, SchemaGenerator};
 use std::borrow::Cow;
 
@@ -18,13 +18,5 @@ impl JsonSchema for ExecutionUsageEvidence {
     }
     fn json_schema(_: &mut SchemaGenerator) -> Schema {
         schema(include_str!("execution.schema.json"))
-    }
-}
-impl JsonSchema for UsageEvidenceCapabilities {
-    fn schema_name() -> Cow<'static, str> {
-        "UsageEvidenceCapabilities".into()
-    }
-    fn json_schema(_: &mut SchemaGenerator) -> Schema {
-        schema(include_str!("capabilities.schema.json"))
     }
 }

@@ -276,7 +276,7 @@ impl GatewayClient {
             .send()
             .await
             .map_err(Error::transport)?;
-        let response = super::execution::reject_existing(response)?;
+        let response = super::reject_existing(response)?;
         let response = transport::successful(response, self.options.max_response_bytes).await?;
         let status = response.status().as_u16();
         let headers = response.headers().clone();

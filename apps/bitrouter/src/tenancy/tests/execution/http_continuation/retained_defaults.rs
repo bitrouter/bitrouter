@@ -100,7 +100,7 @@ fn historic_payload(
     )
 }
 
-async fn read_and_reject_candidates_http(ready: &Ready) -> Result<()> {
+async fn read_retained_configuration_http(ready: &Ready) -> Result<()> {
     let auth = crate::remote_control::auth::ControlAuth::from_lookup(
         &crate::config::ControlConfig {
             credentials: vec![crate::config::ControlCredentialConfig {
@@ -113,11 +113,17 @@ async fn read_and_reject_candidates_http(ready: &Ready) -> Result<()> {
         |_| Some("http-continuation-operator-token-at-least-32-bytes".into()),
     )?;
     let mut request = Request::get(format!(
-        "/control/v1/tenants/{}/configurations/{}",
+        "/v1beta/control/tenants/{}/configurations/{}",
         ready.fixture.tenant, ready.revision.revision_id,
     ))
     .body(Body::empty())?;
-    *request.headers_mut() = ready.headers.clone();
+    request
+        .headers_mut()
+        .insert("authorization", ready.headers["authorization"].clone());
+    request.headers_mut().insert(
+        "bitrouter-installation-id",
+        ready.fixture.installation.as_str().parse()?,
+    );
     let router = crate::tenancy::http::router(ready.fixture.service.clone(), auth);
     let response = router.clone().oneshot(request).await?;
     ensure!(
@@ -125,113 +131,11 @@ async fn read_and_reject_candidates_http(ready: &Ready) -> Result<()> {
         "integrity-valid inactive revision must stay readable"
     );
     let bytes = axum::body::to_bytes(response.into_body(), 1024 * 1024).await?;
-    ensure!(serde_json::from_slice::<Value>(&bytes)? == serde_json::to_value(&ready.revision)?);
-    let query = url::form_urlencoded::Serializer::new(String::new())
-        .extend_pairs([
-            ("route_owner_kind", "tenant"),
-            ("route_owner_id", ready.route.owner_id.as_str()),
-            ("route_id", ready.route.resource_id.as_str()),
-            ("route_revision", ready.route.revision_id.as_str()),
-            ("inbound_protocol", "responses"),
-        ])
-        .finish();
-    let request = Request::get(format!(
-        "/control/v1/tenancy/tenants/{}/configurations/{}/candidates?{query}",
-        ready.fixture.tenant, ready.revision.revision_id,
-    ))
-    .header(
-        "authorization",
-        "Bearer http-continuation-operator-token-at-least-32-bytes",
-    )
-    .header(
-        "Bitrouter-Installation-Id",
-        ready.fixture.installation.as_str(),
-    )
-    .body(Body::empty())?;
-    let response = router.oneshot(request).await?;
-    ensure!(response.status() == StatusCode::BAD_REQUEST);
-    let bytes = axum::body::to_bytes(response.into_body(), 1024 * 1024).await?;
-    let error: bitrouter_ai::tenancy::operation::Error = serde_json::from_slice(&bytes)?;
-    ensure!(error.code == ErrorCode::InvalidRequest);
+    ensure!(
+        serde_json::from_slice::<bitrouter_ai::control::Report<Value>>(&bytes)?.result
+            == serde_json::to_value(&ready.revision)?
+    );
     ensure!(ready.fixture.service.current().is_ok());
-    Ok(())
-}
-
-#[tokio::test]
-async fn warm_candidate_cache_rechecks_resealed_defaults_without_fencing() -> Result<()> {
-    use bitrouter_ai::tenancy::ordered::GenerationProtocol;
-
-    for field in ["previous_response_id", "conversation"] {
-        let provider = Server::start().await?;
-        let ready = ready(&provider).await?;
-        let checked: Result<()> = async {
-            let authority = ready.fixture.service.current().map_err(failure)?.revision;
-            for _ in 0..2 {
-                ready
-                    .fixture
-                    .service
-                    .candidate_manifest(
-                        &ready.fixture.operator,
-                        &ready.fixture.tenant,
-                        &ready.revision.revision_id,
-                        &ready.route,
-                        GenerationProtocol::Responses,
-                    )
-                    .await
-                    .map_err(failure)?;
-            }
-            #[cfg(any(feature = "otel-http", feature = "otel-grpc"))]
-            ensure!(
-                ready
-                    .fixture
-                    .service
-                    .caches
-                    .observed()
-                    .into_iter()
-                    .next()
-                    .context("execution cache usage")?
-                    .map_err(|_| anyhow::anyhow!("cache usage unavailable"))?
-                    .entries
-                    > 0
-            );
-            let mut row = configuration_store::configuration(
-                &ready.fixture.db,
-                &ready.fixture.tenant,
-                &ready.revision.revision_id,
-            )
-            .await?
-            .context("stored revision")?;
-            row.compiled = historic_payload(&ready, &row, field)?;
-            ensure!(
-                ready
-                    .fixture
-                    .service
-                    .resources
-                    .validate_compiled(&row)
-                    .is_ok()
-            );
-            ensure!(
-                ready.fixture.service.resources.validate_executable(&row)
-                    == Err(ErrorCode::InvalidRequest)
-            );
-            replace(&ready, &row.compiled).await?;
-            // Keep the service, authority and resource reference unchanged. A
-            // warmed control view must miss on changed authenticated bytes and
-            // preserve an ordinary qualification rejection on both attempts.
-            for _ in 0..2 {
-                read_and_reject_candidates_http(&ready).await?;
-                ensure!(ready.fixture.service.current().map_err(failure)?.revision == authority);
-            }
-            ensure!(provider.state.calls.load(Ordering::SeqCst) == 0);
-            Ok(())
-        }
-        .await;
-        let shutdown = ready.fixture.service.shutdown().await;
-        let closed = provider.close().await;
-        checked?;
-        shutdown?;
-        closed?;
-    }
     Ok(())
 }
 
@@ -276,7 +180,7 @@ async fn sealed_reserved_defaults_remain_readable_but_cannot_execute_or_activate
         let token = issued.secret.as_deref().context("issued secret")?;
         ready.headers = headers(&ready.fixture, token, &ready.revision.revision_id)?;
         let outcome: Result<()> = async {
-            read_and_reject_candidates_http(&ready).await?;
+            read_retained_configuration_http(&ready).await?;
             // Both cold and cached retained reads, and both ingress wire kinds,
             // reject before rendering can smuggle a provider's raw identifier.
             for _ in 0..2 {
@@ -294,7 +198,7 @@ async fn sealed_reserved_defaults_remain_readable_but_cannot_execute_or_activate
             ensure!(matches!(ready.fixture.service.execute(ready.fixture.operator.clone(), activation(&ready, "reject-historic-activation")?).await, Err(error) if error.0.code == ErrorCode::InvalidRequest));
             ensure!(provider.state.calls.load(Ordering::SeqCst) == 0);
             ensure!(row_count(&ready).await? == 0);
-            read_and_reject_candidates_http(&ready).await?;
+            read_retained_configuration_http(&ready).await?;
             let good_headers = headers(&ready.fixture, token, &good.revision_id)?;
             let (status, bytes) = send(&ready, good_headers, body(false, None)).await?;
             ensure!(status == StatusCode::OK);
@@ -368,7 +272,7 @@ async fn sealed_active_reserved_defaults_refuse_audit_and_execution_without_rewr
             ready.headers = headers(&ready.fixture, &secret, &ready.revision.revision_id)?;
             let (status, _) = send(&ready, ready.headers.clone(), body(false, None)).await?;
             ensure!(status == StatusCode::BAD_REQUEST);
-            read_and_reject_candidates_http(&ready).await?;
+            read_retained_configuration_http(&ready).await?;
             let actual = configuration_store::configuration(
                 &ready.fixture.db,
                 &ready.fixture.tenant,

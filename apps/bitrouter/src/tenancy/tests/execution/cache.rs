@@ -58,7 +58,6 @@ use crate::{
 const TIMEOUT: Duration = Duration::from_secs(10);
 const SECRET: &str = "owned-upstream-secret";
 
-mod control;
 mod replacement;
 
 /// SDV for real cold dispatch and restart with a near-limit explicit grant.

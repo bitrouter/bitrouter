@@ -7,7 +7,7 @@ use bitrouter_ai::{
         validation::Validate,
     },
 };
-use bitrouter_sdk::tenancy::TenancyClient;
+use bitrouter_sdk::control::ControlClient;
 
 mod bounds;
 mod grant_scope;
@@ -18,7 +18,7 @@ const READER: &str = "directory-host-reader-synthetic-token-32-bytes";
 
 struct Server {
     endpoint: String,
-    client: TenancyClient,
+    client: ControlClient,
     task: tokio::task::JoinHandle<std::io::Result<()>>,
 }
 impl Drop for Server {
@@ -62,7 +62,7 @@ impl Server {
         let endpoint = format!("http://{}", listener.local_addr()?);
         let router = router(service, ControlScope::Tenancy)?;
         let task = tokio::spawn(async move { axum::serve(listener, router).await });
-        let client = TenancyClient::new(&endpoint, OPERATOR)?;
+        let client = ControlClient::new(&endpoint, OPERATOR)?;
         Ok(Self {
             endpoint,
             client,
@@ -121,7 +121,7 @@ async fn directory_http_requires_fresh_operator_authority_and_valid_pagination()
     ] {
         let response = client
             .get(format!(
-                "{}/control/v1/tenancy/directory?{query}",
+                "{}/v1beta/control/directory?{query}",
                 server.endpoint
             ))
             .bearer_auth(credential)
@@ -137,7 +137,7 @@ async fn directory_http_requires_fresh_operator_authority_and_valid_pagination()
         ensure!(!body.contains("secret-") && !body.contains(credential));
     }
     let response = client
-        .get(format!("{}/control/v1/tenancy/directory", server.endpoint))
+        .get(format!("{}/v1beta/control/directory", server.endpoint))
         .bearer_auth(OPERATOR)
         .send()
         .await?;
@@ -152,7 +152,7 @@ async fn directory_http_requires_fresh_operator_authority_and_valid_pagination()
     // configuration; a previously accepted cursor does not preserve authority.
     use tower::ServiceExt;
     let url = reqwest::Url::parse_with_params(
-        "http://localhost/control/v1/tenancy/directory",
+        "http://localhost/v1beta/control/directory",
         &[
             (
                 "authority_revision",
@@ -399,7 +399,7 @@ async fn directory_pages_are_complete_sorted_and_fenced_by_every_authority_chang
         .err()
         .context("mutation did not conflict")?;
     ensure!(
-        matches!(error, bitrouter_sdk::error::Error::Tenancy(ref failure) if failure.status == 409 && failure.body.as_ref().is_some_and(|error| error.code == ErrorCode::RevisionConflict))
+        matches!(error, bitrouter_sdk::error::Error::Control(ref failure) if failure.status == 409 && failure.body.as_ref().is_some_and(|error| error.error.code == "revision_conflict"))
     );
     let fresh = server.page(&fixture.installation).await?;
     ensure!(fresh.authority_revision > first.authority_revision);

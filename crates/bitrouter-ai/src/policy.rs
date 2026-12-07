@@ -5,16 +5,16 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 use std::{fmt, str::FromStr};
 
-/// The exact supported policy contract, independent of software and resource revisions.
-pub const SPEC_VERSION: &str = "policy/1.0.0-beta.1";
-
-/// Closed discriminator: unsupported contracts cannot silently become defaults.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-pub enum SpecVersion {
-    /// Initial independently versioned model-only policy contract.
-    #[serde(rename = "policy/1.0.0-beta.1")]
-    Beta1,
+tagged_beta! {
+    /// The exact supported policy contract, independent of software and resource revisions.
+    SPEC_VERSION = "policy/1.0.0-beta.1";
+    /// Closed discriminator: unsupported contracts cannot silently become defaults.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+    #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+    pub enum SpecVersion {
+        /// Initial independently versioned model-only policy contract.
+        Beta1
+    }
 }
 
 // A label's wire spelling is shared by Serde, route keys and the JSON schema.

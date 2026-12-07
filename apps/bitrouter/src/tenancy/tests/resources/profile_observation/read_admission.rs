@@ -79,7 +79,7 @@ async fn success_and_encoding(fixture: &Fixture, input: &Request) -> Result<()> 
         .await?;
     ensure!(response.status() == StatusCode::OK);
     let bytes = axum::body::to_bytes(response.into_body(), 1048576).await?;
-    let snapshot: Snapshot = serde_json::from_slice(&bytes)?;
+    let snapshot = serde_json::from_slice::<Report<Snapshot>>(&bytes)?.result;
     ensure!(snapshot.profiles[0].profile == input.profiles[0]);
     released(fixture).await
 }

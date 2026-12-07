@@ -415,7 +415,7 @@ async fn host_operator_and_receipt_audit_tokens_do_not_become_ordinary_ledger_cr
         // Prove this configured installation token works on its intended branch.
         let management = Request::builder()
             .uri(format!(
-                "/control/v1/tenants/{}/credentials/{}",
+                "/v1beta/control/tenants/{}/access-credentials/{}",
                 fixture.tenant, ordinary.credential_id
             ))
             .header("authorization", format!("Bearer {operator_token}"))

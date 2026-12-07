@@ -52,20 +52,6 @@ pub(in crate::tenancy) struct State {
     >,
 }
 impl State {
-    #[cfg(unix)]
-    pub(in crate::tenancy) fn arm_rotation_overlap(
-        &self,
-        probe: Arc<RotationOverlap>,
-    ) -> anyhow::Result<()> {
-        let mut slot = self
-            .rotation_overlap
-            .lock()
-            .map_err(|_| anyhow::anyhow!("rotation probe unavailable"))?;
-        anyhow::ensure!(slot.is_none(), "rotation probe already armed");
-        *slot = Some(probe);
-        Ok(())
-    }
-
     pub(super) async fn rotation_commit_gate(
         &self,
         db: &mut sea_orm::sqlx::SqliteConnection,
@@ -181,14 +167,6 @@ impl State {
             .lock()
             .map_err(|_| anyhow::anyhow!("optional test gate unavailable"))? = Some(gate.clone());
         Ok(gate)
-    }
-    #[cfg(unix)]
-    pub(in crate::tenancy) fn clear_gate(&self) -> anyhow::Result<()> {
-        *self
-            .gate
-            .lock()
-            .map_err(|_| anyhow::anyhow!("optional test gate unavailable"))? = None;
-        Ok(())
     }
     pub(super) fn readonly_install(&self) -> bool {
         self.gate(Point::DdlReadOnly).is_some()
@@ -340,15 +318,6 @@ impl RotationOverlap {
         operation: &bitrouter_ai::tenancy::identity::OperationId,
     ) -> bool {
         &self.installation == installation && &self.operation == operation
-    }
-
-    #[cfg(unix)]
-    pub(in crate::tenancy) fn execution(&self) -> anyhow::Result<ExecutionId> {
-        self.execution
-            .lock()
-            .map_err(|_| anyhow::anyhow!("rotation identity unavailable"))?
-            .clone()
-            .ok_or_else(|| anyhow::anyhow!("rotation worker identity missing"))
     }
 
     pub(in crate::tenancy) fn outcome(&self) -> anyhow::Result<RotationWriteOutcome> {

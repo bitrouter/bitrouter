@@ -19,8 +19,6 @@ fn exported() -> Result<Vec<(String, Value)>, serde_json::Error> {
         AcceptedSelection,
         CandidateDescriptor,
         CandidateManifest,
-        OrderedCapabilities,
-        OrderedDispatchBinding,
         Attempt,
         ExecutionReceipt,
         ExecutionUsageEvidence,
@@ -29,9 +27,6 @@ fn exported() -> Result<Vec<(String, Value)>, serde_json::Error> {
 
 #[test]
 fn all_ordered_wire_types_export_closed_self_contained_schemas() -> TestResult {
-    let canonical = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../docs/specs/service-api/ordered-dispatch.schema.json");
-    assert_eq!(std::fs::read_to_string(canonical)?, PACKAGED);
     let bundle: Value = serde_json::from_str(PACKAGED)?;
     assert_eq!(
         bundle["$schema"],
@@ -75,7 +70,7 @@ fn all_ordered_wire_types_export_closed_self_contained_schemas() -> TestResult {
     let mut generator = SchemaGenerator::default();
     generator.subschema_for::<ExecutionReceipt>();
     generator.subschema_for::<ExecutionUsageEvidence>();
-    let root = generator.into_root_schema_for::<OrderedDispatchBinding>();
+    let root = generator.into_root_schema_for::<CandidateManifest>();
     assert!(serde_json::to_value(root)?["$defs"].is_object());
     Ok(())
 }
@@ -98,7 +93,6 @@ fn schema_bounds_versions_and_required_nulls_are_explicit() -> TestResult {
     for (name, field, version) in [
         ("OrderedCandidateSelection", "schema_version", 1),
         ("CandidateManifest", "schema_version", 1),
-        ("OrderedCapabilities", "contract_version", 2),
     ] {
         assert_eq!(schemas[name]["properties"][field]["const"], version);
     }
@@ -111,9 +105,6 @@ fn schema_bounds_versions_and_required_nulls_are_explicit() -> TestResult {
             "generate_content"
         ])
     );
-    let attempt_limit = &schemas["OrderedCapabilities"]["properties"]["attempt_limit"];
-    assert_eq!(attempt_limit["minimum"], 1);
-    assert_eq!(attempt_limit["maximum"], 64);
     assert_eq!(
         schemas["ExecutionUsageEvidence"]["properties"]["extractor_version"]["enum"],
         json!([1, 2])
@@ -216,7 +207,19 @@ fn shared_schemas_require_dispatch_and_preserve_strict_bounds() -> TestResult {
 #[test]
 fn schema_qualification_fixtures_preserve_shape_and_semantic_boundaries() -> TestResult {
     let cases = fixtures::cases()?;
-    assert!(cases.len() > 200);
+    for (name, schema) in exported()? {
+        if schema["type"] != "object" {
+            continue;
+        }
+        for expected in [true, false] {
+            assert!(
+                cases
+                    .iter()
+                    .any(|case| case.schema == name && case.semantic_valid == expected),
+                "{name} has no fixture with semantic validity {expected}"
+            );
+        }
+    }
     if let Ok(path) = std::env::var("BITROUTER_ORDERED_SCHEMA_FIXTURES") {
         // Optional export for an independent JSON Schema validator; no new AI dependency.
         std::fs::write(

@@ -19,7 +19,112 @@ pub(in crate::tenancy) struct Identity {
     pub execution: ExecutionId,
     pub correlation: CorrelationId,
     pub revision: RevisionId,
+    pub named: bool,
     pub ordered: Option<(bitrouter_ai::tenancy::ordered::AcceptedSelection, u8)>,
+}
+
+#[derive(Default)]
+pub(in crate::tenancy) struct NamedLifecycle {
+    pub first_output_at: std::sync::OnceLock<chrono::DateTime<chrono::Utc>>,
+    pub terminal_at: std::sync::OnceLock<chrono::DateTime<chrono::Utc>>,
+    /// Valid native output observed from the upstream, recorded with the terminal.
+    pub output: Mutex<NamedOutput>,
+    /// The first classified cause of a failure, before its terminal is prepared.
+    pub cause: std::sync::OnceLock<NamedCause>,
+}
+
+#[derive(Default)]
+pub(in crate::tenancy) struct NamedOutput {
+    pub events: u64,
+    pub bytes: u64,
+    pub last_at: Option<chrono::DateTime<chrono::Utc>>,
+}
+
+pub(in crate::tenancy) struct NamedCause {
+    pub class: bitrouter_ai::executions::FailureClass,
+    pub observed_at: chrono::DateTime<chrono::Utc>,
+    pub progress_floor_secs: Option<u64>,
+}
+
+impl NamedLifecycle {
+    pub(in crate::tenancy) fn observe_output(&self, bytes: usize) {
+        let now = chrono::Utc::now();
+        self.first_output_at.get_or_init(|| now);
+        if let Ok(mut output) = self.output.lock() {
+            output.events = output.events.saturating_add(1);
+            output.bytes = output
+                .bytes
+                .saturating_add(u64::try_from(bytes).unwrap_or(u64::MAX));
+            output.last_at = Some(now);
+        }
+    }
+
+    /// Persisted with the terminal receipt in the same transaction and
+    /// projected onto the execution receipt. Attribution prefers the attempt's
+    /// observed HTTP status over the gateway error, which can merge route
+    /// failures. Core refusal, caller cancellation, request rejection, native
+    /// error events, transport breaks and stalls are recorded as observed.
+    /// Upstream causes name their attempt; without one, Core has no upstream
+    /// evidence and reports a platform fault.
+    fn evidence(
+        &self,
+        outcome: Outcome,
+        last_attempt: Option<(String, Option<u16>)>,
+        terminal_at: chrono::DateTime<chrono::Utc>,
+    ) -> anyhow::Result<super::store::NamedEvidence> {
+        use bitrouter_ai::executions::{FailureClass as Class, FailureObservation, OutputProgress};
+        let output = self
+            .output
+            .lock()
+            .map_err(|_| anyhow::anyhow!("named output unavailable"))?;
+        let output = OutputProgress {
+            events: output.events,
+            bytes: output.bytes,
+            last_output_at: output.last_at.map(|at| at.to_rfc3339()),
+        };
+        let failure = matches!(outcome, Outcome::Failed | Outcome::Cancelled).then(|| {
+            let cause = self.cause.get();
+            let status = last_attempt.as_ref().and_then(|(_, status)| *status);
+            let class = match (cause.map(|cause| cause.class), status) {
+                (
+                    Some(
+                        recorded @ (Class::UpstreamStall
+                        | Class::PlatformFault
+                        | Class::CallerCancelled
+                        | Class::RequestRejected),
+                    ),
+                    _,
+                ) => recorded,
+                (_, Some(400 | 413 | 422)) => Class::RequestRejected,
+                (_, Some(300..)) => Class::UpstreamError,
+                (recorded, _) => recorded.unwrap_or(Class::PlatformFault),
+            };
+            let upstream = !matches!(
+                class,
+                Class::PlatformFault | Class::CallerCancelled | Class::RequestRejected
+            );
+            let attempt_id = last_attempt
+                .map(|(attempt, _)| attempt)
+                .filter(|_| upstream || (class == Class::RequestRejected && status.is_some()));
+            let class = if upstream && attempt_id.is_none() {
+                Class::PlatformFault
+            } else {
+                class
+            };
+            FailureObservation {
+                class,
+                upstream_status: status.filter(|_| attempt_id.is_some()),
+                attempt_id,
+                progress_floor_secs: cause
+                    .and_then(|cause| cause.progress_floor_secs)
+                    .filter(|_| class == Class::UpstreamStall),
+                observed_at: cause
+                    .map_or(terminal_at, |cause| cause.observed_at)
+                    .to_rfc3339(),
+            }
+        });
+        Ok(super::store::NamedEvidence { output, failure })
+    }
 }
 
 enum Phase {
@@ -36,6 +141,7 @@ enum Phase {
 
 pub(crate) struct Owner {
     pub(in crate::tenancy) identity: Identity,
+    pub(in crate::tenancy) named_lifecycle: Option<NamedLifecycle>,
     pub(in crate::tenancy) intent: std::sync::OnceLock<Arc<super::ordered::intent::Intent>>,
     pub(in crate::tenancy) intent_ready: std::sync::atomic::AtomicBool,
     pub(in crate::tenancy) observation: crate::telemetry::receipt_latency::Timing,
@@ -79,6 +185,7 @@ impl Owner {
     ) -> Arc<Self> {
         let (deadline, cancelled, settings, observation) = observed_deadline;
         Arc::new(Self {
+            named_lifecycle: identity.named.then(NamedLifecycle::default),
             identity,
             intent: std::sync::OnceLock::new(),
             intent_ready: std::sync::atomic::AtomicBool::new(false),
@@ -336,6 +443,13 @@ impl Owner {
             .is_ok_and(|state| matches!(*state, Phase::Durable(_)))
     }
 
+    pub(in crate::tenancy) fn committed_terminal(&self) -> Option<Arc<Terminal>> {
+        match &*self.phase.lock().ok()? {
+            Phase::Durable(terminal) => Some(terminal.clone()),
+            _ => None,
+        }
+    }
+
     /// The first terminal proposal owns classification. Later disconnects join it
     /// and cannot rewrite provider facts after commit has begun.
     fn begin(self: &Arc<Self>, outcome: Outcome, join: bool) -> Result<(), ErrorCode> {
@@ -468,7 +582,7 @@ impl Owner {
             }
         }
     }
-    async fn wait_failure(&self) -> ErrorCode {
+    pub(in crate::tenancy) async fn wait_failure(&self) -> ErrorCode {
         loop {
             let notified = self.changed.notified();
             tokio::pin!(notified);
@@ -587,6 +701,31 @@ impl Owner {
         } else {
             ReceiptState::Incomplete
         };
+        let terminal_at = chrono::Utc::now();
+        let recorded_at = terminal_at
+            .to_rfc3339_opts(chrono::SecondsFormat::Secs, true)
+            .try_into()?;
+        let receipt_outcome = if unknown && self.identity.ordered.is_some() {
+            Outcome::Unknown
+        } else {
+            outcome
+        };
+        let named = self
+            .named_lifecycle
+            .as_ref()
+            .map(|lifecycle| {
+                lifecycle.evidence(
+                    receipt_outcome,
+                    frozen.attempts.last().map(|attempt| {
+                        (
+                            attempt.attempt_id.to_string(),
+                            frozen.http_statuses.last().copied().flatten(),
+                        )
+                    }),
+                    terminal_at,
+                )
+            })
+            .transpose()?;
         let terminal = if let Some((selection, attempt_limit)) = &self.identity.ordered {
             anyhow::ensure!(auxiliary.is_empty(), "ordered receipt auxiliary work");
             anyhow::ensure!(
@@ -633,9 +772,7 @@ impl Owner {
                 outcome: if unknown { Outcome::Unknown } else { outcome },
                 attempts,
                 usage: frozen.usage,
-                recorded_at: chrono::Utc::now()
-                    .to_rfc3339_opts(chrono::SecondsFormat::Secs, true)
-                    .try_into()?,
+                recorded_at,
             };
             let document = frozen.usage_evidence.document(&receipt);
             Terminal::Ordered(Arc::new(super::ordered::CandidateV2::new(
@@ -644,6 +781,7 @@ impl Owner {
                     dispatch: frozen.dispatch,
                     statuses: frozen.http_statuses,
                     auxiliary_digest: None,
+                    named,
                 },
                 document,
             )?))
@@ -660,9 +798,7 @@ impl Owner {
                 outcome,
                 attempts: frozen.attempts,
                 usage: frozen.usage,
-                recorded_at: chrono::Utc::now()
-                    .to_rfc3339_opts(chrono::SecondsFormat::Secs, true)
-                    .try_into()?,
+                recorded_at,
             };
             Terminal::Strict(Arc::new(
                 Candidate::captured(
@@ -671,6 +807,7 @@ impl Owner {
                         dispatch: frozen.dispatch,
                         statuses: frozen.http_statuses,
                         auxiliary_digest: None,
+                        named,
                     },
                     frozen.usage_evidence,
                 )?
@@ -686,6 +823,12 @@ impl Owner {
             matches!(*phase, Phase::Queued(_)),
             "receipt terminal phase conflict"
         );
+        if let Some(lifecycle) = &self.named_lifecycle {
+            lifecycle
+                .terminal_at
+                .set(terminal_at)
+                .map_err(|_| anyhow::anyhow!("named terminal already prepared"))?;
+        }
         *phase = Phase::Prepared(candidate.clone());
         Ok(candidate)
     }

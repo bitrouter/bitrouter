@@ -5,29 +5,64 @@
 //! or cloud-metadata address — or that is rebound to one after validation —
 //! would otherwise let the gateway reach the operator's internal network.
 //!
-//! When tenancy is enabled, every managed (tenancy or shared-admission) HTTP
-//! client resolves names through [`GuardedResolver`]: all answers for a host
-//! must be public, and the vetted addresses are the ones the connector uses
-//! (no second lookup). IP-literal hosts bypass DNS, so [`EgressGuard::check_url`]
-//! refuses non-public literals before a request is sent. Redirects are already
-//! disabled for managed clients.
+//! When tenancy is enabled, every tenancy-managed HTTP client resolves names
+//! through [`GuardedResolver`]: all answers for a host must be public, and the
+//! vetted addresses are the ones the connector uses (no second lookup). Before
+//! any managed request is sent, [`EgressGuard::check_url`] refuses non-public
+//! IP literals (which bypass DNS) and enforces the trusted origins' ports.
+//! Redirects and environment proxies are disabled for managed clients.
 //!
-//! Hosts the operator configured — provider and account `api_base`s, the
-//! private adapter endpoints, and `tenancy.egress_private_hosts` — are trusted
-//! and may resolve anywhere. Tenant-supplied hosts get no such exemption.
-//! Local (non-tenancy) mode is unaffected.
+//! The operator's own destinations are trusted and may resolve anywhere:
+//! provider and account `api_base`s and approved `tenancy.resource_origins` by
+//! exact origin (host and port), and `tenancy.egress_private_hosts` by host on
+//! any port. Tenant-supplied hosts get no such exemption. Local (non-tenancy)
+//! mode is unaffected.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::sync::{Arc, RwLock};
 
 use reqwest::dns::{Addrs, Name, Resolve, Resolving};
 
+/// The operator's trusted destinations. Hosts are normalized: lowercase, no
+/// brackets or trailing dot, IP literals in canonical form.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub(crate) struct Trusted {
+    /// Trusted on every port (`tenancy.egress_private_hosts`).
+    hosts: HashSet<String>,
+    /// Trusted only on these ports (configured `api_base`s and origins).
+    origins: HashMap<String, HashSet<u16>>,
+}
+
+impl Trusted {
+    /// Trust every port of each host.
+    pub(crate) fn hosts<I: IntoIterator<Item = String>>(hosts: I) -> Self {
+        Self {
+            hosts: hosts.into_iter().map(|host| normalize(&host)).collect(),
+            origins: HashMap::new(),
+        }
+    }
+
+    /// Trust one exact origin taken from an operator-configured URL.
+    /// Unparseable values contribute nothing.
+    fn add_origin(&mut self, url: &str) {
+        if let Some((host, port)) = origin_of(url) {
+            self.origins.entry(host).or_default().insert(port);
+        }
+    }
+
+    /// Whether DNS for `host` may answer with non-public addresses. The
+    /// resolver cannot see the port; [`EgressGuard::check_url`] enforces it.
+    fn trusts_host(&self, host: &str) -> bool {
+        self.hosts.contains(host) || self.origins.contains_key(host)
+    }
+}
+
 /// The egress policy shared by every managed client of one executor.
 #[derive(Debug, Default)]
 pub(crate) struct EgressGuard {
     /// `None` disables the guard (local mode, unit-test executors).
-    trusted: RwLock<Option<Arc<HashSet<String>>>>,
+    trusted: RwLock<Option<Arc<Trusted>>>,
 }
 
 /// Refused upstream destination. The message names no address or host so a
@@ -39,23 +74,23 @@ pub(crate) struct NonPublicDestination;
 impl EgressGuard {
     /// Enforce public-only egress, exempting the operator's trusted hosts.
     #[cfg(test)]
-    pub(crate) fn enforcing(trusted: HashSet<String>) -> Self {
+    pub(crate) fn enforcing(trusted: Trusted) -> Self {
         Self {
-            trusted: RwLock::new(Some(Arc::new(normalize(trusted)))),
+            trusted: RwLock::new(Some(Arc::new(trusted))),
         }
     }
 
-    /// Enable with the given trusted operator hosts, or disable with `None`.
+    /// Enable with the given trusted destinations, or disable with `None`.
     /// Clients built earlier share this guard, so the change applies to them.
-    pub(crate) fn configure(&self, trusted: Option<HashSet<String>>) {
+    pub(crate) fn configure(&self, trusted: Option<Trusted>) {
         let mut guard = match self.trusted.write() {
             Ok(guard) => guard,
             Err(poisoned) => poisoned.into_inner(),
         };
-        *guard = trusted.map(|hosts| Arc::new(normalize(hosts)));
+        *guard = trusted.map(Arc::new);
     }
 
-    fn snapshot(&self) -> Option<Arc<HashSet<String>>> {
+    fn snapshot(&self) -> Option<Arc<Trusted>> {
         match self.trusted.read() {
             Ok(guard) => guard.clone(),
             Err(poisoned) => poisoned.into_inner().clone(),
@@ -67,23 +102,34 @@ impl EgressGuard {
         self.snapshot().is_some()
     }
 
-    /// Refuse an IP-literal destination that is not public. Hostnames are
-    /// checked by [`GuardedResolver`] at connect time.
+    /// Check a managed request URL before it is sent: a host trusted by
+    /// origin passes only on a trusted port, and an untrusted IP literal must
+    /// be public. Untrusted hostnames are vetted by [`GuardedResolver`].
     pub(crate) fn check_url(&self, url: &str) -> Result<(), NonPublicDestination> {
         let Some(trusted) = self.snapshot() else {
             return Ok(());
         };
         let parsed = url::Url::parse(url).map_err(|_| NonPublicDestination)?;
-        let ip = match parsed.host() {
-            Some(url::Host::Ipv4(ip)) => IpAddr::V4(ip),
-            Some(url::Host::Ipv6(ip)) => IpAddr::V6(ip),
-            Some(url::Host::Domain(_)) => return Ok(()),
+        let (host, literal) = match parsed.host() {
+            Some(url::Host::Domain(domain)) => (normalize(domain), None),
+            Some(url::Host::Ipv4(ip)) => (ip.to_string(), Some(IpAddr::V4(ip))),
+            Some(url::Host::Ipv6(ip)) => (ip.to_string(), Some(IpAddr::V6(ip))),
             None => return Err(NonPublicDestination),
         };
-        if trusted.contains(&ip.to_string()) || is_public(ip) {
-            Ok(())
-        } else {
-            Err(NonPublicDestination)
+        if trusted.hosts.contains(&host) {
+            return Ok(());
+        }
+        if let Some(ports) = trusted.origins.get(&host) {
+            let port = parsed.port_or_known_default().ok_or(NonPublicDestination)?;
+            return if ports.contains(&port) {
+                Ok(())
+            } else {
+                Err(NonPublicDestination)
+            };
+        }
+        match literal {
+            Some(ip) if !is_public(ip) => Err(NonPublicDestination),
+            _ => Ok(()),
         }
     }
 
@@ -97,7 +143,7 @@ impl EgressGuard {
         let Some(trusted) = self.snapshot() else {
             return Ok(addrs);
         };
-        if trusted.contains(&host.trim_end_matches('.').to_ascii_lowercase()) {
+        if trusted.trusts_host(&normalize(host)) {
             return Ok(addrs);
         }
         if addrs.is_empty() || !addrs.iter().all(|addr| is_public(addr.ip())) {
@@ -107,60 +153,48 @@ impl EgressGuard {
     }
 }
 
-fn normalize(hosts: HashSet<String>) -> HashSet<String> {
-    hosts
-        .into_iter()
-        .map(|host| {
-            host.trim_matches(|c| c == '[' || c == ']')
-                .trim_end_matches('.')
-                .to_ascii_lowercase()
-        })
-        .collect()
+/// Lowercase, without brackets or a trailing dot; IP literals canonical.
+fn normalize(host: &str) -> String {
+    let host = host
+        .trim_matches(|c| c == '[' || c == ']')
+        .trim_end_matches('.')
+        .to_ascii_lowercase();
+    match host.parse::<IpAddr>() {
+        Ok(ip) => ip.to_string(),
+        Err(_) => host,
+    }
 }
 
 /// The egress policy for a configuration: `None` (disabled) unless tenancy is
-/// enabled; otherwise the operator's own upstream hosts are trusted — every
-/// file-configured provider and account `api_base`, the private adapter
-/// endpoints and `tenancy.egress_private_hosts`.
-pub(crate) fn trusted_hosts(config: &crate::config::Config) -> Option<HashSet<String>> {
+/// enabled; otherwise the operator's own destinations are trusted — every
+/// file-configured provider and account `api_base` and approved
+/// `tenancy.resource_origins` by origin, and `tenancy.egress_private_hosts`.
+pub(crate) fn trusted_hosts(config: &crate::config::Config) -> Option<Trusted> {
     if !config.tenancy.enabled {
         return None;
     }
-    let mut hosts: HashSet<String> = config
-        .tenancy
-        .egress_private_hosts
-        .iter()
-        .cloned()
-        .collect();
+    let mut trusted = Trusted::hosts(config.tenancy.egress_private_hosts.iter().cloned());
     for provider in config.providers.values() {
-        hosts.extend(host_of(&provider.api_base));
-        hosts.extend(
-            provider
-                .accounts
-                .iter()
-                .filter_map(|account| host_of(&account.api_base)),
-        );
+        trusted.add_origin(&provider.api_base);
+        for account in &provider.accounts {
+            trusted.add_origin(&account.api_base);
+        }
     }
-    if let Some(adapter) = &config.tenancy.private_adapter {
-        hosts.extend(
-            adapter
-                .endpoints
-                .iter()
-                .filter_map(|endpoint| host_of(endpoint)),
-        );
+    for origin in &config.tenancy.resource_origins {
+        trusted.add_origin(origin);
     }
-    Some(hosts)
+    Some(trusted)
 }
 
-/// The host of an operator-configured URL, for the trusted set. Unparseable
-/// values contribute nothing.
-pub(crate) fn host_of(url: &str) -> Option<String> {
+/// The normalized host and effective port of an operator-configured URL.
+pub(crate) fn origin_of(url: &str) -> Option<(String, u16)> {
     let parsed = url::Url::parse(url).ok()?;
-    match parsed.host()? {
-        url::Host::Domain(domain) => Some(domain.to_ascii_lowercase()),
-        url::Host::Ipv4(ip) => Some(ip.to_string()),
-        url::Host::Ipv6(ip) => Some(ip.to_string()),
-    }
+    let host = match parsed.host()? {
+        url::Host::Domain(domain) => normalize(domain),
+        url::Host::Ipv4(ip) => ip.to_string(),
+        url::Host::Ipv6(ip) => ip.to_string(),
+    };
+    Some((host, parsed.port_or_known_default()?))
 }
 
 /// DNS resolution that applies [`EgressGuard`] to every answer.
@@ -213,6 +247,7 @@ fn is_public_v4(ip: Ipv4Addr) -> bool {
         || (a == 198 && (18..=19).contains(&b)) // benchmarking
         || (a == 198 && b == 51 && c == 100)   // TEST-NET-2
         || (a == 203 && b == 0 && c == 113)    // TEST-NET-3
+        || ip == Ipv4Addr::new(168, 63, 129, 16) // Azure host wire server
         || a >= 224) // multicast, reserved, broadcast
 }
 
@@ -248,6 +283,7 @@ fn is_public_v6(ip: Ipv6Addr) -> bool {
     }
     !(s[0] & 0xfe00 == 0xfc00          // unique local fc00::/7
         || s[0] & 0xffc0 == 0xfe80     // link-local fe80::/10
+        || s[0] & 0xffc0 == 0xfec0     // deprecated site-local fec0::/10
         || s[0] & 0xff00 == 0xff00     // multicast
         || (s[0] == 0x2001 && s[1] < 0x0200) // 2001::/23 IETF protocol (Teredo, ORCHID…)
         || (s[0] == 0x2001 && s[1] == 0x0db8) // documentation
@@ -298,6 +334,8 @@ mod tests {
             "2001:db8::1",
             "2001::1",
             "100::1",
+            "168.63.129.16",
+            "fec0::1",
         ] {
             assert!(!is_public(ip(private)), "{private} must not be public");
         }
@@ -322,9 +360,13 @@ mod tests {
         list.iter().map(|a| SocketAddr::new(ip(a), 0)).collect()
     }
 
+    fn hosts(list: &[&str]) -> Trusted {
+        Trusted::hosts(list.iter().map(|host| (*host).to_owned()))
+    }
+
     #[test]
     fn untrusted_hosts_must_resolve_only_to_public_addresses() {
-        let guard = EgressGuard::enforcing(HashSet::from(["Adapter.Internal.".to_owned()]));
+        let guard = EgressGuard::enforcing(hosts(&["Adapter.Internal."]));
         assert!(guard.admit("api.example.com", addrs(&["8.8.8.8"])).is_ok());
         assert!(guard.admit("evil.example", addrs(&["10.0.0.5"])).is_err());
         assert!(
@@ -344,7 +386,7 @@ mod tests {
 
     #[test]
     fn literal_destinations_are_checked_before_sending() {
-        let guard = EgressGuard::enforcing(HashSet::from(["127.0.0.1".to_owned()]));
+        let guard = EgressGuard::enforcing(hosts(&["127.0.0.1", "[FD00:0::1]"]));
         assert!(
             guard
                 .check_url("https://api.example.com/v1/chat/completions")
@@ -361,7 +403,33 @@ mod tests {
             guard.check_url("http://127.0.0.1:8080/v1").is_ok(),
             "trusted literal"
         );
+        assert!(
+            guard.check_url("http://[fd00::1]/v1").is_ok(),
+            "trusted literals match in canonical form"
+        );
         assert!(guard.check_url("not a url").is_err());
+    }
+
+    #[test]
+    fn origin_trust_covers_only_the_configured_port() {
+        let mut trusted = Trusted::default();
+        trusted.add_origin("http://localhost:11434/v1");
+        trusted.add_origin("https://GPU.internal/v1");
+        let guard = EgressGuard::enforcing(trusted);
+        assert!(guard.check_url("http://localhost:11434/v1/chat").is_ok());
+        assert!(
+            guard.check_url("http://localhost:6379/").is_err(),
+            "another port of a trusted origin's host is refused"
+        );
+        assert!(guard.check_url("https://gpu.internal:443/v1").is_ok());
+        assert!(guard.check_url("http://gpu.internal/v1").is_err());
+        // The resolver cannot see ports, so the host itself may resolve privately.
+        assert!(guard.admit("gpu.internal.", addrs(&["10.0.0.7"])).is_ok());
+        let guard = EgressGuard::enforcing(hosts(&["vllm.lan"]));
+        assert!(
+            guard.check_url("http://vllm.lan:8001/v1").is_ok(),
+            "egress_private_hosts are trusted on every port"
+        );
     }
 
     #[test]
@@ -370,7 +438,7 @@ mod tests {
         assert!(!guard.is_enforcing());
         assert!(guard.admit("lan.local", addrs(&["192.168.1.2"])).is_ok());
         assert!(guard.check_url("http://10.0.0.1/v1").is_ok());
-        guard.configure(Some(HashSet::new()));
+        guard.configure(Some(Trusted::default()));
         assert!(guard.is_enforcing());
         assert!(guard.check_url("http://10.0.0.1/v1").is_err());
         guard.configure(None);
@@ -379,20 +447,27 @@ mod tests {
 
     #[test]
     fn reload_replaces_the_trusted_hosts() {
-        let guard = EgressGuard::enforcing(HashSet::from(["old.internal".to_owned()]));
-        guard.configure(Some(HashSet::from(["new.internal".to_owned()])));
+        let guard = EgressGuard::enforcing(hosts(&["old.internal"]));
+        guard.configure(Some(hosts(&["new.internal"])));
         assert!(guard.admit("old.internal", addrs(&["10.0.0.1"])).is_err());
         assert!(guard.admit("new.internal", addrs(&["10.0.0.1"])).is_ok());
     }
 
     #[test]
-    fn host_of_extracts_operator_hosts() {
+    fn origin_of_extracts_operator_origins() {
         assert_eq!(
-            host_of("https://API.Example.com:8443/v1").as_deref(),
-            Some("api.example.com")
+            origin_of("https://API.Example.com:8443/v1"),
+            Some(("api.example.com".to_owned(), 8443))
         );
-        assert_eq!(host_of("http://[::1]:9000/v1").as_deref(), Some("::1"));
-        assert_eq!(host_of("${UNRESOLVED}"), None);
+        assert_eq!(
+            origin_of("https://api.example.com/v1"),
+            Some(("api.example.com".to_owned(), 443))
+        );
+        assert_eq!(
+            origin_of("http://[::1]:9000/v1"),
+            Some(("::1".to_owned(), 9000))
+        );
+        assert_eq!(origin_of("${UNRESOLVED}"), None);
     }
 
     #[test]
@@ -406,18 +481,26 @@ mod tests {
             "local mode keeps the guard off"
         );
         let tenancy = crate::config::parse_resolved(
-            "tenancy: {enabled: true, egress_private_hosts: [vllm.lan]}\nserver: {skip_auth: false}\ncontrol:\n  enabled: true\n  credentials:\n    - id: tenancy-operator\n      token_env: TEST_TENANCY_OPERATOR\n      scopes: [control:tenancy]\nproviders:\n  lan:\n    api_base: https://gpu.internal/v1\n    api_key: k\n    accounts:\n      - label: second\n        api_key: k2\n        api_base: https://Second.Internal/v1\n",
+            "tenancy: {enabled: true, egress_private_hosts: [vllm.lan], resource_origins: ['http://models.lan:8000']}\nserver: {skip_auth: false}\ncontrol:\n  enabled: true\n  credentials:\n    - id: tenancy-operator\n      token_env: TEST_TENANCY_OPERATOR\n      scopes: [control:tenancy]\nproviders:\n  lan:\n    api_base: https://gpu.internal/v1\n    api_key: k\n    accounts:\n      - label: second\n        api_key: k2\n        api_base: https://Second.Internal:8443/v1\n",
         )?;
-        let hosts = trusted_hosts(&tenancy).unwrap_or_default();
-        for host in ["vllm.lan", "gpu.internal", "second.internal"] {
-            assert!(hosts.contains(host), "{host} should be trusted: {hosts:?}");
+        let guard = EgressGuard::enforcing(trusted_hosts(&tenancy).unwrap_or_default());
+        for url in [
+            "http://vllm.lan:9999/v1",
+            "https://gpu.internal/v1",
+            "https://second.internal:8443/v1",
+            "http://models.lan:8000/v1",
+        ] {
+            assert!(guard.check_url(url).is_ok(), "{url} should be trusted");
+        }
+        for url in ["https://second.internal/v1", "http://models.lan/v1"] {
+            assert!(guard.check_url(url).is_err(), "{url} is another port");
         }
         Ok(())
     }
 
     #[tokio::test]
     async fn resolver_refuses_loopback_names() {
-        let guard = Arc::new(EgressGuard::enforcing(HashSet::new()));
+        let guard = Arc::new(EgressGuard::enforcing(Trusted::default()));
         let resolver = GuardedResolver::new(Arc::clone(&guard));
         let name: Name = match "localhost".parse() {
             Ok(name) => name,
@@ -427,7 +510,7 @@ mod tests {
             resolver.resolve(name).await.is_err(),
             "localhost resolves to loopback"
         );
-        guard.configure(Some(HashSet::from(["localhost".to_owned()])));
+        guard.configure(Some(hosts(&["localhost"])));
         let name: Name = match "localhost".parse() {
             Ok(name) => name,
             Err(_) => return,

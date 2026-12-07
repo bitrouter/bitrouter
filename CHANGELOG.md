@@ -7,6 +7,35 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- With tenancy enabled, tenant-managed upstream requests may reach only public
+  addresses, checked when the connection is made. Every DNS answer must be
+  public, IP literals are checked before sending, and redirects and
+  environment proxies are not used. The operator's own provider and account
+  `api_base`s and `tenancy.resource_origins` stay reachable on their configured
+  origin. Hosts listed in the new `tenancy.egress_private_hosts` are reachable
+  on any port, for example an on-premises inference server. Local mode is
+  unchanged.
+
+### Changed
+
+- Executions submissions, replay status and receipts use `executions/1.0.0-beta.2`.
+  Read the receipt by the original execution ID after an interrupted stream.
+  Existing IDs, fences and committed evidence survive the coordinated upgrade.
+  Consumers of the retained ordered evidence schema can use the packaged
+  [wire schema](crates/bitrouter-ai/src/tenancy/ordered/wire-schema.json).
+- Registry readers select the wire revision from the installed implementation.
+  `ReaderPolicy` configures feature support. Remove any caller-provided
+  `stable_v1` or `beta_revisions` settings when updating the Rust crate.
+
+### Fixed
+
+- PostgreSQL tenancy no longer fences on one slow owner-session ping. A late
+  reply keeps ownership; an error or 15 seconds without a reply fences dispatch
+  and the gateway exits non-zero for its supervisor to restart, instead of
+  running on and returning 503 to every tenant request.
+
 ## [1.0.0-beta.1]
 
 ### Changed

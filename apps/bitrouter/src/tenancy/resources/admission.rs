@@ -157,6 +157,7 @@ impl State {
         Ok(())
     }
 
+    #[cfg(test)]
     pub(in crate::tenancy) fn profile(&self, reference: &ResourceRef) -> Option<&AdmissionProfile> {
         self.profiles.get(reference)
     }

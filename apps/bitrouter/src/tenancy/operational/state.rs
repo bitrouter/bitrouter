@@ -178,6 +178,7 @@ impl Runtime {
         })
     }
 
+    #[cfg(test)]
     pub(in crate::tenancy) fn snapshot(&self) -> Result<ReadSnapshot<'_>, Denial> {
         let state = self.0.lock().map_err(|_| Denial::Unavailable)?;
         Ok(ReadSnapshot {

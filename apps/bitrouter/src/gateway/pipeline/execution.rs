@@ -52,7 +52,6 @@ use bitrouter_ai::types::{ModelOperation, Prompt, StreamPart};
 pub const DEFAULT_KEEPALIVE: Duration = Duration::from_secs(30);
 
 enum ExecutionInput<'a> {
-    GenerateContent(&'a super::types::generate_content::Input),
     #[cfg(feature = "server-tools")]
     Generation(&'a Prompt),
     Decisions(&'a bitrouter_ai::decisions::DecisionRequest),
@@ -107,8 +106,6 @@ impl EntryPreparationFailure {
 /// adding service implementation details to RequiredFinalizationContext.
 #[derive(Clone, Default)]
 struct ExecutionCustody {
-    #[cfg(feature = "multi-instance")]
-    admission: Option<Arc<crate::gateway::shared::admitted::SharedAdmission>>,
     // These retain capacity and the external producer through delivery and
     // compensation. Receipt outcomes remain the responsibility of finalizers.
     _tenant: Option<Arc<crate::tenancy::execution::TenantExecution>>,
@@ -118,26 +115,16 @@ struct ExecutionCustody {
 impl ExecutionCustody {
     fn from_context(ctx: &PipelineContext) -> Self {
         Self {
-            #[cfg(feature = "multi-instance")]
-            admission: ctx.extension(),
             _tenant: ctx.extension(),
             _registration: ctx.extension(),
         }
     }
 
     fn record_pipeline_outcome(&self, successful_terminal: bool) {
-        #[cfg(feature = "multi-instance")]
-        if let Some(admission) = &self.admission {
-            admission.record_pipeline_outcome(successful_terminal);
-        }
         let _ = successful_terminal;
     }
 
     async fn finish_delivery(&self, successful_terminal: bool) -> Result<()> {
-        #[cfg(feature = "multi-instance")]
-        if let Some(admission) = &self.admission {
-            admission.finish_delivery(successful_terminal).await?;
-        }
         if let Some(execution) = &self._tenant {
             execution
                 .terminal_receipt(if successful_terminal {
@@ -163,8 +150,6 @@ pub(crate) struct DeliveryState {
     terminal_committed: Option<tokio::sync::oneshot::Sender<()>>,
     custody: ExecutionCustody,
     successful_terminal: bool,
-    #[cfg(feature = "multi-instance")]
-    terminal_observation: super::settlement::terminal::Writer,
 }
 
 impl DeliveryState {
@@ -196,10 +181,6 @@ impl DeliveryState {
                         committed: self.terminal_committed.take().ok_or_else(|| {
                             BitrouterError::internal("delivery terminal commit was already used")
                         })?,
-                        #[cfg(feature = "multi-instance")]
-                        observation: self.terminal_observation,
-                        #[cfg(feature = "multi-instance")]
-                        successful: self.successful_terminal,
                     })
                 } else {
                     Err(BitrouterError::internal(
@@ -235,10 +216,6 @@ impl DeliveryState {
                         committed: self.terminal_committed.take().ok_or_else(|| {
                             BitrouterError::internal("delivery terminal commit was already used")
                         })?,
-                        #[cfg(feature = "multi-instance")]
-                        observation: self.terminal_observation,
-                        #[cfg(feature = "multi-instance")]
-                        successful: false,
                     })
                 } else {
                     Err(BitrouterError::internal(
@@ -258,18 +235,12 @@ impl DeliveryState {
 /// and caller Ready return remain in one poll, including after an owned await.
 struct DeliveryReady {
     committed: tokio::sync::oneshot::Sender<()>,
-    #[cfg(feature = "multi-instance")]
-    observation: super::settlement::terminal::Writer,
-    #[cfg(feature = "multi-instance")]
-    successful: bool,
 }
 impl DeliveryReady {
     fn commit(self) -> Result<()> {
         self.committed
             .send(())
             .map_err(|_| BitrouterError::internal("delivery terminal commit receiver closed"))?;
-        #[cfg(feature = "multi-instance")]
-        self.observation.complete(self.successful);
         Ok(())
     }
 }
@@ -336,8 +307,6 @@ impl DeliveryPermit {
             // Freeze known rendering failure before returning a future that
             // can be dropped unpolled, including on the ordinary local path.
             state.custody.record_pipeline_outcome(false);
-            #[cfg(feature = "multi-instance")]
-            state.terminal_observation.complete(false);
         }
         let execution = state.custody._tenant.clone();
         let registration = state.custody._registration.clone();
@@ -440,17 +409,6 @@ fn delivery_handshake(
     let (acknowledged_tx, acknowledged_rx) = tokio::sync::oneshot::channel();
     let (activation_completed_tx, activation_completed_rx) = tokio::sync::oneshot::channel();
     let (terminal_committed_tx, terminal_committed_rx) = tokio::sync::oneshot::channel();
-    #[cfg(feature = "multi-instance")]
-    let (terminal_witness, terminal_observation) = super::settlement::terminal::pair();
-    #[cfg(feature = "multi-instance")]
-    let delivery = RequiredDeliveryHandshake::new_with_terminal_witness(
-        ready_tx,
-        acknowledged_rx,
-        activation_completed_tx,
-        terminal_committed_rx,
-        terminal_witness,
-    );
-    #[cfg(not(feature = "multi-instance"))]
     let delivery = RequiredDeliveryHandshake::new_with_completion(
         ready_tx,
         acknowledged_rx,
@@ -465,8 +423,6 @@ fn delivery_handshake(
             terminal_committed: Some(terminal_committed_tx),
             custody,
             successful_terminal,
-            #[cfg(feature = "multi-instance")]
-            terminal_observation,
         }),
         delivery,
     )
@@ -879,7 +835,7 @@ impl Pipeline {
         .await
     }
 
-    async fn execute_detached_prepared_with_mode(
+    pub(crate) async fn execute_detached_prepared_with_mode(
         self: Arc<Self>,
         req: PipelineRequest,
         #[cfg(feature = "server-tools")] run_server_tools: bool,
@@ -1014,10 +970,6 @@ impl Pipeline {
                 .execute_generation_with_fallback(&chain, prompt, &ctx)
                 .await
                 .map(|outcome| (outcome.result, true, outcome.output_rejection)),
-            (PipelineInput::GenerateContent(input), _) => self
-                .execute_with_fallback(&chain, ExecutionInput::GenerateContent(input), &ctx)
-                .await
-                .map(|result| (result, true, None)),
             (PipelineInput::Decisions(request), _) => self
                 .execute_with_fallback(&chain, ExecutionInput::Decisions(request), &ctx)
                 .await
@@ -1196,7 +1148,7 @@ impl Pipeline {
         .await
     }
 
-    async fn execute_stream_prepared_with_mode(
+    pub(crate) async fn execute_stream_prepared_with_mode(
         self: Arc<Self>,
         req: PipelineRequest,
         #[cfg(feature = "server-tools")] run_server_tools: bool,
@@ -1837,16 +1789,6 @@ impl Pipeline {
                 PipelineInput::Generation(prompt) => {
                     content_fragments(prompt, binding.max_input_bytes)
                 }
-                PipelineInput::GenerateContent(input) => {
-                    let prompt = input.projection().ok_or_else(|| {
-                        super::types::generate_content::Input::unavailable(
-                            &bitrouter_ai::types::ApiProtocol::Custom(
-                                bitrouter_ai::tenancy::generate_content::PROTOCOL.into(),
-                            ),
-                        )
-                    })?;
-                    content_fragments(prompt, binding.max_input_bytes)
-                }
                 PipelineInput::Decisions(request) => {
                     decision_content_fragments(request, binding.max_input_bytes)
                 }
@@ -2025,19 +1967,6 @@ impl Pipeline {
         }
         let operation = ctx.operation();
         let resolution = binding.resolution;
-        #[cfg(feature = "multi-instance")]
-        if let Some(admission) =
-            ctx.extension::<crate::gateway::shared::admitted::SharedAdmission>()
-        {
-            use crate::gateway::shared::capture::Bypass;
-            if resolution.policy.is_none() {
-                admission.retain_bypass(if operation == ModelOperation::Decisions {
-                    Bypass::Decisions
-                } else {
-                    Bypass::UnboundRoute
-                })?;
-            }
-        }
         if let Some(policy) = resolution.policy.as_deref() {
             for selector in self
                 .model_selectors
@@ -2047,9 +1976,7 @@ impl Pipeline {
                 selector.prepare_selection(policy, ctx).await?;
             }
         }
-        if operation == ModelOperation::Generation
-            && !matches!(ctx.input(), PipelineInput::GenerateContent(_))
-        {
+        if operation == ModelOperation::Generation {
             let prepared = ctx
                 .extension::<crate::gateway::routing::preparation::Prepared>()
                 .map(|prepared| prepared.as_ref().clone());
@@ -2067,12 +1994,6 @@ impl Pipeline {
             prepared.validate_for(ctx.require_generation_prompt()?)?;
             if let Some(receipt) = &prepared.receipt {
                 ctx.emit(receipt.clone());
-                #[cfg(feature = "multi-instance")]
-                if let Some(admission) =
-                    ctx.extension::<crate::gateway::shared::admitted::SharedAdmission>()
-                {
-                    admission.retain_routing(ctx)?;
-                }
             }
             ctx.insert_extension(Arc::new(prepared));
         }
@@ -2112,9 +2033,7 @@ impl Pipeline {
             .route_resolved(ctx.model(), &prefs, ctx.caller())
             .await?;
         let mut routing_prompt = None;
-        if operation == ModelOperation::Generation
-            && !matches!(ctx.input(), PipelineInput::GenerateContent(_))
-        {
+        if operation == ModelOperation::Generation {
             filter_reasoning_effort_targets(&mut chain, ctx.require_generation_prompt()?)?;
             let prepared = ctx
                 .extension::<crate::gateway::routing::preparation::Prepared>()
@@ -2165,13 +2084,6 @@ impl Pipeline {
                 "route hook changed the frozen routing prompt",
             ));
         }
-        #[cfg(feature = "multi-instance")]
-        if let Some(admission) =
-            ctx.extension::<crate::gateway::shared::admitted::SharedAdmission>()
-        {
-            admission.retain_routing(ctx)?;
-            admission.route_ready()?;
-        }
         Ok(chain)
     }
 
@@ -2201,20 +2113,13 @@ impl Pipeline {
         ctx: &PipelineContext,
     ) -> Result<ExecutionResult> {
         let mut errors = Vec::new();
+        #[cfg(feature = "server-tools")]
         let mut excluded = crate::gateway::conversion_report::ConversionReport::default();
         for (attempt_index, target) in chain.iter().enumerate() {
             if target.api_protocol.operation() != ctx.operation() {
                 continue;
             }
             match input {
-                ExecutionInput::GenerateContent(input) => {
-                    if !self
-                        .admit_generate_content_candidate(target, input, false, ctx, &mut excluded)
-                        .await?
-                    {
-                        continue;
-                    }
-                }
                 #[cfg(feature = "server-tools")]
                 ExecutionInput::Generation(prompt) => {
                     if !self
@@ -2238,11 +2143,6 @@ impl Pipeline {
             let outcome = match reached {
                 Err(error) => Err(error),
                 Ok(()) => match input {
-                    ExecutionInput::GenerateContent(input) => {
-                        self.executor
-                            .execute_generate_content(target, input, ctx)
-                            .await
-                    }
                     #[cfg(feature = "server-tools")]
                     ExecutionInput::Generation(prompt) => {
                         self.executor.execute(target, prompt, ctx).await
@@ -2254,10 +2154,6 @@ impl Pipeline {
             }
             .and_then(|result| {
                 let matches = match input {
-                    ExecutionInput::GenerateContent(_) => {
-                        result.result.generation().is_some()
-                            || result.result.native_generate_content().is_some()
-                    }
                     #[cfg(feature = "server-tools")]
                     ExecutionInput::Generation(_) => result.result.generation().is_some(),
                     ExecutionInput::Decisions(_) => result.result.decisions().is_some(),
@@ -2326,6 +2222,7 @@ impl Pipeline {
                 },
             }
         }
+        #[cfg(feature = "server-tools")]
         if errors.is_empty() && !excluded.issues.is_empty() {
             return Err(BitrouterError::Incompatible { report: excluded });
         }
@@ -2460,22 +2357,15 @@ impl Pipeline {
         let mut errors = Vec::new();
         let mut excluded = crate::gateway::conversion_report::ConversionReport::default();
         for (attempt_index, target) in chain.iter().enumerate() {
-            let admitted = match ctx.input() {
-                PipelineInput::GenerateContent(input) => {
-                    self.admit_generate_content_candidate(target, input, true, ctx, &mut excluded)
-                        .await?
-                }
-                _ => {
-                    self.admit_candidate(
-                        target,
-                        ctx.require_generation_prompt()?,
-                        true,
-                        ctx,
-                        &mut excluded,
-                    )
-                    .await?
-                }
-            };
+            let admitted = self
+                .admit_candidate(
+                    target,
+                    ctx.require_generation_prompt()?,
+                    true,
+                    ctx,
+                    &mut excluded,
+                )
+                .await?;
             if !admitted {
                 continue;
             }
@@ -2491,18 +2381,11 @@ impl Pipeline {
             self.observe_hop_start(ctx, target).await;
             let outcome = match reached {
                 Err(error) => Err(error),
-                Ok(()) => match ctx.input() {
-                    PipelineInput::GenerateContent(input) => {
-                        self.executor
-                            .execute_generate_content_stream(target, input, ctx)
-                            .await
-                    }
-                    _ => {
-                        self.executor
-                            .execute_stream(target, ctx.require_generation_prompt()?, ctx)
-                            .await
-                    }
-                },
+                Ok(()) => {
+                    self.executor
+                        .execute_stream(target, ctx.require_generation_prompt()?, ctx)
+                        .await
+                }
             };
             match &outcome {
                 Ok(_) => {
@@ -2576,44 +2459,14 @@ impl Pipeline {
         ctx: &PipelineContext,
         excluded: &mut crate::gateway::conversion_report::ConversionReport,
     ) -> Result<bool> {
-        let controls = ctx
-            .extension::<crate::tenancy::execution::TenantExecution>()
-            .map_or(Ok(()), |execution| {
-                execution.admit_native_controls(prompt, &target.api_protocol)
-            });
-        let google = match controls {
-            Ok(()) => super::executor::tenancy::prepare_google_chat(target, ctx).await,
-            Err(error) => Err(error),
-        };
-        let assessment = google
+        let assessment = super::executor::tenancy::prepare_google_chat(target, ctx)
+            .await
             .and_then(|google| {
                 if google {
                     self.executor.preflight_managed(target, prompt, stream, ctx)
                 } else {
                     self.executor.preflight(target, prompt, stream)
                 }
-            })
-            .and_then(|report| {
-                report.require_admitted()?;
-                Ok(report)
-            });
-        self.admit_assessment(assessment, target, ctx, excluded)
-            .await
-    }
-
-    async fn admit_generate_content_candidate(
-        &self,
-        target: &RoutingTarget,
-        input: &super::types::generate_content::Input,
-        stream: bool,
-        ctx: &PipelineContext,
-        excluded: &mut crate::gateway::conversion_report::ConversionReport,
-    ) -> Result<bool> {
-        let assessment = super::executor::tenancy::prepare_google_chat(target, ctx)
-            .await
-            .and_then(|_| {
-                self.executor
-                    .preflight_generate_content(target, input, stream, ctx)
             })
             .and_then(|report| {
                 report.require_admitted()?;
@@ -2714,16 +2567,6 @@ impl Pipeline {
             } else {
                 FallbackDecision::Fail(err.clone())
             };
-        }
-        #[cfg(feature = "multi-instance")]
-        if let Some(admission) =
-            ctx.extension::<crate::gateway::shared::admitted::SharedAdmission>()
-            && admission.blocks_fallback()
-        {
-            // This also persists observed terminal evidence on an interrupted
-            // stream. A storage outage never permits another upstream send.
-            let _ = admission.reconcile_dispatch().await;
-            return FallbackDecision::Fail(err.clone());
         }
         if ctx.has_completed_decision_failure()
             || (ctx.operation() == ModelOperation::Decisions
@@ -3870,8 +3713,6 @@ fn log_request_finished(settle: &SettlementContext) {
 
 #[cfg(test)]
 mod stream_outcome_tests {
-    #[cfg(feature = "multi-instance")]
-    use anyhow::Context as _;
     use std::sync::Arc;
 
     use super::{
@@ -4068,88 +3909,5 @@ mod stream_outcome_tests {
         drop(deliver);
 
         assert!(!authorization.await.expect("authorization remains valid"));
-    }
-
-    #[cfg(feature = "multi-instance")]
-    #[tokio::test]
-    async fn sender_witness_survives_terminal_send_before_receiver_resumes() -> anyhow::Result<()> {
-        let (permit, delivery) = delivery_handshake(ExecutionCustody::default(), true);
-        let witness = delivery
-            .terminal_witness()
-            .context("terminal witness missing")?;
-        let mut authorization = Box::pin(async move {
-            anyhow::ensure!(delivery.wait_for_delivery_acknowledgement().await?);
-            anyhow::ensure!(delivery.complete_activation(Ok(())));
-            Ok::<bool, anyhow::Error>(delivery.wait_for_terminal_commit().await)
-        });
-        anyhow::ensure!(futures::poll!(authorization.as_mut()).is_pending());
-        let mut deliver = Box::pin(permit.deliver());
-        anyhow::ensure!(futures::poll!(deliver.as_mut()).is_pending());
-        anyhow::ensure!(futures::poll!(authorization.as_mut()).is_pending());
-        anyhow::ensure!(witness.outcome().is_none());
-        anyhow::ensure!(matches!(
-            futures::poll!(deliver.as_mut()),
-            std::task::Poll::Ready(Ok(()))
-        ));
-        // The terminal receiver has not resumed, but the sender's successful
-        // accounting/send/Ready decision is already retained by the witness.
-        drop(authorization);
-        anyhow::ensure!(witness.outcome() == Some(true));
-        anyhow::ensure!(witness.wait().await);
-        Ok(())
-    }
-
-    #[cfg(feature = "multi-instance")]
-    #[tokio::test]
-    async fn failure_terminal_signal_does_not_become_a_success_witness() -> anyhow::Result<()> {
-        let (permit, delivery) = delivery_handshake(ExecutionCustody::default(), true);
-        let witness = delivery
-            .terminal_witness()
-            .context("terminal witness missing")?;
-        let (authorization, delivery) = tokio::join!(
-            delivery.wait_for_delivery(),
-            permit.fail(BitrouterError::internal("fixture encoding failure")),
-        );
-        anyhow::ensure!(authorization.is_err());
-        delivery?;
-        anyhow::ensure!(witness.outcome() == Some(false));
-
-        let (permit, delivery) = delivery_handshake(ExecutionCustody::default(), false);
-        let witness = delivery
-            .terminal_witness()
-            .context("terminal witness missing")?;
-        let (authorization, delivery) =
-            tokio::join!(delivery.wait_for_delivery(), permit.deliver());
-        anyhow::ensure!(authorization?);
-        delivery?;
-        anyhow::ensure!(!witness.wait().await);
-        Ok(())
-    }
-
-    #[cfg(feature = "multi-instance")]
-    #[tokio::test]
-    async fn cancelled_and_unpolled_failed_permits_retain_negative_evidence() -> anyhow::Result<()>
-    {
-        let (permit, delivery) = delivery_handshake(ExecutionCustody::default(), true);
-        let witness = delivery
-            .terminal_witness()
-            .context("terminal witness missing")?;
-        let mut wait = Box::pin(witness.wait());
-        anyhow::ensure!(futures::poll!(wait.as_mut()).is_pending());
-        drop(wait);
-        let failure = permit.fail(BitrouterError::internal("unpolled failure"));
-        anyhow::ensure!(witness.outcome() == Some(false));
-        drop(failure);
-        anyhow::ensure!(!witness.wait().await);
-
-        let (permit, delivery) = delivery_handshake(ExecutionCustody::default(), true);
-        let witness = delivery
-            .terminal_witness()
-            .context("terminal witness missing")?;
-        let mut deliver = Box::pin(permit.deliver());
-        anyhow::ensure!(futures::poll!(deliver.as_mut()).is_pending());
-        drop(deliver);
-        anyhow::ensure!(!witness.wait().await);
-        Ok(())
     }
 }

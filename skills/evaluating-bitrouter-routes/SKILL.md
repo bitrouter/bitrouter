@@ -7,7 +7,7 @@ description: Use when evaluating BitRouter route decisions or Eval Exchange subj
 
 Evaluate actual outcomes outside the serving path. Read the
 [Eval Exchange reference](references/eval-exchange.md) before forming a packet;
-the [Eval specification](../../docs/specs/eval/README.md) defines the payloads.
+the [Eval specification](../../specs/protocol/eval/README.md) defines the payloads.
 
 ## Bind the subject
 

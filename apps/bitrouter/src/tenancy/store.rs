@@ -39,6 +39,7 @@ pub(super) enum StoredResponse {
     Operation(OperationResult),
     Issued(CredentialIssued),
     Configuration(ConfigurationRevision),
+    Deployment(bitrouter_ai::control::deployment::DeploymentPublished),
     Failure(Error),
 }
 
@@ -466,6 +467,16 @@ fn validate_operation_result(
                 result.status == OperationStatus::Applied
                     && result.resource_revision.as_ref() == Some(&configuration.revision_id),
                 "configuration response differs from result"
+            );
+        }
+        StoredResponse::Deployment(deployment) => {
+            deployment.validate()?;
+            ensure!(
+                deployment.installation_id == header.installation
+                    && deployment.operation_id == operation.id
+                    && result.status == OperationStatus::Applied
+                    && result.resource_revision.as_ref() == Some(&deployment.revision_id),
+                "deployment response differs from result"
             );
         }
         StoredResponse::Failure(failure) => {

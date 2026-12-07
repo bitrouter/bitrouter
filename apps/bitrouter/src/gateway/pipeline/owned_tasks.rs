@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::task::{Context, Poll, Waker};
 
 use tokio::task::{JoinError, JoinSet};
-#[cfg(any(feature = "multi-instance", test))]
+#[cfg(test)]
 use tokio::time::Instant;
 
 use crate::gateway::error::{BitrouterError, Result};
@@ -36,7 +36,7 @@ impl Summary {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[cfg(any(feature = "multi-instance", test))]
+#[cfg(test)]
 pub(crate) struct Pending {
     pub sources: usize,
     pub executions: usize,
@@ -44,7 +44,7 @@ pub(crate) struct Pending {
 }
 
 #[derive(Debug, PartialEq, Eq)]
-#[cfg(any(feature = "multi-instance", test))]
+#[cfg(test)]
 pub(crate) enum Drain {
     Joined(Summary),
     Retained(Pending),
@@ -86,7 +86,7 @@ impl State {
         }
     }
 
-    #[cfg(any(feature = "multi-instance", test))]
+    #[cfg(test)]
     fn pending(&self) -> Pending {
         Pending {
             sources: self.sources,
@@ -176,7 +176,7 @@ impl OwnedTasks {
         }
     }
 
-    #[cfg(any(feature = "multi-instance", test))]
+    #[cfg(test)]
     pub fn pending(&self) -> Pending {
         self.lock().pending()
     }
@@ -292,7 +292,7 @@ impl OwnedTasks {
 
     /// An elapsed grace deadline retains every handle and producer ticket.
     /// Callers keep the generation and may retry with the same deadline.
-    #[cfg(any(feature = "multi-instance", test))]
+    #[cfg(test)]
     pub async fn drain_until(&self, deadline: Instant) -> Result<Drain> {
         let _waiter = self.waiter()?;
         match tokio::time::timeout_at(deadline, std::future::poll_fn(|cx| self.poll_joined(cx)))
@@ -312,7 +312,7 @@ impl OwnedTasks {
 
     /// Transport roots must already be destroyed and joined. Force is permanent:
     /// descendants registered by cancellation are owned but never polled.
-    #[cfg(any(feature = "multi-instance", test))]
+    #[cfg(test)]
     pub fn force(&self) -> Result<()> {
         let mut state = self.lock();
         if !state.closed || state.sources != 0 {
@@ -331,7 +331,7 @@ impl OwnedTasks {
 
     /// No fresh grace period is granted after force. Cancellation retains the
     /// joins; a noncooperative task must be reported, never claimed as drained.
-    #[cfg(any(feature = "multi-instance", test))]
+    #[cfg(test)]
     pub async fn join_forced(&self) -> Result<Summary> {
         let _waiter = self.waiter()?;
         if !self.lock().forcing {

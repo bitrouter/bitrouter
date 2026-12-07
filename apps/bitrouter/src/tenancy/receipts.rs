@@ -12,11 +12,54 @@ pub(in crate::tenancy) mod ordered;
 pub(crate) mod output;
 pub(crate) mod owner;
 pub(crate) mod provider_technical;
+#[cfg(test)]
 pub(in crate::tenancy) mod read;
 pub(crate) mod store;
 pub(in crate::tenancy) mod usage_evidence;
 
-use bitrouter_ai::tenancy::{execution::Outcome, operation::ErrorCode};
+use bitrouter_ai::tenancy::{
+    authority::{GrantScope, Permission},
+    execution::Outcome,
+    identity::TenantId,
+    operation::ErrorCode,
+};
+
+use super::model::{Caller, Snapshot};
+
+pub(in crate::tenancy) fn authorize_read(
+    state: &Snapshot,
+    caller: &Caller,
+    tenant: &TenantId,
+) -> Result<(), ErrorCode> {
+    if matches!(caller, Caller::Installation(_)) {
+        return Ok(());
+    }
+    let now = chrono::Utc::now();
+    let credential = state.credential(caller, now)?;
+    if &credential.tenant != tenant {
+        return Err(ErrorCode::Forbidden);
+    }
+    if credential.audit_reader {
+        // Audit authority is separately provisioned by the installation operator.
+        // No lifecycle bypass is granted to an ordinary ReceiptRead permission.
+        if credential.binding.is_none()
+            && credential.permissions.is_empty()
+            && matches!(&credential.scope,GrantScope::Tenant{operator_pools} if operator_pools.is_empty())
+        {
+            return Ok(());
+        }
+        return Err(ErrorCode::Forbidden);
+    }
+    state.authorize(
+        caller,
+        tenant,
+        Permission::ReceiptRead,
+        &GrantScope::Tenant {
+            operator_pools: Vec::new(),
+        },
+        now,
+    )
+}
 
 pub(crate) fn journal_error(error: journal::Error) -> ErrorCode {
     match error {
@@ -52,7 +95,10 @@ impl super::execution::TenantExecution {
                         if self.profiled() {
                             status < 300
                         } else {
+                            // Once a named generation was accepted upstream, a
+                            // body failure does not authorize another send.
                             matches!(status, 401 | 403)
+                                || (self.named_output().is_some() && status < 300)
                         }
                     })
             }

@@ -35,6 +35,7 @@ pub(in crate::tenancy) fn terminal() -> Result<Terminal> {
             dispatch: DispatchState::Started,
             statuses: vec![Some(503)],
             auxiliary_digest: None,
+            named: None,
         },
     )?)))
 }

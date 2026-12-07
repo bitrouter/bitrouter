@@ -212,19 +212,6 @@ impl OtelExporter {
         )
     }
 
-    #[cfg(feature = "multi-instance")]
-    pub(super) fn new_owned(
-        config: OtelConfig,
-        workers: Arc<super::owned::Workers>,
-    ) -> Result<Self, Box<dyn std::error::Error>> {
-        Self::build(
-            config,
-            #[cfg(feature = "otel-http")]
-            None,
-            || ProcessorRuntime::owned(workers.clone()),
-        )
-    }
-
     fn build(
         config: OtelConfig,
         #[cfg(feature = "otel-http")] bearer: Option<Arc<dyn TelemetryBearer>>,
@@ -412,18 +399,6 @@ impl OtelExporter {
                 || now.duration_since(entry.created_at) < timeout
         });
     }
-
-    #[cfg(all(test, unix))]
-    pub(crate) fn test_expire_spans(&self) -> anyhow::Result<usize> {
-        let before_timeout = Instant::now()
-            .checked_sub(self.span_timeout + Duration::from_secs(1))
-            .ok_or_else(|| anyhow::anyhow!("span test clock range"))?;
-        for mut entry in self.active_spans.iter_mut() {
-            entry.created_at = before_timeout;
-        }
-        self.gc_expired_spans();
-        Ok(self.active_spans.len())
-    }
 }
 
 /// Serializable snapshot of the OTel exporter's state. Returned by
@@ -562,7 +537,7 @@ impl OtelExporter {
         //    dead code**: a host that builds its own ingress span as a
         //    `tracing` span and installs `otel::subscriber` reaches us only
         //    here. Removing the bridge would silently export orphaned model
-        //    roots for those hosts. See `docs/development/observability.md`.
+        //    roots for those hosts. See `specs/behavior/gateway/observability.md`.
         // 3. The inbound `traceparent`, for a deployment with no ingress span
         //    of its own.
         let parent_context = {
@@ -1171,7 +1146,7 @@ impl ObserveHook for OtelExporter {
                         // DEBUG, not WARN: this is per-request and on the hot
                         // path, and a deployment that trips it trips it on
                         // every request. The pinned target is how an operator
-                        // reaches it — see `docs/CLI.md`.
+                        // reaches it.
                         tracing::debug!(
                             target: "bitrouter::observe::span_attributes",
                             key = %key,
@@ -1639,13 +1614,6 @@ pub(crate) mod hop_tests {
     /// because the test lives in the same module and sees private fields.
     pub(crate) fn make_test_exporter() -> (OtelExporter, Arc<Mutex<Vec<SpanData>>>) {
         make_test_exporter_with(OtelConfig::default())
-    }
-
-    #[cfg(all(unix, feature = "otel-http"))]
-    pub(crate) fn make_http_test_exporter(config: OtelConfig) -> anyhow::Result<OtelExporter> {
-        // Explicit loopback configuration, without ambient endpoint overrides.
-        OtelExporter::build(config, None, super::ProcessorRuntime::new)
-            .map_err(|error| anyhow::anyhow!("{error}"))
     }
 
     fn make_test_exporter_with(config: OtelConfig) -> (OtelExporter, Arc<Mutex<Vec<SpanData>>>) {

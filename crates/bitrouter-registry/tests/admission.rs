@@ -31,7 +31,7 @@ fn schema_checks_positive_weight_without_binary64_underflow() -> Result<(), Regi
 #[test]
 fn packaged_schema_matches_normative_copy() -> Result<(), Box<dyn std::error::Error>> {
     let file = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../docs/specs/registry-v1/registry.schema.json");
+        .join("../../specs/protocol/registry/registry.schema.json");
     assert_eq!(
         std::fs::read_to_string(file)?,
         bitrouter_registry::document::SCHEMA
@@ -116,15 +116,13 @@ fn provider() -> Value {
 }
 
 #[test]
-fn accepts_beta6_fixture_and_preserves_exact_unknown_information()
--> Result<(), Box<dyn std::error::Error>> {
-    let file =
-        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/registry-beta6.json");
-    let policy = ReaderPolicy {
-        beta_revisions: ["1.0.0-beta.6".into()].into(),
-        ..ReaderPolicy::default()
-    };
-    let document = Document::parse(&std::fs::read(file)?, &policy)?;
+fn current_registry_preserves_exact_unknown_information() -> Result<(), Box<dyn std::error::Error>>
+{
+    let policy = ReaderPolicy::default();
+    let document = Document::parse(
+        include_bytes!("../../../specs/protocol/registry/examples/registry.json"),
+        &policy,
+    )?;
     let mut original = document.into_value();
     original["data"]["providers"][0]["future"] = json!({"value":null,"as_of":"not a timestamp","available_until":17,"curation":{"checked_at":42}});
     original["data"]["providers"][0]["implementation_private_key"] =
@@ -139,24 +137,13 @@ fn accepts_beta6_fixture_and_preserves_exact_unknown_information()
 }
 
 #[test]
-fn beta7_example_is_enabled_and_beta6_remains_opt_in() -> Result<(), Box<dyn std::error::Error>> {
-    let file = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../docs/specs/registry-v1/examples/registry.json");
-    let bytes = std::fs::read(file)?;
-    let value: ::serde_json::Value = ::serde_json::from_slice(&bytes)?;
+fn schema_example_and_installed_beta_agree() -> Result<(), Box<dyn std::error::Error>> {
+    let bytes = include_bytes!("../../../specs/protocol/registry/examples/registry.json");
+    let value: ::serde_json::Value = ::serde_json::from_slice(bytes)?;
     let schema: ::serde_json::Value = ::serde_json::from_str(bitrouter_registry::document::SCHEMA)?;
-    let validator = jsonschema::validator_for(&schema)?;
-    assert!(validator.is_valid(&value));
-    assert_eq!(value["spec_revision"], "1.0.0-beta.7");
-    Document::parse(&bytes, &ReaderPolicy::default())?;
-    let policy = ReaderPolicy {
-        beta_revisions: ["1.0.0-beta.6".into()].into(),
-        ..ReaderPolicy::default()
-    };
-    let error = Document::parse(&bytes, &policy)
-        .err()
-        .ok_or_else(|| RegistryError::invalid("", "Unimplemented beta revision was admitted"))?;
-    assert_eq!(error.code, "registry.unsupported_revision");
+    assert!(jsonschema::validator_for(&schema)?.is_valid(&value));
+    assert_eq!(value["spec_revision"], SPEC_REVISION);
+    Document::parse(bytes, &ReaderPolicy::default())?;
     Ok(())
 }
 
@@ -173,14 +160,25 @@ fn version_revision_and_envelope_features_fail_with_upgrade_guidance() -> Result
         assert!(error.recovery.contains("Upgrade"));
     }
     value = minimal();
-    value["spec_revision"] = json!("1.0.0-beta.8");
-    assert!(Document::from_value(value.clone(), &ReaderPolicy::default()).is_err());
-    value["spec_revision"] = json!("1.53.107+future");
-    let policy = ReaderPolicy {
-        stable_v1: true,
-        ..ReaderPolicy::default()
-    };
-    Document::from_value(value.clone(), &policy)?;
+    let policy = ReaderPolicy::default();
+    for revision in [
+        "1.0.0-beta.6",
+        "1.0.0-beta.8",
+        "1.0.0",
+        "2.0.0",
+        "1.4.0-rc.1",
+        "1.0",
+        "policy/1.0.0",
+    ] {
+        value["spec_revision"] = json!(revision);
+        let bytes =
+            serde_json::to_vec(&value).map_err(|_| RegistryError::invalid("", "test encoding"))?;
+        let error = Document::parse(&bytes, &policy)
+            .err()
+            .ok_or_else(|| RegistryError::invalid("", "Incompatible revision was admitted"))?;
+        assert_eq!(error.code, "registry.unsupported_revision", "{revision}");
+    }
+    value["spec_revision"] = json!(SPEC_REVISION);
     value["requires"] = json!(["future.required.v1"]);
     let error = Document::from_value(value, &policy)
         .err()

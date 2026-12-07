@@ -36,10 +36,6 @@ const REPLY: &str = "completed after control shutdown failed";
 
 #[path = "host_lifecycle/tenancy.rs"]
 mod tenancy;
-#[path = "host_lifecycle/tenancy_dispatch.rs"]
-mod tenancy_dispatch;
-#[path = "host_lifecycle/tenant_service.rs"]
-mod tenant_service;
 
 struct Host {
     child: Option<Child>,
@@ -337,7 +333,10 @@ models:
                     let remote_ready: Result<()> = async {
                         let response = self
                             .client
-                            .get(format!("http://{}/control/v1/capabilities", self.remote))
+                            .get(format!(
+                                "http://{}/v1beta/control/capabilities",
+                                self.remote
+                            ))
                             .bearer_auth(CONTROL_TOKEN)
                             .timeout(Duration::from_secs(1))
                             .send()

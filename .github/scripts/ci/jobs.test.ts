@@ -1,0 +1,51 @@
+import { expect, test } from "bun:test";
+import { checkResults, selection } from "./jobs";
+
+test("CI selection covers both sides of product moves and falls back on an unknown base", () => {
+  expect(selection(["specs/repository/layout.ts"])["cargo-args"]).toBe("");
+  expect(selection(["specs/behavior/bro/README.md"])["cargo-args"]).toBe(
+    "-p bitrouter-bro",
+  );
+  expect(
+    selection(["apps/bitrouter/old.rs", "apps/bro/new.rs"])["cargo-args"],
+  ).toBe("-p bitrouter-bro -p bitrouter");
+  expect(selection(["registry/catalog.json"])).toMatchObject({
+    registry: true,
+    shared: false,
+    gateway: false,
+  });
+  expect(selection(["apps/bro/src/gateway.rs"])).toMatchObject({
+    bro: true,
+    gateway: true,
+  });
+  expect(selection(null)).toEqual({
+    bro: true,
+    gateway: true,
+    shared: true,
+    registry: true,
+    "cargo-args": "--workspace",
+  });
+});
+test("a skip is allowed only for unselected jobs and a cancelled job fails the aggregate", () => {
+  const success = { result: "success" },
+    skipped = { result: "skipped" };
+  const outputs = {
+    gateway: "false",
+    bro: "false",
+    shared: "false",
+    registry: "false",
+  };
+  const needs = {
+    changes: { ...success, outputs },
+    "repository-hygiene": success,
+    fmt: success,
+    "agent-plugin": success,
+    dist: skipped,
+  };
+  expect(() => checkResults(needs)).not.toThrow();
+  expect(() =>
+    checkResults({ ...needs, dist: { result: "cancelled" } }),
+  ).toThrow("dist");
+  outputs.registry = "true";
+  expect(() => checkResults(needs)).toThrow("dist");
+});

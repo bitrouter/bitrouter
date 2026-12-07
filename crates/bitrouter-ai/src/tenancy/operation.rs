@@ -3,8 +3,7 @@
 use serde::{Deserialize, Serialize};
 
 use super::identity::{
-    AuthorityRevision, CorrelationId, ExecutionId, InstallationId, InstanceId, OperationId,
-    ResourceId, RevisionId,
+    AuthorityRevision, ExecutionId, InstallationId, OperationId, ResourceId, RevisionId,
 };
 use super::validation::{Validate, ValidationError, nullable, require, text};
 
@@ -119,82 +118,6 @@ pub struct OperationResult {
     pub error: Option<Error>,
 }
 
-/// Fresh service capabilities; discovery alone does not authorize execution.
-#[derive(Clone, Debug, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct TenantCapabilities {
-    /// Supported tenancy contract, currently one.
-    #[serde(deserialize_with = "super::number::integer")]
-    pub contract_version: u32,
-    /// Stable local authority store identity.
-    pub installation_id: InstallationId,
-    /// Fresh identity for this process incarnation.
-    pub instance_id: InstanceId,
-    /// Changes whenever dispatch eligibility or mode changes.
-    pub capability_revision: RevisionId,
-    /// Exact retained execution revisions are enforced.
-    pub revision_bound_dispatch: bool,
-    /// Durable strict terminal receipts are available.
-    pub strict_receipts: bool,
-    /// New dispatch is currently admitted under authority and storage fences.
-    pub dispatch_enabled: bool,
-}
-
-/// Exact trusted metadata for one strict submission; no automatic refresh/retry is implied.
-#[derive(Clone, Debug, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct DispatchBinding {
-    /// HTTP tenancy contract version, exactly `1`.
-    #[serde(rename = "Bitrouter-Tenancy-Version")]
-    pub contract_version: String,
-    /// Addressed persistent authority store.
-    #[serde(rename = "Bitrouter-Installation-Id")]
-    pub installation_id: InstallationId,
-    /// Addressed process incarnation.
-    #[serde(rename = "Bitrouter-Instance-Id")]
-    pub instance_id: InstanceId,
-    /// Observed dispatch capability revision.
-    #[serde(rename = "Bitrouter-Capability-Revision")]
-    pub capability_revision: RevisionId,
-    /// Approved immutable execution revision.
-    #[serde(rename = "Bitrouter-Execution-Revision")]
-    pub execution_revision: RevisionId,
-    /// Correlation only; each invocation still creates a distinct execution.
-    #[serde(rename = "Bitrouter-Correlation-Id")]
-    pub correlation_id: CorrelationId,
-    /// Receipt mode, exactly `strict`.
-    #[serde(rename = "Bitrouter-Receipt-Mode")]
-    pub receipt_mode: String,
-}
-
-impl TenantCapabilities {
-    /// Bind an explicitly chosen execution revision and correlation to this eligible descriptor.
-    ///
-    /// # Errors
-    /// Rejects unsupported versions or any disabled dispatch guarantee. The server
-    /// must recheck this descriptor and current authority when work is admitted.
-    pub fn bind(
-        &self,
-        execution_revision: RevisionId,
-        correlation_id: CorrelationId,
-    ) -> Result<DispatchBinding, ValidationError> {
-        self.validate()?;
-        require(
-            self.revision_bound_dispatch && self.strict_receipts && self.dispatch_enabled,
-            "strict dispatch ineligible",
-        )?;
-        Ok(DispatchBinding {
-            contract_version: "1".into(),
-            installation_id: self.installation_id.clone(),
-            instance_id: self.instance_id.clone(),
-            capability_revision: self.capability_revision.clone(),
-            execution_revision,
-            correlation_id,
-            receipt_mode: "strict".into(),
-        })
-    }
-}
-
 impl Validate for Mutation {
     fn validate(&self) -> Result<(), ValidationError> {
         Ok(())
@@ -223,18 +146,5 @@ impl Validate for OperationResult {
             error.validate()?;
         }
         Ok(())
-    }
-}
-impl Validate for TenantCapabilities {
-    fn validate(&self) -> Result<(), ValidationError> {
-        require(self.contract_version == 1, "tenancy contract version")
-    }
-}
-impl Validate for DispatchBinding {
-    fn validate(&self) -> Result<(), ValidationError> {
-        require(
-            self.contract_version == "1" && self.receipt_mode == "strict",
-            "strict dispatch metadata",
-        )
     }
 }

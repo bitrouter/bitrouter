@@ -5,7 +5,10 @@ use axum::{
     body::{Body, to_bytes},
     http::{Method, Request},
 };
-use bitrouter_ai::{control::ControlScope, tenancy::operation::OperationStatus};
+use bitrouter_ai::{
+    control::{ControlScope, Report, Version, Write, credentials::AccessCredentialCreate},
+    tenancy::operation::OperationStatus,
+};
 use serde::{Serialize, de::DeserializeOwned};
 use tower::ServiceExt;
 
@@ -30,6 +33,7 @@ async fn call<T: DeserializeOwned>(
     router: &Router,
     method: Method,
     path: &str,
+    installation: &InstallationId,
     body: &impl Serialize,
 ) -> Result<T> {
     let response = router
@@ -39,8 +43,12 @@ async fn call<T: DeserializeOwned>(
                 .method(method)
                 .uri(path)
                 .header("authorization", format!("Bearer {TOKEN}"))
+                .header("bitrouter-installation-id", installation.as_str())
                 .header("content-type", "application/json")
-                .body(Body::from(serde_json::to_vec(body)?))?,
+                .body(Body::from(serde_json::to_vec(&Write {
+                    spec_version: Version::Beta1,
+                    input: body,
+                })?))?,
         )
         .await?;
     let status = response.status();
@@ -50,7 +58,7 @@ async fn call<T: DeserializeOwned>(
         "management {path} returned {status}: {}",
         String::from_utf8_lossy(&bytes)
     );
-    Ok(serde_json::from_slice(&bytes)?)
+    Ok(serde_json::from_slice::<Report<T>>(&bytes)?.result)
 }
 
 #[tokio::test]
@@ -61,7 +69,8 @@ async fn directory_growth_keeps_http_issuance_replay_revocation_and_restart() ->
         let response: OperationResult = call(
             &api,
             Method::PUT,
-            &format!("/control/v1/tenants/extra-{index}"),
+            &format!("/v1beta/control/tenants/extra-{index}"),
+            &fixture.installation,
             &TenantPut {
                 operation_id: format!("tenant-{index}").try_into()?,
                 expected_revision: None,
@@ -76,7 +85,8 @@ async fn directory_growth_keeps_http_issuance_replay_revocation_and_restart() ->
         let response: OperationResult = call(
             &api,
             Method::PUT,
-            &format!("/control/v1/principals/extra-{index}"),
+            &format!("/v1beta/control/principals/extra-{index}"),
+            &fixture.installation,
             &PrincipalPut {
                 operation_id: format!("principal-{index}").try_into()?,
                 expected_revision: None,
@@ -93,9 +103,10 @@ async fn directory_growth_keeps_http_issuance_replay_revocation_and_restart() ->
             &api,
             Method::PUT,
             &format!(
-                "/control/v1/tenants/{}/bindings/extra-{index}",
+                "/v1beta/control/tenants/{}/bindings/extra-{index}",
                 fixture.tenant
             ),
+            &fixture.installation,
             &BindingPut {
                 operation_id: format!("binding-{index}").try_into()?,
                 expected_revision: None,
@@ -110,12 +121,22 @@ async fn directory_growth_keeps_http_issuance_replay_revocation_and_restart() ->
         .await?;
         ensure!(response.status == OperationStatus::Applied);
     }
-    let path = format!("/control/v1/tenants/{}/credentials", fixture.tenant);
+    let path = format!(
+        "/v1beta/control/tenants/{}/access-credentials",
+        fixture.tenant
+    );
     let mut first = None;
     let mut last = None;
     for index in 0..257 {
         let input = fixture.issuance(&format!("credential-{index}")).await?;
-        let credential: CredentialIssued = call(&api, Method::POST, &path, &input).await?;
+        let credential: CredentialIssued = call(
+            &api,
+            Method::POST,
+            &path,
+            &fixture.installation,
+            &AccessCredentialCreate::Bound(input.clone()),
+        )
+        .await?;
         ensure!(credential.secret.is_some());
         if first.is_none() {
             first = Some((input.clone(), credential.clone()));
@@ -123,7 +144,14 @@ async fn directory_growth_keeps_http_issuance_replay_revocation_and_restart() ->
         last = Some(credential);
     }
     let (input, original) = first.context("first credential missing")?;
-    let replay: CredentialIssued = call(&api, Method::POST, &path, &input).await?;
+    let replay: CredentialIssued = call(
+        &api,
+        Method::POST,
+        &path,
+        &fixture.installation,
+        &AccessCredentialCreate::Bound(input.clone()),
+    )
+    .await?;
     ensure!(replay.secret.is_none() && replay.credential_id == original.credential_id);
     let last = last.context("last credential missing")?;
     for credential in [&original, &last] {
@@ -142,6 +170,7 @@ async fn directory_growth_keeps_http_issuance_replay_revocation_and_restart() ->
         &api,
         Method::DELETE,
         &format!("{path}/{}", original.credential_id),
+        &fixture.installation,
         &revoke,
     )
     .await?;
@@ -156,8 +185,14 @@ async fn directory_growth_keeps_http_issuance_replay_revocation_and_restart() ->
         .authenticate_live(last.secret.as_deref().context("secret")?)
         .await
         .map_err(failure)?;
-    let replay: CredentialIssued =
-        call(&router(restarted.clone())?, Method::POST, &path, &input).await?;
+    let replay: CredentialIssued = call(
+        &router(restarted.clone())?,
+        Method::POST,
+        &path,
+        &fixture.installation,
+        &AccessCredentialCreate::Bound(input.clone()),
+    )
+    .await?;
     ensure!(replay.secret.is_none() && replay.credential_id == original.credential_id);
     restarted.shutdown().await?;
     Ok(())

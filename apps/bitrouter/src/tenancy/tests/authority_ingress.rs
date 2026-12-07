@@ -176,22 +176,12 @@ impl Ready {
             .service
             .dispatch_test_ready
             .store(true, Ordering::Release);
-        let state = fixture.service.current().map_err(failure)?;
-        let binding = fixture
-            .service
-            .capability_document(&state)
-            .map_err(code)?
-            .bind(revision.revision_id, "ingress-correlation".try_into()?)?;
         let mut headers = http::HeaderMap::new();
-        for (name, value) in serde_json::to_value(binding)?
-            .as_object()
-            .context("dispatch binding")?
-        {
-            headers.insert(
-                http::HeaderName::from_bytes(name.as_bytes())?,
-                value.as_str().context("binding text")?.parse()?,
-            );
-        }
+        headers.insert(
+            "x-test-execution-revision",
+            revision.revision_id.as_str().parse()?,
+        );
+        headers.insert("x-test-correlation-id", "ingress-correlation".parse()?);
         headers.insert(
             "authorization",
             format!(

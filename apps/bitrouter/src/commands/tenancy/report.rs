@@ -2,10 +2,11 @@
 
 use crate::gateway::error::BitrouterError;
 use crate::output::{CliReport, human::Human};
+use bitrouter_ai::control::CapabilitiesReport;
 use bitrouter_ai::tenancy::{
     configuration::{ActiveRevision, ConfigurationRevision},
     identity::{InstallationId, OperationId},
-    operation::{ErrorCode, OperationResult, OperationStatus, TenantCapabilities},
+    operation::{OperationResult, OperationStatus},
 };
 use bitrouter_sdk::error::Error;
 use serde::Serialize;
@@ -64,7 +65,7 @@ pub(super) struct LocalValidation {
 #[serde(untagged)]
 pub(super) enum Report {
     Validated(LocalValidation),
-    Capabilities(TenantCapabilities),
+    Capabilities(Box<CapabilitiesReport>),
     Configuration(Box<ConfigurationRevision>),
     Active(ActiveRevision),
     Operation(OperationResult),
@@ -89,12 +90,7 @@ impl CliReport for Report {
                 human.note("No server authorization, resource lookup, compilation, CAS, or dispatch checks were performed.")
             }
             Self::Capabilities(caps) => {
-                human.embedded_json(&serde_json::to_value(caps).map_err(std::io::Error::other)?)?;
-                if !(caps.revision_bound_dispatch && caps.strict_receipts && caps.dispatch_enabled)
-                {
-                    human.note("Strict tenant dispatch is unavailable; configuration administration does not enable inference.")?;
-                }
-                Ok(())
+                human.embedded_json(&serde_json::to_value(caps).map_err(std::io::Error::other)?)
             }
             Self::Configuration(_) | Self::Active(_) => {
                 human.embedded_json(&serde_json::to_value(self).map_err(std::io::Error::other)?)
@@ -128,21 +124,32 @@ pub(super) fn client_error(error: Error, recovery: Option<&Recovery>) -> anyhow:
                 |recovery| format!("tenancy mutation outcome is unknown; {}", recovery.hint()),
             ),
         },
-        Error::Tenancy(failure) => {
+        Error::Control(failure) => {
             let Some(body) = failure.body else {
                 return BitrouterError::UpstreamInvalidResponse {
-                    message: "invalid tenancy service response".into(), usage: None,
+                    message: "invalid tenant Control response".into(), usage: None,
                 }.into();
             };
-            // Keep the stable code, never the arbitrary remote message, headers,
-            // transport source or malformed response bytes in CLI diagnostics.
-            let message = format!("tenancy request rejected ({:?})", body.code);
-            match body.code {
-                ErrorCode::Unauthorized => BitrouterError::Unauthorized(message),
-                ErrorCode::Forbidden | ErrorCode::TenantInactive => BitrouterError::Forbidden(message),
-                ErrorCode::NotFound => BitrouterError::NotFound(message),
-                ErrorCode::InvalidRequest | ErrorCode::PayloadTooLarge => BitrouterError::bad_request(message),
-                _ => BitrouterError::Upstream { status: failure.status, message },
+            let (kind, code) = match body.error.code.as_str() {
+                "unauthorized" => (401, "unauthorized"),
+                "forbidden" | "scope_denied" => (403, "forbidden"),
+                "tenant_inactive" => (403, "tenant_inactive"),
+                "not_found" => (404, "not_found"),
+                "invalid_request" => (400, "invalid_request"),
+                "payload_too_large" => (413, "payload_too_large"),
+                "revision_conflict" => (409, "revision_conflict"),
+                "operation_conflict" => (409, "operation_conflict"),
+                "capability_mismatch" => (409, "capability_mismatch"),
+                "operation_expired" => (410, "operation_expired"),
+                _ => (failure.status, "service_failure"),
+            };
+            let message = format!("tenant Control request rejected ({code})");
+            match kind {
+                401 => BitrouterError::Unauthorized(message),
+                403 => BitrouterError::Forbidden(message),
+                404 => BitrouterError::NotFound(message),
+                400 | 413 => BitrouterError::bad_request(message),
+                status => BitrouterError::Upstream { status, message },
             }
         }
         Error::Options(message) | Error::Request(message) => BitrouterError::bad_request(message),

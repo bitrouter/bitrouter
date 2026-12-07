@@ -20,7 +20,7 @@ jsonschema = { version = "0.47.0", default-features = false }
 num-bigint = "0.4"
 num-rational = "0.4"
 num-traits = "0.2"
-semver = "1"
+bitrouter-ai.workspace = true
 granit-parser = "0.0.7"
 reqwest.workspace = true
 tokio = { workspace = true, features = ["time"] }

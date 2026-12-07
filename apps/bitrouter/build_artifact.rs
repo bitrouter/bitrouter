@@ -115,10 +115,6 @@ impl FeatureSelection {
             ("Gateway", "gateway")
         } else if features == defaults {
             ("Full", "full")
-        } else if features == ["db-postgres", "multi-instance"] {
-            // The named distribution is intentionally exact. Extra capability
-            // selections remain custom, even when they include shared mode.
-            ("GatewayShared", "gateway-shared")
         } else {
             ("Custom", "custom")
         };

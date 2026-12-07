@@ -1,11 +1,6 @@
 //! Encrypted provider continuation registry and pipeline integration.
 
 pub(crate) mod owned;
-#[cfg(all(test, feature = "multi-instance"))]
-#[path = "continuation/tests_owned.rs"]
-mod owned_tests;
-#[cfg(feature = "multi-instance")]
-mod shared;
 pub(crate) mod tenant;
 
 use std::collections::{HashMap, HashSet};
@@ -225,7 +220,7 @@ pub struct ContinuationKeySource(Arc<ContinuationKeySourceInner>);
 
 enum ContinuationKeySourceInner {
     Unavailable,
-    #[cfg(any(test, feature = "multi-instance"))]
+    #[cfg(test)]
     Fixed(ContinuationKey),
     Lazy {
         home: PathBuf,
@@ -234,7 +229,7 @@ enum ContinuationKeySourceInner {
 }
 
 impl ContinuationKeySource {
-    #[cfg(any(test, feature = "multi-instance"))]
+    #[cfg(test)]
     pub fn fixed(key: ContinuationKey) -> Self {
         Self(Arc::new(ContinuationKeySourceInner::Fixed(key)))
     }
@@ -251,7 +246,7 @@ impl ContinuationKeySource {
             ContinuationKeySourceInner::Unavailable => {
                 anyhow::bail!("operator continuation key unavailable in the tenant registry")
             }
-            #[cfg(any(test, feature = "multi-instance"))]
+            #[cfg(test)]
             ContinuationKeySourceInner::Fixed(key) => Ok(key.clone()),
             ContinuationKeySourceInner::Lazy { home, cached } => cached
                 .get_or_init(|| {
@@ -285,8 +280,6 @@ pub struct ResolvedContinuation {
     pub causal_prefix_commitment: Option<CausalPrefixCommitment>,
     target_fingerprint: Box<str>,
     key: ContinuationKey,
-    #[cfg(feature = "multi-instance")]
-    target_namespace: Option<Box<str>>,
 }
 
 impl std::fmt::Debug for ResolvedContinuation {
@@ -310,17 +303,6 @@ impl ResolvedContinuation {
         target: &RoutingTarget,
         credential_authority: &ContinuationAuthority,
     ) -> Result<bool> {
-        #[cfg(feature = "multi-instance")]
-        if let Some(namespace) = &self.target_namespace {
-            return Ok(shared::target_fingerprint(
-                &self.key,
-                namespace,
-                target,
-                credential_authority,
-            )?
-            .as_str()
-                == self.target_fingerprint.as_ref());
-        }
         Ok(self
             .key
             .target_fingerprint(target, credential_authority)?
@@ -344,8 +326,6 @@ pub struct ContinuationRegistry {
 
 struct ContinuationRegistryInner {
     tenant: Option<tenant::Backend>,
-    #[cfg(feature = "multi-instance")]
-    shared: Option<shared::registry::Registry>,
     db: DatabaseConnection,
     keys: ContinuationKeySource,
     retention: TimeDelta,
@@ -536,8 +516,6 @@ impl ContinuationRegistry {
         Ok(Self {
             inner: Arc::new(ContinuationRegistryInner {
                 tenant: None,
-                #[cfg(feature = "multi-instance")]
-                shared: None,
                 sqlite_writer: sqlite_writes::Writer::for_local_pool(&db),
                 db,
                 keys,
@@ -814,10 +792,6 @@ impl ContinuationRegistry {
         if self.inner.tenant.is_some() {
             return self.tenant_reconcile().await;
         }
-        #[cfg(feature = "multi-instance")]
-        if self.inner.shared.is_some() {
-            return self.shared_reconcile().await;
-        }
         let mut had_error = self.reconcile_local_publications(now).await;
         if self.reconcile_stale_publications(now).await {
             had_error = true;
@@ -828,10 +802,6 @@ impl ContinuationRegistry {
     async fn reconcile_local_publications(&self, now: DateTime<Utc>) -> bool {
         if self.inner.tenant.is_some() {
             return self.tenant_reconcile_pending().await;
-        }
-        #[cfg(feature = "multi-instance")]
-        if self.inner.shared.is_some() {
-            return self.shared_reconcile_pending().await;
         }
         let pending = {
             let publications = match self.inner.pending_publications.lock() {
@@ -927,11 +897,6 @@ impl ContinuationRegistry {
     }
 
     fn mark_pending_for_shutdown_reconciliation(&self) {
-        #[cfg(feature = "multi-instance")]
-        if let Some(shared) = &self.inner.shared {
-            shared.stop_accepting();
-            return;
-        }
         let mut publications = match self.inner.pending_publications.lock() {
             Ok(publications) => publications,
             Err(poisoned) => poisoned.into_inner(),
@@ -1111,10 +1076,6 @@ impl ContinuationRegistry {
         delivery_attempt_id: u64,
         receipt: Option<&RequiredFinalizationReceipt>,
     ) -> Result<()> {
-        #[cfg(feature = "multi-instance")]
-        if self.inner.shared.is_some() {
-            return self.shared_rollback(delivery_attempt_id, receipt).await;
-        }
         let publication = self.pending_publication(delivery_attempt_id, receipt);
         let Some(publication) = publication else {
             return Ok(());
@@ -1309,10 +1270,6 @@ impl ContinuationRegistry {
     }
 
     fn has_pending_publications(&self) -> bool {
-        #[cfg(feature = "multi-instance")]
-        if let Some(shared) = &self.inner.shared {
-            return shared.markers().total > 0;
-        }
         let publications = match self.inner.pending_publications.lock() {
             Ok(publications) => publications,
             Err(poisoned) => poisoned.into_inner(),
@@ -1509,12 +1466,6 @@ impl ContinuationRegistry {
         receipt: Option<&RequiredFinalizationReceipt>,
         delivery: &RequiredDeliveryHandshake,
     ) -> Result<bool> {
-        #[cfg(feature = "multi-instance")]
-        if self.inner.shared.is_some() {
-            return self
-                .shared_activate(delivery_attempt_id, receipt, delivery)
-                .await;
-        }
         let publication = self.pending_publication(delivery_attempt_id, receipt);
         let Some(publication) = publication else {
             // Idempotent preparation against an already-active row owns no
@@ -1690,23 +1641,6 @@ impl ContinuationRegistry {
             "operator continuation operation unavailable in the tenant profile"
         );
         let effective_model = format!("{}:{}", target.provider_name, target.service_id);
-        #[cfg(feature = "multi-instance")]
-        if self.inner.shared.is_some() {
-            return self
-                .shared_bind_fixture(
-                    owner_user_id,
-                    gateway_request_id,
-                    ContinuationBinding {
-                        provider_response_id,
-                        effective_model: &effective_model,
-                        effective_effort: None,
-                        causal_prefix_commitment: None,
-                        target,
-                        credential_authority,
-                    },
-                )
-                .await;
-        }
         let key = self.inner.keys.load()?;
         let continuation_identity = key.continuation_identity(owner_user_id, gateway_request_id)?;
         let identity_lock = self.pending_identity_lock(&continuation_identity);
@@ -1746,12 +1680,6 @@ impl ContinuationRegistry {
         binding: ContinuationBinding<'_>,
         attempt: PendingBindAttempt,
     ) -> Result<bool> {
-        #[cfg(feature = "multi-instance")]
-        if self.inner.shared.is_some() {
-            return self
-                .shared_bind_pending(owner_user_id, gateway_request_id, binding, attempt)
-                .await;
-        }
         let PendingBindAttempt {
             now,
             delivery_attempt_id,
@@ -2026,10 +1954,6 @@ impl ContinuationRegistry {
             self.inner.tenant.is_none(),
             "operator continuation operation unavailable in the tenant profile"
         );
-        #[cfg(feature = "multi-instance")]
-        if self.inner.shared.is_some() {
-            return self.shared_resolve(owner_user_id, gateway_request_id).await;
-        }
         let key = self.inner.keys.load()?;
         self.ensure_key_epoch(&key, now).await?;
         let continuation_identity = key.continuation_identity(owner_user_id, gateway_request_id)?;
@@ -2083,8 +2007,6 @@ impl ContinuationRegistry {
                     .and_then(CausalPrefixCommitment::parse),
                 target_fingerprint: row.target_fingerprint.into_boxed_str(),
                 key,
-                #[cfg(feature = "multi-instance")]
-                target_namespace: None,
             }));
         }
     }
@@ -2094,10 +2016,6 @@ impl ContinuationRegistry {
             self.inner.tenant.is_none(),
             "operator continuation operation unavailable in the tenant profile"
         );
-        #[cfg(feature = "multi-instance")]
-        if self.inner.shared.is_some() {
-            return self.shared_prune().await;
-        }
         self.prune_local_batch(now)
             .await
             .map(|(deleted, _)| deleted)
@@ -2697,17 +2615,6 @@ impl ContinuationRuntime {
         if ctx.inbound_protocol != Some(ApiProtocol::Responses) {
             return delivery.wait_for_delivery().await;
         }
-        #[cfg(feature = "multi-instance")]
-        if self.registry.inner.shared.is_some()
-            && (!ctx.successful_terminal
-                || !ctx.native_response_completed
-                || ctx
-                    .target
-                    .as_ref()
-                    .is_some_and(|target| target.api_protocol != ApiProtocol::Responses))
-        {
-            return delivery.wait_for_delivery().await;
-        }
         match self
             .registry
             .activate_pending(ctx.delivery_attempt_id, receipt, delivery)
@@ -3136,8 +3043,6 @@ mod tests {
             causal_prefix_commitment: None,
             target_fingerprint: "fingerprint-debug-private-sentinel".into(),
             key: ContinuationKey::from_bytes([74; 32]).expect("continuation key"),
-            #[cfg(feature = "multi-instance")]
-            target_namespace: None,
         };
         let debug = format!("{resolved:?}");
 

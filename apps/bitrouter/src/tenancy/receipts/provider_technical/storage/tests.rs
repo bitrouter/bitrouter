@@ -15,6 +15,7 @@ fn original() -> Result<Terminal> {
             dispatch: bitrouter_ai::tenancy::operation::DispatchState::Started,
             statuses: vec![Some(503)],
             auxiliary_digest: None,
+            named: None,
         },
     )?)))
 }

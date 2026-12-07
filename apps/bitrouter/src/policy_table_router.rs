@@ -327,13 +327,6 @@ impl PolicyTableRouter {
         self
     }
 
-    #[cfg(feature = "multi-instance")]
-    pub(crate) fn eval_policy_name(&self) -> Option<&str> {
-        self.eval_observer
-            .as_ref()
-            .map(|observer| observer.policy.as_str())
-    }
-
     pub(crate) fn eval_baseline_tier(&self, decision: &PolicyDecision) -> Option<String> {
         if decision.request_key != decision.route_projection {
             return decision.static_tier.clone();

@@ -24,7 +24,7 @@ emitted by BRO.
 
 ## Tenant configuration
 
-These base-build commands use the HTTP `TenancyClient`. Select a named
+These base-build commands use the HTTP `ControlClient`. Select a named
 `--context NAME`, or append `--endpoint URL --token-env NAME` to each remote
 command. Never mix targets or pass a secret as an argument. No local daemon or
 database is discovered; `--context local` is rejected. Server support for each
@@ -32,7 +32,7 @@ operation is required.
 
 | Command | Meaning |
 | --- | --- |
-| `bitrouter tenancy capabilities` | Read the selected server's current tenancy descriptor. |
+| `bitrouter tenancy capabilities` | Read the selected server's versioned Control discovery. |
 | `bitrouter tenancy configuration validate --input FILE` | Validate a full `ConfigurationPut` JSON file locally. No context/endpoint, authorization, resource resolution, compilation, or CAS checks. Reports `local_shape_only` and `server_checked: false`. |
 | `bitrouter tenancy configuration apply --tenant ID --input FILE` | Prepare a draft using that same complete file. Does not activate it. |
 | `bitrouter tenancy configuration read --installation-id ID --tenant ID --revision ID` | Read an exact retained revision. |
@@ -50,22 +50,17 @@ its original operation/installation for lookup. Do not replace its operation ID.
 `operation` and activation reports with a non-`applied` status exit nonzero and
 emit one object. JSON is the default; `--human` renders the same result.
 
-Tenancy is disabled by default. The supported opt-in Unix owning-process profile
-advertises `revision_bound_dispatch`, `strict_receipts` and `dispatch_enabled`
-according to its current authority, storage and admission fences. Require all
-three before strict inference. Administration success alone does not authorize
-inference, and true flags do not reserve capacity or grant route access. Bind
-the selected retained execution revision to the current descriptor and use an
-issued tenant credential. See [remote administration](remote-administration.md)
-for the supported profile, exact binding and uncertain-outcome recovery.
+Tenancy is disabled by default. Enable it on the single owning process and
+activate the configuration through Control. Native inference uses the issued
+tenant credential and the active revision. See
+[remote administration](remote-administration.md).
 
 ## Daemon lifecycle
 
 For local resource authority, `tenancy.enabled: true` additionally requires a
 dedicated `control:tenancy` credential. That scope is independent of host
 read/reload grants. See [remote administration](remote-administration.md) for
-the supported ownership profile and current dispatch eligibility; manage tenants
-through `TenancyClient`, not host reload operation commands.
+the supported ownership profile. Use `bitrouter tenancy` for tenant configuration and operation lookup.
 
 | Command | Effect |
 |---|---|
@@ -81,7 +76,7 @@ through `TenancyClient`, not host reload operation commands.
 
 Configuration status uses the target-owned optional `config_state`: saved input availability, running `in_sync/reload_required/restart_required/mixed/unknown`, safe changed-field categories, and separate model-policy/access-policy evidence. Missing evidence from an older daemon stays unknown. Code inspectors consume this same report. Live responses never combine a client's alternate config with the daemon's source. A source-specific local locator preserves access to the running endpoint after socket edits or invalid/deleted YAML, and validates its daemon instance; `--socket` overrides it. `init` and `policy init` report `config_activation: saved_only`, not runtime activation.
 
-Use the owning service manager to restart a foreground or shared gateway.
+Use the owning service manager to restart a foreground gateway.
 After restart, check the running version with `bitrouter status` for a local
 daemon.
 

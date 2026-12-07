@@ -27,7 +27,7 @@
 //! pool by `(server, credential)` first: deriving headers per request without
 //! that would be silently ineffective, since the second caller would reuse the
 //! first caller's already-authenticated connection. See the connection ownership discussion in
-//! `docs/development/gateway.md`.
+//! `specs/behavior/gateway/README.md`.
 
 use crate::skills::protocol::SkillEntryExt;
 use std::collections::HashMap;
@@ -702,7 +702,7 @@ fn stream_tools_call(
 ///   we say so directly instead.
 /// - **Tasks `resultType: "task"` (SEP-2663)** hands back a task id to poll.
 ///   Polling is a lifecycle this executor does not implement yet — see
-///   `docs/development/gateway.md` — so we surface the task id rather
+///   `specs/behavior/gateway/README.md` — so we surface the task id rather
 ///   than stranding the caller on an opaque failure.
 ///
 /// Both follow the module's existing stance on server→client relaying: an

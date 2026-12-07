@@ -5,12 +5,11 @@ use axum::{
     http::{Request as HttpRequest, StatusCode},
 };
 use bitrouter_ai::{
-    control::ControlScope,
+    control::{ControlScope, Report, Version, Write},
     tenancy::{
         admission::{AvailabilityObservation, HealthObservation},
         identity::RevisionId,
         profile_observation::{
-            AdmissionProfileObservationCapabilitiesV1 as Capabilities,
             AdmissionProfileObservationRequestV1 as Request,
             AdmissionProfileObservationSnapshotV1 as Snapshot,
         },
@@ -26,8 +25,7 @@ mod read_admission;
 mod runtime;
 mod transport;
 const TOKEN: &str = "profile-observation-test-operator-token-at-least-32-bytes";
-const PATH: &str = "/control/v1/tenancy/admission-profiles/observations/v1";
-const CAPS: &str = "/control/v1/tenancy/admission-profiles/observations/capabilities";
+const PATH: &str = "/v1beta/control/diagnostics/admission-profiles";
 
 fn rules(group: &str, rpm: Option<u32>, health: bool) -> Value {
     json!({"schema_version":1,"rate":rpm.map(|rpm|json!({"rate_group_id":"window","member_rpm":rpm})),"health":if health {json!({"rules":"availability_v1","failure_threshold":1,"transient_cooldown_seconds":10,"persistent_cooldown_seconds":30,"probe_lease_seconds":5})} else {Value::Null},"health_group_id":if health {json!(group)} else {Value::Null},"fallback":"stop"})
@@ -179,7 +177,10 @@ fn http_request(fixture: &Fixture, input: &Request) -> Result<HttpRequest<Body>>
         .header("authorization", format!("Bearer {TOKEN}"))
         .header("bitrouter-installation-id", fixture.installation.as_str())
         .header("content-type", "application/json")
-        .body(Body::from(serde_json::to_vec(input)?))?)
+        .body(Body::from(serde_json::to_vec(&Write {
+            spec_version: Version::Beta1,
+            input,
+        })?))?)
 }
 async fn revoke(fixture: &Fixture, reference: ResourceRef, name: &str) -> Result<()> {
     result(

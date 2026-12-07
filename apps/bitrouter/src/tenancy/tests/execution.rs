@@ -159,21 +159,9 @@ async fn draft_with_policy(
     }
 }
 
-fn headers(fixture: &Fixture, token: &str, revision: &RevisionId) -> Result<::http::HeaderMap> {
-    let state = fixture.service.current().map_err(failure)?;
-    let binding = fixture
-        .service
-        .capability_document(&state)
-        .map_err(|code| anyhow::anyhow!("{code:?}"))?
-        .bind(revision.clone(), "same-correlation".try_into()?)?;
+fn headers(_fixture: &Fixture, token: &str, revision: &RevisionId) -> Result<::http::HeaderMap> {
     let mut headers = ::http::HeaderMap::new();
-    let object = serde_json::to_value(binding)?;
-    for (name, value) in object.as_object().context("binding object")? {
-        headers.insert(
-            ::http::HeaderName::from_bytes(name.as_bytes())?,
-            value.as_str().context("binding text")?.parse()?,
-        );
-    }
+    headers.insert("x-test-execution-revision", revision.as_str().parse()?);
     headers.insert("authorization", format!("Bearer {token}").parse()?);
     Ok(headers)
 }

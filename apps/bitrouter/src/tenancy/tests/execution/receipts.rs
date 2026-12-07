@@ -42,23 +42,35 @@ mod isolation;
 pub(in crate::tenancy::tests::execution) mod latency;
 mod lifecycle;
 mod lifetime;
-#[cfg(unix)]
-mod ordered;
-#[cfg(unix)]
-mod provider_technical;
-mod reads;
+mod named;
 mod soft_stop;
 mod terminal;
 mod text_tokens;
 mod wire;
 
+/// Produce a fresh provider body per call, for streams that break or stall.
+type Script = Arc<dyn Fn() -> axum::body::Body + Send + Sync>;
+/// A scripted provider body and the gateway progress floor it runs under.
+struct Scripted {
+    body: Script,
+    progress_floor_secs: Option<u64>,
+}
+/// Receipt observer, optional owned storage and initial fixture, and script.
+type Storage<'a> = (
+    crate::telemetry::receipt_latency::Sink,
+    Option<&'a std::path::Path>,
+    Option<(Fixture, crate::tenancy::ownership::Lease)>,
+    Option<Scripted>,
+);
 const TIMEOUT: Duration = Duration::from_secs(10);
 #[derive(Clone)]
 struct Reply {
     status: StatusCode,
     content_type: &'static str,
     body: String,
+    script: Option<Script>,
     received: mpsc::Sender<Value>,
+    received_messages_headers: Arc<tokio::sync::Mutex<HeaderMap>>,
     calls: Arc<AtomicUsize>,
     gate: Option<Arc<Semaphore>>,
 }
@@ -76,6 +88,15 @@ async fn provider(
     if !authenticated {
         return StatusCode::UNAUTHORIZED.into_response();
     }
+    if headers.contains_key("anthropic-version") || headers.contains_key("anthropic-beta") {
+        let mut received = reply.received_messages_headers.lock().await;
+        received.clear();
+        for name in ["anthropic-version", "anthropic-beta"] {
+            for value in headers.get_all(name) {
+                received.append(name, value.clone());
+            }
+        }
+    }
     reply.calls.fetch_add(1, Ordering::SeqCst);
     if reply.received.try_send(request).is_err() {
         return StatusCode::INTERNAL_SERVER_ERROR.into_response();
@@ -85,6 +106,14 @@ async fn provider(
             Ok(permit) => permit.forget(),
             Err(_) => return StatusCode::SERVICE_UNAVAILABLE.into_response(),
         }
+    }
+    if let Some(script) = &reply.script {
+        return (
+            reply.status,
+            [("content-type", reply.content_type)],
+            script(),
+        )
+            .into_response();
     }
     (
         reply.status,
@@ -105,12 +134,40 @@ struct Harness {
     slot: bitrouter_ai::tenancy::configuration::ResourceRef,
     calls: Arc<AtomicUsize>,
     received: mpsc::Receiver<Value>,
+    received_messages_headers: Arc<tokio::sync::Mutex<HeaderMap>>,
     _provider: AbortOnDropHandle<std::io::Result<()>>,
     _gateway: AbortOnDropHandle<std::io::Result<()>>,
 }
 impl Harness {
     async fn new(protocol: &str, status: StatusCode, body: Value) -> Result<Self> {
         Self::with_reply(protocol, status, serde_json::to_string(&body)?, false, None).await
+    }
+    /// Serve a scripted streaming body under the given progress floor. A gate
+    /// holds the response headers until it releases a permit.
+    async fn scripted(
+        protocol: &str,
+        body: Script,
+        progress_floor_secs: Option<u64>,
+        gate: Option<Arc<Semaphore>>,
+    ) -> Result<Self> {
+        Self::with_storage(
+            protocol,
+            StatusCode::OK,
+            String::new(),
+            true,
+            gate,
+            false,
+            (
+                crate::telemetry::receipt_latency::Sink::default(),
+                None,
+                None,
+                Some(Scripted {
+                    body,
+                    progress_floor_secs,
+                }),
+            ),
+        )
+        .await
     }
     async fn with_reply(
         protocol: &str,
@@ -179,7 +236,7 @@ impl Harness {
             stream,
             gate,
             additional_resources,
-            (observation.0, observation.1, None),
+            (observation.0, observation.1, None, None),
         )
         .await
     }
@@ -204,6 +261,7 @@ impl Harness {
                 crate::telemetry::receipt_latency::Sink::default(),
                 None,
                 initial,
+                None,
             ),
         )
         .await
@@ -215,13 +273,9 @@ impl Harness {
         stream: bool,
         gate: Option<Arc<Semaphore>>,
         additional_resources: bool,
-        observation: (
-            crate::telemetry::receipt_latency::Sink,
-            Option<&std::path::Path>,
-            Option<(Fixture, crate::tenancy::ownership::Lease)>,
-        ),
+        observation: Storage<'_>,
     ) -> Result<Self> {
-        let (observer, storage_path, initial) = observation;
+        let (observer, storage_path, initial, scripted) = observation;
         let (path, request) = match protocol {
             "chat_completions" => (
                 "/v1/chat/completions",
@@ -245,6 +299,7 @@ impl Harness {
         let base = format!("http://{}/v1", listener.local_addr()?);
         let (received, receive) = mpsc::channel(16);
         let calls = Arc::new(AtomicUsize::new(0));
+        let received_messages_headers = Arc::new(tokio::sync::Mutex::new(HeaderMap::new()));
         let router = Router::new().route(path, post(provider)).with_state(Reply {
             status,
             content_type: if stream {
@@ -254,8 +309,10 @@ impl Harness {
             },
             body,
             received,
+            received_messages_headers: received_messages_headers.clone(),
             calls: calls.clone(),
             gate,
+            script: scripted.as_ref().map(|scripted| scripted.body.clone()),
         });
         let provider =
             AbortOnDropHandle::new(tokio::spawn(
@@ -333,6 +390,9 @@ impl Harness {
                 .await?;
             }
         }
+        if let Some(scripted) = &scripted {
+            fixture.service.execution_settings.progress_floor_secs = scripted.progress_floor_secs;
+        }
         let revision = draft(&fixture, &route, "receipt-draft", 25).await?;
         let credential = fixture.issue("receipt-client").await?;
         fixture
@@ -344,18 +404,21 @@ impl Harness {
             credential.secret.as_deref().context("credential")?,
             &revision.revision_id,
         )?;
-        let operators = crate::remote_control::auth::ControlAuth::from_lookup(
-            &crate::config::ControlConfig::default(),
-            |_| Some("receipt-fixture-operator-token-at-least-32-bytes".into()),
-        )?;
         let dispatch = Router::new()
             .route(path, post(|| async { StatusCode::NOT_FOUND }))
             .layer(axum::middleware::from_fn_with_state(
                 fixture.service.clone(),
                 crate::tenancy::http::dispatch,
             ));
-        let router =
-            crate::tenancy::http::router(fixture.service.clone(), operators).merge(dispatch);
+        let router = dispatch.merge(crate::tenancy::http::inference_router(
+            Router::new(),
+            fixture.service.clone(),
+        ));
+        let operators = crate::remote_control::auth::ControlAuth::from_lookup(
+            &crate::config::ControlConfig::default(),
+            |_| Some("receipt-fixture-operator-token-at-least-32-bytes".into()),
+        )?;
+        let router = crate::tenancy::http::router(fixture.service.clone(), operators).merge(router);
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
         let base = format!("http://{}", listener.local_addr()?);
         let gateway =
@@ -374,6 +437,7 @@ impl Harness {
             slot,
             calls,
             received: receive,
+            received_messages_headers,
             _provider: provider,
             _gateway: gateway,
         })
@@ -401,44 +465,25 @@ impl Harness {
     }
     async fn receipt(
         &self,
-        client: &reqwest::Client,
+        _client: &reqwest::Client,
         id: &ExecutionId,
     ) -> Result<ExecutionReceipt> {
-        let response = client
-            .get(format!(
-                "{}/control/v1/tenants/{}/executions/{id}",
-                self.base, self.fixture.tenant
-            ))
-            .bearer_auth(self.credential.secret.as_deref().context("secret")?)
-            .header(
-                "bitrouter-installation-id",
-                self.fixture.installation.as_str(),
+        let service = &self.fixture.service;
+        let caller = service
+            .authenticate(self.credential.secret.as_deref().context("secret")?)
+            .await
+            .map_err(failure)?;
+        let bytes = service
+            .read_receipt(
+                caller,
+                self.fixture.tenant.clone(),
+                read::Request::One(id.clone()),
             )
-            .send()
-            .await?;
-        let status = response.status();
-        if status != StatusCode::OK {
-            let service = &self.fixture.service;
-            let current = service.current().map(|_| ()).map_err(|error| error.0.code);
-            let transaction = service.cleanup.disposition();
-            let receipts_ready = service.admission.receipts_ready();
-            let owner_lost = service
-                .owner_lost
-                .as_ref()
-                .is_some_and(tokio_util::sync::CancellationToken::is_cancelled);
-            let body = response.text().await;
-            anyhow::bail!(
-                "receipt read: {status}, body={body:?}, current={current:?}, transaction={transaction:?}, receipts_ready={receipts_ready}, owner_lost={owner_lost}"
-            );
-        }
-        ensure!(
-            response
-                .headers()
-                .get("cache-control")
-                .is_some_and(|value| value == "no-store")
-        );
-        Ok(response.json().await?)
+            .await
+            .map_err(failure)?;
+        Ok(serde_json::from_slice(&bytes)?)
     }
+
     async fn page(&self) -> Result<ExecutionPage> {
         let caller = self
             .fixture
@@ -463,6 +508,36 @@ impl Harness {
         Ok(serde_json::from_slice(&bytes)?)
     }
 }
+fn provider_stream(protocol: &str, usage: Value) -> Result<String> {
+    let events = match protocol {
+        "messages" => vec![
+            json!({"type":"message_start","message":{"id":"msg_receipts","type":"message","role":"assistant","model":"model-0","content":[],"stop_reason":null,"stop_sequence":null,"usage":usage}}),
+            json!({"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}),
+            json!({"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"receipt reply"}}),
+            json!({"type":"content_block_stop","index":0}),
+            json!({"type":"message_delta","delta":{"stop_reason":"end_turn","stop_sequence":null},"usage":{"output_tokens":7}}),
+            json!({"type":"message_stop"}),
+        ],
+        "responses" => vec![
+            json!({"type":"response.created","response":{"id":"resp_receipts","status":"in_progress"}}),
+            json!({"type":"response.output_text.delta","delta":"receipt reply"}),
+            json!({"type":"response.completed","response":json_response(protocol,usage)?}),
+        ],
+        _ => return wire::chat_stream(usage, true),
+    };
+    events
+        .iter()
+        .map(|event| {
+            Ok(format!(
+                "event: {}\ndata: {}\n\n",
+                event["type"].as_str().context("event type")?,
+                serde_json::to_string(event)?
+            ))
+        })
+        .collect::<Result<Vec<_>>>()
+        .map(|events| events.concat())
+}
+
 fn json_response(protocol: &str, usage: Value) -> Result<Value> {
     Ok(match protocol {
         "chat_completions" => {
@@ -534,17 +609,6 @@ pub(in crate::tenancy::tests) async fn owned_backend_dispatch(
     let replay = h.receipt(&client, &execution).await?;
     ensure!(serde_json::to_vec(&receipt)? == serde_json::to_vec(&replay)?);
     ensure!(h.calls.load(Ordering::SeqCst) == 1);
-    // The tenant token cannot read the same receipt through another tenant URL.
-    let denied = client
-        .get(format!(
-            "{}/control/v1/tenants/foreign/executions/{}",
-            h.base, execution
-        ))
-        .bearer_auth(h.credential.secret.as_deref().context("secret")?)
-        .header("bitrouter-installation-id", h.fixture.installation.as_str())
-        .send()
-        .await?;
-    ensure!(denied.status() == StatusCode::FORBIDDEN || denied.status() == StatusCode::NOT_FOUND);
     let Harness {
         fixture,
         _gateway: gateway,

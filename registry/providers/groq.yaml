@@ -1,0 +1,149 @@
+{
+  "api_base": "https://api.groq.com/openai/v1",
+  "auth": {
+    "env": "GROQ_API_KEY",
+    "kind": "bearer"
+  },
+  "billing": "usage",
+  "display_name": "Groq",
+  "metadata": {
+    "headquarters": "US",
+    "name": "Groq",
+    "privacy_policy_url": "https://groq.com/privacy-policy",
+    "slug": "groq",
+    "status_page_url": "https://groqstatus.com",
+    "terms_of_service_url": "https://console.groq.com/docs/legal/services-agreement"
+  },
+  "models": [
+    {
+      "canonical_id": "openai/gpt-oss-120b",
+      "interfaces": [
+        {
+          "capabilities": [
+            "reasoning",
+            "structured_outputs",
+            "tools"
+          ],
+          "limits": {
+            "context_window": 131072,
+            "max_output_tokens": 65536
+          },
+          "operation": "generation",
+          "pricing": {
+            "currency": "USD",
+            "input_tokens": {
+              "cache_read": 0.17,
+              "no_cache": 0.33
+            },
+            "kind": "token",
+            "output_tokens": {
+              "text": 0.71
+            }
+          },
+          "protocol": "chat_completions",
+          "reasoning_effort": {
+            "levels": [
+              "low",
+              "medium",
+              "high"
+            ]
+          }
+        },
+        {
+          "capabilities": [
+            "reasoning",
+            "structured_outputs",
+            "tools"
+          ],
+          "limits": {
+            "context_window": 131072,
+            "max_output_tokens": 65536
+          },
+          "operation": "generation",
+          "pricing": {
+            "currency": "USD",
+            "input_tokens": {
+              "cache_read": 0.17,
+              "no_cache": 0.33
+            },
+            "kind": "token",
+            "output_tokens": {
+              "text": 0.71
+            }
+          },
+          "protocol": "responses",
+          "reasoning_effort": {
+            "levels": [
+              "low",
+              "medium",
+              "high"
+            ]
+          }
+        }
+      ],
+      "provider_model_id": "openai/gpt-oss-120b",
+      "status": "active",
+      "sync": {
+        "field_owners": {}
+      }
+    },
+    {
+      "canonical_id": "qwen/qwen3.8-27b",
+      "interfaces": [
+        {
+          "capabilities": [
+            "image_input",
+            "reasoning",
+            "structured_outputs",
+            "tools"
+          ],
+          "limits": {
+            "context_window": 131072,
+            "max_output_tokens": 16384
+          },
+          "operation": "generation",
+          "protocol": "chat_completions",
+          "reasoning_effort": {
+            "levels": [
+              "none",
+              "low",
+              "medium",
+              "high"
+            ]
+          }
+        },
+        {
+          "capabilities": [
+            "image_input",
+            "reasoning",
+            "structured_outputs",
+            "tools"
+          ],
+          "limits": {
+            "context_window": 131072,
+            "max_output_tokens": 16384
+          },
+          "operation": "generation",
+          "protocol": "responses",
+          "reasoning_effort": {
+            "levels": [
+              "none",
+              "low",
+              "medium",
+              "high"
+            ]
+          }
+        }
+      ],
+      "provider_model_id": "qwen/qwen3.8-27b",
+      "status": "active",
+      "sync": {
+        "field_owners": {}
+      }
+    }
+  ],
+  "name": "groq",
+  "status": "active",
+  "submitted_at": "2026-12-01T00:00:00Z",
+  "weight": 1
+}

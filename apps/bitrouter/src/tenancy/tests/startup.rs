@@ -37,6 +37,10 @@ async fn open(path: &Path, queries: &Arc<Queries>, key: [u8; 32]) -> Result<Serv
     .await
 }
 
+pub(super) async fn reopen(path: &Path, key: [u8; 32]) -> Result<Service> {
+    open(path, &Arc::new(Queries::default()), key).await
+}
+
 async fn open_url(url: &str, queries: &Arc<Queries>, key: [u8; 32]) -> Result<Service> {
     let mut database = crate::db::connect_owned_tenancy(url).await?;
     let observed = queries.clone();

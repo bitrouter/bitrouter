@@ -3,7 +3,7 @@ use axum::{
     body::Body,
     http::{Request, StatusCode},
 };
-use bitrouter_ai::control::ControlScope;
+use bitrouter_ai::control::{ControlScope, Report, Version, Write, error::ErrorEnvelope};
 use tower::ServiceExt;
 
 #[tokio::test]
@@ -29,7 +29,7 @@ async fn cancelled_protected_credential_read_keeps_transaction_custody() -> Resu
     let request = || {
         Request::builder()
             .uri(format!(
-                "/control/v1/tenants/{}/credentials/{}",
+                "/v1beta/control/tenants/{}/access-credentials/{}",
                 fixture.tenant, credential.credential_id,
             ))
             .header("authorization", format!("Bearer {operator_token}"))
@@ -61,8 +61,9 @@ async fn cancelled_protected_credential_read_keeps_transaction_custody() -> Resu
             .is_some_and(|value| value == "no-store")
     );
     let bytes = axum::body::to_bytes(response.into_body(), 4096).await?;
-    let status: bitrouter_ai::tenancy::authority::CredentialStatus =
+    let response: Report<bitrouter_ai::tenancy::authority::CredentialStatus> =
         serde_json::from_slice(&bytes)?;
+    let status = response.result;
     ensure!(status.tenant_id == fixture.tenant);
     ensure!(status.credential_id == credential.credential_id);
     ensure!(status.state == bitrouter_ai::tenancy::authority::CredentialState::Active);
@@ -106,11 +107,14 @@ async fn ambiguous_http_inputs_and_host_read_tokens_never_admit_mutations() -> R
         },
     )?;
     let router = super::super::http::router(fixture.service.clone(), operators);
-    let input = serde_json::to_string(&TenantPut {
-        operation_id: "must-not-admit".try_into()?,
-        expected_revision: None,
-        state: TenantState::Active,
-        installation_id: fixture.installation.clone(),
+    let input = serde_json::to_string(&Write {
+        spec_version: Version::Beta1,
+        input: TenantPut {
+            operation_id: "must-not-admit".try_into()?,
+            expected_revision: None,
+            state: TenantState::Active,
+            installation_id: fixture.installation.clone(),
+        },
     })?;
     let bearer = format!("Bearer {operator_token}");
     let read_bearer = format!("Bearer {reader_token}");
@@ -172,7 +176,11 @@ async fn ambiguous_http_inputs_and_host_read_tokens_never_admit_mutations() -> R
         ),
         (
             vec![("authorization", bearer.as_str())],
-            input.replacen('{', "{\"operation_id\":\"duplicate\",", 1),
+            input.replacen(
+                "\"operation_id\":\"must-not-admit\"",
+                "\"operation_id\":\"duplicate\",\"operation_id\":\"must-not-admit\"",
+                1,
+            ),
             StatusCode::BAD_REQUEST,
         ),
         (
@@ -190,8 +198,14 @@ async fn ambiguous_http_inputs_and_host_read_tokens_never_admit_mutations() -> R
     for (headers, body, expected) in cases {
         let mut request = Request::builder()
             .method("PUT")
-            .uri("/control/v1/tenants/new-tenant")
+            .uri("/v1beta/control/tenants/new-tenant")
             .header("content-type", "application/json");
+        if !headers
+            .iter()
+            .any(|(name, _)| *name == "bitrouter-installation-id")
+        {
+            request = request.header("bitrouter-installation-id", fixture.installation.as_str());
+        }
         for (name, value) in headers {
             request = request.header(name, value);
         }
@@ -211,10 +225,8 @@ async fn ambiguous_http_inputs_and_host_read_tokens_never_admit_mutations() -> R
                 .is_some_and(|value| value == "no-store")
         );
         let bytes = axum::body::to_bytes(response.into_body(), 4096).await?;
-        let error: bitrouter_ai::tenancy::operation::Error = serde_json::from_slice(&bytes)?;
-        ensure!(
-            error.dispatch_state == bitrouter_ai::tenancy::operation::DispatchState::NotStarted
-        );
+        let error: ErrorEnvelope = serde_json::from_slice(&bytes)?;
+        ensure!(error.spec_version == Version::Beta1 && error.operation_id.is_none());
         ensure!(!String::from_utf8_lossy(&bytes).contains(operator_token));
     }
     ensure!(fixture.service.current().map_err(failure)?.operation_ids == before);

@@ -7,7 +7,7 @@ types from their defining modules:
 use bitrouter_ai::types::{Prompt, ReasoningEffort, ToolResultOutput};
 use bitrouter_ai::protocol::chat_completions::ChatRequest;
 use bitrouter_ai::control::{CapabilitiesReport, StateReport};
-use bitrouter_ai::gateway::operator::{Mutation, OperationLookup, Receipt};
+use bitrouter_ai::executions::Submission;
 ```
 
 Model content, protocol requests/responses, stream termination, control reports,
@@ -17,16 +17,13 @@ Provider metadata and native payloads carry data, never authority to replay
 work under a different account.
 
 The `control` reports carry routing and artifact identities consumed by typed
-clients. `policy` source is carried by control, shared publication and tenant
-resource APIs; the service owns compilation and authorization. `eval` defines
-independently retained subjects, results and frozen snapshots.
+clients. Managed tenant resources carry `policy` source. The service compiles
+the policy and checks authorization. `eval` defines independently retained
+subjects, results and frozen snapshots.
 
-`gateway::operator` defines explicit shared-gateway administrative inputs,
-capabilities, metadata and operation receipts. The service validates authority,
-executes transactions and binds receipts. An unresolved lookup does not prove
-a write failed. `tenancy` defines resource, execution and usage evidence payloads
-under the [service API](../../docs/specs/service-api/README.md). Parsing them
-does not grant network access, credential authority or a resource lifecycle.
+`executions` defines named submissions and receipts. `tenancy` defines
+resource, execution and usage evidence payloads under the
+[service API](../../specs/protocol/service-api/README.md).
 
 JSON decoding preserves finite pricing values and object insertion order
 independently of application feature unification. Nested tool schemas can form

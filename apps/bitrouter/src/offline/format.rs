@@ -137,7 +137,11 @@ impl Inventory {
             anyhow::bail!("unsupported archive schema ledger");
         };
         anyhow::ensure!(
-            entry.version == crate::db::store_format::GATEWAY_SQLITE,
+            matches!(
+                entry.version.as_str(),
+                crate::db::store_format::GATEWAY_SQLITE
+                    | crate::db::store_format::PRE_EXECUTIONS_SQLITE
+            ),
             "unsupported archive schema ledger"
         );
         Ok(&entry.version)

@@ -33,79 +33,27 @@ jobs:
     - uses: actions/checkout@v6
       with:
         fetch-depth: 0
+    - uses: oven-sh/setup-bun@v2
+    - name: Verify CI path selection and required job results
+      run: bun test ./.github/scripts/ci/jobs.test.ts
     - id: paths
       name: Select product checks without omitting the aggregate check
-      shell: bash
       env:
         BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
-      run: |
-        bro=false
-        gateway=false
-        shared=false
-        registry=false
-        paths="$RUNNER_TEMP/ci-paths"
-        # Compare the revision we test (the merge commit for PRs). Disabling
-        # renames reports both paths when a file moves across a product boundary.
-        if [[ -z "$BASE_SHA" || "$BASE_SHA" =~ ^0+$ ]] ||
-           ! git diff --no-renames --name-only -z "$BASE_SHA" HEAD -- > "$paths"; then
-          shared=true
-          registry=true
-        else
-          while IFS= read -r -d '' path; do
-            case "$path" in
-              apps/bro/registry-dist/*) bro=true; registry=true ;;
-              apps/bitrouter/registry-dist/*) gateway=true; registry=true ;;
-              registry/*|dist/registry/*) registry=true ;;
-              docs/specs/*) shared=true ;;
-              docs/*|README.md|CHANGELOG.md|CONTRIBUTING.md|LICENSE) ;;
-              # BRO's gateway client, endpoint and tool-loop adapters, plus the real two-product fixture.
-              apps/bro/Cargo.toml|apps/bro/src/main.rs|apps/bro/src/gateway.rs|apps/bro/src/runner.rs|apps/bro/src/tree.rs|\
-              apps/bro/src/acp.rs|apps/bro/src/acp/serve.rs|apps/bro/src/acp/serve/*|\
-              apps/bitrouter/tests/product_process.rs|apps/bitrouter/tests/support/product_bro.rs|.github/scripts/ci-bro-sandbox.sh)
-                bro=true; gateway=true ;;
-              apps/bro/*) bro=true ;;
-              helpers/behavior-upstream/*|tests/behavior/*) gateway=true ;;
-              apps/bitrouter/*|templates/*) gateway=true ;;
-              *) shared=true ;;
-            esac
-          done < "$paths"
-        fi
-
-        cargo_args=()
-        if [[ "$shared" == true ]]; then
-          bro=true
-          gateway=true
-          cargo_args=(--workspace)
-        else
-          if [[ "$bro" == true ]]; then cargo_args+=(-p bitrouter-bro); fi
-          if [[ "$gateway" == true ]]; then cargo_args+=(-p bitrouter); fi
-        fi
-        printf '%s\n' "bro=$bro" "gateway=$gateway" "shared=$shared" "registry=$registry" \
-          "cargo-args=${cargo_args[*]}" >> "$GITHUB_OUTPUT"
+      run: bun .github/scripts/ci/jobs.ts select
   repository-hygiene:
     name: repository-hygiene
-    if: *ordinary-pr
     runs-on: ubuntu-latest
     steps:
     - uses: actions/checkout@v6
-    - name: reject tracked files that match gitignore
-      shell: bash
-      run: |
-        ignored_tracked="$(git ls-files -ci --exclude-standard)"
-        if [[ -n "$ignored_tracked" ]]; then
-          echo "::error::Tracked files must not also match .gitignore:"
-          printf '%s\n' "$ignored_tracked"
-          exit 1
-        fi
-    - name: reject standalone Python files
-      shell: bash
-      run: |
-        python_files="$(git ls-files -- '*.py' '*.pyi' '*.pyw' '*.pyc')"
-        if [[ -n "$python_files" ]]; then
-          echo "::error::Use Rust for executable source and test fixtures:"
-          printf '%s\n' "$python_files"
-          exit 1
-        fi
+      with:
+        fetch-depth: 0
+        persist-credentials: false
+    - uses: oven-sh/setup-bun@v2
+    - name: Check repository rules and summarize specification changes
+      env:
+        BASE_SHA: ${{ github.event.pull_request.base.sha }}
+      run: bun specs/repository/ci.ts
   fmt:
     name: fmt
     if: *ordinary-pr
@@ -130,27 +78,20 @@ jobs:
     - name: claude plugin validate (strict)
       run: bun x --bun claude plugin validate . --strict
     - name: codex loader exercise (presence-asserted)
-      run: |
-        export CODEX_HOME="$(mktemp -d)"
-        bun x --bun codex plugin marketplace add "$PWD"
-        bun x --bun codex plugin add bitrouter@bitrouter
-        bun x --bun codex plugin list --json | tee /tmp/codex-plugins.json
-        jq -e '.installed[] | select(.name == "bitrouter")' /tmp/codex-plugins.json
+      run: bun .github/scripts/ci/tooling.ts plugin
   clippy:
     name: clippy (ubuntu-latest)
     runs-on: ubuntu-24.04
     steps:
     - uses: actions/checkout@v6
+    - uses: oven-sh/setup-bun@v2
     - uses: actions-rust-lang/setup-rust-toolchain@v1
       with:
         toolchain: 1.97.0
         components: clippy
-    - shell: bash
-      env:
+    - env:
         CARGO_ARGS: ${{ needs.changes.outputs.cargo-args }}
-      run: |
-        read -r -a packages <<< "$CARGO_ARGS"
-        cargo clippy "${packages[@]}" --all-features --tests -- -D warnings
+      run: bun .github/scripts/ci/tooling.ts clippy
     needs:
     - changes
     if: needs.changes.outputs.cargo-args != ''
@@ -170,17 +111,15 @@ jobs:
           production-features: '["", "http2"]'
         - profile: default
           production-features: '["eval-publication", "guardrails"]'
-        - profile: shared
-          production-features: '["db-postgres", "multi-instance", "multi-instance,http2", "db-mysql"]'
+        - profile: databases
+          production-features: '["db-postgres", "db-postgres,http2", "db-mysql"]'
         - profile: grpc
           production-features: '["otel-http", "otel-grpc", "otel-http,otel-grpc"]'
-    defaults:
-      run:
-        shell: bash
     env:
       CARGO_BUILD_JOBS: '1'
     steps:
     - uses: actions/checkout@v6
+    - uses: oven-sh/setup-bun@v2
     - uses: actions-rust-lang/setup-rust-toolchain@v1
       with:
         toolchain: 1.99.1
@@ -189,95 +128,25 @@ jobs:
         cache-key: ci-gateway-${{ matrix.profile }}-v4
     - name: Check the default gateway matcher dependency
       if: matrix.profile == 'default'
-      run: |
-        cargo tree --locked -p bitrouter -e normal,build --prefix none > host-tree.txt
-        if grep -Eq '^bitrouter-guardrails v' host-tree.txt; then
-          echo '::error::default service links the optional matcher'; exit 1
-        fi
+      run: bun .github/scripts/ci/dependencies.ts matcher
     - name: Check isolated production feature closures
-      shell: bash
       env:
         CARGO_TARGET_DIR: target/production-features
         PROFILE: ${{ matrix.profile }}
         FEATURES: ${{ matrix.production-features }}
-      run: |
-        while IFS= read -r PROFILE_FEATURES; do
-        # Keep dev-dependencies out of the production feature closure.
-        cargo check --locked -p bitrouter --no-default-features --features "$PROFILE_FEATURES" --bin bitrouter
-        cargo tree --locked -p bitrouter --no-default-features --features "$PROFILE_FEATURES" -e normal,build --prefix none > profile-tree.txt
-        # Only the minimal gateway distributions promise an h2-free
-        # production closure. Other features (such as otel-grpc) may need h2.
-        case "$PROFILE_FEATURES" in
-          ''|multi-instance)
-            if grep -Eq '^h2 v' profile-tree.txt; then
-              echo '::error::minimal HTTP/1 gateway profile pulled h2'; exit 1
-            fi ;;
-        esac
-        if grep -Eq '^agent-client-protocol[^ ]* v' profile-tree.txt; then
-          echo '::error::service feature pulled ACP'; exit 1
-        fi
-        cargo tree --locked -p bitrouter --no-default-features --features "$PROFILE_FEATURES" \
-          -e normal,build -i jsonschema --depth 1 --prefix none > profile-schema-owners.txt
-        if grep -Ev '^(jsonschema|bitrouter-registry) v' profile-schema-owners.txt; then
-          echo '::error::unexpected service schema validator owner'; exit 1
-        fi
-        case ",$PROFILE_FEATURES," in
-          *,mcp,*|*,server-tools,*) ;;
-          *) if grep -Eq '^(rmcp|process-wrap) v' profile-tree.txt; then
-               echo '::error::profile without MCP pulled its transport runtime'; exit 1
-             fi ;;
-        esac
-        case ",$PROFILE_FEATURES," in
-          *,otel-http,*|*,otel-grpc,*) ;;
-          *) if grep -Eq '^(opentelemetry[^ ]*|tracing-opentelemetry) v' profile-tree.txt; then
-               echo '::error::profile without OTLP pulled exporter dependencies'; exit 1
-             fi ;;
-        esac
-        case ",$PROFILE_FEATURES," in
-          *,otel-grpc,*) ;;
-          *) if grep -Eq '^tonic v' profile-tree.txt; then
-               echo '::error::profile without gRPC pulled tonic'; exit 1
-             fi ;;
-        esac
-        case ",$PROFILE_FEATURES," in
-          *,db-postgres,*|*,multi-instance,*) ;;
-          *) if grep -Eq '^sqlx-postgres v' profile-tree.txt; then
-               echo '::error::profile without PostgreSQL pulled its driver'; exit 1
-             fi ;;
-        esac
-        case ",$PROFILE_FEATURES," in
-          *,db-mysql,*) ;;
-          *) if grep -Eq '^sqlx-mysql v' profile-tree.txt; then
-               echo '::error::profile without MySQL pulled its driver'; exit 1
-             fi ;;
-        esac
-
-        done < <(jq -r '.[]' <<< "$FEATURES")
-
-        # Link each reduced profile independently of test dependencies.
-        case "$PROFILE" in
-          full) ;; # The full binary is linked by build-gateway.
-          minimal) cargo build --locked -p bitrouter --no-default-features --bin bitrouter ;;
-          default) cargo build --locked -p bitrouter --bin bitrouter ;;
-          shared) cargo build --locked -p bitrouter --no-default-features --features multi-instance,http2 --bin bitrouter ;;
-          grpc) cargo build --locked -p bitrouter --no-default-features --features otel-grpc --bin bitrouter ;;
-          *) exit 1 ;;
-        esac
-
+      run: bun .github/scripts/ci/dependencies.ts production
   build-gateway:
     name: build gateway (ubuntu-24.04, full)
     needs: changes
     if: needs.changes.outputs.gateway == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 90
-    defaults:
-      run:
-        shell: bash
     env:
       BITROUTER_BUILD_REVISION: ${{ github.sha }}
       CARGO_BUILD_JOBS: '1'
     steps:
     - uses: actions/checkout@v6
+    - uses: oven-sh/setup-bun@v2
     - uses: actions-rust-lang/setup-rust-toolchain@v1
       with:
         toolchain: 1.99.1
@@ -287,36 +156,16 @@ jobs:
     - uses: taiki-e/install-action@v2
       with:
         tool: nextest@0.9.114
-    - name: Validate the independent SDK consumer lockfile
-      run: cargo metadata --locked --manifest-path apps/bitrouter/tests/fixtures/sdk_consumer/Cargo.toml --format-version 1 > /dev/null
+    - name: Check the independent packaged SDK consumer
+      run: cargo check --locked --manifest-path apps/bitrouter/tests/fixtures/sdk_consumer/Cargo.toml --target-dir target/independent-sdk-consumers
     - name: Check gateway build and test dependency boundaries
-      run: |
-        for flags in '' '--no-default-features' '--no-default-features --features multi-instance,http2' '--all-features'; do
-          cargo tree --locked -p bitrouter $flags -e normal,build,dev --prefix none > service-tree.txt
-          if grep -E '^(bitrouter-bro|agent-client-protocol[^ ]*) v' service-tree.txt; then
-            echo '::error::The service test or build closure includes BRO/ACP'; exit 1
-          fi
-        done
-    - name: Build the independent ordered protocol SDK consumer
-      run: |
-        cargo build --locked \
-          --manifest-path apps/bitrouter/tests/fixtures/native_generate_content_ap/Cargo.toml \
-          --target-dir target/native-ap-sdk-consumer --bin native-ap-sdk-consumer
-        mkdir -p ci-artifacts
-        cp target/native-ap-sdk-consumer/debug/native-ap-sdk-consumer ci-artifacts/
-        rm -rf target/native-ap-sdk-consumer
+      run: bun .github/scripts/ci/dependencies.ts gateway
     - name: Build and archive the full gateway
-      run: bash .github/actions/test-archive/build.sh service
+      run: bun .github/scripts/ci/archives.ts build service
     - name: Build the behavior upstream fixture
-      run: |
-        cargo build --locked -p bitrouter-behavior-upstream
-        cp target/debug/bitrouter-behavior-upstream ci-artifacts/
+      run: bun .github/scripts/ci/archives.ts fixture
     - name: Record the artifact revision and checksums
-      run: |
-        cd ci-artifacts
-        printf '%s\n' "$GITHUB_SHA" > tests.sha
-        printf '%s\n' "$GITHUB_WORKSPACE" > tests.workspace
-        sha256sum -- service.tar.zst native-ap-sdk-consumer bitrouter-behavior-upstream > checksums.sha256
+      run: bun .github/scripts/ci/archives.ts record
     - uses: actions/upload-artifact@v4
       with:
         name: tests-service-ubuntu-24.04-${{ github.sha }}
@@ -336,6 +185,7 @@ jobs:
       BITROUTER_BUILD_REVISION: ${{ github.sha }}
     steps:
     - uses: actions/checkout@v6
+    - uses: oven-sh/setup-bun@v2
     - uses: actions-rust-lang/setup-rust-toolchain@v1
       with:
         toolchain: 1.99.1
@@ -343,7 +193,7 @@ jobs:
         cache-save-if: ${{ github.event_name != 'pull_request' }}
         cache-key: ci-bro-v3
     - name: Build the Linux BRO companion
-      run: bash .github/actions/test-archive/build.sh bro-companion
+      run: bun .github/scripts/ci/archives.ts build bro-companion
     - uses: actions/upload-artifact@v4
       with:
         name: tests-bro-companion-${{ github.sha }}
@@ -374,13 +224,11 @@ jobs:
             | (binary(=native_boundaries) & (test(=approved_shell_can_work_only_in_its_grant_without_bro_credentials) | test(=write_and_edit_publish_nested_file_before_checkpoint_confirmation) | test(=approval_is_bound_to_directory_identity_across_processes)))
             | (binary(=acp_serve) & test(=manager_eof_reaps_adapter_descendant_during_unanswered_prompt))
             | (binary(=invocation) & test(=renamed_bro_cannot_claim_the_official_receipt))
-    defaults:
-      run:
-        shell: bash
     env:
       BITROUTER_BUILD_REVISION: ${{ github.sha }}
     steps:
     - uses: actions/checkout@v6
+    - uses: oven-sh/setup-bun@v2
     - uses: actions-rust-lang/setup-rust-toolchain@v1
       with:
         toolchain: 1.99.1
@@ -389,30 +237,19 @@ jobs:
         cache-key: ci-bro-v3
     - name: Check BRO build and test dependency boundaries
       if: runner.os == 'Linux'
-      run: |
-        cargo tree --locked -p bitrouter-bro --all-features -e normal,build,dev --prefix none > bro-tree.txt
-        if grep -E '^(bitrouter|bitrouter-registry|bitrouter-guardrails|sea-orm(-[^ ]*)?|sqlx-(postgres|mysql)|axum|rmcp) v' bro-tree.txt; then
-          echo '::error::BRO builds gateway implementation dependencies'; exit 1
-        fi
+      run: bun .github/scripts/ci/dependencies.ts bro
     - uses: taiki-e/install-action@v2
       with:
         tool: nextest@0.9.114
     - name: Build the BRO test executables
-      run: bash .github/actions/test-archive/build.sh bro
+      run: bun .github/scripts/ci/archives.ts build bro
     - name: Provision the Linux workspace sandbox
       if: runner.os == 'Linux'
       run: bash .github/scripts/ci-bro-sandbox.sh
     - name: Run the BRO suite
       env:
         FILTER: ${{ matrix.filter }}
-      run: |
-        if [[ "$RUNNER_OS" == Linux ]]; then
-          export BRO_TEST_REQUIRE_WORKSPACE_SANDBOX=1
-          bash .github/scripts/ci-test.sh bro --test-threads 2
-        else
-          bash .github/scripts/ci-test.sh bro --test-threads 2 -E "$FILTER"
-        fi
-
+      run: bun .github/scripts/ci/nextest.ts bro
   test-native-gateway:
     name: build and test gateway (${{ matrix.os }})
     needs: changes
@@ -436,13 +273,11 @@ jobs:
             | test(=policy_source::files_tests::current_source_history_cas_and_exact_rollback)
             | test(=db::tests::relative_sqlite_urls_anchor_to_config_home_and_preserve_queries)
             | (binary(=invocation) & test(=gateway_help_and_status_use_the_service_identity))
-    defaults:
-      run:
-        shell: bash
     env:
       BITROUTER_BUILD_REVISION: ${{ github.sha }}
     steps:
     - uses: actions/checkout@v6
+    - uses: oven-sh/setup-bun@v2
     - uses: actions-rust-lang/setup-rust-toolchain@v1
       with:
         toolchain: 1.99.1
@@ -453,20 +288,17 @@ jobs:
       with:
         tool: nextest@0.9.114
     - name: Build the native gateway test executables
-      run: bash .github/actions/test-archive/build.sh service
+      run: bun .github/scripts/ci/archives.ts build service
     - name: Exercise native gateway behavior
       env:
         FILTER: ${{ matrix.filter }}
-      run: bash .github/scripts/ci-test.sh service --test-threads 2 -E "$FILTER"
+      run: bun .github/scripts/ci/nextest.ts native
 
   test-gateway:
     name: test gateway (ubuntu-24.04, full)
     needs: [build-gateway, build-bro-companion]
     runs-on: ubuntu-24.04
     timeout-minutes: 60
-    defaults:
-      run:
-        shell: bash
     services:
       postgres:
         image: postgres:17
@@ -488,6 +320,7 @@ jobs:
           --health-interval 5s --health-timeout 5s --health-retries 30
     steps:
     - uses: actions/checkout@v6
+    - uses: oven-sh/setup-bun@v2
     - id: archives
       uses: ./.github/actions/test-archive
       with:
@@ -495,54 +328,35 @@ jobs:
         platform: ubuntu-24.04
         bro-companion: 'true'
     - name: Run the all-feature gateway module tests
-      run: bash .github/scripts/ci-test.sh service --test-threads 4 -E 'kind(lib) | kind(bin)'
+      run: bun .github/scripts/ci/nextest.ts modules
     - name: Run the all-feature gateway integration tests
       if: "!cancelled() && steps.archives.outcome == 'success'"
-      run: bash .github/scripts/ci-test.sh service --test-threads 2 -E 'kind(test)'
+      run: bun .github/scripts/ci/nextest.ts integration
     - uses: actions/setup-node@v4
       if: "!cancelled()"
       with:
         node-version: '22.19.0'
-    - uses: oven-sh/setup-bun@v2
-      if: "!cancelled()"
     - name: Run deterministic client behavior tests
       if: "!cancelled() && steps.archives.outcome == 'success'"
       env:
         BITROUTER_TEST_GATEWAY_BINARY: ${{ github.workspace }}/target/debug/bitrouter
         BITROUTER_TEST_BEHAVIOR_UPSTREAM: ${{ github.workspace }}/ci-artifacts/bitrouter-behavior-upstream
-      run: |
-        chmod +x "$BITROUTER_TEST_BEHAVIOR_UPSTREAM"
-        bun install --frozen-lockfile --ignore-scripts
-        export BITROUTER_TEST_NODE="$(command -v node)"
-        bun run test:behavior
+      run: bun .github/scripts/ci/behavior.ts deterministic
     - name: Install the BRO process-test sandbox
       id: sandbox
       if: "!cancelled() && steps.archives.outcome == 'success'"
       run: bash .github/scripts/ci-bro-sandbox.sh
     - name: Run gateway routing through the BRO harness
       if: "!cancelled() && steps.sandbox.outcome == 'success'"
-      run: bash .github/scripts/ci-test.sh service --run-ignored only -E 'binary(=product_process)'
-    - name: Verify ordered native JSON and SSE with the independent AP SDK
-      if: "!cancelled() && steps.archives.outcome == 'success'"
-      env:
-        BITROUTER_NATIVE_AP_CLIENT: ${{ github.workspace }}/ci-artifacts/native-ap-sdk-consumer
-      run: |
-        bash .github/scripts/ci-test.sh service --run-ignored only --test-threads 1 \
-          -E 'kind(lib) & test(=tenancy::tests::execution::receipts::ordered::generate_content_native::boundaries::process_consumer::native_generate_content_actual_ap_sdk_consumer_keeps_original_tokens_json_sse_h1_h2)'
+      run: bun .github/scripts/ci/nextest.ts routing
     - name: Verify gateway behavior against PostgreSQL
       if: "!cancelled() && steps.archives.outcome == 'success'"
-      run: bash .github/scripts/ci-test.sh database postgres
+      run: bun .github/scripts/ci/nextest.ts postgres
     - name: Verify gateway behavior against MySQL
       if: "!cancelled() && steps.archives.outcome == 'success'"
       env:
         MYSQL_CONTAINER: ${{ job.services.mysql.id }}
-      run: |
-        docker exec -i -e MYSQL_PWD=fixture-password "$MYSQL_CONTAINER" mysql --user=root <<'SQL'
-        SET GLOBAL log_bin_trust_function_creators = 1;
-        GRANT ALL PRIVILEGES ON `bitrouter\_schema\_%`.* TO 'fixture'@'%';
-        GRANT ALL PRIVILEGES ON `bitrouter\_eval\_%`.* TO 'fixture'@'%';
-        SQL
-        bash .github/scripts/ci-test.sh database mysql
+      run: bun .github/scripts/ci/nextest.ts mysql
     - uses: actions/upload-artifact@v4
       if: always()
       with:
@@ -563,50 +377,20 @@ jobs:
     - uses: taiki-e/install-action@v2
       with:
         tool: nextest@0.9.114
-    - run: |
-        cargo nextest run --locked --workspace --exclude bitrouter --exclude bitrouter-bro \
-          --all-features --retries 0 --no-fail-fast --no-tests fail
+    - run: cargo nextest run --locked --workspace --exclude bitrouter --exclude bitrouter-bro --all-features --retries 0 --no-fail-fast --no-tests fail
   feature-isolation:
     name: public-library-boundaries
     runs-on: ubuntu-latest
     steps:
     - uses: actions/checkout@v6
+    - uses: oven-sh/setup-bun@v2
     - uses: actions-rust-lang/setup-rust-toolchain@v1
     - name: verify SDK without HTTP/2
-      run: |
-        # Check production before test dependencies can enable HTTP/2.
-        cargo check --locked -p bitrouter-sdk --no-default-features --lib
-        cargo check --all-targets --locked -p bitrouter-sdk --no-default-features --test transport_protocol
+      run: bun .github/scripts/ci/dependencies.ts sdk-no-http2
     - name: contracts, registry and client build independently
-      run: |
-        cargo check --all-targets -p bitrouter-registry --all-features
-        cargo check --all-targets -p bitrouter-ai
-        cargo check --all-targets -p bitrouter-ai --all-features
-        cargo check --all-targets -p bitrouter-sdk
-        cargo check --all-targets -p bitrouter-sdk --all-features
-        cargo check --all-targets -p bitrouter-guardrails --all-features
+      run: bun .github/scripts/ci/dependencies.ts library-builds
     - name: inspect isolated production dependency closures
-      shell: bash
-      run: |
-        # Successful checks above prove package membership. Inspect forward
-        # trees: an unknown inverted dependency must not count as evidence.
-        for flags in '' '--no-default-features' '--all-features'; do
-          cargo tree --locked -p bitrouter-ai $flags -e normal,build --prefix none > ai-tree.txt
-          if grep -Eq '^(axum|axum-core|hyper|hyper-util) v' ai-tree.txt; then
-            echo '::error::AI contracts pulled HTTP framework dependencies'; exit 1
-          fi
-          if grep -Eq '^(bitrouter(-sdk|-bro|-build|-update)?|reqwest|tokio(-[^ ]*)?|sea-orm(-[^ ]*)?|sqlx(-[^ ]*)?|opentelemetry[^ ]*|tracing-opentelemetry|agent-client-protocol[^ ]*|rmcp) v' ai-tree.txt; then
-            echo '::error::AI public contracts pulled runtime dependencies'; exit 1
-          fi
-          cargo tree --locked -p bitrouter-sdk $flags -e normal,build --prefix none > sdk-tree.txt
-          if grep -Eq '^(bitrouter(-bro|-build|-update)?|axum|sea-orm(-[^ ]*)?|sqlx(-[^ ]*)?|opentelemetry[^ ]*|tracing-opentelemetry|agent-client-protocol[^ ]*|rmcp) v' sdk-tree.txt; then
-            echo '::error::HTTP SDK pulled service, execution or UI dependencies'; exit 1
-          fi
-        done
-        cargo tree --locked -p bitrouter-guardrails --all-features -e normal,build --prefix none > guardrails-tree.txt
-        if grep -Eq '^(bitrouter(-sdk)?|axum|opentelemetry[^ ]*) v' guardrails-tree.txt; then
-          echo '::error::matcher depends on its host implementation'; exit 1
-        fi
+      run: bun .github/scripts/ci/dependencies.ts libraries
     needs: changes
     if: needs.changes.outputs.shared == 'true'
   sdk-public-api:
@@ -614,130 +398,25 @@ jobs:
     runs-on: ubuntu-latest
     steps:
     - uses: actions/checkout@v6
+    - uses: oven-sh/setup-bun@v2
     - name: read the pins
       id: pin
-      shell: bash
-      run: |
-        pins=crates/bitrouter-sdk/public-api.pins
-        for key in toolchain tool; do
-          value="$(sed -n "s/^$key=//p" "$pins" | tr -d '[:space:]')"
-          if [[ -z "$value" ]]; then
-            echo "::error::$pins has no '$key=' line"; exit 1
-          fi
-          echo "$key=$value" >> "$GITHUB_OUTPUT"
-        done
+      run: bun .github/scripts/ci/public-api.ts pins
     - uses: actions-rust-lang/setup-rust-toolchain@v1
       with:
         toolchain: stable
         cache: false
     - name: install the pinned cargo-public-api
-      run: cargo install --locked "${{ steps.pin.outputs.tool }}"
+      env:
+        TOOL: ${{ steps.pin.outputs.tool }}
+      run: bun .github/scripts/ci/tooling.ts install-api
     - uses: actions-rust-lang/setup-rust-toolchain@v1
       with:
         toolchain: ${{ steps.pin.outputs.toolchain }}
     - name: verify public contract and client surfaces
-      shell: bash
-      run: |
-        for package in bitrouter-ai bitrouter-sdk; do
-          listing="$RUNNER_TEMP/$package-public-api.txt"
-          cargo "+${{ steps.pin.outputs.toolchain }}" public-api \
-            -p "$package" --all-features --simplified > "$listing"
-          # --simplified excludes foreign blanket impls rustdoc attaches to
-          # every type. Real authored fields and bounds remain in the listing.
-          if [[ "$package" == bitrouter-ai ]]; then
-            sentinels=(
-              'pub enum bitrouter_ai::stream::ProtocolEnd'
-              'pub struct bitrouter_ai::stream::ServerEvent<T>'
-              'pub const bitrouter_ai::control::SPEC_VERSION'
-              'pub struct bitrouter_ai::tenancy::resources::ResourcePut'
-              'pub struct bitrouter_ai::tenancy::admission::AdmissionProfile'
-              'pub enum bitrouter_ai::tenancy::admission::AdmissionMode'
-              'pub struct bitrouter_ai::tenancy::profile_observation::AdmissionProfileObservationCapabilitiesV1'
-              'pub struct bitrouter_ai::tenancy::profile_observation::AdmissionProfileObservationRequestV1'
-              'pub struct bitrouter_ai::tenancy::profile_observation::AdmissionProfileObservationSnapshotV1'
-              'pub struct bitrouter_ai::tenancy::profile_observation::ProfileObservationV1'
-              'pub enum bitrouter_ai::tenancy::resources::Definition'
-              'pub struct bitrouter_ai::tenancy::resources::ResourceCapabilities'
-              'pub struct bitrouter_ai::tenancy::generation_defaults::CanonicalGenerationDefaultsV1'
-              'pub struct bitrouter_ai::tenancy::generation_defaults::GenerationDefaultsEnvelope'
-              'pub enum bitrouter_ai::tenancy::generation_defaults::ConfigurationDefaults'
-              'bitrouter_ai::tenancy::ordered::OrderedDispatchBinding::with_generation_defaults_envelope'
-              'pub struct bitrouter_ai::tenancy::resources::ResourceStatus'
-              'pub struct bitrouter_ai::tenancy::execution::ExecutionReceipt'
-              'pub enum bitrouter_ai::tenancy::execution::Dispatch'
-              'pub struct bitrouter_ai::tenancy::ordered::AcceptedSelection'
-              'pub struct bitrouter_ai::tenancy::usage_evidence::ExecutionUsageEvidence'
-              'pub struct bitrouter_ai::protocol::chat_completions::ChatRequest'
-              'pub struct bitrouter_ai::gateway::ModelsResponse'
-              'pub struct bitrouter_ai::control::reload::ReloadInput'
-              'pub struct bitrouter_ai::control::requests::RequestFilters'
-              'pub struct bitrouter_ai::control::status::StatusReport'
-              'pub enum bitrouter_ai::control::action::Action'
-              'pub struct bitrouter_ai::control::error::ErrorEnvelope'
-              'pub struct bitrouter_ai::eval::EvalSubject'
-              'pub struct bitrouter_ai::eval::AdmissionOutcome'
-            )
-            forbidden='bitrouter_ai::(axum|wire|event|observe|extension|error|core|harness)(::|[ {]|$)|protocol::mcp_skills::|tenancy::private_adapter::|ReasoningEffortConfig|axum_core::|http::|futures_core::|ExtensionApi|NativeExecutionControl|NativePrivateContextRuntime|CommitGate|VerifiedBatch|CheckpointBatchExt|HarnessManifestExt|ClientMessageExt|ToolResultLimitsExt|::capture_cache|::commitment\(|ToolResultOutput::(from_untyped_value|to_provider_string)|DataContent::(to_url|from_url)|Source::synthesize_id|GenerationParams::(extras_for_protocol|extra_value_for_protocol)|Prompt::required_capabilities|ModelTokenLimits::output_reservation_covers_model|NativeRoute::requires_input_count|Limits::within|Capabilities::negotiate|bitrouter::|bitrouter_sdk::|reqwest::|tokio::|sea_orm|sqlx|opentelemetry|tracing_subscriber|agent_client_protocol|rmcp::'
-          else
-            sentinels=(
-              'pub struct bitrouter_sdk::gateway::GatewayClient'
-              'bitrouter_sdk::gateway::GatewayClient::chat_reply'
-              'bitrouter_sdk::gateway::GatewayClient::tenant'
-              'pub struct bitrouter_sdk::gateway::tenancy::TenantGateway'
-              "bitrouter_sdk::gateway::tenancy::TenantGateway<'_>::with_anthropic_beta"
-              "bitrouter_sdk::gateway::tenancy::ordered::OrderedTenantGateway<'_>::with_anthropic_beta"
-              "bitrouter_sdk::gateway::tenancy::ordered::OrderedTenantGateway<'_>::with_generation_defaults_envelope"
-              'bitrouter_sdk::tenancy::TenancyClient::put_resource'
-              'bitrouter_sdk::tenancy::TenancyClient::execution'
-              'bitrouter_sdk::tenancy::TenancyClient::resource_capabilities'
-              'bitrouter_sdk::tenancy::TenancyClient::admission_profile_observation_capabilities'
-              'bitrouter_sdk::tenancy::TenancyClient::observe_admission_profiles'
-              'bitrouter_sdk::tenancy::TenancyClient::usage_evidence'
-              'bitrouter_sdk::gateway::GatewayClient::chat_completions'
-              'bitrouter_sdk::gateway::GatewayClient::chat_reply_with_correlation'
-              'bitrouter_sdk::gateway::GatewayClient::stream_responses'
-              'pub struct bitrouter_sdk::control::ControlClient'
-              'bitrouter_sdk::control::ControlClient::reload'
-              'bitrouter_sdk::control::ControlClient::operation'
-              'bitrouter_sdk::gateway::GatewayClient::submit_eval_result'
-              'bitrouter_sdk::gateway::GatewayClient::eval_snapshot'
-            )
-            forbidden='bitrouter::|axum|sea_orm|sqlx|opentelemetry|tracing_subscriber|agent_client_protocol|rmcp::|tokio_tungstenite|tungstenite::'
-          fi
-          for sentinel in "${sentinels[@]}"; do
-            if ! grep -qF "$sentinel" "$listing"; then
-              echo "::error::$package public API listing is missing '$sentinel'"
-              exit 1
-            fi
-          done
-          if hits="$(grep -niE "$forbidden" "$listing")"; then
-            echo "::error::runtime ownership leaked into $package's public API"
-            printf '%s\n' "$hits"
-            exit 1
-          fi
-          # A public re-export can hide its foreign origin in the listing.
-          # Consumers import each contract from its owning public module.
-          if hits="$(grep -rnE '^[[:space:]]*pub use[[:space:]]' "crates/$package/src/")"; then
-            echo "::error::$package contains a public forwarding export"
-            printf '%s\n' "$hits"
-            exit 1
-          fi
-          crate_name="${package//-/_}"
-          # Authored conversion impls can render primitive paths such as
-          # u64::from. These are built-in types, not external crate roots.
-          primitives='bool|char|str|[ui](8|16|32|64|128|size)|f(16|32|64|128)'
-          grep -oE '\b[a-z_][a-z0-9_]*(::[a-zA-Z_][a-zA-Z0-9_]*)+' "$listing" \
-            | cut -d: -f1 | sort -u \
-            | grep -vxE "$crate_name|core|std|alloc|$primitives" > "$RUNNER_TEMP/$package-public-api-deps.txt"
-          diff -u \
-            <(grep -v '^#' "crates/$package/public-api-deps.txt") \
-            "$RUNNER_TEMP/$package-public-api-deps.txt"
-        done
-        cargo "+${{ steps.pin.outputs.toolchain }}" public-api \
-          -p bitrouter-ai --no-default-features --simplified > "$RUNNER_TEMP/ai-default-public-api.txt"
-        if grep -nE 'axum::|axum_core::|http::|futures_core::|tokio::|reqwest::' "$RUNNER_TEMP/ai-default-public-api.txt"; then
-          echo '::error::AI API leaked HTTP/runtime bindings'; exit 1
-        fi
+      env:
+        TOOLCHAIN: ${{ steps.pin.outputs.toolchain }}
+      run: bun .github/scripts/ci/public-api.ts verify
     needs:
     - changes
     if: needs.changes.outputs.shared == 'true'
@@ -746,20 +425,14 @@ jobs:
     runs-on: ubuntu-latest
     steps:
     - uses: actions/checkout@v6
+    - uses: oven-sh/setup-bun@v2
     - uses: actions-rust-lang/setup-rust-toolchain@v1
     - name: registry source is valid
       run: cargo run -p dist-helper -- registry validate
     - name: generated dist is up to date
       run: cargo run -p dist-helper -- check
     - name: no deprecated/unsound yaml parser in the graph
-      run: |
-        for crate in serde_yaml serde_yml; do
-          if cargo tree -i "$crate" 2>/dev/null | grep -q "^$crate"; then
-            echo "::error::$crate must not be in the dependency graph (RUSTSEC: deprecated/unsound)"
-            cargo tree -i "$crate"
-            exit 1
-          fi
-        done
+      run: bun .github/scripts/ci/dependencies.ts yaml
     needs:
     - changes
     if: needs.changes.outputs.gateway == 'true' || needs.changes.outputs.registry == 'true'
@@ -768,15 +441,13 @@ jobs:
     runs-on: ubuntu-latest
     steps:
     - uses: actions/checkout@v6
+    - uses: oven-sh/setup-bun@v2
     - uses: actions-rust-lang/setup-rust-toolchain@v1
       with:
         toolchain: '1.93'
-    - shell: bash
-      env:
+    - env:
         CARGO_ARGS: ${{ needs.changes.outputs.cargo-args }}
-      run: |
-        read -r -a packages <<< "$CARGO_ARGS"
-        cargo check "${packages[@]}" --all-features
+      run: bun .github/scripts/ci/tooling.ts msrv
     needs:
     - changes
     if: needs.changes.outputs.cargo-args != ''
@@ -787,13 +458,11 @@ jobs:
       RUSTDOCFLAGS: -D warnings
     steps:
     - uses: actions/checkout@v6
+    - uses: oven-sh/setup-bun@v2
     - uses: actions-rust-lang/setup-rust-toolchain@v1
-    - shell: bash
-      env:
+    - env:
         CARGO_ARGS: ${{ needs.changes.outputs.cargo-args }}
-      run: |
-        read -r -a packages <<< "$CARGO_ARGS"
-        cargo doc "${packages[@]}" --all-features --no-deps
+      run: bun .github/scripts/ci/tooling.ts doc
     needs:
     - changes
     if: needs.changes.outputs.cargo-args != ''
@@ -802,13 +471,11 @@ jobs:
     runs-on: ubuntu-latest
     steps:
     - uses: actions/checkout@v6
+    - uses: oven-sh/setup-bun@v2
     - uses: actions-rust-lang/setup-rust-toolchain@v1
-    - shell: bash
-      env:
+    - env:
         CARGO_ARGS: ${{ needs.changes.outputs.cargo-args }}
-      run: |
-        read -r -a packages <<< "$CARGO_ARGS"
-        cargo test --doc "${packages[@]}" --all-features
+      run: bun .github/scripts/ci/tooling.ts doctest
     needs:
     - changes
     if: needs.changes.outputs.cargo-args != ''
@@ -836,19 +503,11 @@ jobs:
     - doctest
     runs-on: ubuntu-24.04
     steps:
+    - uses: actions/checkout@v6
+      with:
+        persist-credentials: false
+    - uses: oven-sh/setup-bun@v2
     - name: Require selected checks and reject failed or cancelled dependencies
       env:
         RESULTS: ${{ toJSON(needs) }}
-      run: |
-        jq -e '
-          def passed($jobs): . as $needs | all($jobs[]; $needs[.].result == "success");
-          .changes.outputs as $paths |
-          passed(["changes", "repository-hygiene", "fmt", "agent-plugin"]) and
-          all(.[]; .result == "success" or .result == "skipped") and
-          (if $paths.bro == "true" or $paths.gateway == "true" then
-             passed(["clippy", "msrv", "doc", "doctest"]) else true end) and
-          (if $paths.bro == "true" then passed(["test-bro"]) else true end) and
-          (if $paths.gateway == "true" then passed(["build-gateway-features", "build-gateway", "build-bro-companion", "test-gateway", "test-native-gateway"]) else true end) and
-          (if $paths.shared == "true" then passed(["test-libraries", "feature-isolation", "sdk-public-api"]) else true end) and
-          (if $paths.gateway == "true" or $paths.registry == "true" then passed(["dist"]) else true end)
-        ' <<< "$RESULTS"
+      run: bun .github/scripts/ci/jobs.ts aggregate

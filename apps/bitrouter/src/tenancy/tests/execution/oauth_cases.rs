@@ -347,7 +347,7 @@ impl Harness {
     async fn reopen(&mut self) -> Result<()> {
         let revision = self
             .headers
-            .get("bitrouter-execution-revision")
+            .get("x-test-execution-revision")
             .context("retained execution revision")?
             .to_str()?
             .try_into()?;

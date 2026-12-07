@@ -23,6 +23,7 @@ pub(super) fn identity(fixture: &Fixture, route: ResourceRef, id: &str) -> Resul
         execution: id.try_into()?,
         correlation: "recovered-correlation".try_into()?,
         revision: "recovered-configuration".try_into()?,
+        named: false,
         ordered: Some((
             AcceptedSelection {
                 generation_defaults_digest: None,

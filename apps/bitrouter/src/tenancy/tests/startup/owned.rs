@@ -354,22 +354,14 @@ async fn isolation_case(url: &str, rows: usize) -> Result<()> {
             .map_err(failure)?;
         ensure!(selected.tenant_id == healthy_tenant && selected.revision_id == revisions[1]);
         service.dispatch_test_ready.store(true, Ordering::Release);
-        let state = service.current().map_err(failure)?;
-        let binding = service.capability_document(&state)
-            .map_err(|code| failure(code.into()))?
-            .bind(revisions[1].clone(), "healthy-owned-correlation".try_into()?)
-            .context("binding healthy neighboring strict inference")?;
-        let object = serde_json::to_value(binding)?;
-        let mut request = axum::http::Request::post("/v1/chat/completions")
+        let request = axum::http::Request::post("/v1/chat/completions")
+            .header("x-test-execution-revision", revisions[1].as_str())
+            .header("x-test-correlation-id", "healthy-owned-correlation")
             .header("content-type", "application/json")
             .header("authorization", format!("Bearer {}", healthy.secret.as_deref().context("healthy token")?))
             .body(axum::body::Body::from(serde_json::to_vec(&serde_json::json!({
                 "model":"owned-healthy-model","messages":[{"role":"user","content":"healthy-owned-request"}]
             }))?))?;
-        for (name, value) in object.as_object().context("dispatch binding")? {
-            request.headers_mut().insert(axum::http::HeaderName::from_bytes(name.as_bytes())?,
-                value.as_str().context("binding text")?.parse()?);
-        }
         let gateway = axum::Router::new().fallback(|| async { axum::http::StatusCode::NOT_FOUND })
             .layer(axum::middleware::from_fn_with_state(service.clone(), crate::tenancy::http::dispatch));
         let response = tokio::time::timeout(std::time::Duration::from_secs(10),

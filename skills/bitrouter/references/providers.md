@@ -288,7 +288,7 @@ models:
     upstream_id: "opencode-go/glm-5.1"
 ```
 
-For richer routing (priority chains, splits), check the v1 docs at <https://bitrouter.ai> — the schema is richer than what was previously documented in the agent-skills repo.
+See [adaptive routing](adaptive-routing.md) for routed selectors and policy examples. Validate the configuration with `bitrouter config validate`.
 
 ## MCP servers
 

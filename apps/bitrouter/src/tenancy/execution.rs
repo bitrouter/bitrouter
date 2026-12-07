@@ -19,9 +19,8 @@ use bitrouter_ai::{
             AttemptId, CorrelationId, CredentialId, ExecutionId, InstallationId, InstanceId,
             PrincipalId, RevisionId, TenantId,
         },
-        operation::{DispatchBinding, DispatchState, ErrorCode},
-        ordered::{OrderedCandidateSelection, OrderedDispatchBinding},
-        validation::Validate,
+        operation::{DispatchState, ErrorCode},
+        ordered::OrderedCandidateSelection,
     },
     types::ApiProtocol,
 };
@@ -44,15 +43,9 @@ pub(super) mod generation_defaults;
 mod google_chat;
 pub(crate) mod http_continuation;
 pub(crate) mod lifecycle;
-mod native_controls;
 mod oauth;
 mod operational;
-pub(crate) mod private_adapter;
 mod profile;
-pub(crate) const BLOCK_LINK_HEADER: &str = "bitrouter-capture-link";
-pub(crate) const SELECTION_HEADER: &str = "bitrouter-candidate-selection";
-#[cfg(test)]
-mod tests;
 
 /// Authenticated ingress identity. The tenant and principal come only from the
 /// current credential record, never from caller-controlled headers or JSON.
@@ -65,8 +58,7 @@ pub(crate) struct Submission {
     principal: PrincipalId,
     credential: CredentialId,
     binding: DispatchIdentity,
-    configuration_defaults: bitrouter_ai::tenancy::generation_defaults::ConfigurationDefaults,
-    generate_content: Option<crate::gateway::pipeline::types::generate_content::Input>,
+    named: bool,
     deadline: deadline::Deadline,
     cancelled: tokio_util::sync::CancellationToken,
 }
@@ -80,39 +72,9 @@ struct DispatchIdentity {
     execution_revision: RevisionId,
     correlation_id: CorrelationId,
     selection: Option<OrderedCandidateSelection>,
-    catalog_selection: Option<bitrouter_ai::tenancy::catalog::CatalogSelectionRequestV1>,
-    native_controls: bool,
 }
 
 impl Submission {
-    pub(in crate::tenancy) fn has_ordered_selection(&self) -> bool {
-        self.binding.selection.is_some()
-    }
-
-    pub(crate) fn validate_http_input(
-        &self,
-        input: &crate::gateway::pipeline::types::PipelineInput,
-    ) -> Result<(), Failure> {
-        if let crate::gateway::pipeline::types::PipelineInput::GenerateContent(input) = input {
-            if !self
-                .generate_content
-                .as_ref()
-                .is_some_and(|own| own.same_original(input))
-                || !input.cache_allowed(self.binding.native_controls)
-            {
-                return Err(ErrorCode::CapabilityMismatch.into());
-            }
-            return Ok(());
-        }
-        if self.binding.selection.is_some() {
-            native_controls::validate_input(
-                input.generation_prompt(),
-                self.binding.native_controls,
-            )
-            .map_err(Failure::from)?;
-        }
-        Ok(())
-    }
     #[cfg(test)]
     pub(in crate::tenancy) fn narrow_deadline_for_test(
         mut self,
@@ -148,6 +110,7 @@ pub(crate) struct TenantExecution {
     #[cfg(feature = "eval-publication")]
     observation: std::sync::OnceLock<Arc<super::eval::observation::RequiredObservation>>,
     receipt: std::sync::OnceLock<Arc<super::receipts::owner::Owner>>,
+    named_output: std::sync::OnceLock<Arc<super::executions::output::OutputChannel>>,
     receipt_ticket: std::sync::OnceLock<lifecycle::AdmissionTicket>,
 }
 
@@ -211,8 +174,6 @@ impl Service {
         guard.check(&submission.authority, |view| {
             let state = view.facts();
             if !self.dispatch_ready(state)
-                || (submission.binding.native_controls
-                    && !self.execution_settings.ordered_native_controls)
                 || (submission.binding.selection.is_some() && !self.ordered_dispatch_ready(state))
                 || submission.binding.installation_id != state.installation
                 || submission.binding.instance_id != self.instance
@@ -292,66 +253,125 @@ impl Service {
             .map_err(Failure::from)
     }
 
-    pub(crate) async fn submission(&self, headers: &HeaderMap) -> Result<Submission, Failure> {
-        self.submission_with_intent(headers, super::authority::live::DependencyIntent::Fresh)
-            .await
-    }
-
-    async fn submission_with_intent(
+    pub(super) async fn native_submission(
         &self,
         headers: &HeaderMap,
-        preparation: super::authority::live::DependencyIntent,
+        accepts_api_key: bool,
     ) -> Result<Submission, Failure> {
-        let binding = dispatch_binding(headers)?;
-        if let Some(selection) = &binding.selection {
-            if selection.candidate_indices.len()
-                > usize::from(self.execution_settings.ordered_attempt_limit)
-            {
-                return Err(ErrorCode::CapacityExceeded.into());
+        let token = if accepts_api_key && let Some(key) = one_header(headers, "x-api-key")? {
+            if headers.contains_key("authorization") {
+                return Err(ErrorCode::InvalidRequest.into());
             }
-            if headers.contains_key(BLOCK_LINK_HEADER) {
-                return Err(ErrorCode::CapabilityMismatch.into());
-            }
-        }
-        if headers.contains_key("x-api-key")
-            || headers.contains_key("bitrouter-tenant-id")
+            key
+        } else {
+            super::http::bearer(headers)?
+        };
+        if headers.contains_key("bitrouter-tenant-id")
             || headers.contains_key("bitrouter-principal-id")
         {
             return Err(ErrorCode::InvalidRequest.into());
         }
-        let authorization = one_header(headers, "authorization")?
-            .ok_or_else(|| Failure::from(ErrorCode::Unauthorized))?;
-        let (scheme, token) = authorization
-            .split_once(' ')
-            .ok_or_else(|| Failure::from(ErrorCode::Unauthorized))?;
-        if !scheme.eq_ignore_ascii_case("bearer")
-            || token.is_empty()
-            || token.bytes().any(|b| b.is_ascii_whitespace())
-        {
-            return Err(ErrorCode::Unauthorized.into());
+        #[cfg(test)]
+        if headers.contains_key("x-test-execution-revision") {
+            return self.test_submission(token, headers).await;
         }
+        self.submission_for_binding(token, None, super::authority::live::DependencyIntent::Fresh)
+            .await
+    }
+
+    #[cfg(test)]
+    pub(in crate::tenancy) async fn submission(
+        &self,
+        headers: &HeaderMap,
+    ) -> Result<Submission, Failure> {
+        let token = super::http::bearer(headers)?;
+        self.test_submission(token, headers).await
+    }
+
+    #[cfg(test)]
+    async fn test_submission(
+        &self,
+        token: &str,
+        headers: &HeaderMap,
+    ) -> Result<Submission, Failure> {
+        let state = self.current()?;
+        let revision = one_header(headers, "x-test-execution-revision")?
+            .ok_or(ErrorCode::InvalidRequest)?
+            .try_into()
+            .map_err(|_| ErrorCode::InvalidRequest)?;
+        let correlation = one_header(headers, "x-test-correlation-id")?
+            .unwrap_or("same-correlation")
+            .try_into()
+            .map_err(|_| ErrorCode::InvalidRequest)?;
+        self.submission_for_binding(
+            token,
+            Some(DispatchIdentity {
+                installation_id: state.installation.clone(),
+                instance_id: self.instance.clone(),
+                capability_revision: self.capability_revision(&state)?,
+                execution_revision: revision,
+                correlation_id: correlation,
+                selection: None,
+            }),
+            super::authority::live::DependencyIntent::Fresh,
+        )
+        .await
+    }
+
+    async fn submission_for_binding(
+        &self,
+        token: &str,
+        binding: Option<DispatchIdentity>,
+        preparation: super::authority::live::DependencyIntent,
+    ) -> Result<Submission, Failure> {
         let authenticated = self
-            .authenticate_with_reuse(
+            .authenticate_token(
                 token,
                 preparation == super::authority::live::DependencyIntent::Fresh,
+                binding.is_none(),
             )
             .await?;
-        let (tenant, principal, credential) = self
+        let (tenant, principal, credential, binding) = self
             .authority
             .read()
             .map_err(Failure::from)?
             .check(&authenticated.lease, |view| {
-                let credential = view.facts().credential(&authenticated.caller, Utc::now())?;
+                let state = view.facts();
+                let credential = state.credential(&authenticated.caller, Utc::now())?;
+                let tenant = &credential.tenant;
+                let binding = match binding {
+                    Some(binding) => binding,
+                    None => {
+                        if !state
+                            .effective(&authenticated.caller, tenant, Utc::now())?
+                            .permits(Permission::ExecutionSubmit)
+                        {
+                            return Err(ErrorCode::Forbidden);
+                        }
+                        let execution_revision = self
+                            .default_execution_revision(state, tenant)
+                            .ok_or(ErrorCode::NotFound)?;
+                        DispatchIdentity {
+                            installation_id: state.installation.clone(),
+                            instance_id: self.instance.clone(),
+                            capability_revision: self.capability_revision(state)?,
+                            execution_revision,
+                            correlation_id: uuid::Uuid::new_v4()
+                                .to_string()
+                                .try_into()
+                                .map_err(|_| ErrorCode::AuthorityUnavailable)?,
+                            selection: None,
+                        }
+                    }
+                };
                 Ok((
-                    credential.tenant.clone(),
+                    tenant.clone(),
                     credential.principal.clone(),
                     credential.id.clone(),
+                    binding,
                 ))
             })
             .map_err(Failure::from)?;
-        if headers.contains_key(BLOCK_LINK_HEADER) {
-            return Err(ErrorCode::CapabilityMismatch.into());
-        }
         let submission = Submission {
             caller: authenticated.caller,
             authority: authenticated.lease,
@@ -360,9 +380,7 @@ impl Service {
             principal,
             credential,
             binding,
-            configuration_defaults:
-                bitrouter_ai::tenancy::generation_defaults::ConfigurationDefaults::Apply,
-            generate_content: None,
+            named: false,
             deadline: self.submission_deadline(),
             cancelled: tokio_util::sync::CancellationToken::new(),
         };
@@ -371,15 +389,153 @@ impl Service {
         Ok(submission)
     }
 
+    fn default_execution_revision(
+        &self,
+        state: &Snapshot,
+        tenant: &TenantId,
+    ) -> Option<RevisionId> {
+        state
+            .active_configurations
+            .get(tenant)
+            .cloned()
+            .or_else(|| {
+                self.resources
+                    .configured()
+                    .map(|catalog| catalog.revision.clone())
+            })
+    }
+
+    pub(super) fn named_submission(
+        &self,
+        owner: &super::executions::authority::Owner,
+        configuration: Option<RevisionId>,
+        selection: Option<OrderedCandidateSelection>,
+        caller_id: &str,
+    ) -> Result<Submission, Failure> {
+        let (execution_revision, capability_revision) = self
+            .authority
+            .read()
+            .map_err(Failure::from)?
+            .check(&owner.auth.lease, |view| {
+                let state = view.facts();
+                let revision = configuration
+                    .or_else(|| self.default_execution_revision(state, &owner.tenant))
+                    .ok_or(ErrorCode::CapabilityMismatch)?;
+                Ok((revision, self.capability_revision(state)?))
+            })
+            .map_err(Failure::from)?;
+        if selection.as_ref().is_some_and(|selection| {
+            selection.candidate_indices.len()
+                > usize::from(self.execution_settings.ordered_attempt_limit)
+        }) {
+            return Err(ErrorCode::CapacityExceeded.into());
+        }
+        let submission = Submission {
+            caller: owner.auth.caller.clone(),
+            authority: owner.auth.lease.clone(),
+            preparation: super::authority::live::DependencyIntent::Fresh,
+            tenant: owner.tenant.clone(),
+            principal: owner.principal.clone(),
+            credential: owner.credential.clone(),
+            binding: DispatchIdentity {
+                installation_id: owner.installation.clone(),
+                instance_id: self.instance.clone(),
+                capability_revision,
+                execution_revision,
+                correlation_id: caller_id
+                    .try_into()
+                    .map_err(|_| Failure::from(ErrorCode::InvalidRequest))?,
+                selection,
+            },
+            named: true,
+            deadline: self.submission_deadline(),
+            cancelled: tokio_util::sync::CancellationToken::new(),
+        };
+        self.with_dispatch_authority(&submission, |_| Ok(()))
+            .map_err(Failure::from)?;
+        Ok(submission)
+    }
+
+    fn file_catalog(
+        &self,
+        submission: &Submission,
+    ) -> Option<&super::resources::execution::catalog::Catalog> {
+        self.resources
+            .configured()
+            .filter(|catalog| catalog.revision == submission.binding.execution_revision)
+    }
+
+    pub(crate) async fn admit_http_input(
+        &self,
+        mut submission: Submission,
+        input: &crate::gateway::pipeline::types::PipelineInput,
+        inbound: &ApiProtocol,
+    ) -> Result<Arc<TenantExecution>, Failure> {
+        use crate::gateway::pipeline::types::PipelineInput;
+        let model = match input {
+            PipelineInput::Generation(prompt) => &prompt.model,
+            PipelineInput::Decisions(request) => &request.model,
+        };
+        if submission.binding.selection.is_none()
+            && let Some(catalog) = self.file_catalog(&submission)
+        {
+            submission.binding.selection = Some(
+                self.with_dispatch_authority(&submission, |state| {
+                    let effective =
+                        state.effective(&submission.caller, &submission.tenant, Utc::now())?;
+                    catalog.native_selection(
+                        model,
+                        inbound,
+                        self.execution_settings.ordered_attempt_limit,
+                        |reference| permits_resource(&effective, reference),
+                    )
+                })
+                .map_err(Failure::from)?,
+            );
+        }
+        if submission.binding.selection.is_some() {
+            ordered_prompt(input.generation_prompt()).map_err(Failure::from)?;
+        }
+        self.admit_execution(submission, model, inbound).await
+    }
+
+    pub(super) async fn native_models(&self, headers: &HeaderMap) -> Result<Vec<String>, Failure> {
+        let submission = self.native_submission(headers, false).await?;
+        if let Some(catalog) = self.file_catalog(&submission) {
+            return self
+                .with_dispatch_authority(&submission, |state| {
+                    let effective =
+                        state.effective(&submission.caller, &submission.tenant, Utc::now())?;
+                    catalog
+                        .native_models(self.execution_settings.ordered_attempt_limit, |reference| {
+                            permits_resource(&effective, reference)
+                        })
+                })
+                .map_err(Failure::from);
+        }
+        let revision = self.retained_execution(&submission).await?;
+        let dependencies = revision.native_model_dependencies();
+        self.prepare_submission(&submission, &dependencies, submission.preparation)
+            .await?;
+        self.with_dispatch_authority(&submission, |state| {
+            Ok(revision.native_models(|reference, dependencies| {
+                !state.resource_admission.protected(reference)
+                    && authorize_route(state, &submission, dependencies).is_ok()
+            }))
+        })
+        .map_err(Failure::from)
+    }
+
     pub(crate) async fn admit_execution(
         &self,
         submission: Submission,
         raw_model: &str,
         inbound: &ApiProtocol,
     ) -> Result<Arc<TenantExecution>, Failure> {
+        let named = submission.named;
         let selection = submission.binding.selection.clone();
         self.admit_selected_execution(submission, false, |revision| {
-            if let Some(selection) = selection {
+            let route = if let Some(selection) = selection {
                 if raw_model != selection.route.resource_id.as_str() {
                     return Err(ErrorCode::InvalidRequest);
                 }
@@ -391,7 +547,11 @@ impl Service {
                 )
             } else {
                 revision.select(raw_model, inbound)
+            }?;
+            if named {
+                route.require_native_execution(inbound)?;
             }
+            Ok(route)
         })
         .await
     }
@@ -520,6 +680,7 @@ impl Service {
             #[cfg(feature = "eval-publication")]
             observation: std::sync::OnceLock::new(),
             receipt: std::sync::OnceLock::new(),
+            named_output: std::sync::OnceLock::new(),
             receipt_ticket: std::sync::OnceLock::new(),
         });
         execution
@@ -537,6 +698,7 @@ impl Service {
                 execution: execution.id.clone(),
                 correlation: execution.submission.binding.correlation_id.clone(),
                 revision: execution.submission.binding.execution_revision.clone(),
+                named: execution.submission.named,
                 ordered: execution
                     .route
                     .accepted_selection(
@@ -595,40 +757,6 @@ impl Service {
 }
 
 impl TenantExecution {
-    pub(crate) fn native_generate_content_encoder(
-        &self,
-    ) -> Option<Box<dyn crate::gateway::model::protocol::StreamEncoder>> {
-        self.submission
-            .generate_content
-            .as_ref()?
-            .native_stream_encoder()
-    }
-    pub(crate) fn native_generate_content_custody(
-        &self,
-    ) -> Option<Arc<crate::gateway::model::protocol::generate_content::native::stream::Custody>>
-    {
-        self.submission
-            .generate_content
-            .as_ref()?
-            .native_stream_custody()
-    }
-    pub(crate) fn validate_generate_content(
-        &self,
-        input: &crate::gateway::pipeline::types::generate_content::Input,
-    ) -> crate::gateway::error::Result<()> {
-        if !self.route.is_ordered()
-            || !self.profiled()
-            || !self
-                .submission
-                .generate_content
-                .as_ref()
-                .is_some_and(|own| own.same_original(input))
-            || !input.cache_allowed(self.submission.binding.native_controls)
-        {
-            return Err(self.reject(ErrorCode::CapabilityMismatch));
-        }
-        self.revalidate().map_err(|code| self.reject(code))
-    }
     pub(crate) fn receipt_owner(
         &self,
     ) -> crate::gateway::error::Result<&Arc<super::receipts::owner::Owner>> {
@@ -673,7 +801,6 @@ impl TenantExecution {
     }
 
     /// Exact immutable configuration admitted for this execution.
-    #[cfg(feature = "eval-publication")]
     pub(crate) fn configuration_revision(&self) -> &RevisionId {
         &self.submission.binding.execution_revision
     }
@@ -708,6 +835,44 @@ impl TenantExecution {
         self.service
             .persist_observation(self.clone(), observation, subject, deadline)
             .await
+    }
+
+    pub(in crate::tenancy) fn set_named_output(
+        &self,
+        output: Arc<super::executions::output::OutputChannel>,
+    ) -> Result<(), ErrorCode> {
+        self.named_output
+            .set(output)
+            .map_err(|_| ErrorCode::CapabilityMismatch)
+    }
+
+    pub(crate) fn named_output(&self) -> Option<&Arc<super::executions::output::OutputChannel>> {
+        self.named_output.get()
+    }
+
+    /// Persist the actual armed attempts of a caller-addressed execution.
+    pub(crate) async fn record_named_send(
+        &self,
+        target: &RoutingTarget,
+        oauth: Option<&super::oauth::ModelStamp>,
+    ) -> Result<(), ErrorCode> {
+        if let Some(output) = self.named_output() {
+            output.record_possible_attempts(&self.service, self).await?;
+            self.with_send_authority(|view| self.validate_oauth_model(view, target, oauth))?;
+        }
+        Ok(())
+    }
+
+    pub(in crate::tenancy) fn named_selection(&self) -> Option<&OrderedCandidateSelection> {
+        self.submission.binding.selection.as_ref()
+    }
+
+    pub(crate) fn check_named_delivery(
+        &self,
+    ) -> crate::gateway::error::Result<&Arc<super::executions::output::OutputChannel>> {
+        self.check_delivery().map_err(|code| self.reject(code))?;
+        self.named_output()
+            .ok_or(crate::gateway::error::BitrouterError::UpstreamUnavailable)
     }
 
     pub(crate) fn installation_id(&self) -> &InstallationId {
@@ -1005,20 +1170,38 @@ fn authorize_route(
         {
             return Err(ErrorCode::Forbidden);
         }
-        let permission = if reference.resource_kind == ResourceKind::Credential {
-            Permission::CredentialUse
-        } else {
-            Permission::ExecutionSubmit
-        };
-        if !effective.permits(permission)
-            || !effective.covers(&GrantScope::Resources {
-                resources: vec![reference.key()],
-            })
-        {
+        if !permits_resource(&effective, reference) {
             return Err(ErrorCode::Forbidden);
         }
     }
     Ok(())
+}
+
+fn permits_resource(effective: &super::authority::Effective<'_>, reference: &ResourceRef) -> bool {
+    let permission = if reference.resource_kind == ResourceKind::Credential {
+        Permission::CredentialUse
+    } else {
+        Permission::ExecutionSubmit
+    };
+    effective.permits(permission)
+        && effective.covers(&GrantScope::Resources {
+            resources: vec![reference.key()],
+        })
+}
+
+pub(super) fn bearer(headers: &HeaderMap) -> Result<&str, Failure> {
+    let authorization = one_header(headers, "authorization")?
+        .ok_or_else(|| Failure::from(ErrorCode::Unauthorized))?;
+    let (scheme, token) = authorization
+        .split_once(' ')
+        .ok_or_else(|| Failure::from(ErrorCode::Unauthorized))?;
+    if !scheme.eq_ignore_ascii_case("bearer")
+        || token.is_empty()
+        || token.bytes().any(|b| b.is_ascii_whitespace())
+    {
+        return Err(ErrorCode::Unauthorized.into());
+    }
+    Ok(token)
 }
 
 fn one_header<'a>(headers: &'a HeaderMap, name: &str) -> Result<Option<&'a str>, Failure> {
@@ -1032,98 +1215,6 @@ fn one_header<'a>(headers: &'a HeaderMap, name: &str) -> Result<Option<&'a str>,
         return Err(ErrorCode::InvalidRequest.into());
     }
     Ok(value)
-}
-
-fn dispatch_binding(headers: &HeaderMap) -> Result<DispatchIdentity, Failure> {
-    use bitrouter_ai::tenancy::native_controls::{HEADER, PROVIDER_NATIVE_V1};
-    let native_controls = match one_header(headers, HEADER)? {
-        None => false,
-        Some(PROVIDER_NATIVE_V1) => true,
-        Some(_) => return Err(ErrorCode::InvalidRequest.into()),
-    };
-    let mut document = serde_json::Map::new();
-    for name in [
-        "Bitrouter-Tenancy-Version",
-        "Bitrouter-Installation-Id",
-        "Bitrouter-Instance-Id",
-        "Bitrouter-Capability-Revision",
-        "Bitrouter-Execution-Revision",
-        "Bitrouter-Correlation-Id",
-        "Bitrouter-Receipt-Mode",
-    ] {
-        let value =
-            one_header(headers, name)?.ok_or_else(|| Failure::from(ErrorCode::InvalidRequest))?;
-        document.insert(name.into(), value.into());
-    }
-    match document
-        .get("Bitrouter-Tenancy-Version")
-        .and_then(serde_json::Value::as_str)
-    {
-        Some("1") => {
-            if headers.contains_key(SELECTION_HEADER) || native_controls {
-                return Err(ErrorCode::InvalidRequest.into());
-            }
-            let binding: DispatchBinding = serde_json::from_value(document.into())
-                .map_err(|_| Failure::from(ErrorCode::InvalidRequest))?;
-            binding
-                .validate()
-                .map_err(|_| Failure::from(ErrorCode::InvalidRequest))?;
-            Ok(DispatchIdentity {
-                installation_id: binding.installation_id,
-                instance_id: binding.instance_id,
-                capability_revision: binding.capability_revision,
-                execution_revision: binding.execution_revision,
-                correlation_id: binding.correlation_id,
-                selection: None,
-                catalog_selection: None,
-                native_controls: false,
-            })
-        }
-        Some("2") => {
-            use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
-            // RFC 4648 sections 3.5 and 5: canonical URL-safe alphabet, with
-            // padding explicitly omitted by this header's wire contract.
-            // https://www.rfc-editor.org/rfc/rfc4648.html#section-5
-            let encoded = one_header(headers, SELECTION_HEADER)?
-                .filter(|value| {
-                    !value.is_empty()
-                        && value.len() <= bitrouter_ai::tenancy::ordered::MAX_SELECTION_HEADER_BYTES
-                })
-                .ok_or_else(|| Failure::from(ErrorCode::InvalidRequest))?;
-            let bytes = URL_SAFE_NO_PAD
-                .decode(encoded)
-                .map_err(|_| Failure::from(ErrorCode::InvalidRequest))?;
-            if URL_SAFE_NO_PAD.encode(&bytes) != encoded {
-                return Err(ErrorCode::InvalidRequest.into());
-            }
-            let selection: OrderedCandidateSelection = serde_json::from_slice(&bytes)
-                .map_err(|_| Failure::from(ErrorCode::InvalidRequest))?;
-            selection
-                .validate()
-                .map_err(|_| Failure::from(ErrorCode::InvalidRequest))?;
-            document.insert(
-                "selection".into(),
-                serde_json::to_value(selection)
-                    .map_err(|_| Failure::from(ErrorCode::InvalidRequest))?,
-            );
-            let binding: OrderedDispatchBinding = serde_json::from_value(document.into())
-                .map_err(|_| Failure::from(ErrorCode::InvalidRequest))?;
-            binding
-                .validate()
-                .map_err(|_| Failure::from(ErrorCode::InvalidRequest))?;
-            Ok(DispatchIdentity {
-                installation_id: binding.installation_id,
-                instance_id: binding.instance_id,
-                capability_revision: binding.capability_revision,
-                execution_revision: binding.execution_revision,
-                correlation_id: binding.correlation_id,
-                selection: Some(binding.selection),
-                catalog_selection: None,
-                native_controls,
-            })
-        }
-        _ => Err(ErrorCode::InvalidRequest.into()),
-    }
 }
 
 fn ordered_prompt(prompt: Option<&bitrouter_ai::types::Prompt>) -> Result<(), ErrorCode> {

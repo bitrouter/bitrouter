@@ -1201,13 +1201,6 @@ pub(crate) async fn load_selected_configuration_baseline(
         mut config,
         document,
     } = *selected;
-    anyhow::ensure!(
-        matches!(
-            config.gateway_state,
-            crate::config::gateway_state::GatewayStateConfig::Local {}
-        ),
-        "local startup cannot consume shared authority"
-    );
     crate::policy_source::apply_defaults(&mut config, Some(path));
     crate::assemble::validate_host_configuration(&config)?;
     let (unclassified_fields, unclassified_values) = unclassified_config(&document);
@@ -2242,6 +2235,9 @@ impl AppReloader {
         // Derived before the routing table takes ownership of the new config.
         let egress_trusted_hosts = crate::gateway::egress::trusted_hosts(&prepared.config);
         reservation.mark_mutation_started();
+        // The egress trust follows the routes actually live: it changes only
+        // when the routing swap succeeds.
+        let mut routing_applied = false;
         if self.should_fail_apply(ReloadParticipant::RoutingTable) {
             report.participant_failed(
                 ReloadParticipant::RoutingTable,
@@ -2253,7 +2249,10 @@ impl AppReloader {
                 .replace_prepared_config(prepared.config)
                 .await
             {
-                Ok(()) => report.participant_applied(ReloadParticipant::RoutingTable),
+                Ok(()) => {
+                    routing_applied = true;
+                    report.participant_applied(ReloadParticipant::RoutingTable);
+                }
                 Err(error) => {
                     tracing::warn!(error = %error, "reload routing table swap failed");
                     report.participant_failed(
@@ -2273,8 +2272,10 @@ impl AppReloader {
         } else {
             self.upstream_executor
                 .commit_provider_timeouts(prepared.timeout_clients);
-            self.upstream_executor
-                .configure_egress(egress_trusted_hosts);
+            if routing_applied {
+                self.upstream_executor
+                    .configure_egress(egress_trusted_hosts);
+            }
             report.participant_applied(ReloadParticipant::UpstreamTimeoutClients);
         }
         reservation.update_progress(&report);

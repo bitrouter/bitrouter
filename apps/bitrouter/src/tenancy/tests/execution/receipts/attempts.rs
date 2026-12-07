@@ -25,8 +25,10 @@ async fn eight_actual_fallback_sends_are_recorded_and_ninth_never_reaches_provid
                 &json!({"error":{"message":"quota"},"usage":full_usage("chat_completions")}),
             )?,
             received,
+            received_messages_headers: Default::default(),
             calls: calls.clone(),
             gate: None,
+            script: None,
         });
     let _provider =
         AbortOnDropHandle::new(tokio::spawn(

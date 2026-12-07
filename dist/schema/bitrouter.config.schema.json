@@ -782,7 +782,7 @@
       "type": "object"
     },
     "GatewayStateConfig": {
-      "description": "Local SQLite needs no external service. Shared operation is an explicit opt-in.",
+      "description": "Gateway authority ownership mode.",
       "oneOf": [
         {
           "additionalProperties": false,
@@ -795,128 +795,6 @@
           },
           "required": [
             "mode"
-          ],
-          "type": "object"
-        },
-        {
-          "additionalProperties": false,
-          "description": "PostgreSQL authority shared by independently launched gateway processes.",
-          "properties": {
-            "deployment_key_env": {
-              "description": "Environment variable containing a base64-encoded 32-byte deployment key.",
-              "type": "string"
-            },
-            "drain_timeout_ms": {
-              "default": 30000,
-              "description": "Graceful drain deadline, in milliseconds (100..300000).",
-              "format": "uint64",
-              "minimum": 0,
-              "type": "integer"
-            },
-            "header_timeout_ms": {
-              "default": 30000,
-              "description": "Request header deadline in milliseconds (100..300000).",
-              "format": "uint64",
-              "minimum": 0,
-              "type": "integer"
-            },
-            "heartbeat_ms": {
-              "default": 5000,
-              "description": "Heartbeat interval; leave room for three intervals plus a transaction.",
-              "format": "uint64",
-              "minimum": 0,
-              "type": "integer"
-            },
-            "local_max_in_flight": {
-              "default": 256,
-              "description": "Nonqueueing admission bound, including slow response consumers (1..65536).",
-              "format": "uint",
-              "minimum": 0,
-              "type": "integer"
-            },
-            "max_connections": {
-              "default": 256,
-              "description": "Maximum live or unreaped HTTP connections (1..65536); no waiting queue.",
-              "format": "uint",
-              "minimum": 0,
-              "type": "integer"
-            },
-            "max_request_bytes": {
-              "default": 4194304,
-              "description": "Maximum accepted ingress bytes (1024..16777216).",
-              "format": "uint",
-              "minimum": 0,
-              "type": "integer"
-            },
-            "max_retired": {
-              "default": 4,
-              "description": "Maximum superseded routing generations retaining resources (1..64).\nThe current generation and one candidate are additional slots.",
-              "format": "uint",
-              "minimum": 0,
-              "type": "integer"
-            },
-            "mode": {
-              "const": "shared",
-              "type": "string"
-            },
-            "namespace": {
-              "description": "Explicit initialized cluster identity; 1..64 ASCII letters, digits, '-' or '_'.",
-              "type": "string"
-            },
-            "owner_lease_ms": {
-              "default": 30000,
-              "description": "Owner-incarnation lifetime in database milliseconds (1000..300000).",
-              "format": "uint64",
-              "minimum": 0,
-              "type": "integer"
-            },
-            "pool_connections": {
-              "default": 16,
-              "description": "Total database connections (2..128), including one reserved for heartbeat.",
-              "format": "uint32",
-              "minimum": 0,
-              "type": "integer"
-            },
-            "request_timeout_ms": {
-              "default": 30000,
-              "description": "Body ingress deadline in milliseconds (100..300000), excluding inference.",
-              "format": "uint64",
-              "minimum": 0,
-              "type": "integer"
-            },
-            "transaction_timeout_ms": {
-              "default": 3000,
-              "description": "Database acquisition/transaction deadline, in milliseconds (100..30000).",
-              "format": "uint64",
-              "minimum": 0,
-              "type": "integer"
-            },
-            "worker_batch_size": {
-              "default": 64,
-              "description": "Maximum records visited by one background pass (1..256).",
-              "format": "uint64",
-              "minimum": 0,
-              "type": "integer"
-            },
-            "worker_interval_ms": {
-              "default": 1000,
-              "description": "Recovery/publication polling interval, in milliseconds (100..30000).",
-              "format": "uint64",
-              "minimum": 0,
-              "type": "integer"
-            },
-            "write_stall_timeout_ms": {
-              "default": 30000,
-              "description": "Output backpressure deadline in milliseconds (100..300000).",
-              "format": "uint64",
-              "minimum": 0,
-              "type": "integer"
-            }
-          },
-          "required": [
-            "mode",
-            "namespace",
-            "deployment_key_env"
           ],
           "type": "object"
         }
@@ -1255,7 +1133,7 @@
         },
         {
           "const": "2026-07-28",
-          "description": "Use `server/discover` and the `2026-07-28` lifecycle. rmcp falls\nback after its discovery timeout or a correlated JSON-RPC error it\nclassifies as requiring `initialize`; transport failures, malformed or uncorrelated\nresponses, and modern rejection codes fail the connection. Opting in\nalso lets upstreams answer `tools/call` with MRTR `input_required` or a\nTasks `task` handle; neither is a shape this gateway can carry, so both\nsurface as explicit errors (see `docs/development/gateway.md`).",
+          "description": "Use `server/discover` and the `2026-07-28` lifecycle. rmcp falls\nback after its discovery timeout or a correlated JSON-RPC error it\nclassifies as requiring `initialize`; transport failures, malformed or uncorrelated\nresponses, and modern rejection codes fail the connection. Opting in\nalso lets upstreams answer `tools/call` with MRTR `input_required` or a\nTasks `task` handle; neither is a shape this gateway can carry, so both\nsurface as explicit errors (see `specs/behavior/gateway/README.md`).",
           "type": "string"
         }
       ]
@@ -1491,33 +1369,6 @@
       },
       "required": [
         "above_input_tokens"
-      ],
-      "type": "object"
-    },
-    "PrivateAdapterConfig": {
-      "additionalProperties": false,
-      "description": "Operator-only pairing for private ordered generation adapters.",
-      "properties": {
-        "audience": {
-          "description": "Stable peer identifier used in signed attempt claims.",
-          "type": "string"
-        },
-        "endpoints": {
-          "description": "Exact generation URLs at one HTTPS origin.",
-          "items": {
-            "type": "string"
-          },
-          "type": "array"
-        },
-        "key_env": {
-          "description": "Environment variable holding an unpadded base64url 32-byte peer key.",
-          "type": "string"
-        }
-      },
-      "required": [
-        "audience",
-        "endpoints",
-        "key_env"
       ],
       "type": "object"
     },
@@ -2472,7 +2323,7 @@
         },
         "egress_private_hosts": {
           "default": [],
-          "description": "Hostnames or IP addresses that tenancy-managed upstream requests may\nreach even when they resolve to private, loopback or link-local\naddresses (for example an on-premises inference server). Every other\nhost outside the operator's own configured provider, account and\nprivate-adapter endpoints must resolve only to public addresses.",
+          "description": "Hostnames or IP addresses that tenancy-managed upstream requests may\nreach even when they resolve to private, loopback or link-local\naddresses (for example an on-premises inference server). Every other\nhost outside the operator's own configured provider and account\nendpoints must resolve only to public addresses.",
           "items": {
             "type": "string"
           },
@@ -2517,21 +2368,16 @@
           "minimum": 1,
           "type": "integer"
         },
-        "ordered_native_controls": {
-          "default": false,
-          "description": "Accept explicitly opted-in provider-native controls on ordered requests.\nProvider state may be shared by principals using the same upstream account;\nthis policy does not establish tenant ownership of opaque IDs.",
-          "type": "boolean"
-        },
-        "private_adapter": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/PrivateAdapterConfig"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "description": "Optional private adapter reached through an ordered, profiled route."
+        "progress_floor_secs": {
+          "default": null,
+          "description": "Optional progress floor of a caller-addressed streaming execution: Core\nends it as an upstream stall when no native output arrives for this long\nafter the upstream send or the previous output. Time blocked on a caller\nthat does not read is not counted. Omitted, no floor applies.",
+          "format": "uint64",
+          "maximum": 31536000,
+          "minimum": 1,
+          "type": [
+            "integer",
+            "null"
+          ]
         },
         "resource_import": {
           "default": null,
@@ -3109,7 +2955,7 @@
       "default": {
         "mode": "local"
       },
-      "description": "Explicit local or shared gateway authority. A database URL does not opt in."
+      "description": "Single-instance gateway authority mode. Defaults to local."
     },
     "inherit_defaults": {
       "default": true,
@@ -3202,5 +3048,5 @@
   },
   "title": "BitRouter config",
   "type": "object",
-  "x-bitrouter-spec-version": "configuration/1.0.0-beta.5"
+  "x-bitrouter-spec-version": "configuration/1.0.0-beta.7"
 }

@@ -10,7 +10,7 @@ use bitrouter_ai::tenancy::{
     configuration::ResourceRef,
     identity::{RevisionId, TenantId},
     operation::ErrorCode,
-    resources::{ResourceCapabilities, ResourceStatus},
+    resources::ResourceStatus,
 };
 use chrono::{DateTime, Utc};
 use sea_orm::ConnectionTrait;
@@ -46,11 +46,18 @@ fn reference(key: &ResourceKey, revision: RevisionId) -> ResourceRef {
 fn authorize(
     state: &Snapshot,
     caller: &Caller,
-    tenant: &TenantId,
+    tenant: Option<&TenantId>,
     key: &ResourceKey,
     permission: Permission,
     now: DateTime<Utc>,
 ) -> Result<()> {
+    let Some(tenant) = tenant else {
+        if !matches!(caller, Caller::Installation(_)) || key.owner_kind != OwnerKind::OperatorPool {
+            return Err(ErrorCode::Forbidden);
+        }
+        state.principal(caller, now)?;
+        return Ok(());
+    };
     if key.owner_kind == OwnerKind::OperatorPool
         && permission != Permission::ResourceRead
         && !matches!(caller, Caller::Installation(_))
@@ -76,17 +83,16 @@ fn permission(kind: ResourceKind, revoke: bool) -> Permission {
     }
 }
 
-fn context(caller: &Caller, tenant: &TenantId, key: &ResourceKey) -> ReadContext {
-    if matches!(caller, Caller::Installation(_)) {
-        ReadContext::Installation
-    } else {
-        ReadContext::Tenant {
+fn context(caller: &Caller, tenant: Option<&TenantId>, key: &ResourceKey) -> ReadContext {
+    match (caller, tenant) {
+        (Caller::Credential(_), Some(tenant)) => ReadContext::Tenant {
             tenant: tenant.clone(),
             permission: Permission::ResourceRead,
             scopes: vec![GrantScope::Resources {
                 resources: vec![key.clone()],
             }],
-        }
+        },
+        _ => ReadContext::Installation,
     }
 }
 
@@ -96,7 +102,7 @@ impl Resources {
         command: &Command,
         digest: &str,
     ) -> Result<String> {
-        if !matches!(command, Command::Resource(..)) {
+        if command.resource_put().is_none() {
             return Ok(digest.to_owned());
         }
         self.key
@@ -115,7 +121,7 @@ impl Resources {
         db: &impl ConnectionTrait,
         state: &Snapshot,
         caller: &Caller,
-        tenant: &TenantId,
+        tenant: Option<&TenantId>,
         input: put::Put<'_>,
     ) -> Result<StoredResource> {
         if self.key.is_none() {
@@ -160,12 +166,12 @@ impl Resources {
             )
             .await?;
             if artifact.reference.resource_kind == ResourceKind::Credential {
-                configuration::authorize(
+                authorize(
                     state,
                     caller,
                     tenant,
+                    &artifact.reference.key(),
                     Permission::CredentialUse,
-                    std::slice::from_ref(&artifact.reference),
                     Utc::now(),
                 )?;
             }
@@ -294,8 +300,8 @@ pub(in crate::tenancy) async fn prepare(
             .await?;
         return Ok((context(caller, tenant, input.key), Some(record)));
     }
-    match command {
-        Command::RevokeResource(tenant, input) => {
+    match command.resource_revoke() {
+        Some((tenant, input)) => {
             let key = input.reference.key();
             if resources.file_owned_key(&key) {
                 return Err(ErrorCode::Forbidden);
@@ -380,8 +386,8 @@ pub(in crate::tenancy) fn apply(
             authority_revision,
         }
     } else {
-        match command {
-            Command::RevokeResource(tenant, input) => {
+        match command.resource_revoke() {
+            Some((tenant, input)) => {
                 let key = input.reference.key();
                 authorize(
                     state,
@@ -435,59 +441,296 @@ pub(in crate::tenancy) fn apply(
 }
 
 impl Service {
-    pub(in crate::tenancy) async fn policy_capabilities(
+    pub(in crate::tenancy) async fn management_capabilities(
         &self,
         caller: &Caller,
-    ) -> std::result::Result<bitrouter_ai::tenancy::resources::PolicyCapabilities, Failure> {
-        let capabilities = self.resource_capabilities(caller).await?;
-        Ok(bitrouter_ai::tenancy::resources::PolicyCapabilities {
-            installation_id: capabilities.installation_id,
-            spec_version: bitrouter_ai::policy::SpecVersion::Beta1,
-            classifier_digest: crate::gateway::routing::assessment::contract_digest(),
-            provisioning_enabled: capabilities.provisioning_enabled,
+    ) -> std::result::Result<bitrouter_ai::control::TenantManagement, Failure> {
+        self.with_capability_authority(caller, |state| {
+            Ok(bitrouter_ai::control::TenantManagement {
+                installation_id: state.installation.clone(),
+                installation_admin: matches!(caller, Caller::Installation(_)),
+                upstream_credential_provisioning: self.resources.key.is_some(),
+            })
+        })
+        .await
+    }
+
+    pub(in crate::tenancy) async fn resource_heads(
+        &self,
+        caller: &Caller,
+        owner: (OwnerKind, &bitrouter_ai::tenancy::identity::OwnerId),
+        kind: ResourceKind,
+        profile: Option<bool>,
+        query: bitrouter_ai::control::resources::ResourcePageQuery,
+    ) -> std::result::Result<bitrouter_ai::control::resources::ResourcePage, Failure> {
+        if !matches!(caller, Caller::Installation(_)) {
+            return Err(ErrorCode::Forbidden.into());
+        }
+        use bitrouter_ai::tenancy::validation::Validate;
+        query.validate().map_err(|_| ErrorCode::InvalidRequest)?;
+        let (installation_id, authority_revision) = self
+            .with_capability_authority(caller, |state| {
+                if query
+                    .authority_revision
+                    .is_some_and(|expected| state.revision.get() != expected)
+                {
+                    return Err(ErrorCode::RevisionConflict);
+                }
+                Ok((state.installation.clone(), state.revision))
+            })
+            .await?;
+        if let Some(catalog) = self.resources.file_pool(owner.0, owner.1.as_str()) {
+            return Ok(catalog.page(kind, profile, &query, authority_revision));
+        }
+        let _permit = self.read_permit()?;
+        let (entries, next_after) =
+            tokio::time::timeout(crate::tenancy::MANAGEMENT_TIMEOUT, async {
+                let mut records = lifecycle::head_page(
+                    &self.db,
+                    &installation_id,
+                    owner,
+                    kind,
+                    query.after.as_ref(),
+                    query.limit,
+                )
+                .await
+                .map_err(|error| self.retained_read_failure(error))?;
+                let next_after = if records.len() > usize::from(query.limit) {
+                    records.pop();
+                    records
+                        .last()
+                        .map(|record| record.reference.resource_id.clone())
+                } else {
+                    None
+                };
+                let mut entries = Vec::new();
+                for record in records {
+                    if record.authority_revision > authority_revision {
+                        return Err(ErrorCode::RevisionConflict.into());
+                    }
+                    if let Some(profile) = profile {
+                        let artifact = self
+                            .resources
+                            .load(&self.db, &record.reference)
+                            .await
+                            .map_err(|code| self.retained_access_failure(code))?;
+                        if artifact.definition.is_admission_profile() != profile {
+                            continue;
+                        }
+                    }
+                    entries.push(ResourceStatus {
+                        format: 1,
+                        installation_id: installation_id.clone(),
+                        authority_revision,
+                        head_revision: Some(record.reference.revision_id.clone()),
+                        reference: record.reference,
+                        revoked: record.revoked,
+                    });
+                }
+                Ok::<_, Failure>((entries, next_after))
+            })
+            .await
+            .map_err(|_| Failure::from(ErrorCode::CapacityExceeded))??;
+        if self.current()?.revision != authority_revision {
+            return Err(ErrorCode::RevisionConflict.into());
+        }
+        Ok(bitrouter_ai::control::resources::ResourcePage {
+            installation_id,
+            authority_revision,
+            entries,
+            next_after,
         })
     }
 
-    pub(in crate::tenancy) async fn resource_capabilities(
+    async fn resource_identity(
         &self,
         caller: &Caller,
-    ) -> std::result::Result<ResourceCapabilities, Failure> {
-        let capabilities = self.capabilities(caller).await?;
-        Ok(ResourceCapabilities {
-            format: 1,
-            installation_id: capabilities.installation_id,
-            provisioning_enabled: self.resources.key.is_some(),
-            max_command_bytes: 1024 * 1024,
-            tenant_routes_require_approved_origins: true,
-            generation_protocols: [
-                bitrouter_ai::tenancy::ordered::GenerationProtocol::ChatCompletions,
-                bitrouter_ai::tenancy::ordered::GenerationProtocol::Messages,
-                bitrouter_ai::tenancy::ordered::GenerationProtocol::Responses,
-                bitrouter_ai::tenancy::ordered::GenerationProtocol::GenerateContent,
-            ],
-        })
+        tenant: Option<&TenantId>,
+        resource: Option<ResourceRef>,
+    ) -> std::result::Result<crate::tenancy::authority::live::Authenticated, Failure> {
+        use crate::tenancy::actor::AuthoritySubject;
+        let subject = if let Some(tenant) = tenant {
+            AuthoritySubject::Tenant {
+                caller: caller.clone(),
+                tenant: tenant.clone(),
+                active: false,
+                resource,
+            }
+        } else {
+            if !matches!(caller, Caller::Installation(_)) {
+                return Err(ErrorCode::Forbidden.into());
+            }
+            match resource {
+                Some(resource) => AuthoritySubject::PoolResource {
+                    caller: caller.clone(),
+                    resource,
+                },
+                None => AuthoritySubject::Caller(caller.clone()),
+            }
+        };
+        self.authority_read(subject).await
     }
 
+    pub(in crate::tenancy) async fn managed_resource_head(
+        &self,
+        caller: &Caller,
+        tenant: Option<&TenantId>,
+        key: &ResourceKey,
+    ) -> std::result::Result<ResourceStatus, Failure> {
+        if let Some(catalog) = self
+            .resources
+            .file_pool(key.owner_kind, key.owner_id.as_str())
+        {
+            return self
+                .with_capability_authority(caller, |state| {
+                    authorize(
+                        state,
+                        caller,
+                        tenant,
+                        key,
+                        Permission::ResourceRead,
+                        Utc::now(),
+                    )?;
+                    catalog.head(key, state.revision).ok_or(ErrorCode::NotFound)
+                })
+                .await;
+        }
+        let identity = self.resource_identity(caller, tenant, None).await?;
+        let installation = self
+            .authority
+            .read()
+            .map_err(Failure::from)?
+            .check(&identity.lease, |view| {
+                let state = view.facts();
+                authorize(
+                    state,
+                    caller,
+                    tenant,
+                    key,
+                    Permission::ResourceRead,
+                    Utc::now(),
+                )?;
+                Ok(state.installation.clone())
+            })
+            .map_err(Failure::from)?;
+        let record = {
+            let _permit = self.read_permit()?;
+            tokio::time::timeout(
+                crate::tenancy::MANAGEMENT_TIMEOUT,
+                lifecycle::head(&self.db, &installation, key),
+            )
+            .await
+            .map_err(|_| self.unavailable())?
+            .map_err(|error| self.retained_read_failure(error))?
+        };
+        self.authority
+            .read()
+            .map_err(Failure::from)?
+            .check(&identity.lease, |view| {
+                let state = view.facts();
+                authorize(
+                    state,
+                    caller,
+                    tenant,
+                    key,
+                    Permission::ResourceRead,
+                    Utc::now(),
+                )?;
+                if state.revision != identity.observed_revision {
+                    return Err(ErrorCode::RevisionConflict);
+                }
+                let record = record.ok_or(ErrorCode::NotFound)?;
+                if record.authority_revision > state.revision {
+                    return Err(ErrorCode::RevisionConflict);
+                }
+                Ok(ResourceStatus {
+                    format: 1,
+                    installation_id: installation,
+                    authority_revision: state.revision,
+                    head_revision: Some(record.reference.revision_id.clone()),
+                    reference: record.reference,
+                    revoked: record.revoked,
+                })
+            })
+            .map_err(Failure::from)
+    }
+
+    #[cfg(test)]
     pub(in crate::tenancy) async fn resource_status(
         &self,
         caller: &Caller,
         tenant: &TenantId,
         reference: &ResourceRef,
     ) -> std::result::Result<ResourceStatus, Failure> {
+        self.addressed_resource_status(caller, Some(tenant), reference)
+            .await
+    }
+
+    pub(in crate::tenancy) async fn addressed_resource_status(
+        &self,
+        caller: &Caller,
+        tenant: Option<&TenantId>,
+        reference: &ResourceRef,
+    ) -> std::result::Result<ResourceStatus, Failure> {
+        if self.resources.file_owned_key(&reference.key()) {
+            let head = self
+                .managed_resource_head(caller, tenant, &reference.key())
+                .await?;
+            return (head.reference == *reference)
+                .then_some(head)
+                .ok_or_else(|| ErrorCode::NotFound.into());
+        }
         self.resource_view(caller, tenant, reference)
             .await
             .map(|(status, _)| status)
     }
 
+    pub(in crate::tenancy) async fn typed_policy_status(
+        &self,
+        caller: &Caller,
+        tenant: Option<&TenantId>,
+        reference: &ResourceRef,
+        admission_profile: bool,
+    ) -> std::result::Result<ResourceStatus, Failure> {
+        if self.resources.file_owned_key(&reference.key()) {
+            let status = self
+                .addressed_resource_status(caller, tenant, reference)
+                .await?;
+            return admission_profile
+                .then_some(status)
+                .ok_or_else(|| ErrorCode::NotFound.into());
+        }
+        let (status, artifact) = self.resource_view(caller, tenant, reference).await?;
+        if !matches!(
+            (admission_profile, artifact.definition),
+            (true, super::manifest::Definition::AdmissionProfile { .. })
+                | (false, super::manifest::Definition::Policy { .. })
+        ) {
+            return Err(ErrorCode::NotFound.into());
+        }
+        Ok(status)
+    }
+
+    #[cfg(test)]
     pub(in crate::tenancy) async fn policy_source(
         &self,
         caller: &Caller,
         tenant: &TenantId,
         reference: &ResourceRef,
     ) -> std::result::Result<bitrouter_ai::tenancy::resources::PolicySource, Failure> {
+        self.addressed_policy_source(caller, Some(tenant), reference)
+            .await
+    }
+
+    pub(in crate::tenancy) async fn addressed_policy_source(
+        &self,
+        caller: &Caller,
+        tenant: Option<&TenantId>,
+        reference: &ResourceRef,
+    ) -> std::result::Result<bitrouter_ai::tenancy::resources::PolicySource, Failure> {
         let (status, artifact) = self.resource_view(caller, tenant, reference).await?;
         let super::manifest::Definition::Policy { document, name, .. } = artifact.definition else {
-            return Err(ErrorCode::InvalidRequest.into());
+            return Err(ErrorCode::NotFound.into());
         };
         Ok(bitrouter_ai::tenancy::resources::PolicySource {
             status,
@@ -499,16 +742,11 @@ impl Service {
     async fn resource_view(
         &self,
         caller: &Caller,
-        tenant: &TenantId,
+        tenant: Option<&TenantId>,
         reference: &ResourceRef,
     ) -> std::result::Result<(ResourceStatus, Artifact), Failure> {
         let identity = self
-            .authority_read(crate::tenancy::actor::AuthoritySubject::Tenant {
-                caller: caller.clone(),
-                tenant: tenant.clone(),
-                active: false,
-                resource: Some(reference.clone()),
-            })
+            .resource_identity(caller, tenant, Some(reference.clone()))
             .await?;
         self.authority
             .read()

@@ -1,9 +1,11 @@
 //! Bounded immutable bytes, written only by the existing authority actor.
 use super::capacity::Inventory;
 use anyhow::{Context, Result, ensure};
+#[cfg(test)]
+use bitrouter_ai::tenancy::{execution::ExecutionPage, identity::CorrelationId};
 use bitrouter_ai::tenancy::{
-    execution::{ExecutionPage, ExecutionReceipt, ReceiptState},
-    identity::{CorrelationId, ExecutionId, InstallationId, TenantId},
+    execution::{ExecutionReceipt, ReceiptState},
+    identity::{ExecutionId, InstallationId, TenantId},
     operation::DispatchState,
     validation::Validate,
 };
@@ -38,6 +40,17 @@ pub(in crate::tenancy) struct Disposition {
     pub statuses: Vec<Option<u16>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub auxiliary_digest: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub named: Option<NamedEvidence>,
+}
+
+/// Caller-addressed execution output and failure evidence, committed with the
+/// terminal receipt and projected onto the execution receipt.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(in crate::tenancy) struct NamedEvidence {
+    pub output: bitrouter_ai::executions::OutputProgress,
+    pub failure: Option<bitrouter_ai::executions::FailureObservation>,
 }
 
 // The durable disposition binds the receipt to its required usage evidence.
@@ -49,6 +62,8 @@ pub(super) struct StoredDisposition {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) auxiliary_digest: Option<String>,
     pub(super) usage_evidence_digest: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) named: Option<NamedEvidence>,
 }
 impl StoredDisposition {
     pub(super) fn new(value: Disposition, usage_evidence_digest: String) -> Self {
@@ -57,6 +72,7 @@ impl StoredDisposition {
             statuses: value.statuses,
             auxiliary_digest: value.auxiliary_digest,
             usage_evidence_digest,
+            named: value.named,
         }
     }
 }
@@ -456,6 +472,66 @@ fn decode(
         "receipt integrity mismatch"
     );
     Ok((receipt, disposition, digest))
+}
+
+/// Rewrite a committed strict terminal as a build without execution evidence
+/// wrote it, keeping its integrity columns consistent.
+#[cfg(test)]
+pub(in crate::tenancy) async fn strip_named_evidence(
+    db: &impl ConnectionTrait,
+    installation: &InstallationId,
+    tenant: &TenantId,
+    id: &ExecutionId,
+) -> Result<()> {
+    let backend = db.get_database_backend();
+    let query = point(installation, tenant, id)
+        .columns([Alias::new("receipt_json"), Alias::new("disposition_json")])
+        .to_owned();
+    let row = db
+        .query_one(backend.build(&query))
+        .await?
+        .context("committed terminal")?;
+    let json: String = row.try_get("", "receipt_json")?;
+    let private: String = row.try_get("", "disposition_json")?;
+    let mut disposition: StoredDisposition = serde_json::from_str(&private)?;
+    ensure!(
+        disposition.named.take().is_some(),
+        "terminal has no evidence"
+    );
+    let private = serde_json::to_string(&disposition)?;
+    let content = digest(&json, &private);
+    // The receipt row and the evidence bound to it share one digest.
+    for (table, values) in [
+        (
+            TABLE,
+            vec![
+                (Alias::new("disposition_json"), private.clone().into()),
+                (Alias::new("content_digest"), content.clone().into()),
+                (
+                    Alias::new("byte_count"),
+                    i64::try_from(json.len() + private.len())?.into(),
+                ),
+            ],
+        ),
+        (
+            "tenancy_usage_evidence",
+            vec![(Alias::new("receipt_digest"), content.clone().into())],
+        ),
+        (
+            "tenancy_receipt_auxiliary",
+            vec![(Alias::new("receipt_digest"), content.clone().into())],
+        ),
+    ] {
+        let update = Query::update()
+            .table(Alias::new(table))
+            .values(values)
+            .and_where(Expr::col(Alias::new("installation_id")).eq(installation.as_str()))
+            .and_where(Expr::col(Alias::new("tenant_id")).eq(tenant.as_str()))
+            .and_where(Expr::col(Alias::new("execution_id")).eq(id.as_str()))
+            .to_owned();
+        db.execute(backend.build(&update)).await?;
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -861,6 +937,7 @@ pub(in crate::tenancy) async fn stage_terminal<'a>(
 
 /// Caller supplies one stable read transaction and rechecks current permission
 /// after it. Multiplicity is query-wide, independent of cursor and page size.
+#[cfg(test)]
 pub(in crate::tenancy) async fn page(
     db: &impl ConnectionTrait,
     installation: &InstallationId,

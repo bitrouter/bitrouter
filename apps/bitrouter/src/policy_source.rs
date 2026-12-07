@@ -18,8 +18,6 @@ use crate::gateway::pipeline::hooks::RouteHook;
 use crate::gateway::pipeline::routing::ModelSelector;
 use crate::gateway::pipeline::types::RoutingTarget;
 use crate::gateway::routing::decision_log::PolicyDecisionJsonlRecorder;
-#[cfg(feature = "multi-instance")]
-use crate::model_policy::CompiledPolicy;
 use crate::policy_table_router::{PolicyTable, PolicyTableRouter};
 
 pub const DEFAULT_POLICY_FILENAME: &str = "policy.yaml";
@@ -1298,22 +1296,11 @@ async fn rollback_files_inner(
 struct PolicySnapshot {
     routers: BTreeMap<String, Arc<PolicyTableRouter>>,
     administration: Option<bitrouter_ai::control::administration::PolicyReport>,
-    #[cfg(feature = "multi-instance")]
-    compiled: Option<CompiledPolicy>,
 }
 
 /// Exact serving generation retained across admission, selection and publication.
 pub(crate) struct PolicyRoutingSnapshot(Arc<PolicySnapshot>);
-impl PolicyRoutingSnapshot {
-    #[cfg(feature = "multi-instance")]
-    pub(crate) fn digest(&self) -> Option<&str> {
-        self.0.compiled.as_ref().map(CompiledPolicy::digest)
-    }
-    #[cfg(feature = "multi-instance")]
-    pub(crate) fn document(&self) -> Option<&Document> {
-        self.0.compiled.as_ref().map(CompiledPolicy::source)
-    }
-}
+impl PolicyRoutingSnapshot {}
 
 pub(crate) struct PreparedPolicySnapshot(Arc<PolicySnapshot>);
 
@@ -1487,8 +1474,6 @@ impl PolicyRuntime {
         }
         Ok(PreparedPolicySnapshot(Arc::new(PolicySnapshot {
             routers,
-            #[cfg(feature = "multi-instance")]
-            compiled,
             administration: Some(
                 bitrouter_ai::control::administration::PolicyReport::from_loaded(
                     config,
@@ -1555,14 +1540,6 @@ impl ModelSelector for PolicyRuntime {
         policy: &str,
         ctx: &mut PipelineContext,
     ) -> crate::gateway::error::Result<()> {
-        #[cfg(feature = "multi-instance")]
-        if ctx
-            .extension::<crate::gateway::shared::admitted::SharedAdmission>()
-            .is_some()
-            && ctx.extension::<PolicyRoutingSnapshot>().is_none()
-        {
-            return Err(crate::gateway::error::BitrouterError::UpstreamUnavailable);
-        }
         let snapshot = match ctx.extension::<PolicyRoutingSnapshot>() {
             Some(snapshot) => snapshot.0.clone(),
             None => self.routing_snapshot().0,
@@ -1607,21 +1584,6 @@ impl ModelSelector for PolicyRuntime {
             decision,
             ctx.headers(),
         );
-        #[cfg(feature = "multi-instance")]
-        if let Some(admission) =
-            ctx.extension::<crate::gateway::shared::admitted::SharedAdmission>()
-        {
-            let name = router
-                .eval_policy_name()
-                .ok_or(crate::gateway::error::BitrouterError::UpstreamUnavailable)?;
-            admission.retain_policy(
-                name,
-                false,
-                captured.as_ref(),
-                &PolicyRoutingSnapshot(snapshot.clone()),
-            )?;
-        }
-        #[cfg(not(feature = "multi-instance"))]
         drop(captured);
         if let Some(target) = selected {
             ctx.set_model(target.model());
