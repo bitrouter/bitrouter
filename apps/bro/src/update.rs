@@ -24,7 +24,7 @@ pub(crate) struct Options {
 }
 
 pub(crate) async fn run(opts: Options) -> Result<()> {
-    let product = Product::Bro;
+    let product = Product::BRO;
     let current = env!("CARGO_PKG_VERSION");
     let exe = std::env::current_exe()?.canonicalize()?;
     let method = bitrouter_update::install_method(&exe, bitrouter_update::cargo_home().as_deref());

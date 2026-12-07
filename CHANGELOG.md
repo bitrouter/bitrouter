@@ -41,6 +41,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Interactive `bitrouter cloud login` offers the same list when no server is
   given. `init --yes` never selects a hosted account.
 
+### Updates
+
+- **`bitrouter-update`.** `Product` is now a description of a cargo-dist
+  release (package, command, GitHub repository, receipt source, tag packages,
+  profile, peer command, install hints). `Product::SERVICE` and `Product::BRO`
+  replace the former enum variants, so other programs can reuse the updater.
+
 ## [1.0.0-beta.2]
 
 ### Gateway core and BRO

@@ -68,7 +68,7 @@ impl Owner {
         json!({
             "status": status, "executable": display(self.executable()),
             "install_method": match self { Self::Brew { .. } => "homebrew", Self::Npm { .. } => "npm" },
-            "package": match self { Self::Brew { .. } => SERVICE.package(), Self::Npm { .. } => Product::Bro.package() },
+            "package": match self { Self::Brew { .. } => SERVICE.package, Self::Npm { .. } => Product::BRO.package },
         })
     }
 
@@ -278,7 +278,7 @@ impl Manager {
         match owner {
             Owner::Brew { formula, .. } => {
                 let output = run(
-                    self.command(&["--prefix", SERVICE.package()]),
+                    self.command(&["--prefix", SERVICE.package]),
                     Duration::from_secs(15),
                 )
                 .await?;
@@ -317,7 +317,7 @@ impl Manager {
         match self {
             Self::Brew(_) => {
                 let output = run(
-                    self.command(&["outdated", "--json=v2", "--formula", SERVICE.package()]),
+                    self.command(&["outdated", "--json=v2", "--formula", SERVICE.package]),
                     Duration::from_secs(60),
                 )
                 .await?;
@@ -341,7 +341,7 @@ impl Manager {
                         && formula["name"]
                             .as_str()
                             .and_then(|name| name.rsplit('/').next())
-                            == Some(SERVICE.package()),
+                            == Some(SERVICE.package),
                     "unexpected formula in brew outdated report"
                 );
                 if formula["pinned"] == true {
@@ -355,7 +355,7 @@ impl Manager {
                 ))
             }
             Self::Npm { .. } => {
-                let package = Product::Bro.package();
+                let package = Product::BRO.package;
                 let output = run(
                     self.command(&["outdated", "--json", package]),
                     Duration::from_secs(60),
@@ -387,8 +387,8 @@ impl Manager {
 
     async fn upgrade(&self) -> Result<()> {
         let args: &[_] = match self {
-            Self::Brew(_) => &["upgrade", "--formula", SERVICE.package()],
-            Self::Npm { .. } => &["update", Product::Bro.package()],
+            Self::Brew(_) => &["upgrade", "--formula", SERVICE.package],
+            Self::Npm { .. } => &["update", Product::BRO.package],
         };
         let output = run(self.command(args), Duration::from_secs(600)).await?;
         succeeded("package-manager upgrade", &output)
@@ -400,7 +400,7 @@ fn brew_formula(executable: &Path) -> Option<&Path> {
     let formula = bin.parent()?.parent()?;
     (executable.file_name()? == SERVICE.binary().as_str()
         && bin.file_name()? == "bin"
-        && formula.file_name()? == SERVICE.package()
+        && formula.file_name()? == SERVICE.package
         && formula.parent()?.file_name()? == "Cellar")
         .then_some(formula)
 }
@@ -415,7 +415,7 @@ fn npm_project(package: &Path) -> Option<&Path> {
         serde_json::from_slice(&fs::read(root.join("package.json")).ok()?).ok()?;
     ["dependencies", "devDependencies", "optionalDependencies"]
         .iter()
-        .any(|field| manifest[*field][Product::Bro.package()].is_string())
+        .any(|field| manifest[*field][Product::BRO.package].is_string())
         .then_some(root)
 }
 
@@ -445,7 +445,7 @@ async fn installed_version(executable: &Path) -> Result<String> {
     let info: Value =
         serde_json::from_slice(&output.stdout).context("decode gateway build-info")?;
     ensure!(
-        info["product"] == SERVICE.package()
+        info["product"] == SERVICE.package
             && info["profile"] == "full"
             && info["target"] == env!("BRO_BUILD_TARGET"),
         "package-managed executable does not identify as the full native BitRouter gateway"

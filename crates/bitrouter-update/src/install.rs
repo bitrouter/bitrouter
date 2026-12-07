@@ -42,8 +42,8 @@ fn receipt_path(product: Product) -> Result<PathBuf> {
         .context("cannot locate cargo-dist receipt directory")?;
     ensure!(config.is_absolute(), "receipt directory must be absolute");
     let receipt = |base: &Path| {
-        base.join(product.package())
-            .join(format!("{}-receipt.json", product.package()))
+        base.join(product.package)
+            .join(format!("{}-receipt.json", product.package))
     };
     let primary = receipt(&config);
     #[cfg(windows)]
@@ -74,7 +74,8 @@ fn receipt_path(product: Product) -> Result<PathBuf> {
 
 /// Snapshot of an owned installation. Rechecked under both installer locks.
 pub struct Installation {
-    product: Product,
+    // Boxed so the snapshot stays small beside other installation kinds.
+    product: Box<Product>,
     exe: PathBuf,
     receipt: PathBuf,
     record: Value,
@@ -185,7 +186,7 @@ impl Installation {
                 verify_independent(product, &owned, &backup)?;
                 verify_missing_peer(product, &owned)?;
                 return Ok(Some(Self {
-                    product,
+                    product: Box::new(product),
                     exe: owned,
                     receipt,
                     record,
@@ -214,7 +215,7 @@ impl Installation {
         }
         let record = matching.context("installed executable digest mismatch; preserve the executable and receipts for manual rollback")?;
         Ok(Some(Self {
-            product,
+            product: Box::new(product),
             exe: owned,
             receipt,
             record,
@@ -232,12 +233,12 @@ impl Installation {
     }
 
     fn locks(&self) -> Result<(Lock, Lock)> {
-        lock_installation(self.product, &self.exe, &self.receipt)
+        lock_installation(*self.product, &self.exe, &self.receipt)
     }
 
     fn reconcile(&self, lock: &Lock) -> Result<()> {
         let now = Self::inspect_at(
-            self.product,
+            *self.product,
             Selection::Executable(&self.exe),
             self.receipt.clone(),
         )?
@@ -306,7 +307,7 @@ impl Installation {
             ensure!(
                 install.version() == candidate.version && install.record["binary_sha256"] == digest,
                 "{} is already installed at a different release",
-                product.command()
+                product.command
             );
             return Ok(false);
         }
@@ -322,7 +323,12 @@ impl Installation {
         );
         verify_missing_peer(product, &exe)?;
         let record = json!({
-            "source": {"owner":"bitrouter","name":"bitrouter","app_name":product.package(),"release_type":"github"},
+            "source": {
+                "owner": product.receipt_source.owner,
+                "name": product.receipt_source.name,
+                "app_name": product.package,
+                "release_type": "github",
+            },
             "provider": {"source":"cargo-dist"},
             "binaries": [product.binary()],
             "binary_aliases": {},
@@ -347,7 +353,7 @@ impl Installation {
     pub fn finish_interrupted(&self) -> Result<()> {
         let bin_lock = self
             .exe
-            .with_file_name(format!(".{}-install-lock", self.product.package()));
+            .with_file_name(format!(".{}-install-lock", self.product.package));
         if self.receipt.with_file_name(".install-lock").try_exists()? || bin_lock.try_exists()? {
             let (_bin_lock, lock) = self.locks()?;
             self.reconcile(&lock)?;
@@ -362,7 +368,7 @@ impl Installation {
     /// staged receipt until a writer can verify which executable is in place.
     pub fn apply(self, candidate: Candidate) -> Result<()> {
         ensure!(
-            candidate.product == self.product,
+            candidate.product == *self.product,
             "candidate belongs to a different product"
         );
         let (_bin_lock, lock) = self.locks()?;
@@ -384,9 +390,9 @@ impl Installation {
 fn receipt_directory(product: Product, r: &Value) -> Result<PathBuf> {
     let name = product.binary();
     ensure!(
-        r["source"]["owner"] == "bitrouter"
-            && r["source"]["name"] == "bitrouter"
-            && r["source"]["app_name"] == product.package()
+        r["source"]["owner"] == product.receipt_source.owner
+            && r["source"]["name"] == product.receipt_source.name
+            && r["source"]["app_name"] == product.package
             && r["source"]["release_type"] == "github"
             && r["provider"]["source"] == "cargo-dist"
             && r["binaries"] == json!([name])
@@ -410,11 +416,11 @@ fn receipt_directory(product: Product, r: &Value) -> Result<PathBuf> {
     })
 }
 
-fn peer_product(product: Product) -> Product {
-    match product {
-        Product::Bro => Product::Service,
-        Product::Service => Product::Bro,
-    }
+/// The path a side-by-side peer product's executable would have.
+fn peer_executable(product: Product, exe: &Path) -> Option<PathBuf> {
+    product
+        .peer_command
+        .map(|command| exe.with_file_name(format!("{command}{}", env::consts::EXE_SUFFIX)))
 }
 
 fn verify_independent(product: Product, exe: &Path, image: &Path) -> Result<()> {
@@ -423,8 +429,9 @@ fn verify_independent(product: Product, exe: &Path, image: &Path) -> Result<()> 
         !matches!(method, "homebrew" | "npm"),
         "receipted executable belongs to {method}"
     );
-    let peer = exe.with_file_name(peer_product(product).binary());
-    if peer.try_exists()? {
+    if let Some(peer) = peer_executable(product, exe)
+        && peer.try_exists()?
+    {
         ensure!(
             !same_file::is_same_file(image, peer)?,
             "linked product executables cannot be updated independently; preserve both executables and receipts for manual recovery"
@@ -434,7 +441,9 @@ fn verify_independent(product: Product, exe: &Path, image: &Path) -> Result<()> 
 }
 
 fn verify_missing_peer(product: Product, exe: &Path) -> Result<()> {
-    let peer = exe.with_file_name(peer_product(product).binary());
+    let Some(peer) = peer_executable(product, exe) else {
+        return Ok(());
+    };
     match peer.symlink_metadata() {
         Ok(meta) if meta.is_symlink() => ensure!(
             peer.canonicalize().is_ok_and(|target| target != exe),
@@ -450,7 +459,7 @@ fn verify_missing_peer(product: Product, exe: &Path) -> Result<()> {
 fn lock_installation(product: Product, exe: &Path, receipt: &Path) -> Result<(Lock, Lock)> {
     let bin = exe.parent().context("missing executable directory")?;
     let bin_lock = Lock::acquire(
-        bin.join(format!(".{}-install-lock", product.package())),
+        bin.join(format!(".{}-install-lock", product.package)),
         false,
     )?;
     let receipt_lock = Lock::acquire(receipt.with_file_name(".install-lock"), true)?;
@@ -715,13 +724,13 @@ mod tests {
 
     #[test]
     fn interrupted_receipt_follows_the_installed_bytes() -> Result<()> {
-        for product in [Product::Service, Product::Bro] {
+        for product in [Product::SERVICE, Product::BRO] {
             let root = tempfile::tempdir()?;
             let exe = root.path().join(product.binary());
             let receipt = root.path().join("installed.json");
             fs::write(&exe, b"old")?;
             let old = json!({
-                "source": {"owner":"bitrouter","name":"bitrouter","app_name":product.package(),"release_type":"github"},
+                "source": {"owner":"bitrouter","name":"bitrouter","app_name":product.package,"release_type":"github"},
                 "provider":{"source":"cargo-dist"}, "binaries":[product.binary()], "binary_aliases":{},
                 "version":"1", "binary_sha256":sha256(&exe)?, "install_layout":"flat","install_prefix":root.path()
             });
@@ -758,16 +767,68 @@ mod tests {
     }
 
     #[test]
+    fn receipt_source_and_peer_follow_the_product_spec() -> Result<()> {
+        let product = Product {
+            package: "example",
+            command: "example",
+            repository: crate::GithubRepository {
+                owner: "example-org",
+                name: "example-releases",
+            },
+            receipt_source: crate::GithubRepository {
+                owner: "example-org",
+                name: "example-source",
+            },
+            tag_packages: &["example"],
+            profile: None,
+            peer_command: None,
+            install_hints: crate::InstallHints {
+                cargo: None,
+                npm: None,
+                homebrew: None,
+            },
+        };
+        let root = tempfile::tempdir()?;
+        let receipt = |owner: &str, name: &str| {
+            json!({
+                "source": {"owner":owner,"name":name,"app_name":"example","release_type":"github"},
+                "provider": {"source":"cargo-dist"},
+                "binaries": [product.binary()],
+                "binary_aliases": {},
+                "version": "1.0.0",
+                "binary_sha256": "0".repeat(64),
+                "install_layout": "flat",
+                "install_prefix": root.path(),
+            })
+        };
+        assert_eq!(
+            receipt_directory(product, &receipt("example-org", "example-source"))?,
+            root.path()
+        );
+        assert!(receipt_directory(product, &receipt("bitrouter", "bitrouter")).is_err());
+        let exe = root.path().join(product.binary());
+        assert!(peer_executable(product, &exe).is_none());
+        // A product without a peer may sit beside any other executable.
+        fs::write(root.path().join(Product::BRO.binary()), b"bro")?;
+        verify_missing_peer(product, &exe)?;
+        assert_eq!(
+            peer_executable(Product::SERVICE, &exe),
+            Some(root.path().join(Product::BRO.binary()))
+        );
+        Ok(())
+    }
+
+    #[test]
     fn discovers_a_guarded_cargo_home_installation_from_its_receipt() -> Result<()> {
         let root = tempfile::tempdir()?;
         let dir = root.path().join("cargo").join("bin");
         fs::create_dir_all(&dir)?;
-        let product = Product::Service;
+        let product = Product::SERVICE;
         let exe = dir.join(product.binary());
         let receipt = root.path().join("installed.json");
         fs::write(&exe, b"guarded service")?;
         let record = json!({
-            "source": {"owner":"bitrouter","name":"bitrouter","app_name":product.package(),"release_type":"github"},
+            "source": {"owner":"bitrouter","name":"bitrouter","app_name":product.package,"release_type":"github"},
             "provider": {"source":"cargo-dist"},
             "binaries": [product.binary()],
             "binary_aliases": {},

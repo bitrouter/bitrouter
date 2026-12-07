@@ -201,13 +201,13 @@ pub async fn run(opts: UpdateOptions, socket: &Path) -> Result<UpdateReport> {
     }
     let install = match method {
         "homebrew" | "npm" => None,
-        _ => Installation::load(Product::Service, &exe, &current)?,
+        _ => Installation::load(Product::SERVICE, &exe, &current)?,
     };
     let Some(install) = install else {
-        let product = if bitrouter_update::paired_npm_root(Product::Service, &exe).is_some() {
-            Product::Bro
+        let product = if bitrouter_update::paired_npm_root(Product::SERVICE, &exe).is_some() {
+            Product::BRO
         } else {
-            Product::Service
+            Product::SERVICE
         };
         let command = bitrouter_update::manual_command(product, method);
         let mut report = UpdateReport::delegated(current, method, command);
@@ -216,7 +216,7 @@ pub async fn run(opts: UpdateOptions, socket: &Path) -> Result<UpdateReport> {
         return Ok(report.with_current_artifact(artifact));
     };
     let release = channel::resolve(
-        Product::Service,
+        Product::SERVICE,
         &artifact.target,
         opts.tag.as_deref(),
         opts.stable,
