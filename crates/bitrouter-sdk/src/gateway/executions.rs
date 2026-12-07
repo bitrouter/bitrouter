@@ -3,8 +3,7 @@
 use std::pin::Pin;
 
 use bitrouter_ai::executions::{
-    FenceRequest, Output, OutputData, PATH, Page, Protocol, Receipt, SPEC_VERSION, Submission,
-    Version, View, valid_id,
+    FenceRequest, Output, OutputData, PATH, Page, Protocol, Receipt, Submission, View, valid_id,
 };
 use futures_core::Stream;
 use futures_util::StreamExt;
@@ -42,7 +41,7 @@ pub enum Event {
     /// One native output frame, possibly the terminal native event.
     Output(Output),
     /// The durably committed receipt for the submitted execution.
-    Receipt(Receipt),
+    Receipt(Box<Receipt>),
 }
 
 /// Response to a named submission.
@@ -151,7 +150,7 @@ impl GatewayClient {
         }
         let mut values = response
             .headers()
-            .get_all(bitrouter_ai::executions::lifecycle::ACCEPTED_AT_HEADER)
+            .get_all(bitrouter_ai::executions::ACCEPTED_AT_HEADER)
             .iter();
         let accepted_at = values
             .next()
@@ -170,7 +169,6 @@ impl GatewayClient {
             events: decode(
                 response,
                 id.to_owned(),
-                submission.spec_version,
                 submission.input.protocol,
                 stream,
                 self.options.max_event_bytes,
@@ -179,26 +177,20 @@ impl GatewayClient {
         }))
     }
 
-    /// Get the latest state of a named execution in the given wire version,
-    /// using current read authority. Beta.2 adds each attempt's `finish_reason`.
+    /// Get the latest state of a named execution using current read authority.
     ///
     /// # Errors
     ///
     /// Returns a client error on invalid ID, invalid response, or service/transport failure.
-    pub async fn get_execution(&self, id: &str, version: Version) -> Result<View> {
-        let mut url = self.execution_url(id)?;
-        if version != Version::Beta1 {
-            url.query_pairs_mut()
-                .append_pair("spec_version", version.as_str());
-        }
+    pub async fn get_execution(&self, id: &str) -> Result<View> {
         let response = self
             .http
-            .get(url)
+            .get(self.execution_url(id)?)
             .header(header::ACCEPT, "application/json")
             .send()
             .await
             .map_err(ClientError::transport)?;
-        self.execution_view(id, version, response).await
+        self.execution_view(id, response).await
     }
 
     /// Prevent first admission of this execution ID, or return the original admission's state.
@@ -206,7 +198,7 @@ impl GatewayClient {
     /// # Errors
     ///
     /// Returns a client error on invalid ID, invalid response, or service/transport failure.
-    pub async fn fence_execution(&self, id: &str, version: Version) -> Result<View> {
+    pub async fn fence_execution(&self, id: &str) -> Result<View> {
         if !valid_id(id) {
             return Err(ClientError::Request("invalid execution ID").into());
         }
@@ -214,40 +206,11 @@ impl GatewayClient {
             .http
             .put(self.url(&format!("{PATH}/{id}/fence"))?)
             .header(header::ACCEPT, "application/json")
-            .json(&FenceRequest {
-                spec_version: version,
-            })
+            .json(&FenceRequest::default())
             .send()
             .await
             .map_err(ClientError::transport)?;
-        self.execution_view(id, version, response).await
-    }
-
-    /// Read independently authorized lifecycle evidence after an execution.
-    ///
-    /// # Errors
-    ///
-    /// Returns a client error on invalid identity, evidence, or transport failure.
-    pub async fn execution_lifecycle(
-        &self,
-        id: &str,
-    ) -> Result<bitrouter_ai::executions::lifecycle::Facts> {
-        if !valid_id(id) {
-            return Err(ClientError::Request("invalid execution ID").into());
-        }
-        let response = self
-            .http
-            .get(self.url(&format!("{PATH}/{id}/lifecycle"))?)
-            .header(header::ACCEPT, "application/json")
-            .send()
-            .await
-            .map_err(ClientError::transport)?;
-        let facts: bitrouter_ai::executions::lifecycle::Facts =
-            read_json(response, self.options.max_response_bytes).await?;
-        if !facts.matches(id) {
-            return Err(ClientError::Response("invalid execution lifecycle evidence").into());
-        }
-        Ok(facts)
+        self.execution_view(id, response).await
     }
 
     /// Read a page of the optional execution receipt feed.
@@ -263,7 +226,6 @@ impl GatewayClient {
         let mut url = self.url(PATH)?;
         {
             let mut query = url.query_pairs_mut();
-            query.append_pair("spec_version", SPEC_VERSION);
             query.append_pair("limit", &limit.to_string());
             if let Some(cursor) = after {
                 query.append_pair("after", cursor);
@@ -279,11 +241,10 @@ impl GatewayClient {
         let page: Page = read_json(response, self.options.max_response_bytes).await?;
         if page.next_cursor.is_empty()
             || page.items.len() > usize::from(limit)
-            || !page.items.iter().all(|item| {
-                item.spec_version == page.spec_version
-                    && valid_id(&item.execution_id)
-                    && item.matches(&item.execution_id)
-            })
+            || !page
+                .items
+                .iter()
+                .all(|item| valid_id(&item.execution_id) && item.matches(&item.execution_id))
         {
             return Err(ClientError::Response("invalid execution feed page").into());
         }
@@ -297,9 +258,9 @@ impl GatewayClient {
         Ok(self.url(&format!("{PATH}/{id}"))?)
     }
 
-    async fn execution_view(&self, id: &str, version: Version, response: Response) -> Result<View> {
+    async fn execution_view(&self, id: &str, response: Response) -> Result<View> {
         let view: View = read_json(response, self.options.max_response_bytes).await?;
-        if view.spec_version != version || !view.matches(id) {
+        if !view.matches(id) {
             return Err(ClientError::Response("invalid execution view").into());
         }
         Ok(view)
@@ -343,7 +304,6 @@ fn validate_location(response: &Response, url: &Url, id: &str) -> Result<()> {
 fn decode(
     response: Response,
     id: String,
-    version: Version,
     protocol: Protocol,
     stream: bool,
     event_limit: usize,
@@ -383,11 +343,11 @@ fn decode(
                         }
                         let facts: Receipt = serde_json::from_str(&frame.data)
                             .map_err(|_| ClientError::Response("invalid execution receipt envelope"))?;
-                        if facts.spec_version != version || !facts.matches(&id) {
+                        if !facts.matches(&id) {
                             Err(ClientError::Response("invalid execution receipt identity or facts"))?;
                         }
                         receipt = true;
-                        yield Event::Receipt(facts);
+                        yield Event::Receipt(Box::new(facts));
                     }
                     _ => Err(ClientError::Response("unexpected execution stream event"))?,
                 }

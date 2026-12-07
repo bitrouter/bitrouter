@@ -1,0 +1,50 @@
+//! Wire revision admission shared by the independently installed readers.
+
+/// Check the revision gate before validating the message and required features.
+/// Qualified identifiers must use the installed namespace. The registry uses
+/// the same gate on its unqualified revision after checking its integer major.
+pub fn accepts(installed: &str, incoming: &str) -> bool {
+    fn parts(value: &str) -> (Option<&str>, &str) {
+        value
+            .split_once('/')
+            .map_or((None, value), |(namespace, revision)| {
+                (Some(namespace), revision)
+            })
+    }
+    let (namespace, installed) = parts(installed);
+    let (peer_namespace, incoming) = parts(incoming);
+    if namespace != peer_namespace {
+        return false;
+    }
+    let Ok(local) = semver::Version::parse(installed) else {
+        return false;
+    };
+    if !local.pre.is_empty() || installed == incoming {
+        return installed == incoming;
+    }
+    semver::Version::parse(incoming)
+        .is_ok_and(|peer| peer.pre.is_empty() && local.major == peer.major)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::accepts;
+
+    #[test]
+    fn stable_reads_both_directions_within_its_own_family_and_major() {
+        for peer in ["policy/1.0.0", "policy/1.7.0+build.1", "policy/1.99.1"] {
+            assert!(accepts("policy/1.7.0", peer));
+            assert!(accepts(peer, "policy/1.7.0"));
+        }
+        for peer in [
+            "eval/1.7.0",
+            "policy/2.0.0",
+            "policy/1.8.0-rc.1",
+            "1.7.0",
+            "policy/1.07.0",
+            "policy/1.7",
+        ] {
+            assert!(!accepts("policy/1.7.0", peer));
+        }
+    }
+}

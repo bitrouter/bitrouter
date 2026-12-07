@@ -36,6 +36,7 @@ pub(super) fn candidate(
             statuses: Vec::new(),
             finishes: Vec::new(),
             auxiliary_digest: None,
+            named: None,
         },
     )
 }
@@ -309,17 +310,31 @@ fn finish_codes_fit_the_bound_and_keep_legacy_bytes() -> Result<()> {
         finishes: vec![Some(FinishReason::ContentFilter); 64],
         auxiliary_digest: Some("a".repeat(64)),
         usage_evidence_digest: "e".repeat(64),
+        named: Some(NamedEvidence {
+            output: bitrouter_ai::executions::OutputProgress {
+                events: u64::MAX,
+                bytes: u64::MAX,
+                last_output_at: Some("2026-12-06T00:00:00.000000000+00:00".into()),
+            },
+            failure: Some(bitrouter_ai::executions::FailureObservation {
+                class: bitrouter_ai::executions::FailureClass::UpstreamDisconnect,
+                attempt_id: Some("a".repeat(64)),
+                upstream_status: Some(599),
+                progress_floor_secs: Some(u64::MAX),
+                observed_at: "2026-12-06T00:00:00.000000000+00:00".into(),
+            }),
+        }),
     };
     let encoded = serde_json::to_string(&full)?;
     ensure!(encoded.len() <= MAX_DISPOSITION, "{}", encoded.len());
     let decoded: StoredDisposition = serde_json::from_str(&encoded)?;
     ensure!(decoded.finishes == full.finishes);
-    let mixed = r#"{"dispatch":"started","statuses":[200,503],"finishes":["e",null],"usage_evidence_digest":"d"}"#;
+    let mixed = r#"{"dispatch":"started","statuses":[200,503],"finishes":"e-","usage_evidence_digest":"d"}"#;
     let mixed: StoredDisposition = serde_json::from_str(mixed)?;
     ensure!(mixed.finishes == [Some(FinishReason::Error), None]);
     ensure!(
         serde_json::from_str::<StoredDisposition>(
-            r#"{"dispatch":"started","statuses":[200],"finishes":["stop"],"usage_evidence_digest":"d"}"#
+            r#"{"dispatch":"started","statuses":[200],"finishes":"x","usage_evidence_digest":"d"}"#
         )
         .is_err()
     );
@@ -344,6 +359,7 @@ fn finishes_must_match_attempts_and_their_outcomes() -> Result<()> {
         finishes,
         auxiliary_digest: None,
         usage_evidence_digest: String::new(),
+        named: None,
     };
     ensure!(stored(Vec::new()).validate_finishes(&receipt).is_ok());
     ensure!(stored(vec![None]).validate_finishes(&receipt).is_ok());

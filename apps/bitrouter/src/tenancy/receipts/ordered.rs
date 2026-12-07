@@ -105,6 +105,7 @@ pub(in crate::tenancy) async fn decode(
             statuses: disposition.statuses,
             finishes: disposition.finishes,
             auxiliary_digest: disposition.auxiliary_digest,
+            named: disposition.named,
         },
         serde_json::from_str(&evidence.json)?,
     )?;

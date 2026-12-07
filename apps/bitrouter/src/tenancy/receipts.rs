@@ -95,7 +95,10 @@ impl super::execution::TenantExecution {
                         if self.profiled() {
                             status < 300
                         } else {
+                            // Once a named generation was accepted upstream, a
+                            // body failure does not authorize another send.
                             matches!(status, 401 | 403)
+                                || (self.named_output().is_some() && status < 300)
                         }
                     })
             }

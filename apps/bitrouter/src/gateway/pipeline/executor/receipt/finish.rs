@@ -29,18 +29,20 @@ fn reason(value: &Value, map: impl FnOnce(&str) -> Option<Finish>) -> Option<Fin
     }
 }
 
-/// `choices[].finish_reason`, the first non-null one in choice order.
+/// `choices[0].finish_reason`, the choice the Chat adapter decodes, with its
+/// refusal rule for a complete choice. Reading the same choice through the
+/// same rule keeps the finish consistent with the attempt outcome.
 /// <https://developers.openai.com/api/reference/resources/chat>
 pub(super) fn chat(body: &Value) -> Option<Finish> {
-    body.get("choices")?
-        .as_array()?
-        .iter()
-        .filter_map(|choice| choice.get("finish_reason"))
-        .find_map(|value| {
-            reason(value, |reason| {
-                closed(chat_completions::parse_finish_reason(reason))
-            })
-        })
+    let choice = body.get("choices")?.as_array()?.first()?;
+    let refusal = choice
+        .get("message")
+        .and_then(|message| message.get("refusal"))
+        .and_then(Value::as_str)
+        .is_some_and(|refusal| !refusal.is_empty());
+    reason(choice.get("finish_reason")?, |reason| {
+        closed(chat_completions::complete_choice_finish(reason, refusal))
+    })
 }
 
 /// Messages `stop_reason`, on the message object or a `message_delta` delta.
@@ -110,7 +112,18 @@ mod tests {
             let body = json!({"choices":[{"index":0,"finish_reason":raw}]});
             assert_eq!(chat(&body), expected, "{raw}");
         }
+        // A complete refusal is content-filter, except an explicit error.
+        let refused = |finish| json!({"choices":[{"index":0,"finish_reason":finish,"message":{"role":"assistant","content":null,"refusal":"request declined"}}]});
+        assert_eq!(chat(&refused("stop")), Some(Finish::ContentFilter));
+        assert_eq!(chat(&refused("error")), Some(Finish::Error));
         assert_eq!(chat(&json!({"choices":[{"index":0}]})), None);
+        // Only the decoded first choice counts, as in the adapter.
+        assert_eq!(
+            chat(
+                &json!({"choices":[{"index":0,"finish_reason":null},{"index":1,"finish_reason":"error"}]})
+            ),
+            None
+        );
         assert_eq!(chat(&json!({"choices":[],"usage":{}})), None);
         assert_eq!(chat(&json!({})), None);
     }

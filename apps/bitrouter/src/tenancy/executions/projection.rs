@@ -11,28 +11,39 @@ use bitrouter_ai::{
 };
 use sha2::{Digest, Sha256};
 
-/// Project the committed tenant receipt in the requested wire version.
-pub(super) fn committed_receipt(
-    id: &str,
-    terminal: &crate::tenancy::receipts::store::format::Terminal,
-    version: Version,
-) -> anyhow::Result<Receipt> {
-    use crate::tenancy::receipts::store::format::Terminal;
-    let source = match terminal {
-        Terminal::Strict(candidate) => &candidate.receipt,
-        Terminal::Ordered(candidate) => &candidate.receipt,
-    };
-    receipt(id, source, &terminal.finishes()?, version)
+pub(super) fn owner(owner: &super::authority::Owner) -> bitrouter_ai::executions::Owner {
+    bitrouter_ai::executions::Owner {
+        installation_id: owner.installation.clone(),
+        tenant_id: owner.tenant.clone(),
+        principal_id: owner.principal.clone(),
+    }
 }
 
-/// `finishes` follows attempt order; a receipt captured before finish
-/// capture has none, so beta.2 reports each attempt's finish as unobserved.
-fn receipt(
+pub(super) fn source(
+    terminal: &crate::tenancy::receipts::store::format::Terminal,
+) -> &ExecutionReceipt {
+    use crate::tenancy::receipts::store::format::Terminal;
+    match terminal {
+        Terminal::Strict(candidate) => &candidate.receipt,
+        Terminal::Ordered(candidate) => &candidate.receipt,
+    }
+}
+
+/// Project a committed terminal with the named evidence and attempt-ordered
+/// finishes from its private disposition.
+pub(super) fn receipt(
     id: &str,
-    source: &ExecutionReceipt,
-    finishes: &[Option<FinishReason>],
-    version: Version,
+    terminal: &crate::tenancy::receipts::store::format::Terminal,
+    scope: &super::authority::Owner,
+    accepted: chrono::DateTime<chrono::Utc>,
+    first: Option<chrono::DateTime<chrono::Utc>>,
+    ended: Option<chrono::DateTime<chrono::Utc>>,
 ) -> anyhow::Result<Receipt> {
+    let source = self::source(terminal);
+    let evidence = terminal.named()?;
+    let finishes: Vec<Option<FinishReason>> = terminal.finishes()?;
+    let first = first.map(|time| time.max(accepted));
+    let ended = ended.map(|time| time.max(first.unwrap_or(accepted)));
     let attempts = source
         .attempts
         .iter()
@@ -83,12 +94,31 @@ fn receipt(
                 deployment,
                 outcome: outcome(attempt.outcome),
                 usage,
-                finish_reason: finish(version, finishes.get(index).copied().flatten()),
+                // Attempt-ordered; a receipt committed before finish capture has none.
+                finish_reason: finishes.get(index).copied().flatten(),
             })
         })
         .collect::<anyhow::Result<Vec<_>>>()?;
     let receipt = Receipt {
-        spec_version: version,
+        spec_version: Version::Beta2,
+        owner: owner(scope),
+        accepted_at: accepted.to_rfc3339(),
+        first_output_at: first.map(|t| t.to_rfc3339()),
+        ended_at: ended
+            .filter(|_| source.outcome != NativeOutcome::Unknown)
+            .map(|t| t.to_rfc3339()),
+        // Measured output belongs to a settled terminal and failure evidence to
+        // failed or cancelled work. Uncollected evidence stays absent.
+        output: evidence
+            .as_ref()
+            .filter(|_| source.outcome != NativeOutcome::Unknown)
+            .map(|evidence| evidence.output.clone()),
+        failure: evidence.and_then(|evidence| evidence.failure).filter(|_| {
+            matches!(
+                source.outcome,
+                NativeOutcome::Failed | NativeOutcome::Cancelled
+            )
+        }),
         execution_id: id.to_owned(),
         revision: 1,
         state: outcome(source.outcome),
@@ -96,26 +126,6 @@ fn receipt(
     };
     anyhow::ensure!(receipt.matches(id), "invalid projected receipt");
     Ok(receipt)
-}
-
-/// Beta.1 omits the field; beta.2 always carries it, null when unobserved.
-pub(super) fn finish(
-    version: Version,
-    observed: Option<FinishReason>,
-) -> Option<Option<FinishReason>> {
-    (version == Version::Beta2).then_some(observed)
-}
-
-/// Possible attempts are retained without a finish: none was validated.
-pub(super) fn possible(attempts: &[Attempt], version: Version) -> Vec<Attempt> {
-    attempts
-        .iter()
-        .cloned()
-        .map(|attempt| Attempt {
-            finish_reason: finish(version, None),
-            ..attempt
-        })
-        .collect()
 }
 
 pub(super) fn strict_deployment(

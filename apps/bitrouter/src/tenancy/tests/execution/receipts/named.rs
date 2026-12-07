@@ -7,6 +7,7 @@ use bitrouter_sdk::gateway::{
 };
 use futures::StreamExt;
 
+mod attribution;
 mod timing;
 
 const TEST_ID: &str = "ex_named_receipt";
@@ -49,7 +50,7 @@ async fn named_chat_writes_original_terminal_before_committed_receipt() -> Resul
         .await?;
         let client = GatewayClient::new(&h.base, h.credential.secret.as_deref())?;
         let request: Submission = serde_json::from_value(json!({
-            "spec_version": "executions/1.0.0-beta.1",
+            "spec_version": "executions/1.0.0-beta.2",
             "routing": {"policy":h.revision.revision_id},
             "input":{"protocol":PROTOCOL,"body":h.request}
         }))?;
@@ -119,37 +120,20 @@ async fn named_chat_writes_original_terminal_before_committed_receipt() -> Resul
             client.put_execution(TEST_ID, &request, None).await?,
             Submitted::Existing
         ));
-        let queried = client
-            .get_execution(TEST_ID, bitrouter_ai::executions::Version::Beta1)
-            .await?;
-        ensure!(queried.state == State::Succeeded && queried.receipt.as_ref() == Some(&receipt));
-        let lifecycle = client.execution_lifecycle(TEST_ID).await?;
+        let queried = client.get_execution(TEST_ID).await?;
         ensure!(
-            lifecycle.execution == queried
-                && lifecycle.accepted_at.is_some()
-                && lifecycle.ended_at.is_some()
+            queried.state == State::Succeeded && queried.receipt.as_ref() == Some(receipt.as_ref())
         );
         let time = |value: Option<&str>| -> Result<_> {
             Ok(chrono::DateTime::parse_from_rfc3339(
                 value.context("lifecycle timestamp")?,
             )?)
         };
-        let first_output = time(lifecycle.first_output_at.as_deref())?;
-        ensure!(time(lifecycle.accepted_at.as_deref())? <= first_output);
-        ensure!(first_output <= time(lifecycle.ended_at.as_deref())?);
-        ensure!(
-            client
-                .fence_execution(TEST_ID, bitrouter_ai::executions::Version::Beta1)
-                .await?
-                == queried
-        );
-        ensure!(
-            client
-                .fence_execution("preempted", bitrouter_ai::executions::Version::Beta1)
-                .await?
-                .state
-                == State::Fenced
-        );
+        let first_output = time(queried.first_output_at.as_deref())?;
+        ensure!(time(queried.accepted_at.as_deref())? <= first_output);
+        ensure!(first_output <= time(queried.ended_at.as_deref())?);
+        ensure!(client.fence_execution(TEST_ID).await? == queried);
+        ensure!(client.fence_execution("preempted").await?.state == State::Fenced);
         let refused = client.put_execution("preempted", &request, None).await;
         ensure!(matches!(refused, Err(ExecutionError::Service(error)) if error.status == 409));
         ensure!(h.calls.load(Ordering::SeqCst) == 1);
@@ -229,7 +213,7 @@ async fn named_responses_and_messages_preserve_native_output_and_receipts() -> R
             let h = Harness::with_reply(protocol, StatusCode::OK, body, streaming, None).await?;
             let client = GatewayClient::new(&h.base, h.credential.secret.as_deref())?;
             let submission: Submission = serde_json::from_value(json!({
-                "spec_version": "executions/1.0.0-beta.1",
+                "spec_version": "executions/1.0.0-beta.2",
                 "routing": {"policy":h.revision.revision_id},
                 "input":{"protocol":protocol,"body":h.request}
             }))?;
@@ -275,10 +259,8 @@ async fn named_responses_and_messages_preserve_native_output_and_receipts() -> R
             else {
                 anyhow::bail!("missing durable {protocol} receipt");
             };
-            let view = client
-                .get_execution(TEST_ID, bitrouter_ai::executions::Version::Beta1)
-                .await?;
-            ensure!(view.receipt.as_ref() == Some(&receipt));
+            let view = client.get_execution(TEST_ID).await?;
+            ensure!(view.receipt.as_ref() == Some(receipt.as_ref()));
             ensure!(receipt.attempts.len() == 1);
             if failed {
                 ensure!(view.state == State::Failed);
@@ -348,18 +330,30 @@ async fn named_retired_id_refuses_late_submission_and_all_reads() -> Result<()> 
     let bearer = h.credential.secret.as_deref().context("test bearer")?;
     let resource = format!("{}/v1beta/executions/{TEST_ID}", h.base);
     let submit = json!({
-        "spec_version": "executions/1.0.0-beta.1",
+        "spec_version": "executions/1.0.0-beta.2",
         "routing": {"policy": h.revision.revision_id},
         "input": {"protocol": PROTOCOL, "body": h.request}
     });
-    let fence = json!({"spec_version": "executions/1.0.0-beta.1"});
+    let fence = json!({"spec_version": "executions/1.0.0-beta.2"});
+    let removed = client
+        .get(format!("{resource}/lifecycle"))
+        .bearer_auth(bearer)
+        .send()
+        .await?;
+    ensure!(removed.status() == StatusCode::NOT_FOUND);
+    let selector = client
+        .get(&resource)
+        .query(&[("spec_version", "executions/1.0.0-beta.1")])
+        .bearer_auth(bearer)
+        .send()
+        .await?;
+    ensure!(selector.status() == StatusCode::BAD_REQUEST);
     for request in [
         client
             .put(&resource)
             .header("accept", "text/event-stream")
             .json(&submit),
         client.get(&resource),
-        client.get(format!("{resource}/lifecycle")),
         client.put(format!("{resource}/fence")).json(&fence),
     ] {
         let response = request.bearer_auth(bearer).send().await?;
@@ -384,7 +378,7 @@ async fn named_lost_admission_response_keeps_a_queryable_cancellation() -> Resul
         .header("authorization", format!("Bearer {secret}"))
         .header("content-type", "application/json")
         .body(axum::body::Body::from(serde_json::to_vec(&json!({
-            "spec_version": "executions/1.0.0-beta.1",
+            "spec_version": "executions/1.0.0-beta.2",
             "routing": {"policy":h.revision.revision_id},
             "input":{"protocol":PROTOCOL,"body":h.request}
         }))?))?;
@@ -401,8 +395,8 @@ async fn named_lost_admission_response_keeps_a_queryable_cancellation() -> Resul
     let client = GatewayClient::new(&h.base, Some(secret))?;
     let lifecycle = tokio::time::timeout(TIMEOUT, async {
         loop {
-            match client.execution_lifecycle(TEST_ID).await {
-                Ok(facts) if facts.execution.state != State::Accepted => return Ok(facts),
+            match client.get_execution(TEST_ID).await {
+                Ok(facts) if facts.state != State::Accepted => return Ok(facts),
                 Ok(_) => {}
                 Err(ExecutionError::Service(error)) if error.status == 404 => {}
                 Err(error) => return Err(error),
@@ -411,12 +405,8 @@ async fn named_lost_admission_response_keeps_a_queryable_cancellation() -> Resul
         }
     })
     .await??;
-    ensure!(lifecycle.execution.state == State::Cancelled);
-    let receipt = lifecycle
-        .execution
-        .receipt
-        .as_ref()
-        .context("durable receipt")?;
+    ensure!(lifecycle.state == State::Cancelled);
+    let receipt = lifecycle.receipt.as_ref().context("durable receipt")?;
     ensure!(receipt.attempts.is_empty() && lifecycle.first_output_at.is_none());
     let accepted = lifecycle
         .accepted_at
@@ -427,12 +417,7 @@ async fn named_lost_admission_response_keeps_a_queryable_cancellation() -> Resul
         chrono::DateTime::parse_from_rfc3339(accepted)?
             <= chrono::DateTime::parse_from_rfc3339(ended)?
     );
-    ensure!(
-        client
-            .fence_execution(TEST_ID, bitrouter_ai::executions::Version::Beta1)
-            .await?
-            == lifecycle.execution
-    );
+    ensure!(client.fence_execution(TEST_ID).await? == lifecycle);
     ensure!(h.calls.load(Ordering::SeqCst) == 0);
     service.shutdown().await?;
     Ok(())
@@ -458,7 +443,7 @@ async fn named_receipt_write_failure_closes_sse_with_native_output_already_deliv
         .await?;
     let client = GatewayClient::new(&h.base, h.credential.secret.as_deref())?;
     let request = serde_json::from_value(json!({
-        "spec_version": "executions/1.0.0-beta.1",
+        "spec_version": "executions/1.0.0-beta.2",
         "routing": {"policy":h.revision.revision_id},
         "input":{"protocol":PROTOCOL,"body":h.request}
     }))?;
@@ -509,7 +494,7 @@ async fn named_crash_child() -> Result<()> {
     )
     .await?;
     let request = json!({
-        "spec_version":"executions/1.0.0-beta.1",
+        "spec_version":"executions/1.0.0-beta.2",
         "routing":{"policy":h.revision.revision_id},
         "input":{"protocol":PROTOCOL,"body":h.request}
     });
@@ -604,9 +589,7 @@ async fn named_execution_recovers_unknown_after_an_upstream_send_and_process_exi
     let bearer = proof["bearer"].as_str().context("test bearer")?;
     let client = GatewayClient::new(&base, Some(bearer))?;
     let request: Submission = serde_json::from_value(proof["request"].clone())?;
-    let original = client
-        .get_execution(TEST_ID, bitrouter_ai::executions::Version::Beta1)
-        .await?;
+    let original = client.get_execution(TEST_ID).await?;
     ensure!(original.state == State::Unknown);
     let receipt = original.receipt.as_ref().context("persisted uncertainty")?;
     ensure!(receipt.revision == 1 && receipt.attempts.len() == 1);
@@ -618,22 +601,12 @@ async fn named_execution_recovers_unknown_after_an_upstream_send_and_process_exi
             && attempt.deployment.starts_with("observed1_")
             && attempt.usage.is_none()
     );
-    ensure!(
-        client
-            .fence_execution(TEST_ID, bitrouter_ai::executions::Version::Beta1)
-            .await?
-            == original
-    );
+    ensure!(client.fence_execution(TEST_ID).await? == original);
     ensure!(matches!(
         client.put_execution(TEST_ID, &request, None).await?,
         Submitted::Existing
     ));
-    ensure!(
-        client
-            .get_execution(TEST_ID, bitrouter_ai::executions::Version::Beta1)
-            .await?
-            == original
-    );
+    ensure!(client.get_execution(TEST_ID).await? == original);
     drop(server);
     service.shutdown().await?;
     Ok(())

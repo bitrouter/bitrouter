@@ -50,6 +50,7 @@ async fn seed(url: &str) -> Result<([u8; 32], InstallationId, chrono::DateTime<U
                 statuses: Vec::new(),
                 finishes: Vec::new(),
                 auxiliary_digest: None,
+                named: None,
             },
         )?;
         let staged = receipts::stage_terminal(&tx, &candidate).await?;

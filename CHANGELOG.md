@@ -9,19 +9,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- Executions `executions/1.0.0-beta.2` adds `receipt.attempts[].finish_reason`:
-  the provider finish committed with each attempt's validated terminal, as one
-  of `stop`, `length`, `tool_calls`, `content_filter`, `error` or `other`, or
-  `null` when none was observed. A beta.2 submission receives a beta.2 inline
-  receipt; `GET /v1beta/executions/{id}?spec_version=executions/1.0.0-beta.2`
-  and a beta.2 fence read it later. Beta.1 requests and responses are
-  unchanged. The SDK's `get_execution` and `fence_execution` take the version.
+- Executions `executions/1.0.0-beta.2` receipts carry
+  `attempts[].finish_reason`: the provider finish committed with each
+  attempt's validated terminal, as one of `stop`, `length`, `tool_calls`,
+  `content_filter`, `error` or `other`, or `null` when none was observed.
 
 ### Changed
 
+- Executions submissions, replay status and receipts use `executions/1.0.0-beta.2`.
+  Read the receipt by the original execution ID after an interrupted stream.
+  Existing IDs, fences and committed evidence survive the coordinated upgrade.
+  Consumers of the retained ordered evidence schema can use the packaged
+  [wire schema](crates/bitrouter-ai/src/tenancy/ordered/wire-schema.json).
+- Registry readers select the wire revision from the installed implementation.
+  `ReaderPolicy` configures feature support. Remove any caller-provided
+  `stable_v1` or `beta_revisions` settings when updating the Rust crate.
+
 - A Chat Completions `finish_reason: "error"` in an HTTP 200 response is now an
-  error terminal: the attempt outcome is `failed`, not `completed`. The Chat
-  encoder writes a canonical error finish as `"error"` instead of `"stop"`.
+  error terminal: the attempt outcome is `failed`, not `completed`, even when
+  the message also carries a refusal. The Chat encoder writes a canonical error
+  finish as `"error"` instead of `"stop"`.
+
+### Fixed
+
+- PostgreSQL tenancy no longer fences on one slow owner-session ping. A late
+  reply keeps ownership; an error or 15 seconds without a reply fences dispatch
+  and the gateway exits non-zero for its supervisor to restart, instead of
+  running on and returning 503 to every tenant request.
 
 ## [1.0.0-beta.1]
 

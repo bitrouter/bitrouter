@@ -66,6 +66,9 @@ async fn open(path: &std::path::Path, lease: &ownership::Lease) -> Result<Databa
     Ok(db)
 }
 fn terminal(intent: &Intent) -> Result<Terminal> {
+    terminal_with(intent, None)
+}
+fn terminal_with(intent: &Intent, named: Option<store::NamedEvidence>) -> Result<Terminal> {
     let Terminal::Ordered(base) = intent.unknown()? else {
         anyhow::bail!("wrong fixture format");
     };
@@ -108,6 +111,7 @@ fn terminal(intent: &Intent) -> Result<Terminal> {
             statuses: vec![Some(503); intent.selection.candidate_indices.len()],
             finishes: Vec::new(),
             auxiliary_digest: None,
+            named,
         },
         e,
     )?)))
@@ -198,7 +202,23 @@ async fn ordered_1_8_9_64_attempts_preserve_ordinals_and_explicit_format_reads()
         let identity = identity(&installation, &format!("execution-{count}"), count)?;
         let intent = Intent::new(&identity, startup.bootstrap_stamp(&proof)?)?;
         persist_intent(&db, &intent).await?;
-        let candidate = terminal(&intent)?;
+        // Caller-addressed evidence round-trips beside the largest status list.
+        let named = (count == 64).then(|| store::NamedEvidence {
+            output: bitrouter_ai::executions::OutputProgress {
+                events: 3,
+                bytes: 120,
+                last_output_at: Some("2026-12-03T00:00:01+00:00".into()),
+            },
+            // Production attempt IDs are UUIDs.
+            failure: Some(bitrouter_ai::executions::FailureObservation {
+                class: bitrouter_ai::executions::FailureClass::UpstreamStall,
+                attempt_id: Some("00000000-0000-4000-8000-000000000064".into()),
+                upstream_status: Some(503),
+                progress_floor_secs: Some(300),
+                observed_at: "2026-12-03T00:05:01+00:00".into(),
+            }),
+        });
+        let candidate = terminal_with(&intent, named.clone())?;
         let tx = db.begin().await?;
         ensure!(store::insert_terminal(&tx, &candidate).await?);
         tx.commit().await?;
@@ -212,6 +232,7 @@ async fn ordered_1_8_9_64_attempts_preserve_ordinals_and_explicit_format_reads()
                 .await?
                 .context("terminal")?;
         ensure!(saved.json() == candidate.json() && saved.digest() == candidate.digest());
+        ensure!(saved.named()? == named);
         let Terminal::Ordered(saved) = saved else {
             anyhow::bail!("ordered receipt dispatch lost")
         };
@@ -630,6 +651,7 @@ async fn ordered_terminal_cannot_change_intent_ingress_protocol() -> Result<()> 
             statuses: vec![Some(503); 9],
             finishes: Vec::new(),
             auxiliary_digest: None,
+            named: None,
         },
         evidence,
     )?));

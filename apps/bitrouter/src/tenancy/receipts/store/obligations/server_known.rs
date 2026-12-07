@@ -255,6 +255,7 @@ async fn db_server_mysql_fresh_terminal_compatibility_audits_expected_and_refuse
                 statuses: Vec::new(),
                 finishes: Vec::new(),
                 auxiliary_digest: None,
+                named: None,
             },
         )?;
         let tx = db.begin().await?;

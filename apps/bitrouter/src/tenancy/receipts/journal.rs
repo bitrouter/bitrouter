@@ -528,7 +528,12 @@ impl Journal {
             // unobserved; every validated failure is a provider error terminal.
             finishes.push(match (entry.terminal_observed, outcome) {
                 (true, Outcome::Failed) => Some(FinishReason::Error),
-                (true, Outcome::Completed) => entry.finish,
+                // The adapter derives the outcome and the finish from the same
+                // terminal; a successful one never commits an error finish, so a
+                // disagreement cannot block the receipt.
+                (true, Outcome::Completed) => {
+                    entry.finish.filter(|finish| *finish != FinishReason::Error)
+                }
                 _ => None,
             });
             candidate_ordinals.push(entry.ordinal);
@@ -723,6 +728,23 @@ impl AttemptPermit {
             entry.evidence.mark_incomplete();
             Ok(())
         })
+    }
+
+    /// A caller-addressed execution observed its accepted upstream response end
+    /// without a valid terminal: the stream broke, or Core abandoned a stall,
+    /// including one before the response headers arrived. The generation
+    /// failed. Its counts cannot be certified as final.
+    pub(crate) fn interrupted(&mut self) {
+        let edited = self.edit(|entry| {
+            if entry.phase == Phase::Armed && entry.status.is_none_or(|status| status < 300) {
+                entry.phase = Phase::Failed;
+                entry.evidence.mark_incomplete();
+            }
+            Ok(())
+        });
+        if edited.is_err() {
+            tracing::debug!("interrupted attempt is no longer live");
+        }
     }
 
     /// Only after the existing protocol validator accepts its terminal (and SSE

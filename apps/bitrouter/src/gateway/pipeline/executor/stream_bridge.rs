@@ -246,9 +246,25 @@ impl HttpExecutor {
                 if let Some(guard) = routing_guard {
                     guard.sent()?;
                 }
-                let response = admission
-                    .send(&client, request, ctx, &mut error_scrubber)
-                    .await;
+                let named_output = named
+                    .as_ref()
+                    .and_then(|execution| execution.named_output());
+                let send = admission.send(&client, request, ctx, &mut error_scrubber);
+                // The progress floor covers the wait for response headers.
+                let response = match named_output {
+                    Some(output) => {
+                        output.dispatched();
+                        tokio::select! {
+                            response = send => response,
+                            () = output.stalled() => {
+                                output.record_stall();
+                                receipt::interrupted(&mut tenant_attempt);
+                                Err(BitrouterError::UpstreamTimeout)
+                            }
+                        }
+                    }
+                    None => send.await,
+                };
                 native_attempt = admission.attempt_id;
                 response
             }
@@ -312,7 +328,9 @@ impl HttpExecutor {
         let protocol = adapter.protocol();
         let limit = response_body::limit(ctx);
         let cancellation = super::tenancy::cancellation(ctx)?;
-        response_body::check_length(&response, limit)?;
+        response_body::check_length(&response, limit).inspect_err(|error| {
+            receipt::body_error(named.as_deref(), &mut tenant_attempt, error);
+        })?;
         let byte_stream = response_body::bounded(response.bytes_stream(), limit);
         let operational = tenant_attempt
             .as_ref()
@@ -343,6 +361,14 @@ impl HttpExecutor {
                 }))
             };
             futures::pin_mut!(events);
+            // The progress floor applies to caller-addressed streams only.
+            let stall = async {
+                match named.as_ref().and_then(|execution| execution.named_output()) {
+                    Some(output) => output.stalled().await,
+                    None => std::future::pending().await,
+                }
+            };
+            futures::pin_mut!(stall);
             loop {
                 let event = tokio::select! {
                     biased;
@@ -352,6 +378,15 @@ impl HttpExecutor {
                         return;
                     }
                     event = events.next() => event,
+                    () = &mut stall => {
+                        if let Some(output) = named.as_ref().and_then(|execution| execution.named_output()) {
+                            output.record_stall();
+                        }
+                        receipt::interrupted(&mut tenant_attempt);
+                        drop(tenant_attempt.take());
+                        yield Err(BitrouterError::UpstreamTimeout);
+                        return;
+                    }
                 };
                 let Some(event) = event else { break };
                 match event {
@@ -441,11 +476,15 @@ impl HttpExecutor {
                                     let public = error_scrubber.scrub_body(&sse.data);
                                     output.native_frame(&public, native_event, native_id).await;
                                 }
+                                if let Some(output) = named.as_ref().and_then(|execution| execution.named_output()) {
+                                    output.record_native_error(&e);
+                                }
                                 let mut error = classify_stream_decoder_error(e);
                                 if let Some(reported) = reported {
                                     yield Ok(StreamPart::Usage { usage: reported.clone() });
                                     if let BitrouterError::UpstreamInvalidResponse { usage, .. } = &mut error { *usage = Some(Box::new(reported)); }
                                 }
+                                if named.is_some() { receipt::interrupted(&mut tenant_attempt); }
                                 drop(tenant_attempt.take()); yield Err(error_scrubber.scrub_error(error));
                                 return;
                             }
@@ -458,10 +497,26 @@ impl HttpExecutor {
                                 hop.transport_failed(matches!(error, BitrouterError::UpstreamTimeout));
                             }
                         }
+                        if cancellation.is_cancelled() {
+                            if named.is_some() { receipt::interrupted(&mut tenant_attempt); }
+                        } else {
+                            receipt::body_error(named.as_deref(), &mut tenant_attempt, &error);
+                        }
                         drop(tenant_attempt.take()); yield Err(error_scrubber.scrub_error(error));
                         return;
                     }
                 }
+            }
+            // Some adapters synthesize a canonical Finish at EOF. A named
+            // execution requires a terminal in the original provider protocol.
+            if let Some(output) = named.as_ref().and_then(|execution| execution.named_output())
+                && !output.observed_native_terminal()
+            {
+                output.record_upstream(bitrouter_ai::executions::FailureClass::UpstreamDisconnect);
+                receipt::interrupted(&mut tenant_attempt);
+                drop(tenant_attempt.take());
+                yield Err(BitrouterError::UpstreamInvalidResponse { message: "upstream stream ended without a native terminal".into(), usage: None });
+                return;
             }
             match decoder.finish() {
                 Ok(parts) => {
@@ -483,11 +538,19 @@ impl HttpExecutor {
                     }
                 }
                 Err(e) => {
+                    if let Some(output) = named.as_ref().and_then(|execution| execution.named_output()) {
+                        output.record_native_error(&e);
+                        receipt::interrupted(&mut tenant_attempt);
+                    }
                     drop(tenant_attempt.take()); yield Err(error_scrubber.scrub_error(classify_stream_decoder_error(e)));
                     return;
                 }
             }
             if !terminal {
+                if let Some(output) = named.as_ref().and_then(|execution| execution.named_output()) {
+                    output.record_upstream(bitrouter_ai::executions::FailureClass::UpstreamError);
+                    receipt::interrupted(&mut tenant_attempt);
+                }
                 drop(tenant_attempt.take()); yield Err(BitrouterError::UpstreamInvalidResponse { message: "upstream stream ended without a model terminal part".into(), usage: None });
                 return;
             }

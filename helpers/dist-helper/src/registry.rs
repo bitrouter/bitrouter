@@ -342,7 +342,7 @@ fn valid_output_path(path: &Path) -> Result<()> {
         || path.starts_with("apps/bitrouter/registry-dist")
         || path == Path::new("apps/bro/registry-dist/agents.json")
         || path == Path::new("apps/bro/registry-dist/runtimes.json")
-        || path == Path::new("docs/specs/registry-v1/registry.schema.json"))
+        || path == Path::new("specs/protocol/registry/registry.schema.json"))
     {
         bail!("publication output outside registry artifacts");
     }
@@ -466,7 +466,7 @@ fn build_outputs(root: &Path, sources: &Sources) -> Result<Vec<(PathBuf, Vec<u8>
     }
     outputs.push((root.join("apps/bitrouter/registry-dist/source.json"),serde_json::to_vec_pretty(&json!({"source":bitrouter_registry::document::DEFAULT_SOURCE_URL,"version":1,"spec_revision":SPEC_REVISION}))?));
     outputs.push((
-        root.join("docs/specs/registry-v1/registry.schema.json"),
+        root.join("specs/protocol/registry/registry.schema.json"),
         SCHEMA.as_bytes().to_vec(),
     ));
     Ok(outputs)

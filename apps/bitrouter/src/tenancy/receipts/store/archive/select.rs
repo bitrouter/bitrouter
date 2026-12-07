@@ -144,6 +144,7 @@ mod tests {
                 statuses: Vec::new(),
                 finishes: Vec::new(),
                 auxiliary_digest: None,
+                named: None,
             },
         )
     }

@@ -11,6 +11,8 @@ mod admission;
 mod model_policy;
 #[cfg(unix)]
 mod native_catalog;
+#[cfg(unix)]
+mod pinned_attribution;
 mod profile_observation;
 mod shared_admission;
 
@@ -1091,7 +1093,7 @@ async fn execute_published_deployment(
         axum::serve(listener, router).await
     }));
     let submission: Submission = serde_json::from_value(serde_json::json!({
-        "spec_version": "executions/1.0.0-beta.1",
+        "spec_version": "executions/1.0.0-beta.2",
         "routing": {"targets": [deployment]},
         "input": {"protocol": "chat_completions", "body": {
             "model": route,
@@ -1170,9 +1172,7 @@ async fn execute_published_deployment(
         matches!(refused, Err(ExecutionError::Service(failure)) if failure.status == 403),
         "an execution subject to a revoked deployment dependency must be refused"
     );
-    let persisted = client
-        .get_execution(id, bitrouter_ai::executions::Version::Beta1)
-        .await?;
+    let persisted = client.get_execution(id).await?;
     ensure!(persisted.state == State::Succeeded && persisted.receipt.as_ref() == Some(&receipt));
     Ok(())
 }

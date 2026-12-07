@@ -135,6 +135,7 @@ fn case() -> Result<Case> {
             statuses: Vec::new(),
             finishes: Vec::new(),
             auxiliary_digest: None,
+            named: None,
         },
     )?
     .with_auxiliary(vec![Fact {

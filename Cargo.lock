@@ -679,6 +679,7 @@ dependencies = [
  "base64 0.22.1",
  "jsonschema",
  "schemars 1.2.1",
+ "semver",
  "serde",
  "serde_json",
  "sha2 0.11.0",
@@ -747,6 +748,7 @@ dependencies = [
 name = "bitrouter-registry"
 version = "1.0.0-beta.1"
 dependencies = [
+ "bitrouter-ai",
  "chrono",
  "granit-parser",
  "http",
@@ -756,7 +758,6 @@ dependencies = [
  "num-traits",
  "rcgen",
  "reqwest",
- "semver",
  "serde",
  "serde_json",
  "serde_json_lenient",

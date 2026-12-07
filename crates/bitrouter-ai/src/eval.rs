@@ -10,16 +10,16 @@ use crate::types::ReasoningEffort;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
-/// Current evaluation exchange and frozen-evidence contract.
-pub const SPEC_VERSION: &str = "eval/1.0.0-beta.1";
-
-/// Closed discriminator for evaluation exchange documents.
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub enum SpecVersion {
-    /// The model-routing evaluation exchange.
-    #[serde(rename = "eval/1.0.0-beta.1")]
-    Beta1,
+tagged_beta! {
+    /// Current evaluation exchange and frozen-evidence contract.
+    SPEC_VERSION = "eval/1.0.0-beta.1";
+    /// Closed discriminator for evaluation exchange documents.
+    #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+    pub enum SpecVersion {
+        /// The model-routing evaluation exchange.
+        Beta1
+    }
 }
 
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]

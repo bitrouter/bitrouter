@@ -4,7 +4,20 @@ use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::value::RawValue;
 
 pub mod deployment;
-pub mod lifecycle;
+/// Authenticated namespace of the original execution.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Owner {
+    /// Persistent service installation.
+    pub installation_id: crate::tenancy::identity::InstallationId,
+    /// Owning tenant.
+    pub tenant_id: crate::tenancy::identity::TenantId,
+    /// Stable principal, independent of bearer rotation.
+    pub principal_id: crate::tenancy::identity::PrincipalId,
+}
+
+/// UTC first admission decision on a newly created stream.
+pub const ACCEPTED_AT_HEADER: &str = "bitrouter-execution-accepted-at";
 
 macro_rules! strict_strings {
     ($name:ident, $($wire:pat => $variant:ident),+ $(,)?) => {
@@ -19,34 +32,18 @@ macro_rules! strict_strings {
     };
 }
 
-/// The initial wire version, selected when a read names no version.
-pub const SPEC_VERSION: &str = "executions/1.0.0-beta.1";
-/// The wire version that adds each attempt's `finish_reason`.
-pub const SPEC_VERSION_BETA2: &str = "executions/1.0.0-beta.2";
 /// HTTP collection, relative to the service prefix.
 pub const PATH: &str = "v1beta/executions";
 
-/// A supported wire version. Other beta versions fail deserialization.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
-pub enum Version {
-    /// Initial caller-addressed wire contract.
-    #[default]
-    #[serde(rename = "executions/1.0.0-beta.1")]
-    Beta1,
-    /// Adds each attempt's closed provider `finish_reason`.
-    #[serde(rename = "executions/1.0.0-beta.2")]
-    Beta2,
-}
-
-strict_strings!(Version, SPEC_VERSION => Beta1, SPEC_VERSION_BETA2 => Beta2);
-
-impl Version {
-    /// The exact contract identifier.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Beta1 => SPEC_VERSION,
-            Self::Beta2 => SPEC_VERSION_BETA2,
-        }
+tagged_beta! {
+    /// The exact version implemented by these wire types.
+    SPEC_VERSION = "executions/1.0.0-beta.2";
+    /// The supported wire version. Other beta versions fail deserialization.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
+    pub enum Version {
+        /// Unified execution and evidence contract.
+        #[default]
+        Beta2
     }
 }
 
@@ -227,10 +224,24 @@ impl From<Outcome> for State {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct View {
-    /// Stored wire version.
+    /// Wire revision of this response projection.
     pub spec_version: Version,
     /// Caller's execution ID.
     pub execution_id: String,
+    /// Original authenticated scope.
+    pub owner: Owner,
+    /// First admission decision, if admitted.
+    #[serde(deserialize_with = "nullable")]
+    pub accepted_at: Option<String>,
+    /// First valid native output observed by Core.
+    #[serde(deserialize_with = "nullable")]
+    pub first_output_at: Option<String>,
+    /// Settled terminal observation.
+    #[serde(deserialize_with = "nullable")]
+    pub ended_at: Option<String>,
+    /// Durable decision preventing first admission.
+    #[serde(deserialize_with = "nullable")]
+    pub fenced_at: Option<String>,
     /// Latest visible execution state.
     pub state: State,
     /// Latest committed receipt for terminal work.
@@ -238,18 +249,52 @@ pub struct View {
     pub receipt: Option<Receipt>,
 }
 
+fn observation_time(value: &str) -> bool {
+    use crate::tenancy::identity::Timestamp;
+    match value.strip_suffix("+00:00") {
+        Some(utc) => Timestamp::try_from(format!("{utc}Z")).is_ok(),
+        None => Timestamp::try_from(value).is_ok(),
+    }
+}
+
 impl View {
     /// Check the identity and the relationship between current state and receipt.
     pub fn matches(&self, id: &str) -> bool {
         self.execution_id == id
+            && [
+                &self.accepted_at,
+                &self.first_output_at,
+                &self.ended_at,
+                &self.fenced_at,
+            ]
+            .into_iter()
+            .flatten()
+            .all(|s| observation_time(s))
             && match &self.receipt {
-                Some(receipt) => self.state == State::from(receipt.state) && receipt.matches(id),
-                None => matches!(self.state, State::Accepted | State::Running | State::Fenced),
+                Some(receipt) => {
+                    self.state == State::from(receipt.state)
+                        && receipt.matches(id)
+                        && self.owner == receipt.owner
+                        && self.accepted_at.as_ref() == Some(&receipt.accepted_at)
+                        && self.first_output_at == receipt.first_output_at
+                        && self.ended_at == receipt.ended_at
+                        && self.fenced_at.is_none()
+                }
+                None => {
+                    self.ended_at.is_none()
+                        && match self.state {
+                            State::Fenced => {
+                                self.fenced_at.is_some()
+                                    && self.accepted_at.is_none()
+                                    && self.first_output_at.is_none()
+                            }
+                            State::Accepted | State::Running => {
+                                self.accepted_at.is_some() && self.fenced_at.is_none()
+                            }
+                            _ => false,
+                        }
+                }
             }
-            && self
-                .receipt
-                .as_ref()
-                .is_none_or(|receipt| receipt.spec_version == self.spec_version)
     }
 }
 
@@ -257,10 +302,34 @@ impl View {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Receipt {
-    /// Stored wire version.
+    /// Wire revision of this response projection.
     pub spec_version: Version,
     /// Caller's execution ID.
     pub execution_id: String,
+    /// Original authenticated scope.
+    pub owner: Owner,
+    /// First admission decision, if admitted.
+    pub accepted_at: String,
+    /// First valid native output observed by Core.
+    #[serde(deserialize_with = "nullable")]
+    pub first_output_at: Option<String>,
+    /// Settled terminal observation.
+    #[serde(deserialize_with = "nullable")]
+    pub ended_at: Option<String>,
+    /// Output statistics when recorded. Missing measurements stay unknown.
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub output: Option<OutputProgress>,
+    /// Qualified failure evidence when recorded.
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub failure: Option<FailureObservation>,
     /// Positive monotonic revision for this execution.
     #[serde(deserialize_with = "crate::tenancy::number::full_integer")]
     pub revision: u64,
@@ -270,17 +339,63 @@ pub struct Receipt {
     pub attempts: Vec<Attempt>,
 }
 
+impl From<Receipt> for View {
+    fn from(receipt: Receipt) -> Self {
+        Self {
+            spec_version: receipt.spec_version,
+            owner: receipt.owner.clone(),
+            execution_id: receipt.execution_id.clone(),
+            state: receipt.state.into(),
+            accepted_at: Some(receipt.accepted_at.clone()),
+            first_output_at: receipt.first_output_at.clone(),
+            ended_at: receipt.ended_at.clone(),
+            fenced_at: None,
+            receipt: Some(receipt),
+        }
+    }
+}
+
 impl Receipt {
     /// Check execution identity and intrinsic receipt invariants.
     pub fn matches(&self, id: &str) -> bool {
         let mut attempts = std::collections::HashSet::new();
         self.execution_id == id
             && self.revision > 0
+            && observation_time(&self.accepted_at)
+            && self.first_output_at.as_deref().is_none_or(observation_time)
+            && self.ended_at.as_deref().is_none_or(observation_time)
+            && (self.ended_at.is_some() == (self.state != Outcome::Unknown))
+            && self.output.as_ref().is_none_or(|out| {
+                out.last_output_at.as_deref().is_none_or(observation_time)
+                    && (out.events > 0) == out.last_output_at.is_some()
+                    && (out.events > 0) == self.first_output_at.is_some()
+                    && (out.events > 0 || out.bytes == 0)
+            })
+            && self.failure.as_ref().is_none_or(|failure| {
+                observation_time(&failure.observed_at)
+                    && failure.upstream_status.is_none_or(|status| {
+                        (100..=599).contains(&status) && failure.attempt_id.is_some()
+                    })
+                    && failure.progress_floor_secs.is_none_or(|seconds| {
+                        seconds > 0 && failure.class == FailureClass::UpstreamStall
+                    })
+                    && matches!(self.state, Outcome::Failed | Outcome::Cancelled)
+                    && failure.attempt_id.as_ref().is_none_or(|a| {
+                        self.attempts.iter().any(|attempt| &attempt.attempt_id == a)
+                    })
+                    && (failure.attempt_id.is_some()
+                        || matches!(
+                            failure.class,
+                            FailureClass::PlatformFault
+                                | FailureClass::RequestRejected
+                                | FailureClass::CallerCancelled
+                        ))
+            })
             && self.attempts.iter().all(|attempt| {
                 !attempt.attempt_id.is_empty()
                     && !attempt.deployment.is_empty()
                     && attempts.insert(attempt.attempt_id.as_str())
-                    && attempt.finish_matches(self.spec_version)
+                    && attempt.finish_matches()
             })
             && (self.state != Outcome::Succeeded
                 || self
@@ -289,6 +404,73 @@ impl Receipt {
                     .any(|attempt| attempt.outcome == Outcome::Succeeded))
     }
 }
+
+/// Aggregate valid native output observed by Core.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct OutputProgress {
+    /// Number of native data events.
+    #[serde(deserialize_with = "crate::tenancy::number::full_integer")]
+    pub events: u64,
+    /// Total UTF-8 bytes of native data.
+    #[serde(deserialize_with = "crate::tenancy::number::full_integer")]
+    pub bytes: u64,
+    /// Last observation, absent for measured zero output.
+    #[serde(deserialize_with = "nullable")]
+    pub last_output_at: Option<String>,
+}
+
+/// Evidence about a classified failure. The class identifies the responsible party.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FailureObservation {
+    /// Cause observed by Core.
+    pub class: FailureClass,
+    /// Attempt to which this observation applies, if any.
+    #[serde(deserialize_with = "nullable")]
+    pub attempt_id: Option<String>,
+    /// Observed upstream HTTP status, including a success status with a native error.
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub upstream_status: Option<u16>,
+    /// Effective idle threshold when a progress-floor expiry was observed.
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub progress_floor_secs: Option<u64>,
+    /// UTC RFC 3339 time of observation.
+    pub observed_at: String,
+}
+
+/// Closed classification of execution failures.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FailureClass {
+    /// Upstream reported an error.
+    UpstreamError,
+    /// Upstream disconnected before the native terminal.
+    UpstreamDisconnect,
+    /// Upstream transport timed out.
+    UpstreamTimeout,
+    /// Upstream stopped producing valid output.
+    UpstreamStall,
+    /// The request was rejected locally or by an upstream.
+    RequestRejected,
+    /// Caller cancelled execution.
+    CallerCancelled,
+    /// Execution failed locally.
+    PlatformFault,
+}
+
+strict_strings!(FailureClass,
+    "upstream_error" => UpstreamError, "upstream_disconnect" => UpstreamDisconnect,
+    "upstream_timeout" => UpstreamTimeout, "upstream_stall" => UpstreamStall,
+    "request_rejected" => RequestRejected, "caller_cancelled" => CallerCancelled, "platform_fault" => PlatformFault);
 
 /// Observed upstream work.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -303,28 +485,21 @@ pub struct Attempt {
     /// Qualified usage, if any.
     #[serde(deserialize_with = "nullable")]
     pub usage: Option<Usage>,
-    /// Beta.2 only: the provider finish committed with a validated terminal,
-    /// or `Some(None)` (wire `null`) when none was observed. Beta.1 omits it.
-    #[serde(
-        default,
-        deserialize_with = "present",
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub finish_reason: Option<Option<FinishReason>>,
+    /// Provider finish committed with this attempt's validated terminal, or
+    /// null when none was observed. Always written; a record retained before
+    /// finish capture reads as null.
+    #[serde(default, deserialize_with = "nullable")]
+    pub finish_reason: Option<FinishReason>,
 }
 
 impl Attempt {
-    /// Beta.2 carries `finish_reason` on every attempt and beta.1 on none. An
-    /// error finish is a failed terminal; an unknown outcome observed no terminal.
-    fn finish_matches(&self, version: Version) -> bool {
-        match (version, self.finish_reason) {
-            (Version::Beta1, None) => true,
-            (Version::Beta2, Some(None)) => true,
-            (Version::Beta2, Some(Some(FinishReason::Error))) => self.outcome == Outcome::Failed,
-            (Version::Beta2, Some(Some(_))) => {
-                matches!(self.outcome, Outcome::Succeeded | Outcome::Failed)
-            }
-            _ => false,
+    /// An error finish is a failed terminal; a cancelled or unknown attempt
+    /// observed no terminal.
+    fn finish_matches(&self) -> bool {
+        match self.finish_reason {
+            None => true,
+            Some(FinishReason::Error) => self.outcome == Outcome::Failed,
+            Some(_) => matches!(self.outcome, Outcome::Succeeded | Outcome::Failed),
         }
     }
 }
@@ -544,7 +719,7 @@ strict_strings!(ChatSentinel, "[DONE]" => Done);
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Page {
-    /// Stored wire version of the page's receipts.
+    /// Wire revision of the projected page and receipts.
     pub spec_version: Version,
     /// Published receipt revisions.
     pub items: Vec<Receipt>,
@@ -585,10 +760,78 @@ mod tests {
     use super::*;
 
     #[test]
+    fn attempts_carry_a_closed_finish_bound_to_their_outcome() -> Result<(), serde_json::Error> {
+        use serde_json::json;
+        let at = "2026-01-01T00:00:00Z";
+        let receipt = |outcome: &str, finish: serde_json::Value| {
+            let attempt = json!({"attempt_id":"a","deployment":"d","outcome":outcome,"usage":null,"finish_reason":finish});
+            serde_json::from_value::<Receipt>(json!({
+                "spec_version": SPEC_VERSION, "execution_id": "ex", "state": "failed",
+                "revision": 1, "owner": {"installation_id":"i","tenant_id":"t","principal_id":"p"},
+                "accepted_at": at, "first_output_at": null, "ended_at": at,
+                "attempts": [attempt]
+            }))
+        };
+        let failed = receipt("failed", json!("error"))?;
+        assert!(failed.matches("ex"));
+        assert_eq!(failed.attempts[0].finish_reason, Some(FinishReason::Error));
+        assert!(serde_json::to_string(&failed)?.contains(r#""finish_reason":"error""#));
+        // Always written, null when unobserved.
+        let unobserved = receipt("failed", json!(null))?;
+        assert!(unobserved.matches("ex"));
+        assert!(serde_json::to_string(&unobserved)?.contains(r#""finish_reason":null"#));
+        // Provider strings never cross the closed set.
+        assert!(receipt("failed", json!("end_turn")).is_err());
+        // An error finish is a failed terminal; an unknown attempt observed none.
+        assert!(!receipt("succeeded", json!("error"))?.matches("ex"));
+        assert!(!receipt("unknown", json!("stop"))?.matches("ex"));
+        Ok(())
+    }
+
+    #[test]
+    fn historical_receipts_and_optional_observations_keep_distinct_meanings()
+    -> Result<(), serde_json::Error> {
+        use serde_json::json;
+        let at = "2026-01-01T00:00:00Z";
+        let mut wire = json!({
+            "spec_version": SPEC_VERSION, "execution_id": "ex", "state":"failed", "revision": 1,
+            "owner":{"installation_id":"i","tenant_id":"t","principal_id":"p"},
+            "accepted_at":at,"first_output_at":null,"ended_at":at,
+            "attempts":[{"attempt_id":"a","deployment":"d","outcome":"failed","usage":null}]
+        });
+        let receipt: Receipt = serde_json::from_value(wire.clone())?;
+        assert!(receipt.matches("ex") && receipt.output.is_none() && receipt.failure.is_none());
+        let mut view = View::from(receipt);
+        assert!(view.matches("ex"));
+        view.ended_at = None;
+        assert!(!view.matches("ex"));
+        wire["output"] = json!({"events":0,"bytes":0,"last_output_at":null});
+        wire["failure"] = json!({"attempt_id":"a","class":"upstream_stall","observed_at":at,"progress_floor_secs":3,"upstream_status":200});
+        let valid = |wire| -> Result<bool, serde_json::Error> {
+            Ok(serde_json::from_value::<Receipt>(wire)?.matches("ex"))
+        };
+        assert!(valid(wire.clone())?);
+        for (field, value) in [
+            ("attempt_id", json!("other")),
+            ("observed_at", json!("future")),
+            ("upstream_status", json!(99)),
+            ("progress_floor_secs", json!(0)),
+        ] {
+            let mut wrong = wire.clone();
+            wrong["failure"][field] = value;
+            assert!(!valid(wrong)?);
+        }
+        wire["output"] = json!(null);
+        assert!(serde_json::from_value::<Receipt>(wire).is_err());
+        Ok(())
+    }
+
+    #[test]
     fn version_is_an_exact_string() {
         for version in [
-            r#"{"executions/1.0.0-beta.1":null}"#,
+            r#"{"executions/1.0.0-beta.2":null}"#,
             r#""executions/1.0.0-beta.3""#,
+            r#""executions/1.0.0-beta.1""#,
             "null",
         ] {
             assert!(
@@ -596,55 +839,6 @@ mod tests {
                     .is_err()
             );
         }
-    }
-
-    #[test]
-    fn beta2_receipts_carry_a_closed_finish_on_every_attempt() -> Result<(), serde_json::Error> {
-        let receipt = |version: &str, attempts: &str| {
-            serde_json::from_str::<Receipt>(&format!(
-                r#"{{"spec_version":"{version}","execution_id":"ex","revision":1,"state":"failed","attempts":[{attempts}]}}"#
-            ))
-        };
-        let attempt = |extra: &str| {
-            format!(
-                r#"{{"attempt_id":"a","deployment":"d","outcome":"failed","usage":null{extra}}}"#
-            )
-        };
-        let beta2 = receipt(SPEC_VERSION_BETA2, &attempt(r#","finish_reason":"error""#))?;
-        assert!(beta2.matches("ex"));
-        assert_eq!(
-            beta2.attempts[0].finish_reason,
-            Some(Some(FinishReason::Error))
-        );
-        assert!(serde_json::to_string(&beta2)?.contains(r#""finish_reason":"error""#));
-        let unobserved = receipt(SPEC_VERSION_BETA2, &attempt(r#","finish_reason":null"#))?;
-        assert!(unobserved.matches("ex"));
-        assert!(serde_json::to_string(&unobserved)?.contains(r#""finish_reason":null"#));
-        // Beta.2 requires the field; beta.1 never carries it.
-        assert!(!receipt(SPEC_VERSION_BETA2, &attempt(""))?.matches("ex"));
-        assert!(!receipt(SPEC_VERSION, &attempt(r#","finish_reason":null"#))?.matches("ex"));
-        let beta1 = receipt(SPEC_VERSION, &attempt(""))?;
-        assert!(beta1.matches("ex") && !serde_json::to_string(&beta1)?.contains("finish_reason"));
-        // Provider strings never cross the closed set.
-        assert!(
-            receipt(
-                SPEC_VERSION_BETA2,
-                &attempt(r#","finish_reason":"end_turn""#)
-            )
-            .is_err()
-        );
-        let stop = attempt(r#","finish_reason":"stop""#).replace("failed", "unknown");
-        assert!(!receipt(SPEC_VERSION_BETA2, &stop)?.matches("ex"));
-        let error = attempt(r#","finish_reason":"error""#).replace("failed", "succeeded");
-        assert!(!receipt(SPEC_VERSION_BETA2, &error)?.matches("ex"));
-        let view = View {
-            spec_version: Version::Beta1,
-            execution_id: "ex".into(),
-            state: State::Failed,
-            receipt: Some(beta2),
-        };
-        assert!(!view.matches("ex"));
-        Ok(())
     }
 
     #[test]

@@ -2,8 +2,8 @@
 
 Evaluate outcomes in a client or external evaluator. The service validates,
 stores, queries and freezes facts; it does not run an evaluation job or publish
-Policy automatically. See the [Eval contract](../../../docs/specs/eval/README.md)
-for payloads and the [Service API](../../../docs/specs/service-api/README.md#eval-exchange-api)
+Policy automatically. See the [Eval contract](../../../specs/protocol/eval/README.md)
+for payloads and the [Service API](../../../specs/protocol/service-api/README.md#eval-exchange-api)
 for endpoints, authorization and retry semantics.
 
 ## Subject identity and sealing
@@ -54,7 +54,7 @@ the logical task identity stable within its run and source namespace.
 Copy decision fields from router evidence, including exact selected/baseline
 tiers and efforts, `route_projection`, `request_key`, diagnostic `policy_digest`,
 and any route measurement. Both route classifications are exact
-[Policy class keys](../../../docs/specs/policy/README.md#model-selection), such
+[Policy class keys](../../../specs/protocol/policy/README.md#model-selection), such
 as `code:debugging|verify|guarded`. A measured candidate identifies its tier,
 model, optional effort and logging probability. These probabilities describe
 the router's distribution. Record task quality from the observed outcome.

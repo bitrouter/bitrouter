@@ -31,7 +31,7 @@ const LOCATION: &str = "/v1beta/executions/ex_1";
 const SENTINEL: &str = "event: output\r\ndata: {\"data\":\"[DONE]\",\"terminal\":true}\r\n\r\n";
 const JSON: &str = "event: output\ndata: {\"data\":{\"choices\":[]},\"terminal\":true}\n\n";
 const RECEIPT: &str = concat!(
-    r#"{"spec_version":"executions/1.0.0-beta.1","execution_id":"ex_1","revision":1,"state":"succeeded","attempts":["#,
+    r#"{"spec_version":"executions/1.0.0-beta.2","execution_id":"ex_1","owner":{"installation_id":"installation","tenant_id":"tenant","principal_id":"principal"},"accepted_at":"2026-01-01T00:00:00Z","first_output_at":"2026-01-01T00:00:00Z","ended_at":"2026-01-01T00:00:00Z","revision":1,"state":"succeeded","attempts":["#,
     r#"{"attempt_id":"a1","deployment":"dep","outcome":"succeeded","usage":{"source":"provider","uncached_input_tokens":null,"cached_input_tokens":0,"output_tokens":5}}]}"#,
 );
 
@@ -48,7 +48,7 @@ async fn server(
 
 fn submission(stream: bool) -> Result<Submission, serde_json::Error> {
     serde_json::from_value(serde_json::json!({
-        "spec_version": "executions/1.0.0-beta.1",
+        "spec_version": "executions/1.0.0-beta.2",
         "routing": {"targets": ["dep"]},
         "input": {"protocol": "chat_completions", "body": {"model": "m", "stream": stream}}
     }))
@@ -129,8 +129,8 @@ async fn duplicates_never_follow_the_redirect_implicitly() -> Test {
                     async move {
                         observed.fetch_add(1, Ordering::SeqCst);
                         axum::Json(serde_json::json!({
-                            "spec_version": "executions/1.0.0-beta.1",
-                            "execution_id": "ex_1", "state": "accepted", "receipt": null
+                            "spec_version": "executions/1.0.0-beta.2",
+                            "execution_id": "ex_1", "state": "accepted", "receipt": null, "fenced_at": null, "owner": {"installation_id": "installation", "tenant_id": "tenant", "principal_id": "principal"}, "accepted_at": "2026-01-01T00:00:00Z", "first_output_at": null, "ended_at": null
                         }))
                     }
                 },
@@ -140,8 +140,8 @@ async fn duplicates_never_follow_the_redirect_implicitly() -> Test {
             "/v1beta/executions/ex_1/fence",
             put(|| async {
                 axum::Json(serde_json::json!({
-                    "spec_version": "executions/1.0.0-beta.1",
-                    "execution_id": "ex_1", "state": "accepted", "receipt": null
+                    "spec_version": "executions/1.0.0-beta.2",
+                    "execution_id": "ex_1", "state": "accepted", "receipt": null, "fenced_at": null, "owner": {"installation_id": "installation", "tenant_id": "tenant", "principal_id": "principal"}, "accepted_at": "2026-01-01T00:00:00Z", "first_output_at": null, "ended_at": null
                 }))
             }),
         )
@@ -151,7 +151,7 @@ async fn duplicates_never_follow_the_redirect_implicitly() -> Test {
                 (
                     StatusCode::NOT_IMPLEMENTED,
                     axum::Json(serde_json::json!({
-                        "spec_version": "executions/1.0.0-beta.1",
+                        "spec_version": "executions/1.0.0-beta.2",
                         "error": {"code": "feed_unavailable", "message": "Feed unavailable."}
                     })),
                 )
@@ -165,21 +165,9 @@ async fn duplicates_never_follow_the_redirect_implicitly() -> Test {
         Submitted::Existing
     ));
     assert_eq!(gets.load(Ordering::SeqCst), 0);
-    assert_eq!(
-        client
-            .get_execution("ex_1", bitrouter_ai::executions::Version::Beta1)
-            .await?
-            .state,
-        State::Accepted
-    );
+    assert_eq!(client.get_execution("ex_1").await?.state, State::Accepted);
     assert_eq!(gets.load(Ordering::SeqCst), 1);
-    assert_eq!(
-        client
-            .fence_execution("ex_1", bitrouter_ai::executions::Version::Beta1)
-            .await?
-            .state,
-        State::Accepted
-    );
+    assert_eq!(client.fence_execution("ex_1").await?.state, State::Accepted);
     assert!(
         matches!(client.execution_feed(None, 100).await, Err(Error::Service(failure))
         if failure.body.as_ref().is_some_and(|body| body.error.code == "feed_unavailable"))
@@ -270,67 +258,6 @@ async fn nonstreaming_native_body_and_receipt_have_separate_bounds() -> Test {
             Some(Err(Error::Client(ClientError::Limit)))
         ));
     }
-    task.abort();
-    Ok(())
-}
-
-#[tokio::test]
-async fn beta2_reads_select_their_version_and_reject_another() -> Test {
-    use axum::extract::RawQuery;
-    use bitrouter_ai::executions::Version;
-    let view = |version: &str| {
-        axum::Json(serde_json::json!({
-            "spec_version": version,
-            "execution_id": "ex_1", "state": "accepted", "receipt": null
-        }))
-    };
-    let (client, task) = server(Router::new().route(
-        LOCATION,
-        get(move |RawQuery(query): RawQuery| async move {
-            match query.as_deref() {
-                None => view("executions/1.0.0-beta.1"),
-                Some("spec_version=executions%2F1.0.0-beta.2") => view("executions/1.0.0-beta.2"),
-                Some(_) => view("unexpected"),
-            }
-        }),
-    ))
-    .await?;
-    assert_eq!(
-        client
-            .get_execution("ex_1", Version::Beta2)
-            .await?
-            .spec_version,
-        Version::Beta2
-    );
-    assert_eq!(
-        client
-            .get_execution("ex_1", Version::Beta1)
-            .await?
-            .spec_version,
-        Version::Beta1
-    );
-    task.abort();
-    // A server that ignores the selection never passes for the requested version.
-    let (client, task) = server(Router::new().route(
-        LOCATION,
-        get(move || async move { view("executions/1.0.0-beta.1") }),
-    ))
-    .await?;
-    assert!(client.get_execution("ex_1", Version::Beta2).await.is_err());
-    task.abort();
-    // The inline receipt must use the submission's version.
-    let (client, task) = server(Router::new().route(
-        LOCATION,
-        put(|| async { created(format!("{SENTINEL}event: receipt\ndata: {RECEIPT}\n\n")) }),
-    ))
-    .await?;
-    let mut request = submission(true)?;
-    request.spec_version = Version::Beta2;
-    let Submitted::Opened(mut events) = client.put_execution("ex_1", &request, None).await? else {
-        return Err("expected first submission".into());
-    };
-    assert!(matches!(events.next().await, Some(Ok(Event::Output(_)))));
-    assert!(matches!(events.next().await, Some(Err(_))));
     task.abort();
     Ok(())
 }

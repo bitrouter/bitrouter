@@ -112,6 +112,11 @@ impl Terminal {
     pub fn bytes(&self) -> u64 {
         (self.json().len() + self.private_json().len()) as u64
     }
+    /// Caller-addressed progress and attribution recorded with this terminal.
+    pub fn named(&self) -> Result<Option<super::NamedEvidence>> {
+        let disposition: super::StoredDisposition = serde_json::from_str(self.private_json())?;
+        Ok(disposition.named)
+    }
     pub fn auxiliary_bytes(&self) -> u64 {
         match self {
             Self::Strict(c) => c.auxiliary_bytes(),

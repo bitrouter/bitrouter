@@ -45,6 +45,17 @@ pub(in crate::tenancy) struct Disposition {
     pub finishes: Vec<Option<FinishReason>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub auxiliary_digest: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub named: Option<NamedEvidence>,
+}
+
+/// Caller-addressed execution output and failure evidence, committed with the
+/// terminal receipt and projected onto the execution receipt.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(in crate::tenancy) struct NamedEvidence {
+    pub output: bitrouter_ai::executions::OutputProgress,
+    pub failure: Option<bitrouter_ai::executions::FailureObservation>,
 }
 
 // The durable disposition binds the receipt to its required usage evidence.
@@ -58,6 +69,8 @@ pub(super) struct StoredDisposition {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) auxiliary_digest: Option<String>,
     pub(super) usage_evidence_digest: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) named: Option<NamedEvidence>,
 }
 impl StoredDisposition {
     pub(super) fn new(value: Disposition, usage_evidence_digest: String) -> Self {
@@ -67,6 +80,7 @@ impl StoredDisposition {
             finishes: value.finishes,
             auxiliary_digest: value.auxiliary_digest,
             usage_evidence_digest,
+            named: value.named,
         }
     }
 
@@ -93,52 +107,56 @@ impl StoredDisposition {
     }
 }
 
-/// One-letter codes keep 64 attempts within the disposition byte bound.
+/// One character per attempt (`-` when unobserved) keeps 64 attempts within
+/// the disposition byte bound alongside the named evidence.
 mod finish_codes {
     use bitrouter_ai::executions::FinishReason;
-    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+    use serde::{Deserialize, Deserializer, Serializer};
 
-    const CODES: [(FinishReason, &str); 6] = [
-        (FinishReason::Stop, "s"),
-        (FinishReason::Length, "l"),
-        (FinishReason::ToolCalls, "t"),
-        (FinishReason::ContentFilter, "c"),
-        (FinishReason::Error, "e"),
-        (FinishReason::Other, "o"),
+    const CODES: [(FinishReason, char); 6] = [
+        (FinishReason::Stop, 's'),
+        (FinishReason::Length, 'l'),
+        (FinishReason::ToolCalls, 't'),
+        (FinishReason::ContentFilter, 'c'),
+        (FinishReason::Error, 'e'),
+        (FinishReason::Other, 'o'),
     ];
+    const UNOBSERVED: char = '-';
 
     pub(super) fn serialize<S: Serializer>(
         finishes: &[Option<FinishReason>],
         serializer: S,
     ) -> Result<S::Ok, S::Error> {
-        finishes
+        let codes: String = finishes
             .iter()
             .map(|finish| {
-                finish.and_then(|finish| {
-                    CODES
-                        .iter()
-                        .find(|(reason, _)| *reason == finish)
-                        .map(|(_, code)| *code)
-                })
+                finish
+                    .and_then(|finish| {
+                        CODES
+                            .iter()
+                            .find(|(reason, _)| *reason == finish)
+                            .map(|(_, code)| *code)
+                    })
+                    .unwrap_or(UNOBSERVED)
             })
-            .collect::<Vec<_>>()
-            .serialize(serializer)
+            .collect();
+        serializer.serialize_str(&codes)
     }
 
     pub(super) fn deserialize<'de, D: Deserializer<'de>>(
         deserializer: D,
     ) -> Result<Vec<Option<FinishReason>>, D::Error> {
-        Vec::<Option<String>>::deserialize(deserializer)?
-            .into_iter()
+        String::deserialize(deserializer)?
+            .chars()
             .map(|code| {
-                code.map(|code| {
-                    CODES
-                        .iter()
-                        .find(|(_, known)| *known == code)
-                        .map(|(reason, _)| *reason)
-                        .ok_or_else(|| serde::de::Error::custom("unknown finish code"))
-                })
-                .transpose()
+                if code == UNOBSERVED {
+                    return Ok(None);
+                }
+                CODES
+                    .iter()
+                    .find(|(_, known)| *known == code)
+                    .map(|(reason, _)| Some(*reason))
+                    .ok_or_else(|| serde::de::Error::custom("unknown finish code"))
             })
             .collect()
     }
@@ -540,6 +558,66 @@ fn decode(
         "receipt integrity mismatch"
     );
     Ok((receipt, disposition, digest))
+}
+
+/// Rewrite a committed strict terminal as a build without execution evidence
+/// wrote it, keeping its integrity columns consistent.
+#[cfg(test)]
+pub(in crate::tenancy) async fn strip_named_evidence(
+    db: &impl ConnectionTrait,
+    installation: &InstallationId,
+    tenant: &TenantId,
+    id: &ExecutionId,
+) -> Result<()> {
+    let backend = db.get_database_backend();
+    let query = point(installation, tenant, id)
+        .columns([Alias::new("receipt_json"), Alias::new("disposition_json")])
+        .to_owned();
+    let row = db
+        .query_one(backend.build(&query))
+        .await?
+        .context("committed terminal")?;
+    let json: String = row.try_get("", "receipt_json")?;
+    let private: String = row.try_get("", "disposition_json")?;
+    let mut disposition: StoredDisposition = serde_json::from_str(&private)?;
+    ensure!(
+        disposition.named.take().is_some(),
+        "terminal has no evidence"
+    );
+    let private = serde_json::to_string(&disposition)?;
+    let content = digest(&json, &private);
+    // The receipt row and the evidence bound to it share one digest.
+    for (table, values) in [
+        (
+            TABLE,
+            vec![
+                (Alias::new("disposition_json"), private.clone().into()),
+                (Alias::new("content_digest"), content.clone().into()),
+                (
+                    Alias::new("byte_count"),
+                    i64::try_from(json.len() + private.len())?.into(),
+                ),
+            ],
+        ),
+        (
+            "tenancy_usage_evidence",
+            vec![(Alias::new("receipt_digest"), content.clone().into())],
+        ),
+        (
+            "tenancy_receipt_auxiliary",
+            vec![(Alias::new("receipt_digest"), content.clone().into())],
+        ),
+    ] {
+        let update = Query::update()
+            .table(Alias::new(table))
+            .values(values)
+            .and_where(Expr::col(Alias::new("installation_id")).eq(installation.as_str()))
+            .and_where(Expr::col(Alias::new("tenant_id")).eq(tenant.as_str()))
+            .and_where(Expr::col(Alias::new("execution_id")).eq(id.as_str()))
+            .to_owned();
+        db.execute(backend.build(&update)).await?;
+    }
+    Ok(())
 }
 
 #[cfg(test)]

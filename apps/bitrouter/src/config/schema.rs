@@ -2,7 +2,7 @@
 
 use anyhow::{Context, Result};
 /// Current configuration format, independent of the software release.
-pub const SPEC_VERSION: &str = "configuration/1.0.0-beta.6";
+pub const SPEC_VERSION: &str = "configuration/1.0.0-beta.7";
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 
@@ -70,11 +70,27 @@ mod tests {
     fn configuration_namespace_matches_schema_and_specification() -> anyhow::Result<()> {
         let value: serde_json::Value = serde_json::from_str(&render()?)?;
         assert_eq!(value["x-bitrouter-spec-version"], SPEC_VERSION);
-        for document in [
-            include_str!("../../../../docs/specs/README.md"),
-            include_str!("../../../../docs/specs/configuration/README.md"),
-        ] {
-            assert!(document.contains(&format!("`{SPEC_VERSION}`")));
+        let specification = include_str!("../../../../specs/protocol/configuration/README.md");
+        assert!(specification.contains(&format!("`{SPEC_VERSION}`")));
+        Ok(())
+    }
+
+    #[test]
+    fn progress_floor_schema_matches_optional_runtime_bounds() -> anyhow::Result<()> {
+        let schema: serde_json::Value = serde_json::from_str(&render()?)?;
+        let tenancy = &schema["$defs"]["TenancyConfig"];
+        let floor = &tenancy["properties"]["progress_floor_secs"];
+        assert_eq!(floor["type"], serde_json::json!(["integer", "null"]));
+        assert_eq!(floor["minimum"].as_f64(), Some(1.0));
+        assert_eq!(floor["maximum"].as_f64(), Some(31_536_000.0));
+        assert!(
+            tenancy["required"]
+                .as_array()
+                .is_none_or(|items| !items.iter().any(|item| item == "progress_floor_secs"))
+        );
+        for yaml in ["{}", "progress_floor_secs: null"] {
+            let settings: crate::config::tenancy::TenancyConfig = serde_saphyr::from_str(yaml)?;
+            assert_eq!(settings.progress_floor_secs, None);
         }
         Ok(())
     }

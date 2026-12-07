@@ -1097,16 +1097,7 @@ impl OutboundAdapter for ChatCompletionsAdapter {
             .map(str::to_string);
         let finish_reason = raw_finish
             .as_deref()
-            .and_then(parse_finish_reason)
-            // A `refusal` field signals content-filter regardless of what
-            // `finish_reason` claims, so the caller can surface the refusal.
-            .map(|fr| {
-                if refusal_seen {
-                    FinishReason::ContentFilter
-                } else {
-                    fr
-                }
-            });
+            .and_then(|raw| complete_choice_finish(raw, refusal_seen));
         let usage = body.get("usage").and_then(parse_usage);
         // Chat Completions: top-level `id` (`chatcmpl-...`).
         // <https://platform.openai.com/docs/api-reference/chat/object>
@@ -1524,6 +1515,19 @@ fn render_message(m: &Message) -> Result<Vec<serde_json::Value>> {
         obj.insert("tool_calls".into(), tool_calls.into());
     }
     Ok(vec![serde_json::Value::Object(obj)])
+}
+
+/// The finish of one complete (non-streaming) choice. A nonempty `refusal`
+/// signals content-filter whatever `finish_reason` claims, so the caller can
+/// surface it, except an explicit error terminal, which is never a success.
+/// The receipt reads the same choice through this function, so the attempt
+/// outcome and its recorded finish always agree.
+pub(crate) fn complete_choice_finish(raw: &str, refusal: bool) -> Option<FinishReason> {
+    parse_finish_reason(raw).map(|finish| match finish {
+        FinishReason::Error(_) => finish,
+        _ if refusal => FinishReason::ContentFilter,
+        _ => finish,
+    })
 }
 
 pub(crate) fn parse_finish_reason(s: &str) -> Option<FinishReason> {

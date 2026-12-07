@@ -857,6 +857,7 @@ fn technical_operation_uses_actual_arm_ids_without_merging_same_named_targets() 
                 statuses,
                 finishes: Vec::new(),
                 auxiliary_digest: None,
+                named: None,
             },
         )?,
     ));

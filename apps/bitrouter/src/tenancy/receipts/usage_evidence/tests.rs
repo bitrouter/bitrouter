@@ -47,6 +47,7 @@ fn candidate() -> Result<Candidate> {
             statuses: vec![],
             finishes: Vec::new(),
             auxiliary_digest: None,
+            named: None,
         },
     )?
     .with_usage_evidence(Snapshot::default())
@@ -291,6 +292,7 @@ async fn strict_writer_stores_capture_and_restart_refuses_missing_evidence() -> 
                 statuses: vec![],
                 finishes: Vec::new(),
                 auxiliary_digest: None,
+                named: None,
             })?;
             let digest = store::digest_for(Format::Strict, &json, &private);
             let bytes = i64::try_from(json.len() + private.len())?;

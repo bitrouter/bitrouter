@@ -1623,11 +1623,18 @@ pub(crate) async fn drive_named_execution(
     inbound: ApiProtocol,
     input: PipelineInput,
 ) -> Result<()> {
+    // Attribute the failure before a permit or the caller settles its receipt.
+    let attribute = |error: BitrouterError| {
+        if let Some(output) = execution.named_output() {
+            output.record_error(&error, execution.failure().is_some());
+        }
+        error
+    };
     let streamed = input.stream();
     let PipelineInput::Generation(prompt) = input else {
-        return Err(BitrouterError::bad_request(
+        return Err(attribute(BitrouterError::bad_request(
             "named execution requires generation input",
-        ));
+        )));
     };
     let model = prompt.model.clone();
     let mut request = PipelineRequest::new(model.clone(), execution.caller(), *prompt);
@@ -1635,7 +1642,9 @@ pub(crate) async fn drive_named_execution(
     request.original_model = model;
     request.headers = headers;
     request.inbound_protocol = Some(inbound);
-    execution.attach(pipeline.clone(), &mut request)?;
+    execution
+        .attach(pipeline.clone(), &mut request)
+        .map_err(attribute)?;
     if !streamed {
         let prepared = pipeline
             .execute_detached_prepared_with_mode(
@@ -1643,8 +1652,15 @@ pub(crate) async fn drive_named_execution(
                 #[cfg(feature = "server-tools")]
                 false,
             )
-            .await?;
-        if let Err(error) = execution.check_named_delivery()?.finish_json().await {
+            .await
+            .map_err(attribute)?;
+        if let Err(error) = execution
+            .check_named_delivery()
+            .map_err(attribute)?
+            .finish_json()
+            .await
+        {
+            let error = attribute(error);
             prepared.delivery.fail(error.clone()).await?;
             return Err(error);
         }
@@ -1656,19 +1672,23 @@ pub(crate) async fn drive_named_execution(
             #[cfg(feature = "server-tools")]
             false,
         )
-        .await?;
+        .await
+        .map_err(attribute)?;
     let mut delivery = None;
     while let Some(item) = prepared.parts.next().await {
         match item {
             Ok(part) if delivery.is_none() => delivery = part.delivery,
             Ok(_) => {
-                let error = BitrouterError::internal("stream continued after prepared terminal");
+                let error = attribute(BitrouterError::internal(
+                    "stream continued after prepared terminal",
+                ));
                 if let Some(permit) = delivery {
                     permit.fail(error.clone()).await?;
                 }
                 return Err(error);
             }
             Err(error) => {
+                let error = attribute(error);
                 if let Some(permit) = delivery {
                     permit.fail(error.clone()).await?;
                 }
@@ -1678,7 +1698,7 @@ pub(crate) async fn drive_named_execution(
     }
     match delivery {
         Some(permit) => permit.deliver().await,
-        None => Err(BitrouterError::UpstreamUnavailable),
+        None => Err(attribute(BitrouterError::UpstreamUnavailable)),
     }
 }
 

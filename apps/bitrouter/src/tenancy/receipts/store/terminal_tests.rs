@@ -128,6 +128,7 @@ async fn fresh_terminal_matches_eager_reconciliation_for_every_source_kind() -> 
                     statuses,
                     finishes: Vec::new(),
                     auxiliary_digest: None,
+                    named: None,
                 },
             )?
             .with_usage_evidence(usage_evidence::Snapshot::default())?;
@@ -218,6 +219,7 @@ async fn final_proof_rejects_internally_canonical_but_different_completion() -> 
                 statuses: vec![],
                 finishes: Vec::new(),
                 auxiliary_digest: None,
+                named: None,
             },
         )?
         .with_auxiliary(vec![changed_fact])?
@@ -416,6 +418,7 @@ async fn fresh_terminal_preserves_old_schedule_and_refuses_immutable_source_loss
             statuses: vec![],
             finishes: Vec::new(),
             auxiliary_digest: None,
+            named: None,
         },
     )?;
     let row = pending(&unknown, "earlier")?;

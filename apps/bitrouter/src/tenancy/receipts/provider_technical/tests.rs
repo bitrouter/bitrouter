@@ -36,6 +36,7 @@ pub(in crate::tenancy) fn terminal() -> Result<Terminal> {
             statuses: vec![Some(503)],
             finishes: Vec::new(),
             auxiliary_digest: None,
+            named: None,
         },
     )?)))
 }

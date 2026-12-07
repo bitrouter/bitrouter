@@ -40,8 +40,9 @@ Storage defaults to a literal SQLite file on Unix. With `db-postgres`, an
 explicit PostgreSQL URL supports one owning process using a database-scoped
 session advisory lock. Connect directly to PostgreSQL or through a session-affine
 endpoint, since transaction or statement pooling cannot retain a session lock.
-All tenancy transactions use that physical session;
-losing it fences dispatch and requires a process restart. SQLite memory
+All tenancy transactions use that physical session. A slow reply only logs a
+warning; an error or 15 seconds without a reply fences dispatch and the process
+exits non-zero, so run it under a supervisor that restarts it. SQLite memory
 databases and encoded paths are rejected. The host coding-task API is unavailable.
 Set `tenancy.expected_installation_id` to require an existing installation before
 schema changes or recovery. `tenancy.expected_wrapping_key_sha256` optionally
@@ -80,8 +81,14 @@ tenancy:
   submission_timeout_secs: 60
   execution_timeout_secs: null
   stream_idle_timeout_secs: 120
+  progress_floor_secs: null
   resource_origins: []
 ```
+
+Configuration beta.7 accepts `progress_floor_secs` from 1 to 31,536,000 seconds.
+Omission or `null` disables it. For example, `300` fails a caller-addressed
+stream as an upstream stall after 300 seconds without native output. SSE
+keepalives do not count as output. Remove this key before using a beta.6 binary.
 
 `tenancy.capacity` selects finite process budgets independently of stored tenant
 and key counts. Omission preserves the lightweight defaults. For example, a
@@ -114,7 +121,7 @@ before refusing allocation; active leases keep their ownership. Raising director
 does not enlarge caches, queues or connection pools. Retained unknown obligations
 remain valid when admission budgets are lowered; new work must fit the new
 budgets. There is no fixed tenant/key-count ceiling. The
-[process-capacity contract](../../../docs/specs/configuration/README.md#process-capacity)
+[process-capacity contract](../../../specs/protocol/configuration/README.md#process-capacity)
 lists defaults and machine/budget validation rules; public request limits still
 apply when host budgets are raised.
 
@@ -147,7 +154,7 @@ rate and health rules, and zero RPM explicitly denies admission. A profiled
 route protects its key across retained revisions. For shared health, use an
 explicit `health_group_id` on eligible members. Group rules and membership are
 immutable. Read the capabilities endpoint before provisioning and consult the
-[Control resource contract](../../../docs/specs/control/README.md#tenant-administration)
+[Control resource contract](../../../specs/protocol/control/README.md#tenant-administration)
 for exact fields and semantics.
 
 The current SQLite tenant baseline uses a format-6 authority header and a
@@ -194,7 +201,7 @@ key on later restarts even after removing the import path. These settings are
 restart-only. Never treat a replacement key as automatic rotation. The importer
 accepts explicit route/policy definitions, static API-key credential slots, and
 explicit Claude Code OAuth seeds pinned to the known Anthropic registration
-under the [owned OAuth profile](../../../docs/development/tenancy-auxiliary.md).
+under the [owned OAuth profile](../../../specs/behavior/tenancy/tenancy-auxiliary.md).
 Ambient credential backends and native request checks remain unsupported. Definitions
 are retained as authenticated ciphertext, and a changed definition requires a
 new qualified resource revision. Importing resources does not grant tenant access
@@ -214,7 +221,7 @@ credential is scoped to management. For revision-pinned inference, publish a
 deployment with Control and pass the returned references as `routing.targets`
 to `PUT /v1beta/executions/{execution_id}`. Use the route ID as the native
 `model` and the tenant execution credential as the Bearer token.
-See [Control deployment publication](../../../docs/specs/control/README.md#deployments).
+See [Control deployment publication](../../../specs/protocol/control/README.md#deployments).
 
 ## File-configured catalog
 

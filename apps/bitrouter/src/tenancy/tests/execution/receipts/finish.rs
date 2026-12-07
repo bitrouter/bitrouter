@@ -1,9 +1,7 @@
 //! Provider finish reasons through the real decoders into durable receipts,
-//! read back through Executions beta.2 inline and by GET.
+//! read back through Executions inline and by GET.
 use super::*;
-use bitrouter_ai::executions::{
-    FinishReason as Finish, Outcome, Receipt, State, Submission, Version, View,
-};
+use bitrouter_ai::executions::{FinishReason as Finish, Outcome, State, Submission, View};
 use bitrouter_sdk::gateway::{
     GatewayClient,
     executions::{Event, Submitted},
@@ -27,6 +25,13 @@ fn sse(events: &[Value], named: bool) -> Result<String> {
 fn chat_json(finish: &str) -> Result<String> {
     let mut body = json_response("chat_completions", full_usage("chat_completions"))?;
     body["choices"][0]["finish_reason"] = json!(finish);
+    Ok(serde_json::to_string(&body)?)
+}
+
+fn chat_refusal_json(finish: &str) -> Result<String> {
+    let mut body = json_response("chat_completions", full_usage("chat_completions"))?;
+    body["choices"][0]["finish_reason"] = json!(finish);
+    body["choices"][0]["message"]["refusal"] = json!("request declined");
     Ok(serde_json::to_string(&body)?)
 }
 
@@ -105,14 +110,14 @@ fn responses_stream(status: &str, incomplete: Option<&str>) -> Result<String> {
     )
 }
 
-/// Submit once as beta.2 and return the attempt's committed facts. The inline
-/// receipt, when the stream delivers one, equals the receipt read by GET.
+/// Submit once and return the attempt's committed facts. The inline receipt,
+/// when the stream delivers one, equals the receipt read by GET.
 async fn executed(protocol: &str, stream: bool, body: String) -> Result<(Outcome, Option<Finish>)> {
     let harness = Harness::with_reply(protocol, StatusCode::OK, body, stream, None).await?;
     let result: Result<(Outcome, Option<Finish>)> = async {
         let client = GatewayClient::new(&harness.base, harness.credential.secret.as_deref())?;
         let request: Submission = serde_json::from_value(json!({
-            "spec_version": "executions/1.0.0-beta.2",
+            "spec_version": bitrouter_ai::executions::SPEC_VERSION,
             "routing": {"policy": harness.revision.revision_id},
             "input": {"protocol": protocol, "body": harness.request}
         }))?;
@@ -129,17 +134,12 @@ async fn executed(protocol: &str, stream: bool, body: String) -> Result<(Outcome
                 inline = Some(receipt);
             }
         }
-        let view = settled(&client, "ex_finish", Version::Beta2).await?;
+        let view = settled(&client, "ex_finish").await?;
         let receipt = view.receipt.context("terminal receipt")?;
-        ensure!(inline.as_ref().is_none_or(|inline| inline == &receipt));
+        ensure!(inline.as_deref().is_none_or(|inline| inline == &receipt));
         ensure!(receipt.attempts.len() == 1);
-        let legacy = settled(&client, "ex_finish", Version::Beta1).await?;
-        ensure!(legacy.receipt.as_ref() == Some(&as_beta1(&receipt)));
         let attempt = &receipt.attempts[0];
-        Ok((
-            attempt.outcome,
-            attempt.finish_reason.context("beta.2 finish")?,
-        ))
+        Ok((attempt.outcome, attempt.finish_reason))
     }
     .await;
     let stopped = harness.fixture.service.shutdown().await;
@@ -148,27 +148,16 @@ async fn executed(protocol: &str, stream: bool, body: String) -> Result<(Outcome
     Ok(observed)
 }
 
-async fn settled(client: &GatewayClient, id: &str, version: Version) -> Result<View> {
+async fn settled(client: &GatewayClient, id: &str) -> Result<View> {
     let deadline = tokio::time::Instant::now() + TIMEOUT;
     loop {
-        let view = client.get_execution(id, version).await?;
-        ensure!(view.spec_version == version);
+        let view = client.get_execution(id).await?;
         if !matches!(view.state, State::Accepted | State::Running) {
             return Ok(view);
         }
         ensure!(tokio::time::Instant::now() < deadline, "receipt pending");
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
-}
-
-/// The same committed facts in the beta.1 wire, which never carries a finish.
-fn as_beta1(receipt: &Receipt) -> Receipt {
-    let mut legacy = receipt.clone();
-    legacy.spec_version = Version::Beta1;
-    for attempt in &mut legacy.attempts {
-        attempt.finish_reason = None;
-    }
-    legacy
 }
 
 #[tokio::test]
@@ -195,6 +184,15 @@ async fn chat_finish_reasons_reach_beta2_receipts_for_json_and_sse() -> Result<(
             );
         }
     }
+    // A refusal is content-filter, except with an explicit error finish, which
+    // commits one failed attempt (inline and by GET).
+    let actual = executed("chat_completions", false, chat_refusal_json("stop")?).await?;
+    ensure!(
+        actual == (Succeeded, Some(Finish::ContentFilter)),
+        "{actual:?}"
+    );
+    let actual = executed("chat_completions", false, chat_refusal_json("error")?).await?;
+    ensure!(actual == (Failed, Some(Finish::Error)), "{actual:?}");
     // A provider error chunk after partial output fails the attempt.
     let actual = executed("chat_completions", true, chat_stream(None, true)?).await?;
     ensure!(actual == (Failed, Some(Finish::Error)), "{actual:?}");
@@ -361,7 +359,7 @@ async fn get_recovers_the_finish_after_terminal_output_before_the_receipt() -> R
         let result: Result<()> = async {
             let client = GatewayClient::new(&harness.base, harness.credential.secret.as_deref())?;
             let request: Submission = serde_json::from_value(json!({
-                "spec_version": "executions/1.0.0-beta.2",
+                "spec_version": bitrouter_ai::executions::SPEC_VERSION,
                 "routing": {"policy": harness.revision.revision_id},
                 "input": {"protocol": "chat_completions", "body": harness.request}
             }))?;
@@ -393,12 +391,12 @@ async fn get_recovers_the_finish_after_terminal_output_before_the_receipt() -> R
             tokio::time::timeout(TIMEOUT, receipt_gate.entered.notified()).await?;
             drop(events);
             drop(commit);
-            let view = settled(&client, "ex_recover", Version::Beta2).await?;
+            let view = settled(&client, "ex_recover").await?;
             let receipt = view.receipt.context("recovered receipt")?;
             ensure!(
                 receipt.attempts.len() == 1
                     && receipt.attempts[0].outcome == Outcome::Succeeded
-                    && receipt.attempts[0].finish_reason == Some(Some(Finish::Length)),
+                    && receipt.attempts[0].finish_reason == Some(Finish::Length),
                 "stream={stream}: {receipt:?}"
             );
             Ok(())

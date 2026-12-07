@@ -209,6 +209,35 @@ pub(super) fn complete(permit: &mut Option<AttemptPermit>, successful: bool) -> 
     Ok(())
 }
 
+/// Record an observed broken or abandoned accepted response as a failed attempt.
+pub(super) fn interrupted(permit: &mut Option<AttemptPermit>) {
+    if let Some(permit) = permit {
+        permit.interrupted();
+    }
+}
+
+/// A read failure on an accepted response is observable even when no native
+/// output could be delivered. Local cancellation and storage faults retain
+/// their original uncertainty.
+pub(super) fn body_error(
+    execution: Option<&crate::tenancy::execution::TenantExecution>,
+    permit: &mut Option<AttemptPermit>,
+    error: &BitrouterError,
+) {
+    use bitrouter_ai::executions::FailureClass;
+    let Some(output) = execution.and_then(|execution| execution.named_output()) else {
+        return;
+    };
+    let class = match error {
+        BitrouterError::UpstreamTimeout => FailureClass::UpstreamTimeout,
+        BitrouterError::Upstream { .. } => FailureClass::UpstreamDisconnect,
+        BitrouterError::UpstreamInvalidResponse { .. } => FailureClass::UpstreamError,
+        _ => return,
+    };
+    output.record_upstream(class);
+    interrupted(permit);
+}
+
 pub(super) fn batch(
     permit: &Option<AttemptPermit>,
     parts: &[StreamPart],

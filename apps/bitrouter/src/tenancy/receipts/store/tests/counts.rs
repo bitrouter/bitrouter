@@ -355,6 +355,7 @@ fn unknown_auxiliary_never_rewrites_already_known_model_usage() -> Result<()> {
             statuses: vec![Some(200)],
             finishes: Vec::new(),
             auxiliary_digest: None,
+            named: None,
         },
     )?
     .with_auxiliary(counts("tenant", CountOutcome::Unknown)?)?;

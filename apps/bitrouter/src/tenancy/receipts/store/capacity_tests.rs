@@ -179,6 +179,7 @@ fn unknown(id: &str) -> Result<Candidate> {
             statuses: vec![],
             finishes: Vec::new(),
             auxiliary_digest: None,
+            named: None,
         },
     )
 }

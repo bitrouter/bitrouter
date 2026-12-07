@@ -83,6 +83,7 @@ pub(super) async fn seed(h: &Harness, reference: &ResourceRef) -> Result<Retaine
                 statuses: vec![None; count],
                 finishes: Vec::new(),
                 auxiliary_digest: None,
+                named: None,
             },
         )?;
         if index == 2 {

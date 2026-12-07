@@ -110,6 +110,7 @@ pub(super) async fn check(database: &mut database::Fixture) -> Result<()> {
                     statuses: Vec::new(),
                     finishes: Vec::new(),
                     auxiliary_digest: None,
+                    named: None,
                 },
             )?;
             ensure!(store::insert(database.tx(slot)?, &candidate).await?);
@@ -307,6 +308,7 @@ pub(super) async fn check(database: &mut database::Fixture) -> Result<()> {
                 statuses: Vec::new(),
                 finishes: Vec::new(),
                 auxiliary_digest: None,
+                named: None,
             },
         )?;
         ensure!(store::insert(tx, &unknown).await?);

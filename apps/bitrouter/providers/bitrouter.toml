@@ -22,7 +22,6 @@
 #   https://www.rfc-editor.org/rfc/rfc6750
 # - RFC 8628 — Device Authorization Grant:
 #   https://www.rfc-editor.org/rfc/rfc8628
-# - BitRouter docs: https://docs.bitrouter.ai
 
 id = "bitrouter"
 display_name = "BitRouter Cloud"

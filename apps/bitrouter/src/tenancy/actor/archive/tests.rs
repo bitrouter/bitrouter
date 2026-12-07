@@ -49,6 +49,7 @@ async fn seeded() -> Result<(DatabaseConnection, Candidate)> {
             statuses: Vec::new(),
             finishes: Vec::new(),
             auxiliary_digest: None,
+            named: None,
         },
     )?;
     let tx = db.begin().await?;
