@@ -85,8 +85,6 @@ rmcp = { workspace = true, optional = true }
 regex.workspace = true
 bitrouter-guardrails = { workspace = true, optional = true }
 bitrouter-ai = { workspace = true, features = ["schema"] }
-# Product-only OS keyring discovery for explicitly adopted external CLI sessions.
-keyring.workspace = true
 chrono.workspace = true
 sha2.workspace = true
 shell-words.workspace = true
