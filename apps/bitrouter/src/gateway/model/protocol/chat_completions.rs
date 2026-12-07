@@ -320,8 +320,18 @@ fn parse_chat_part(part: &serde_json::Value) -> Option<Content> {
         }
         "file" => {
             let file = part.get("file")?;
-            let file_data = file.get("file_data").and_then(|d| d.as_str())?;
-            let (media_type, data) = data_from_url(file_data);
+            // Inline `file_data`, or a provider `file_id`, which carries no
+            // media type.
+            // <https://developers.openai.com/api/docs/guides/file-inputs?api-mode=chat>
+            let (media_type, data) = match file.get("file_data").and_then(|d| d.as_str()) {
+                Some(file_data) => data_from_url(file_data),
+                None => (
+                    None,
+                    DataContent::ProviderFile {
+                        id: file.get("file_id").and_then(|d| d.as_str())?.to_string(),
+                    },
+                ),
+            };
             Some(Content::File {
                 media_type: media_type.unwrap_or_else(|| "application/octet-stream".to_string()),
                 data,
@@ -1379,8 +1389,10 @@ fn render_input_part(c: &Content) -> Option<serde_json::Value> {
             provider_metadata,
         } => Some(if media_type.starts_with("image/") {
             // <https://platform.openai.com/docs/guides/vision>
+            // Chat images have no `file_id` form; admission refuses a
+            // provider file reference here.
             let mut image_url = serde_json::Map::new();
-            image_url.insert("url".into(), data_to_url(data, media_type).into());
+            image_url.insert("url".into(), data_to_url(data, media_type)?.into());
             // Restore the OpenAI `detail` hint from the `openai` namespace when
             // it round-tripped through `provider_metadata` (set by this
             // protocol's `parse_chat_part`).
@@ -1401,11 +1413,20 @@ fn render_input_part(c: &Content) -> Option<serde_json::Value> {
                     serde_json::json!({ "data": data, "format": format })
                 }
                 DataContent::Url { url } => serde_json::json!({ "url": url, "format": format }),
+                // Chat audio has no `file_id` form; admission refuses it.
+                DataContent::ProviderFile { .. } => return None,
             };
             serde_json::json!({ "type": "input_audio", "input_audio": audio })
         } else {
-            // Documents (PDF, …) — OpenAI `file` part.
-            let mut file = serde_json::json!({ "file_data": data_to_url(data, media_type) });
+            // Documents (PDF, …) — OpenAI `file` part: inline `file_data` or a
+            // provider `file_id`.
+            // <https://developers.openai.com/api/docs/guides/file-inputs?api-mode=chat>
+            let mut file = match data {
+                DataContent::ProviderFile { id } => serde_json::json!({ "file_id": id }),
+                DataContent::Base64 { .. } | DataContent::Url { .. } => {
+                    serde_json::json!({ "file_data": data_to_url(data, media_type)? })
+                }
+            };
             if let Some(name) = filename {
                 file["filename"] = serde_json::Value::String(name.clone());
             }

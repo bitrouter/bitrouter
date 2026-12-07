@@ -1551,8 +1551,16 @@ fn parse_responses_part(part: &serde_json::Value) -> Option<Content> {
             provider_metadata: ProviderMetadata::new(),
         }),
         "input_image" => {
-            let url = part.get("image_url").and_then(|u| u.as_str())?;
-            let (media_type, data) = data_from_url(url);
+            // An image URL or `data:` URL, or a provider `file_id`.
+            let (media_type, data) = match part.get("image_url").and_then(|u| u.as_str()) {
+                Some(url) => data_from_url(url),
+                None => (
+                    None,
+                    DataContent::ProviderFile {
+                        id: part.get("file_id").and_then(|f| f.as_str())?.to_string(),
+                    },
+                ),
+            };
             // The Responses `input_image` carries the same `detail` hint
             // (`auto` | `low` | `high`) as Chat Completions' `image_url`; it is
             // provider metadata, not a payload field. Preserve it under the
@@ -1595,7 +1603,7 @@ fn parse_responses_part(part: &serde_json::Value) -> Option<Content> {
 /// Parse the inline or URL payload of an `input_file` part. `file_data` is a
 /// `data:` URL; `file_url` carries no media type, so it is inferred from the
 /// filename, then the URL path, and is otherwise `application/octet-stream`.
-/// A `file_id`-only part has no canonical payload and yields `None`.
+/// A `file_id` is a provider file reference of unknown type.
 /// <https://developers.openai.com/api/docs/guides/file-inputs>
 fn parse_input_file_payload(
     part: &serde_json::Value,
@@ -1604,7 +1612,13 @@ fn parse_input_file_payload(
     let (media_type, data) = match part.get("file_data").and_then(|d| d.as_str()) {
         Some(file_data) => data_from_url(file_data),
         None => {
-            let url = part.get("file_url").and_then(|u| u.as_str())?;
+            let Some(url) = part.get("file_url").and_then(|u| u.as_str()) else {
+                let id = part.get("file_id").and_then(|f| f.as_str())?;
+                return Some((
+                    "application/octet-stream".to_string(),
+                    DataContent::ProviderFile { id: id.to_string() },
+                ));
+            };
             let media_type = filename
                 .and_then(media_type_from_path)
                 .or_else(|| media_type_from_path(url))
@@ -1625,6 +1639,9 @@ fn parse_input_file_payload(
 
 /// The mutually exclusive payload fields of an `input_file` part.
 const INPUT_FILE_PAYLOADS: [&str; 3] = ["file_id", "file_data", "file_url"];
+
+/// The mutually exclusive payload fields of an `input_image` part.
+const INPUT_IMAGE_PAYLOADS: [&str; 2] = ["file_id", "image_url"];
 
 /// Count the payload fields an `input_file` / `input_image` part sets; a part
 /// carries exactly one.
@@ -2112,10 +2129,13 @@ fn ingress_admission(
                                     ConversionReason::UnclassifiedInputContent,
                                     ConversionEffect::Unknown,
                                 ))
-                            } else if part.get("type").and_then(serde_json::Value::as_str)
-                                == Some("input_file")
-                                && payload_count(part, &INPUT_FILE_PAYLOADS) > 1
-                            {
+                            } else if match part.get("type").and_then(serde_json::Value::as_str) {
+                                Some("input_file") => payload_count(part, &INPUT_FILE_PAYLOADS) > 1,
+                                Some("input_image") => {
+                                    payload_count(part, &INPUT_IMAGE_PAYLOADS) > 1
+                                }
+                                _ => false,
+                            } {
                                 Some((
                                     ConversionReason::InputContentUnrepresentable,
                                     ConversionEffect::TaskSemantics,
@@ -2152,9 +2172,7 @@ fn ingress_admission(
                             ))
                         } else if match part.get("type").and_then(serde_json::Value::as_str) {
                             Some("input_file") => payload_count(part, &INPUT_FILE_PAYLOADS) > 1,
-                            Some("input_image") => {
-                                payload_count(part, &["file_id", "image_url"]) > 1
-                            }
+                            Some("input_image") => payload_count(part, &INPUT_IMAGE_PAYLOADS) > 1,
                             _ => false,
                         } {
                             Some((
@@ -3103,9 +3121,12 @@ fn render_message_items(m: &Message) -> Vec<serde_json::Value> {
                 provider_metadata,
             } => {
                 let part = if media_type.starts_with("image/") {
-                    let mut image = serde_json::json!({
-                        "type": "input_image", "image_url": data_to_url(data, media_type)
-                    });
+                    let mut image = match (data, data_to_url(data, media_type)) {
+                        (DataContent::ProviderFile { id }, _) => {
+                            serde_json::json!({ "type": "input_image", "file_id": id })
+                        }
+                        (_, url) => serde_json::json!({ "type": "input_image", "image_url": url }),
+                    };
                     // Restore the OpenAI `detail` hint from the `openai`
                     // namespace when it round-tripped through `provider_metadata`
                     // (set by this protocol's parse path, or by Chat Completions'
@@ -3125,9 +3146,13 @@ fn render_message_items(m: &Message) -> Vec<serde_json::Value> {
                         DataContent::Url { url } => {
                             serde_json::json!({ "type": "input_file", "file_url": url })
                         }
-                        DataContent::Base64 { .. } => serde_json::json!({
-                            "type": "input_file", "file_data": data_to_url(data, media_type)
+                        DataContent::Base64 { data: bytes } => serde_json::json!({
+                            "type": "input_file",
+                            "file_data": format!("data:{media_type};base64,{bytes}")
                         }),
+                        DataContent::ProviderFile { id } => {
+                            serde_json::json!({ "type": "input_file", "file_id": id })
+                        }
                     };
                     if let Some(name) = filename {
                         file["filename"] = serde_json::Value::String(name.clone());
@@ -3267,19 +3292,25 @@ fn render_responses_tool_output_part(part: &ToolResultContentPart) -> serde_json
             serde_json::json!({ "type": "input_text", "text": text })
         }
         ToolResultContentPart::Media { media_type, data } => {
-            if media_type.starts_with("image/") {
-                serde_json::json!({
-                    "type": "input_image", "image_url": data_to_url(data, media_type)
-                })
+            let kind = if media_type.starts_with("image/") {
+                "input_image"
             } else {
-                // A URL rides `file_url`; inline bytes ride `file_data`.
-                match data {
-                    DataContent::Url { url } => {
-                        serde_json::json!({ "type": "input_file", "file_url": url })
-                    }
-                    DataContent::Base64 { .. } => serde_json::json!({
-                        "type": "input_file", "file_data": data_to_url(data, media_type)
-                    }),
+                "input_file"
+            };
+            // An image rides `image_url`; a file rides `file_url` for a URL and
+            // `file_data` for inline bytes. A provider reference rides `file_id`.
+            match (data, kind) {
+                (DataContent::ProviderFile { id }, _) => {
+                    serde_json::json!({ "type": kind, "file_id": id })
+                }
+                (DataContent::Url { url }, "input_file") => {
+                    serde_json::json!({ "type": kind, "file_url": url })
+                }
+                (_, "input_file") => {
+                    serde_json::json!({ "type": kind, "file_data": data_to_url(data, media_type) })
+                }
+                _ => {
+                    serde_json::json!({ "type": kind, "image_url": data_to_url(data, media_type) })
                 }
             }
         }
@@ -3575,10 +3606,17 @@ fn render_output_items(result: &GenerateResult) -> Result<Vec<serde_json::Value>
                     media_type, data, ..
                 } = c
                 {
+                    let image_url = data_to_url(data, media_type).ok_or_else(|| {
+                        ModelError::InvalidResponse {
+                            message: "a provider file reference has no Responses output form"
+                                .into(),
+                            usage: None,
+                        }
+                    })?;
                     items.push(serde_json::json!({
-                "type": "message", "role": "assistant",
-                "content": [{ "type": "output_image", "image_url": data_to_url(data, media_type) }],
-            }));
+                        "type": "message", "role": "assistant",
+                        "content": [{ "type": "output_image", "image_url": image_url }],
+                    }));
                 }
             }
             Content::ToolResult { .. } | Content::ToolApprovalResponse { .. } => {}

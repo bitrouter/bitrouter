@@ -2028,6 +2028,10 @@ impl Pipeline {
         // Carry the inbound protocol so the table can prefer a native,
         // same-protocol upstream for each chosen target.
         prefs.inbound_protocol = ctx.inbound_protocol();
+        let provider_file = ctx
+            .generation_prompt()
+            .is_some_and(super::file_reference::carries_provider_file);
+        prefs.provider_file_reference = provider_file;
         let mut chain = self
             .routing_table
             .route_resolved(ctx.model(), &prefs, ctx.caller())
@@ -2068,6 +2072,13 @@ impl Pipeline {
                 "no route for model '{}'",
                 ctx.model()
             )));
+        }
+        if provider_file {
+            super::file_reference::pin_provider_file_route(
+                &mut chain,
+                ctx.inbound_protocol().as_ref(),
+            )?;
+            ctx.insert_extension(Arc::new(super::file_reference::SingleDispatch));
         }
         for hook in self
             .route_hooks
@@ -2553,6 +2564,13 @@ impl Pipeline {
         err: &BitrouterError,
         target: &RoutingTarget,
     ) -> FallbackDecision {
+        // A provider file reference resolves only at the dispatched account.
+        if ctx
+            .extension::<super::file_reference::SingleDispatch>()
+            .is_some()
+        {
+            return FallbackDecision::Fail(err.clone());
+        }
         if let Some(execution) = ctx.extension::<crate::tenancy::execution::TenantExecution>()
             && execution.receipt_blocks_fallback()
         {

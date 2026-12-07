@@ -484,8 +484,8 @@ fn parse_system_metadata(value: &serde_json::Value) -> ProviderMetadata {
 /// Parse an Anthropic image/document `source` object into a canonical
 /// `(media_type, DataContent)`. A `base64` source carries an explicit
 /// `media_type`; a `url` source carries none, so the caller's fallback (derived
-/// from the block kind) is used. Other source kinds (`text`, `content`, `file`)
-/// have no canonical form and yield `None`, so request admission refuses them.
+/// from the block kind) is used. Other source kinds yield `None`: `text` and
+/// `file` have their own parsers, and `content` has no canonical form.
 /// <https://docs.anthropic.com/en/docs/build-with-claude/vision>
 /// <https://platform.claude.com/docs/en/build-with-claude/pdf-support>
 fn parse_anthropic_source(
@@ -503,6 +503,29 @@ fn parse_anthropic_source(
     };
     let media_type = field("media_type").unwrap_or_else(|| media_type_fallback.to_string());
     Some((media_type, data))
+}
+
+/// Parse a Files API `source` into a provider file reference. The source names
+/// no media type: an image is `image/*`, a document of unknown type.
+/// <https://platform.claude.com/docs/en/build-with-claude/files>
+fn parse_anthropic_file_source(
+    source: Option<&serde_json::Value>,
+    document: bool,
+) -> Option<(String, DataContent)> {
+    let source = source?;
+    if source.get("type").and_then(|t| t.as_str()) != Some("file") {
+        return None;
+    }
+    let id = source.get("file_id").and_then(|f| f.as_str())?;
+    let media_type = if document {
+        "application/octet-stream"
+    } else {
+        "image/*"
+    };
+    Some((
+        media_type.to_string(),
+        DataContent::ProviderFile { id: id.to_string() },
+    ))
 }
 
 /// Parse a document's plain-text `source` into an inline `text/plain` file.
@@ -774,12 +797,13 @@ fn parse_content(value: &serde_json::Value) -> Result<Vec<Content>> {
                         let document = block_type == "document";
                         // An unrepresentable source yields no part; request
                         // ingress admission refuses it before conversion.
-                        let parsed =
-                            parse_anthropic_source(block.get("source"), fallback).or_else(|| {
+                        let parsed = parse_anthropic_source(block.get("source"), fallback)
+                            .or_else(|| {
                                 document
                                     .then(|| parse_anthropic_text_source(block.get("source")))
                                     .flatten()
-                            });
+                            })
+                            .or_else(|| parse_anthropic_file_source(block.get("source"), document));
                         if let Some((media_type, data)) = parsed {
                             out.push(Content::File {
                                 media_type,
@@ -2117,6 +2141,12 @@ fn render_content_block(c: &Content) -> Option<serde_json::Value> {
                 // (image vs document) is recovered from the block type on parse,
                 // so modality detection still survives.
                 DataContent::Url { url } => serde_json::json!({ "type": "url", "url": url }),
+                // A Files API upload; the client sends the Files API beta
+                // header, which the gateway forwards.
+                // <https://platform.claude.com/docs/en/build-with-claude/files>
+                DataContent::ProviderFile { id } => {
+                    serde_json::json!({ "type": "file", "file_id": id })
+                }
             };
             let block_type = if media_type.starts_with("image/") {
                 "image"
@@ -2183,6 +2213,9 @@ fn render_tool_result_content(output: &ToolResultOutput) -> (serde_json::Value, 
                             DataContent::Url { url } => {
                                 serde_json::json!({ "type": "url", "url": url })
                             }
+                            // Admission refuses a provider reference in a Messages
+                            // tool result.
+                            DataContent::ProviderFile { .. } => return None,
                         };
                         Some(serde_json::json!({ "type": "image", "source": source }))
                     }

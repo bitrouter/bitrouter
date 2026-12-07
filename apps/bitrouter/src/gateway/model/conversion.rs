@@ -584,14 +584,21 @@ pub fn request_admission(prompt: &Prompt, protocol: &ApiProtocol) -> ConversionR
                         ApiProtocol::ChatCompletions => match value {
                             ToolResultContentPart::FileId { .. } => true,
                             ToolResultContentPart::Media { media_type, data } => {
-                                chat_file_lacks_url_form(media_type, data)
+                                matches!(
+                                    data,
+                                    bitrouter_ai::types::DataContent::ProviderFile { .. }
+                                ) || chat_file_lacks_url_form(media_type, data)
                             }
                             ToolResultContentPart::Text { .. } => false,
                         },
                         ApiProtocol::Messages => match value {
                             ToolResultContentPart::Text { .. } => false,
-                            ToolResultContentPart::Media { media_type, .. } => {
+                            ToolResultContentPart::Media { media_type, data } => {
                                 !media_type.starts_with("image/")
+                                    || matches!(
+                                        data,
+                                        bitrouter_ai::types::DataContent::ProviderFile { .. }
+                                    )
                             }
                             ToolResultContentPart::FileId { .. } => true,
                         },
@@ -645,7 +652,12 @@ fn file_payload_unrepresentable(
     use bitrouter_ai::types::DataContent;
     match (protocol, data) {
         (ApiProtocol::Responses, _) => false,
+        // Chat images and audio have no `file_id` form.
+        (ApiProtocol::ChatCompletions, DataContent::ProviderFile { .. }) => {
+            media_type.starts_with("image/") || media_type.starts_with("audio/")
+        }
         (ApiProtocol::ChatCompletions, _) => chat_file_lacks_url_form(media_type, data),
+        (ApiProtocol::Messages, DataContent::ProviderFile { .. }) => false,
         (ApiProtocol::Messages, DataContent::Url { .. }) => {
             !media_type.starts_with("image/") && media_type != "application/pdf"
         }
@@ -655,6 +667,7 @@ fn file_payload_unrepresentable(
         }
         (_, DataContent::Url { .. }) => media_type == "application/octet-stream",
         (_, DataContent::Base64 { .. }) => false,
+        (_, DataContent::ProviderFile { .. }) => true,
     }
 }
 

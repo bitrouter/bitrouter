@@ -590,6 +590,11 @@ impl Encoder {
                     DataContent::Url { url } => {
                         json!({"fileData":{"mimeType":media_type,"fileUri":url}})
                     }
+                    DataContent::ProviderFile { .. } => {
+                        return Err(invalid_response(
+                            "provider file reference has no GenerateContent projection",
+                        ));
+                    }
                 })])
             }
             StreamPart::Source { source } => {

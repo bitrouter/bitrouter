@@ -48,6 +48,10 @@ pub struct RoutingPrefs {
     /// `None` imposes no native preference. Set by the pipeline from
     /// [`PipelineContext::inbound_protocol`](crate::gateway::pipeline::context::PipelineContext::inbound_protocol).
     pub inbound_protocol: Option<ApiProtocol>,
+    /// The request carries a provider file reference, which resolves only at
+    /// the account that issued it. A multi-account provider keeps its declared
+    /// account order, and one that rotates accounts is refused.
+    pub provider_file_reference: bool,
 }
 
 /// One-time resolution of the request's raw model selector. Config-backed
