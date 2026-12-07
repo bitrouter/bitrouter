@@ -24,6 +24,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   reply keeps ownership; an error or 15 seconds without a reply fences dispatch
   and the gateway exits non-zero for its supervisor to restart, instead of
   running on and returning 503 to every tenant request.
+- File inputs no longer lose data silently. Messages `document` and `image`
+  sources other than `base64` and `url` (`text`, `content`, `file`) are refused
+  with `model_conversion_incompatible` instead of being sent as empty data, as
+  is a Chat `file` part naming both `file_id` and `file_data`. URL documents
+  reach Responses upstreams as `file_url`, are refused for Chat upstreams, and
+  a Messages URL document is typed `application/pdf`. See
+  [file inputs](specs/behavior/gateway/file-inputs.md).
 
 ## [1.0.0-beta.1]
 
