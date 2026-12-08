@@ -29,6 +29,8 @@ jobs:
       shared: ${{ steps.paths.outputs.shared }}
       registry: ${{ steps.paths.outputs.registry }}
       cargo-args: ${{ steps.paths.outputs.cargo-args }}
+      check-crates: ${{ steps.paths.outputs.check-crates }}
+      gateway-build: ${{ steps.paths.outputs.gateway-build }}
     steps:
     - uses: actions/checkout@v6
       with:
@@ -95,11 +97,35 @@ jobs:
     needs:
     - changes
     if: needs.changes.outputs.cargo-args != ''
-  build-gateway-features:
-    name: build gateway features (${{ matrix.profile }})
+  check-crates:
+    name: cargo check (${{ matrix.package }})
     needs: changes
-    # Release PRs skip path selection but still compile every supported profile.
-    if: "!cancelled()"
+    if: needs.changes.outputs.check-crates != '' && needs.changes.outputs.check-crates != '[]'
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      max-parallel: 5
+      matrix:
+        package: ${{ fromJSON(needs.changes.outputs.check-crates) }}
+    env:
+      RUSTFLAGS: -D warnings
+      PACKAGE: ${{ matrix.package }}
+    steps:
+    - uses: actions/checkout@v6
+      with:
+        persist-credentials: false
+    - uses: actions-rust-lang/setup-rust-toolchain@v1
+      with:
+        toolchain: 1.99.1
+        cache-key: ci-check-${{ matrix.package }}
+    - run: cargo check --locked -p "$PACKAGE" --no-default-features --all-targets
+  build-gateway-features:
+    name: ${{ needs.changes.result == 'skipped' && 'release cargo check' || 'gateway dependency and link checks' }} (${{ matrix.profile }})
+    needs: changes
+    # Only the trusted release lane skips path selection.
+    if: >-
+      !cancelled() && (needs.changes.result == 'skipped' ||
+      needs.changes.outputs.gateway-build == 'true')
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     strategy:
@@ -107,17 +133,17 @@ jobs:
       matrix:
         include:
         - profile: full
-          production-features: '["mcp", "server-tools", "mcp,server-tools,otel-http,db-postgres,db-mysql", "eval-publication,mcp,server-tools,otel-http,db-postgres,db-mysql,http2"]'
+          production-features: '["mcp", "server-tools", "eval-publication,mcp,server-tools,otel-http,db-postgres,db-mysql,http2"]'
         - profile: minimal
-          production-features: '["", "http2"]'
+          production-features: '["", "http2", "eval-publication,otel-http"]'
         - profile: default
-          production-features: '["eval-publication", "guardrails"]'
+          production-features: '["eval-publication", "guardrails", "mcp,server-tools,otel-http,db-postgres,db-mysql"]'
         - profile: databases
           production-features: '["db-postgres", "db-postgres,http2", "db-mysql"]'
         - profile: grpc
-          production-features: '["otel-http", "otel-grpc", "otel-http,otel-grpc", "eval-publication,otel-http"]'
+          production-features: '["otel-http", "otel-grpc", "otel-http,otel-grpc"]'
     env:
-      CARGO_BUILD_JOBS: '1'
+      CARGO_BUILD_JOBS: ${{ needs.changes.result == 'skipped' && '2' || '1' }}
       CARGO_TARGET_DIR: target/production-features
       FEATURES: ${{ matrix.production-features }}
       RUSTFLAGS: -D warnings
@@ -130,13 +156,14 @@ jobs:
         cache-on-failure: false
         cache-save-if: ${{ github.event_name != 'pull_request' }}
         cache-key: ci-gateway-${{ matrix.profile }}-v4
-    - name: Check production and all test targets for each feature set
+    - name: Check production and all test targets for each release feature set
+      if: needs.changes.result == 'skipped'
       run: bun .github/scripts/ci/dependencies.ts check-profiles
     - name: Check the default gateway matcher dependency
-      if: needs.changes.outputs.gateway == 'true' && matrix.profile == 'default'
+      if: needs.changes.outputs.gateway-build == 'true' && matrix.profile == 'default'
       run: bun .github/scripts/ci/dependencies.ts matcher
     - name: Check isolated production feature closures
-      if: needs.changes.outputs.gateway == 'true'
+      if: needs.changes.outputs.gateway-build == 'true'
       env:
         PROFILE: ${{ matrix.profile }}
       run: bun .github/scripts/ci/dependencies.ts production
@@ -493,6 +520,7 @@ jobs:
     - fmt
     - agent-plugin
     - clippy
+    - check-crates
     - build-gateway-features
     - build-gateway
     - build-bro-companion
