@@ -22,14 +22,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and `tool_choice`. Core forwards them to the provider, runs no tool loop and
   records the tool call as the attempt's `tool_calls` finish. `background: true`
   is still refused before dispatch. [Executions](specs/protocol/executions/README.md)
+
 ### Added
 
 - **Delegated Executions recovery.** An audit reader issued for the submitting
   principal can now fence that principal's executions as well as read them,
   including after the submitting credential is revoked or the tenant is
   suspended. It still cannot submit. [Executions](specs/protocol/executions/README.md#operations-and-authority)
-### Added
-
 - **Executions caller cancel.** `PUT /v1beta/executions/{id}/cancel` stops the
   caller's running execution: Core makes no further send, stops reading the
   provider and settles it `cancelled` with `caller_cancelled` failure evidence

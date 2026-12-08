@@ -152,9 +152,9 @@ async fn duplicates_never_follow_the_redirect_implicitly() -> Test {
         .route(
             "/v1beta/executions/ex_1/cancel",
             put(|axum::Json(body): axum::Json<serde_json::Value>| async move {
-                assert_eq!(body, serde_json::json!({"spec_version": "executions/1.0.0-beta.2"}));
+                assert_eq!(body, serde_json::json!({"spec_version": "executions/1.0.0-beta.3"}));
                 axum::Json(serde_json::json!({
-                    "spec_version": "executions/1.0.0-beta.2",
+                    "spec_version": "executions/1.0.0-beta.3",
                     "execution_id": "ex_1", "state": "accepted", "receipt": null, "fenced_at": null, "owner": {"installation_id": "installation", "tenant_id": "tenant", "principal_id": "principal"}, "accepted_at": "2026-01-01T00:00:00Z", "first_output_at": null, "ended_at": null
                 }))
             }),

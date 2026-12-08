@@ -91,11 +91,11 @@ impl Owner {
                 // read and fence, which never sends, but never submit. Its
                 // shape and the tenant are checked by `authorize_read` below.
                 let delegated = matches!(operation, Operation::Fence) && credential.audit_reader;
-                if matches!(operation, Operation::Submit | Operation::Fence) && !delegated {
                 if matches!(
                     operation,
                     Operation::Submit | Operation::Fence | Operation::Cancel
-                ) {
+                ) && !delegated
+                {
                     let effective =
                         snapshot.effective(&self.auth.caller, &self.tenant, Utc::now())?;
                     if !effective.permits(Permission::ExecutionSubmit) {
