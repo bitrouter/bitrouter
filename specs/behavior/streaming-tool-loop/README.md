@@ -13,7 +13,8 @@ distinct Executions PUT to the inner Core and one upstream attempt. The tests
 compare the client-visible SSE events, IDs and data with each inner output,
 then compare the inline receipt with a later authorized read. Repeating a mock
 submission returns the original location. Changing its input or submitting to a
-fenced ID returns a conflict. This Core advertises an unavailable receipt feed.
+fenced ID returns a conflict. The optional feed returns the same receipt revisions
+or the specified `501 feed_unavailable` response.
 The first two receipts record `tool_calls`; the final receipt records `stop`.
 The mock and live suites run each client with streaming Responses and Messages.
 In the live suite a client must read a fresh marker and write it back in a

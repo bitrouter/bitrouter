@@ -142,9 +142,18 @@ export async function checkRecovery(run: BehaviorRun) {
   expect(refused.status).toBe(409);
   expect((await refused.json()).error.code).toBe("execution_fenced");
   const feed = await fetch(
-    run.serving.upstream + "/v1beta/executions?limit=1",
+    run.serving.upstream + "/v1beta/executions?limit=100",
     { headers: { ...headers, accept: "application/json" } },
   );
-  expect(feed.status).toBe(501);
-  expect((await feed.json()).error.code).toBe("feed_unavailable");
+  if (feed.status === 501) {
+    expect((await feed.json()).error.code).toBe("feed_unavailable");
+  } else {
+    expect(feed.status).toBe(200);
+    const page = await feed.json();
+    expect(page.next_cursor).toEqual(expect.any(String));
+    const receipts = run.serving.chain!.executions.exchanges.map(
+      (exchange) => sse(exchange.events).at(-1)!.value,
+    );
+    expect(page.items).toEqual(expect.arrayContaining(receipts));
+  }
 }
