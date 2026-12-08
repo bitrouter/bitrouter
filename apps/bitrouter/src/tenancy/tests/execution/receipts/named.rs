@@ -10,6 +10,7 @@ use futures::StreamExt;
 mod attribution;
 mod timing;
 mod usage;
+mod tools;
 
 const TEST_ID: &str = "ex_named_receipt";
 const PROTOCOL: &str = "chat_completions";

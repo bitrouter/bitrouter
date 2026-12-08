@@ -18,6 +18,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   receipts, so upgrade clients and the gateway together. Stored executions and
   their IDs carry over. [Executions](specs/protocol/executions/README.md#usage-counts)
 
+- **Executions forward client tools.** A submission may carry native `tools`
+  and `tool_choice`. Core forwards them to the provider, runs no tool loop and
+  records the tool call as the attempt's `tool_calls` finish. `background: true`
+  is still refused before dispatch. [Executions](specs/protocol/executions/README.md)
+
 ## [1.0.0-beta.2]
 
 ### Gateway core and BRO
