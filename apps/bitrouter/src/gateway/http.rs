@@ -1789,7 +1789,7 @@ async fn render_execution(
 }
 async fn prepare_http_response(
     pipeline: Arc<Pipeline>,
-    req: PipelineRequest,
+    mut req: PipelineRequest,
     inbound: ApiProtocol,
     input: PipelineInput,
     request_id: String,
@@ -1814,6 +1814,8 @@ async fn prepare_http_response(
         .extensions
         .get::<Arc<crate::tenancy::execution::TenantExecution>>()
         .is_some();
+    let remote = Arc::new(super::pipeline::executor::executions::RemoteExecutionId::default());
+    req.extensions.insert(remote.clone());
     let mut delivery = None;
     let mut response = if input.stream() {
         stream_response(pipeline.clone(), req, inbound.clone()).await
@@ -1887,6 +1889,9 @@ async fn prepare_http_response(
         response
             .headers_mut()
             .insert(BITROUTER_REQUEST_ID_HEADER, value);
+    }
+    if let Some(id) = remote.get() {
+        response.headers_mut().insert("bitrouter-execution-id", id);
     }
     PreparedHttpResponse {
         response,
@@ -2598,6 +2603,7 @@ pub(crate) mod tests {
         table.insert(
             "gpt-5.5",
             vec![RoutingTarget {
+                executions: None,
                 registry: None,
                 provider_name: "openai-codex".to_string(),
                 service_id: "gpt-5.5".to_string(),
@@ -2647,6 +2653,7 @@ pub(crate) mod tests {
         table.insert(
             "gpt-5.5",
             vec![RoutingTarget {
+                executions: None,
                 registry: None,
                 provider_name: "openai-codex".to_string(),
                 service_id: "gpt-5.5".to_string(),
@@ -2713,6 +2720,7 @@ pub(crate) mod tests {
         table.insert(
             "gpt-5.5",
             vec![RoutingTarget {
+                executions: None,
                 registry: None,
                 provider_name: "test-provider".into(),
                 service_id: "gpt-5.5".into(),

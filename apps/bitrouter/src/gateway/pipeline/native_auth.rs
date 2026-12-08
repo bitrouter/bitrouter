@@ -54,6 +54,16 @@ pub async fn continuation_authority_for_request(
     let Some(scope) = request_scope_headers(target, inbound) else {
         return Ok(None);
     };
+    if target.executions.is_some() {
+        let proof = crate::gateway::providers::auth::CredentialAuthority::derive(
+            "executions-upstream",
+            target.effective_api_key(),
+        );
+        return Ok(Some(
+            ContinuationAuthority::new(proof, crate::gateway::model::target::AuthScheme::Bearer)
+                .with_request_scope(&scope),
+        ));
+    }
     Ok(auth
         .continuation_authority_proof(&target.model_target())
         .await?

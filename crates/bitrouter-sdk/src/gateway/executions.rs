@@ -52,131 +52,28 @@ pub enum Submitted {
     Existing,
 }
 
-/// First submission stream with optional lifecycle admission metadata.
-pub struct Opened {
-    events: ExecutionStream,
-    accepted_at: Option<String>,
-}
-
-impl Opened {
-    /// Original admission decision time, when the service exposes lifecycle evidence.
-    pub fn accepted_at(&self) -> Option<&str> {
-        self.accepted_at.as_deref()
-    }
-}
-
-impl Stream for Opened {
-    type Item = Result<Event>;
-
-    fn poll_next(
-        mut self: Pin<&mut Self>,
-        cx: &mut std::task::Context<'_>,
-    ) -> std::task::Poll<Option<Self::Item>> {
-        self.events.as_mut().poll_next(cx)
-    }
-}
-
-/// Material HTTP fields in a Messages submission.
-#[derive(Clone, Debug, Default)]
-pub struct MessagesHeaders {
-    /// Anthropic API version, when sent.
-    pub version: Option<String>,
-    /// Anthropic beta values in wire order.
-    pub beta: Vec<String>,
-}
-
-// Override the default for this request only. The HTTP pool is shared across callers.
-fn with_caller(
-    request: reqwest::RequestBuilder,
-    credential: Option<&str>,
-) -> Result<reqwest::RequestBuilder> {
-    match credential {
-        Some(token) if token.trim().is_empty() => {
-            Err(ClientError::Request("missing execution credential").into())
-        }
-        Some(token) => Ok(request.bearer_auth(token)),
-        None => Ok(request),
-    }
-}
-
-impl GatewayClient {
-    /// Submit the supplied input once to the given execution URI.
+impl Submitted {
+    /// Validate the reply to a single PUT sent by a caller-owned HTTP transport.
+    /// The transport must disable automatic redirects and retries.
     ///
     /// # Errors
     ///
-    /// Returns a client error on invalid input, a non-conforming response, or
-    /// service/transport failure. Query the same ID after an ambiguous result.
-    pub async fn put_execution(
-        &self,
+    /// Reports service errors, invalid Location, unexpected media types or malformed metadata.
+    pub async fn from_response(
+        response: Response,
         id: &str,
-        submission: &Submission,
-        messages: Option<&MessagesHeaders>,
-    ) -> Result<Submitted> {
-        self.submit_execution(id, submission, messages, None).await
-    }
-
-    /// Submit on behalf of one bearer without putting its secret in the shared client.
-    ///
-    /// # Errors
-    ///
-    /// Returns the same validation, service and transport errors as `put_execution`.
-    pub async fn put_execution_as(
-        &self,
-        id: &str,
-        submission: &Submission,
-        messages: Option<&MessagesHeaders>,
-        credential: &str,
-    ) -> Result<Submitted> {
-        self.submit_execution(id, submission, messages, Some(credential))
-            .await
-    }
-
-    async fn submit_execution(
-        &self,
-        id: &str,
-        submission: &Submission,
-        messages: Option<&MessagesHeaders>,
-        credential: Option<&str>,
-    ) -> Result<Submitted> {
-        let url = self.execution_url(id)?;
-        let mut headers = header::HeaderMap::new();
-        if let Some(messages) = messages {
-            if submission.input.protocol != Protocol::Messages {
-                return Err(ClientError::Request("Messages headers require Messages input").into());
-            }
-            let value = |text: &str| {
-                header::HeaderValue::from_str(text)
-                    .map_err(|_| ClientError::Request("invalid Messages header"))
-            };
-            if let Some(version) = &messages.version {
-                headers.insert("anthropic-version", value(version)?);
-            }
-            for beta in &messages.beta {
-                headers.append("anthropic-beta", value(beta)?);
-            }
-        }
-        #[derive(serde::Deserialize)]
-        struct NativeMode {
-            #[serde(default)]
-            stream: bool,
-        }
-        let NativeMode { stream } = serde_json::from_str(submission.input.body.as_json())
-            .map_err(|_| ClientError::Request("invalid native execution mode"))?;
-        let response = with_caller(self.http.put(url.clone()), credential)?
-            .header(header::ACCEPT, "text/event-stream")
-            .headers(headers)
-            .json(submission)
-            .send()
-            .await
-            .map_err(ClientError::transport)?;
+        protocol: Protocol,
+        stream: bool,
+        options: &super::TransportOptions,
+    ) -> Result<Self> {
         match response.status() {
             StatusCode::CREATED | StatusCode::SEE_OTHER => {
-                validate_location(&response, &url, id)?;
+                validate_location(&response, response.url(), id)?;
             }
             status if status.is_success() => {
                 return Err(ClientError::Response("unexpected execution submission status").into());
             }
-            _ => return Err(execution_error(response, self.options.max_response_bytes).await),
+            _ => return Err(execution_error(response, options.max_response_bytes).await),
         }
         if response.status() == StatusCode::SEE_OTHER {
             return Ok(Submitted::Existing);
@@ -207,12 +104,116 @@ impl GatewayClient {
             events: decode(
                 response,
                 id.to_owned(),
-                submission.input.protocol,
+                protocol,
                 stream,
-                self.options.max_event_bytes,
-                self.options.max_response_bytes,
+                options.max_event_bytes,
+                options.max_response_bytes,
             ),
         }))
+    }
+}
+/// First submission stream with optional lifecycle admission metadata.
+pub struct Opened {
+    events: ExecutionStream,
+    accepted_at: Option<String>,
+}
+
+impl Opened {
+    /// Original admission decision time, when the service exposes lifecycle evidence.
+    pub fn accepted_at(&self) -> Option<&str> {
+        self.accepted_at.as_deref()
+    }
+}
+
+impl Stream for Opened {
+    type Item = Result<Event>;
+
+    fn poll_next(
+        mut self: Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<Option<Self::Item>> {
+        self.events.as_mut().poll_next(cx)
+    }
+}
+
+/// Build a caller-addressed PUT URL from a configured gateway origin or service prefix.
+///
+/// # Errors
+///
+/// Rejects invalid service endpoints and execution IDs.
+pub fn submission_url(endpoint: &str, id: &str) -> Result<String> {
+    if !valid_id(id) {
+        return Err(ClientError::Request("invalid execution ID").into());
+    }
+    super::endpoint_url(endpoint)?
+        .join(&format!("{PATH}/{id}"))
+        .map(String::from)
+        .map_err(|_| ClientError::Options("invalid service path").into())
+}
+
+/// Material HTTP fields in a Messages submission.
+#[derive(Clone, Debug, Default)]
+pub struct MessagesHeaders {
+    /// Anthropic API version, when sent.
+    pub version: Option<String>,
+    /// Anthropic beta values in wire order.
+    pub beta: Vec<String>,
+}
+
+impl GatewayClient {
+    /// Submit the supplied input once to the given execution URI.
+    ///
+    /// # Errors
+    ///
+    /// Returns a client error on invalid input, a non-conforming response, or
+    /// service/transport failure. Query the same ID after an ambiguous result.
+    pub async fn put_execution(
+        &self,
+        id: &str,
+        submission: &Submission,
+        messages: Option<&MessagesHeaders>,
+    ) -> Result<Submitted> {
+        let url = self.execution_url(id)?;
+        let mut headers = header::HeaderMap::new();
+        if let Some(messages) = messages {
+            if submission.input.protocol != Protocol::Messages {
+                return Err(ClientError::Request("Messages headers require Messages input").into());
+            }
+            let value = |text: &str| {
+                header::HeaderValue::from_str(text)
+                    .map_err(|_| ClientError::Request("invalid Messages header"))
+            };
+            if let Some(version) = &messages.version {
+                headers.insert("anthropic-version", value(version)?);
+            }
+            for beta in &messages.beta {
+                headers.append("anthropic-beta", value(beta)?);
+            }
+        }
+        #[derive(serde::Deserialize)]
+        struct NativeMode {
+            #[serde(default)]
+            stream: bool,
+        }
+        let NativeMode { stream } = serde_json::from_str(submission.input.body.as_json())
+            .map_err(|_| ClientError::Request("invalid native execution mode"))?;
+        let response = self
+            .http
+            .put(url.clone())
+            .header(header::ACCEPT, "text/event-stream")
+            .headers(headers)
+            .json(submission)
+            .send()
+            .await
+            .map_err(ClientError::transport)?;
+        Submitted::from_response(
+            response,
+            id,
+            submission.input.protocol,
+            stream,
+            &self.options,
+        )
+        .await
     }
 
     /// Get the latest state of a named execution using current read authority.
@@ -221,20 +222,9 @@ impl GatewayClient {
     ///
     /// Returns a client error on invalid ID, invalid response, or service/transport failure.
     pub async fn get_execution(&self, id: &str) -> Result<View> {
-        self.read_execution(id, None).await
-    }
-
-    /// Read the original execution using the current authority of one bearer.
-    ///
-    /// # Errors
-    ///
-    /// Returns the same validation, service and transport errors as `get_execution`.
-    pub async fn get_execution_as(&self, id: &str, credential: &str) -> Result<View> {
-        self.read_execution(id, Some(credential)).await
-    }
-
-    async fn read_execution(&self, id: &str, credential: Option<&str>) -> Result<View> {
-        let response = with_caller(self.http.get(self.execution_url(id)?), credential)?
+        let response = self
+            .http
+            .get(self.execution_url(id)?)
             .header(header::ACCEPT, "application/json")
             .send()
             .await
@@ -340,7 +330,9 @@ fn validate_location(response: &Response, url: &Url, id: &str) -> Result<()> {
     // https://www.rfc-editor.org/rfc/rfc9110.html#section-10.2.2
     let mut values = response.headers().get_all(header::LOCATION).iter();
     let location = values.next().and_then(|value| value.to_str().ok());
-    if values.next().is_some()
+    if !valid_id(id)
+        || !url.path().ends_with(&format!("/{PATH}/{id}"))
+        || values.next().is_some()
         || !location.is_some_and(|value| value == format!("/{PATH}/{id}") || value == url.path())
     {
         return Err(

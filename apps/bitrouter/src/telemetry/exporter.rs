@@ -1650,6 +1650,7 @@ pub(crate) mod hop_tests {
 
     fn fresh_target(provider: &str) -> RoutingTarget {
         RoutingTarget {
+            executions: None,
             registry: None,
             provider_name: provider.to_string(),
             service_id: "test-model".to_string(),

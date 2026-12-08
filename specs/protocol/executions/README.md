@@ -203,7 +203,7 @@ receipt. Finishing the downstream response MUST NOT cancel that reader.
 If the Core connection breaks before terminal output, the relay has incomplete
 model output. If it breaks after terminal output but before the receipt, the
 Executions stream is incomplete even when the downstream response was fully
-delivered. Recover the receipt by the original execution ID or feed. The [Core native relay](../../behavior/gateway/README.md#executions-relay) exposes the original ID in its response headers. Neither
+delivered. Recover the receipt by the original execution ID or feed. The [Core gateway](../../behavior/gateway/README.md#executions-upstream) exposes the original ID in its response headers. Neither
 disconnect cancels durable receipt finalization. A null receipt, an early EOF
 or a duplicate submission is never a substitute for the required receipt event.
 
@@ -424,4 +424,4 @@ error status nor a missing terminal event grants permission to submit a second I
 
 Project ID: `executions`
 
-Coverage: [native relay delivery and recovery](../../../apps/bitrouter/src/gateway/execution_relay/tests.rs), [HTTP SDK contract](../../../crates/bitrouter-sdk/tests/executions_http.rs), [admission fingerprint compatibility](../../../apps/bitrouter/src/tenancy/executions/wire.rs), [gateway delivery and restart recovery](../../../apps/bitrouter/src/tenancy/tests/execution/receipts/named.rs), [output and failure evidence with pre-upgrade recovery](../../../apps/bitrouter/src/tenancy/tests/execution/receipts/named/attribution.rs), [forwarded client tools](../../../apps/bitrouter/src/tenancy/tests/execution/receipts/named/tools.rs), and [a Control-published singleton target](../../../apps/bitrouter/src/tenancy/tests/resources/pinned_attribution.rs).
+Coverage: [native transport extraction and recovery](../../../apps/bitrouter/src/gateway/pipeline/executor/executions/tests.rs), [HTTP SDK contract](../../../crates/bitrouter-sdk/tests/executions_http.rs), [admission fingerprint compatibility](../../../apps/bitrouter/src/tenancy/executions/wire.rs), [gateway delivery and restart recovery](../../../apps/bitrouter/src/tenancy/tests/execution/receipts/named.rs), [output and failure evidence with pre-upgrade recovery](../../../apps/bitrouter/src/tenancy/tests/execution/receipts/named/attribution.rs), [forwarded client tools](../../../apps/bitrouter/src/tenancy/tests/execution/receipts/named/tools.rs), and [a Control-published singleton target](../../../apps/bitrouter/src/tenancy/tests/resources/pinned_attribution.rs).

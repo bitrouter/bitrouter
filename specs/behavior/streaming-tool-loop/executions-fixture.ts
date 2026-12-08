@@ -12,6 +12,7 @@ export async function provision(
   model: string,
   url: string,
   secret: string,
+  remoteDeployment?: string,
 ) {
   const base = control + "/v1beta/control";
   const headers = new Headers({
@@ -108,7 +109,9 @@ export async function provision(
         routing: {
           providers: {
             source: {
-              api_base: url,
+              api_base: remoteDeployment
+                ? { executions: url, deployment: remoteDeployment }
+                : url,
               api_protocol: [{ "*": protocol }],
               models: [{ id: model }],
             },

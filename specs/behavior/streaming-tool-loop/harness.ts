@@ -1,6 +1,7 @@
+import { promisify } from "node:util";
 import { randomBytes } from "node:crypto";
 import { provision, observeHttp, closeObserver } from "./executions-fixture";
-import { spawn, type ChildProcessByStdio } from "node:child_process";
+import { execFile, spawn, type ChildProcessByStdio } from "node:child_process";
 import type { Readable } from "node:stream";
 
 type BehaviorChild = ChildProcessByStdio<null, Readable, Readable>;
@@ -188,6 +189,20 @@ function delay(milliseconds: number): Promise<void> {
   );
 }
 
+async function mintVirtualKey(directory: string, db: string): Promise<string> {
+  const { stdout } = await promisify(execFile)(
+    bitrouterBinary(),
+    ["key", "sign", "--user", "outer-client", "--db", db],
+    {
+      cwd: directory,
+      env: cleanEnvironment(directory),
+    },
+  );
+  return JSON.parse(stdout).secret;
+}
+
+type Chain = false | "file" | "control";
+
 type Observer = Awaited<ReturnType<typeof observeHttp>>;
 
 class Serving {
@@ -200,6 +215,7 @@ class Serving {
       executions: Observer;
       native: Observer;
       deployment: string;
+      innerKey: string;
     },
   ) {}
 
@@ -209,13 +225,17 @@ class Serving {
     model: string,
     providerUrl: string,
     secret: string,
-    chained: boolean,
+    chained: Chain,
   ) {
     const children: BehaviorChild[] = [];
-    const spawnCore = (args: string[], extra: NodeJS.ProcessEnv = {}) => {
+    const spawnCore = (
+      args: string[],
+      extra: NodeJS.ProcessEnv = {},
+      directory = root,
+    ) => {
       const child = spawn(bitrouterBinary(), args, {
-        cwd: root,
-        env: { ...cleanEnvironment(root), ...extra },
+        cwd: directory,
+        env: { ...cleanEnvironment(directory), ...extra },
         stdio: ["ignore", "pipe", "pipe"],
       });
       children.push(child);
@@ -284,21 +304,60 @@ class Serving {
       );
       observation = await observeHttp(endpoint);
       const listen = "127.0.0.1:" + (await freePort());
-      const relay = spawnCore([
-        "relay",
-        "--upstream",
-        observation.url,
-        "--deployment",
-        deployment,
-        "--listen",
-        listen,
-      ]);
-      await waitHealthy("http://" + listen, relay);
+      const directory = join(root, "outer");
+      await mkdir(directory);
+      const controlPort = await freePort();
+      const managed = chained === "control";
+      const outerConfig = {
+        ...config,
+        server: { ...config.server, listen, skip_auth: false },
+        control: managed
+          ? { ...config.control, listen: "127.0.0.1:" + controlPort }
+          : undefined,
+        tenancy: managed ? config.tenancy : undefined,
+        providers: managed
+          ? undefined
+          : {
+              remote: {
+                api_base: { executions: observation.url, deployment },
+                api_key: "${BEHAVIOR_REMOTE_KEY}",
+                api_protocol: [{ "*": protocol }],
+                models: [{ id: model }],
+              },
+            },
+      };
+      const outerPath = join(directory, "core.json");
+      await writeFile(outerPath, JSON.stringify(outerConfig));
+      const outerAdmin = randomBytes(32).toString("hex");
+      const outer = spawnCore(
+        ["serve", "--config", outerPath],
+        {
+          BEHAVIOR_ADMIN: outerAdmin,
+          BEHAVIOR_WRAP: randomBytes(32).toString("base64"),
+          BEHAVIOR_REMOTE_KEY: token,
+        },
+        directory,
+      );
+      await waitHealthy("http://" + listen, outer);
+      const outerKey = managed
+        ? (
+            await provision(
+              "http://127.0.0.1:" + controlPort,
+              outerAdmin,
+              protocol,
+              model,
+              observation.url,
+              token,
+              deployment,
+            )
+          ).token
+        : await mintVirtualKey(directory, outerConfig.database.url);
       native = await observeHttp("http://" + listen);
-      return new Serving(native.url, token, children, endpoint, {
+      return new Serving(native.url, outerKey, children, endpoint, {
         executions: observation,
         native,
         deployment,
+        innerKey: token,
       });
     } catch (error) {
       await Promise.all(children.map(stopChild));
@@ -335,7 +394,7 @@ export class BehaviorRun {
   static async start(
     inbound: Protocol,
     outbound: Protocol,
-    chained = false,
+    chained: Chain = false,
   ): Promise<BehaviorRun> {
     const root = await mkdtemp(join(tmpdir(), "bitrouter-behavior-"));
     const workspace = join(root, "workspace");
@@ -626,7 +685,7 @@ export class LiveBehaviorRun {
 
   static async start(
     inbound: Protocol,
-    chained = false,
+    chained: Chain = false,
   ): Promise<LiveBehaviorRun> {
     const apiKey = requiredEnvironment("DEEPSEEK_BEHAVIOR_API_KEY");
     const root = await mkdtemp(join(tmpdir(), "bitrouter-behavior-live-"));

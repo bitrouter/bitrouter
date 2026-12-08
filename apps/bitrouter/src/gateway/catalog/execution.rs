@@ -279,7 +279,7 @@ pub(crate) fn select(
             }
             let mut projected = provider.clone();
             projected.registry = None;
-            projected.api_base = base.into();
+            projected.api_base.set_url(base.to_owned());
             projected.protocol_endpoints.clear();
             let mut model_config=serde_json::from_value::<ProviderModel>(serde_json::json!({"id":offer["provider_model_id"],"provider_model_id":offer["provider_model_id"],"api_protocol":[protocol],"capabilities":[],"token_limits":{}})).ok()?;
             model_config.capabilities = interface_capabilities(interface);

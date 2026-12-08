@@ -6,11 +6,14 @@ fixture sends its final reply only after it receives both results under their
 original call IDs. All four combinations of Responses and Messages on the
 client and provider sides run for each client.
 
-The two-Core suites start a tenant-enabled Core, publish a single deployment
-through Control, and start a second Core with `bitrouter relay` against it.
-The client authenticates at the outer listener. Each native request produces a
-distinct Executions PUT to the inner Core and one upstream attempt. The tests
-compare the client-visible SSE events, IDs and data with each inner output,
+The two-Core suites run `bitrouter serve` twice. The inner Core hosts a
+Control-published deployment. Pi reaches it through a file-configured outer
+provider, and the AI SDK through a Control-published outer provider. Each outer
+provider owns its remote tenant key. Each generation creates a distinct PUT
+with one inner provider attempt. The suites compare tool definitions, call
+IDs, arguments, results, delivered text, terminal status and token usage across
+the two HTTP boundaries. They check the client credential cannot read the
+inner receipt in the deterministic suite. Both suites
 then compare the inline receipt with a later authorized read. Repeating a mock
 submission returns the original location. Changing its input or submitting to a
 fenced ID returns a conflict. The optional feed returns the same receipt revisions

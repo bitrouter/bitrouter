@@ -380,6 +380,7 @@ impl Weight {
 
     fn target(&mut self, value: &RoutingTarget) -> Result<()> {
         let RoutingTarget {
+            executions,
             registry,
             provider_name,
             service_id,
@@ -398,6 +399,9 @@ impl Weight {
             auth_scheme: _,
             headers,
         } = value;
+        if let Some(config) = executions {
+            self.optional_string(&config.deployment)?;
+        }
         // No SelectedInterface Arc is allowed to escape the owned codec.
         if registry.is_some() {
             return Err(ErrorCode::AuthorityUnavailable);

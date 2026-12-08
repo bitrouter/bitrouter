@@ -478,13 +478,13 @@ mod tests {
         config.providers.insert(
             PROVIDER_ID.to_string(),
             ProviderConfig {
-                api_base: "https://example.invalid".to_string(),
+                api_base: "https://example.invalid".into(),
                 ..ProviderConfig::default()
             },
         );
         enable_if_logged_in_with_sources(&mut config, Some(&store), false);
         assert_eq!(
-            config.providers.get(PROVIDER_ID).unwrap().api_base,
+            config.providers.get(PROVIDER_ID).unwrap().api_base.as_str(),
             "https://example.invalid",
             "existing entry must not be overwritten"
         );

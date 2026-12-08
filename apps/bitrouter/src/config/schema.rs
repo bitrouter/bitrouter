@@ -2,7 +2,7 @@
 
 use anyhow::{Context, Result};
 /// Current configuration format, independent of the software release.
-pub const SPEC_VERSION: &str = "configuration/1.0.0-beta.7";
+pub const SPEC_VERSION: &str = "configuration/1.0.0-beta.8";
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 

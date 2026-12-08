@@ -35,6 +35,7 @@ use bitrouter_ai::decisions::DecisionRequest;
 use bitrouter_ai::decisions::DecisionResult;
 use bitrouter_ai::types::{ApiProtocol, GenerateResult, Prompt, StreamPart};
 
+pub(crate) mod executions;
 pub(super) mod receipt;
 mod response_body;
 mod stream_bridge;
@@ -722,6 +723,9 @@ impl HttpExecutor {
         &self,
         target: &RoutingTarget,
     ) -> Option<&Arc<dyn crate::gateway::providers::auth::AuthApplier>> {
+        if target.executions.is_some() {
+            return None;
+        }
         if target.registry.as_ref().is_some_and(|selected| {
             !matches!(selected.auth["kind"].as_str(), Some("oauth" | "native"))
         }) {
@@ -823,7 +827,7 @@ impl HttpExecutor {
             Ok(guard) => guard,
             Err(poisoned) => poisoned.into_inner(),
         };
-        if managed {
+        if managed || target.executions.is_some() {
             let client = guard
                 .managed_provider_clients
                 .get(&target.provider_name)
@@ -858,6 +862,13 @@ impl HttpExecutor {
         target: &RoutingTarget,
         transport: &Arc<dyn crate::gateway::model::protocol::Transport>,
     ) -> Result<AppliedAuth> {
+        if target.executions.is_some() {
+            let key = target.effective_api_key();
+            return Ok(AppliedAuth::proven(
+                executions::authorize(request, key)?,
+                CredentialAuthority::derive("executions-upstream", key),
+            ));
+        }
         if let Some(selected) = &target.registry
             && matches!(
                 selected.auth["kind"].as_str(),
@@ -1008,6 +1019,8 @@ impl HttpExecutor {
         input.ctx.record_credential_authority(None);
         let reservation = tenancy::reserve(input.target, input.ctx)?;
         let mut request = input.client.build_request(input.url, input.body)?;
+        executions::prepare(&mut request, input.target, input.ctx.headers())?;
+        let expected_url = request.url().to_string();
         forward_inbound_anthropic_beta(&mut request, input.target, input.ctx);
         apply_provider_headers(&mut request, input.target, input.ctx, true);
         let scope = request_scope_headers(input.target, Some(input.ctx.headers()))
@@ -1032,6 +1045,12 @@ impl HttpExecutor {
             ),
         };
         apply_provider_headers(&mut applied, input.target, input.ctx, false);
+        if input.target.executions.is_some() {
+            applied.headers_mut().insert(
+                http::header::ACCEPT,
+                http::HeaderValue::from_static("text/event-stream"),
+            );
+        }
         merge_outbound_trace_headers(&mut applied, input.trace_headers);
         inject_outbound_request_id(&mut applied, input.ctx)?;
         let (request, credential_authority) = applied.into_parts();
@@ -1074,7 +1093,7 @@ impl HttpExecutor {
             applied,
             input.target,
             input.ctx,
-            input.url,
+            &expected_url,
             reservation,
             oauth_stamp,
         )
@@ -1442,10 +1461,11 @@ impl Executor for HttpExecutor {
             output.require_protocol(&target.api_protocol)?;
         }
         tenancy::prepare_google_chat(target, ctx).await?;
-        if crate::gateway::providers::codex::requires_streaming(&target.model_target())
-            || self
-                .auth_applier(target)
-                .is_some_and(|applier| applier.requires_streaming(&target.model_target()))
+        if target.executions.is_none()
+            && (crate::gateway::providers::codex::requires_streaming(&target.model_target())
+                || self
+                    .auth_applier(target)
+                    .is_some_and(|applier| applier.requires_streaming(&target.model_target())))
         {
             return self.execute_streaming_generation(target, prompt, ctx).await;
         }
@@ -1514,10 +1534,7 @@ impl Executor for HttpExecutor {
                 .map_err(|error| error_scrubber.scrub_error(error))?;
             let tenant_binding = applied.tenant_binding();
             let (mut request, authority, mut tenant_attempt) = applied.into_parts();
-            let wire: Option<serde_json::Value> = request
-                .body()
-                .and_then(reqwest::Body::as_bytes)
-                .and_then(|bytes| serde_json::from_slice(bytes).ok());
+            let wire = executions::native_body(&request, target);
             let storage_allowed = wire
                 .as_ref()
                 .is_some_and(|body| body.get("store") != Some(&serde_json::Value::Bool(false)));
@@ -1552,7 +1569,7 @@ impl Executor for HttpExecutor {
                     guard.sent()?;
                 }
                 let response = admission
-                    .send(&client, request, ctx, &mut error_scrubber)
+                    .send(&client, request, target, false, ctx, &mut error_scrubber)
                     .await;
                 native_attempt = admission.attempt_id;
                 response
@@ -2017,6 +2034,7 @@ mod beta_forward_tests {
 
     fn target(proto: ApiProtocol) -> RoutingTarget {
         RoutingTarget {
+            executions: None,
             registry: None,
             provider_name: "anthropic".into(),
             service_id: "claude-haiku".into(),
@@ -2373,6 +2391,7 @@ mod provider_continuation_tests {
 
     fn responses_target(provider: &str) -> RoutingTarget {
         RoutingTarget {
+            executions: None,
             registry: None,
             provider_name: provider.into(),
             service_id: "gpt-5".into(),
@@ -2612,6 +2631,7 @@ mod client_selection_tests {
 
     fn target(provider: &str) -> RoutingTarget {
         RoutingTarget {
+            executions: None,
             registry: None,
             provider_name: provider.into(),
             service_id: "m".into(),
@@ -2738,6 +2758,7 @@ mod client_selection_tests {
         })
         .expect("build executor");
         let target = RoutingTarget {
+            executions: None,
             registry: None,
             provider_name: "slow".into(),
             service_id: "m".into(),
@@ -2869,6 +2890,7 @@ mod openai_codex_stream_bridge_tests {
 
         let executor = HttpExecutor::with_defaults().expect("build executor");
         let target = RoutingTarget {
+            executions: None,
             registry: None,
             provider_name: "openai-codex".into(),
             service_id: "gpt-5.6-terra".into(),

@@ -261,3 +261,26 @@ async fn nonstreaming_native_body_and_receipt_have_separate_bounds() -> Test {
     task.abort();
     Ok(())
 }
+
+#[tokio::test]
+async fn caller_owned_transport_rejects_a_different_execution_before_exposing_output() -> Test {
+    let listener = TcpListener::bind("127.0.0.1:0").await?;
+    let url = format!("http://{}{LOCATION}", listener.local_addr()?);
+    let app = Router::new().route(LOCATION, put(|| async { created(JSON) }));
+    let server = tokio::spawn(async move { axum::serve(listener, app).await });
+    let response = reqwest::Client::new().put(url).send().await?;
+    let result = Submitted::from_response(
+        response,
+        "wrong_id",
+        bitrouter_ai::executions::Protocol::ChatCompletions,
+        false,
+        &Default::default(),
+    )
+    .await;
+    assert!(matches!(
+        result,
+        Err(Error::Client(ClientError::Response(_)))
+    ));
+    server.abort();
+    Ok(())
+}

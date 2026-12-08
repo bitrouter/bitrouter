@@ -9,10 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- `bitrouter relay` serves native Responses, Messages and Chat Completions
-  from an upstream Core's Executions API. Each request uses the caller's
-  credential and can be pinned to a published deployment.
-  [Gateway behavior](specs/behavior/gateway/README.md#executions-relay)
+- `bitrouter serve` can route Responses, Messages and Chat Completions through
+  another Core's Executions API. A file-configured or Control-published provider
+  uses its own remote tenant credential and can pin an immutable deployment.
+  [Gateway behavior](specs/behavior/gateway/README.md#executions-upstream)
 
 ### Changed
 

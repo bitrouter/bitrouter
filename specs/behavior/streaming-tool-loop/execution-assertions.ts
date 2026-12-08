@@ -7,9 +7,9 @@ export async function checkExecutions(
   protocol: Protocol,
   turns: number,
 ) {
-  const { chain, key, upstream } = run.serving;
+  const { chain, upstream } = run.serving;
   if (!chain) throw new Error("missing chain observation");
-  const { executions: observation, native, deployment } = chain;
+  const { executions: observation, native, deployment, innerKey: key } = chain;
   await expect
     .poll(() => observation.exchanges.length, { timeout: 15_000 })
     .toBe(turns);
@@ -57,14 +57,30 @@ export async function checkExecutions(
     expect(incoming.id).toBe("/v1/" + protocol);
     expect(incoming.status).toBe(200);
     expect(incoming.contentType).toContain("text/event-stream");
-    expect(JSON.parse(incoming.body)).toEqual(submission.input.body);
+    const clientBody = JSON.parse(incoming.body);
+    // Routing may rewrite the model; this fixture uses the same public and provider ID.
+    expect(submission.input.body.model).toBe(clientBody.model);
+    expect(clientBody.stream).toBe(true);
+    expect(submission.input.body.tools).toEqual(clientBody.tools);
+    expect(toolHistory(submission.input.body)).toEqual(toolHistory(clientBody));
     expect(messagesHeaders).toEqual(incoming.messagesHeaders);
-    expect(sse(incoming.events)).toEqual(
-      outputs.map(({ value }) => ({
-        type: value.event,
-        id: value.id,
-        value: value.data,
-      })),
+    const clientEvents = sse(incoming.events);
+    expect(
+      clientEvents.every(
+        ({ type, value }) =>
+          type === value.type && type !== "output" && type !== "receipt",
+      ),
+    ).toBe(true);
+    expect(clientEvents.filter(({ type }) => type === terminal)).toEqual([
+      clientEvents.at(-1),
+    ]);
+    const upstreamEvents = outputs.map(({ value }) => ({
+      type: value.event,
+      id: value.id,
+      value: value.data,
+    }));
+    expect(nativeGeneration(clientEvents, protocol)).toEqual(
+      nativeGeneration(upstreamEvents, protocol),
     );
     const receipt = frames.at(-1)!.value;
     expect(receipt.execution_id).toBe(id.split("/").at(-1));
@@ -80,6 +96,93 @@ export async function checkExecutions(
   }
   expect(ids.size).toBe(turns);
   expect(reasons).toEqual([...Array(turns - 1).fill("tool_calls"), "stop"]);
+}
+
+// Ignore native request shorthands while checking ordered tool call/result linkage.
+function toolHistory(body: ReturnType<typeof JSON.parse>) {
+  const history = [];
+  for (const item of body.input ?? body.messages ?? []) {
+    if (item.type === "function_call")
+      history.push([
+        item.type,
+        item.call_id,
+        item.name,
+        JSON.parse(item.arguments),
+      ]);
+    if (item.type === "function_call_output")
+      history.push([item.type, item.call_id, item.output]);
+    if (Array.isArray(item.content))
+      for (const block of item.content) {
+        if (block.type === "tool_use")
+          history.push([block.type, block.id, block.name, block.input]);
+        if (block.type === "tool_result")
+          history.push([block.type, block.tool_use_id, block.content]);
+      }
+  }
+  return history;
+}
+
+// Each Core may assign a message ID, split deltas, or emit usage later in the stream.
+// Compare the completed native generation across the two HTTP boundaries.
+function nativeGeneration(events: ReturnType<typeof sse>, protocol: Protocol) {
+  if (protocol === "responses") {
+    const { response } = events.at(-1)!.value;
+    return {
+      status: response.status,
+      input: response.usage?.input_tokens,
+      output: response.usage?.output_tokens,
+      content: response.output.flatMap(
+        (item: ReturnType<typeof JSON.parse>) => {
+          if (item.type === "function_call")
+            return [
+              [item.type, item.call_id, item.name, JSON.parse(item.arguments)],
+            ];
+          if (item.type === "message")
+            return item.content
+              .filter((c: { type: string }) => c.type === "output_text")
+              .map((c: { text: string }) => ["text", c.text]);
+          return [];
+        },
+      ),
+    };
+  }
+  const blocks = new Map<
+    number,
+    { type: string; id?: string; name?: string; input?: unknown; text: string }
+  >();
+  let stop, input, output;
+  for (const { value } of events) {
+    const usage = value.usage ?? value.message?.usage;
+    input = usage?.input_tokens ?? input;
+    output = usage?.output_tokens ?? output;
+    if (value.type === "message_delta") stop = value.delta.stop_reason;
+    if (value.type === "content_block_start") {
+      const block = value.content_block;
+      blocks.set(value.index, {
+        type: block.type,
+        id: block.id,
+        name: block.name,
+        input: block.input,
+        text: block.text ?? "",
+      });
+    }
+    if (value.type === "content_block_delta") {
+      const block = blocks.get(value.index);
+      if (!block) throw new Error("delta without content_block_start");
+      block.text += value.delta.text ?? value.delta.partial_json ?? "";
+    }
+  }
+  return {
+    stop,
+    input,
+    output,
+    content: [...blocks.values()].flatMap((b): unknown[][] => {
+      if (b.type === "tool_use")
+        return [[b.type, b.id, b.name, b.text ? JSON.parse(b.text) : b.input]];
+      if (b.type === "text") return [[b.type, b.text]];
+      return [];
+    }),
+  };
 }
 
 function sse(stream: string) {
@@ -113,8 +216,25 @@ export async function checkRecovery(run: BehaviorRun) {
     ),
   ).toBe(true);
   const path = run.serving.upstream + exchange.id;
+  const wrongKey = await fetch(path, {
+    headers: { authorization: "Bearer " + run.serving.key },
+  });
+  expect([401, 403]).toContain(wrongKey.status);
+  await wrongKey.body?.cancel();
+  const incoming = run.serving.chain!.native.exchanges[0];
+  const wrongCaller = await fetch(run.serving.endpoint + incoming.id, {
+    method: "POST",
+    headers: {
+      authorization: "Bearer " + run.serving.chain!.innerKey,
+      "content-type": "application/json",
+      ...incoming.messagesHeaders,
+    },
+    body: incoming.body,
+  });
+  expect([401, 403]).toContain(wrongCaller.status);
+  await wrongCaller.body?.cancel();
   const headers = {
-    authorization: "Bearer " + run.serving.key,
+    authorization: "Bearer " + run.serving.chain!.innerKey,
     "content-type": "application/json",
     accept: "text/event-stream",
     ...exchange.messagesHeaders,

@@ -203,6 +203,9 @@ pub(super) async fn authenticate(
         .await
         .map_err(|code| execution.reject(code))?
     {
+        if target.executions.is_some() {
+            return Err(execution.reject(ErrorCode::CapabilityMismatch));
+        }
         use crate::gateway::providers::auth::AuthApplier;
         if execution
             .route()
@@ -279,15 +282,19 @@ pub(in crate::gateway::pipeline::executor) async fn authenticate_static_exact(
     let mut model_target = target.model_target();
     model_target.api_key = value;
     model_target.credential_priority = crate::gateway::model::target::CredentialPriority::Explicit;
-    let request = transport
-        .authorise(request, &model_target)
-        .await
-        .map_err(|error| {
-            crate::gateway::error::BitrouterError::from(normalize_auth_extension_error(
-                error,
-                AuthOperation::RequestAuthentication,
-            ))
-        })?;
+    let request = if target.executions.is_some() {
+        super::executions::authorize(request, &model_target.api_key)?
+    } else {
+        transport
+            .authorise(request, &model_target)
+            .await
+            .map_err(|error| {
+                crate::gateway::error::BitrouterError::from(normalize_auth_extension_error(
+                    error,
+                    AuthOperation::RequestAuthentication,
+                ))
+            })?
+    };
     execution
         .revalidate()
         .map_err(|code| execution.reject(code))?;
@@ -372,14 +379,21 @@ impl SendAdmission {
         &self,
         client: &super::ModelClient,
         request: reqwest::Request,
+        target: &RoutingTarget,
+        stream: bool,
         ctx: &PipelineContext,
         scrubber: &mut super::UpstreamErrorScrubber,
     ) -> Result<reqwest::Response> {
         let cancellation = cancellation(ctx)?;
-        client.send(request, &cancellation).await.map_err(|error| {
+        let attachment = super::executions::Attachment::for_request(&request, target, stream, ctx)?;
+        let response = client.send(request, &cancellation).await.map_err(|error| {
             transport_failed(ctx, &error);
             scrubber.scrub_error(error.into())
-        })
+        });
+        match (attachment, response) {
+            (Some(attachment), Ok(response)) => attachment.extract(response, &cancellation).await,
+            (_, response) => response,
+        }
     }
 }
 

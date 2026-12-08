@@ -114,6 +114,7 @@ fn rate_limit_presentation_survives_all_sse_codecs() -> crate::gateway::error::R
 fn selected_model_target_uses_overrides_and_redacts_credentials()
 -> crate::gateway::error::Result<()> {
     let mut target = RoutingTarget {
+        executions: None,
         registry: None,
         provider_name: "provider".into(),
         service_id: "native-model".into(),
@@ -173,6 +174,7 @@ fn selected_model_target_uses_overrides_and_redacts_credentials()
 #[test]
 fn invocation_failures_retain_sdk_policy_and_cancellation_does_not_fallback() {
     let target = RoutingTarget {
+        executions: None,
         registry: None,
         provider_name: "provider".into(),
         service_id: "model".into(),

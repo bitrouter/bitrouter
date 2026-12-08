@@ -265,7 +265,7 @@ pub fn list_providers(config: &Config) -> Vec<ProviderListing> {
         .iter()
         .map(|(id, p)| ProviderListing {
             id: id.clone(),
-            api_base: p.api_base.clone(),
+            api_base: p.api_base.as_str().to_owned(),
             active: p.active,
             model_count: p.models.len(),
         })

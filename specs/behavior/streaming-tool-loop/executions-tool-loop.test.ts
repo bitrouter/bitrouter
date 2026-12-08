@@ -4,8 +4,12 @@ import { checkExecutions, checkRecovery } from "./execution-assertions";
 
 for (const protocol of ["responses", "messages"] as const) {
   for (const client of ["pi", "ai-sdk"] as const) {
-    test(`${client}: two Cores relay streaming ${protocol} through Executions`, async () => {
-      const run = await BehaviorRun.start(protocol, protocol, true);
+    test(`${client}: two Cores route streaming ${protocol} through Executions`, async () => {
+      const run = await BehaviorRun.start(
+        protocol,
+        protocol,
+        client === "pi" ? "file" : "control",
+      );
       try {
         if (client === "pi") {
           const result = await run.runPi();
