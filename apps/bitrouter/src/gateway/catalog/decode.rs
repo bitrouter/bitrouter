@@ -16,7 +16,13 @@ pub(crate) fn project(document: Document) -> anyhow::Result<RegistryData> {
     let policy = ReaderPolicy::default();
     for provider in document.providers() {
         let mut value = json!({"name":provider["name"],"status":provider["status"],"models":[]});
-        for key in ["display_name", "api_base", "doc_url", "community"] {
+        for key in [
+            "display_name",
+            "api_base",
+            "doc_url",
+            "community",
+            "hosted_account",
+        ] {
             if let Some(v) = provider.get(key) {
                 value[key] = v.clone();
             }

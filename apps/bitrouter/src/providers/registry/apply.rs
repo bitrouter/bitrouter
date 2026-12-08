@@ -729,6 +729,7 @@ mod tests {
             access: Some(RegistryAccess::ApiKey),
 
             billing: Billing::UsageToken,
+            hosted_account: None,
         }
     }
 

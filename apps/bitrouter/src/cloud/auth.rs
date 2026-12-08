@@ -1,7 +1,10 @@
-//! `bitrouter cloud login` / `logout` device-flow entry points.
+//! Device-flow sign-in and token revocation for a BitRouter Cloud
+//! authorization server, and the `bitrouter cloud login` / `logout` entry
+//! points built on them.
 //!
-//! The CLI in `apps/bitrouter/src/main.rs` parses the subcommand + flags
-//! into [`LoginInputs`] and hands off to the functions here.
+//! [`device_login`] and [`revoke`] keep no state: the caller chooses the
+//! authorization server, client id and scope through
+//! [`crate::cloud::account::settings::Settings`] and decides what to store.
 
 use anyhow::{Context, Result};
 use std::sync::Arc;
@@ -12,13 +15,12 @@ use crate::gateway::providers::hosted::credentials::{
 
 use crate::cloud::account::manager::CredentialManager;
 use crate::cloud::account::settings::{Settings, require_secure_url, resolve, resolve_from_env};
-use crate::gateway::providers::hosted::metadata::AsMetadata;
 use crate::gateway::providers::hosted::{flow, metadata};
 
 /// User-supplied flag values for `bitrouter cloud login` / `logout`.
 /// The CLI passes them straight through.
 #[derive(Default, Clone)]
-pub struct LoginInputs {
+pub(crate) struct LoginInputs {
     /// `--oauth-as <URL>`.
     pub authorization_server: Option<String>,
     /// `--client-id <ID>`.
@@ -43,7 +45,7 @@ impl std::fmt::Debug for LoginInputs {
 /// Build a fresh reqwest client preconfigured with the bitrouter
 /// user-agent + sensible defaults. Centralised so every HTTP call from
 /// this module sends a consistent UA (RFC 9110 §10.1.5).
-pub fn http_client() -> Result<reqwest::Client> {
+pub(crate) fn http_client() -> Result<reqwest::Client> {
     reqwest::Client::builder()
         .user_agent(concat!("bitrouter/", env!("CARGO_PKG_VERSION")))
         .timeout(std::time::Duration::from_secs(30))
@@ -51,31 +53,15 @@ pub fn http_client() -> Result<reqwest::Client> {
         .context("building reqwest client")
 }
 
-/// Run the device-authorization grant against the configured AS and
-/// persist the resulting tokens. Used by `bitrouter cloud login`.
-pub async fn login(
-    manager: Arc<CredentialManager>,
-    inputs: LoginInputs,
-) -> Result<StoredCredential> {
-    if let Some(api_key) = inputs.api_key {
-        if inputs.client_id.is_some() || inputs.scope.is_some() {
-            anyhow::bail!("--api-key cannot be combined with --client-id or --scope");
-        }
-        let settings = resolve_from_env(inputs.authorization_server.as_deref(), None, None)?;
-        let stored =
-            login_api_key(Arc::clone(&manager), api_key, settings.authorization_server).await?;
-        eprintln!();
-        eprintln!(
-            "  Signed in with an API key. Credentials saved to {}",
-            manager.path().display()
-        );
-        return Ok(stored);
-    }
-    let settings = resolve_from_env(
-        inputs.authorization_server.as_deref(),
-        inputs.client_id.as_deref(),
-        inputs.scope.as_deref(),
-    )?;
+/// Run the RFC 8628 device-authorization grant against
+/// `settings.authorization_server` with `settings.client_id` and
+/// `settings.scope`, and return the issued tokens without storing them.
+///
+/// The verification URL (and the user code, when the server returns no
+/// `verification_uri_complete`) is printed to standard error. Build
+/// `settings` with [`crate::cloud::account::settings::resolve`] so the
+/// authorization server URL is validated and trimmed.
+pub async fn device_login(settings: &Settings) -> Result<Credentials> {
     let client = http_client()?;
     let metadata = metadata::fetch(&client, &settings.authorization_server)
         .await
@@ -109,7 +95,35 @@ pub async fn login(
         );
     })
     .await?;
-    let credentials = flow::credentials_from_token_set(token_set, &params);
+    Ok(flow::credentials_from_token_set(token_set, &params))
+}
+
+/// Run the device-authorization grant against the configured AS and
+/// persist the resulting tokens. Used by `bitrouter cloud login`.
+pub(crate) async fn login(
+    manager: Arc<CredentialManager>,
+    inputs: LoginInputs,
+) -> Result<StoredCredential> {
+    if let Some(api_key) = inputs.api_key {
+        if inputs.client_id.is_some() || inputs.scope.is_some() {
+            anyhow::bail!("--api-key cannot be combined with --client-id or --scope");
+        }
+        let settings = resolve_from_env(inputs.authorization_server.as_deref(), None, None)?;
+        let stored =
+            login_api_key(Arc::clone(&manager), api_key, settings.authorization_server).await?;
+        eprintln!();
+        eprintln!(
+            "  Signed in with an API key. Credentials saved to {}",
+            manager.path().display()
+        );
+        return Ok(stored);
+    }
+    let settings = resolve_from_env(
+        inputs.authorization_server.as_deref(),
+        inputs.client_id.as_deref(),
+        inputs.scope.as_deref(),
+    )?;
+    let credentials = device_login(&settings).await?;
     let stored = StoredCredential::from(credentials.clone());
     manager
         .save(stored.clone())
@@ -146,7 +160,7 @@ fn validate_api_key(api_key: &str) -> Result<()> {
     Ok(())
 }
 
-pub async fn login_api_key(
+pub(crate) async fn login_api_key(
     manager: Arc<CredentialManager>,
     api_key: String,
     base_url: String,
@@ -175,7 +189,7 @@ pub async fn login_api_key(
 
 /// Revoke the stored tokens (best-effort) and clear the local file.
 /// Used by `bitrouter cloud logout`.
-pub async fn logout(manager: Arc<CredentialManager>, inputs: LoginInputs) -> Result<()> {
+pub(crate) async fn logout(manager: Arc<CredentialManager>, inputs: LoginInputs) -> Result<()> {
     let prior = match manager
         .current()
         .await
@@ -224,46 +238,74 @@ pub async fn logout(manager: Arc<CredentialManager>, inputs: LoginInputs) -> Res
         None,
         None,
     )?;
-    let client = http_client()?;
-    // Metadata discovery is best-effort for logout — if the AS is
-    // unreachable we still delete the local file (so logout is never
-    // blocked by network).
-    let metadata = metadata::fetch(&client, &settings.authorization_server)
-        .await
-        .ok();
-    if let Some(metadata) = metadata {
-        best_effort_revoke(&client, &metadata, &settings, &prior).await;
-    } else {
-        tracing::debug!(
-            "AS metadata fetch failed during logout; skipping revoke and removing local file"
-        );
+    // Revocation is best-effort for logout — if the AS is unreachable or
+    // refuses, we still delete the local file (so logout is never blocked
+    // by network).
+    if let Err(error) = revoke_at(&http_client()?, &settings, &prior).await {
+        tracing::debug!(error = %error, "token revocation failed during logout (ignored)");
     }
     manager.clear().await.context("removing credentials file")?;
     eprintln!("  Signed out. Credentials file removed.");
     Ok(())
 }
 
-async fn best_effort_revoke(
+/// Read `portal_url`, where account holders manage billing and keys, from
+/// the RFC 8414 metadata of `authorization_server`. `None` when the server
+/// advertises none, or a URL that is neither `https://` nor loopback.
+pub async fn portal_url(authorization_server: &str) -> Result<Option<String>> {
+    let authorization_server = authorization_server.trim_end_matches('/');
+    let metadata = metadata::fetch(&http_client()?, authorization_server)
+        .await
+        .with_context(|| format!("fetching AS metadata for {authorization_server}"))?;
+    Ok(metadata.portal_url)
+}
+
+/// Revoke an OAuth token pair at the authorization server and with the
+/// client id that issued it (RFC 7009): the refresh token first, which
+/// usually invalidates the access token too, then the access token.
+///
+/// Both revocations are attempted. Returns an error when the server's
+/// metadata cannot be read or a revocation request cannot be sent; a
+/// non-success response is ignored, as RFC 7009 §2.2 allows. Succeeds
+/// without a call when the server advertises no `revocation_endpoint`.
+pub async fn revoke(credentials: &Credentials) -> Result<()> {
+    let settings = resolve(
+        Some(&credentials.authorization_server),
+        Some(&credentials.client_id),
+        Some(&credentials.scope),
+        None,
+        None,
+        None,
+    )?;
+    revoke_at(&http_client()?, &settings, credentials).await
+}
+
+async fn revoke_at(
     client: &reqwest::Client,
-    metadata: &AsMetadata,
     settings: &Settings,
     credentials: &Credentials,
-) {
+) -> Result<()> {
+    let metadata = metadata::fetch(client, &settings.authorization_server)
+        .await
+        .with_context(|| format!("fetching AS metadata for {}", settings.authorization_server))?;
     let Some(endpoint) = metadata.revocation_endpoint.as_deref() else {
         // RFC 7009 is optional; nothing to call.
-        return;
+        return Ok(());
     };
-    // RFC 7009 §2.1: revoking a refresh_token typically invalidates
-    // associated access tokens, so we issue both calls in the order
-    // refresh → access. Errors are logged but never propagated — the
-    // local file is about to be deleted.
-    if let Some(rt) = credentials.refresh_token.as_deref()
-        && let Err(e) =
-            flow::revoke(client, endpoint, &settings.client_id, rt, "refresh_token").await
+    let mut failure = None;
+    if let Some(refresh_token) = credentials.refresh_token.as_deref()
+        && let Err(error) = flow::revoke(
+            client,
+            endpoint,
+            &settings.client_id,
+            refresh_token,
+            "refresh_token",
+        )
+        .await
     {
-        tracing::debug!(error = %e, "refresh_token revoke failed (ignored)");
+        failure = Some(anyhow::Error::new(error).context("revoking the refresh token"));
     }
-    if let Err(e) = flow::revoke(
+    if let Err(error) = flow::revoke(
         client,
         endpoint,
         &settings.client_id,
@@ -272,7 +314,11 @@ async fn best_effort_revoke(
     )
     .await
     {
-        tracing::debug!(error = %e, "access_token revoke failed (ignored)");
+        failure.get_or_insert(anyhow::Error::new(error).context("revoking the access token"));
+    }
+    match failure {
+        Some(error) => Err(error),
+        None => Ok(()),
     }
 }
 
@@ -282,7 +328,7 @@ mod tests {
 
     use chrono::Utc;
     use serde_json::json;
-    use wiremock::matchers::{method, path};
+    use wiremock::matchers::{body_string_contains, method, path};
     use wiremock::{Mock, MockServer, ResponseTemplate};
 
     use super::*;
@@ -406,6 +452,109 @@ mod tests {
             },
         )
         .await
+    }
+
+    #[tokio::test]
+    async fn device_login_uses_caller_settings_and_revoke_uses_issuer() -> anyhow::Result<()> {
+        let server = logout_server().await;
+        Mock::given(method("POST"))
+            .and(path("/oauth/device"))
+            .and(body_string_contains("client_id=downstream-cli"))
+            .and(body_string_contains(
+                "scope=inference%3Ainvoke+keys%3Awrite",
+            ))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "device_code": "device",
+                "user_code": "user",
+                "verification_uri": "https://approve.invalid/device",
+                "expires_in": 10,
+                "interval": 1
+            })))
+            .expect(1)
+            .mount(&server)
+            .await;
+        Mock::given(method("POST"))
+            .and(path("/oauth/token"))
+            .and(body_string_contains("client_id=downstream-cli"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "access_token": "issued-access",
+                "refresh_token": "issued-refresh",
+                "expires_in": 3600,
+                "token_type": "Bearer",
+                "scope": "inference:invoke keys:write",
+                "namespace_id": "ns-issued"
+            })))
+            .expect(1)
+            .mount(&server)
+            .await;
+        let settings = resolve(
+            Some(&server.uri()),
+            Some("downstream-cli"),
+            Some("inference:invoke keys:write"),
+            None,
+            None,
+            None,
+        )?;
+
+        let credentials = device_login(&settings).await?;
+
+        assert_eq!(credentials.access_token, "issued-access");
+        assert_eq!(credentials.namespace_id.as_deref(), Some("ns-issued"));
+        assert_eq!(credentials.client_id, "downstream-cli");
+        assert_eq!(credentials.authorization_server, server.uri());
+
+        revoke(&credentials).await?;
+
+        let revoked = received_requests(&server)
+            .await?
+            .into_iter()
+            .filter(|request| request.url.path() == "/oauth/revoke")
+            .map(|request| String::from_utf8_lossy(&request.body).into_owned())
+            .collect::<Vec<_>>();
+        assert_eq!(revoked.len(), 2);
+        assert!(revoked[0].contains("token=issued-refresh"));
+        assert!(revoked[1].contains("token=issued-access"));
+        assert!(
+            revoked
+                .iter()
+                .all(|body| body.contains("client_id=downstream-cli"))
+        );
+        server.verify().await;
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn portal_url_is_read_from_metadata_and_must_be_secure() -> anyhow::Result<()> {
+        for (advertised, expected) in [
+            (
+                Some("https://console.example.test/billing"),
+                Some("https://console.example.test/billing"),
+            ),
+            (Some("http://console.example.test/billing"), None),
+            (None, None),
+        ] {
+            let server = MockServer::start().await;
+            let uri = server.uri();
+            let mut metadata = json!({
+                "issuer": uri,
+                "device_authorization_endpoint": format!("{uri}/oauth/device"),
+                "token_endpoint": format!("{uri}/oauth/token"),
+            });
+            if let Some(url) = advertised {
+                metadata["portal_url"] = json!(url);
+            }
+            Mock::given(method("GET"))
+                .and(path("/.well-known/oauth-authorization-server"))
+                .respond_with(ResponseTemplate::new(200).set_body_json(metadata))
+                .mount(&server)
+                .await;
+            assert_eq!(
+                portal_url(&format!("{uri}/")).await?.as_deref(),
+                expected,
+                "{advertised:?}"
+            );
+        }
+        Ok(())
     }
 
     #[test]

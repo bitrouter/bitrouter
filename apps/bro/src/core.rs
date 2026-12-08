@@ -15,7 +15,7 @@ use bitrouter_update::{Product, channel, install::Installation};
 use clap::{Args, Subcommand};
 use serde_json::json;
 
-const SERVICE: Product = Product::Service;
+const SERVICE: Product = Product::SERVICE;
 
 #[derive(Subcommand)]
 pub(crate) enum Action {
@@ -344,7 +344,7 @@ fn command_paths(directory: &Path, native: &str) -> impl Iterator<Item = PathBuf
 }
 
 fn npm_core(bro: &Path) -> Option<(PathBuf, PathBuf)> {
-    let package = bitrouter_update::paired_npm_root(Product::Bro, bro)?;
+    let package = bitrouter_update::paired_npm_root(Product::BRO, bro)?;
     let executable = npm_native(package)?;
     if same_file::is_same_file(bro, &executable).ok()? {
         return None;

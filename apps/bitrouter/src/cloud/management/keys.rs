@@ -1,23 +1,26 @@
 //! `/v1/namespaces/{nsid}/keys` — list, mint, and revoke `brk_` API keys
 //! in the client's namespace.
 //!
-//! Scopes:
-//! `keys:read` for list, `keys:write` for mint and revoke. The `{nsid}`
-//! segment is resolved from the credential's baked namespace.
+//! Scopes: `keys:read` for list, `keys:write` for mint and revoke; a key may
+//! revoke itself without `keys:write`. The bearer may be a `brk_` key or a
+//! device-flow access token, and the `{nsid}` segment must be its own
+//! namespace (or `me`). A minted key's scopes must be a subset of the
+//! caller's. The plaintext token is returned once, by mint; list never
+//! carries it.
 
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
 use super::{ManagementClient, Result};
 
-/// Wire shape returned by `GET /v1/keys`.
+/// Wire shape returned by `GET /v1/namespaces/{nsid}/keys`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ApiKeyListResponse {
     /// One envelope per key on the account.
     pub data: Vec<ApiKeyEnvelope>,
 }
 
-/// One row of the `api_keys` table, read-side projection.
+/// One active API key. Never carries the plaintext token.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ApiKeyEnvelope {
     /// Server-assigned identifier (the `id` column).
@@ -37,14 +40,11 @@ pub struct ApiKeyEnvelope {
     /// Last time the gateway saw this key.
     #[serde(default)]
     pub last_used_at: Option<DateTime<Utc>>,
-    /// When the key was revoked, if ever.
-    #[serde(default)]
-    pub revoked_at: Option<DateTime<Utc>>,
     /// When the row was created.
     pub created_at: DateTime<Utc>,
 }
 
-/// Body for `POST /v1/keys`.
+/// Body for `POST /v1/namespaces/{nsid}/keys`.
 #[derive(Debug, Clone, Serialize)]
 pub struct MintApiKeyRequest {
     /// Operator-supplied friendly name. Must be non-empty.
@@ -58,7 +58,7 @@ pub struct MintApiKeyRequest {
     pub expires_at: Option<DateTime<Utc>>,
 }
 
-/// Response from `POST /v1/keys`. `token` is the **one-time** plaintext
+/// Response from `POST /v1/namespaces/{nsid}/keys`. `token` is the **one-time** plaintext
 /// — the server has no copy after this response.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct MintApiKeyResponse {
@@ -77,7 +77,7 @@ pub struct MintApiKeyResponse {
     pub expires_at: Option<DateTime<Utc>>,
 }
 
-/// Response from `DELETE /v1/keys/{id}`.
+/// Response from `DELETE /v1/namespaces/{nsid}/keys/{id}`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RevokeApiKeyResponse {
     /// Always `true` on success — the server returns 404 (mapped to

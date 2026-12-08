@@ -10,33 +10,96 @@ use std::{
     path::{Path, PathBuf},
 };
 
-/// The two packages distributed by the release plan.
+/// A GitHub repository, as `owner/name`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Product {
-    Service,
-    Bro,
+pub struct GithubRepository {
+    /// Account or organization that owns the repository.
+    pub owner: &'static str,
+    /// Repository name.
+    pub name: &'static str,
 }
 
-impl Product {
-    /// Cargo-dist application and receipt namespace.
-    pub fn package(self) -> &'static str {
-        match self {
-            Self::Service => "bitrouter",
-            Self::Bro => "bitrouter-bro",
-        }
-    }
+/// Package-manager names printed in manual upgrade instructions. `None`
+/// means the product is not published through that package manager.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct InstallHints {
+    /// crates.io package for `cargo install`.
+    pub cargo: Option<&'static str>,
+    /// npm package for `npm i -g`.
+    pub npm: Option<&'static str>,
+    /// Homebrew formula for `brew upgrade`.
+    pub homebrew: Option<&'static str>,
+}
 
+/// One executable published through cargo-dist GitHub releases: where its
+/// releases live, how its installer receipt identifies it and how a user
+/// upgrades it by hand.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Product {
+    /// Cargo-dist application and receipt namespace.
+    pub package: &'static str,
     /// Platform-independent command name.
-    pub fn command(self) -> &'static str {
-        match self {
-            Self::Service => "bitrouter",
-            Self::Bro => "bro",
-        }
-    }
+    pub command: &'static str,
+    /// Repository whose GitHub releases carry the installers and archives.
+    pub repository: GithubRepository,
+    /// Repository the cargo-dist install receipt names as its `source`.
+    pub receipt_source: GithubRepository,
+    /// Packages released from [`Self::repository`] with `<package>-v<version>`
+    /// tags. Must include [`Self::package`]. A plain `v<version>` tag is a
+    /// release of every listed package.
+    pub tag_packages: &'static [&'static str],
+    /// Distribution profile the release plan and `build-info` must report,
+    /// when the product publishes more than one.
+    pub profile: Option<&'static str>,
+    /// Command of a product installed side by side that must never be the
+    /// same file as this one.
+    pub peer_command: Option<&'static str>,
+    /// Manual upgrade instructions.
+    pub install_hints: InstallHints,
+}
+
+const BITROUTER_REPOSITORY: GithubRepository = GithubRepository {
+    owner: "bitrouter",
+    name: "bitrouter",
+};
+const BITROUTER_PACKAGES: &[&str] = &["bitrouter", "bitrouter-bro"];
+
+impl Product {
+    /// The `bitrouter` gateway service.
+    pub const SERVICE: Self = Self {
+        package: "bitrouter",
+        command: "bitrouter",
+        repository: BITROUTER_REPOSITORY,
+        receipt_source: BITROUTER_REPOSITORY,
+        tag_packages: BITROUTER_PACKAGES,
+        profile: Some("full"),
+        peer_command: Some("bro"),
+        install_hints: InstallHints {
+            cargo: Some("bitrouter"),
+            npm: Some("bitrouter"),
+            homebrew: Some("bitrouter"),
+        },
+    };
+
+    /// The `bro` agent harness.
+    pub const BRO: Self = Self {
+        package: "bitrouter-bro",
+        command: "bro",
+        repository: BITROUTER_REPOSITORY,
+        receipt_source: BITROUTER_REPOSITORY,
+        tag_packages: BITROUTER_PACKAGES,
+        profile: None,
+        peer_command: Some("bitrouter"),
+        install_hints: InstallHints {
+            cargo: Some("bitrouter-bro"),
+            npm: Some("bitrouter-bro"),
+            homebrew: Some("bitrouter-bro"),
+        },
+    };
 
     /// Native executable filename for the current platform.
     pub fn binary(self) -> String {
-        format!("{}{}", self.command(), std::env::consts::EXE_SUFFIX)
+        format!("{}{}", self.command, std::env::consts::EXE_SUFFIX)
     }
 }
 
@@ -81,10 +144,12 @@ pub fn cargo_home() -> Option<PathBuf> {
 /// Requires the packaged layout and the enclosing `bitrouter-bro` manifest.
 pub fn paired_npm_root(product: Product, exe: &Path) -> Option<&Path> {
     let native_root = exe.parent()?.parent()?.parent()?;
-    let package = match product {
-        Product::Bro => native_root,
-        Product::Service if native_root.file_name()? == "core" => native_root.parent()?,
-        Product::Service => return None,
+    let package = if product == Product::BRO {
+        native_root
+    } else if product == Product::SERVICE && native_root.file_name()? == "core" {
+        native_root.parent()?
+    } else {
+        return None;
     };
     if exe
         != native_root
@@ -104,13 +169,13 @@ pub fn paired_npm_launcher(launcher: &Path) -> Option<&Path> {
     const ENTRY: &str = "core/run-bitrouter.js";
     let package = launcher.parent()?.parent()?;
     if launcher != package.join(ENTRY)
-        || package.file_name()? != Product::Bro.package()
+        || package.file_name()? != Product::BRO.package
         || package.parent()?.file_name()? != "node_modules"
     {
         return None;
     }
     let manifest = combined_manifest(package)?;
-    (manifest["bin"][Product::Service.command()] == ENTRY).then_some(package)
+    (manifest["bin"][Product::SERVICE.command] == ENTRY).then_some(package)
 }
 
 fn combined_manifest(package: &Path) -> Option<serde_json::Value> {
@@ -129,23 +194,69 @@ fn combined_manifest(package: &Path) -> Option<serde_json::Value> {
         return None;
     }
     let manifest: serde_json::Value = serde_json::from_slice(&bytes).ok()?;
-    (manifest["name"] == Product::Bro.package()).then_some(manifest)
+    (manifest["name"] == Product::BRO.package).then_some(manifest)
 }
 
 /// Product-specific package-manager instructions for an unmanaged executable.
 pub fn manual_command(product: Product, method: &str) -> String {
-    let pkg = product.package();
-    match method {
-        "cargo" => format!("cargo install {pkg} --bin {} --force", product.command()),
-        "npm" => format!("npm i -g {pkg}@latest"),
-        "homebrew" => format!("brew upgrade {pkg}"),
-        _ => format!("Use the {pkg} installer from a split release matching this platform."),
-    }
+    let hints = product.install_hints;
+    let command = match method {
+        "cargo" => hints
+            .cargo
+            .map(|name| format!("cargo install {name} --bin {} --force", product.command)),
+        "npm" => hints.npm.map(|name| format!("npm i -g {name}@latest")),
+        "homebrew" => hints.homebrew.map(|name| format!("brew upgrade {name}")),
+        _ => None,
+    };
+    command.unwrap_or_else(|| {
+        format!(
+            "Use the {} installer from a split release matching this platform.",
+            product.package
+        )
+    })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn manual_commands_follow_install_hints() {
+        assert_eq!(
+            manual_command(Product::BRO, "cargo"),
+            "cargo install bitrouter-bro --bin bro --force"
+        );
+        assert_eq!(
+            manual_command(Product::SERVICE, "npm"),
+            "npm i -g bitrouter@latest"
+        );
+        assert_eq!(
+            manual_command(Product::SERVICE, "homebrew"),
+            "brew upgrade bitrouter"
+        );
+        let product = Product {
+            package: "example",
+            command: "example",
+            install_hints: InstallHints {
+                cargo: None,
+                npm: Some("@example/cli"),
+                homebrew: Some("example/tap/example"),
+            },
+            ..Product::SERVICE
+        };
+        assert_eq!(
+            manual_command(product, "cargo"),
+            "Use the example installer from a split release matching this platform."
+        );
+        assert_eq!(
+            manual_command(product, "npm"),
+            "npm i -g @example/cli@latest"
+        );
+        assert_eq!(
+            manual_command(product, "homebrew"),
+            "brew upgrade example/tap/example"
+        );
+    }
 
     #[test]
     fn recognizes_only_the_combined_npm_layout() -> anyhow::Result<()> {
@@ -157,19 +268,19 @@ mod tests {
         std::fs::create_dir_all(&core_dir)?;
         std::fs::write(package.join("package.json"), r#"{"name":"bitrouter-bro"}"#)?;
         assert_eq!(
-            paired_npm_root(Product::Bro, &bro_dir.join(Product::Bro.binary())),
+            paired_npm_root(Product::BRO, &bro_dir.join(Product::BRO.binary())),
             Some(package.as_path())
         );
-        let core = core_dir.join(Product::Service.binary());
+        let core = core_dir.join(Product::SERVICE.binary());
         assert_eq!(
-            paired_npm_root(Product::Service, &core),
+            paired_npm_root(Product::SERVICE, &core),
             Some(package.as_path())
         );
         assert!(
-            paired_npm_root(Product::Service, &bro_dir.join(Product::Service.binary())).is_none()
+            paired_npm_root(Product::SERVICE, &bro_dir.join(Product::SERVICE.binary())).is_none()
         );
         std::fs::write(package.join("package.json"), r#"{"name":"bitrouter"}"#)?;
-        assert!(paired_npm_root(Product::Service, &core).is_none());
+        assert!(paired_npm_root(Product::SERVICE, &core).is_none());
         Ok(())
     }
 }

@@ -102,34 +102,38 @@ pub struct Target {
 }
 
 fn api_url(product: Product) -> Result<Url> {
-    let prefix = product.package().replace('-', "_").to_ascii_uppercase();
+    let prefix = product.package.replace('-', "_").to_ascii_uppercase();
+    let releases = format!(
+        "repos/{}/{}/releases",
+        product.repository.owner, product.repository.name
+    );
     let ghe = env::var(format!("{prefix}_INSTALLER_GHE_BASE_URL")).ok();
     let github = env::var(format!("{prefix}_INSTALLER_GITHUB_BASE_URL")).ok();
     match (ghe, github) {
         (Some(_), Some(_)) => bail!("set only one GitHub release host for {prefix}"),
-        (Some(url), None) => {
-            Ok(Url::parse(&url)?.join("/api/v3/repos/bitrouter/bitrouter/releases")?)
-        }
+        (Some(url), None) => Ok(Url::parse(&url)?.join(&format!("/api/v3/{releases}"))?),
         (None, Some(url)) => {
             let mut url = Url::parse(&url)?;
             let domain = url.domain().context("GitHub base URL requires a domain")?;
             url.set_host(Some(&format!("api.{domain}")))?;
-            Ok(url.join("/repos/bitrouter/bitrouter/releases")?)
+            Ok(url.join(&format!("/{releases}"))?)
         }
-        _ => Ok(Url::parse(
-            "https://api.github.com/repos/bitrouter/bitrouter/releases",
-        )?),
+        _ => Ok(Url::parse(&format!("https://api.github.com/{releases}"))?),
     }
 }
 
 fn tag_version(product: Product, tag: &str) -> Option<Version> {
-    let packages = [Product::Service, Product::Bro].map(|p| Package {
-        name: p.package().into(),
-        version: None,
-    });
+    let packages = product
+        .tag_packages
+        .iter()
+        .map(|name| Package {
+            name: (*name).into(),
+            version: None,
+        })
+        .collect::<Vec<_>>();
     match axotag::parse_tag(&packages, tag).ok()?.release {
         ReleaseType::Version(v) => Some(v),
-        ReleaseType::Package { idx, version } if packages.get(idx)?.name == product.package() => {
+        ReleaseType::Package { idx, version } if packages.get(idx)?.name == product.package => {
             Some(version)
         }
         _ => None,
@@ -163,7 +167,7 @@ async fn select(
     }
     let installer = format!(
         "{}-installer.{}",
-        product.package(),
+        product.package,
         if cfg!(windows) { "ps1" } else { "sh" }
     );
     let eligible = |release: &Release| {
@@ -224,7 +228,7 @@ pub async fn resolve(
     stable: bool,
 ) -> Result<Target> {
     let client = Client::builder()
-        .user_agent(product.package())
+        .user_agent(product.package)
         .timeout(Duration::from_secs(180))
         .build()?;
     let (version, release) = select(&client, product, tag, stable).await?;
@@ -247,17 +251,17 @@ pub async fn resolve(
     let mut entries = plan
         .products
         .into_iter()
-        .filter(|p| p.package == product.package());
+        .filter(|p| p.package == product.package);
     let pkg = entries
         .next()
         .context("release plan is missing the requested product")?;
     ensure!(
         entries.next().is_none()
             && pkg.version == version.to_string()
-            && pkg.executable == product.command(),
+            && pkg.executable == product.command,
         "release plan product identity mismatch"
     );
-    let profile = (product == Product::Service).then_some("full");
+    let profile = product.profile;
     let mut variants = pkg
         .distributions
         .into_iter()
@@ -266,7 +270,7 @@ pub async fn resolve(
         .next()
         .context("release has no matching native distribution")?;
     let suffix = if cfg!(windows) { "zip" } else { "tar.xz" };
-    let name = format!("{}-{target}.{suffix}", product.package());
+    let name = format!("{}-{target}.{suffix}", product.package);
     ensure!(
         variants.next().is_none()
             && distribution.binary == product.binary()
@@ -380,18 +384,18 @@ impl Target {
             serde_json::from_slice(&probe(&executable, &["--json", "build-info"]).await?)?;
         let version = self.version.to_string();
         ensure!(
-            info["product"] == self.product.package()
+            info["product"] == self.product.package
                 && info["version"] == version
                 && info["target"] == self.distribution.target
                 && info["source_revision"] == self.revision,
             "staged build-info product, version, platform or source revision mismatch"
         );
-        if self.product == Product::Service {
-            ensure!(info["profile"] == "full", "staged service profile mismatch");
+        if let Some(profile) = self.product.profile {
+            ensure!(info["profile"] == profile, "staged profile mismatch");
         }
         let banner = String::from_utf8(probe(&executable, &["--version"]).await?)?;
         ensure!(
-            banner.trim() == format!("{} {version}", self.product.command()),
+            banner.trim() == format!("{} {version}", self.product.command),
             "staged executable version banner mismatch"
         );
         Ok(Candidate {
@@ -416,4 +420,64 @@ async fn probe(candidate: &Path, args: &[&str]) -> Result<Vec<u8>> {
     .context("staged executable probe timed out")??;
     ensure!(output.status.success(), "staged executable probe failed");
     Ok(output.stdout)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{GithubRepository, InstallHints};
+
+    const EXAMPLE: Product = Product {
+        package: "example-cli",
+        command: "example",
+        repository: GithubRepository {
+            owner: "example-org",
+            name: "example-releases",
+        },
+        receipt_source: GithubRepository {
+            owner: "example-org",
+            name: "example-source",
+        },
+        tag_packages: &["example-cli"],
+        profile: None,
+        peer_command: None,
+        install_hints: InstallHints {
+            cargo: None,
+            npm: None,
+            homebrew: None,
+        },
+    };
+
+    #[test]
+    fn release_api_follows_the_product_repository() -> Result<()> {
+        // No `EXAMPLE_CLI_INSTALLER_*` override is set in the test environment.
+        assert_eq!(
+            api_url(EXAMPLE)?.as_str(),
+            "https://api.github.com/repos/example-org/example-releases/releases"
+        );
+        assert_eq!(
+            api_url(Product::BRO)?.as_str(),
+            "https://api.github.com/repos/bitrouter/bitrouter/releases"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn tags_are_parsed_against_the_product_packages() {
+        let version = |product, tag| tag_version(product, tag).map(|v| v.to_string());
+        assert_eq!(version(EXAMPLE, "v1.2.3").as_deref(), Some("1.2.3"));
+        assert_eq!(
+            version(EXAMPLE, "example-cli-v1.2.4").as_deref(),
+            Some("1.2.4")
+        );
+        assert_eq!(
+            version(Product::BRO, "bitrouter-bro-v1.0.0").as_deref(),
+            Some("1.0.0")
+        );
+        assert_eq!(version(Product::BRO, "bitrouter-v1.0.0"), None);
+        assert_eq!(
+            version(Product::SERVICE, "bitrouter-v1.0.0").as_deref(),
+            Some("1.0.0")
+        );
+    }
 }

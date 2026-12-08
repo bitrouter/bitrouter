@@ -1,24 +1,31 @@
-//! Cloud authentication glue and the `bitrouter cloud …` CLI entry points.
+//! BitRouter Cloud protocol client, authentication glue and the
+//! `bitrouter cloud …` CLI entry points.
+//!
+//! The public part is the protocol layer another program can reuse against
+//! any BitRouter Cloud deployment: OAuth settings and their defaults
+//! ([`account::settings`]), device-flow sign-in and revocation ([`auth`]),
+//! the typed management client ([`management`]) and the account-independent
+//! command tree ([`cli::ManagementAction`]). The rest serves this application.
 //!
 //! Two daemon-side responsibilities, both keyed on the `"bitrouter"`
 //! provider id:
 //!
-//! - [`enable_in_zero_config`] — auto-add the `bitrouter` provider to the in-memory
+//! - `enable_in_zero_config` — auto-add the `bitrouter` provider to the in-memory
 //!   zero-config `providers:` map when the user has signed in via
 //!   `bitrouter cloud login` (an `account-credentials.json` file is present
 //!   at the default path). The env-var path (`$BITROUTER_API_KEY`) is
-//!   already covered by [`crate::providers::apply::zero_config`].
-//! - [`register_if_configured`] — register the hosted provider applier.
+//!   already covered by the provider zero-config defaults.
+//! - `register_if_configured` — register the hosted provider applier.
 //!
 //! The account module owns product persistence/settings and assembles the AI
 //! hosted session shared by model, Cloud management and telemetry consumers.
 //!
 //! The [`cli`] sub-module owns the `bitrouter cloud` subcommand surface
-//! — typed wrappers around the application-owned management client.
+//! — typed wrappers around the management client.
 
 pub mod account;
 pub mod api;
-pub mod api_client;
+pub(crate) mod api_client;
 pub mod auth;
 pub mod cli;
 pub mod management;
@@ -48,7 +55,7 @@ const DEFAULT_ACCOUNT_ORIGIN: &str = "https://api.bitrouter.ai";
 /// already handles the `$BITROUTER_API_KEY` env-var path. Together the two
 /// paths give a signed-in user the cloud provider on every fresh
 /// `bitrouter serve` regardless of which credential source they chose.
-pub fn enable_in_zero_config(config: &mut Config) {
+pub(crate) fn enable_in_zero_config(config: &mut Config) {
     let Ok(path) = default_credentials_path() else {
         return;
     };
@@ -74,7 +81,7 @@ fn enable_in_zero_config_with_path(config: &mut Config, credentials_path: &std::
 }
 
 /// Construct the default hosted account manager without reading its store.
-pub fn default_manager() -> Result<Arc<CredentialManager>> {
+pub(crate) fn default_manager() -> Result<Arc<CredentialManager>> {
     let path = default_credentials_path().context("resolving BitRouter Cloud credentials path")?;
     let manager = CredentialManager::new(path)
         .map_err(|error| anyhow::anyhow!("building BitRouter Cloud credential manager: {error}"))?;
@@ -83,7 +90,7 @@ pub fn default_manager() -> Result<Arc<CredentialManager>> {
 
 /// Register the BitRouter Cloud applier on `appliers` when the `bitrouter`
 /// provider appears in `config.providers`. No-op otherwise.
-pub fn register_if_configured(
+pub(crate) fn register_if_configured(
     config: &Config,
     appliers: &mut AuthAppliers,
     manager: Arc<CredentialManager>,
@@ -113,7 +120,7 @@ pub fn register_if_configured(
 /// Best-effort: any resolution failure maps to `None`, so the export degrades to
 /// anonymous rather than being dropped.
 #[cfg(feature = "otel-http")]
-pub struct CloudBearer {
+pub(crate) struct CloudBearer {
     manager: Arc<CredentialManager>,
     expected_origin: String,
 }
@@ -150,7 +157,7 @@ impl TelemetryBearer for CloudBearer {
 /// at all — `attribution: anonymous` must never call this (it would read the
 /// credential store).
 #[cfg(feature = "otel-http")]
-pub async fn cloud_bearer_source(
+pub(crate) async fn cloud_bearer_source(
     manager: Arc<CredentialManager>,
     expected_origin: impl Into<String>,
 ) -> Option<Arc<dyn TelemetryBearer>> {

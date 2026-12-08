@@ -2,7 +2,7 @@
 //! endpoints on the application-owned management client.
 //!
 //! The subcommand tree is grouped by resource (`keys`, `usage`,
-//! `billing`, `policy`, `budget`, `preset`, `byok`) plus a top-level
+//! `policy`, `budget`, `preset`, `byok`) plus a top-level
 //! `whoami` that prints the local identity + the configured cloud base
 //! URL. Every leaf accepts `--json` for raw response output; the default
 //! is a compact human-readable form.
@@ -11,10 +11,16 @@
 //! `policy create` / `policy update` and every `preset create` /
 //! `preset update` clause) are read from a file path or `-` for stdin.
 //!
-//! All errors flow through one place ([`run`]); 403 responses whose
-//! description matches the server's `missing required scope: <s>` shape
-//! get a tailored re-login hint pointing the user at
-//! `bitrouter cloud login --scope "<existing scopes> <missing>"`.
+//! The commands that need no local account store — `api`, `namespace`,
+//! `keys`, `usage`, `requests`, `policy`, `budget`, `preset`, `byok` — form
+//! [`ManagementAction`]. Another program can mount that tree in its own CLI
+//! and run it with [`run_management`] against a [`ManagementClient`] it
+//! built from its own origin and bearer.
+//!
+//! Inside this application all errors flow through one place (`run`); 403
+//! responses whose description matches the server's
+//! `missing required scope: <s>` shape get a tailored re-login hint pointing
+//! the user at `bitrouter cloud login --scope "<existing scopes> <missing>"`.
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -32,17 +38,15 @@ use super::auth::{LoginInputs, login, logout};
 use super::management::error::Error as SdkError;
 use super::management::types::{BudgetWindow as SdkBudgetWindow, PolicyKind as SdkPolicyKind};
 use super::management::{
-    ManagementClient, billing, budgets, byok, keys, namespaces, policies, presets, usage,
+    ManagementClient, budgets, byok, keys, namespaces, policies, presets, usage,
 };
 
-/// `bitrouter cloud …`. All variants land in [`run`].
+/// `bitrouter cloud …`. All variants land in `run`.
 #[derive(Subcommand)]
-pub enum CloudAction {
+pub(crate) enum CloudAction {
     /// Print the cloud identity stored on this machine alongside the
     /// `/v1/*` base URL the CLI will target.
     Whoami,
-    /// Make an authenticated request to a relative BitRouter Cloud API endpoint.
-    Api(ApiArgs),
     /// Sign in to BitRouter Cloud from this terminal.
     ///
     /// Prints a verification URL — open it, approve, and this CLI stores an
@@ -71,6 +75,10 @@ pub enum CloudAction {
             conflicts_with_all = ["client_id", "scope"]
         )]
         api_key: Option<String>,
+        /// Read the BitRouter API key from standard input instead, so it
+        /// never appears in argv or shell history.
+        #[arg(long, conflicts_with_all = ["api_key", "client_id", "scope"])]
+        api_key_stdin: bool,
     },
     /// Sign out: revoke the stored token at the server (best-effort) and
     /// delete the local credentials file.
@@ -83,6 +91,25 @@ pub enum CloudAction {
         #[arg(long = "client-id", value_name = "ID")]
         client_id: Option<String>,
     },
+    /// Removed: billing belongs to the hosted service. Prints where to
+    /// manage it and fails.
+    #[command(hide = true, disable_help_flag = true)]
+    Billing {
+        /// Whatever followed `billing`; ignored.
+        #[arg(trailing_var_arg = true, allow_hyphen_values = true, hide = true)]
+        args: Vec<String>,
+    },
+    #[command(flatten)]
+    Management(ManagementAction),
+}
+
+/// The `cloud` commands that run against one origin with one bearer and
+/// need no local account store. Mount it in a clap tree with
+/// `#[command(flatten)]` and run it with [`run_management`].
+#[derive(Subcommand)]
+pub enum ManagementAction {
+    /// Make an authenticated request to a relative BitRouter Cloud API endpoint.
+    Api(ApiArgs),
     /// Inspect the namespaces you own and the one this CLI is bound to.
     Namespace {
         #[command(subcommand)]
@@ -97,11 +124,6 @@ pub enum CloudAction {
     Usage(UsageArgs),
     /// Page through recent inference requests.
     Requests(RequestsArgs),
-    /// Credit balance and Stripe checkout.
-    Billing {
-        #[command(subcommand)]
-        action: BillingAction,
-    },
     /// Generic CRUD over the typed policy registry.
     Policy {
         #[command(subcommand)]
@@ -196,26 +218,6 @@ pub struct RequestsArgs {
     /// Offset into the result set.
     #[arg(long)]
     pub offset: Option<u64>,
-    #[command(flatten)]
-    pub json: JsonFlag,
-}
-
-// ===== Billing =====
-
-#[derive(Debug, Subcommand)]
-pub enum BillingAction {
-    /// Show the account's credit balance.
-    Balance(JsonFlag),
-    /// Start a Stripe checkout session for a credit top-up.
-    /// Requires the `billing:write` scope.
-    Checkout(CheckoutArgs),
-}
-
-#[derive(Debug, clap::Args)]
-pub struct CheckoutArgs {
-    /// Amount in USD cents.
-    #[arg(long)]
-    pub amount_cents: i64,
     #[command(flatten)]
     pub json: JsonFlag,
 }
@@ -493,8 +495,9 @@ pub struct PresetUpdateArgs {
 pub enum ByokAction {
     /// List every BYOK row on the account.
     List(JsonFlag),
-    /// Upsert a BYOK row. Ciphertext must be sealed by the caller
-    /// against the cloud's current X25519 public key.
+    /// Upsert a BYOK row. Pipe the provider key with `--key-stdin` to seal
+    /// it here against the cloud's current public key, or pass a ciphertext
+    /// sealed elsewhere.
     Set(ByokSetArgs),
     /// Remove a BYOK row by provider id.
     Delete(ByokDeleteArgs),
@@ -505,16 +508,20 @@ pub struct ByokSetArgs {
     /// Upstream provider id (e.g. `anthropic`).
     #[arg(long)]
     pub provider: String,
+    /// Read the provider key from standard input and seal it against the
+    /// cloud's current public key. The plaintext never leaves this machine.
+    #[arg(long, conflicts_with_all = ["ciphertext_b64", "kek_id", "key_prefix"])]
+    pub key_stdin: bool,
     /// Base64-encoded sealed-box ciphertext.
-    #[arg(long)]
-    pub ciphertext_b64: String,
+    #[arg(long, required_unless_present = "key_stdin")]
+    pub ciphertext_b64: Option<String>,
     /// KEK id used to seal `--ciphertext-b64`. Must match the cloud's
     /// current `primary_kek_id`.
-    #[arg(long)]
-    pub kek_id: String,
+    #[arg(long, required_unless_present = "key_stdin")]
+    pub kek_id: Option<String>,
     /// Operator-visible prefix of the underlying plaintext.
-    #[arg(long)]
-    pub key_prefix: String,
+    #[arg(long, required_unless_present = "key_stdin")]
+    pub key_prefix: Option<String>,
     /// Override API base for the provider.
     #[arg(long)]
     pub api_base: Option<String>,
@@ -555,9 +562,19 @@ pub struct JsonFlag {
 // =====================================================================
 
 /// Entry point dispatched by `apps/bitrouter/src/main.rs`.
-pub async fn run(action: CloudAction, format: crate::output::Format) -> Result<()> {
+pub(crate) async fn run(action: CloudAction, format: crate::output::Format) -> Result<()> {
     let _ = CLOUD_FORMAT.set(format);
     let manager = super::default_manager()?;
+    if let CloudAction::Billing { .. } = action {
+        let place = match account_portal_url(&manager).await {
+            Some(url) => url,
+            None => "your hosted account's portal".to_owned(),
+        };
+        anyhow::bail!(
+            "`{} cloud billing` was removed; manage billing at {place}",
+            crate::commands::invocation::name()
+        );
+    }
     let result = run_inner(action, Arc::clone(&manager)).await;
     match result {
         Ok(()) => Ok(()),
@@ -574,13 +591,30 @@ async fn run_inner(
 ) -> std::result::Result<(), SdkError> {
     match action {
         CloudAction::Whoami => whoami(manager).await,
-        CloudAction::Api(args) => super::api::run(args, manager).await.map_err(SdkError::Auth),
         CloudAction::Login {
             authorization_server,
             client_id,
             scope,
             api_key,
+            api_key_stdin,
         } => {
+            let api_key = if api_key_stdin {
+                Some(
+                    crate::commands::read_api_key_from_stdin("--api-key-stdin")
+                        .map_err(SdkError::Auth)?,
+                )
+            } else {
+                api_key
+            };
+            // Without an explicit server, offer the registry's hosted accounts.
+            let ambient = std::env::var(crate::cloud::account::settings::AS_ENV)
+                .is_ok_and(|value| !value.is_empty());
+            let authorization_server = match authorization_server {
+                None if api_key.is_none() && !ambient => crate::onboarding::choose_hosted_account()
+                    .await
+                    .map_err(SdkError::Auth)?,
+                explicit => explicit,
+            };
             let credential = login(
                 Arc::clone(&manager),
                 LoginInputs {
@@ -626,15 +660,49 @@ async fn run_inner(
                 "signed out".to_string()
             })
         }
-        CloudAction::Namespace { action } => run_namespace(action, manager).await,
-        CloudAction::Keys { action } => run_keys(action, manager).await,
-        CloudAction::Usage(args) => run_usage(args, manager).await,
-        CloudAction::Requests(args) => run_requests(args, manager).await,
-        CloudAction::Billing { action } => run_billing(action, manager).await,
-        CloudAction::Policy { action } => run_policy(action, manager).await,
-        CloudAction::Budget { action } => run_budget(action, manager).await,
-        CloudAction::Preset { action } => run_preset(action, manager).await,
-        CloudAction::Byok { action } => run_byok(action, manager).await,
+        // `run` answers the tombstone before dispatching here.
+        CloudAction::Billing { .. } => Ok(()),
+        CloudAction::Management(action) => {
+            run_management_action(action, &client(manager).await?).await
+        }
+    }
+}
+
+/// Run one [`ManagementAction`] against `client` and print its result to
+/// standard output: JSON when `json` is true or the leaf's `--json` flag is
+/// set, otherwise the human-readable summary.
+///
+/// The output mode is fixed by the first call in a process.
+pub async fn run_management(
+    action: ManagementAction,
+    client: &ManagementClient,
+    json: bool,
+) -> Result<()> {
+    let format = if json {
+        crate::output::Format::Json
+    } else {
+        crate::output::Format::Human
+    };
+    let _ = CLOUD_FORMAT.set(format);
+    run_management_action(action, client)
+        .await
+        .map_err(Into::into)
+}
+
+async fn run_management_action(
+    action: ManagementAction,
+    client: &ManagementClient,
+) -> std::result::Result<(), SdkError> {
+    match action {
+        ManagementAction::Api(args) => super::api::run(args, client).await.map_err(SdkError::Auth),
+        ManagementAction::Namespace { action } => run_namespace(action, client).await,
+        ManagementAction::Keys { action } => run_keys(action, client).await,
+        ManagementAction::Usage(args) => run_usage(args, client).await,
+        ManagementAction::Requests(args) => run_requests(args, client).await,
+        ManagementAction::Policy { action } => run_policy(action, client).await,
+        ManagementAction::Budget { action } => run_budget(action, client).await,
+        ManagementAction::Preset { action } => run_preset(action, client).await,
+        ManagementAction::Byok { action } => run_byok(action, client).await,
     }
 }
 
@@ -645,8 +713,12 @@ async fn client(
 }
 
 async fn whoami(manager: Arc<CredentialManager>) -> std::result::Result<(), SdkError> {
-    // Offline — reads the local credentials file (works without network).
+    // Reads the local credentials file; the portal URL is best-effort.
     let client = client(Arc::clone(&manager)).await?;
+    let portal_url = super::auth::portal_url(client.base_url())
+        .await
+        .ok()
+        .flatten();
     let current = manager
         .current()
         .await
@@ -669,6 +741,7 @@ async fn whoami(manager: Arc<CredentialManager>) -> std::result::Result<(), SdkE
         "scope": scope.clone(),
         "subject": subject.clone(),
         "credentials_path": manager.path().display().to_string(),
+        "portal_url": portal_url.clone(),
     });
     emit(false, &body, |_| {
         let mut out = format!(
@@ -687,6 +760,9 @@ async fn whoami(manager: Arc<CredentialManager>) -> std::result::Result<(), SdkE
                 out.push_str(&format!("\nsubject:        {sub}"));
             }
             out.push_str(&format!("\ncredentials:    {}", manager.path().display()));
+            if let Some(url) = &portal_url {
+                out.push_str(&format!("\nbilling:        manage billing at {url}"));
+            }
         } else {
             out.push_str(&format!(
                 "\n(not signed in — run `{} cloud login`)",
@@ -708,9 +784,8 @@ fn credential_kind_name(kind: CredentialKind) -> &'static str {
 
 async fn run_namespace(
     action: NamespaceAction,
-    manager: Arc<CredentialManager>,
+    client: &ManagementClient,
 ) -> std::result::Result<(), SdkError> {
-    let client = client(manager).await?;
     match action {
         NamespaceAction::List(flag) => {
             let resp = client.list_namespaces().await?;
@@ -754,9 +829,8 @@ fn format_namespace_list(resp: &namespaces::NamespaceListResponse, active: Optio
 
 async fn run_keys(
     action: KeysAction,
-    manager: Arc<CredentialManager>,
+    client: &ManagementClient,
 ) -> std::result::Result<(), SdkError> {
-    let client = client(manager).await?;
     match action {
         KeysAction::List(flag) => emit(flag.json, &client.list_keys().await?, format_keys_list),
         KeysAction::Mint(args) => {
@@ -807,9 +881,8 @@ fn format_mint_key(resp: &keys::MintApiKeyResponse) -> String {
 
 async fn run_usage(
     args: UsageArgs,
-    manager: Arc<CredentialManager>,
+    client: &ManagementClient,
 ) -> std::result::Result<(), SdkError> {
-    let client = client(manager).await?;
     let resp = client
         .usage_aggregate(&usage::UsageQuery {
             from: args.from,
@@ -831,9 +904,8 @@ async fn run_usage(
 
 async fn run_requests(
     args: RequestsArgs,
-    manager: Arc<CredentialManager>,
+    client: &ManagementClient,
 ) -> std::result::Result<(), SdkError> {
-    let client = client(manager).await?;
     let resp = client
         .list_requests(&usage::RequestsQuery {
             limit: args.limit,
@@ -865,48 +937,12 @@ fn format_requests(resp: &usage::RequestsResponse) -> String {
     out
 }
 
-// ----- Billing -----
-
-async fn run_billing(
-    action: BillingAction,
-    manager: Arc<CredentialManager>,
-) -> std::result::Result<(), SdkError> {
-    let client = client(manager).await?;
-    match action {
-        BillingAction::Balance(flag) => {
-            let resp = client.billing_balance().await?;
-            emit(flag.json, &resp, |r| {
-                format!(
-                    "balance:    {} {} (micro-USD)\npending:    {} {}\navailable:  {} {}\n",
-                    r.balance_micro_usd,
-                    r.currency,
-                    r.pending_debits_micro_usd,
-                    r.currency,
-                    r.available_micro_usd,
-                    r.currency,
-                )
-            })
-        }
-        BillingAction::Checkout(args) => {
-            let resp = client
-                .create_checkout_session(&billing::CheckoutSessionRequest {
-                    amount_cents: args.amount_cents,
-                })
-                .await?;
-            emit(args.json.json, &resp, |r| {
-                format!("session id: {}\ncheckout url: {}\n", r.id, r.url)
-            })
-        }
-    }
-}
-
 // ----- Policy -----
 
 async fn run_policy(
     action: PolicyAction,
-    manager: Arc<CredentialManager>,
+    client: &ManagementClient,
 ) -> std::result::Result<(), SdkError> {
-    let client = client(manager).await?;
     match action {
         PolicyAction::List(args) => {
             let resp = client
@@ -1082,9 +1118,8 @@ fn format_effective_policy(p: &policies::EffectivePolicy) -> String {
 
 async fn run_budget(
     action: BudgetAction,
-    manager: Arc<CredentialManager>,
+    client: &ManagementClient,
 ) -> std::result::Result<(), SdkError> {
-    let client = client(manager).await?;
     match action {
         BudgetAction::List(flag) => {
             let resp = client.list_budgets().await?;
@@ -1163,9 +1198,8 @@ fn format_budget_one(b: &budgets::BudgetEnvelope) -> String {
 
 async fn run_preset(
     action: PresetAction,
-    manager: Arc<CredentialManager>,
+    client: &ManagementClient,
 ) -> std::result::Result<(), SdkError> {
-    let client = client(manager).await?;
     match action {
         PresetAction::List(flag) => {
             let resp = client.list_presets().await?;
@@ -1262,20 +1296,39 @@ fn format_preset_one(p: &presets::PresetEnvelope) -> String {
 
 async fn run_byok(
     action: ByokAction,
-    manager: Arc<CredentialManager>,
+    client: &ManagementClient,
 ) -> std::result::Result<(), SdkError> {
-    let client = client(manager).await?;
     match action {
         ByokAction::List(flag) => {
             let resp = client.list_byok_keys().await?;
             emit(flag.json, &resp, format_byok_list)
         }
         ByokAction::Set(args) => {
+            let sealed = if args.key_stdin {
+                let secret = crate::commands::read_api_key_from_stdin("--key-stdin")
+                    .map_err(SdkError::Auth)?;
+                client.byok_encryption_pubkey().await?.seal(&secret)?
+            } else {
+                match (args.ciphertext_b64, args.kek_id, args.key_prefix) {
+                    (Some(ciphertext_b64), Some(kek_id), Some(key_prefix)) => byok::SealedSecret {
+                        ciphertext_b64,
+                        kek_id,
+                        key_prefix,
+                    },
+                    _ => {
+                        return Err(SdkError::BadRequest {
+                            message: "pass --key-stdin, or all of --ciphertext-b64, --kek-id \
+                                      and --key-prefix"
+                                .to_owned(),
+                        });
+                    }
+                }
+            };
             let body = byok::UpsertByokKeyRequest {
                 provider_name: args.provider,
-                ciphertext_b64: args.ciphertext_b64,
-                kek_id: args.kek_id,
-                key_prefix: args.key_prefix,
+                ciphertext_b64: sealed.ciphertext_b64,
+                kek_id: sealed.kek_id,
+                key_prefix: sealed.key_prefix,
                 api_base: args.api_base,
             };
             let resp = client.upsert_byok_key(&body).await?;
@@ -1395,8 +1448,24 @@ fn split_scope_args(scopes: &[String]) -> Vec<String> {
     out
 }
 
+/// The portal of the signed-in account's authorization server, or of the
+/// default one when nobody is signed in. Best-effort.
+async fn account_portal_url(manager: &CredentialManager) -> Option<String> {
+    let origin = match manager.current().await.ok().flatten() {
+        Some(credential) => credential.base_url().to_owned(),
+        None => crate::cloud::account::settings::DEFAULT_AS.to_owned(),
+    };
+    super::auth::portal_url(&origin).await.ok().flatten()
+}
+
 async fn print_error_hint(err: &SdkError, manager: &CredentialManager) {
     match err {
+        SdkError::PaymentRequired { .. } => {
+            if let Some(url) = account_portal_url(manager).await {
+                eprintln!();
+                eprintln!("  Manage billing at {url}");
+            }
+        }
         SdkError::NotSignedIn => {
             eprintln!();
             eprintln!("  Sign in first:");
@@ -1490,7 +1559,7 @@ mod tests {
             CloudHarness::try_parse_from(["test", "api", "/v1/models", "--include"]).unwrap();
 
         match parsed.action {
-            CloudAction::Api(args) => {
+            CloudAction::Management(ManagementAction::Api(args)) => {
                 assert_eq!(args.endpoint, "/v1/models");
                 assert!(args.include);
             }

@@ -84,7 +84,7 @@ impl Credentials {
     }
 
     /// Is the access token within `window` of expiring (or already
-    /// expired)? Used by [`super::session::HostedSession`] to trigger
+    /// expired)? Used by the hosted session to trigger
     /// a refresh slightly before the token actually becomes invalid.
     pub fn access_token_near_expiry(&self, window: Duration) -> bool {
         Utc::now() + window >= self.expires_at

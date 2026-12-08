@@ -1,13 +1,13 @@
 //! Hosted request authentication over explicit origin-bound credential transactions.
 
-pub mod applier;
+pub(crate) mod applier;
 pub mod credentials;
-pub mod session;
+pub(crate) mod session;
 
-pub mod metadata;
-pub mod tokens;
+pub(crate) mod metadata;
+pub(crate) mod tokens;
 
-pub mod flow;
+pub(crate) mod flow;
 
 /// Hosted provider identifier.
-pub const PROVIDER_ID: &str = "bitrouter";
+pub(crate) const PROVIDER_ID: &str = "bitrouter";

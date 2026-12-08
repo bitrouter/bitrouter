@@ -931,6 +931,21 @@ async fn run_api_key_paste(
     )
 }
 
+/// Read a secret piped on standard input, trimmed, so it never passes
+/// through argv or shell history. `flag` names the option in the error.
+pub(crate) fn read_api_key_from_stdin(flag: &str) -> Result<String> {
+    use std::io::Read;
+    let mut buf = String::new();
+    std::io::stdin()
+        .read_to_string(&mut buf)
+        .context("reading API key from stdin")?;
+    let key = buf.trim().to_string();
+    if key.is_empty() {
+        anyhow::bail!("no API key on stdin ({flag})");
+    }
+    Ok(key)
+}
+
 pub(crate) async fn read_api_key(display_name: &str) -> Result<String> {
     crate::prompt::secret(&format!("Paste your {display_name} API key")).await
 }

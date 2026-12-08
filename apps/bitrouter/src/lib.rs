@@ -22,7 +22,7 @@ pub mod assemble;
 pub(crate) mod auth;
 pub(crate) mod claude_code;
 pub(crate) mod client;
-pub(crate) mod cloud;
+pub mod cloud;
 mod codex_router;
 pub(crate) mod commands;
 pub mod config;

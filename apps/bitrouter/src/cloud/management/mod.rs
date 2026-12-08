@@ -1,10 +1,11 @@
 //! Typed HTTP client for the BitRouter Cloud `/v1/*` management surface.
 //!
-//! The surface — `keys`, `usage`, `billing`, `policies`, `budgets`,
+//! The surface — `keys`, `usage`, `policies`, `budgets`,
 //! `presets`, `byok` — is the same one the web console
 //! consumes. It accepts either a `brk_` API key or an OAuth access token.
-//! The client resolves a fresh, origin-confined bearer from the shared hosted
-//! account manager for each request.
+//! Inside this application the client resolves a fresh, origin-confined bearer
+//! from the shared hosted account manager for each request. Other programs
+//! build it with [`ManagementClient::with_bearer`] and a bearer they hold.
 //!
 //! ## Namespace scoping
 //!
@@ -13,7 +14,7 @@
 //! The CLI's credential is namespace-baked, so the client captures its
 //! `namespace_id` at construction and resolves the `{nsid}` segment
 //! implicitly — callers never pass a namespace argument. User-level
-//! endpoints (`namespaces`, `billing`, `byok`) ignore the namespace and
+//! endpoints (`namespaces`, `byok`) ignore the namespace and
 //! key on the subject user server-side.
 //!
 //! ## Endpoint coverage
@@ -25,12 +26,15 @@
 //! - [`namespaces`] — `/v1/namespaces` (list, read-only)
 //! - [`keys`] ✱ — `/v1/namespaces/{nsid}/keys`
 //! - [`usage`] ✱ — `…/usage`, `…/requests`
-//! - [`billing`] — `/v1/billing/*`
 //! - [`policies`] ✱ — `…/policies*`, including `…/policies/effective`
 //!   and per-principal listing
 //! - [`budgets`] ✱ — `…/budgets*` (typed sugar)
 //! - [`presets`] ✱ — `…/presets*` (typed sugar)
-//! - [`byok`] — `/v1/byok/keys*`
+//! - [`byok`] — `/v1/byok/keys*`, `/v1/byok/encryption-pubkey` and
+//!   client-side sealing
+//! - [`connections`] — `/v1/byok/connections*`
+//! - [`custom_providers`] — `/v1/custom-providers*`
+//! - [`routing_presets`] ✱ — `…/routing-presets*`
 //!
 //! ## Errors
 //!
@@ -52,14 +56,16 @@ use reqwest::{Method, StatusCode};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
-pub mod billing;
 pub mod budgets;
 pub mod byok;
+pub mod connections;
+pub mod custom_providers;
 pub mod error;
 pub mod keys;
 pub mod namespaces;
 pub mod policies;
 pub mod presets;
+pub mod routing_presets;
 pub mod types;
 pub mod usage;
 
@@ -72,9 +78,33 @@ use error::Error;
 /// [`ManagementClient`].
 pub type Result<T> = std::result::Result<T, Error>;
 
+/// Where a client takes the bearer for each request.
+#[derive(Clone)]
+pub(crate) enum BearerSource {
+    /// Resolve, and refresh when needed, through the signed-in account store.
+    Account(Arc<CredentialManager>),
+    /// Send a bearer supplied by the caller unchanged.
+    Static(String),
+}
+
+impl BearerSource {
+    /// Return a bearer confined to `origin`.
+    pub(crate) async fn resolve(&self, origin: &str) -> anyhow::Result<String> {
+        match self {
+            Self::Account(manager) => manager
+                .session()
+                .resolve_bearer(None, Some(origin))
+                .await
+                .map(|credential| credential.secret().to_owned())
+                .map_err(|error| anyhow::anyhow!(error)),
+            Self::Static(bearer) => Ok(bearer.clone()),
+        }
+    }
+}
+
 /// Typed client for the BitRouter Cloud `/v1/*` management surface.
 ///
-/// Construct via [`ManagementClient::from_manager`] and call the per-method
+/// Construct via [`ManagementClient::with_bearer`] and call the per-method
 /// helpers defined in this module's submodules.
 pub struct ManagementClient {
     /// Cloud base URL (no trailing slash). The credentials file's
@@ -83,8 +113,8 @@ pub struct ManagementClient {
     /// this client target that same host.
     base_url: String,
     http: reqwest::Client,
-    /// Shared manager that serializes refresh and persistence.
-    manager: Arc<CredentialManager>,
+    /// Bearer resolution for each request.
+    bearer: BearerSource,
     /// The namespace the stored credential is baked into, captured at
     /// construction. `Some` for every device-flow token; `None` only
     /// for a namespace-null credential or a pre-namespace credential
@@ -92,7 +122,8 @@ pub struct ManagementClient {
     /// from this via [`ManagementClient::namespaced`]. Immutable for the
     /// client's lifetime — refresh never rebinds the namespace.
     namespace_id: Option<String>,
-    /// Authentication mechanism used to resolve bearer and namespace paths.
+    /// Authentication mechanism used to resolve namespace paths. A static
+    /// bearer counts as an API key: without a namespace it addresses `me`.
     credential_kind: CredentialKind,
 }
 
@@ -103,14 +134,36 @@ impl std::fmt::Debug for ManagementClient {
             .field("base_url", &self.base_url)
             .field("namespace_id", &self.namespace_id)
             .field("credential_kind", &self.credential_kind)
-            .field("manager", &"<redacted>")
+            .field("bearer", &"<redacted>")
             .finish_non_exhaustive()
     }
 }
 
 impl ManagementClient {
+    /// Build a client that sends `bearer` to `base_url` on every request.
+    ///
+    /// `bearer` is a `brk_` API key or an OAuth access token. `base_url` must
+    /// be an `https://` origin, or plain HTTP on a loopback host for local
+    /// testing. `namespace_id` fills the `{nsid}` segment of namespace-scoped
+    /// paths; without one they address `me`, the API key's own namespace.
+    pub fn with_bearer(
+        base_url: &str,
+        bearer: impl Into<String>,
+        namespace_id: Option<String>,
+    ) -> Result<Self> {
+        let base_url = base_url.trim_end_matches('/');
+        crate::cloud::account::settings::require_secure_url(base_url).map_err(Error::Auth)?;
+        Ok(Self {
+            base_url: base_url.to_owned(),
+            http: build_http_client()?,
+            bearer: BearerSource::Static(bearer.into()),
+            namespace_id,
+            credential_kind: CredentialKind::ApiKey,
+        })
+    }
+
     /// Build a client from the current hosted account credential.
-    pub async fn from_manager(manager: Arc<CredentialManager>) -> Result<Self> {
+    pub(crate) async fn from_manager(manager: Arc<CredentialManager>) -> Result<Self> {
         let creds = manager
             .current()
             .await
@@ -124,7 +177,7 @@ impl ManagementClient {
         Ok(Self {
             base_url,
             http,
-            manager,
+            bearer: BearerSource::Account(manager),
             namespace_id,
             credential_kind,
         })
@@ -158,14 +211,17 @@ impl ManagementClient {
         Ok(format!("/v1/namespaces/{nsid}{suffix}"))
     }
 
+    /// The bearer source, shared with the raw API client.
+    pub(crate) fn bearer_source(&self) -> &BearerSource {
+        &self.bearer
+    }
+
     /// Fetch a fresh bearer confined to the management client's origin.
     async fn bearer(&self) -> Result<String> {
-        self.manager
-            .session()
-            .resolve_bearer(None, Some(&self.base_url))
+        self.bearer
+            .resolve(&self.base_url)
             .await
-            .map(|credential| credential.secret().to_owned())
-            .map_err(|error| Error::Auth(anyhow::anyhow!(error)))
+            .map_err(Error::Auth)
     }
 
     /// Build a request with `Authorization: Bearer …` already attached.
@@ -222,6 +278,36 @@ impl ManagementClient {
         let req = self.authed(Method::DELETE, path).await?;
         execute_json(req).await
     }
+
+    pub(super) async fn delete_json_body<Body: Serialize, Resp: DeserializeOwned>(
+        &self,
+        path: &str,
+        body: &Body,
+    ) -> Result<Resp> {
+        let req = self.authed(Method::DELETE, path).await?.json(body);
+        execute_json(req).await
+    }
+
+    /// Send a `DELETE` with a JSON body to an endpoint that answers any 2xx,
+    /// typically `204 No Content`, without a body to decode.
+    pub(super) async fn delete_no_content<Body: Serialize>(
+        &self,
+        path: &str,
+        body: &Body,
+    ) -> Result<()> {
+        let resp = self
+            .authed(Method::DELETE, path)
+            .await?
+            .json(body)
+            .send()
+            .await?;
+        let status = resp.status();
+        if status.is_success() {
+            return Ok(());
+        }
+        let body_bytes = resp.bytes().await?;
+        Err(map_error_response(status, &body_bytes))
+    }
 }
 
 /// Reusable reqwest client with the application user-agent and a sensible
@@ -276,6 +362,7 @@ fn map_error_response(status: StatusCode, body: &[u8]) -> Error {
             message,
             missing_scope: None,
         },
+        402 => Error::PaymentRequired { message },
         404 => Error::NotFound { message },
         409 => Error::Conflict { message },
         s => Error::Server { status: s, message },

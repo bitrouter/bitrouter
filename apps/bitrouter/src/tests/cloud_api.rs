@@ -111,6 +111,92 @@ fn run_cli(data_home: &Path, args: &[&str], stdin: Option<&[u8]>) -> anyhow::Res
 }
 
 #[tokio::test]
+async fn api_key_stdin_login_stores_the_piped_key() -> anyhow::Result<()> {
+    let server = MockServer::start().await;
+    let data_home = TempDir::new()?;
+
+    let login = run_cli(
+        data_home.path(),
+        &[
+            "cloud",
+            "login",
+            "--api-key-stdin",
+            "--oauth-as",
+            &server.uri(),
+        ],
+        Some(format!("{API_KEY}\n").as_bytes()),
+    )?;
+
+    assert!(
+        login.status.success(),
+        "stderr={}",
+        String::from_utf8_lossy(&login.stderr)
+    );
+    assert!(!String::from_utf8_lossy(&login.stdout).contains(API_KEY));
+    let stored = CredentialsStore::load(credentials_path(data_home.path()))?
+        .current()
+        .cloned()
+        .ok_or_else(|| anyhow::anyhow!("piped key was not stored"))?;
+    assert_eq!(stored.kind(), CredentialKind::ApiKey);
+    assert_eq!(stored.base_url(), server.uri());
+
+    let conflicting = run_cli(
+        data_home.path(),
+        &["cloud", "login", "--api-key-stdin", "--api-key", API_KEY],
+        Some(b""),
+    )?;
+    assert!(!conflicting.status.success());
+    Ok(())
+}
+
+#[tokio::test]
+async fn billing_tombstone_and_whoami_point_at_the_portal() -> anyhow::Result<()> {
+    let server = MockServer::start().await;
+    let uri = server.uri();
+    Mock::given(method("GET"))
+        .and(path("/.well-known/oauth-authorization-server"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+            "issuer": uri,
+            "device_authorization_endpoint": format!("{uri}/oauth/device"),
+            "token_endpoint": format!("{uri}/oauth/token"),
+            "portal_url": format!("{uri}/portal"),
+        })))
+        .mount(&server)
+        .await;
+    let data_home = TempDir::new()?;
+    save_api_key(data_home.path(), &uri);
+
+    let billing = run_cli(
+        data_home.path(),
+        &["cloud", "billing", "balance", "--json"],
+        None,
+    )?;
+    assert!(!billing.status.success());
+    let output = format!(
+        "{}{}",
+        String::from_utf8_lossy(&billing.stdout),
+        String::from_utf8_lossy(&billing.stderr)
+    );
+    assert!(
+        output.contains(&format!("manage billing at {uri}/portal")),
+        "output={output}"
+    );
+
+    let whoami = run_cli(data_home.path(), &["cloud", "whoami"], None)?;
+    assert!(
+        whoami.status.success(),
+        "stderr={}",
+        String::from_utf8_lossy(&whoami.stderr)
+    );
+    let stdout = String::from_utf8_lossy(&whoami.stdout);
+    assert!(
+        stdout.contains(&format!("\"portal_url\": \"{uri}/portal\"")),
+        "stdout={stdout}"
+    );
+    Ok(())
+}
+
+#[tokio::test]
 async fn api_key_login_and_models_request_share_credentials() -> anyhow::Result<()> {
     let server = MockServer::start().await;
     let data_home = TempDir::new().unwrap();

@@ -7,6 +7,47 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Cloud protocol client
+
+- **Library.** `bitrouter::cloud` is now public for programs that reuse the
+  BitRouter Cloud protocol: OAuth settings and defaults
+  (`cloud::account::settings`), device-flow sign-in with caller-chosen
+  authorization server, client id and scope (`cloud::auth::device_login`),
+  token revocation (`cloud::auth::revoke`), the typed management client with a
+  caller-held bearer (`cloud::management::ManagementClient::with_bearer`) and
+  the account-independent command tree (`cloud::cli::ManagementAction`,
+  `cloud::cli::run_management`). The `bitrouter cloud` commands are unchanged.
+- **BYOK and routing.** The client fetches the BYOK public key and seals
+  provider secrets locally (`EncryptionPubkey::seal`, libsodium sealed box), and
+  covers named BYOK connections, custom providers and namespace routing
+  presets. `bitrouter cloud byok set --key-stdin` seals a piped key, and
+  `bitrouter cloud login --api-key-stdin` reads a key from stdin so it never
+  appears in argv. The default sign-in scope adds `routing_preset:read` and
+  `routing_preset:write`.
+- **Billing removed.** `bitrouter cloud billing` and the `billing:read` default
+  scope are gone: billing belongs to the hosted service. The hidden
+  `cloud billing` command, `cloud whoami` and any `402 Payment Required` point
+  at the `portal_url` the authorization server advertises
+  (`cloud::auth::portal_url`).
+
+### Hosted accounts
+
+- **Registry.** A provider record can carry an optional `hosted_account`
+  (authorization server, operator, `recommended`, portal and client download
+  URLs). [Registry](specs/protocol/registry/README.md)
+- **CLI.** Interactive `bitrouter init` lists hosted accounts before other
+  providers, recommended ones first, with their operator. Choosing one signs in
+  at its authorization server and points the hosted provider at its API.
+  Interactive `bitrouter cloud login` offers the same list when no server is
+  given. `init --yes` never selects a hosted account.
+
+### Updates
+
+- **`bitrouter-update`.** `Product` is now a description of a cargo-dist
+  release (package, command, GitHub repository, receipt source, tag packages,
+  profile, peer command, install hints). `Product::SERVICE` and `Product::BRO`
+  replace the former enum variants, so other programs can reuse the updater.
+
 ## [1.0.0-beta.2]
 
 ### Gateway core and BRO
