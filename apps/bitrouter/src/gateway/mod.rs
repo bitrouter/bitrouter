@@ -4,6 +4,7 @@ pub mod assembly;
 pub(crate) mod caller;
 pub(crate) mod catalog;
 pub mod error;
+pub(crate) mod execution_relay;
 pub mod extensions;
 pub(crate) mod http;
 pub(crate) mod mcp;

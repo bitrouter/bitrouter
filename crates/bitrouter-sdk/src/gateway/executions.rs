@@ -85,6 +85,20 @@ pub struct MessagesHeaders {
     pub beta: Vec<String>,
 }
 
+// Override the default for this request only. The HTTP pool is shared across callers.
+fn with_caller(
+    request: reqwest::RequestBuilder,
+    credential: Option<&str>,
+) -> Result<reqwest::RequestBuilder> {
+    match credential {
+        Some(token) if token.trim().is_empty() => {
+            Err(ClientError::Request("missing execution credential").into())
+        }
+        Some(token) => Ok(request.bearer_auth(token)),
+        None => Ok(request),
+    }
+}
+
 impl GatewayClient {
     /// Submit the supplied input once to the given execution URI.
     ///
@@ -97,6 +111,32 @@ impl GatewayClient {
         id: &str,
         submission: &Submission,
         messages: Option<&MessagesHeaders>,
+    ) -> Result<Submitted> {
+        self.submit_execution(id, submission, messages, None).await
+    }
+
+    /// Submit on behalf of one bearer without putting its secret in the shared client.
+    ///
+    /// # Errors
+    ///
+    /// Returns the same validation, service and transport errors as `put_execution`.
+    pub async fn put_execution_as(
+        &self,
+        id: &str,
+        submission: &Submission,
+        messages: Option<&MessagesHeaders>,
+        credential: &str,
+    ) -> Result<Submitted> {
+        self.submit_execution(id, submission, messages, Some(credential))
+            .await
+    }
+
+    async fn submit_execution(
+        &self,
+        id: &str,
+        submission: &Submission,
+        messages: Option<&MessagesHeaders>,
+        credential: Option<&str>,
     ) -> Result<Submitted> {
         let url = self.execution_url(id)?;
         let mut headers = header::HeaderMap::new();
@@ -122,9 +162,7 @@ impl GatewayClient {
         }
         let NativeMode { stream } = serde_json::from_str(submission.input.body.as_json())
             .map_err(|_| ClientError::Request("invalid native execution mode"))?;
-        let response = self
-            .http
-            .put(url.clone())
+        let response = with_caller(self.http.put(url.clone()), credential)?
             .header(header::ACCEPT, "text/event-stream")
             .headers(headers)
             .json(submission)
@@ -183,9 +221,20 @@ impl GatewayClient {
     ///
     /// Returns a client error on invalid ID, invalid response, or service/transport failure.
     pub async fn get_execution(&self, id: &str) -> Result<View> {
-        let response = self
-            .http
-            .get(self.execution_url(id)?)
+        self.read_execution(id, None).await
+    }
+
+    /// Read the original execution using the current authority of one bearer.
+    ///
+    /// # Errors
+    ///
+    /// Returns the same validation, service and transport errors as `get_execution`.
+    pub async fn get_execution_as(&self, id: &str, credential: &str) -> Result<View> {
+        self.read_execution(id, Some(credential)).await
+    }
+
+    async fn read_execution(&self, id: &str, credential: Option<&str>) -> Result<View> {
+        let response = with_caller(self.http.get(self.execution_url(id)?), credential)?
             .header(header::ACCEPT, "application/json")
             .send()
             .await

@@ -1,8 +1,8 @@
 //! Scripted model upstream for the cross-client product behavior suite.
 //!
 //! The process is intentionally small and stateful: the first streamed model
-//! turn asks the client to read a fixture. The second request must return the
-//! matching tool result before the fixture streams the final answer.
+//! two turns ask the client to read different files. Each subsequent request
+//! must carry the preceding call ID and its matching result.
 //! Every request is written to stdout so the TypeScript harness can assert the
 //! complete outbound wire shape.
 
@@ -16,7 +16,8 @@ use wiremock::matchers::method;
 use wiremock::{Mock, MockServer, Request, Respond, ResponseTemplate};
 
 const CALL_ID: &str = "call_behavior_1";
-const ITEM_ID: &str = "item_behavior_1";
+const SECOND_CALL: &str = "call_behavior_2";
+const SECOND_MARKER: &str = "BITROUTER_SECOND_TOOL_OK";
 const TOOL_MARKER: &str = "BITROUTER_BEHAVIOR_TOOL_OK";
 const FINAL_TEXT: &str = "BITROUTER_BEHAVIOR_OK";
 const RESPONSES_CREATED_AT: u64 = 1_700_000_000;
@@ -82,35 +83,29 @@ impl Responder {
             ));
         }
 
-        let has_tool_result = has_matching_tool_result(self.state.protocol, &body);
-        match (sequence, has_tool_result) {
-            (1, false) => {
-                let Some(tool) = first_tool_name(&body) else {
-                    return invalid("first request did not declare a tool");
-                };
-                let arguments = if tool == "read" {
-                    json!({ "path": "fixture.txt" }).to_string()
-                } else {
-                    json!({}).to_string()
-                };
-                stream(match self.state.protocol {
-                    Protocol::Responses => responses_tool_stream(&tool, &arguments),
-                    Protocol::Messages => messages_tool_stream(&tool, &arguments),
-                })
-            }
-            (2, true) => stream(match self.state.protocol {
+        // Both IDs must retain their own result all the way to the final turn.
+        let first = has_matching_tool_result(self.state.protocol, &body, CALL_ID, TOOL_MARKER);
+        let second =
+            has_matching_tool_result(self.state.protocol, &body, SECOND_CALL, SECOND_MARKER);
+        if (sequence, first, second) == (3, true, true) {
+            return stream(match self.state.protocol {
                 Protocol::Responses => responses_final_stream(),
                 Protocol::Messages => messages_final_stream(),
-            }),
-            (1, true) => invalid("first request unexpectedly carried a tool result"),
-            (2, false) => {
-                invalid("second request did not carry the matching tool result and marker")
-            }
-            _ => invalid(format!(
-                "unexpected extra model request {sequence} for {}",
-                self.state.protocol.as_str()
-            )),
+            });
         }
+        let (call_id, file) = match (sequence, first, second) {
+            (1, false, false) => (CALL_ID, "fixture.txt"),
+            (2, true, false) => (SECOND_CALL, "second.txt"),
+            _ => return invalid(format!("invalid tool history on turn {sequence}")),
+        };
+        let Some(tool) = first_tool_name(&body) else {
+            return invalid("request did not declare a tool");
+        };
+        let arguments = json!({ "path": file }).to_string();
+        stream(match self.state.protocol {
+            Protocol::Responses => responses_tool_stream(sequence, call_id, &tool, &arguments),
+            Protocol::Messages => messages_tool_stream(sequence, call_id, &tool, &arguments),
+        })
     }
 }
 
@@ -138,12 +133,12 @@ fn stream(body: String) -> ResponseTemplate {
 }
 
 fn event(name: &str, body: Value) -> String {
-    format!("event: {name}\ndata: {body}\n\n")
+    format!("id: fixture-{name}\nevent: {name}\ndata: {body}\n\n")
 }
 
-fn responses_tool_stream(tool: &str, arguments: &str) -> String {
+fn responses_tool_stream(turn: usize, call_id: &str, tool: &str, arguments: &str) -> String {
     let response = json!({
-        "id": "resp_behavior_1",
+        "id": format!("resp_behavior_{turn}"),
         "object": "response",
         "created_at": RESPONSES_CREATED_AT,
         "status": "in_progress",
@@ -151,23 +146,23 @@ fn responses_tool_stream(tool: &str, arguments: &str) -> String {
         "output": [],
     });
     let item = json!({
-        "id": ITEM_ID,
+        "id": format!("item_behavior_{turn}"),
         "type": "function_call",
-        "call_id": CALL_ID,
+        "call_id": call_id,
         "name": tool,
         "arguments": "",
         "status": "in_progress",
     });
     let completed_item = json!({
-        "id": ITEM_ID,
+        "id": format!("item_behavior_{turn}"),
         "type": "function_call",
-        "call_id": CALL_ID,
+        "call_id": call_id,
         "name": tool,
         "arguments": arguments,
         "status": "completed",
     });
     let terminal = json!({
-        "id": "resp_behavior_1",
+        "id": format!("resp_behavior_{turn}"),
         "object": "response",
         "created_at": RESPONSES_CREATED_AT,
         "status": "completed",
@@ -200,7 +195,7 @@ fn responses_tool_stream(tool: &str, arguments: &str) -> String {
                 "type": "response.function_call_arguments.delta",
                 "sequence_number": 2,
                 "output_index": 0,
-                "item_id": ITEM_ID,
+                "item_id": format!("item_behavior_{turn}"),
                 "delta": first,
             })
         ),
@@ -210,7 +205,7 @@ fn responses_tool_stream(tool: &str, arguments: &str) -> String {
                 "type": "response.function_call_arguments.delta",
                 "sequence_number": 3,
                 "output_index": 0,
-                "item_id": ITEM_ID,
+                "item_id": format!("item_behavior_{turn}"),
                 "delta": second,
             })
         ),
@@ -220,7 +215,7 @@ fn responses_tool_stream(tool: &str, arguments: &str) -> String {
                 "type": "response.function_call_arguments.done",
                 "sequence_number": 4,
                 "output_index": 0,
-                "item_id": ITEM_ID,
+                "item_id": format!("item_behavior_{turn}"),
                 "name": tool,
                 "arguments": arguments,
             })
@@ -251,7 +246,7 @@ fn responses_final_stream() -> String {
         "content": [{ "type": "output_text", "text": FINAL_TEXT }],
     });
     let terminal = json!({
-        "id": "resp_behavior_2",
+        "id": "resp_behavior_final",
         "object": "response",
         "created_at": RESPONSES_CREATED_AT,
         "status": "completed",
@@ -269,7 +264,7 @@ fn responses_final_stream() -> String {
                 "type": "response.created",
                 "sequence_number": 0,
                 "response": {
-                    "id": "resp_behavior_2",
+                    "id": "resp_behavior_final",
                     "object": "response",
                     "created_at": RESPONSES_CREATED_AT,
                     "status": "in_progress",
@@ -354,7 +349,7 @@ fn responses_final_stream() -> String {
     body
 }
 
-fn messages_tool_stream(tool: &str, arguments: &str) -> String {
+fn messages_tool_stream(turn: usize, call_id: &str, tool: &str, arguments: &str) -> String {
     let split = arguments.len().saturating_div(2);
     let (first, second) = arguments.split_at(split);
     let mut body = String::new();
@@ -366,7 +361,7 @@ fn messages_tool_stream(tool: &str, arguments: &str) -> String {
             json!({
                 "type": "message_start",
                 "message": {
-                    "id": "msg_behavior_1",
+                    "id": format!("msg_behavior_{turn}"),
                     "type": "message",
                     "role": "assistant",
                     "model": "test-model",
@@ -384,7 +379,7 @@ fn messages_tool_stream(tool: &str, arguments: &str) -> String {
                 "index": 0,
                 "content_block": {
                     "type": "tool_use",
-                    "id": CALL_ID,
+                    "id": call_id,
                     "name": tool,
                     "input": {},
                 },
@@ -434,7 +429,7 @@ fn messages_final_stream() -> String {
             json!({
                 "type": "message_start",
                 "message": {
-                    "id": "msg_behavior_2",
+                    "id": "msg_behavior_final",
                     "type": "message",
                     "role": "assistant",
                     "model": "test-model",
@@ -496,13 +491,13 @@ fn first_tool_name(body: &Value) -> Option<String> {
         })
 }
 
-fn has_matching_tool_result(protocol: Protocol, body: &Value) -> bool {
+fn has_matching_tool_result(protocol: Protocol, body: &Value, call: &str, marker: &str) -> bool {
     match protocol {
         Protocol::Responses => body["input"].as_array().is_some_and(|items| {
             items.iter().any(|item| {
                 item["type"] == "function_call_output"
-                    && item["call_id"] == CALL_ID
-                    && output_has_marker(&item["output"], "input_text")
+                    && item["call_id"] == call
+                    && output_has_marker(&item["output"], "input_text", marker)
             })
         }),
         Protocol::Messages => body["messages"].as_array().is_some_and(|messages| {
@@ -511,9 +506,9 @@ fn has_matching_tool_result(protocol: Protocol, body: &Value) -> bool {
                     && message["content"].as_array().is_some_and(|blocks| {
                         blocks.iter().any(|block| {
                             block["type"] == "tool_result"
-                                && block["tool_use_id"] == CALL_ID
+                                && block["tool_use_id"] == call
                                 && block["is_error"] != true
-                                && output_has_marker(&block["content"], "text")
+                                && output_has_marker(&block["content"], "text", marker)
                         })
                     })
             })
@@ -521,10 +516,10 @@ fn has_matching_tool_result(protocol: Protocol, body: &Value) -> bool {
     }
 }
 
-fn output_has_marker(output: &Value, text_block_type: &str) -> bool {
+fn output_has_marker(output: &Value, text_block_type: &str, marker: &str) -> bool {
     let has_marker = |text: &str| {
-        text.trim() == TOOL_MARKER
-            || serde_json::from_str::<Value>(text).is_ok_and(|value| value["marker"] == TOOL_MARKER)
+        text.trim() == marker
+            || serde_json::from_str::<Value>(text).is_ok_and(|value| value["marker"] == marker)
     };
     if let Some(text) = output.as_str() {
         return has_marker(text);
@@ -592,9 +587,19 @@ mod tests {
             ],
         });
 
-        assert!(!has_matching_tool_result(Protocol::Responses, &body));
+        assert!(!has_matching_tool_result(
+            Protocol::Responses,
+            &body,
+            CALL_ID,
+            TOOL_MARKER
+        ));
         body["input"][2]["call_id"] = json!(CALL_ID);
-        assert!(has_matching_tool_result(Protocol::Responses, &body));
+        assert!(has_matching_tool_result(
+            Protocol::Responses,
+            &body,
+            CALL_ID,
+            TOOL_MARKER
+        ));
     }
 
     /// UT for Messages tool result matching.
@@ -610,8 +615,18 @@ mod tests {
             ],
         });
 
-        assert!(!has_matching_tool_result(Protocol::Messages, &body));
+        assert!(!has_matching_tool_result(
+            Protocol::Messages,
+            &body,
+            CALL_ID,
+            TOOL_MARKER
+        ));
         body["messages"][1]["content"][1]["tool_use_id"] = json!(CALL_ID);
-        assert!(has_matching_tool_result(Protocol::Messages, &body));
+        assert!(has_matching_tool_result(
+            Protocol::Messages,
+            &body,
+            CALL_ID,
+            TOOL_MARKER
+        ));
     }
 }

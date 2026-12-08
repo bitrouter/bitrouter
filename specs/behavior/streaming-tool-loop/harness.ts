@@ -1,4 +1,9 @@
-import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
+import { randomBytes } from "node:crypto";
+import { provision, observeHttp, closeObserver } from "./executions-fixture";
+import { spawn, type ChildProcessByStdio } from "node:child_process";
+import type { Readable } from "node:stream";
+
+type BehaviorChild = ChildProcessByStdio<null, Readable, Readable>;
 import { createServer } from "node:net";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { readFileSync } from "node:fs";
@@ -8,6 +13,7 @@ import { fileURLToPath } from "node:url";
 
 export const CALL_ID = "call_behavior_1";
 export const TOOL_MARKER = "BITROUTER_BEHAVIOR_TOOL_OK";
+export const SECOND_MARKER = "BITROUTER_SECOND_TOOL_OK";
 export const FINAL_TEXT = "BITROUTER_BEHAVIOR_OK";
 
 export type Protocol = "responses" | "messages";
@@ -53,7 +59,7 @@ function parseLine(line: string): CapturedLine {
   }
 }
 
-function forwardOutput(child: ChildProcessWithoutNullStreams, name: string) {
+function forwardOutput(child: BehaviorChild, name: string) {
   const collector = new LineCollector();
   child.stdout.on("data", (chunk: Buffer) => {
     for (const line of collector.push(chunk)) {
@@ -69,7 +75,7 @@ function forwardOutput(child: ChildProcessWithoutNullStreams, name: string) {
 function waitForLine(
   collector: LineCollector,
   prefix: string,
-  child: ChildProcessWithoutNullStreams,
+  child: BehaviorChild,
   timeoutMs: number,
 ): Promise<CapturedLine> {
   return new Promise((resolvePromise, reject) => {
@@ -92,7 +98,9 @@ function waitForLine(
       child.off("exit", exit);
     };
     const check = () => {
-      const found = collector.lines.find((line) => line.line.startsWith(prefix));
+      const found = collector.lines.find((line) =>
+        line.line.startsWith(prefix),
+      );
       if (!found) return;
       cleanup();
       resolvePromise(found);
@@ -132,9 +140,9 @@ function piEntrypoint(): string {
   );
   // Pi exports dist/index.js and keeps its package.json private.
   const packagePath = resolve(dirname(modulePath), "../package.json");
-  const packageJson = JSON.parse(
-    readFileSync(packagePath, "utf8"),
-  ) as { bin?: { pi?: string } };
+  const packageJson = JSON.parse(readFileSync(packagePath, "utf8")) as {
+    bin?: { pi?: string };
+  };
   const entrypoint = packageJson.bin?.pi;
   if (!entrypoint) throw new Error("Pi package has no pi executable");
   return resolve(dirname(packagePath), entrypoint);
@@ -152,17 +160,15 @@ async function freePort(): Promise<number> {
         return;
       }
       const port = address.port;
-      server.close((error) =>
-        error ? reject(error) : resolvePromise(port),
-      );
+      server.close((error) => (error ? reject(error) : resolvePromise(port)));
     });
   });
 }
 
-async function waitHealthy(endpoint: string, child: ChildProcessWithoutNullStreams) {
+async function waitHealthy(endpoint: string, child: BehaviorChild) {
   const deadline = Date.now() + 30_000;
   while (Date.now() < deadline) {
-    if (child.exitCode !== null) {
+    if (child.exitCode !== null || child.signalCode !== null) {
       throw new Error(`bitrouter exited before readiness (${child.exitCode})`);
     }
     try {
@@ -177,7 +183,140 @@ async function waitHealthy(endpoint: string, child: ChildProcessWithoutNullStrea
 }
 
 function delay(milliseconds: number): Promise<void> {
-  return new Promise((resolvePromise) => setTimeout(resolvePromise, milliseconds));
+  return new Promise((resolvePromise) =>
+    setTimeout(resolvePromise, milliseconds),
+  );
+}
+
+type Observer = Awaited<ReturnType<typeof observeHttp>>;
+
+class Serving {
+  constructor(
+    readonly endpoint: string,
+    readonly key: string,
+    readonly children: BehaviorChild[],
+    readonly upstream: string,
+    readonly chain?: {
+      executions: Observer;
+      native: Observer;
+      deployment: string;
+    },
+  ) {}
+
+  static async start(
+    root: string,
+    protocol: Protocol,
+    model: string,
+    providerUrl: string,
+    secret: string,
+    chained: boolean,
+  ) {
+    const children: BehaviorChild[] = [];
+    const spawnCore = (args: string[], extra: NodeJS.ProcessEnv = {}) => {
+      const child = spawn(bitrouterBinary(), args, {
+        cwd: root,
+        env: { ...cleanEnvironment(root), ...extra },
+        stdio: ["ignore", "pipe", "pipe"],
+      });
+      children.push(child);
+      forwardOutput(child, "core");
+      return child;
+    };
+    const port = await freePort();
+    const endpoint = "http://127.0.0.1:" + port;
+    const control = await freePort();
+    const admin = randomBytes(32).toString("hex");
+    const config = {
+      inherit_defaults: false,
+      registry: { enabled: false },
+      database: { url: "sqlite://bitrouter.db?mode=rwc" },
+      server: {
+        listen: "127.0.0.1:" + port,
+        skip_auth: !chained,
+        control_socket: "control.sock",
+      },
+      ...(chained
+        ? {
+            control: {
+              enabled: true,
+              listen: "127.0.0.1:" + control,
+              credentials: [
+                {
+                  id: "test-admin",
+                  token_env: "BEHAVIOR_ADMIN",
+                  scopes: ["control:tenancy"],
+                },
+              ],
+            },
+            tenancy: { enabled: true, wrapping_key_env: "BEHAVIOR_WRAP" },
+          }
+        : {
+            providers: {
+              behavior: {
+                api_base: providerUrl,
+                api_key: "${BEHAVIOR_PROVIDER_KEY}",
+                api_protocol: [{ "*": protocol }],
+                models: [{ id: model }],
+              },
+            },
+          }),
+    };
+    const path = join(root, "core.json");
+    await writeFile(path, JSON.stringify(config));
+    let observation: Observer | undefined;
+    let native: Observer | undefined;
+    try {
+      const core = spawnCore(["serve", "--config", path], {
+        BEHAVIOR_ADMIN: admin,
+        BEHAVIOR_WRAP: randomBytes(32).toString("base64"),
+        BEHAVIOR_PROVIDER_KEY: secret,
+      });
+      await waitHealthy(endpoint, core);
+      if (!chained)
+        return new Serving(endpoint, "local-placeholder", children, endpoint);
+      const { token, deployment } = await provision(
+        "http://127.0.0.1:" + control,
+        admin,
+        protocol,
+        model,
+        providerUrl,
+        secret,
+      );
+      observation = await observeHttp(endpoint);
+      const listen = "127.0.0.1:" + (await freePort());
+      const relay = spawnCore([
+        "relay",
+        "--upstream",
+        observation.url,
+        "--deployment",
+        deployment,
+        "--listen",
+        listen,
+      ]);
+      await waitHealthy("http://" + listen, relay);
+      native = await observeHttp("http://" + listen);
+      return new Serving(native.url, token, children, endpoint, {
+        executions: observation,
+        native,
+        deployment,
+      });
+    } catch (error) {
+      await Promise.all(children.map(stopChild));
+      if (observation) await closeObserver(observation.server);
+      if (native) await closeObserver(native.server);
+      throw error;
+    }
+  }
+
+  async dispose() {
+    await Promise.all(this.children.map(stopChild));
+    if (this.chain)
+      await Promise.all(
+        [this.chain.native, this.chain.executions].map((observer) =>
+          closeObserver(observer.server),
+        ),
+      );
+  }
 }
 
 export class BehaviorRun {
@@ -188,112 +327,92 @@ export class BehaviorRun {
     readonly workspace: string,
     readonly inbound: Protocol,
     readonly outbound: Protocol,
-    readonly bitrouter: ChildProcessWithoutNullStreams,
-    readonly upstream: ChildProcessWithoutNullStreams,
+    readonly serving: Serving,
+    readonly upstream: BehaviorChild,
     readonly upstreamLines: LineCollector,
   ) {}
 
   static async start(
     inbound: Protocol,
     outbound: Protocol,
+    chained = false,
   ): Promise<BehaviorRun> {
     const root = await mkdtemp(join(tmpdir(), "bitrouter-behavior-"));
     const workspace = join(root, "workspace");
     const agentDir = join(root, "pi-agent");
-    await mkdir(workspace, { recursive: true });
-    await mkdir(agentDir, { recursive: true });
-    await writeFile(join(workspace, "fixture.txt"), `${TOOL_MARKER}\n`);
-
-    const upstream = spawn(
-      upstreamBinary(),
-      ["--protocol", outbound, "--model", "test-model"],
-      {
-        cwd: root,
-        env: cleanEnvironment(root),
-        stdio: ["ignore", "pipe", "pipe"],
-      },
-    );
-    const upstreamLines = forwardOutput(upstream, "upstream");
-    const readyLine = await waitForLine(upstreamLines, "READY ", upstream, 15_000);
-    const upstreamReady = readyLine.json as MockReady;
-    if (!upstreamReady?.uri) throw new Error("mock upstream omitted its URI");
-
-    const port = await freePort();
-    const endpoint = `http://127.0.0.1:${port}`;
-    const configPath = join(root, "bitrouter.yaml");
-    const config = [
-      "inherit_defaults: false",
-      "registry:",
-      "  enabled: false",
-      "server:",
-      `  listen: 127.0.0.1:${port}`,
-      "  skip_auth: true",
-      "  control_socket: control.sock",
-      "database:",
-      "  url: 'sqlite://bitrouter.db?mode=rwc'",
-      "providers:",
-      "  behavior:",
-      `    api_base: '${upstreamReady.uri}'`,
-      "    api_key: fixture",
-      "    api_protocol:",
-      `      - '*': ${outbound}`,
-      "    models:",
-      "      - id: test-model",
-      "",
-    ].join("\n");
-    await writeFile(configPath, config);
-
-    const bitrouter = spawn(
-      bitrouterBinary(),
-      ["serve", "--config", configPath],
-      {
-        cwd: root,
-        env: cleanEnvironment(root),
-        stdio: ["ignore", "pipe", "pipe"],
-      },
-    );
-    forwardOutput(bitrouter, "bitrouter");
+    let upstream: BehaviorChild | undefined;
+    let serving: Serving | undefined;
     try {
-      await waitHealthy(endpoint, bitrouter);
+      await mkdir(workspace, { recursive: true });
+      await mkdir(agentDir, { recursive: true });
+      await writeFile(join(workspace, "fixture.txt"), `${TOOL_MARKER}\n`);
+
+      await writeFile(join(workspace, "second.txt"), SECOND_MARKER);
+      upstream = spawn(
+        upstreamBinary(),
+        ["--protocol", outbound, "--model", "test-model"],
+        {
+          cwd: root,
+          env: cleanEnvironment(root),
+          stdio: ["ignore", "pipe", "pipe"],
+        },
+      );
+      const upstreamLines = forwardOutput(upstream, "upstream");
+      const readyLine = await waitForLine(
+        upstreamLines,
+        "READY ",
+        upstream,
+        15_000,
+      );
+      const upstreamReady = readyLine.json as MockReady;
+      if (!upstreamReady?.uri) throw new Error("mock upstream omitted its URI");
+
+      serving = await Serving.start(
+        root,
+        outbound,
+        "test-model",
+        upstreamReady.uri,
+        "fixture",
+        chained,
+      );
+      const endpoint = serving.endpoint;
+      await writeFile(
+        join(agentDir, "models.json"),
+        `${JSON.stringify(
+          {
+            providers: {
+              "bitrouter-behavior": {
+                baseUrl: inbound === "responses" ? `${endpoint}/v1` : endpoint,
+                api:
+                  inbound === "responses"
+                    ? "openai-responses"
+                    : "anthropic-messages",
+                apiKey: serving.key,
+                models: [{ id: "test-model", name: "Behavior fixture" }],
+              },
+            },
+          },
+          null,
+          2,
+        )}\n`,
+      );
+
+      return new BehaviorRun(
+        root,
+        endpoint,
+        agentDir,
+        workspace,
+        inbound,
+        outbound,
+        serving,
+        upstream,
+        upstreamLines,
+      );
     } catch (error) {
-      bitrouter.kill("SIGKILL");
-      upstream.kill("SIGKILL");
+      await Promise.all([serving?.dispose(), upstream && stopChild(upstream)]);
       await rm(root, { recursive: true, force: true });
       throw error;
     }
-
-    await writeFile(
-      join(agentDir, "models.json"),
-      `${JSON.stringify(
-        {
-          providers: {
-            "bitrouter-behavior": {
-              baseUrl: inbound === "responses" ? `${endpoint}/v1` : endpoint,
-              api:
-                inbound === "responses"
-                  ? "openai-responses"
-                  : "anthropic-messages",
-              apiKey: "local-placeholder",
-              models: [{ id: "test-model", name: "Behavior fixture" }],
-            },
-          },
-        },
-        null,
-        2,
-      )}\n`,
-    );
-
-    return new BehaviorRun(
-      root,
-      endpoint,
-      agentDir,
-      workspace,
-      inbound,
-      outbound,
-      bitrouter,
-      upstream,
-      upstreamLines,
-    );
   }
 
   requests(): unknown[] {
@@ -336,7 +455,7 @@ export class BehaviorRun {
         "--no-context-files",
         "--no-mcp",
         "--offline",
-        "Read fixture.txt and then finish.",
+        "Read fixture.txt, then read second.txt in the next turn, then finish.",
       ],
       {
         cwd: this.workspace,
@@ -379,19 +498,20 @@ export class BehaviorRun {
     const settled = [...events]
       .reverse()
       .find((event) => event.type === "agent_settled");
-    const assistant = [...events]
-      .reverse()
-      .find((event) => {
-        const message = event.message as Record<string, unknown> | undefined;
-        return event.type === "message_end" && message?.role === "assistant";
-      });
+    const assistant = [...events].reverse().find((event) => {
+      const message = event.message as Record<string, unknown> | undefined;
+      return event.type === "message_end" && message?.role === "assistant";
+    });
     const tools = events.filter((event) =>
       ["tool_execution_start", "tool_execution_end"].includes(
         String(event.type),
       ),
     );
     if (!settled) throw new Error(`Pi did not settle.\nstderr:\n${stderr}`);
-    if (!assistant) throw new Error(`Pi did not emit an assistant message.\nstderr:\n${stderr}`);
+    if (!assistant)
+      throw new Error(
+        `Pi did not emit an assistant message.\nstderr:\n${stderr}`,
+      );
     return {
       settled,
       assistant: assistant.message as Record<string, unknown>,
@@ -416,28 +536,38 @@ export class BehaviorRun {
       this.inbound === "responses"
         ? createOpenAI({
             baseURL: `${this.endpoint}/v1`,
-            apiKey: "local-placeholder",
+            apiKey: this.serving.key,
           }).responses("test-model")
         : createAnthropic({
             baseURL: `${this.endpoint}/v1`,
-            apiKey: "local-placeholder",
+            apiKey: this.serving.key,
           }).messages("test-model");
     const result = streamText({
       model,
       maxRetries: 0,
-      stopWhen: isStepCount(2),
+      stopWhen: isStepCount(3),
       tools: {
         read_fixture: tool({
           description: "Return the behavior fixture marker.",
-          inputSchema: jsonSchema<Record<string, never>>({
+          inputSchema: jsonSchema<{ path: string }>({
             type: "object",
-            properties: {},
+            properties: {
+              path: { type: "string", enum: ["fixture.txt", "second.txt"] },
+            },
+            required: ["path"],
             additionalProperties: false,
           }),
-          execute: async () => ({ marker: TOOL_MARKER }),
+          execute: async ({ path }) => {
+            if (path !== "fixture.txt" && path !== "second.txt")
+              throw new Error("invalid fixture path");
+            return {
+              marker: readFileSync(join(this.workspace, path), "utf8").trim(),
+            };
+          },
         }),
       },
-      prompt: "Read the fixture and then finish.",
+      prompt:
+        "Read fixture.txt, then read second.txt in the next turn, then finish.",
     });
     for await (const part of result.fullStream) {
       if (part.type === "error") throw part.error;
@@ -450,7 +580,7 @@ export class BehaviorRun {
   }
 
   async dispose(): Promise<void> {
-    await Promise.all([stopChild(this.bitrouter), stopChild(this.upstream)]);
+    await Promise.all([this.serving.dispose(), stopChild(this.upstream)]);
     await rm(this.root, { recursive: true, force: true });
   }
 }
@@ -482,7 +612,7 @@ function cleanEnvironment(home: string): NodeJS.ProcessEnv {
 }
 
 const LIVE_MODEL = "deepseek-flash";
-const LIVE_RESULT = "BITROUTER_LIVE_OK";
+const LIVE_INPUT = "live-input.txt";
 
 export class LiveBehaviorRun {
   private constructor(
@@ -491,59 +621,39 @@ export class LiveBehaviorRun {
     readonly agentDir: string,
     readonly workspace: string,
     readonly inbound: Protocol,
-    readonly bitrouter: ChildProcessWithoutNullStreams,
+    readonly serving: Serving,
   ) {}
 
-  static async start(inbound: Protocol): Promise<LiveBehaviorRun> {
+  static async start(
+    inbound: Protocol,
+    chained = false,
+  ): Promise<LiveBehaviorRun> {
     const apiKey = requiredEnvironment("DEEPSEEK_BEHAVIOR_API_KEY");
     const root = await mkdtemp(join(tmpdir(), "bitrouter-behavior-live-"));
     const workspace = join(root, "workspace");
     const agentDir = join(root, "pi-agent");
-    await mkdir(workspace, { recursive: true });
-    await mkdir(agentDir, { recursive: true });
-
-    const port = await freePort();
-    const endpoint = `http://127.0.0.1:${port}`;
-    const baseUrl =
-      inbound === "responses"
-        ? "https://api.deepseek.com"
-        : "https://api.deepseek.com/anthropic/v1";
-    const configPath = join(root, "bitrouter.yaml");
-    await writeFile(
-      configPath,
-      [
-        "inherit_defaults: false",
-        "registry:",
-        "  enabled: false",
-        "server:",
-        `  listen: 127.0.0.1:${port}`,
-        "  skip_auth: true",
-        "  control_socket: control.sock",
-        "database:",
-        "  url: 'sqlite://bitrouter.db?mode=rwc'",
-        "providers:",
-        "  deepseek:",
-        `    api_base: ${JSON.stringify(baseUrl)}`,
-        "    api_key: ${DEEPSEEK_BEHAVIOR_API_KEY}",
-        "    api_protocol:",
-        `      - '*': ${inbound}`,
-        "    models:",
-        `      - id: ${LIVE_MODEL}`,
-        "",
-      ].join("\n"),
-    );
-    const bitrouter = spawn(
-      bitrouterBinary(),
-      ["serve", "--config", configPath],
-      {
-        cwd: root,
-        env: { ...cleanEnvironment(root), DEEPSEEK_BEHAVIOR_API_KEY: apiKey },
-        stdio: ["ignore", "pipe", "pipe"],
-      },
-    );
-    forwardOutput(bitrouter, "bitrouter-live");
+    let serving: Serving | undefined;
     try {
-      await waitHealthy(endpoint, bitrouter);
+      await mkdir(workspace, { recursive: true });
+      await mkdir(agentDir, { recursive: true });
+
+      await writeFile(
+        join(workspace, LIVE_INPUT),
+        randomBytes(16).toString("hex"),
+      );
+      const baseUrl =
+        inbound === "responses"
+          ? "https://api.deepseek.com"
+          : "https://api.deepseek.com/anthropic/v1";
+      serving = await Serving.start(
+        root,
+        inbound,
+        LIVE_MODEL,
+        baseUrl,
+        apiKey,
+        chained,
+      );
+      const endpoint = serving.endpoint;
       await writeFile(
         join(agentDir, "models.json"),
         `${JSON.stringify(
@@ -555,7 +665,7 @@ export class LiveBehaviorRun {
                   inbound === "responses"
                     ? "openai-responses"
                     : "anthropic-messages",
-                apiKey: "local-placeholder",
+                apiKey: serving.key,
                 models: [{ id: LIVE_MODEL, name: "DeepSeek Flash" }],
               },
             },
@@ -564,19 +674,19 @@ export class LiveBehaviorRun {
           2,
         )}\n`,
       );
+      return new LiveBehaviorRun(
+        root,
+        endpoint,
+        agentDir,
+        workspace,
+        inbound,
+        serving,
+      );
     } catch (error) {
-      bitrouter.kill("SIGKILL");
+      await serving?.dispose();
       await rm(root, { recursive: true, force: true });
       throw error;
     }
-    return new LiveBehaviorRun(
-      root,
-      endpoint,
-      agentDir,
-      workspace,
-      inbound,
-      bitrouter,
-    );
   }
 
   async runPi(): Promise<{
@@ -597,7 +707,7 @@ export class LiveBehaviorRun {
         "--model",
         LIVE_MODEL,
         "--tools",
-        "write",
+        "read,write",
         "--no-approve",
         "--no-extensions",
         "--no-skills",
@@ -605,7 +715,7 @@ export class LiveBehaviorRun {
         "--no-context-files",
         "--no-mcp",
         "--offline",
-        `Use the write tool to create live-result.txt containing exactly ${LIVE_RESULT}. Do not use any other tool. Then finish.`,
+        "First use read to read live-input.txt. Wait for its result. Then use write to create live-result.txt containing exactly that value. After the write succeeds, finish.",
       ],
       {
         cwd: this.workspace,
@@ -644,12 +754,10 @@ export class LiveBehaviorRun {
     const settled = [...events]
       .reverse()
       .find((event) => event.type === "agent_settled");
-    const assistant = [...events]
-      .reverse()
-      .find((event) => {
-        const message = event.message as Record<string, unknown> | undefined;
-        return event.type === "message_end" && message?.role === "assistant";
-      });
+    const assistant = [...events].reverse().find((event) => {
+      const message = event.message as Record<string, unknown> | undefined;
+      return event.type === "message_end" && message?.role === "assistant";
+    });
     if (!settled || !assistant) {
       throw new Error(`Pi live run did not settle: ${stderr}`);
     }
@@ -657,13 +765,15 @@ export class LiveBehaviorRun {
       settled,
       assistant: assistant.message as Record<string, unknown>,
       tools: events.filter((event) =>
-        ["tool_execution_start", "tool_execution_end"].includes(String(event.type)),
+        ["tool_execution_start", "tool_execution_end"].includes(
+          String(event.type),
+        ),
       ),
       stderr,
     };
   }
 
-  async runAiSdk(): Promise<{ text: string; finishReason: string }> {
+  async runAiSdk() {
     const { streamText, tool, jsonSchema, isStepCount } = await import("ai");
     const { createOpenAI } = await import("@ai-sdk/openai");
     const { createAnthropic } = await import("@ai-sdk/anthropic");
@@ -671,11 +781,11 @@ export class LiveBehaviorRun {
       this.inbound === "responses"
         ? createOpenAI({
             baseURL: `${this.endpoint}/v1`,
-            apiKey: "local-placeholder",
+            apiKey: this.serving.key,
           }).responses(LIVE_MODEL)
         : createAnthropic({
             baseURL: `${this.endpoint}/v1`,
-            apiKey: "local-placeholder",
+            apiKey: this.serving.key,
           }).messages(LIVE_MODEL);
     const result = streamText({
       model,
@@ -684,10 +794,25 @@ export class LiveBehaviorRun {
       // Use stateless tool history without provider-owned reasoning items.
       providerOptions:
         this.inbound === "responses"
-          ? { openai: { store: false, forceReasoning: true, reasoningEffort: "none" } }
+          ? {
+              openai: {
+                store: false,
+                forceReasoning: true,
+                reasoningEffort: "none",
+              },
+            }
           : undefined,
       stopWhen: isStepCount(4),
       tools: {
+        read_marker: tool({
+          description: "Read the value needed by write_result.",
+          inputSchema: jsonSchema<Record<string, never>>({
+            type: "object",
+            properties: {},
+            additionalProperties: false,
+          }),
+          execute: async () => this.marker(),
+        }),
         write_result: tool({
           description: "Write the requested result file.",
           inputSchema: jsonSchema<{ content: string }>({
@@ -702,7 +827,8 @@ export class LiveBehaviorRun {
           },
         }),
       },
-      prompt: `Call write_result exactly once with content ${LIVE_RESULT}, then finish.`,
+      prompt:
+        "First call read_marker. Wait for its result. In the next turn call write_result with that exact content. After it succeeds, finish.",
     });
     for await (const part of result.fullStream) {
       if (part.type === "error") throw part.error;
@@ -710,7 +836,14 @@ export class LiveBehaviorRun {
     return {
       text: await result.text,
       finishReason: await result.finishReason,
+      toolSteps: (await result.steps).map((step) =>
+        step.toolResults.map((tool) => tool.toolName),
+      ),
     };
+  }
+
+  marker(): string {
+    return readFileSync(join(this.workspace, LIVE_INPUT), "utf8");
   }
 
   result(): string {
@@ -718,13 +851,13 @@ export class LiveBehaviorRun {
   }
 
   async dispose(): Promise<void> {
-    await stopChild(this.bitrouter);
+    await this.serving.dispose();
     await rm(this.root, { recursive: true, force: true });
   }
 }
 
 function waitChild(
-  child: ChildProcessWithoutNullStreams,
+  child: BehaviorChild,
   timeoutMs: number,
 ): Promise<number | null> {
   return new Promise((resolvePromise, reject) => {
@@ -743,8 +876,8 @@ function waitChild(
   });
 }
 
-async function stopChild(child: ChildProcessWithoutNullStreams): Promise<void> {
-  if (child.exitCode !== null) return;
+async function stopChild(child: BehaviorChild): Promise<void> {
+  if (child.exitCode !== null || child.signalCode !== null) return;
   child.kill("SIGTERM");
   const exited = await Promise.race([
     new Promise<boolean>((resolvePromise) =>

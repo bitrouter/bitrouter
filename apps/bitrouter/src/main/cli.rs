@@ -98,6 +98,18 @@ impl From<AfterSetup> for crate::onboarding::AfterAction {
 
 #[derive(Subcommand)]
 enum Command {
+    /// Serve native inference using each caller's credential on an Executions upstream.
+    Relay {
+        /// Fixed HTTP(S) endpoint of the upstream Core.
+        #[arg(long)]
+        upstream: String,
+        /// Pin every execution to this published deployment reference.
+        #[arg(long)]
+        deployment: Option<String>,
+        /// Local HTTP listening address.
+        #[arg(long, default_value = "127.0.0.1:4356")]
+        listen: std::net::SocketAddr,
+    },
     /// Report this executable's compiled features, profile and source identity.
     BuildInfo,
     /// Manage tenant configuration over explicit HTTP or inspect local DB evidence.
@@ -969,6 +981,11 @@ async fn run(cli: Cli, output: &crate::output::Output) -> Result<()> {
 
     match command {
         Command::Tenancy { action } => tenancy::run(&action, cli.context.as_deref(), output).await,
+        Command::Relay {
+            upstream,
+            listen,
+            deployment,
+        } => crate::gateway::execution_relay::serve(&upstream, listen, deployment).await,
         Command::BuildInfo => {
             output.emit(&crate::output::reports::artifact::BuildInfo {
                 product: env!("CARGO_PKG_NAME"),

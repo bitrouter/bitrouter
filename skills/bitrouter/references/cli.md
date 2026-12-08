@@ -7,6 +7,7 @@ Use `bitrouter build-info` or `bro build-info` to identify the installed build.
 | Operation | Entry point |
 | --- | --- |
 | Configure and start a gateway | `bitrouter init`, `bitrouter serve` |
+| Serve native inference from an Executions upstream | `bitrouter relay --upstream URL [--deployment REF] [--listen HOST:PORT]` |
 | Inspect providers, routes, requests and service status | `bitrouter providers`, `bitrouter route`, `bitrouter requests`, `bitrouter status` |
 | Manage model Policy, Eval and tenant configuration | `bitrouter policy`, `bitrouter eval`, `bitrouter tenancy` |
 | Inspect or install BRO's local gateway companion | `bro core status`, `bro core install`, `bro core update` |
@@ -22,6 +23,13 @@ BRO reads the origin from `BITROUTER_ENDPOINT` and the client credential from
 `BITROUTER_API_KEY`. Keep provider credentials in the gateway environment.
 Approval, cancellation and resumption use the thread, turn and request IDs
 emitted by BRO.
+
+The relay listens on `127.0.0.1:4356` by default. Point native clients at
+that listener and give them an upstream tenant access credential. The inner
+Core holds the provider credential. Omit `--deployment` to resolve the model
+through its active route, or use a reference returned by Control to pin each
+call. Read the receipt on the inner Core with the response's
+`bitrouter-execution-id` and an authorized credential.
 
 ## Tenant configuration
 
