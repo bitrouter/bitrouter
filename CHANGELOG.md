@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **Executions `beta.3` receipt usage.** The Executions contract moves to
+  `executions/1.0.0-beta.3`. Each attempt's `usage` adds `cache_write_tokens`
+  (part of `uncached_input_tokens`), `reasoning_tokens` (part of
+  `output_tokens`), `web_search_requests`, `media_input_tokens` and
+  `media_output_tokens`, each null when the provider does not report it.
+  Beta.2 requests are refused, and strict beta.2 readers cannot decode beta.3
+  receipts, so upgrade clients and the gateway together. Stored executions and
+  their IDs carry over. [Executions](specs/protocol/executions/README.md#usage-counts)
+
 ## [1.0.0-beta.2]
 
 ### Gateway core and BRO

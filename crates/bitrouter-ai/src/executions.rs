@@ -37,13 +37,13 @@ pub const PATH: &str = "v1beta/executions";
 
 tagged_beta! {
     /// The exact version implemented by these wire types.
-    SPEC_VERSION = "executions/1.0.0-beta.2";
+    SPEC_VERSION = "executions/1.0.0-beta.3";
     /// The supported wire version. Other beta versions fail deserialization.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
     pub enum Version {
         /// Unified execution and evidence contract.
         #[default]
-        Beta2
+        Beta3
     }
 }
 
@@ -396,6 +396,7 @@ impl Receipt {
                     && !attempt.deployment.is_empty()
                     && attempts.insert(attempt.attempt_id.as_str())
                     && attempt.finish_matches()
+                    && attempt.usage.as_ref().is_none_or(Usage::subsets_match)
             })
             && (self.state != Outcome::Succeeded
                 || self
@@ -537,21 +538,48 @@ pub enum UsageSource {
 
 strict_strings!(UsageSource, "provider" => Provider, "measured" => Measured);
 
-/// Disjoint input buckets and output usage. Null denotes unavailable evidence.
+/// Disjoint input buckets and output usage, with the provider's reported
+/// subsets and add-on quantities. Null denotes unavailable evidence.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Usage {
     /// Metering provenance.
     pub source: UsageSource,
-    /// Input tokens excluding cache reads.
+    /// Input tokens excluding cache reads, including cache writes.
     #[serde(deserialize_with = "crate::tenancy::number::nullable_full_integer")]
     pub uncached_input_tokens: Option<u64>,
     /// Input tokens read from the prompt cache.
     #[serde(deserialize_with = "crate::tenancy::number::nullable_full_integer")]
     pub cached_input_tokens: Option<u64>,
-    /// Output tokens.
+    /// The part of `uncached_input_tokens` written to the prompt cache.
+    #[serde(deserialize_with = "crate::tenancy::number::nullable_full_integer")]
+    pub cache_write_tokens: Option<u64>,
+    /// Output tokens, including reasoning.
     #[serde(deserialize_with = "crate::tenancy::number::nullable_full_integer")]
     pub output_tokens: Option<u64>,
+    /// The part of `output_tokens` spent on reasoning.
+    #[serde(deserialize_with = "crate::tenancy::number::nullable_full_integer")]
+    pub reasoning_tokens: Option<u64>,
+    /// Provider-executed web search requests.
+    #[serde(deserialize_with = "crate::tenancy::number::nullable_full_integer")]
+    pub web_search_requests: Option<u64>,
+    /// Audio and image input tokens, part of the input total.
+    #[serde(deserialize_with = "crate::tenancy::number::nullable_full_integer")]
+    pub media_input_tokens: Option<u64>,
+    /// Audio and image output tokens, part of `output_tokens`.
+    #[serde(deserialize_with = "crate::tenancy::number::nullable_full_integer")]
+    pub media_output_tokens: Option<u64>,
+}
+
+impl Usage {
+    /// A reported subset never exceeds its reported total.
+    fn subsets_match(&self) -> bool {
+        let within = |part: Option<u64>, total: Option<u64>| {
+            part.zip(total).is_none_or(|(part, total)| part <= total)
+        };
+        within(self.cache_write_tokens, self.uncached_input_tokens)
+            && within(self.reasoning_tokens, self.output_tokens)
+    }
 }
 
 /// The value used to mark the actual native terminal output.
@@ -829,8 +857,9 @@ mod tests {
     #[test]
     fn version_is_an_exact_string() {
         for version in [
-            r#"{"executions/1.0.0-beta.2":null}"#,
-            r#""executions/1.0.0-beta.3""#,
+            r#"{"executions/1.0.0-beta.3":null}"#,
+            r#""executions/1.0.0-beta.4""#,
+            r#""executions/1.0.0-beta.2""#,
             r#""executions/1.0.0-beta.1""#,
             "null",
         ] {
@@ -853,20 +882,30 @@ mod tests {
     #[test]
     fn receipt_counts_are_exact_and_required() -> Result<(), serde_json::Error> {
         let usage: Usage = serde_json::from_str(
-            r#"{"source":"provider","uncached_input_tokens":1e0,"cached_input_tokens":0.0,"output_tokens":18446744073709551615}"#,
+            r#"{"source":"provider","uncached_input_tokens":1e0,"cached_input_tokens":0.0,"cache_write_tokens":1,"output_tokens":18446744073709551615,"reasoning_tokens":null,"web_search_requests":0,"media_input_tokens":null,"media_output_tokens":null}"#,
         )?;
         assert_eq!(usage.uncached_input_tokens, Some(1));
         assert_eq!(usage.cached_input_tokens, Some(0));
+        assert_eq!(usage.cache_write_tokens, Some(1));
         assert_eq!(usage.output_tokens, Some(u64::MAX));
-        assert!(
-            serde_json::from_str::<Usage>(
-                r#"{"source":"provider","uncached_input_tokens":null,"output_tokens":0}"#
-            )
-            .is_err()
-        );
+        assert_eq!(usage.reasoning_tokens, None);
+        assert_eq!(usage.web_search_requests, Some(0));
+        assert!(usage.subsets_match());
+        // Every count is required; a beta.2 usage object is not a beta.3 one.
+        for beta2 in [
+            r#"{"source":"provider","uncached_input_tokens":null,"output_tokens":0}"#,
+            r#"{"source":"provider","uncached_input_tokens":1,"cached_input_tokens":0,"output_tokens":0}"#,
+        ] {
+            assert!(serde_json::from_str::<Usage>(beta2).is_err());
+        }
         assert!(serde_json::from_str::<Usage>(
-            r#"{"source":"provider","uncached_input_tokens":null,"cached_input_tokens":null,"output_tokens":1.00000000000000000001}"#
+            r#"{"source":"provider","uncached_input_tokens":null,"cached_input_tokens":null,"cache_write_tokens":null,"output_tokens":1.00000000000000000001,"reasoning_tokens":null,"web_search_requests":null,"media_input_tokens":null,"media_output_tokens":null}"#
         ).is_err());
+        // A cache write is part of the uncached input, reasoning part of output.
+        let over: Usage = serde_json::from_str(
+            r#"{"source":"provider","uncached_input_tokens":2,"cached_input_tokens":5,"cache_write_tokens":3,"output_tokens":4,"reasoning_tokens":4,"web_search_requests":null,"media_input_tokens":null,"media_output_tokens":null}"#,
+        )?;
+        assert!(!over.subsets_match());
         Ok(())
     }
 

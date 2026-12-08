@@ -19,7 +19,7 @@ fn submission(h: &Harness) -> Result<Submission> {
 
 fn submission_for(h: &Harness, protocol: &str) -> Result<Submission> {
     Ok(serde_json::from_value(json!({
-        "spec_version": "executions/1.0.0-beta.2",
+        "spec_version": "executions/1.0.0-beta.3",
         "routing": {"policy": h.revision.revision_id},
         "input": {"protocol": protocol, "body": h.request}
     }))?)
