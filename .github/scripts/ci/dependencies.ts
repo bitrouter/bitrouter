@@ -26,20 +26,20 @@ function reject(list: string, pattern: RegExp, message: string) {
 const noDefault = ["--no-default-features"];
 const all = ["--all-features"];
 
+function checkProfiles() {
+  for (const features of JSON.parse(env("FEATURES")) as string[]) {
+    const args = ["check", "--locked", "-p", "bitrouter", ...noDefault, "--features", features];
+    // Dev dependencies can unify extra features, so check the binary independently first.
+    run("cargo", [...args, "--bin", "bitrouter"]);
+    run("cargo", [...args, "--all-targets"]);
+  }
+}
+
 function production() {
   const profiles: string[] = JSON.parse(env("FEATURES"));
   for (const features of profiles) {
     const enabled = new Set(features.split(","));
     const flags = [...noDefault, "--features", features];
-    run("cargo", [
-      "check",
-      "--locked",
-      "-p",
-      "bitrouter",
-      ...flags,
-      "--bin",
-      "bitrouter",
-    ]);
     const list = tree("bitrouter", flags);
     if (!features) reject(list, /^h2 v/, "minimal HTTP/1 gateway pulled h2");
     reject(list, /^agent-client-protocol\S* v/, "service feature pulled ACP");
@@ -138,6 +138,7 @@ function libraries() {
   );
 }
 tasks({
+  "check-profiles": checkProfiles,
   production,
   gateway,
   libraries,

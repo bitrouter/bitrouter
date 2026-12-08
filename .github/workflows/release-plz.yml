@@ -66,10 +66,8 @@ jobs:
   release-plz-pr:
     name: Release-plz PR
     runs-on: ubuntu-latest
-    needs: [release-pr-evidence, release-plz-release]
-    if: >-
-      !cancelled() && needs.release-pr-evidence.result == 'success' &&
-      (needs.release-plz-release.result == 'success' || needs.release-pr-evidence.outputs.ready == 'false')
+    needs: release-pr-evidence
+    if: needs.release-pr-evidence.outputs.ready == 'false'
     permissions:
       contents: write
       pull-requests: write

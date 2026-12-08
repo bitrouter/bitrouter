@@ -1,4 +1,5 @@
 import { spawnSync } from "node:child_process";
+import { rustChecks } from "./crates";
 import { env, setOutput, tasks } from "./process";
 
 const crossProduct = new Set([
@@ -68,27 +69,35 @@ function select() {
       : null;
   const paths =
     diff?.status === 0 ? diff.stdout.split("\0").filter(Boolean) : null;
+  const { crates, gatewayBuild } = rustChecks(paths);
+  setOutput("check-crates", JSON.stringify(crates));
+  setOutput("gateway-build", gatewayBuild);
   for (const [key, value] of Object.entries(selection(paths)))
     setOutput(key, value);
 }
 
 type Result = { result: string; outputs?: Record<string, string> };
-export function checkResults(needs: Record<string, Result>) {
-  const paths = needs.changes?.outputs;
+function selectedJobs(changes?: Result) {
+  // Only trusted release PRs skip the changes job in ci.yml.
+  if (changes?.result === "skipped") return ["build-gateway-features"];
+  const paths = changes?.outputs;
   if (
     !paths ||
-    !["bro", "gateway", "shared", "registry"].every((k) =>
+    !["bro", "gateway", "shared", "registry", "gateway-build"].every((k) =>
       ["true", "false"].includes(paths[k]),
     )
   )
     throw new Error("Missing CI path selection");
-  const required = ["changes", "repository-hygiene", "fmt", "agent-plugin"];
+  const crates = JSON.parse(paths["check-crates"]);
+  if (!Array.isArray(crates)) throw new Error("Invalid Cargo check selection");
+  const required = ["changes", "fmt", "agent-plugin"];
+  if (crates.length) required.push("check-crates");
+  if (paths["gateway-build"] === "true") required.push("build-gateway-features");
   if (paths.bro === "true" || paths.gateway === "true")
     required.push("clippy", "msrv", "doc", "doctest");
   if (paths.bro === "true") required.push("test-bro");
   if (paths.gateway === "true")
     required.push(
-      "build-gateway-features",
       "build-gateway",
       "build-bro-companion",
       "test-gateway",
@@ -98,6 +107,11 @@ export function checkResults(needs: Record<string, Result>) {
     required.push("test-libraries", "feature-isolation", "sdk-public-api");
   if (paths.gateway === "true" || paths.registry === "true")
     required.push("dist");
+  return required;
+}
+
+export function checkResults(needs: Record<string, Result>) {
+  const required = ["repository-hygiene", ...selectedJobs(needs.changes)];
   const failed = new Set(
     required.filter((job) => needs[job]?.result !== "success"),
   );
