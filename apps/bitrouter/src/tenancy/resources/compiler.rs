@@ -563,8 +563,9 @@ pub(super) fn configuration_routes_with_operation(
             .charge(envelope)
             .map_err(|_| ErrorCode::CapacityExceeded)?;
         if let Some(operation) = operation {
-            // Covers the cloned projection plus the two inserted default
-            // keys/values; replacement may consume less, never more.
+            // Covers the cloned projection plus any inserted default keys and
+            // values (none without generation defaults); replacement may
+            // consume less, never more.
             let defaults = match &document.generation_defaults {
                 Some(defaults) => super::manifest::bounded_bytes(
                     &(

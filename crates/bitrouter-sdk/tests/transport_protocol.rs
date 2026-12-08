@@ -39,7 +39,7 @@ async fn auto_and_http1_only_use_http1_on_cleartext_for_gateway_and_control() ->
             vec![
                 Some(server::json(json!({"status":"ok"}))?),
                 Some(server::json(
-                    json!({"spec_version":"control/1.0.0-beta.1","action_descriptors":{},"server_version":"test","tenancy":{"installation_id":"installation-a","installation_admin":true,"upstream_credential_provisioning":false}}),
+                    json!({"spec_version":"control/1.0.0-beta.2","action_descriptors":{},"server_version":"test","tenancy":{"installation_id":"installation-a","installation_admin":true,"upstream_credential_provisioning":false}}),
                 )?),
             ],
         )

@@ -46,7 +46,7 @@ async fn call<T: DeserializeOwned>(
                 .header("bitrouter-installation-id", installation.as_str())
                 .header("content-type", "application/json")
                 .body(Body::from(serde_json::to_vec(&Write {
-                    spec_version: Version::Beta1,
+                    spec_version: Version::Beta2,
                     input: body,
                 })?))?,
         )

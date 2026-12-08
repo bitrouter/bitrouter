@@ -1,6 +1,6 @@
 # Control HTTP API
 
-Status: **proposed, `control/1.0.0-beta.1`**.
+Status: **proposed, `control/1.0.0-beta.2`**.
 
 Control is the authenticated management interface of a BitRouter installation.
 It uses a separate listener and explicit management credentials. Inference and
@@ -26,7 +26,7 @@ carry `Cache-Control: no-store`.
 | POST | `/reload` | Submit a guarded host reload |
 | GET | `/operations/{request_id}?instance={instance}` | Read a reload result within the original credential and process scope |
 
-Discovery returns `spec_version: "control/1.0.0-beta.1"`. Clients MUST reject
+Discovery returns `spec_version: "control/1.0.0-beta.2"`. Clients MUST reject
 discovery with a missing or unsupported version before dispatching a control
 action. An action descriptor supplies its HTTP method, absolute path, input/output
 JSON schemas and required scope. Its integer version identifies the installed
@@ -71,7 +71,7 @@ JSON errors use this envelope.
 
 ```json
 {
-  "spec_version": "control/1.0.0-beta.1",
+  "spec_version": "control/1.0.0-beta.2",
   "error": {
     "code": "scope_denied",
     "message": "required control scope is not granted"
@@ -144,7 +144,7 @@ permission, resource scope and expiry.
 
 The following paths are relative to `/v1beta/control`.
 Except for upstream credential writes and exact resource revocation, tenant
-writes use `{"spec_version":"control/1.0.0-beta.1","input":{...}}`. The
+writes use `{"spec_version":"control/1.0.0-beta.2","input":{...}}`. The
 [wire schema](wire.schema.json) defines the envelopes and upstream credential
 commands. Command inputs retain the immutable identity and comparison fields
 in their underlying [tenancy DTOs](../../../crates/bitrouter-ai/src/tenancy).
@@ -214,7 +214,10 @@ A configuration's `generation_defaults` is required and nullable, like
 `policy`. An object `{max_output_tokens, temperature}` fills only the output
 limit and temperature that a request omits; explicit request values win.
 `null` means Core supplies neither: an omitted value stays omitted, and the
-provider applies its own protocol default. A deployment that forwards a
+provider applies its own protocol default. One exception: the Messages
+protocol requires `max_tokens`, so a request that reaches a Messages provider
+without an output limit is sent with `max_tokens: 4096`, Core's protocol
+fallback. Temperature stays omitted there too. A deployment that forwards a
 caller's native body exactly, such as Executions targets for a service that
 merges its own presets, publishes `"generation_defaults": null`. The choice is
 part of the immutable configuration revision. Existing revisions keep their
