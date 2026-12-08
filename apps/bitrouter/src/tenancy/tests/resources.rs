@@ -8,6 +8,8 @@ use sea_orm::{ConnectionTrait, DatabaseBackend, Statement};
 use std::sync::Arc;
 
 mod admission;
+#[cfg(unix)]
+mod deployment_defaults;
 mod model_policy;
 #[cfg(unix)]
 mod native_catalog;

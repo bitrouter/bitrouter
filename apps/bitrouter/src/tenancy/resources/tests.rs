@@ -371,7 +371,9 @@ async fn configuration_ciphertext_binds_full_ids_revision_document_and_dependenc
     )?;
     let compiled = compile(&resources, &db, &doc).await?;
     let mut changed = doc.clone();
-    changed.generation_defaults.temperature = 1.0;
+    if let Some(defaults) = changed.generation_defaults.as_mut() {
+        defaults.temperature = 1.0;
+    }
     assert!(decrypt(&resources, &changed, &compiled).is_err());
     let tenant: TenantId = "tenant".to_owned().try_into()?;
     let revision: RevisionId = "different-revision".to_owned().try_into()?;

@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Configurations without generation defaults.** A tenant configuration,
+  including a Control deployment publication, may set
+  `"generation_defaults": null`. Core then fills no omitted output limit or
+  temperature, so a deployment forwards the caller's native body as sent.
+  [Control](specs/protocol/control/README.md#deployments)
+
 ## [1.0.0-beta.2]
 
 ### Gateway core and BRO

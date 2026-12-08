@@ -210,6 +210,16 @@ a null configuration policy and Eval publication disabled. Profiling and
 routing rules come from the retained route. Publication persists the
 configuration and opaque target references in one authority transaction.
 
+A configuration's `generation_defaults` is required and nullable, like
+`policy`. An object `{max_output_tokens, temperature}` fills only the output
+limit and temperature that a request omits; explicit request values win.
+`null` means Core supplies neither: an omitted value stays omitted, and the
+provider applies its own protocol default. A deployment that forwards a
+caller's native body exactly, such as Executions targets for a service that
+merges its own presets, publishes `"generation_defaults": null`. The choice is
+part of the immutable configuration revision. Existing revisions keep their
+object and its bytes. A reader of configuration revisions must accept `null`.
+
 Submit the returned `deployment_refs` as `routing.targets` in
 `PUT /v1beta/executions/{execution_id}` with a tenant execution credential.
 Set the native request's `model` to the published route ID. See the
@@ -246,7 +256,7 @@ routes authorized by its current binding.
 
 Project ID: `control`
 
-Coverage: [Rust contract checks](../../../crates/bitrouter-ai/tests/control_contracts.rs).
+Coverage: [Rust contract checks](../../../crates/bitrouter-ai/tests/control_contracts.rs) and [a deployment without generation defaults](../../../apps/bitrouter/src/tenancy/tests/resources/deployment_defaults.rs).
 
 ## Version compatibility
 

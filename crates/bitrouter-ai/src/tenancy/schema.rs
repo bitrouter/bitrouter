@@ -81,7 +81,7 @@ contracts! {
     Configuration => "/$defs/Configuration", ConfigurationPut => "/$defs/ConfigurationPut",
     ConfigurationRevision => "/$defs/ConfigurationRevision", Activation => "/$defs/Activation",
     ActiveRevision => "/$defs/ActiveRevision",
-    GenerationDefaults => "/$defs/Configuration/properties/generation_defaults",
+    GenerationDefaults => "/$defs/GenerationDefaults",
     Limits => "/$defs/Configuration/properties/limits",
     Mutation => "/$defs/Mutation", OperationResult => "/$defs/OperationResult",
     OperationStatus => "/$defs/OperationResult/properties/status", Error => "/$defs/Error",

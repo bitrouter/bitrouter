@@ -56,7 +56,11 @@ fn provider(calls: Arc<AtomicUsize>) -> axum::Router {
 }
 
 /// Submit, read to EOF, and check the inline receipt against `GET`.
-async fn run(client: &GatewayClient, id: &str, submission: &Submission) -> Result<Receipt> {
+pub(super) async fn run(
+    client: &GatewayClient,
+    id: &str,
+    submission: &Submission,
+) -> Result<Receipt> {
     let Submitted::Opened(mut stream) = client.put_execution(id, submission, None).await? else {
         anyhow::bail!("expected a new execution");
     };
@@ -81,10 +85,13 @@ async fn run(client: &GatewayClient, id: &str, submission: &Submission) -> Resul
     }
 }
 
-async fn with_published_target(
+/// Publish a two-target Chat deployment through Control, adjusting its
+/// configuration with `configure`, then run `check` against its targets.
+pub(super) async fn with_published_target(
     config: crate::config::tenancy::TenancyConfig,
     router: axum::Router,
     streaming: bool,
+    configure: impl FnOnce(&mut bitrouter_ai::tenancy::configuration::ConfigurationPut),
     check: impl AsyncFnOnce(&GatewayClient, &Submission, &[String]) -> Result<()>,
 ) -> Result<()> {
     let home = tempfile::tempdir()?;
@@ -160,6 +167,7 @@ async fn with_published_target(
     };
     let mut configuration = fixture.configuration_input("publish-pinned")?;
     configuration.document.routes = vec![route_ref];
+    configure(&mut configuration);
     let published = control
         .publish_deployment(
             &fixture.tenant,
@@ -234,6 +242,7 @@ async fn control_published_target_attributes_failures_with_one_send() -> Result<
         config,
         provider(calls.clone()),
         true,
+        |_| {},
         async |client, submission, deployments| {
             for (id, expected) in [
                 ("pinned-header-stall", Some(FailureClass::UpstreamStall)),
@@ -315,6 +324,7 @@ async fn pinned_json_body_timeout_recovers_failed_receipt_without_resending() ->
         config,
         router,
         false,
+        |_| {},
         async |client, submission, deployments| {
             let mut with_fallback = submission.clone();
             with_fallback.routing = Some(Routing::Targets {

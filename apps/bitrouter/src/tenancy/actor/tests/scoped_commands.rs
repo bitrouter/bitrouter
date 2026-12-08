@@ -147,10 +147,10 @@ fn configuration(fixture: &Fixture, operation: &str) -> Result<ConfigurationPut>
         document: Configuration {
             routes: Vec::new(),
             policy: None,
-            generation_defaults: GenerationDefaults {
+            generation_defaults: Some(GenerationDefaults {
                 max_output_tokens: 1024,
                 temperature: 0.0,
-            },
+            }),
             eval_publication: false,
             limits: Limits {
                 active_executions: 1,

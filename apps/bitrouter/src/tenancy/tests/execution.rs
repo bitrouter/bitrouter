@@ -142,7 +142,9 @@ async fn draft_with_policy(
     if let Some(policy) = policy {
         input.document.policy = Some(policy);
     }
-    input.document.generation_defaults.max_output_tokens = tokens;
+    if let Some(defaults) = input.document.generation_defaults.as_mut() {
+        defaults.max_output_tokens = tokens;
+    }
     input.document.limits.active_executions = 4;
     input.document.limits.queued_work = 4;
     match fixture
