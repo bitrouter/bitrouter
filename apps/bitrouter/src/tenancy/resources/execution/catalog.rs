@@ -477,10 +477,10 @@ impl Catalog {
             document: Configuration {
                 routes: vec![root.route.reference.clone()],
                 policy: None,
-                generation_defaults: GenerationDefaults {
+                generation_defaults: Some(GenerationDefaults {
                     max_output_tokens: 0,
                     temperature: 1.0,
-                },
+                }),
                 eval_publication: false,
                 limits: Limits {
                     active_executions: 0,

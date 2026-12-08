@@ -308,7 +308,7 @@ or `--socket`. Authentication, capability, and transport errors never fall back
 to the client's router configuration or database.
 
 Capabilities determine what the selected server can answer. The client requires
-the supported `control/1.0.0-beta.1` discovery version and validates action shapes;
+the supported `control/1.0.0-beta.2` discovery version and validates action shapes;
 an older unversioned Control server requires a matching client or a server upgrade.
 Upgrading a client does not enable actions the server does not advertise. Remote ACP and native harness execution remain
 unavailable. Agent checks, MCP diagnostics, login, config editing, and service

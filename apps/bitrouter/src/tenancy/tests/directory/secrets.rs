@@ -26,7 +26,7 @@ async fn directory_does_not_project_resource_ciphertext_or_operation_payloads() 
             &fixture.tenant,
             &"secret-slot".try_into()?,
             &CredentialPut {
-                spec_version: Version::Beta1,
+                spec_version: Version::Beta2,
                 operation_id: "directory-secret-operation".try_into()?,
                 installation_id: fixture.installation.clone(),
                 expected_revision: None,

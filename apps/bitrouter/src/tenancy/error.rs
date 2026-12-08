@@ -84,7 +84,7 @@ impl From<Failure> for crate::remote_control::ControlError {
         Self::with_body(
             status,
             ErrorEnvelope {
-                spec_version: Version::Beta1,
+                spec_version: Version::Beta2,
                 operation_id: error.operation_id,
                 error: ErrorBody {
                     code,
