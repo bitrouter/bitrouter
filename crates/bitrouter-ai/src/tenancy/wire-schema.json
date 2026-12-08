@@ -374,24 +374,14 @@
           ]
         },
         "generation_defaults": {
-          "type": "object",
-          "properties": {
-            "max_output_tokens": {
-              "type": "integer",
-              "minimum": 0,
-              "maximum": 1000000
+          "anyOf": [
+            {
+              "$ref": "#/$defs/GenerationDefaults"
             },
-            "temperature": {
-              "type": "number",
-              "minimum": 0,
-              "maximum": 2
+            {
+              "type": "null"
             }
-          },
-          "required": [
-            "max_output_tokens",
-            "temperature"
-          ],
-          "additionalProperties": false
+          ]
         },
         "limits": {
           "type": "object",
@@ -443,6 +433,26 @@
           }
         }
       ]
+    },
+    "GenerationDefaults": {
+      "type": "object",
+      "properties": {
+        "max_output_tokens": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000000
+        },
+        "temperature": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 2
+        }
+      },
+      "required": [
+        "max_output_tokens",
+        "temperature"
+      ],
+      "additionalProperties": false
     },
     "ConfigurationPut": {
       "type": "object",

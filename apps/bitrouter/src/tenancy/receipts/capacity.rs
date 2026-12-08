@@ -283,7 +283,11 @@ impl Accounting {
         self.totals = next;
         Ok(())
     }
-    #[cfg(any(test, feature = "otel-http", feature = "otel-grpc"))]
+    #[cfg(any(
+        all(test, unix, feature = "db-postgres"),
+        feature = "otel-http",
+        feature = "otel-grpc"
+    ))]
     pub fn physical_write_reserved(&self) -> u64 {
         self.physical_write_reserved
     }

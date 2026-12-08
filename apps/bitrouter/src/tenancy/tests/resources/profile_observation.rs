@@ -178,7 +178,7 @@ fn http_request(fixture: &Fixture, input: &Request) -> Result<HttpRequest<Body>>
         .header("bitrouter-installation-id", fixture.installation.as_str())
         .header("content-type", "application/json")
         .body(Body::from(serde_json::to_vec(&Write {
-            spec_version: Version::Beta1,
+            spec_version: Version::Beta2,
             input,
         })?))?)
 }

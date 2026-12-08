@@ -7,8 +7,36 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **Control `beta.2`.** The Control contract moves to `control/1.0.0-beta.2`
+  because its closed configuration grammar now accepts null generation
+  defaults. Clients and the gateway check the exact beta at discovery, so a
+  beta.1 client stops before any action instead of failing to decode a
+  response. Upgrade the SDK, the `bitrouter` CLI and any Control client with
+  the gateway. Stored configurations, operations and their IDs carry over; the
+  version is not part of stored data or operation replay.
+  [Control](specs/protocol/control/README.md)
+- **Breaking Rust API: `Configuration.generation_defaults` is optional.** In
+  `bitrouter-ai`, `tenancy::configuration::Configuration::generation_defaults`
+  changes from `GenerationDefaults` to `Option<GenerationDefaults>`. Wrap an
+  existing value in `Some(..)`; `None` serializes as `null`.
+- **No downgrade after publishing without defaults.** At startup the gateway
+  decodes every retained configuration revision and operation response,
+  including inactive history, and revisions are immutable. Once a
+  configuration with `"generation_defaults": null` exists, an older binary
+  refuses to start. To roll back, restore a database backup taken before the
+  upgrade.
+
 ### Added
 
+- **Configurations without generation defaults.** A tenant configuration,
+  including a Control deployment publication, may set
+  `"generation_defaults": null`. Core then fills no omitted output limit or
+  temperature, so a deployment forwards the caller's native body as sent. A
+  Messages provider still receives Core's `max_tokens: 4096` fallback when the
+  request has no output limit, because that protocol requires one.
+  [Control](specs/protocol/control/README.md#deployments)
 - **Delegated Executions recovery.** An audit reader issued for the submitting
   principal can now fence that principal's executions as well as read them,
   including after the submitting credential is revoked or the tenant is

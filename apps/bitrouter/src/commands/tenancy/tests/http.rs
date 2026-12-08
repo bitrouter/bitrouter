@@ -132,11 +132,11 @@ fn applied(operation: &str) -> Value {
 }
 
 fn report(result: Value) -> Value {
-    json!({"spec_version":"control/1.0.0-beta.1", "result":result})
+    json!({"spec_version":"control/1.0.0-beta.2", "result":result})
 }
 
 fn write(input: Value) -> Value {
-    json!({"spec_version":"control/1.0.0-beta.1", "input":input})
+    json!({"spec_version":"control/1.0.0-beta.2", "input":input})
 }
 
 #[tokio::test]
@@ -146,7 +146,7 @@ async fn parsed_commands_preserve_body_cas_and_get_installation_without_hidden_r
     let input = write_json(directory.path(), "draft.json", &draft())?;
     let activate = write_json(directory.path(), "activation.json", &activation())?;
     let caps = json!({
-        "spec_version":"control/1.0.0-beta.1", "server_version":"fixture", "server_instance_id":"boot-1",
+        "spec_version":"control/1.0.0-beta.2", "server_version":"fixture", "server_instance_id":"boot-1",
         "scopes":[], "action_descriptors":{}, "resources":{}, "limits":{},
         "tenancy":{"installation_id":"install-A","installation_admin":true,"upstream_credential_provisioning":false}
     });
@@ -235,7 +235,7 @@ async fn parsed_commands_preserve_body_cas_and_get_installation_without_hidden_r
             ensure!(serde_json::to_value(&completion.report)? == caps);
             let human =
                 String::from_utf8(Output::new(Format::Human).render_to_vec(&completion.report))?;
-            ensure!(human.contains("control/1.0.0-beta.1") && human.contains("install-A"));
+            ensure!(human.contains("control/1.0.0-beta.2") && human.contains("install-A"));
         }
         ensure!(completion.recovery.is_some() == matches!(index, 1 | 3));
     }
@@ -341,7 +341,7 @@ async fn activation_conflict_is_not_rebased_or_retried_and_read_identity_is_chec
     let mut wrong = configuration();
     wrong["tenant_id"] = json!("Tenant-B");
     let server = Server::new(vec![
-        (StatusCode::CONFLICT, json!({"spec_version":"control/1.0.0-beta.1","operation_id":"activate-1","error":{"code":"revision_conflict","message":"SECRET_SENTINEL"}})),
+        (StatusCode::CONFLICT, json!({"spec_version":"control/1.0.0-beta.2","operation_id":"activate-1","error":{"code":"revision_conflict","message":"SECRET_SENTINEL"}})),
         (StatusCode::OK, report(wrong)),
     ]).await?;
     let action = Action::Configuration {

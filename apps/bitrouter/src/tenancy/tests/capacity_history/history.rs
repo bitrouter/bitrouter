@@ -472,7 +472,7 @@ pub(super) async fn exercise(
                 h.fixture.tenant, reader.credential_id
             ),
             &bitrouter_ai::control::Write {
-                spec_version: bitrouter_ai::control::Version::Beta1,
+                spec_version: bitrouter_ai::control::Version::Beta2,
                 input: &revoke,
             },
         )
