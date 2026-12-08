@@ -111,7 +111,7 @@ async fn read(auth: &Auth, request: Request, at: Instant) -> Result<Vec<u8>, Fai
     drop(bytes);
     let snapshot = read.sample(&request).await?;
     read.finish(&bitrouter_ai::control::Report {
-        spec_version: bitrouter_ai::control::Version::Beta1,
+        spec_version: bitrouter_ai::control::Version::Beta2,
         result: snapshot,
     })
 }

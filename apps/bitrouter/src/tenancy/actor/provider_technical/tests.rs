@@ -155,7 +155,7 @@ impl State {
         }
     }
 
-    #[cfg(unix)]
+    #[cfg(all(unix, any(feature = "otel-http", feature = "otel-grpc")))]
     pub(in crate::tenancy) fn hold(&self, point: Point) -> anyhow::Result<Arc<Gate>> {
         let gate = Arc::new(Gate {
             point,
@@ -229,7 +229,7 @@ impl State {
         }
         self.changed.notify_waiters();
     }
-    #[cfg(unix)]
+    #[cfg(all(unix, any(feature = "otel-http", feature = "otel-grpc")))]
     pub(in crate::tenancy) async fn wait(&self, id: &ExecutionId) -> anyhow::Result<()> {
         loop {
             let changed = self.changed.notified();

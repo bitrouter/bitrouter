@@ -56,7 +56,11 @@ fn provider(calls: Arc<AtomicUsize>) -> axum::Router {
 }
 
 /// Submit, read to EOF, and check the inline receipt against `GET`.
-async fn run(client: &GatewayClient, id: &str, submission: &Submission) -> Result<Receipt> {
+pub(super) async fn run(
+    client: &GatewayClient,
+    id: &str,
+    submission: &Submission,
+) -> Result<Receipt> {
     let Submitted::Opened(mut stream) = client.put_execution(id, submission, None).await? else {
         anyhow::bail!("expected a new execution");
     };
@@ -81,12 +85,18 @@ async fn run(client: &GatewayClient, id: &str, submission: &Submission) -> Resul
     }
 }
 
-async fn with_published_target(
+/// Publish a two-target `protocol` deployment through Control, whose provider
+/// speaks the same protocol, adjusting its configuration with `configure`,
+/// then run `check` against its targets with a native `protocol` request.
+pub(super) async fn with_published_target(
     config: crate::config::tenancy::TenancyConfig,
     router: axum::Router,
+    protocol: bitrouter_ai::tenancy::ordered::GenerationProtocol,
     streaming: bool,
+    configure: impl FnOnce(&mut bitrouter_ai::tenancy::configuration::ConfigurationPut),
     check: impl AsyncFnOnce(&GatewayClient, &Submission, &[String]) -> Result<()>,
 ) -> Result<()> {
+    let wire = serde_json::to_value(protocol)?;
     let home = tempfile::tempdir()?;
     let fixture = owned_fixture(home.path(), &config).await?;
     let token = "o".repeat(32);
@@ -104,7 +114,7 @@ async fn with_published_target(
             &fixture.tenant,
             &slot,
             &CredentialPut {
-                spec_version: Version::Beta1,
+                spec_version: Version::Beta2,
                 installation_id: fixture.installation.clone(),
                 operation_id: "create-slot".try_into()?,
                 expected_revision: None,
@@ -134,7 +144,7 @@ async fn with_published_target(
                 expected_revision: None,
                 definition: Definition::Route {
                     routing: serde_json::json!({
-                        "providers": {"mock": {"api_base": upstream_base, "api_protocol": [{"*": "chat_completions"}], "models": [{"id": "model-a"}, {"id": "model-b"}]}},
+                        "providers": {"mock": {"api_base": upstream_base, "api_protocol": [{"*": wire}], "models": [{"id": "model-a"}, {"id": "model-b"}]}},
                         "models": {"pinned-chain": {"strategy": "priority", "endpoints": [
                             {"provider":"mock","service_id":"model-a"},
                             {"provider":"mock","service_id":"model-b"}
@@ -160,13 +170,14 @@ async fn with_published_target(
     };
     let mut configuration = fixture.configuration_input("publish-pinned")?;
     configuration.document.routes = vec![route_ref];
+    configure(&mut configuration);
     let published = control
         .publish_deployment(
             &fixture.tenant,
             &route_id,
             &bitrouter_ai::control::deployment::DeploymentPut {
                 configuration,
-                protocol: bitrouter_ai::tenancy::ordered::GenerationProtocol::ChatCompletions,
+                protocol,
             },
         )
         .await?;
@@ -209,7 +220,7 @@ async fn with_published_target(
     let submission: Submission = serde_json::from_value(serde_json::json!({
         "spec_version": "executions/1.0.0-beta.3",
         "routing": {"targets": [first]},
-        "input": {"protocol": "chat_completions", "body": {
+        "input": {"protocol": wire, "body": {
             "model": route_id,
             "messages": [{"role": "user", "content": "hello"}],
             "stream": streaming
@@ -233,7 +244,9 @@ async fn control_published_target_attributes_failures_with_one_send() -> Result<
     with_published_target(
         config,
         provider(calls.clone()),
+        bitrouter_ai::tenancy::ordered::GenerationProtocol::ChatCompletions,
         true,
+        |_| {},
         async |client, submission, deployments| {
             for (id, expected) in [
                 ("pinned-header-stall", Some(FailureClass::UpstreamStall)),
@@ -314,7 +327,9 @@ async fn pinned_json_body_timeout_recovers_failed_receipt_without_resending() ->
     with_published_target(
         config,
         router,
+        bitrouter_ai::tenancy::ordered::GenerationProtocol::ChatCompletions,
         false,
+        |_| {},
         async |client, submission, deployments| {
             let mut with_fallback = submission.clone();
             with_fallback.routing = Some(Routing::Targets {

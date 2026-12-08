@@ -8,6 +8,8 @@ use sea_orm::{ConnectionTrait, DatabaseBackend, Statement};
 use std::sync::Arc;
 
 mod admission;
+#[cfg(unix)]
+mod deployment_defaults;
 mod model_policy;
 #[cfg(unix)]
 mod native_catalog;
@@ -674,7 +676,7 @@ async fn control_upstream_credentials_publish_rotate_and_revoke_exact_revisions(
     ensure!(tenancy.upstream_credential_provisioning && capabilities.action_descriptors.is_empty());
     let id: ResourceId = "slot".try_into()?;
     let mut write = CredentialPut {
-        spec_version: Version::Beta1,
+        spec_version: Version::Beta2,
         installation_id: fixture.installation.clone(),
         operation_id: "create-slot".try_into()?,
         expected_revision: None,
@@ -748,7 +750,7 @@ async fn control_upstream_credentials_publish_rotate_and_revoke_exact_revisions(
         .await?;
     ensure!(!status.revoked && status.head_revision == Some(current.clone()));
     let revoke = CredentialRevoke {
-        spec_version: Version::Beta1,
+        spec_version: Version::Beta2,
         installation_id: fixture.installation.clone(),
         operation_id: "revoke-old-slot".try_into()?,
         expected_authority_revision: status.authority_revision,
@@ -764,7 +766,7 @@ async fn control_upstream_credentials_publish_rotate_and_revoke_exact_revisions(
     let pool = format!("{endpoint}/v1beta/control/pools/provider-pool/upstream-credentials");
     let pool_slot = format!("{pool}/pool-slot");
     let pool_write = CredentialPut {
-        spec_version: Version::Beta1,
+        spec_version: Version::Beta2,
         installation_id: fixture.installation.clone(),
         operation_id: "create-pool-slot".try_into()?,
         expected_revision: None,
@@ -1020,7 +1022,7 @@ async fn control_upstream_credentials_publish_rotate_and_revoke_exact_revisions(
                         &id,
                         &current,
                         &CredentialRevoke {
-                            spec_version: Version::Beta1,
+                            spec_version: Version::Beta2,
                             installation_id: fixture.installation.clone(),
                             operation_id: "revoke-deployed-slot".try_into()?,
                             expected_authority_revision: status.authority_revision,

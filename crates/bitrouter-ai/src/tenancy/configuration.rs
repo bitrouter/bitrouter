@@ -68,8 +68,10 @@ pub struct Configuration {
     /// Optional exact policy reference. Omission is invalid; null means none.
     #[serde(deserialize_with = "nullable")]
     pub policy: Option<ResourceRef>,
-    /// Generation defaults for this revision.
-    pub generation_defaults: GenerationDefaults,
+    /// Generation defaults for this revision. Omission is invalid; null means
+    /// Core supplies no output limit or temperature the request omitted.
+    #[serde(deserialize_with = "nullable")]
+    pub generation_defaults: Option<GenerationDefaults>,
     /// Publish evaluation subjects for executions bound to this revision.
     pub eval_publication: bool,
     /// Requested technical admission limits.
@@ -171,9 +173,11 @@ impl Validate for Configuration {
             )?;
         }
         require(
-            self.generation_defaults.max_output_tokens <= 1_000_000
-                && self.generation_defaults.temperature.is_finite()
-                && (0.0..=2.0).contains(&self.generation_defaults.temperature),
+            self.generation_defaults.as_ref().is_none_or(|defaults| {
+                defaults.max_output_tokens <= 1_000_000
+                    && defaults.temperature.is_finite()
+                    && (0.0..=2.0).contains(&defaults.temperature)
+            }),
             "generation bounds",
         )?;
         require(

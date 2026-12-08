@@ -120,7 +120,7 @@ async fn acceptance() -> Result<()> {
     }
 
     let capabilities = operator.capabilities().await?;
-    ensure!(capabilities.spec_version == Version::Beta1);
+    ensure!(capabilities.spec_version == Version::Beta2);
     ensure!(capabilities.scopes == [ControlScope::Read]);
     ensure!(
         capabilities

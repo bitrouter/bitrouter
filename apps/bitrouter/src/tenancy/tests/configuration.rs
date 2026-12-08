@@ -8,10 +8,10 @@ fn empty_document() -> Configuration {
     Configuration {
         routes: vec![],
         policy: None,
-        generation_defaults: GenerationDefaults {
+        generation_defaults: Some(GenerationDefaults {
             max_output_tokens: 1024,
             temperature: 0.0,
-        },
+        }),
         eval_publication: false,
         limits: Limits {
             active_executions: 1,
@@ -117,7 +117,9 @@ async fn configuration_get_authenticates_public_metadata_before_returning_it() -
                 .map_err(failure)?,
         )?;
         let mut document = revision.document;
-        document.generation_defaults.temperature = 1.0;
+        if let Some(defaults) = document.generation_defaults.as_mut() {
+            defaults.temperature = 1.0;
+        }
         let replacement = if changed_field == "document_json" {
             serde_json::to_string(&document)?
         } else {
@@ -544,7 +546,9 @@ async fn drafts_are_immutable_and_activation_rollback_is_cas_bound() -> Result<(
         .map_err(failure)?;
     ensure!(journal.resource_revision.as_ref() == Some(&r1.revision_id));
     let mut changed = input.clone();
-    changed.document.generation_defaults.max_output_tokens = 64;
+    if let Some(defaults) = changed.document.generation_defaults.as_mut() {
+        defaults.max_output_tokens = 64;
+    }
     ensure!(
         matches!(fixture.service.execute(fixture.operator.clone(), Command::Configuration(fixture.tenant.clone(), changed)).await,
         Err(error) if error.0.code == ErrorCode::OperationConflict)
@@ -568,7 +572,9 @@ async fn drafts_are_immutable_and_activation_rollback_is_cas_bound() -> Result<(
     )?;
     ensure!(activated.resource_revision.as_ref() == Some(&r1.revision_id));
     let mut r2_input = fixture.configuration_input("prepare-r2")?;
-    r2_input.document.generation_defaults.max_output_tokens = 64;
+    if let Some(defaults) = r2_input.document.generation_defaults.as_mut() {
+        defaults.max_output_tokens = 64;
+    }
     let r2 = retained(
         fixture
             .service

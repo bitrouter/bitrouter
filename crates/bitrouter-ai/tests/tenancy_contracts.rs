@@ -193,6 +193,27 @@ fn configuration_does_not_accept_host_fields_or_unbounded_references()
     invalid = wire.clone();
     invalid["eval_publication"] = json!("enabled");
     assert!(serde_json::from_value::<Configuration>(invalid).is_err());
+    // Explicit null means no generation defaults; omission stays invalid and a
+    // present object keeps its bounds.
+    let mut without = wire.clone();
+    without["generation_defaults"] = json!(null);
+    let configuration = serde_json::from_value::<Configuration>(without.clone())?;
+    configuration.validate()?;
+    assert!(configuration.generation_defaults.is_none());
+    assert_eq!(serde_json::to_value(&configuration)?, without);
+    let mut omitted = wire.clone();
+    omitted
+        .as_object_mut()
+        .ok_or("object")?
+        .remove("generation_defaults");
+    assert!(serde_json::from_value::<Configuration>(omitted).is_err());
+    let mut unbounded = wire.clone();
+    unbounded["generation_defaults"]["temperature"] = json!(2.5);
+    assert!(
+        serde_json::from_value::<Configuration>(unbounded)?
+            .validate()
+            .is_err()
+    );
     wire["upstream_url"] = "https://untrusted.invalid".into();
     assert!(serde_json::from_value::<Configuration>(wire.clone()).is_err());
     wire.as_object_mut().ok_or("object")?.remove("upstream_url");

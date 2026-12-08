@@ -118,7 +118,7 @@ fn capabilities(instance: &str, actions: &[Action]) -> Value {
         );
     }
     json!({
-        "spec_version": "control/1.0.0-beta.1",
+        "spec_version": "control/1.0.0-beta.2",
         "server_version": "fixture", "server_instance_id": instance,
         "action_descriptors": descriptors,
         "scopes": ["control:read", "control:reload"],
@@ -304,7 +304,7 @@ async fn incompatible_protocol_descriptors_and_scopes_prevent_dispatch() -> Test
             0 => assert!(matches!(
                 result,
                 Err(Error::ControlProtocolVersion { server, client })
-                    if server == "control/9.0.0" && client == "control/1.0.0-beta.1"
+                    if server == "control/9.0.0" && client == "control/1.0.0-beta.2"
             )),
             _ => assert!(matches!(
                 result,
@@ -325,7 +325,7 @@ async fn boot_changes_and_authorization_errors_invalidate_cached_capabilities() 
             Reply {
                 status: 401,
                 headers: vec![],
-                body: json!({"spec_version":"control/1.0.0-beta.1","error":{"code":"unauthorized","message":"expired"}}).to_string(),
+                body: json!({"spec_version":"control/1.0.0-beta.2","error":{"code":"unauthorized","message":"expired"}}).to_string(),
             }
         } else {
             let mut reply = Reply::json(json!({"running": true, "providers": []}));

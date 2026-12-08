@@ -1116,7 +1116,7 @@ async fn reject_raw_policy_sources_without_mutation(
             .header("Bitrouter-Installation-Id", installation.as_str())
             .header("content-type", "application/json")
             .body(serde_json::to_vec(&bitrouter_ai::control::Write {
-                spec_version: bitrouter_ai::control::Version::Beta1,
+                spec_version: bitrouter_ai::control::Version::Beta2,
                 input: raw,
             })?)
             .send()

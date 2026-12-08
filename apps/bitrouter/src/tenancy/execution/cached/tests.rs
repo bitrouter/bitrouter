@@ -38,7 +38,11 @@ fn dispatch_keys_bind_all_stored_facts_and_authority_epochs() -> Result<()> {
         |row| row.compiled["sealed"]["format"] = json!(2),
         |row| row.revision.compiler_version.push('x'),
         |row| row.revision.schema_version += 1,
-        |row| row.revision.document.generation_defaults.max_output_tokens += 1,
+        |row| {
+            if let Some(defaults) = row.revision.document.generation_defaults.as_mut() {
+                defaults.max_output_tokens += 1;
+            }
+        },
     ];
     for (index, change) in changes.iter().enumerate() {
         let mut changed = original.clone();

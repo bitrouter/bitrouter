@@ -189,7 +189,7 @@ async fn complete_256_entry_batches_and_raw_body_bounds_never_truncate() -> Resu
     *oversized.body_mut() = Body::from(bytes);
     ensure!(app.clone().oneshot(oversized).await?.status() == StatusCode::PAYLOAD_TOO_LARGE);
     let raw = serde_json::to_string(&Write {
-        spec_version: Version::Beta1,
+        spec_version: Version::Beta2,
         input: &input,
     })?
     .replace(
