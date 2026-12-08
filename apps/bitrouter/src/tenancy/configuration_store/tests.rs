@@ -55,10 +55,10 @@ fn draft(tenant: &str, revision: &str, created: u64) -> Result<StoredConfigurati
             document: Configuration {
                 routes: vec![route.clone()],
                 policy: None,
-                generation_defaults: GenerationDefaults {
+                generation_defaults: Some(GenerationDefaults {
                     max_output_tokens: 1024,
                     temperature: 0.5,
-                },
+                }),
                 eval_publication: false,
                 limits: Limits {
                     active_executions: 1,

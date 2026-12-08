@@ -193,10 +193,10 @@ async fn activation_reads_only_current_pointer_and_creation_metadata() -> Result
             document: Configuration {
                 routes: vec![route.clone()],
                 policy: None,
-                generation_defaults: GenerationDefaults {
+                generation_defaults: Some(GenerationDefaults {
                     max_output_tokens: 1024,
                     temperature: 0.5,
-                },
+                }),
                 eval_publication: false,
                 limits: Limits {
                     active_executions: 1,

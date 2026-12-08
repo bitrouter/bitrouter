@@ -309,7 +309,7 @@ pub(crate) async fn control_operation(
         _ => None,
     };
     Ok(bitrouter_ai::control::Report {
-        spec_version: bitrouter_ai::control::Version::Beta1,
+        spec_version: bitrouter_ai::control::Version::Beta2,
         result: bitrouter_ai::control::TenantOperation {
             operation: record.result,
             deployment,

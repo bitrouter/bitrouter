@@ -10,8 +10,12 @@ async fn replace_source(fixture: &Fixture, revision: &RevisionId) -> Result<()> 
         .await?
         .context("original configuration missing")?;
     let mut document = original.revision.document.clone();
-    document.generation_defaults.max_output_tokens = 37;
-    document.generation_defaults.temperature = 0.5;
+    if let Some(defaults) = document.generation_defaults.as_mut() {
+        defaults.max_output_tokens = 37;
+    }
+    if let Some(defaults) = document.generation_defaults.as_mut() {
+        defaults.temperature = 0.5;
+    }
     // Compile with the same installation, tenant and revision. The real compiler
     // seals the new document and dependency closure with the current AAD.
     let compiled = fixture
