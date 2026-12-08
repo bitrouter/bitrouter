@@ -19,6 +19,23 @@ function indexPath(name: string): string {
   return `${name.slice(0, 2)}/${name.slice(2, 4)}/${name}`;
 }
 
+// With --registry-manifest-path, release-plz 0.4.3 ignores the archive's VCS commit.
+// Sibling crates have no public tags. Supply their default lookup names only in the PR checkout.
+async function setComparisonTag(tag: string, archiveDir: string) {
+  const info = await Bun.file(join(archiveDir, ".cargo_vcs_info.json")).json();
+  const commit = info.git?.sha1;
+  if (typeof commit !== "string" || !/^[0-9a-f]{40}$/.test(commit)) {
+    throw new Error(`Missing published commit for ${tag}`);
+  }
+  const ref = `refs/tags/${tag}^{commit}`;
+  const existing = await $`git rev-parse --verify --quiet ${ref}`.quiet().nothrow();
+  if (existing.exitCode === 0) {
+    if (existing.text().trim() !== commit) throw new Error(`Published commit differs from ${tag}`);
+    return;
+  }
+  await $`git tag --no-sign ${tag} ${commit}`.quiet();
+}
+
 const directory = process.argv[2];
 if (!directory) throw new Error("Provide a temporary baseline workspace directory");
 
@@ -52,6 +69,9 @@ const baselines = await Promise.all(
         .digest("hex");
       if (checksum !== baseline.cksum) throw new Error(`Checksum mismatch for ${member}`);
       await $`tar -xzf ${archive} -C ${directory}`.quiet();
+      if (name !== "bitrouter") {
+        await setComparisonTag(`${name}-v${baseline.vers}`, join(directory, member));
+      }
       console.error(`Release baseline for ${name} ${version}: ${baseline.vers}`);
       return member;
     }),

@@ -45,6 +45,7 @@ test("a skip is allowed only for unselected jobs and a cancelled job fails the a
   const needs = {
     changes: { ...success, outputs },
     "repository-hygiene": success,
+    "build-gateway-features": success,
     fmt: success,
     "agent-plugin": success,
     dist: skipped,
@@ -55,4 +56,37 @@ test("a skip is allowed only for unselected jobs and a cancelled job fails the a
   ).toThrow("dist");
   outputs.registry = "true";
   expect(() => checkResults(needs)).toThrow("dist");
+});
+
+test("the aggregate requires strict feature checks on release and documentation PRs", () => {
+  const success = { result: "success" }, skipped = { result: "skipped" };
+  const docs = { bro: "false", gateway: "false", shared: "false", registry: "false" };
+  for (const selection of [
+    { changes: skipped, fmt: skipped, "agent-plugin": skipped },
+    { changes: { ...success, outputs: docs }, fmt: success, "agent-plugin": success },
+  ]) {
+    const needs = { ...selection, "repository-hygiene": success };
+    const aggregate = (result: string) =>
+      checkResults({ ...needs, "build-gateway-features": { result } });
+    expect(() => aggregate("success")).not.toThrow();
+    for (const result of ["failure", "cancelled", "skipped"]) {
+      expect(() => aggregate(result)).toThrow("build-gateway-features");
+    }
+  }
+});
+
+test("PR CI compiles every distribution acceptance feature set", async () => {
+  const workflows = new URL("../../workflows/", import.meta.url);
+  const read = async (name: string) => Bun.YAML.parse(await Bun.file(new URL(name, workflows)).text());
+  const ci = await read("ci.yml");
+  const acceptance = await read("distribution-acceptance.yml");
+  const matrixJob = ci.jobs["build-gateway-features"];
+  expect(matrixJob.if).toBe("!cancelled()");
+  expect(ci.jobs["test-ubuntu"].if).toBe("always()");
+  const profiles = matrixJob.strategy.matrix.include.flatMap(
+    (group: Record<string, string>) => JSON.parse(group["production-features"]),
+  );
+  for (const features of acceptance.jobs["application-features"].strategy.matrix.features) {
+    expect(profiles).toContain(features);
+  }
 });

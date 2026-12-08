@@ -66,13 +66,10 @@ jobs:
     steps:
     - uses: actions/checkout@v6
     - uses: actions-rust-lang/setup-rust-toolchain@v1
-    - name: build selected profile without workspace feature unification
+    - name: inspect the selected profile dependency tree
       env:
         PROFILE_FEATURES: ${{ matrix.features }}
       run: |
-        # Check production before dev-dependencies can unify extra features.
-        cargo check --locked -p bitrouter --no-default-features --features "$PROFILE_FEATURES" --bin bitrouter
-        cargo check --locked -p bitrouter --no-default-features --features "$PROFILE_FEATURES" --all-targets
         cargo tree --locked -p bitrouter --no-default-features --features "$PROFILE_FEATURES" -e normal,build --prefix none > profile-tree.txt
         # Only the minimal gateway distributions promise an h2-free
         # production closure. Other features (such as otel-grpc) may need h2.

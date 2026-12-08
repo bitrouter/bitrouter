@@ -73,8 +73,10 @@ function select() {
 }
 
 type Result = { result: string; outputs?: Record<string, string> };
-export function checkResults(needs: Record<string, Result>) {
-  const paths = needs.changes?.outputs;
+function selectedJobs(changes?: Result) {
+  // Only trusted release PRs skip the changes job in ci.yml.
+  if (changes?.result === "skipped") return [];
+  const paths = changes?.outputs;
   if (
     !paths ||
     !["bro", "gateway", "shared", "registry"].every((k) =>
@@ -82,13 +84,12 @@ export function checkResults(needs: Record<string, Result>) {
     )
   )
     throw new Error("Missing CI path selection");
-  const required = ["changes", "repository-hygiene", "fmt", "agent-plugin"];
+  const required = ["changes", "fmt", "agent-plugin"];
   if (paths.bro === "true" || paths.gateway === "true")
     required.push("clippy", "msrv", "doc", "doctest");
   if (paths.bro === "true") required.push("test-bro");
   if (paths.gateway === "true")
     required.push(
-      "build-gateway-features",
       "build-gateway",
       "build-bro-companion",
       "test-gateway",
@@ -98,6 +99,11 @@ export function checkResults(needs: Record<string, Result>) {
     required.push("test-libraries", "feature-isolation", "sdk-public-api");
   if (paths.gateway === "true" || paths.registry === "true")
     required.push("dist");
+  return required;
+}
+
+export function checkResults(needs: Record<string, Result>) {
+  const required = ["repository-hygiene", "build-gateway-features", ...selectedJobs(needs.changes)];
   const failed = new Set(
     required.filter((job) => needs[job]?.result !== "success"),
   );

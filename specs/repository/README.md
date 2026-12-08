@@ -28,7 +28,7 @@ Workspace release versions are independent from contract versions. When preparin
 
 Use [the product CI workflow](../../.github/workflows/ci.yml) for deterministic checks. The [release PR suite](../../.github/workflows/behavior-live.yml) owns packaging and live upstream tests. Keep the repository check independent of product builds and credentials.
 
-PRs into `main` must be up to date and pass the checks selected for the candidate. The branch rules require repository hygiene, the product CI aggregate, the release package, build and live jobs, CodeQL, and PR metadata checks. Product jobs may skip paths outside their scope. Release jobs run on the automation app's release PRs. The Actions event policy permits `pull_request_target` only for the [title and label workflow](../../.github/workflows/pr.yml), which runs trusted code from the default branch.
+PRs into `main` must be up to date and pass the checks selected for the candidate. The branch rules require repository hygiene, the product CI aggregate, the release package, build and live jobs, CodeQL, and PR metadata checks. Every PR, including release and documentation PRs, must pass isolated gateway feature checks with warnings treated as errors. Each supported distribution profile compiles the production binary and all targets separately. Other product jobs may skip paths outside their scope. Release jobs run on the automation app's release PRs. The Actions event policy permits `pull_request_target` only for the [title and label workflow](../../.github/workflows/pr.yml), which runs trusted code from the default branch.
 
 Release packaging and standalone source archive checks must fail if Cargo exits unsuccessfully or emits a warning, including a yanked dependency warning.
 
