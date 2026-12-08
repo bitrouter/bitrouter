@@ -8,6 +8,7 @@ use bitrouter_sdk::gateway::{
 use futures::StreamExt;
 
 mod attribution;
+mod delegated;
 mod timing;
 mod usage;
 mod tools;
