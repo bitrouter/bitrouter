@@ -2321,6 +2321,14 @@
           ],
           "description": "File-owned shared routes from the ordinary process configuration."
         },
+        "egress_private_hosts": {
+          "default": [],
+          "description": "Hostnames or IP addresses that tenancy-managed upstream requests may\nreach even when they resolve to private, loopback or link-local\naddresses (for example an on-premises inference server). Every other\nhost outside the operator's own configured provider and account\nendpoints must resolve only to public addresses.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
         "enabled": {
           "default": false,
           "description": "Opt in to the tenant control service. Existing local startup stays unchanged.",

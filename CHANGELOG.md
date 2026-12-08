@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- With tenancy enabled, tenant-managed upstream requests may reach only public
+  addresses, checked when the connection is made. Every DNS answer must be
+  public, IP literals are checked before sending, and redirects and
+  environment proxies are not used. The operator's own provider and account
+  `api_base`s and `tenancy.resource_origins` stay reachable on their configured
+  origin. Hosts listed in the new `tenancy.egress_private_hosts` are reachable
+  on any port, for example an on-premises inference server. Local mode is
+  unchanged.
+
 ### Changed
 
 - **Control `beta.2`.** The Control contract moves to `control/1.0.0-beta.2`

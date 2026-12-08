@@ -616,6 +616,9 @@ pub struct HttpExecutor {
     clients: RwLock<HttpClientSet>,
     dispatch: Arc<OutboundDispatch>,
     auth_appliers: AuthAppliers,
+    /// Connect-time egress policy shared by every managed client; disabled
+    /// until [`configure_egress`](Self::configure_egress) enables it.
+    egress: Arc<crate::gateway::egress::EgressGuard>,
 }
 
 struct HttpClientSet {
@@ -660,6 +663,7 @@ fn build_http_client(
     timeouts: &HttpTimeouts,
     managed: bool,
     dispatch: Arc<OutboundDispatch>,
+    egress: &Arc<crate::gateway::egress::EgressGuard>,
 ) -> Result<ModelClient> {
     // A redirect would disclose private history before the next origin could be
     // authenticated. Managed calls therefore require an explicit final endpoint.
@@ -668,9 +672,17 @@ fn build_http_client(
     let builder = if managed {
         // Every actual HTTP retry needs its own durable admission and budget.
         // https://docs.rs/reqwest/0.13.4/reqwest/retry/fn.never.html
+        // Managed upstreams may be tenant-supplied: every resolved address
+        // is vetted by the egress guard and used as-is (no second lookup).
+        // An environment proxy would resolve the tenant host itself, outside
+        // the guard, so managed clients never use one.
         builder
             .redirect(reqwest::redirect::Policy::none())
             .retry(reqwest::retry::never())
+            .no_proxy()
+            .dns_resolver(crate::gateway::egress::GuardedResolver::new(Arc::clone(
+                egress,
+            )))
     } else {
         builder
     };
@@ -692,19 +704,22 @@ fn build_http_client_set(
     default_timeouts: HttpTimeouts,
     per_provider: HashMap<String, HttpTimeouts>,
     dispatch: Arc<OutboundDispatch>,
+    egress: &Arc<crate::gateway::egress::EgressGuard>,
 ) -> Result<HttpClientSet> {
-    let default_client = build_http_client(&default_timeouts, false, Arc::clone(&dispatch))?;
-    let managed_default_client = build_http_client(&default_timeouts, true, Arc::clone(&dispatch))?;
+    let default_client =
+        build_http_client(&default_timeouts, false, Arc::clone(&dispatch), egress)?;
+    let managed_default_client =
+        build_http_client(&default_timeouts, true, Arc::clone(&dispatch), egress)?;
     let mut managed_provider_clients = HashMap::new();
     let mut provider_clients = HashMap::new();
     for (name, timeouts) in per_provider {
         if timeouts == default_timeouts {
             continue;
         }
-        let client = build_http_client(&timeouts, false, Arc::clone(&dispatch))?;
+        let client = build_http_client(&timeouts, false, Arc::clone(&dispatch), egress)?;
         managed_provider_clients.insert(
             name.clone(),
-            build_http_client(&timeouts, true, Arc::clone(&dispatch))?,
+            build_http_client(&timeouts, true, Arc::clone(&dispatch), egress)?,
         );
         provider_clients.insert(name, (timeouts, client));
     }
@@ -773,12 +788,26 @@ impl HttpExecutor {
         auth_appliers: AuthAppliers,
     ) -> Result<Self> {
         let dispatch = Arc::new(dispatch);
-        let clients = build_http_client_set(default_timeouts, per_provider, Arc::clone(&dispatch))?;
+        let egress = Arc::new(crate::gateway::egress::EgressGuard::default());
+        let clients = build_http_client_set(
+            default_timeouts,
+            per_provider,
+            Arc::clone(&dispatch),
+            &egress,
+        )?;
         Ok(Self {
             clients: RwLock::new(clients),
             dispatch,
             auth_appliers,
+            egress,
         })
+    }
+
+    /// Enable (`Some(trusted operator destinations)`) or disable (`None`) the
+    /// connect-time egress guard for managed upstream requests. Applies to
+    /// existing clients immediately because they share the guard.
+    pub(crate) fn configure_egress(&self, trusted: Option<crate::gateway::egress::Trusted>) {
+        self.egress.configure(trusted);
     }
 
     /// Replace the global/per-provider timeout clients in-place. Existing
@@ -801,8 +830,12 @@ impl HttpExecutor {
         default_timeouts: HttpTimeouts,
         per_provider: HashMap<String, HttpTimeouts>,
     ) -> Result<PreparedProviderTimeouts> {
-        let clients =
-            build_http_client_set(default_timeouts, per_provider, Arc::clone(&self.dispatch))?;
+        let clients = build_http_client_set(
+            default_timeouts,
+            per_provider,
+            Arc::clone(&self.dispatch),
+            &self.egress,
+        )?;
         Ok(PreparedProviderTimeouts(clients))
     }
 
@@ -1151,9 +1184,16 @@ impl HttpExecutor {
         u64,
         Option<crate::tenancy::receipts::journal::AttemptPermit>,
     )> {
-        let (client, _) = self.client_for(target, tenancy::has_execution(ctx));
+        let managed = tenancy::has_execution(ctx);
+        let (client, _) = self.client_for(target, managed);
         let cancellation = tenancy::cancellation(ctx)?;
         let url = transport.endpoint_url(&target.model_target(), false);
+        if managed {
+            // The guarded client is in use; IP-literal hosts never reach its resolver.
+            self.egress
+                .check_url(&url)
+                .map_err(|error| BitrouterError::bad_request(error.to_string()))?;
+        }
         let trace_headers = ctx.take_outbound_trace_headers();
         let mut scrubber = UpstreamErrorScrubber::new(None);
         scrubber.capture_target(target, ctx);
@@ -1462,7 +1502,14 @@ impl Executor for HttpExecutor {
         let url = transport.endpoint_url(&target.model_target(), false);
         let trace_headers = ctx.take_outbound_trace_headers();
 
-        let (client, _) = self.client_for(target, tenancy::has_execution(ctx));
+        let managed = tenancy::has_execution(ctx);
+        let (client, _) = self.client_for(target, managed);
+        if managed {
+            // The guarded client is in use; IP-literal hosts never reach its resolver.
+            self.egress
+                .check_url(&url)
+                .map_err(|error| BitrouterError::bad_request(error.to_string()))?;
+        }
 
         let started = Instant::now();
         let technical = super::provider_technical::begin(ctx, target, started, false);

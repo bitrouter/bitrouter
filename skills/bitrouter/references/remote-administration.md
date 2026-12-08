@@ -87,6 +87,7 @@ tenancy:
   stream_idle_timeout_secs: 120
   progress_floor_secs: null
   resource_origins: []
+  egress_private_hosts: []
 ```
 
 Configuration beta.7 accepts `progress_floor_secs` from 1 to 31,536,000 seconds.
@@ -196,6 +197,14 @@ may list up to 256 distinct HTTP(S) origins (for example,
 `https://api.example.com`); a trailing slash is accepted. Userinfo, paths,
 queries, fragments and duplicate normalized origins are rejected. This is a
 host-controlled allowlist, not a field in a tenant draft.
+
+Tenant-managed upstream requests may reach only public addresses: every DNS
+answer must be public, IP literals are checked before sending, and redirects
+and environment proxies are not used. The operator's provider and account
+`api_base`s and `resource_origins` stay reachable on their exact origin, even
+when private. `egress_private_hosts` lists up to 256 further hostnames or IP
+addresses that tenant-managed requests may reach on any port, for example an
+on-premises inference server. Local mode is unaffected.
 
 `tenancy.resource_import` optionally imports an operator JSON resource manifest
 at startup; relative paths use the server process working directory. Set

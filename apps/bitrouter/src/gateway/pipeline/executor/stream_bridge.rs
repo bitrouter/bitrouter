@@ -178,7 +178,14 @@ impl HttpExecutor {
         let url = transport.endpoint_url(&target.model_target(), true);
         let trace_headers = ctx.take_outbound_trace_headers();
 
-        let (client, _) = self.client_for(target, super::tenancy::has_execution(ctx));
+        let managed = super::tenancy::has_execution(ctx);
+        let (client, _) = self.client_for(target, managed);
+        if managed {
+            // The guarded client is in use; IP-literal hosts never reach its resolver.
+            self.egress
+                .check_url(&url)
+                .map_err(|error| BitrouterError::bad_request(error.to_string()))?;
+        }
 
         let mut http_source = if target.api_protocol == ApiProtocol::Responses {
             HttpSource::new(prompt, ctx)
