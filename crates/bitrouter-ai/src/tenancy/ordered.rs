@@ -143,7 +143,10 @@ fn indices<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Vec<u16>
     Vec::<Index>::deserialize(deserializer).map(|values| values.into_iter().map(|v| v.0).collect())
 }
 
-/// Operator-visible identity of a persisted protocol-root entry, without secrets.
+/// Identity of a persisted protocol-root entry, without secrets or endpoints.
+/// Operators read it in a manifest. A deployment publication also returns it
+/// to the publishing tenant, including operator-pool credential and admission
+/// profile references of fallback candidates, so the tenant can price attempts.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct CandidateDescriptor {
@@ -179,7 +182,9 @@ impl Validate for CandidateDescriptor {
     }
 }
 
-/// Operator-only readback of one retained root. A manifest is not an execution grant.
+/// Operator-only readback of one retained root. A manifest is not an execution
+/// grant. Its `candidates` also reach the publishing tenant through a deployment
+/// publication; the manifest itself does not.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct CandidateManifest {
