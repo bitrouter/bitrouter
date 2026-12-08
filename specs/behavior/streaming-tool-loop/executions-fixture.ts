@@ -176,7 +176,7 @@ export interface Exchange {
 }
 
 // Observe both HTTP boundaries without parsing or rewriting the request or response body.
-export async function observeHttp(upstream: string) {
+export async function observeHttp(port: number) {
   const exchanges: Exchange[] = [];
   let nextSequence = 0;
   const server = createServer((incoming, outgoing) => {
@@ -187,14 +187,24 @@ export async function observeHttp(upstream: string) {
       if (value)
         messagesHeaders[name] = Array.isArray(value) ? value.join(",") : value;
     }
-    const target = new URL(incoming.url!, upstream);
+    const path = incoming.url ?? "";
+    if (
+      !/^\/(?:v1\/messages(?:\?beta=true)?|v1\/responses|v1beta\/executions\/[A-Za-z0-9_-]+)$/.test(
+        path,
+      )
+    ) {
+      outgoing.writeHead(404).end();
+      return;
+    }
     const body: Buffer[] = [];
     const events: Buffer[] = [];
     const forward = request(
-      target,
       {
+        hostname: "127.0.0.1",
+        port,
+        path,
         method: incoming.method,
-        headers: { ...incoming.headers, host: target.host },
+        headers: { ...incoming.headers, host: "127.0.0.1:" + port },
         agent: false,
       },
       (response) => {
@@ -205,7 +215,7 @@ export async function observeHttp(upstream: string) {
             sequence,
             messagesHeaders,
             method: incoming.method!,
-            id: target.pathname,
+            id: path.split("?", 1)[0],
             status: response.statusCode!,
             location: response.headers.location,
             executionId: response.headers["bitrouter-execution-id"]?.toString(),

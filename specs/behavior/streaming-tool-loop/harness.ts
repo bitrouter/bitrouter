@@ -302,8 +302,9 @@ class Serving {
         providerUrl,
         secret,
       );
-      observation = await observeHttp(endpoint);
-      const listen = "127.0.0.1:" + (await freePort());
+      observation = await observeHttp(port);
+      const outerPort = await freePort();
+      const listen = "127.0.0.1:" + outerPort;
       const directory = join(root, "outer");
       await mkdir(directory);
       const controlPort = await freePort();
@@ -352,7 +353,7 @@ class Serving {
             )
           ).token
         : await mintVirtualKey(directory, outerConfig.database.url);
-      native = await observeHttp("http://" + listen);
+      native = await observeHttp(outerPort);
       return new Serving(native.url, outerKey, children, endpoint, {
         executions: observation,
         native,
