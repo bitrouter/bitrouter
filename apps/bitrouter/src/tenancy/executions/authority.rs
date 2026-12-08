@@ -29,6 +29,7 @@ pub(super) enum Operation {
     Submit,
     Read,
     Fence,
+    Cancel,
 }
 
 impl Owner {
@@ -86,7 +87,10 @@ impl Owner {
                 // A provisioned audit reader receives only the stable principal
                 // attached to this credential on the named path, even though the
                 // older control-plane receipt API has tenant-wide authorization.
-                if matches!(operation, Operation::Submit | Operation::Fence) {
+                if matches!(
+                    operation,
+                    Operation::Submit | Operation::Fence | Operation::Cancel
+                ) {
                     let effective =
                         snapshot.effective(&self.auth.caller, &self.tenant, Utc::now())?;
                     if !effective.permits(Permission::ExecutionSubmit) {

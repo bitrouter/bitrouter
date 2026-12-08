@@ -8,6 +8,7 @@ use bitrouter_sdk::gateway::{
 use futures::StreamExt;
 
 mod attribution;
+mod cancel;
 mod timing;
 
 const TEST_ID: &str = "ex_named_receipt";

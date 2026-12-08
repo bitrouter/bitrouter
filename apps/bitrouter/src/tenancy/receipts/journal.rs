@@ -204,6 +204,8 @@ enum Phase {
     Completed,
     Failed,
     Unknown,
+    /// Core stopped reading the response because its caller cancelled.
+    Cancelled,
 }
 
 struct Entry {
@@ -244,6 +246,9 @@ struct State {
     armed: u8,
     last_selected: Option<usize>,
     closed: bool,
+    /// The caller cancelled: no further send, and a live attempt released
+    /// without a validated terminal is cancelled rather than unknown.
+    caller_cancelled: bool,
     usage_evidence: super::usage_evidence::Snapshot,
 }
 
@@ -348,6 +353,7 @@ impl Journal {
                 armed: 0,
                 last_selected: None,
                 closed: false,
+                caller_cancelled: false,
                 usage_evidence: capture,
             }),
         })
@@ -379,7 +385,7 @@ impl Journal {
             return Err(Error::Binding);
         }
         let mut state = self.lock()?;
-        if state.closed {
+        if state.closed || state.caller_cancelled {
             return Err(Error::Closed);
         }
         if state.slots.iter().flatten().any(|entry| entry.id == id) {
@@ -443,6 +449,24 @@ impl Journal {
                 result => return result,
             }
         }
+    }
+
+    /// Record a caller cancel. Arming and reservation fail from now on, and a
+    /// live attempt released without a validated terminal becomes cancelled
+    /// with the usage it observed. Returns false once any attempt validated its
+    /// provider terminal: that work is already complete.
+    pub(in crate::tenancy) fn cancel_for_caller(&self) -> Result<bool, Error> {
+        let mut state = self.lock()?;
+        if state
+            .slots
+            .iter()
+            .flatten()
+            .any(|entry| entry.terminal_observed)
+        {
+            return Ok(false);
+        }
+        state.caller_cancelled = true;
+        Ok(true)
     }
 
     pub(crate) fn dispatch(&self) -> Result<DispatchState, Error> {
@@ -568,6 +592,7 @@ fn outcome(phase: Phase) -> Result<Outcome, Error> {
         Phase::Completed => Ok(Outcome::Completed),
         Phase::Failed => Ok(Outcome::Failed),
         Phase::Unknown => Ok(Outcome::Unknown),
+        Phase::Cancelled => Ok(Outcome::Cancelled),
         Phase::Reserved | Phase::Armed => Err(Error::Phase),
     }
 }
@@ -604,7 +629,7 @@ impl AttemptPermit {
             return Err(Error::Binding);
         }
         let mut state = self.journal.lock()?;
-        if state.closed {
+        if state.closed || state.caller_cancelled {
             return Err(Error::Closed);
         }
         let order = state.armed;
@@ -622,9 +647,10 @@ impl AttemptPermit {
                     .last_selected
                     .is_some_and(|previous| selected <= previous)
                     || state.slots.iter().flatten().any(|entry| {
-                        entry.phase == Phase::Unknown
-                            || entry.phase == Phase::Completed
-                            || (entry.phase != Phase::Reserved && entry.live)
+                        matches!(
+                            entry.phase,
+                            Phase::Unknown | Phase::Completed | Phase::Cancelled
+                        ) || (entry.phase != Phase::Reserved && entry.live)
                     })
                 {
                     return Err(Error::Phase);
@@ -790,12 +816,19 @@ impl Drop for AttemptPermit {
             Ok(state) => state,
             Err(poisoned) => poisoned.into_inner(),
         };
+        let caller_cancelled = state.caller_cancelled;
         if let Some(entry) = state.slots[self.index].as_mut() {
             if entry.phase == Phase::Reserved {
                 state.slots[self.index] = None;
             } else {
                 if entry.phase == Phase::Armed {
-                    entry.phase = Phase::Unknown;
+                    // Core itself stopped reading a caller-cancelled response;
+                    // otherwise the send outcome is unresolved.
+                    entry.phase = if caller_cancelled {
+                        Phase::Cancelled
+                    } else {
+                        Phase::Unknown
+                    };
                     // Counts already observed remain useful, but an unresolved
                     // response cannot certify that its usage stream was final.
                     entry.evidence.mark_incomplete();

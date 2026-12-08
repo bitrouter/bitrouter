@@ -175,8 +175,9 @@ async fn handle(service: &Service, request: Request) -> Result<Response, Rejecti
     let operation = match (method, operation_path) {
         (&Method::GET, "") => Operation::Read,
         (&Method::PUT, "fence") => Operation::Fence,
+        (&Method::PUT, "cancel") => Operation::Cancel,
         (&Method::PUT, "") => Operation::Submit,
-        (_, path) if !matches!(path, "" | "fence") => return Err(missing()),
+        (_, path) if !matches!(path, "" | "fence" | "cancel") => return Err(missing()),
         _ => {
             return Err(Rejection(
                 StatusCode::METHOD_NOT_ALLOWED,
@@ -243,6 +244,10 @@ async fn handle(service: &Service, request: Request) -> Result<Response, Rejecti
                 Disposition::Observed => return Err(unavailable()),
             };
             Ok(Json(view(service, &owner, &id, claim).await?).into_response())
+        }
+        Operation::Cancel => {
+            wire::cancel(&body).map_err(|_| invalid())?;
+            cancel(service, &owner, &id).await
         }
         Operation::Submit => {
             let parsed = wire::submission(&body, &parts.headers).map_err(|_| invalid())?;
@@ -459,6 +464,25 @@ async fn submit(
         Body::from_stream(stream),
     )
         .into_response())
+}
+
+/// Stop the caller's running execution, then report the state it reached. Work
+/// that is not running on this instance, already observed its provider terminal
+/// or already settled is left as it is.
+async fn cancel(service: &Service, owner: &Arc<Owner>, id: &str) -> Result<Response, Rejection> {
+    let claim = lookup(service, owner, id).await?.ok_or_else(missing)?;
+    if let Claim::Admitted { execution, .. } = &claim
+        && let Some(receipt) = service.pipelines.receipt(execution)
+    {
+        receipt.request_caller_cancel();
+        // A bounded wait for the committed receipt; on timeout the caller reads
+        // the current state and recovers the receipt later by GET.
+        if let Err(error) = tokio::time::timeout(MANAGEMENT_TIMEOUT, receipt.settled()).await {
+            tracing::debug!(%error, "cancelled execution receipt pending");
+        }
+    }
+    let claim = lookup(service, owner, id).await?.ok_or_else(missing)?;
+    Ok(Json(view(service, owner, id, claim).await?).into_response())
 }
 
 async fn lookup(service: &Service, owner: &Owner, id: &str) -> Result<Option<Claim>, Rejection> {

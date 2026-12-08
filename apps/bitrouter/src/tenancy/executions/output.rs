@@ -229,7 +229,9 @@ impl OutputChannel {
     /// Record a failure cause that the attempt facts cannot show, before the
     /// terminal receipt is prepared. The first recorded cause wins. Core's own
     /// refusal of admitted work is a platform fault, whatever error it surfaced
-    /// as. Upstream errors are attributed from the attempt's status.
+    /// as, and so is a cancellation Core started itself (a deadline, shutdown or
+    /// lost admission): only the caller cancel operation records
+    /// `caller_cancelled`. Upstream errors are attributed from the attempt's status.
     pub(crate) fn record_error(
         &self,
         error: &crate::gateway::error::BitrouterError,
@@ -238,7 +240,7 @@ impl OutputChannel {
         use crate::gateway::error::BitrouterError as Error;
         let class = match error {
             _ if rejected => FailureClass::PlatformFault,
-            Error::Cancelled => FailureClass::CallerCancelled,
+            Error::Cancelled => FailureClass::PlatformFault,
             Error::Incompatible { .. }
             | Error::BadRequest { .. }
             | Error::UpstreamBadRequest { .. }
