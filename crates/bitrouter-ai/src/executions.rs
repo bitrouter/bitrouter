@@ -171,6 +171,15 @@ pub struct FenceRequest {
     pub spec_version: Version,
 }
 
+/// Ask Core to stop the caller's own running execution and settle it as
+/// cancelled, or return the state it already reached.
+#[derive(Clone, Copy, Debug, Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CancelRequest {
+    /// Exact wire version.
+    pub spec_version: Version,
+}
+
 /// Execution state, including states before receipt issuance.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]

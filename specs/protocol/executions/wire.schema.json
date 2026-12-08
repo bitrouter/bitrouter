@@ -6,6 +6,7 @@
     {"$ref": "#/$defs/Submission"},
     {"$ref": "#/$defs/OutputEvent"},
     {"$ref": "#/$defs/FenceRequest"},
+    {"$ref": "#/$defs/CancelRequest"},
     {"$ref": "#/$defs/View"},
     {"$ref": "#/$defs/Receipt"},
     {"$ref": "#/$defs/Page"},
@@ -86,6 +87,12 @@
       }
     },
     "FenceRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["spec_version"],
+      "properties": {"spec_version": {"$ref": "#/$defs/Version"}}
+    },
+    "CancelRequest": {
       "type": "object",
       "additionalProperties": false,
       "required": ["spec_version"],

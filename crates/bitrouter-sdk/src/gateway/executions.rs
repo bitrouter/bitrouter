@@ -3,7 +3,8 @@
 use std::pin::Pin;
 
 use bitrouter_ai::executions::{
-    FenceRequest, Output, OutputData, PATH, Page, Protocol, Receipt, Submission, View, valid_id,
+    CancelRequest, FenceRequest, Output, OutputData, PATH, Page, Protocol, Receipt, Submission,
+    View, valid_id,
 };
 use futures_core::Stream;
 use futures_util::StreamExt;
@@ -207,6 +208,28 @@ impl GatewayClient {
             .put(self.url(&format!("{PATH}/{id}/fence"))?)
             .header(header::ACCEPT, "application/json")
             .json(&FenceRequest::default())
+            .send()
+            .await
+            .map_err(ClientError::transport)?;
+        self.execution_view(id, response).await
+    }
+
+    /// Cancel this caller's running execution, or return the state it already
+    /// reached. A cancelled receipt carries the provider usage reported before
+    /// the cancel, and `caller_cancelled` failure evidence.
+    ///
+    /// # Errors
+    ///
+    /// Returns a client error on invalid ID, invalid response, or service/transport failure.
+    pub async fn cancel_execution(&self, id: &str) -> Result<View> {
+        if !valid_id(id) {
+            return Err(ClientError::Request("invalid execution ID").into());
+        }
+        let response = self
+            .http
+            .put(self.url(&format!("{PATH}/{id}/cancel"))?)
+            .header(header::ACCEPT, "application/json")
+            .json(&CancelRequest::default())
             .send()
             .await
             .map_err(ClientError::transport)?;

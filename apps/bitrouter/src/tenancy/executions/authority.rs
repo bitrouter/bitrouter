@@ -29,6 +29,7 @@ pub(super) enum Operation {
     Submit,
     Read,
     Fence,
+    Cancel,
 }
 
 impl Owner {
@@ -91,6 +92,10 @@ impl Owner {
                 // shape and the tenant are checked by `authorize_read` below.
                 let delegated = matches!(operation, Operation::Fence) && credential.audit_reader;
                 if matches!(operation, Operation::Submit | Operation::Fence) && !delegated {
+                if matches!(
+                    operation,
+                    Operation::Submit | Operation::Fence | Operation::Cancel
+                ) {
                     let effective =
                         snapshot.effective(&self.auth.caller, &self.tenant, Utc::now())?;
                     if !effective.permits(Permission::ExecutionSubmit) {

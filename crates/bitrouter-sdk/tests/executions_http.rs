@@ -150,6 +150,16 @@ async fn duplicates_never_follow_the_redirect_implicitly() -> Test {
             }),
         )
         .route(
+            "/v1beta/executions/ex_1/cancel",
+            put(|axum::Json(body): axum::Json<serde_json::Value>| async move {
+                assert_eq!(body, serde_json::json!({"spec_version": "executions/1.0.0-beta.2"}));
+                axum::Json(serde_json::json!({
+                    "spec_version": "executions/1.0.0-beta.2",
+                    "execution_id": "ex_1", "state": "accepted", "receipt": null, "fenced_at": null, "owner": {"installation_id": "installation", "tenant_id": "tenant", "principal_id": "principal"}, "accepted_at": "2026-01-01T00:00:00Z", "first_output_at": null, "ended_at": null
+                }))
+            }),
+        )
+        .route(
             "/v1beta/executions",
             get(|| async {
                 (
@@ -172,6 +182,11 @@ async fn duplicates_never_follow_the_redirect_implicitly() -> Test {
     assert_eq!(client.get_execution("ex_1").await?.state, State::Accepted);
     assert_eq!(gets.load(Ordering::SeqCst), 1);
     assert_eq!(client.fence_execution("ex_1").await?.state, State::Accepted);
+    assert_eq!(
+        client.cancel_execution("ex_1").await?.state,
+        State::Accepted
+    );
+    assert!(client.cancel_execution("..").await.is_err());
     assert!(
         matches!(client.execution_feed(None, 100).await, Err(Error::Service(failure))
         if failure.body.as_ref().is_some_and(|body| body.error.code == "feed_unavailable"))

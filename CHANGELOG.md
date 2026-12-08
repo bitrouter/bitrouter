@@ -28,6 +28,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   principal can now fence that principal's executions as well as read them,
   including after the submitting credential is revoked or the tenant is
   suspended. It still cannot submit. [Executions](specs/protocol/executions/README.md#operations-and-authority)
+### Added
+
+- **Executions caller cancel.** `PUT /v1beta/executions/{id}/cancel` stops the
+  caller's running execution: Core makes no further send, stops reading the
+  provider and settles it `cancelled` with `caller_cancelled` failure evidence
+  and the provider usage reported so far. Cancelling settled work returns its
+  state. A cancellation Core starts itself is now `platform_fault`, never
+  `caller_cancelled`. [Executions](specs/protocol/executions/README.md#caller-cancel)
 
 ## [1.0.0-beta.2]
 
