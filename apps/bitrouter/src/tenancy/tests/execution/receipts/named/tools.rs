@@ -1,0 +1,236 @@
+//! Client-side tools are forwarded to the provider and never executed by Core.
+use super::*;
+use bitrouter_ai::executions::{FinishReason, OutputData};
+
+/// Native tool definitions and a forced tool choice for one protocol.
+fn tools(protocol: &str) -> (Value, Value) {
+    let schema = json!({"type":"object","properties":{"q":{"type":"string"}},"required":["q"]});
+    match protocol {
+        "messages" => (
+            json!([{"name":"lookup","description":"Look up a fact","input_schema":schema}]),
+            json!({"type":"tool","name":"lookup"}),
+        ),
+        "responses" => (
+            json!([{"type":"function","name":"lookup","description":"Look up a fact","parameters":schema}]),
+            json!({"type":"function","name":"lookup"}),
+        ),
+        _ => (
+            json!([{"type":"function","function":{"name":"lookup","description":"Look up a fact","parameters":schema}}]),
+            json!({"type":"function","function":{"name":"lookup"}}),
+        ),
+    }
+}
+
+fn sse(events: &[Value], named: bool) -> Result<String> {
+    Ok(events
+        .iter()
+        .map(|event| {
+            let data = serde_json::to_string(event)?;
+            Ok(match event["type"].as_str().filter(|_| named) {
+                Some(kind) => format!("event: {kind}\ndata: {data}\n\n"),
+                None => format!("data: {data}\n\n"),
+            })
+        })
+        .collect::<Result<Vec<_>>>()?
+        .concat())
+}
+
+/// A provider reply whose only output is a call of the `lookup` tool.
+fn tool_call_reply(protocol: &str, streamed: bool) -> Result<String> {
+    let usage = full_usage(protocol);
+    let arguments = r#"{"q":"capital"}"#;
+    Ok(match (protocol, streamed) {
+        ("messages", false) => serde_json::to_string(&json!({
+            "id":"msg_tools","type":"message","role":"assistant","model":"model-a",
+            "content":[{"type":"tool_use","id":"toolu_1","name":"lookup","input":{"q":"capital"}}],
+            "stop_reason":"tool_use","stop_sequence":null,"usage":usage
+        }))?,
+        ("messages", true) => sse(
+            &[
+                json!({"type":"message_start","message":{"id":"msg_tools","type":"message","role":"assistant","model":"model-a","content":[],"stop_reason":null,"stop_sequence":null,"usage":usage}}),
+                json!({"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"toolu_1","name":"lookup","input":{}}}),
+                json!({"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":arguments}}),
+                json!({"type":"content_block_stop","index":0}),
+                json!({"type":"message_delta","delta":{"stop_reason":"tool_use","stop_sequence":null},"usage":{"output_tokens":7}}),
+                json!({"type":"message_stop"}),
+            ],
+            true,
+        )?,
+        ("responses", _) => {
+            let item = json!({"id":"fc_1","type":"function_call","status":"completed",
+                "call_id":"call_1","name":"lookup","arguments":arguments});
+            let response = json!({"id":"resp_tools","object":"response","created_at":0,
+                "status":"completed","model":"model-a","output":[item],"usage":usage});
+            if streamed {
+                sse(
+                    &[
+                        json!({"type":"response.created","response":{"id":"resp_tools","status":"in_progress"}}),
+                        json!({"type":"response.output_item.added","output_index":0,
+                            "item":{"id":"fc_1","type":"function_call","call_id":"call_1","name":"lookup","arguments":""}}),
+                        json!({"type":"response.function_call_arguments.delta","output_index":0,"item_id":"fc_1","delta":arguments}),
+                        json!({"type":"response.completed","response":response}),
+                    ],
+                    true,
+                )?
+            } else {
+                serde_json::to_string(&response)?
+            }
+        }
+        (_, false) => serde_json::to_string(&json!({
+            "id":"chatcmpl-tools","object":"chat.completion","created":0,"model":"model-a",
+            "choices":[{"index":0,"message":{"role":"assistant","content":null,"tool_calls":[
+                {"id":"call_1","type":"function","function":{"name":"lookup","arguments":arguments}}
+            ]},"finish_reason":"tool_calls"}],
+            "usage":usage
+        }))?,
+        (_, true) => {
+            let chunk = |choices: Value, usage: Value| {
+                json!({"id":"chatcmpl-tools","object":"chat.completion.chunk","created":0,
+                    "model":"model-a","choices":choices,"usage":usage})
+            };
+            let mut body = sse(
+                &[
+                    chunk(
+                        json!([{"index":0,"delta":{"role":"assistant","content":null,"tool_calls":[
+                            {"index":0,"id":"call_1","type":"function","function":{"name":"lookup","arguments":""}}
+                        ]},"finish_reason":null}]),
+                        Value::Null,
+                    ),
+                    chunk(
+                        json!([{"index":0,"delta":{"tool_calls":[
+                            {"index":0,"function":{"arguments":arguments}}
+                        ]},"finish_reason":null}]),
+                        Value::Null,
+                    ),
+                    chunk(
+                        json!([{"index":0,"delta":{},"finish_reason":"tool_calls"}]),
+                        Value::Null,
+                    ),
+                    chunk(json!([]), usage),
+                ],
+                false,
+            )?;
+            body.push_str("data: [DONE]\n\n");
+            body
+        }
+    })
+}
+
+/// The tool definition names `lookup` in the protocol's native shape.
+fn names_lookup(protocol: &str, tools: &Value) -> bool {
+    tools.as_array().is_some_and(|tools| {
+        tools.iter().any(|tool| {
+            let name = if protocol == "chat_completions" {
+                &tool["function"]["name"]
+            } else {
+                &tool["name"]
+            };
+            name == "lookup"
+        })
+    })
+}
+
+#[tokio::test]
+async fn named_tools_are_forwarded_once_and_tool_calls_settle_the_receipt() -> Result<()> {
+    for protocol in ["chat_completions", "messages", "responses"] {
+        for streamed in [false, true] {
+            let mut h = Harness::with_reply(
+                protocol,
+                StatusCode::OK,
+                tool_call_reply(protocol, streamed)?,
+                streamed,
+                None,
+            )
+            .await?;
+            let (definitions, choice) = tools(protocol);
+            h.request["tools"] = definitions;
+            h.request["tool_choice"] = choice;
+            let client = GatewayClient::new(&h.base, h.credential.secret.as_deref())?;
+            let submission: Submission = serde_json::from_value(json!({
+                "spec_version": bitrouter_ai::executions::SPEC_VERSION,
+                "routing": {"policy": h.revision.revision_id},
+                "input": {"protocol": protocol, "body": h.request}
+            }))?;
+            let headers = (protocol == "messages").then(|| MessagesHeaders {
+                version: Some("2023-06-01".into()),
+                beta: Vec::new(),
+            });
+            let Submitted::Opened(mut stream) = client
+                .put_execution("ex_tools", &submission, headers.as_ref())
+                .await?
+            else {
+                anyhow::bail!("expected first {protocol} submission");
+            };
+            let sent = tokio::time::timeout(TIMEOUT, h.received.recv())
+                .await?
+                .context("provider request")?;
+            ensure!(
+                names_lookup(protocol, &sent["tools"]),
+                "{protocol} stream={streamed}: tools not forwarded: {sent}"
+            );
+            ensure!(
+                sent.get("tool_choice").is_some(),
+                "{protocol} stream={streamed}: tool choice not forwarded: {sent}"
+            );
+            let mut called = false;
+            let mut inline = None;
+            while let Some(Ok(event)) = tokio::time::timeout(TIMEOUT, stream.next()).await? {
+                match event {
+                    Event::Output(frame) => {
+                        if let OutputData::Json(body) = &frame.data {
+                            called |= body.as_json().contains("lookup");
+                        }
+                    }
+                    Event::Receipt(receipt) => inline = Some(receipt),
+                }
+            }
+            ensure!(
+                called,
+                "{protocol} stream={streamed}: no native tool call output"
+            );
+            let receipt = inline.context("inline receipt")?;
+            ensure!(
+                receipt.state == bitrouter_ai::executions::Outcome::Succeeded
+                    && receipt.attempts.len() == 1
+                    && receipt.attempts[0].finish_reason == Some(FinishReason::ToolCalls),
+                "{protocol} stream={streamed}: {receipt:?}"
+            );
+            let view = client.get_execution("ex_tools").await?;
+            ensure!(
+                view.state == State::Succeeded && view.receipt.as_ref() == Some(receipt.as_ref())
+            );
+            // Core runs no tool loop: the tool call ends the execution.
+            ensure!(h.calls.load(Ordering::SeqCst) == 1);
+            h.fixture.service.shutdown().await?;
+        }
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn named_background_responses_are_refused_before_dispatch() -> Result<()> {
+    let mut h = Harness::with_reply(
+        "responses",
+        StatusCode::OK,
+        tool_call_reply("responses", false)?,
+        false,
+        None,
+    )
+    .await?;
+    h.request["background"] = json!(true);
+    let client = GatewayClient::new(&h.base, h.credential.secret.as_deref())?;
+    let submission: Submission = serde_json::from_value(json!({
+        "spec_version": bitrouter_ai::executions::SPEC_VERSION,
+        "routing": {"policy": h.revision.revision_id},
+        "input": {"protocol": "responses", "body": h.request}
+    }))?;
+    let result = client
+        .put_execution("ex_background", &submission, None)
+        .await;
+    ensure!(matches!(result, Err(ExecutionError::Service(error))
+        if error.status == 422
+            && error.body.as_ref().is_some_and(|body| body.error.code == "unsupported_input")));
+    ensure!(h.calls.load(Ordering::SeqCst) == 0);
+    h.fixture.service.shutdown().await?;
+    Ok(())
+}

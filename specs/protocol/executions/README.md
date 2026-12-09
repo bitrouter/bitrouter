@@ -100,6 +100,17 @@ For example, send the following body to `PUT /v1beta/executions/ex_781` with
   limit and stream flag. Native model field names and protocol defaults apply.
   A server may explicitly refuse unsupported protocols or native features
   before sending. Executions fields are consumed by Core.
+- Native client tools are forwarded, never executed. `tools`, `tool_choice`
+  and the protocol's other function-calling fields reach the provider as part
+  of the native request, under the same identity comparison as the rest of
+  `input.body`. Core runs no tool loop and makes no further upstream call for a
+  tool call. The provider's tool-call output streams back as ordinary native
+  `output` events, and that attempt's `finish_reason` is `tool_calls`. A caller
+  that executes the tool submits the next turn as a new execution ID.
+- `background: true` fails before dispatch with `422 unsupported_input`. A
+  background Responses request returns before generation finishes and keeps
+  running at the provider, so Core could observe neither the terminal, the
+  usage nor a cancellation of that work.
 - Omitted `routing` selects the configured route for the requested model.
   `routing.policy` selects an immutable policy revision. `routing.targets`
   selects an ordered list of 1–64 distinct immutable deployments. These two
@@ -477,4 +488,4 @@ error status nor a missing terminal event grants permission to submit a second I
 
 Project ID: `executions`
 
-Coverage: [HTTP SDK contract](../../../crates/bitrouter-sdk/tests/executions_http.rs), [admission fingerprint compatibility](../../../apps/bitrouter/src/tenancy/executions/wire.rs), [gateway delivery and restart recovery](../../../apps/bitrouter/src/tenancy/tests/execution/receipts/named.rs), [output and failure evidence with pre-upgrade recovery](../../../apps/bitrouter/src/tenancy/tests/execution/receipts/named/attribution.rs), [beta.3 usage counts](../../../apps/bitrouter/src/tenancy/tests/execution/receipts/named/usage.rs), [usage count consistency](../../../apps/bitrouter/src/tenancy/executions/projection.rs), and [a Control-published singleton target](../../../apps/bitrouter/src/tenancy/tests/resources/pinned_attribution.rs).
+Coverage: [HTTP SDK contract](../../../crates/bitrouter-sdk/tests/executions_http.rs), [admission fingerprint compatibility](../../../apps/bitrouter/src/tenancy/executions/wire.rs), [gateway delivery and restart recovery](../../../apps/bitrouter/src/tenancy/tests/execution/receipts/named.rs), [output and failure evidence with pre-upgrade recovery](../../../apps/bitrouter/src/tenancy/tests/execution/receipts/named/attribution.rs), [forwarded client tools](../../../apps/bitrouter/src/tenancy/tests/execution/receipts/named/tools.rs), [beta.3 usage counts](../../../apps/bitrouter/src/tenancy/tests/execution/receipts/named/usage.rs), [usage count consistency](../../../apps/bitrouter/src/tenancy/executions/projection.rs), and [a Control-published singleton target](../../../apps/bitrouter/src/tenancy/tests/resources/pinned_attribution.rs).

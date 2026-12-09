@@ -309,10 +309,10 @@ async fn submit(
     if crate::tenancy::http::retired_execution_body(&value) {
         return Err(invalid());
     }
-    // Beta support for typed text generation uses no server-side tool loop.
-    if value.get("tools").is_some()
-        || value.get("background").and_then(serde_json::Value::as_bool) == Some(true)
-    {
+    // Client tools are forwarded to the provider; Core runs no tool loop, so a
+    // tool call ends the execution. Background Responses are refused: the
+    // provider would keep generating after the terminal Core can observe.
+    if value.get("background").and_then(serde_json::Value::as_bool) == Some(true) {
         return Err(ErrorCode::CapabilityMismatch.into());
     }
     let input = crate::gateway::http::parse_input(&inbound, value).map_err(|_| {

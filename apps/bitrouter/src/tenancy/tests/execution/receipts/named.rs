@@ -9,6 +9,7 @@ use futures::StreamExt;
 
 mod attribution;
 mod timing;
+mod tools;
 mod usage;
 
 const TEST_ID: &str = "ex_named_receipt";
