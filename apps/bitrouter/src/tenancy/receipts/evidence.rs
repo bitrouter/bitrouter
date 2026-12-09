@@ -215,7 +215,11 @@ impl Evidence {
     }
 
     fn field(&mut self, index: usize, value: Option<&Value>, protocol: Protocol) {
-        let Some(value) = value else {
+        // Messages update types declare their counters nullable: an explicit
+        // null is a counter this frame does not report, never an invalid one.
+        let Some(value) =
+            value.filter(|value| !(protocol == Protocol::Messages && value.is_null()))
+        else {
             return;
         };
         let value = if protocol == Protocol::GenerateContent {

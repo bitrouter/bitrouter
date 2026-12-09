@@ -231,11 +231,19 @@ fn extract(value: &Value, paths: &[(&str, Dimension)], prefix: &str, frame: &mut
         frame.invalid = true;
         return;
     };
+    // Messages update types declare their counters and containers nullable:
+    // an explicit null is not reported in this frame, never an invalid value.
+    let messages = frame.protocol == Protocol::Messages;
+    let reported = |name: &str| {
+        object
+            .get(name)
+            .filter(|value| !(messages && value.is_null()))
+    };
     // Iterate only known paths for capture. Unknown names are never copied.
     for (path, dimension) in paths {
         if let Some(suffix) = path.strip_prefix(prefix)
             && !suffix.contains('.')
-            && let Some(value) = object.get(suffix)
+            && let Some(value) = reported(suffix)
         {
             let number = if frame.protocol == Protocol::GenerateContent {
                 super::evidence::native_number(value)
@@ -263,7 +271,7 @@ fn extract(value: &Value, paths: &[(&str, Dimension)], prefix: &str, frame: &mut
         }
         known_keys.push(head);
         if suffix.contains('.')
-            && let Some(value) = object.get(head)
+            && let Some(value) = reported(head)
         {
             extract(value, paths, &path[..prefix.len() + head.len() + 1], frame);
         }

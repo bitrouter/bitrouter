@@ -577,8 +577,14 @@ impl Usage {
         let within = |part: Option<u64>, total: Option<u64>| {
             part.zip(total).is_none_or(|(part, total)| part <= total)
         };
+        let input = self
+            .uncached_input_tokens
+            .zip(self.cached_input_tokens)
+            .and_then(|(uncached, cached)| uncached.checked_add(cached));
         within(self.cache_write_tokens, self.uncached_input_tokens)
             && within(self.reasoning_tokens, self.output_tokens)
+            && within(self.media_input_tokens, input)
+            && within(self.media_output_tokens, self.output_tokens)
     }
 }
 
@@ -906,6 +912,15 @@ mod tests {
             r#"{"source":"provider","uncached_input_tokens":2,"cached_input_tokens":5,"cache_write_tokens":3,"output_tokens":4,"reasoning_tokens":4,"web_search_requests":null,"media_input_tokens":null,"media_output_tokens":null}"#,
         )?;
         assert!(!over.subsets_match());
+        // Media counts are parts of the input total and of output.
+        let media = |input: u64, output: u64| {
+            serde_json::from_str::<Usage>(&format!(
+                r#"{{"source":"provider","uncached_input_tokens":4,"cached_input_tokens":2,"cache_write_tokens":null,"output_tokens":5,"reasoning_tokens":null,"web_search_requests":null,"media_input_tokens":{input},"media_output_tokens":{output}}}"#
+            ))
+        };
+        assert!(media(6, 5)?.subsets_match());
+        assert!(!media(7, 5)?.subsets_match());
+        assert!(!media(6, 6)?.subsets_match());
         Ok(())
     }
 

@@ -394,8 +394,11 @@ inconsistently, and null never means zero.
 
 So the input billed at the plain input rate is `uncached_input_tokens -
 cache_write_tokens` when both are present. A reader validates that
-`cache_write_tokens <= uncached_input_tokens` and `reasoning_tokens <=
-output_tokens` whenever both members are present. `cache_write_tokens` can be
+`cache_write_tokens <= uncached_input_tokens`, `reasoning_tokens <=
+output_tokens`, `media_output_tokens <= output_tokens` and
+`media_input_tokens <= uncached_input_tokens + cached_input_tokens` whenever
+both sides are present. Core never emits a part above its whole: it reports
+both as null instead of clamping either. `cache_write_tokens` can be
 reported while the input split is null.
 
 Core reads these original provider fields:
@@ -409,8 +412,12 @@ Core reads these original provider fields:
 | `media_output_tokens` | `completion_tokens_details.audio_tokens` + `image_tokens` | `output_tokens_details.audio_tokens` + `image_tokens` | None, so null |
 
 A media count sums the members the provider reported and is null when it
-reported neither. The latest report in an attempt wins, as with the other
-counts. If Core's bounded capture of an attempt's usage reports was
+reported neither. These counts follow the same rules as the other counts. Each
+report replaces the quantities it names. Repeated Chat Completions and
+Responses reports must agree, and Messages reports may only grow. A count is
+null when a report naming it is malformed, a repeated value differs or
+decreases, or the sum overflows. In a Messages report, an explicit `null`
+counter or `server_tool_use` means that report does not carry it. If Core's bounded capture of an attempt's usage reports was
 truncated, its web search and media counts are null. Hosted tools that the
 provider bills outside its usage object, such as a Responses `web_search_call`
 output item, are not counted. A count is presence evidence for the provider's
@@ -470,4 +477,4 @@ error status nor a missing terminal event grants permission to submit a second I
 
 Project ID: `executions`
 
-Coverage: [HTTP SDK contract](../../../crates/bitrouter-sdk/tests/executions_http.rs), [admission fingerprint compatibility](../../../apps/bitrouter/src/tenancy/executions/wire.rs), [gateway delivery and restart recovery](../../../apps/bitrouter/src/tenancy/tests/execution/receipts/named.rs), [output and failure evidence with pre-upgrade recovery](../../../apps/bitrouter/src/tenancy/tests/execution/receipts/named/attribution.rs), [beta.3 usage counts](../../../apps/bitrouter/src/tenancy/tests/execution/receipts/named/usage.rs), and [a Control-published singleton target](../../../apps/bitrouter/src/tenancy/tests/resources/pinned_attribution.rs).
+Coverage: [HTTP SDK contract](../../../crates/bitrouter-sdk/tests/executions_http.rs), [admission fingerprint compatibility](../../../apps/bitrouter/src/tenancy/executions/wire.rs), [gateway delivery and restart recovery](../../../apps/bitrouter/src/tenancy/tests/execution/receipts/named.rs), [output and failure evidence with pre-upgrade recovery](../../../apps/bitrouter/src/tenancy/tests/execution/receipts/named/attribution.rs), [beta.3 usage counts](../../../apps/bitrouter/src/tenancy/tests/execution/receipts/named/usage.rs), [usage count consistency](../../../apps/bitrouter/src/tenancy/executions/projection.rs), and [a Control-published singleton target](../../../apps/bitrouter/src/tenancy/tests/resources/pinned_attribution.rs).
