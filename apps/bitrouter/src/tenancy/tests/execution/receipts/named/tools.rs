@@ -144,7 +144,7 @@ async fn named_tools_are_forwarded_once_and_tool_calls_settle_the_receipt() -> R
             .await?;
             let (definitions, choice) = tools(protocol);
             h.request["tools"] = definitions;
-            h.request["tool_choice"] = choice;
+            h.request["tool_choice"] = choice.clone();
             let client = GatewayClient::new(&h.base, h.credential.secret.as_deref())?;
             let submission: Submission = serde_json::from_value(json!({
                 "spec_version": bitrouter_ai::executions::SPEC_VERSION,
@@ -169,8 +169,8 @@ async fn named_tools_are_forwarded_once_and_tool_calls_settle_the_receipt() -> R
                 "{protocol} stream={streamed}: tools not forwarded: {sent}"
             );
             ensure!(
-                sent.get("tool_choice").is_some(),
-                "{protocol} stream={streamed}: tool choice not forwarded: {sent}"
+                sent["tool_choice"] == choice,
+                "{protocol} stream={streamed}: tool choice not forwarded as sent: {sent}"
             );
             let mut called = false;
             let mut inline = None;
@@ -207,30 +207,140 @@ async fn named_tools_are_forwarded_once_and_tool_calls_settle_the_receipt() -> R
     Ok(())
 }
 
-#[tokio::test]
-async fn named_background_responses_are_refused_before_dispatch() -> Result<()> {
-    let mut h = Harness::with_reply(
-        "responses",
-        StatusCode::OK,
-        tool_call_reply("responses", false)?,
-        false,
-        None,
-    )
-    .await?;
-    h.request["background"] = json!(true);
+/// Submit `body` and return the provider's first request body.
+async fn forwarded(h: &mut Harness, protocol: &str) -> Result<Value> {
     let client = GatewayClient::new(&h.base, h.credential.secret.as_deref())?;
     let submission: Submission = serde_json::from_value(json!({
         "spec_version": bitrouter_ai::executions::SPEC_VERSION,
         "routing": {"policy": h.revision.revision_id},
-        "input": {"protocol": "responses", "body": h.request}
+        "input": {"protocol": protocol, "body": h.request}
     }))?;
-    let result = client
-        .put_execution("ex_background", &submission, None)
-        .await;
-    ensure!(matches!(result, Err(ExecutionError::Service(error))
-        if error.status == 422
-            && error.body.as_ref().is_some_and(|body| body.error.code == "unsupported_input")));
-    ensure!(h.calls.load(Ordering::SeqCst) == 0);
-    h.fixture.service.shutdown().await?;
+    let headers = (protocol == "messages").then(|| MessagesHeaders {
+        version: Some("2023-06-01".into()),
+        beta: Vec::new(),
+    });
+    let Submitted::Opened(mut stream) = client
+        .put_execution("ex_history", &submission, headers.as_ref())
+        .await?
+    else {
+        anyhow::bail!("expected first {protocol} submission");
+    };
+    let sent = tokio::time::timeout(TIMEOUT, h.received.recv())
+        .await?
+        .context("provider request")?;
+    while tokio::time::timeout(TIMEOUT, stream.next())
+        .await?
+        .is_some()
+    {}
+    Ok(sent)
+}
+
+#[tokio::test]
+async fn named_tool_results_in_history_reach_the_provider() -> Result<()> {
+    for protocol in ["messages", "responses"] {
+        let reply = serde_json::to_string(&json_response(protocol, full_usage(protocol))?)?;
+        let mut h = Harness::with_reply(protocol, StatusCode::OK, reply, false, None).await?;
+        let (definitions, _) = tools(protocol);
+        h.request["tools"] = definitions;
+        if protocol == "messages" {
+            h.request["messages"] = json!([
+                {"role":"user","content":"What is the capital?"},
+                {"role":"assistant","content":[{"type":"tool_use","id":"toolu_1","name":"lookup","input":{"q":"capital"}}]},
+                {"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_1","content":"Paris"}]}
+            ]);
+        } else {
+            h.request["input"] = json!([
+                {"role":"user","content":"What is the capital?"},
+                {"type":"function_call","call_id":"call_1","name":"lookup","arguments":"{\"q\":\"capital\"}"},
+                {"type":"function_call_output","call_id":"call_1","output":"Paris"}
+            ]);
+        }
+        let sent = forwarded(&mut h, protocol).await?;
+        let history = if protocol == "messages" {
+            &sent["messages"]
+        } else {
+            &sent["input"]
+        };
+        let text = history.to_string();
+        ensure!(
+            text.contains("Paris") && (text.contains("toolu_1") || text.contains("call_1")),
+            "{protocol}: tool result not forwarded: {sent}"
+        );
+        ensure!(h.calls.load(Ordering::SeqCst) == 1);
+        h.fixture.service.shutdown().await?;
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn named_provider_executed_tools_and_background_are_refused_before_dispatch() -> Result<()> {
+    let cases = [
+        ("responses", "background", json!(true)),
+        ("responses", "background", json!("yes")),
+        ("responses", "tools", json!([{"type":"web_search"}])),
+        (
+            "responses",
+            "tools",
+            json!([{"type":"code_interpreter","container":{"type":"auto"}}]),
+        ),
+        (
+            "responses",
+            "tools",
+            json!([{"type":"file_search","vector_store_ids":["vs_other"]}]),
+        ),
+        (
+            "responses",
+            "tools",
+            json!([{"type":"mcp","server_label":"x","server_url":"https://mcp.invalid"}]),
+        ),
+        (
+            "messages",
+            "tools",
+            json!([{"type":"web_search_20250305","name":"web_search"}]),
+        ),
+        (
+            "messages",
+            "tools",
+            json!([{"type":"mcp_toolset","mcp_server_name":"x"}]),
+        ),
+        (
+            "messages",
+            "mcp_servers",
+            json!([{"type":"url","url":"https://mcp.invalid","name":"x"}]),
+        ),
+        ("chat_completions", "web_search_options", json!({})),
+    ];
+    for (protocol, member, value) in cases {
+        let mut h = Harness::with_reply(
+            protocol,
+            StatusCode::OK,
+            tool_call_reply(protocol, false)?,
+            false,
+            None,
+        )
+        .await?;
+        h.request[member] = value.clone();
+        let client = GatewayClient::new(&h.base, h.credential.secret.as_deref())?;
+        let submission: Submission = serde_json::from_value(json!({
+            "spec_version": bitrouter_ai::executions::SPEC_VERSION,
+            "routing": {"policy": h.revision.revision_id},
+            "input": {"protocol": protocol, "body": h.request}
+        }))?;
+        let headers = (protocol == "messages").then(|| MessagesHeaders {
+            version: Some("2023-06-01".into()),
+            beta: Vec::new(),
+        });
+        let result = client
+            .put_execution("ex_refused", &submission, headers.as_ref())
+            .await;
+        ensure!(
+            matches!(&result, Err(ExecutionError::Service(error))
+                if error.status == 422
+                    && error.body.as_ref().is_some_and(|body| body.error.code == "unsupported_input")),
+            "{protocol} {member}={value}: not refused"
+        );
+        ensure!(h.calls.load(Ordering::SeqCst) == 0);
+        h.fixture.service.shutdown().await?;
+    }
     Ok(())
 }

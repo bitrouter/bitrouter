@@ -311,8 +311,13 @@ async fn submit(
     }
     // Client tools are forwarded to the provider; Core runs no tool loop, so a
     // tool call ends the execution. Background Responses are refused: the
-    // provider would keep generating after the terminal Core can observe.
-    if value.get("background").and_then(serde_json::Value::as_bool) == Some(true) {
+    // provider would keep generating after the terminal Core can observe. Any
+    // value other than false or null is refused, not only true.
+    if value
+        .get("background")
+        .is_some_and(|background| !background.is_null() && background.as_bool() != Some(false))
+        || provider_executed(&value)
+    {
         return Err(ErrorCode::CapabilityMismatch.into());
     }
     let input = crate::gateway::http::parse_input(&inbound, value).map_err(|_| {
@@ -322,6 +327,11 @@ async fn submit(
             "Invalid native inference request.",
         )
     })?;
+    if let crate::gateway::pipeline::types::PipelineInput::Generation(prompt) = &input
+        && !prompt.tools.iter().all(client_tool)
+    {
+        return Err(ErrorCode::CapabilityMismatch.into());
+    }
     let execution = match service.admit_http_input(binding, &input, &inbound).await {
         Ok(execution) => execution,
         Err(error) => {
@@ -669,4 +679,24 @@ fn is_json(headers: &HeaderMap) -> bool {
         .and_then(|value| value.to_str().ok())
         .and_then(|value| value.split(';').next())
         .is_some_and(|value| value.trim().eq_ignore_ascii_case("application/json"))
+}
+
+/// Only tools the caller executes are forwarded: function tools, and Responses
+/// `custom` tools. A provider-defined tool (web search, code execution, file
+/// search, image generation, MCP and the like) runs and bills inside the
+/// shared upstream account, outside receipt usage, and can resolve another
+/// tenant's provider objects.
+fn client_tool(tool: &bitrouter_ai::types::Tool) -> bool {
+    match tool {
+        bitrouter_ai::types::Tool::Function { .. } => true,
+        bitrouter_ai::types::Tool::ProviderDefined { id, .. } => id == "openai.custom",
+    }
+}
+
+/// Request members that make the provider execute tools on its own account:
+/// Messages `mcp_servers` (the MCP connector) and Chat `web_search_options`.
+fn provider_executed(body: &serde_json::Value) -> bool {
+    ["mcp_servers", "web_search_options"]
+        .iter()
+        .any(|member| body.get(*member).is_some_and(|value| !value.is_null()))
 }

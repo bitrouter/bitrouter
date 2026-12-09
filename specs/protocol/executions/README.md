@@ -106,11 +106,23 @@ For example, send the following body to `PUT /v1beta/executions/ex_781` with
   `input.body`. Core runs no tool loop and makes no further upstream call for a
   tool call. The provider's tool-call output streams back as ordinary native
   `output` events, and that attempt's `finish_reason` is `tool_calls`. A caller
-  that executes the tool submits the next turn as a new execution ID.
-- `background: true` fails before dispatch with `422 unsupported_input`. A
-  background Responses request returns before generation finishes and keeps
-  running at the provider, so Core could observe neither the terminal, the
-  usage nor a cancellation of that work.
+  that executes the tool submits the next turn as a new execution ID. Tool
+  results in the native history are forwarded the same way.
+- Only tools the caller executes are forwarded: function tools, Messages
+  `custom` tools and Responses `custom` tools. A provider-executed tool fails
+  before dispatch with `422 unsupported_input`. That covers Responses
+  `web_search`, `code_interpreter`, `file_search`, `image_generation` and
+  `mcp`, Messages server tools such as `web_search_*`, `web_fetch_*` and
+  `code_execution_*`, Messages `mcp_toolset`, and every other provider-defined
+  tool. So are Messages `mcp_servers` and Chat Completions `web_search_options`.
+  A BitRouter server-tool declaration such as `bitrouter:advisor` or
+  `bitrouter:fusion` is refused the same way. Such tools run and bill inside
+  the shared upstream account outside receipt usage, and can resolve another
+  tenant's provider objects.
+- A `background` member other than `false` or `null` fails before dispatch with
+  `422 unsupported_input`. A background Responses request returns before
+  generation finishes and keeps running at the provider, so Core could observe
+  neither the terminal, the usage nor a cancellation of that work.
 - Omitted `routing` selects the configured route for the requested model.
   `routing.policy` selects an immutable policy revision. `routing.targets`
   selects an ordered list of 1–64 distinct immutable deployments. These two
