@@ -161,7 +161,7 @@ event: output
 data: {"data":{"id":"chatcmpl-1","object":"chat.completion","created":1796083200,"model":"example/text","choices":[{"index":0,"message":{"role":"assistant","content":"Hello"},"finish_reason":"stop"}]},"terminal":true}
 
 event: receipt
-data: {"spec_version":"executions/1.0.0-beta.3","execution_id":"ex_781","revision":1,"state":"succeeded","attempts":[{"attempt_id":"a1","deployment":"dep_B@7","outcome":"succeeded","usage":{"source":"provider","uncached_input_tokens":12,"cached_input_tokens":4,"cache_write_tokens":2,"output_tokens":7,"reasoning_tokens":null,"web_search_requests":null,"media_input_tokens":null,"media_output_tokens":null}}],"owner":{"installation_id":"installation","tenant_id":"tenant","principal_id":"principal"},"accepted_at":"2026-01-01T00:00:00Z","first_output_at":"2026-01-01T00:00:00Z","ended_at":"2026-01-01T00:00:00Z"}
+data: {"spec_version":"executions/1.0.0-beta.3","execution_id":"ex_781","revision":1,"state":"succeeded","attempts":[{"attempt_id":"a1","deployment":"dep_B@7","outcome":"succeeded","usage":{"source":"provider","input_tokens":16,"uncached_input_tokens":12,"cached_input_tokens":4,"cache_write_tokens":2,"output_tokens":7,"reasoning_tokens":null,"web_search_requests":null,"media_input_tokens":null,"media_output_tokens":null}}],"owner":{"installation_id":"installation","tenant_id":"tenant","principal_id":"principal"},"accepted_at":"2026-01-01T00:00:00Z","first_output_at":"2026-01-01T00:00:00Z","ended_at":"2026-01-01T00:00:00Z"}
 
 ```
 
@@ -177,7 +177,7 @@ event: output
 data: {"data":"[DONE]","terminal":true}
 
 event: receipt
-data: {"spec_version":"executions/1.0.0-beta.3","execution_id":"ex_781","revision":1,"state":"succeeded","attempts":[{"attempt_id":"a1","deployment":"dep_B@7","outcome":"succeeded","usage":{"source":"provider","uncached_input_tokens":12,"cached_input_tokens":4,"cache_write_tokens":2,"output_tokens":7,"reasoning_tokens":null,"web_search_requests":null,"media_input_tokens":null,"media_output_tokens":null}}],"owner":{"installation_id":"installation","tenant_id":"tenant","principal_id":"principal"},"accepted_at":"2026-01-01T00:00:00Z","first_output_at":"2026-01-01T00:00:00Z","ended_at":"2026-01-01T00:00:00Z"}
+data: {"spec_version":"executions/1.0.0-beta.3","execution_id":"ex_781","revision":1,"state":"succeeded","attempts":[{"attempt_id":"a1","deployment":"dep_B@7","outcome":"succeeded","usage":{"source":"provider","input_tokens":16,"uncached_input_tokens":12,"cached_input_tokens":4,"cache_write_tokens":2,"output_tokens":7,"reasoning_tokens":null,"web_search_requests":null,"media_input_tokens":null,"media_output_tokens":null}}],"owner":{"installation_id":"installation","tenant_id":"tenant","principal_id":"principal"},"accepted_at":"2026-01-01T00:00:00Z","first_output_at":"2026-01-01T00:00:00Z","ended_at":"2026-01-01T00:00:00Z"}
 
 ```
 
@@ -346,6 +346,7 @@ An absent receipt or unavailable count MUST NOT be interpreted as zero.
       "outcome": "succeeded",
       "usage": {
         "source": "provider",
+        "input_tokens": 16,
         "uncached_input_tokens": 12,
         "cached_input_tokens": 4,
         "cache_write_tokens": 2,
@@ -367,10 +368,10 @@ candidates do not become fabricated attempts. A successful execution names a
 successful attempt. Each reported count is a nonnegative integer; the two input
 buckets are disjoint. Null represents an unavailable dimension. When the native
 meter only supplies aggregate input and the cache split is unknown, both buckets
-are null. A usage object identifies provider-reported or independently measured
-quantities; `usage: null` denotes absent qualified metering. Every member of
-`Usage` is always present. Receipts contain
-execution facts. Public client delivery, prices, billing decisions, prompts,
+are null and `input_tokens` still carries the aggregate. A usage object
+identifies provider-reported or independently measured quantities; `usage:
+null` denotes absent qualified metering. Every member of `Usage` is always
+present. Receipts contain execution facts. Public client delivery, prices, billing decisions, prompts,
 credentials and generated content are outside their payload.
 
 A receipt revision is an immutable positive integer scoped to the execution.
@@ -394,6 +395,7 @@ inconsistently, and null never means zero.
 
 | Member | Meaning | Relationship |
 | --- | --- | --- |
+| `input_tokens` | All input tokens of the attempt | `uncached_input_tokens + cached_input_tokens` when both are present. **Reported when the split is null** |
 | `uncached_input_tokens` | Input tokens not read from the prompt cache | Disjoint from `cached_input_tokens`. **Includes cache writes** |
 | `cached_input_tokens` | Input tokens read from the prompt cache | Disjoint from `uncached_input_tokens` |
 | `cache_write_tokens` | Input tokens written to the prompt cache | A part of `uncached_input_tokens`, never of `cached_input_tokens` |
@@ -403,12 +405,17 @@ inconsistently, and null never means zero.
 | `media_input_tokens` | Audio plus image input tokens | Part of the attempt's input |
 | `media_output_tokens` | Audio plus image output tokens | A part of `output_tokens` |
 
+A reader validates that the two buckets are both present or both null, that
+`input_tokens` is present and equals `uncached_input_tokens +
+cached_input_tokens` when they are present, and that neither
+`cache_write_tokens` nor `media_input_tokens` exceeds `input_tokens`. A
+mismatched receipt is invalid. Core never guesses a split it was not given.
+
 So the input billed at the plain input rate is `uncached_input_tokens -
 cache_write_tokens` when both are present. A reader validates that
 `cache_write_tokens <= uncached_input_tokens`, `reasoning_tokens <=
-output_tokens`, `media_output_tokens <= output_tokens` and
-`media_input_tokens <= uncached_input_tokens + cached_input_tokens` whenever
-both sides are present. Core never emits a part above its whole: it reports
+output_tokens` and `media_output_tokens <= output_tokens` whenever both sides
+are present. Core never emits a part above its whole: it reports
 both as null instead of clamping either. `cache_write_tokens` can be
 reported while the input split is null.
 
@@ -416,11 +423,18 @@ Core reads these original provider fields:
 
 | Member | Chat Completions | Responses | Messages |
 | --- | --- | --- | --- |
+| `input_tokens` | `prompt_tokens` | `input_tokens` | `input_tokens` + `cache_read_input_tokens` + `cache_creation_input_tokens`, or `input_tokens` alone when neither cache field is reported |
 | `cache_write_tokens` | `prompt_tokens_details.cache_write_tokens` | `input_tokens_details.cache_write_tokens` | `cache_creation_input_tokens` |
 | `reasoning_tokens` | `completion_tokens_details.reasoning_tokens` | `output_tokens_details.reasoning_tokens` | None, so null |
 | `web_search_requests` | None, so null | None, so null | `server_tool_use.web_search_requests` |
 | `media_input_tokens` | `prompt_tokens_details.audio_tokens` + `image_tokens` | `input_tokens_details.audio_tokens` + `image_tokens` | None, so null |
 | `media_output_tokens` | `completion_tokens_details.audio_tokens` + `image_tokens` | `output_tokens_details.audio_tokens` + `image_tokens` | None, so null |
+
+Inconsistent reports give nulls, never a repaired value. When a Chat
+Completions or Responses report has `total_tokens` that differs from its input
+plus output, `input_tokens`, both input buckets and `output_tokens` are null. A
+Messages report with only one of the two cache fields has no input total. When
+it has neither, `input_tokens` is its `input_tokens` and the split is null.
 
 A media count sums the members the provider reported and is null when it
 reported neither. These counts follow the same rules as the other counts. Each

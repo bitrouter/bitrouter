@@ -311,14 +311,23 @@ impl Evidence {
         };
         let mut complete = !self.incomplete;
         if matches!(self.source, Source::Provider(Protocol::Messages)) {
-            // Anthropic input_tokens is exclusive of both cache buckets. A
-            // missing bucket prevents an inclusive total; it is not implicit zero.
-            values[0] = values[0].and_then(|input| {
-                input
-                    .checked_add(values[2]?)?
-                    .checked_add(values[3]?)
-                    .filter(|value| *value <= AuthorityRevision::MAX)
-            });
+            // Anthropic input_tokens is exclusive of both cache buckets, so the
+            // total is their sum. A provider that reports neither bucket gives
+            // no cache split: its input_tokens is the whole input and both
+            // buckets stay unknown. One missing or invalid bucket prevents a
+            // total; it is not implicit zero.
+            let unsplit = matches!(
+                (self.counters[2], self.counters[3]),
+                (Counter::Absent, Counter::Absent)
+            );
+            if !unsplit {
+                values[0] = values[0].and_then(|input| {
+                    input
+                        .checked_add(values[2]?)?
+                        .checked_add(values[3]?)
+                        .filter(|value| *value <= AuthorityRevision::MAX)
+                });
+            }
         }
         if matches!(self.source, Source::Provider(Protocol::GenerateContent)) {
             // Native candidates exclude thoughts. Preserve that source fact in

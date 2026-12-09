@@ -94,6 +94,8 @@ pub(super) fn receipt(
             let reported = |dimensions| reported(frames, &attempt.attempt_id, dimensions);
             let mut usage = (observed.provenance == Provenance::Provider).then(|| Usage {
                 source: UsageSource::Provider,
+                // The total survives an unknown cache split.
+                input_tokens: observed.input_tokens,
                 uncached_input_tokens: split.map(|counts| counts.0),
                 cached_input_tokens: split.map(|counts| counts.1),
                 // The validated relationships keep a cache write inside the
@@ -112,7 +114,7 @@ pub(super) fn receipt(
                 ]),
             });
             if let Some(usage) = usage.as_mut() {
-                bound_media(usage, observed.input_tokens);
+                bound_media(usage);
             }
             Ok(Attempt {
                 attempt_id: attempt.attempt_id.to_string(),
@@ -216,13 +218,14 @@ fn reported(frames: &[Frame], attempt: &AttemptId, dimensions: &[Dimension]) -> 
 /// Media counts are parts of the attempt's input total and of `output_tokens`.
 /// A part above its whole leaves both unknown, as a cache bucket above its input
 /// does; neither is clamped.
-fn bound_media(usage: &mut Usage, input: Option<u64>) {
+fn bound_media(usage: &mut Usage) {
     if usage
         .media_input_tokens
-        .zip(input)
+        .zip(usage.input_tokens)
         .is_some_and(|(media, input)| media > input)
     {
         usage.media_input_tokens = None;
+        usage.input_tokens = None;
         usage.uncached_input_tokens = None;
         usage.cached_input_tokens = None;
         usage.cache_write_tokens = None;
@@ -312,8 +315,9 @@ mod tests {
 
     #[test]
     fn a_media_count_above_its_total_leaves_both_unknown() {
-        let usage = |media_input, media_output| Usage {
+        let usage = |input, media_input, media_output| Usage {
             source: UsageSource::Provider,
+            input_tokens: input,
             uncached_input_tokens: Some(8),
             cached_input_tokens: Some(2),
             cache_write_tokens: Some(1),
@@ -323,14 +327,15 @@ mod tests {
             media_input_tokens: Some(media_input),
             media_output_tokens: Some(media_output),
         };
-        let mut within = usage(10, 5);
-        bound_media(&mut within, Some(10));
-        assert_eq!(within, usage(10, 5));
-        let mut over = usage(11, 6);
-        bound_media(&mut over, Some(10));
+        let mut within = usage(Some(10), 10, 5);
+        bound_media(&mut within);
+        assert_eq!(within, usage(Some(10), 10, 5));
+        let mut over = usage(Some(10), 11, 6);
+        bound_media(&mut over);
         assert_eq!(
             [
                 over.media_input_tokens,
+                over.input_tokens,
                 over.uncached_input_tokens,
                 over.cached_input_tokens,
                 over.cache_write_tokens,
@@ -338,11 +343,11 @@ mod tests {
                 over.output_tokens,
                 over.reasoning_tokens,
             ],
-            [None; 7]
+            [None; 8]
         );
         // An unknown input total leaves the media count as reported.
-        let mut unknown = usage(11, 5);
-        bound_media(&mut unknown, None);
+        let mut unknown = usage(None, 11, 5);
+        bound_media(&mut unknown);
         assert_eq!(unknown.media_input_tokens, Some(11));
     }
 }

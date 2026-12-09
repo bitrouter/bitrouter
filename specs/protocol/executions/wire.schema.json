@@ -162,10 +162,11 @@
     "Usage": {
       "type": "object",
       "additionalProperties": false,
-      "$comment": "cache_write_tokens is part of uncached_input_tokens and reasoning_tokens is part of output_tokens. Null is an unavailable dimension, never zero.",
-      "required": ["source", "uncached_input_tokens", "cached_input_tokens", "cache_write_tokens", "output_tokens", "reasoning_tokens", "web_search_requests", "media_input_tokens", "media_output_tokens"],
+      "$comment": "input_tokens equals uncached_input_tokens + cached_input_tokens when both are present and stays reported when the split is null. cache_write_tokens is part of uncached_input_tokens and reasoning_tokens is part of output_tokens. Null is an unavailable dimension, never zero.",
+      "required": ["source", "input_tokens", "uncached_input_tokens", "cached_input_tokens", "cache_write_tokens", "output_tokens", "reasoning_tokens", "web_search_requests", "media_input_tokens", "media_output_tokens"],
       "properties": {
         "source": {"enum": ["provider", "measured"]},
+        "input_tokens": {"$ref": "#/$defs/Count"},
         "uncached_input_tokens": {"$ref": "#/$defs/Count"},
         "cached_input_tokens": {"$ref": "#/$defs/Count"},
         "cache_write_tokens": {"$ref": "#/$defs/Count"},

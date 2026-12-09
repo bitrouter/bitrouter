@@ -1,10 +1,10 @@
-//! Beta.3 receipt usage: cache writes, reasoning, web search and media counts
-//! from the provider's original usage reports.
+//! Beta.3 receipt usage: the input total, cache writes, reasoning, web search
+//! and media counts from the provider's original usage reports.
 use super::*;
 use bitrouter_ai::executions::Usage;
 
 /// Provider usage with every reported dimension, and the expected receipt counts.
-fn reported(protocol: &str) -> (Value, [Option<u64>; 8]) {
+fn reported(protocol: &str) -> (Value, [Option<u64>; 9]) {
     let mut usage = full_usage(protocol);
     match protocol {
         "messages" => {
@@ -13,6 +13,7 @@ fn reported(protocol: &str) -> (Value, [Option<u64>; 8]) {
             (
                 usage,
                 [
+                    Some(16),
                     Some(13),
                     Some(3),
                     Some(2),
@@ -31,6 +32,7 @@ fn reported(protocol: &str) -> (Value, [Option<u64>; 8]) {
             (
                 usage,
                 [
+                    Some(11),
                     Some(8),
                     Some(3),
                     Some(2),
@@ -47,6 +49,7 @@ fn reported(protocol: &str) -> (Value, [Option<u64>; 8]) {
             (
                 usage,
                 [
+                    Some(11),
                     Some(8),
                     Some(3),
                     Some(2),
@@ -61,8 +64,9 @@ fn reported(protocol: &str) -> (Value, [Option<u64>; 8]) {
     }
 }
 
-fn counts(usage: &Usage) -> [Option<u64>; 8] {
+fn counts(usage: &Usage) -> [Option<u64>; 9] {
     [
+        usage.input_tokens,
         usage.uncached_input_tokens,
         usage.cached_input_tokens,
         usage.cache_write_tokens,
@@ -139,6 +143,96 @@ async fn named_receipts_carry_cache_write_reasoning_web_search_and_media_counts(
     Ok(())
 }
 
+/// The usage of one named execution's only attempt, checked against its GET.
+async fn attempt_usage(protocol: &str, usage: Value, streamed: bool) -> Result<Option<Usage>> {
+    let body = if streamed {
+        provider_stream(protocol, usage)?
+    } else {
+        serde_json::to_string(&json_response(protocol, usage)?)?
+    };
+    let h = Harness::with_reply(protocol, StatusCode::OK, body, streamed, None).await?;
+    let client = GatewayClient::new(&h.base, h.credential.secret.as_deref())?;
+    let submission: Submission = serde_json::from_value(json!({
+        "spec_version": bitrouter_ai::executions::SPEC_VERSION,
+        "routing": {"policy": h.revision.revision_id},
+        "input": {"protocol": protocol, "body": h.request}
+    }))?;
+    let headers = (protocol == "messages").then(|| MessagesHeaders {
+        version: Some("2023-06-01".into()),
+        beta: Vec::new(),
+    });
+    let Submitted::Opened(mut stream) = client
+        .put_execution("ex_input", &submission, headers.as_ref())
+        .await?
+    else {
+        anyhow::bail!("expected first {protocol} submission");
+    };
+    let mut inline = None;
+    while let Some(Ok(event)) = tokio::time::timeout(TIMEOUT, stream.next()).await? {
+        if let Event::Receipt(receipt) = event {
+            inline = Some(receipt);
+        }
+    }
+    let receipt = inline.context("inline receipt")?;
+    ensure!(receipt.matches("ex_input"));
+    let view = client.get_execution("ex_input").await?;
+    ensure!(view.receipt.as_ref() == Some(receipt.as_ref()));
+    h.fixture.service.shutdown().await?;
+    Ok(receipt.attempts[0].usage.clone())
+}
+
+#[tokio::test]
+async fn named_receipts_keep_the_input_total_when_the_cache_split_is_unknown() -> Result<()> {
+    // Known split: the total is the sum of the two buckets.
+    for protocol in ["chat_completions", "messages", "responses"] {
+        for streamed in [false, true] {
+            let usage = attempt_usage(protocol, full_usage(protocol), streamed)
+                .await?
+                .context("provider usage")?;
+            let split = usage
+                .uncached_input_tokens
+                .zip(usage.cached_input_tokens)
+                .context("known split")?;
+            ensure!(
+                usage.input_tokens == Some(split.0 + split.1),
+                "{protocol} stream={streamed}: {usage:?}"
+            );
+        }
+    }
+    // No cache split reported: both buckets are null, the total stays.
+    for (protocol, reported) in [
+        (
+            "chat_completions",
+            json!({"prompt_tokens":11,"completion_tokens":7,"total_tokens":18}),
+        ),
+        (
+            "responses",
+            json!({"input_tokens":11,"output_tokens":7,"total_tokens":18}),
+        ),
+        // An Anthropic-compatible provider without cache fields.
+        ("messages", json!({"input_tokens":11,"output_tokens":7})),
+    ] {
+        for streamed in [false, true] {
+            let usage = attempt_usage(protocol, reported.clone(), streamed)
+                .await?
+                .context("provider usage")?;
+            ensure!(
+                usage.input_tokens == Some(11)
+                    && usage.uncached_input_tokens.is_none()
+                    && usage.cached_input_tokens.is_none()
+                    && usage.output_tokens == Some(7),
+                "{protocol} stream={streamed}: {usage:?}"
+            );
+        }
+    }
+    // No provider usage at all: no usage object, not a zero total.
+    for streamed in [false, true] {
+        let usage = attempt_usage("chat_completions", Value::Null, streamed).await?;
+        ensure!(usage.is_none(), "stream={streamed}: {usage:?}");
+    }
+    Ok(())
+}
+
 /// A Messages stream shaped like Anthropic's: initial input in `message_start`,
 /// then the final cumulative counts and server tool use in `message_delta`.
 fn messages_stream(start: Value, delta: Value) -> Result<String> {
@@ -209,7 +303,8 @@ async fn messages_streams_take_final_counts_and_server_tool_use_from_message_del
             .context("provider usage")?;
         // Anthropic input excludes both cache buckets: 11 + 3 + 2 in all.
         ensure!(
-            usage.uncached_input_tokens == Some(13)
+            usage.input_tokens == Some(16)
+                && usage.uncached_input_tokens == Some(13)
                 && usage.cached_input_tokens == Some(3)
                 && usage.cache_write_tokens == Some(2)
                 && usage.output_tokens == Some(7)
