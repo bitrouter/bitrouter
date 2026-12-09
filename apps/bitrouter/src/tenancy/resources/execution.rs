@@ -320,7 +320,7 @@ pub(crate) struct RetainedRoute {
     data: Arc<RouteData>,
     selection: RouteSelection,
     ordered: Option<ordered::Selection>,
-    generation_defaults: GenerationDefaults,
+    generation_defaults: Option<GenerationDefaults>,
     _revision: Option<CachePin<RetainedExecutionRevision>>,
 }
 
@@ -536,15 +536,19 @@ impl RetainedRoute {
             }
             return;
         }
-        if let Some(prompt) = input.generation_prompt_mut() {
+        // Without configured defaults an omitted output limit or temperature
+        // stays omitted, so the provider applies its own protocol default.
+        if let (Some(defaults), Some(prompt)) =
+            (&self.generation_defaults, input.generation_prompt_mut())
+        {
             prompt
                 .params
                 .max_tokens
-                .get_or_insert(self.generation_defaults.max_output_tokens);
+                .get_or_insert(defaults.max_output_tokens);
             prompt
                 .params
                 .temperature
-                .get_or_insert(self.generation_defaults.temperature);
+                .get_or_insert(defaults.temperature);
         }
     }
 

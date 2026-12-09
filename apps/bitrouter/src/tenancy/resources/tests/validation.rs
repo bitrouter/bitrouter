@@ -90,7 +90,9 @@ async fn retained_validation_authenticates_all_binding_fields_and_ciphertext() -
     changed.revision.tenant_id = "another-tenant".to_owned().try_into()?;
     changes.push(changed);
     let mut changed = original.clone();
-    changed.revision.document.generation_defaults.temperature = 1.0;
+    if let Some(defaults) = changed.revision.document.generation_defaults.as_mut() {
+        defaults.temperature = 1.0;
+    }
     changes.push(changed);
     let mut changed = original.clone();
     changed.dependencies.pop();

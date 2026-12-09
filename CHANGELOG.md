@@ -7,6 +7,41 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **Control `beta.2`.** The Control contract moves to `control/1.0.0-beta.2`
+  because its closed configuration grammar now accepts null generation
+  defaults and a deployment publication returns `candidates`. Clients and the
+  gateway check the exact beta at discovery, so a beta.1 client stops before
+  any action instead of failing to decode a response. Upgrade the SDK, the
+  `bitrouter` CLI and any Control client with the gateway. Stored
+  configurations, operations and their IDs carry over; the version is not part
+  of stored data or operation replay.
+  [Control](specs/protocol/control/README.md)
+- **Breaking Rust API: `Configuration.generation_defaults` is optional.** In
+  `bitrouter-ai`, `tenancy::configuration::Configuration::generation_defaults`
+  changes from `GenerationDefaults` to `Option<GenerationDefaults>`. Wrap an
+  existing value in `Some(..)`; `None` serializes as `null`.
+- **No downgrade after publishing without defaults.** At startup the gateway
+  decodes every retained configuration revision and operation response,
+  including inactive history, and revisions are immutable. Once a
+  configuration with `"generation_defaults": null` or a retained publication
+  result with `candidates` exists, an older binary refuses to start. To roll
+  back, restore a database backup taken before the upgrade.
+- **Executions forward client tools.** A submission may carry native `tools`
+  and `tool_choice`. Core forwards them to the provider, runs no tool loop and
+  records the tool call as the attempt's `tool_calls` finish. `background: true`
+  is still refused before dispatch. [Executions](specs/protocol/executions/README.md)
+- **Executions `beta.3` receipt usage.** The Executions contract moves to
+  `executions/1.0.0-beta.3`. Each attempt's `usage` adds `cache_write_tokens`
+  (part of `uncached_input_tokens`), `reasoning_tokens` (part of
+  `output_tokens`), `web_search_requests`, `media_input_tokens` and
+  `media_output_tokens`, each null when the provider does not report it or
+  reports it inconsistently, never clamped.
+  Beta.2 requests are refused, and strict beta.2 readers cannot decode beta.3
+  receipts, so upgrade clients and the gateway together. Stored executions and
+  their IDs carry over. [Executions](specs/protocol/executions/README.md#usage-counts)
+
 ### Added
 
 - `bitrouter serve` can route Responses, Messages and Chat Completions through
@@ -14,12 +49,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   uses its own remote tenant credential and can pin an immutable deployment.
   [Gateway behavior](specs/behavior/gateway/README.md#executions-upstream)
 
-### Changed
-
-- **Executions forward client tools.** A submission may carry native `tools`
-  and `tool_choice`. Core forwards them to the provider, runs no tool loop and
-  records the tool call as the attempt's `tool_calls` finish. `background: true`
-  is still refused before dispatch. [Executions](specs/protocol/executions/README.md)
+- **Configurations without generation defaults.** A tenant configuration,
+  including a Control deployment publication, may set
+  `"generation_defaults": null`. Core then fills no omitted output limit or
+  temperature, so a deployment forwards the caller's native body as sent. A
+  Messages provider still receives Core's `max_tokens: 4096` fallback when the
+  request has no output limit, because that protocol requires one.
+  [Control](specs/protocol/control/README.md#deployments)
+- **Deployment candidates.** A Control deployment publication, its operation
+  recovery and its replay now return `candidates`: for each `deployment_refs`
+  entry, at the same position, the provider, upstream model, configured
+  account, upstream credential and exact credential revision it names.
+  Tenants see these references, including operator-pool credentials and
+  admission profiles of fallback candidates, so they can price each attempt;
+  they carry IDs, never secrets. Part of the unreleased `control/1.0.0-beta.2`.
+  [Control](specs/protocol/control/README.md#deployments)
 
 ## [1.0.0-beta.2]
 

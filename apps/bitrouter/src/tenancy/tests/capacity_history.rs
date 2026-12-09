@@ -214,7 +214,7 @@ impl Harness {
                 Method::PUT,
                 &format!("/v1beta/control/principals/{id}"),
                 &bitrouter_ai::control::Write {
-                    spec_version: bitrouter_ai::control::Version::Beta1,
+                    spec_version: bitrouter_ai::control::Version::Beta2,
                     input: PrincipalPut {
                         operation_id: id.try_into()?,
                         expected_revision: None,

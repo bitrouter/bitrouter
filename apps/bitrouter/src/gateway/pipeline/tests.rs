@@ -6517,7 +6517,7 @@ async fn executions_fallback_depends_on_admission_and_the_deployment_pin() -> Re
         let refusal = ResponseTemplate::new(status);
         let refusal = match code {
             Some(code) => refusal.set_body_json(serde_json::json!({
-                "spec_version":"executions/1.0.0-beta.2", "error":{"code":code,"message":"refused"}
+                "spec_version":bitrouter_ai::executions::SPEC_VERSION, "error":{"code":code,"message":"refused"}
             })),
             None => refusal.set_body_string("proxy error"),
         };

@@ -117,7 +117,9 @@ async fn exercise(url: &str) -> Result<()> {
         )
         .await
         .map_err(failure)?;
-    input.document.generation_defaults.max_output_tokens += 1;
+    if let Some(defaults) = input.document.generation_defaults.as_mut() {
+        defaults.max_output_tokens += 1;
+    }
     ensure!(
         matches!(fixture.service.execute(fixture.operator.clone(), Command::Configuration(fixture.tenant.clone(), input)).await, Err(error) if error.0.code == ErrorCode::OperationConflict)
     );

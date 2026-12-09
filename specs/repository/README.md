@@ -28,7 +28,9 @@ Workspace release versions are independent from contract versions. When preparin
 
 Use [the product CI workflow](../../.github/workflows/ci.yml) for deterministic checks. The [release PR suite](../../.github/workflows/behavior-live.yml) owns packaging and live upstream tests. Keep the repository check independent of product builds and credentials.
 
-PRs into `main` must be up to date and pass the checks selected for the candidate. The branch rules require repository hygiene, the product CI aggregate, the release package, build and live jobs, CodeQL, and PR metadata checks. Product jobs may skip paths outside their scope. Release jobs run on the automation app's release PRs. The Actions event policy permits `pull_request_target` only for the [title and label workflow](../../.github/workflows/pr.yml), which runs trusted code from the default branch.
+PRs into `main` must be up to date and pass the checks selected for the candidate. The branch rules require repository hygiene, the product CI aggregate, the release package, build and live jobs, CodeQL, and PR metadata checks. Release jobs run on the automation app's release PRs. The Actions event policy permits `pull_request_target` only for the [title and label workflow](../../.github/workflows/pr.yml), which runs trusted code from the default branch.
+
+Release PRs must pass strict Cargo checks for every supported gateway distribution profile, checking the production binary and all targets separately. On ordinary PRs, Rust source and package manifest changes select their owning workspace crates for parallel all-target checks with default features disabled. Changes to the root Cargo manifest, lockfile, toolchain or Cargo configuration select all members, as does a Rust path with no identifiable owner. Both lanes treat compiler warnings as errors. Documentation and catalog data alone skip the strict Cargo jobs. Existing gateway dependency and link checks cover changes to the gateway and its local dependency graph.
 
 Release packaging and standalone source archive checks must fail if Cargo exits unsuccessfully or emits a warning, including a yanked dependency warning.
 

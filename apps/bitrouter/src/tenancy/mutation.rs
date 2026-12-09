@@ -140,6 +140,8 @@ pub(super) async fn prepare(
                 revision_id: value.revision.revision_id.clone(),
                 protocol: input.protocol,
                 deployment_refs: refs,
+                // The same manifest entries the references encode, in order.
+                candidates: Some(manifest.candidates),
             });
             let context = configuration::read_context(caller, tenant, &value.dependencies, false);
             retained = Some(value);

@@ -133,7 +133,7 @@ impl Admission {
         })
     }
 
-    #[cfg(all(test, unix))]
+    #[cfg(all(test, unix, feature = "db-postgres"))]
     pub(in crate::tenancy) fn optional_accounting_for_test(
         &self,
     ) -> Result<(u64, u64, bool), ErrorCode> {

@@ -340,11 +340,15 @@ async fn compact_reconstruction_charges_one_cumulative_shared_budget_before_copy
     let fixture = compiled_fixture(2, true).await?;
     let document = &fixture.wire.document;
     let artifacts = &fixture.wire.artifacts;
+    let defaults = document
+        .generation_defaults
+        .as_ref()
+        .context("fixture generation defaults")?;
     let default_bytes = serde_json::to_vec(&(
         "max_output_tokens",
-        document.generation_defaults.max_output_tokens,
+        defaults.max_output_tokens,
         "temperature",
-        document.generation_defaults.temperature,
+        defaults.temperature,
     ))?
     .len();
     let charged = document

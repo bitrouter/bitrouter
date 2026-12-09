@@ -529,7 +529,7 @@ impl ControlClient {
             .validate()
             .map_err(|_| Error::Request("invalid tenant management command"))?;
         let body = serde_json::to_vec(&Write {
-            spec_version: Version::Beta1,
+            spec_version: Version::Beta2,
             input,
         })
         .map_err(|_| Error::Request("invalid tenant management command encoding"))?;

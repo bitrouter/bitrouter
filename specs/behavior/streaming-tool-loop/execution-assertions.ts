@@ -32,7 +32,7 @@ export async function checkExecutions(
     expect(location).toBe(id);
     expect(status).toBe(201);
     const submission = JSON.parse(body);
-    expect(submission.spec_version).toBe("executions/1.0.0-beta.2");
+    expect(submission.spec_version).toBe("executions/1.0.0-beta.3");
     expect(submission.routing).toEqual({ targets: [deployment] });
     if (protocol === "messages")
       expect(messagesHeaders["anthropic-version"]).toBeTruthy();
@@ -83,6 +83,7 @@ export async function checkExecutions(
       nativeGeneration(upstreamEvents, protocol),
     );
     const receipt = frames.at(-1)!.value;
+    expect(receipt.spec_version).toBe(submission.spec_version);
     expect(receipt.execution_id).toBe(id.split("/").at(-1));
     expect(receipt.state).toBe("succeeded");
     expect(receipt.attempts).toHaveLength(1);
@@ -208,7 +209,19 @@ function sse(stream: string) {
 }
 
 export async function checkRecovery(run: BehaviorRun) {
-  const exchange = run.serving.chain!.executions.exchanges[0];
+  const [exchange] = run.serving.chain!.executions.exchanges.toSorted(
+    (a, b) => a.sequence - b.sequence,
+  );
+  const receipt = sse(exchange.events).at(-1)!.value;
+  // The mock reports output tokens but none of the five optional usage counts.
+  expect(receipt.attempts[0].usage).toMatchObject({
+    output_tokens: 7,
+    cache_write_tokens: null,
+    reasoning_tokens: null,
+    web_search_requests: null,
+    media_input_tokens: null,
+    media_output_tokens: null,
+  });
   expect(
     sse(exchange.events).some(
       (frame) =>

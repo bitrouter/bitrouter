@@ -137,11 +137,11 @@ async fn reply(
         .push((path.clone(), authorized, installation));
     let body = match path.as_str() {
         "/v1beta/control/capabilities" => {
-            json!({"spec_version":"control/1.0.0-beta.1","server_version":"fixture","server_instance_id":"boot-A","action_descriptors":{},
+            json!({"spec_version":"control/1.0.0-beta.2","server_version":"fixture","server_instance_id":"boot-A","action_descriptors":{},
                 "tenancy":{"installation_id":"install-A","installation_admin":true,"upstream_credential_provisioning":false}})
         }
         "/v1beta/control/operations/draft-1" => {
-            json!({"spec_version":"control/1.0.0-beta.1","result":{"operation":{"operation_id":"draft-1","status":"unknown",
+            json!({"spec_version":"control/1.0.0-beta.2","result":{"operation":{"operation_id":"draft-1","status":"unknown",
                 "authority_revision":null,"resource_revision":null,"resource_id":null,"error":null}}})
         }
         _ => return StatusCode::NOT_FOUND.into_response(),

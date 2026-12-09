@@ -8,6 +8,8 @@ use sea_orm::{ConnectionTrait, DatabaseBackend, Statement};
 use std::sync::Arc;
 
 mod admission;
+#[cfg(unix)]
+mod deployment_defaults;
 mod model_policy;
 #[cfg(unix)]
 mod native_catalog;
@@ -674,7 +676,7 @@ async fn control_upstream_credentials_publish_rotate_and_revoke_exact_revisions(
     ensure!(tenancy.upstream_credential_provisioning && capabilities.action_descriptors.is_empty());
     let id: ResourceId = "slot".try_into()?;
     let mut write = CredentialPut {
-        spec_version: Version::Beta1,
+        spec_version: Version::Beta2,
         installation_id: fixture.installation.clone(),
         operation_id: "create-slot".try_into()?,
         expected_revision: None,
@@ -748,7 +750,7 @@ async fn control_upstream_credentials_publish_rotate_and_revoke_exact_revisions(
         .await?;
     ensure!(!status.revoked && status.head_revision == Some(current.clone()));
     let revoke = CredentialRevoke {
-        spec_version: Version::Beta1,
+        spec_version: Version::Beta2,
         installation_id: fixture.installation.clone(),
         operation_id: "revoke-old-slot".try_into()?,
         expected_authority_revision: status.authority_revision,
@@ -764,7 +766,7 @@ async fn control_upstream_credentials_publish_rotate_and_revoke_exact_revisions(
     let pool = format!("{endpoint}/v1beta/control/pools/provider-pool/upstream-credentials");
     let pool_slot = format!("{pool}/pool-slot");
     let pool_write = CredentialPut {
-        spec_version: Version::Beta1,
+        spec_version: Version::Beta2,
         installation_id: fixture.installation.clone(),
         operation_id: "create-pool-slot".try_into()?,
         expected_revision: None,
@@ -864,6 +866,7 @@ async fn control_upstream_credentials_publish_rotate_and_revoke_exact_revisions(
 
     let route_id: ResourceId = "published-route".try_into()?;
     let credential = head.reference;
+    let credential_ref = credential.clone();
     let route = client.put_route(
         &fixture.tenant,
         &route_id,
@@ -907,6 +910,23 @@ async fn control_upstream_credentials_publish_rotate_and_revoke_exact_revisions(
         .deployment
         .context("retained deployment result")?;
     ensure!(restored.deployment_refs == published.deployment_refs);
+    // Each reference has its candidate at the same position, from the
+    // publication and from operation recovery alike.
+    let Some([candidate]) = published.candidates.as_deref() else {
+        anyhow::bail!("expected one candidate descriptor");
+    };
+    ensure!(
+        candidate.candidate_index == 0
+            && candidate.target.provider_id.as_str() == "mock"
+            && candidate.target.model_id == "model-a"
+            && candidate.credential == credential_ref
+            && candidate.target.credential_version == credential_ref.revision_id
+            && candidate.admission_profile.is_none(),
+        "{candidate:?}"
+    );
+    ensure!(
+        serde_json::to_value(&restored.candidates)? == serde_json::to_value(&published.candidates)?
+    );
     use reqwest::Method;
     for (method, path) in [
         (Method::GET, "/control/v1/tenancy/capabilities"),
@@ -976,6 +996,9 @@ async fn control_upstream_credentials_publish_rotate_and_revoke_exact_revisions(
         .await?;
     ensure!(published.revision_id == replay.revision_id);
     ensure!(published.deployment_refs == replay.deployment_refs);
+    ensure!(
+        serde_json::to_value(&replay.candidates)? == serde_json::to_value(&published.candidates)?
+    );
     let [deployment_ref] = published.deployment_refs.as_slice() else {
         anyhow::bail!("expected one target for the test route");
     };
@@ -1020,7 +1043,7 @@ async fn control_upstream_credentials_publish_rotate_and_revoke_exact_revisions(
                         &id,
                         &current,
                         &CredentialRevoke {
-                            spec_version: Version::Beta1,
+                            spec_version: Version::Beta2,
                             installation_id: fixture.installation.clone(),
                             operation_id: "revoke-deployed-slot".try_into()?,
                             expected_authority_revision: status.authority_revision,
@@ -1093,7 +1116,7 @@ async fn execute_published_deployment(
         axum::serve(listener, router).await
     }));
     let submission: Submission = serde_json::from_value(serde_json::json!({
-        "spec_version": "executions/1.0.0-beta.2",
+        "spec_version": "executions/1.0.0-beta.3",
         "routing": {"targets": [deployment]},
         "input": {"protocol": "chat_completions", "body": {
             "model": route,

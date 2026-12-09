@@ -161,7 +161,7 @@ async fn settled(client: &GatewayClient, id: &str) -> Result<View> {
 }
 
 #[tokio::test]
-async fn chat_finish_reasons_reach_beta2_receipts_for_json_and_sse() -> Result<()> {
+async fn chat_finish_reasons_reach_receipts_for_json_and_sse() -> Result<()> {
     use Outcome::{Failed, Succeeded};
     for (finish, outcome, expected) in [
         ("stop", Succeeded, Finish::Stop),
@@ -209,7 +209,7 @@ async fn chat_finish_reasons_reach_beta2_receipts_for_json_and_sse() -> Result<(
 }
 
 #[tokio::test]
-async fn messages_stop_reasons_reach_beta2_receipts_for_json_and_sse() -> Result<()> {
+async fn messages_stop_reasons_reach_receipts_for_json_and_sse() -> Result<()> {
     use Outcome::{Failed, Succeeded};
     for (stop, expected) in [
         ("end_turn", Finish::Stop),
@@ -237,7 +237,7 @@ async fn messages_stop_reasons_reach_beta2_receipts_for_json_and_sse() -> Result
 }
 
 #[tokio::test]
-async fn responses_terminal_status_reaches_beta2_receipts_for_json_and_sse() -> Result<()> {
+async fn responses_terminal_status_reaches_receipts_for_json_and_sse() -> Result<()> {
     use Outcome::{Failed, Succeeded};
     for (status, incomplete, outcome, expected) in [
         ("completed", None, Succeeded, Finish::Stop),

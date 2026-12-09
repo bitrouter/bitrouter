@@ -64,7 +64,7 @@ async fn put_credential(h: &Harness, input: &ResourcePut) -> Result<OperationRes
             h.fixture.tenant, input.key.resource_id
         ),
         &bitrouter_ai::control::credentials::CredentialPut {
-            spec_version: bitrouter_ai::control::Version::Beta1,
+            spec_version: bitrouter_ai::control::Version::Beta2,
             installation_id: input.installation_id.clone(),
             operation_id: input.operation_id.clone(),
             expected_revision: input.expected_revision.clone(),
@@ -180,7 +180,7 @@ pub(super) async fn qualify(h: &mut Harness, revisions: u64, operations: u64) ->
                 h.fixture.tenant, revoke.reference.resource_id, revoke.reference.revision_id
             ),
             &bitrouter_ai::control::credentials::CredentialRevoke {
-                spec_version: bitrouter_ai::control::Version::Beta1,
+                spec_version: bitrouter_ai::control::Version::Beta2,
                 installation_id: revoke.installation_id,
                 operation_id: revoke.operation_id,
                 expected_authority_revision: revoke.expected_authority_revision,

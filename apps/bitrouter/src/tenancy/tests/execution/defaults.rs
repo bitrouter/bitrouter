@@ -87,7 +87,13 @@ async fn assert_outbound_defaults(upstream: ApiProtocol) -> Result<()> {
     // aliases (999/777/888) and temperature (1.9). The draft wins over all four.
     let (fixture, route, _) = provision_protocol(&url, protocol).await?;
     let revision = draft(&fixture, &route, "draft-defaults", 25).await?;
-    ensure!(revision.document.generation_defaults.temperature == 0.0);
+    ensure!(
+        revision
+            .document
+            .generation_defaults
+            .as_ref()
+            .is_some_and(|defaults| defaults.temperature == 0.0)
+    );
     let credential = fixture.issue("execute-defaults").await?;
     fixture
         .service

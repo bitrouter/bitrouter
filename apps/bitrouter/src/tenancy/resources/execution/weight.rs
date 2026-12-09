@@ -267,10 +267,13 @@ impl Weight {
             eval_publication: _,
             limits,
         } = value;
-        let GenerationDefaults {
-            max_output_tokens: _,
-            temperature: _,
-        } = generation_defaults;
+        // Defaults are fixed-size scalars; destructuring keeps new fields visible.
+        if let Some(defaults) = generation_defaults {
+            let GenerationDefaults {
+                max_output_tokens: _,
+                temperature: _,
+            } = defaults;
+        }
         let Limits {
             active_executions: _,
             queued_work: _,
