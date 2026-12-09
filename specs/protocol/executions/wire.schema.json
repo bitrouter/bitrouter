@@ -5,7 +5,7 @@
   "oneOf": [
     {"$ref": "#/$defs/Submission"},
     {"$ref": "#/$defs/OutputEvent"},
-    {"$ref": "#/$defs/FenceRequest"},
+    {"$ref": "#/$defs/ActionRequest"},
     {"$ref": "#/$defs/View"},
     {"$ref": "#/$defs/Receipt"},
     {"$ref": "#/$defs/Page"},
@@ -85,12 +85,15 @@
         }
       }
     },
-    "FenceRequest": {
+    "ActionRequest": {
+      "$comment": "The body of a fence or a cancel; the operation path selects which.",
       "type": "object",
       "additionalProperties": false,
       "required": ["spec_version"],
       "properties": {"spec_version": {"$ref": "#/$defs/Version"}}
     },
+    "FenceRequest": {"$ref": "#/$defs/ActionRequest"},
+    "CancelRequest": {"$ref": "#/$defs/ActionRequest"},
     "Owner": {"type": "object", "additionalProperties": false, "required": ["installation_id", "tenant_id", "principal_id"], "properties": {"installation_id": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$"}, "tenant_id": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$"}, "principal_id": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$"}}},
     "OutputProgress": {"type": "object", "additionalProperties": false, "required": ["events", "bytes", "last_output_at"], "properties": {"events": {"type": "integer", "minimum": 0}, "bytes": {"type": "integer", "minimum": 0}, "last_output_at": {"type": ["string", "null"], "format": "date-time"}}},
     "FailureObservation": {"type": "object", "additionalProperties": false, "required": ["attempt_id", "class", "observed_at"], "properties": {"attempt_id": {"type": ["string", "null"]}, "class": {"enum": ["upstream_error", "upstream_disconnect", "upstream_timeout", "upstream_stall", "request_rejected", "caller_cancelled", "platform_fault"]}, "observed_at": {"type": "string", "format": "date-time"}, "upstream_status": {"type": "integer", "minimum": 100, "maximum": 599}, "progress_floor_secs": {"type": "integer", "minimum": 1, "maximum": 18446744073709551615}}},
@@ -162,10 +165,11 @@
     "Usage": {
       "type": "object",
       "additionalProperties": false,
-      "$comment": "cache_write_tokens is part of uncached_input_tokens and reasoning_tokens is part of output_tokens. Null is an unavailable dimension, never zero.",
-      "required": ["source", "uncached_input_tokens", "cached_input_tokens", "cache_write_tokens", "output_tokens", "reasoning_tokens", "web_search_requests", "media_input_tokens", "media_output_tokens"],
+      "$comment": "input_tokens equals uncached_input_tokens + cached_input_tokens when both are present and stays reported when the split is null. cache_write_tokens is part of uncached_input_tokens and reasoning_tokens is part of output_tokens. Null is an unavailable dimension, never zero.",
+      "required": ["source", "input_tokens", "uncached_input_tokens", "cached_input_tokens", "cache_write_tokens", "output_tokens", "reasoning_tokens", "web_search_requests", "media_input_tokens", "media_output_tokens"],
       "properties": {
         "source": {"enum": ["provider", "measured"]},
+        "input_tokens": {"$ref": "#/$defs/Count"},
         "uncached_input_tokens": {"$ref": "#/$defs/Count"},
         "cached_input_tokens": {"$ref": "#/$defs/Count"},
         "cache_write_tokens": {"$ref": "#/$defs/Count"},

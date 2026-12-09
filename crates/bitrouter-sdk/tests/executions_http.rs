@@ -32,7 +32,7 @@ const SENTINEL: &str = "event: output\r\ndata: {\"data\":\"[DONE]\",\"terminal\"
 const JSON: &str = "event: output\ndata: {\"data\":{\"choices\":[]},\"terminal\":true}\n\n";
 const RECEIPT: &str = concat!(
     r#"{"spec_version":"executions/1.0.0-beta.3","execution_id":"ex_1","owner":{"installation_id":"installation","tenant_id":"tenant","principal_id":"principal"},"accepted_at":"2026-01-01T00:00:00Z","first_output_at":"2026-01-01T00:00:00Z","ended_at":"2026-01-01T00:00:00Z","revision":1,"state":"succeeded","attempts":["#,
-    r#"{"attempt_id":"a1","deployment":"dep","outcome":"succeeded","usage":{"source":"provider","uncached_input_tokens":null,"cached_input_tokens":0,"cache_write_tokens":1,"output_tokens":5,"reasoning_tokens":2,"web_search_requests":null,"media_input_tokens":null,"media_output_tokens":0}}]}"#,
+    r#"{"attempt_id":"a1","deployment":"dep","outcome":"succeeded","usage":{"source":"provider","input_tokens":9,"uncached_input_tokens":null,"cached_input_tokens":null,"cache_write_tokens":1,"output_tokens":5,"reasoning_tokens":2,"web_search_requests":null,"media_input_tokens":null,"media_output_tokens":0}}]}"#,
 );
 
 type Test = Result<(), Box<dyn StdError>>;
@@ -108,8 +108,10 @@ async fn native_terminal_arrives_while_receipt_is_blocked_in_both_modes() -> Tes
             return Err("expected receipt".into());
         };
         let usage = receipt.attempts[0].usage.as_ref().ok_or("missing usage")?;
+        // The total stays known when the cache split does not.
+        assert_eq!(usage.input_tokens, Some(9));
         assert_eq!(usage.uncached_input_tokens, None);
-        assert_eq!(usage.cached_input_tokens, Some(0));
+        assert_eq!(usage.cached_input_tokens, None);
         assert_eq!(usage.cache_write_tokens, Some(1));
         assert_eq!(usage.reasoning_tokens, Some(2));
         assert_eq!(usage.web_search_requests, None);
@@ -176,6 +178,31 @@ async fn duplicates_never_follow_the_redirect_implicitly() -> Test {
         matches!(client.execution_feed(None, 100).await, Err(Error::Service(failure))
         if failure.body.as_ref().is_some_and(|body| body.error.code == "feed_unavailable"))
     );
+    server.abort();
+    Ok(())
+}
+
+#[tokio::test]
+async fn cancel_sends_the_version_and_returns_the_view() -> Test {
+    let router = Router::new().route(
+        "/v1beta/executions/ex_1/cancel",
+        put(|axum::Json(body): axum::Json<serde_json::Value>| async move {
+            assert_eq!(
+                body,
+                serde_json::json!({"spec_version": "executions/1.0.0-beta.3"})
+            );
+            axum::Json(serde_json::json!({
+                "spec_version": "executions/1.0.0-beta.3",
+                "execution_id": "ex_1", "state": "accepted", "receipt": null, "fenced_at": null, "owner": {"installation_id": "installation", "tenant_id": "tenant", "principal_id": "principal"}, "accepted_at": "2026-01-01T00:00:00Z", "first_output_at": null, "ended_at": null
+            }))
+        }),
+    );
+    let (client, server) = server(router).await?;
+    assert_eq!(
+        client.cancel_execution("ex_1").await?.state,
+        State::Accepted
+    );
+    assert!(client.cancel_execution("..").await.is_err());
     server.abort();
     Ok(())
 }
