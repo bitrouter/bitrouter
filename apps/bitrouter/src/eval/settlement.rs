@@ -667,6 +667,7 @@ mod tests {
         context.operation = ModelOperation::Decisions;
         context.completion_tokens = 0;
         context.target = Some(RoutingTarget {
+            executions: None,
             registry: None,
             model_constraints: Default::default(),
             provider_name: context.provider_id.clone(),

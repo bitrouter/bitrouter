@@ -584,6 +584,7 @@ mod tests {
         routes.insert(
             "route",
             vec![RoutingTarget {
+                executions: None,
                 provider_name: "fixture".into(),
                 service_id: "model".into(),
                 api_base: "https://example.invalid".into(),

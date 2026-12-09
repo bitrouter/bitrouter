@@ -10,6 +10,8 @@ use futures::StreamExt;
 mod attribution;
 mod delegated;
 mod timing;
+mod tools;
+mod usage;
 
 const TEST_ID: &str = "ex_named_receipt";
 const PROTOCOL: &str = "chat_completions";
@@ -51,7 +53,7 @@ async fn named_chat_writes_original_terminal_before_committed_receipt() -> Resul
         .await?;
         let client = GatewayClient::new(&h.base, h.credential.secret.as_deref())?;
         let request: Submission = serde_json::from_value(json!({
-            "spec_version": "executions/1.0.0-beta.2",
+            "spec_version": "executions/1.0.0-beta.3",
             "routing": {"policy":h.revision.revision_id},
             "input":{"protocol":PROTOCOL,"body":h.request}
         }))?;
@@ -214,7 +216,7 @@ async fn named_responses_and_messages_preserve_native_output_and_receipts() -> R
             let h = Harness::with_reply(protocol, StatusCode::OK, body, streaming, None).await?;
             let client = GatewayClient::new(&h.base, h.credential.secret.as_deref())?;
             let submission: Submission = serde_json::from_value(json!({
-                "spec_version": "executions/1.0.0-beta.2",
+                "spec_version": "executions/1.0.0-beta.3",
                 "routing": {"policy":h.revision.revision_id},
                 "input":{"protocol":protocol,"body":h.request}
             }))?;
@@ -331,11 +333,11 @@ async fn named_retired_id_refuses_late_submission_and_all_reads() -> Result<()> 
     let bearer = h.credential.secret.as_deref().context("test bearer")?;
     let resource = format!("{}/v1beta/executions/{TEST_ID}", h.base);
     let submit = json!({
-        "spec_version": "executions/1.0.0-beta.2",
+        "spec_version": "executions/1.0.0-beta.3",
         "routing": {"policy": h.revision.revision_id},
         "input": {"protocol": PROTOCOL, "body": h.request}
     });
-    let fence = json!({"spec_version": "executions/1.0.0-beta.2"});
+    let fence = json!({"spec_version": "executions/1.0.0-beta.3"});
     let removed = client
         .get(format!("{resource}/lifecycle"))
         .bearer_auth(bearer)
@@ -379,7 +381,7 @@ async fn named_lost_admission_response_keeps_a_queryable_cancellation() -> Resul
         .header("authorization", format!("Bearer {secret}"))
         .header("content-type", "application/json")
         .body(axum::body::Body::from(serde_json::to_vec(&json!({
-            "spec_version": "executions/1.0.0-beta.2",
+            "spec_version": "executions/1.0.0-beta.3",
             "routing": {"policy":h.revision.revision_id},
             "input":{"protocol":PROTOCOL,"body":h.request}
         }))?))?;
@@ -444,7 +446,7 @@ async fn named_receipt_write_failure_closes_sse_with_native_output_already_deliv
         .await?;
     let client = GatewayClient::new(&h.base, h.credential.secret.as_deref())?;
     let request = serde_json::from_value(json!({
-        "spec_version": "executions/1.0.0-beta.2",
+        "spec_version": "executions/1.0.0-beta.3",
         "routing": {"policy":h.revision.revision_id},
         "input":{"protocol":PROTOCOL,"body":h.request}
     }))?;
@@ -495,7 +497,7 @@ async fn named_crash_child() -> Result<()> {
     )
     .await?;
     let request = json!({
-        "spec_version":"executions/1.0.0-beta.2",
+        "spec_version":"executions/1.0.0-beta.3",
         "routing":{"policy":h.revision.revision_id},
         "input":{"protocol":PROTOCOL,"body":h.request}
     });

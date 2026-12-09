@@ -218,7 +218,7 @@ pub(super) async fn with_published_target(
     }));
     let client = GatewayClient::new(&gateway, Some(&tenant_token))?;
     let submission: Submission = serde_json::from_value(serde_json::json!({
-        "spec_version": "executions/1.0.0-beta.2",
+        "spec_version": "executions/1.0.0-beta.3",
         "routing": {"targets": [first]},
         "input": {"protocol": wire, "body": {
             "model": route_id,

@@ -132,6 +132,13 @@ fn apply_v1(config: &mut Config, data: &RegistryData, document: &registry_json::
         let Some(id) = raw["name"].as_str() else {
             continue;
         };
+        if config
+            .providers
+            .get(id)
+            .is_some_and(|provider| provider.api_base.executions().is_some())
+        {
+            continue;
+        }
         // Rejected records still own matching stubs; they cannot become generic
         // direct routes merely because their execution contract is unavailable.
         if let Some(local) = config.providers.get_mut(id)
@@ -368,7 +375,7 @@ mod v1_tests {
             .providers
             .get_mut("fixture")
             .ok_or_else(|| anyhow::anyhow!("missing stub"))?;
-        stub.api_base = server.uri();
+        stub.api_base = server.uri().into();
         stub.auto_discover = true;
         let mut raw = crate::gateway::catalog::tests::document("native");
         raw["data"]["providers"][0]["status"] = json!("suspended");
@@ -466,6 +473,9 @@ fn merge_provider(config: &mut Config, provider: &RegistryProvider) {
     let protocol_map = provider_protocol_map(provider);
 
     if let Some(existing) = config.providers.get_mut(id) {
+        if existing.api_base.executions().is_some() {
+            return;
+        }
         // Already in the config (user-written, zero-config, or a prior pass):
         // only fill what is unset; never overwrite a user's field.
         //
@@ -497,7 +507,7 @@ fn merge_provider(config: &mut Config, provider: &RegistryProvider) {
             && let Some(api_base) = &provider.api_base
         {
             match resolve_api_base(api_base) {
-                Some(base) => existing.api_base = base,
+                Some(base) => existing.api_base.set_url(base),
                 // A parameterised `api_base` (e.g. `${AZURE_OPENAI_RESOURCE}`)
                 // whose variable is unset and has no default can't form a real
                 // URL — drop the provider from routing rather than dial a
@@ -552,7 +562,7 @@ fn merge_provider(config: &mut Config, provider: &RegistryProvider) {
     let models = build_models(provider);
     let entry = ProviderConfig {
         api_key,
-        api_base,
+        api_base: api_base.into(),
         api_protocol: protocol_map.unwrap_or_default(),
         protocol_endpoints: protocol_endpoints(provider),
         models,
@@ -942,7 +952,7 @@ mod tests {
                 .context("credentialed provider must be inserted")?;
             assert!(merged.active);
             assert_eq!(merged.api_key, "sk-test");
-            assert_eq!(merged.api_base, "https://regtestprov.example/v1");
+            assert_eq!(merged.api_base.as_str(), "https://regtestprov.example/v1");
             assert_eq!(merged.class, Some(ProviderClass::FirstPartyApi));
             assert_eq!(merged.models.len(), 1);
             let model = &merged.models[0];
@@ -1170,7 +1180,7 @@ mod tests {
             // merge must keep both and only fill the missing class.
             let mut config = Config::default();
             let mut user = ProviderConfig {
-                api_base: "https://gateway.internal/v1".to_string(),
+                api_base: "https://gateway.internal/v1".into(),
                 api_key: "sk-user".to_string(),
                 active,
                 ..ProviderConfig::default()
@@ -1202,7 +1212,7 @@ mod tests {
             apply_registry(&mut config, &data_with(vec![refreshed], vec![]));
             let merged = &config.providers["regtestprov"];
             assert_eq!(merged.active, active);
-            assert_eq!(merged.api_base, "https://gateway.internal/v1");
+            assert_eq!(merged.api_base.as_str(), "https://gateway.internal/v1");
             assert_eq!(merged.models.len(), 1, "user's model list is preserved");
             assert_eq!(merged.models[0].id, "custom/model");
             assert_eq!(merged.class, Some(ProviderClass::FirstPartyApi));
@@ -1238,7 +1248,7 @@ mod tests {
         apply_registry(&mut config, &data);
         let cloud = &config.providers[BITROUTER_CLOUD_ID];
         assert_eq!(cloud.class, Some(ProviderClass::BitrouterCloud));
-        assert_eq!(cloud.api_base, "https://api.bitrouter.ai/v1");
+        assert_eq!(cloud.api_base.as_str(), "https://api.bitrouter.ai/v1");
         assert!(
             !cloud.auto_discover,
             "registry dist does not ask OSS to discover provider catalogs at runtime"

@@ -39,7 +39,7 @@ impl IntoResponse for Rejection {
         (
             self.0,
             Json(ApiError {
-                spec_version: Version::Beta2,
+                spec_version: Version::Beta3,
                 error: ErrorDetail {
                     code: self.1.into(),
                     message: self.2.into(),
@@ -309,10 +309,10 @@ async fn submit(
     if crate::tenancy::http::retired_execution_body(&value) {
         return Err(invalid());
     }
-    // Beta support for typed text generation uses no server-side tool loop.
-    if value.get("tools").is_some()
-        || value.get("background").and_then(serde_json::Value::as_bool) == Some(true)
-    {
+    // Client tools are forwarded to the provider; Core runs no tool loop, so a
+    // tool call ends the execution. Background Responses are refused: the
+    // provider would keep generating after the terminal Core can observe.
+    if value.get("background").and_then(serde_json::Value::as_bool) == Some(true) {
         return Err(ErrorCode::CapabilityMismatch.into());
     }
     let input = crate::gateway::http::parse_input(&inbound, value).map_err(|_| {
@@ -546,7 +546,7 @@ async fn view(
                 None if uncertain => (
                     State::Unknown,
                     Some(Receipt {
-                        spec_version: Version::Beta2,
+                        spec_version: Version::Beta3,
                         execution_id: id.to_owned(),
                         revision: 1,
                         state: bitrouter_ai::executions::Outcome::Unknown,
@@ -613,7 +613,7 @@ async fn view(
     };
     owner.check(&service.authority, Operation::Read)?;
     Ok(View {
-        spec_version: Version::Beta2,
+        spec_version: Version::Beta3,
         owner: projection::owner(owner),
         execution_id: id.into(),
         state,

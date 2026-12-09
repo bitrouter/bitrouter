@@ -219,7 +219,7 @@ impl HttpExecutor {
             let tenant_binding = applied.tenant_binding();
             let (mut request, authority, mut tenant_attempt) = applied.into_parts();
             if let Some(source) = &mut http_source {
-                source.authenticated(&request, authority, prompt);
+                source.authenticated(&request, target, authority, prompt);
             }
 
             error_scrubber.capture_request_credentials(&request, target);
@@ -249,7 +249,7 @@ impl HttpExecutor {
                 let named_output = named
                     .as_ref()
                     .and_then(|execution| execution.named_output());
-                let send = admission.send(&client, request, ctx, &mut error_scrubber);
+                let send = admission.send(&client, request, target, true, ctx, &mut error_scrubber);
                 // The progress floor covers the wait for response headers.
                 let response = match named_output {
                     Some(output) => {
@@ -614,13 +614,11 @@ impl HttpSource {
     fn authenticated(
         &mut self,
         request: &reqwest::Request,
+        target: &RoutingTarget,
         authority: Option<ContinuationAuthority>,
         prompt: &Prompt,
     ) {
-        let wire = request
-            .body()
-            .and_then(reqwest::Body::as_bytes)
-            .and_then(|body| serde_json::from_slice::<serde_json::Value>(body).ok());
+        let wire = super::executions::native_body(request, target);
         self.allowed = wire.as_ref().is_some_and(|body| {
             body.get("store") != Some(&serde_json::Value::Bool(false))
                 && body.get("stream") == Some(&serde_json::Value::Bool(true))

@@ -52,6 +52,66 @@ pub enum Submitted {
     Existing,
 }
 
+impl Submitted {
+    /// Validate the reply to a single PUT sent by a caller-owned HTTP transport.
+    /// The transport must disable automatic redirects and retries.
+    ///
+    /// # Errors
+    ///
+    /// Reports service errors, invalid Location, unexpected media types or malformed metadata.
+    pub async fn from_response(
+        response: Response,
+        id: &str,
+        protocol: Protocol,
+        stream: bool,
+        options: &super::TransportOptions,
+    ) -> Result<Self> {
+        match response.status() {
+            StatusCode::CREATED | StatusCode::SEE_OTHER => {
+                validate_location(&response, response.url(), id)?;
+            }
+            status if status.is_success() => {
+                return Err(ClientError::Response("unexpected execution submission status").into());
+            }
+            _ => return Err(execution_error(response, options.max_response_bytes).await),
+        }
+        if response.status() == StatusCode::SEE_OTHER {
+            return Ok(Submitted::Existing);
+        }
+        if !transport::has_content_type(&response, "text/event-stream") {
+            return Err(
+                ClientError::Response("execution submission requires text/event-stream").into(),
+            );
+        }
+        let mut values = response
+            .headers()
+            .get_all(bitrouter_ai::executions::ACCEPTED_AT_HEADER)
+            .iter();
+        let accepted_at = values
+            .next()
+            .map(|value| {
+                value
+                    .to_str()
+                    .map(str::to_owned)
+                    .map_err(|_| ClientError::Response("invalid execution admission timestamp"))
+            })
+            .transpose()?;
+        if values.next().is_some() {
+            return Err(ClientError::Response("ambiguous execution admission timestamp").into());
+        }
+        Ok(Submitted::Opened(Opened {
+            accepted_at,
+            events: decode(
+                response,
+                id.to_owned(),
+                protocol,
+                stream,
+                options.max_event_bytes,
+                options.max_response_bytes,
+            ),
+        }))
+    }
+}
 /// First submission stream with optional lifecycle admission metadata.
 pub struct Opened {
     events: ExecutionStream,
@@ -74,6 +134,21 @@ impl Stream for Opened {
     ) -> std::task::Poll<Option<Self::Item>> {
         self.events.as_mut().poll_next(cx)
     }
+}
+
+/// Build a caller-addressed PUT URL from a configured gateway origin or service prefix.
+///
+/// # Errors
+///
+/// Rejects invalid service endpoints and execution IDs.
+pub fn submission_url(endpoint: &str, id: &str) -> Result<String> {
+    if !valid_id(id) {
+        return Err(ClientError::Request("invalid execution ID").into());
+    }
+    super::endpoint_url(endpoint)?
+        .join(&format!("{PATH}/{id}"))
+        .map(String::from)
+        .map_err(|_| ClientError::Options("invalid service path").into())
 }
 
 /// Material HTTP fields in a Messages submission.
@@ -131,50 +206,14 @@ impl GatewayClient {
             .send()
             .await
             .map_err(ClientError::transport)?;
-        match response.status() {
-            StatusCode::CREATED | StatusCode::SEE_OTHER => {
-                validate_location(&response, &url, id)?;
-            }
-            status if status.is_success() => {
-                return Err(ClientError::Response("unexpected execution submission status").into());
-            }
-            _ => return Err(execution_error(response, self.options.max_response_bytes).await),
-        }
-        if response.status() == StatusCode::SEE_OTHER {
-            return Ok(Submitted::Existing);
-        }
-        if !transport::has_content_type(&response, "text/event-stream") {
-            return Err(
-                ClientError::Response("execution submission requires text/event-stream").into(),
-            );
-        }
-        let mut values = response
-            .headers()
-            .get_all(bitrouter_ai::executions::ACCEPTED_AT_HEADER)
-            .iter();
-        let accepted_at = values
-            .next()
-            .map(|value| {
-                value
-                    .to_str()
-                    .map(str::to_owned)
-                    .map_err(|_| ClientError::Response("invalid execution admission timestamp"))
-            })
-            .transpose()?;
-        if values.next().is_some() {
-            return Err(ClientError::Response("ambiguous execution admission timestamp").into());
-        }
-        Ok(Submitted::Opened(Opened {
-            accepted_at,
-            events: decode(
-                response,
-                id.to_owned(),
-                submission.input.protocol,
-                stream,
-                self.options.max_event_bytes,
-                self.options.max_response_bytes,
-            ),
-        }))
+        Submitted::from_response(
+            response,
+            id,
+            submission.input.protocol,
+            stream,
+            &self.options,
+        )
+        .await
     }
 
     /// Get the latest state of a named execution using current read authority.
@@ -291,7 +330,9 @@ fn validate_location(response: &Response, url: &Url, id: &str) -> Result<()> {
     // https://www.rfc-editor.org/rfc/rfc9110.html#section-10.2.2
     let mut values = response.headers().get_all(header::LOCATION).iter();
     let location = values.next().and_then(|value| value.to_str().ok());
-    if values.next().is_some()
+    if !valid_id(id)
+        || !url.path().ends_with(&format!("/{PATH}/{id}"))
+        || values.next().is_some()
         || !location.is_some_and(|value| value == format!("/{PATH}/{id}") || value == url.path())
     {
         return Err(

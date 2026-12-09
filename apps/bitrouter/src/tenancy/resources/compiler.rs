@@ -522,7 +522,7 @@ pub(super) fn target_value_scoped(target: &RoutingTarget, native_route: bool) ->
         "name": header.name().as_str(), "default": header.default().map(|v| v.to_str()).transpose()
             .map_err(|_| anyhow::anyhow!("invalid retained header"))?, "passthrough": header.passthrough(),
     }))).collect::<Result<Vec<_>>>()?;
-    Ok(json!({
+    let mut value = json!({
         "provider": target.provider_name, "model": target.service_id,
         "api_base": api_base, "protocol": target.api_protocol,
         "account": target.account_label, "auth_scheme": target.auth_scheme,
@@ -532,7 +532,11 @@ pub(super) fn target_value_scoped(target: &RoutingTarget, native_route: bool) ->
         "chat_google_extensions": target.chat_google_extensions,
         "reasoning_effort": target.reasoning_effort,
         "model_constraints": target.model_constraints, "headers": headers,
-    }))
+    });
+    if let Some(executions) = &target.executions {
+        value["executions"] = serde_json::to_value(executions)?;
+    }
+    Ok(value)
 }
 
 pub(super) fn configuration_routes(

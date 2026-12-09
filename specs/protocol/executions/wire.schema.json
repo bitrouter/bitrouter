@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "Caller-addressed executions, beta.2",
+  "title": "Caller-addressed executions, beta.3",
   "description": "Structural contracts for the Executions API. Validate the definition selected by the HTTP operation. Authorization, native protocol validation, identity and ordering are additional requirements of the specification.",
   "oneOf": [
     {"$ref": "#/$defs/Submission"},
@@ -12,7 +12,7 @@
     {"$ref": "#/$defs/ApiError"}
   ],
   "$defs": {
-    "Version": {"const": "executions/1.0.0-beta.2"},
+    "Version": {"const": "executions/1.0.0-beta.3"},
     "Protocol": {"enum": ["chat_completions", "responses", "messages"]},
     "ExecutionId": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"},
     "Reference": {"type": "string", "minLength": 1},
@@ -162,12 +162,19 @@
     "Usage": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["source", "uncached_input_tokens", "cached_input_tokens", "output_tokens"],
+      "$comment": "input_tokens equals uncached_input_tokens + cached_input_tokens when both are present and stays reported when the split is null. cache_write_tokens is part of uncached_input_tokens and reasoning_tokens is part of output_tokens. Null is an unavailable dimension, never zero.",
+      "required": ["source", "input_tokens", "uncached_input_tokens", "cached_input_tokens", "cache_write_tokens", "output_tokens", "reasoning_tokens", "web_search_requests", "media_input_tokens", "media_output_tokens"],
       "properties": {
         "source": {"enum": ["provider", "measured"]},
+        "input_tokens": {"$ref": "#/$defs/Count"},
         "uncached_input_tokens": {"$ref": "#/$defs/Count"},
         "cached_input_tokens": {"$ref": "#/$defs/Count"},
-        "output_tokens": {"$ref": "#/$defs/Count"}
+        "cache_write_tokens": {"$ref": "#/$defs/Count"},
+        "output_tokens": {"$ref": "#/$defs/Count"},
+        "reasoning_tokens": {"$ref": "#/$defs/Count"},
+        "web_search_requests": {"$ref": "#/$defs/Count"},
+        "media_input_tokens": {"$ref": "#/$defs/Count"},
+        "media_output_tokens": {"$ref": "#/$defs/Count"}
       }
     },
     "Page": {

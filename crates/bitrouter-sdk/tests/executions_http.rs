@@ -31,8 +31,8 @@ const LOCATION: &str = "/v1beta/executions/ex_1";
 const SENTINEL: &str = "event: output\r\ndata: {\"data\":\"[DONE]\",\"terminal\":true}\r\n\r\n";
 const JSON: &str = "event: output\ndata: {\"data\":{\"choices\":[]},\"terminal\":true}\n\n";
 const RECEIPT: &str = concat!(
-    r#"{"spec_version":"executions/1.0.0-beta.2","execution_id":"ex_1","owner":{"installation_id":"installation","tenant_id":"tenant","principal_id":"principal"},"accepted_at":"2026-01-01T00:00:00Z","first_output_at":"2026-01-01T00:00:00Z","ended_at":"2026-01-01T00:00:00Z","revision":1,"state":"succeeded","attempts":["#,
-    r#"{"attempt_id":"a1","deployment":"dep","outcome":"succeeded","usage":{"source":"provider","uncached_input_tokens":null,"cached_input_tokens":0,"output_tokens":5}}]}"#,
+    r#"{"spec_version":"executions/1.0.0-beta.3","execution_id":"ex_1","owner":{"installation_id":"installation","tenant_id":"tenant","principal_id":"principal"},"accepted_at":"2026-01-01T00:00:00Z","first_output_at":"2026-01-01T00:00:00Z","ended_at":"2026-01-01T00:00:00Z","revision":1,"state":"succeeded","attempts":["#,
+    r#"{"attempt_id":"a1","deployment":"dep","outcome":"succeeded","usage":{"source":"provider","input_tokens":9,"uncached_input_tokens":null,"cached_input_tokens":null,"cache_write_tokens":1,"output_tokens":5,"reasoning_tokens":2,"web_search_requests":null,"media_input_tokens":null,"media_output_tokens":0}}]}"#,
 );
 
 type Test = Result<(), Box<dyn StdError>>;
@@ -48,7 +48,7 @@ async fn server(
 
 fn submission(stream: bool) -> Result<Submission, serde_json::Error> {
     serde_json::from_value(serde_json::json!({
-        "spec_version": "executions/1.0.0-beta.2",
+        "spec_version": "executions/1.0.0-beta.3",
         "routing": {"targets": ["dep"]},
         "input": {"protocol": "chat_completions", "body": {"model": "m", "stream": stream}}
     }))
@@ -108,8 +108,14 @@ async fn native_terminal_arrives_while_receipt_is_blocked_in_both_modes() -> Tes
             return Err("expected receipt".into());
         };
         let usage = receipt.attempts[0].usage.as_ref().ok_or("missing usage")?;
+        // The total stays known when the cache split does not.
+        assert_eq!(usage.input_tokens, Some(9));
         assert_eq!(usage.uncached_input_tokens, None);
-        assert_eq!(usage.cached_input_tokens, Some(0));
+        assert_eq!(usage.cached_input_tokens, None);
+        assert_eq!(usage.cache_write_tokens, Some(1));
+        assert_eq!(usage.reasoning_tokens, Some(2));
+        assert_eq!(usage.web_search_requests, None);
+        assert_eq!(usage.media_output_tokens, Some(0));
         assert!(events.next().await.is_none());
         server.abort();
     }
@@ -129,7 +135,7 @@ async fn duplicates_never_follow_the_redirect_implicitly() -> Test {
                     async move {
                         observed.fetch_add(1, Ordering::SeqCst);
                         axum::Json(serde_json::json!({
-                            "spec_version": "executions/1.0.0-beta.2",
+                            "spec_version": "executions/1.0.0-beta.3",
                             "execution_id": "ex_1", "state": "accepted", "receipt": null, "fenced_at": null, "owner": {"installation_id": "installation", "tenant_id": "tenant", "principal_id": "principal"}, "accepted_at": "2026-01-01T00:00:00Z", "first_output_at": null, "ended_at": null
                         }))
                     }
@@ -140,7 +146,7 @@ async fn duplicates_never_follow_the_redirect_implicitly() -> Test {
             "/v1beta/executions/ex_1/fence",
             put(|| async {
                 axum::Json(serde_json::json!({
-                    "spec_version": "executions/1.0.0-beta.2",
+                    "spec_version": "executions/1.0.0-beta.3",
                     "execution_id": "ex_1", "state": "accepted", "receipt": null, "fenced_at": null, "owner": {"installation_id": "installation", "tenant_id": "tenant", "principal_id": "principal"}, "accepted_at": "2026-01-01T00:00:00Z", "first_output_at": null, "ended_at": null
                 }))
             }),
@@ -151,7 +157,7 @@ async fn duplicates_never_follow_the_redirect_implicitly() -> Test {
                 (
                     StatusCode::NOT_IMPLEMENTED,
                     axum::Json(serde_json::json!({
-                        "spec_version": "executions/1.0.0-beta.2",
+                        "spec_version": "executions/1.0.0-beta.3",
                         "error": {"code": "feed_unavailable", "message": "Feed unavailable."}
                     })),
                 )
@@ -259,5 +265,28 @@ async fn nonstreaming_native_body_and_receipt_have_separate_bounds() -> Test {
         ));
     }
     task.abort();
+    Ok(())
+}
+
+#[tokio::test]
+async fn caller_owned_transport_rejects_a_different_execution_before_exposing_output() -> Test {
+    let listener = TcpListener::bind("127.0.0.1:0").await?;
+    let url = format!("http://{}{LOCATION}", listener.local_addr()?);
+    let app = Router::new().route(LOCATION, put(|| async { created(JSON) }));
+    let server = tokio::spawn(async move { axum::serve(listener, app).await });
+    let response = reqwest::Client::new().put(url).send().await?;
+    let result = Submitted::from_response(
+        response,
+        "wrong_id",
+        bitrouter_ai::executions::Protocol::ChatCompletions,
+        false,
+        &Default::default(),
+    )
+    .await;
+    assert!(matches!(
+        result,
+        Err(Error::Client(ClientError::Response(_)))
+    ));
+    server.abort();
     Ok(())
 }

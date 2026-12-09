@@ -3,6 +3,7 @@ import {
   BehaviorRun,
   CALL_ID,
   FINAL_TEXT,
+  SECOND_MARKER,
   TOOL_MARKER,
   type Client,
   type Protocol,
@@ -26,11 +27,11 @@ async function waitForRequests(run: BehaviorRun): Promise<CapturedRequest[]> {
   const deadline = Date.now() + 10_000;
   while (Date.now() < deadline) {
     const requests = requestList(run);
-    if (requests.length >= 2) return requests;
+    if (requests.length >= 3) return requests;
     await new Promise((resolve) => setTimeout(resolve, 25));
   }
   throw new Error(
-    `expected two upstream requests, saw ${JSON.stringify(requestList(run), null, 2)}`,
+    `expected three upstream requests, saw ${JSON.stringify(requestList(run), null, 2)}`,
   );
 }
 
@@ -71,8 +72,11 @@ for (const client of CLIENTS) {
             const ends = result.tools.filter(
               (event) => event.type === "tool_execution_end",
             );
-            expect(starts).toHaveLength(1);
-            expect(ends).toHaveLength(1);
+            expect(starts).toHaveLength(2);
+            expect(String(starts[1].toolCallId)).toContain("call_behavior_2");
+            expect(ends).toHaveLength(2);
+            expect(ends[1].toolCallId).toBe(starts[1].toolCallId);
+            expect(ends[1].isError).toBe(false);
             expect(starts[0].toolName).toBe("read");
             expect(String(starts[0].toolCallId)).toContain(CALL_ID);
             expect(ends[0].toolName).toBe("read");
@@ -82,30 +86,40 @@ for (const client of CLIENTS) {
             const result = await run.runAiSdk();
             expect(result.finishReason).toBe("stop");
             expect(result.text).toBe(FINAL_TEXT);
-            expect(result.steps).toHaveLength(2);
+            expect(result.steps).toHaveLength(3);
+            expect(result.steps[1].toolCalls.map((call) => call.input)).toEqual(
+              [{ path: "second.txt" }],
+            );
+            expect(
+              result.steps[1].toolResults.map((call) => call.output),
+            ).toEqual([{ marker: SECOND_MARKER }]);
             expect(result.steps[0].toolCalls).toHaveLength(1);
             expect(result.steps[0].toolCalls[0].toolName).toBe("read_fixture");
             expect(result.steps[0].toolResults).toHaveLength(1);
-            expect(result.steps[0].toolResults[0].toolName).toBe("read_fixture");
+            expect(result.steps[0].toolResults[0].toolName).toBe(
+              "read_fixture",
+            );
             expect(result.steps[0].toolResults[0].output).toEqual({
               marker: TOOL_MARKER,
             });
           }
 
           const requests = await waitForRequests(run);
-          expect(requests).toHaveLength(2);
-          expect(requests[0].sequence).toBe(1);
-          expect(requests[1].sequence).toBe(2);
+          expect(requests.map((request) => request.sequence)).toEqual([
+            1, 2, 3,
+          ]);
           for (const request of requests) {
             expect(request.method).toBe("POST");
-            expect(request.path).toBe(outbound === "responses" ? "/responses" : "/messages");
+            expect(request.path).toBe(
+              outbound === "responses" ? "/responses" : "/messages",
+            );
             expect(request.body.model).toBe("test-model");
             expect(request.body.stream).toBe(true);
           }
           expect(Array.isArray(requests[0].body.tools)).toBe(true);
-          expect(
-            (requests[0].body.tools as unknown[]).length,
-          ).toBeGreaterThan(0);
+          expect((requests[0].body.tools as unknown[]).length).toBeGreaterThan(
+            0,
+          );
           expect(run.upstreamErrors()).toEqual([]);
         } finally {
           await run.dispose();

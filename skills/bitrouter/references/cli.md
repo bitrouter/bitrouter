@@ -23,6 +23,12 @@ BRO reads the origin from `BITROUTER_ENDPOINT` and the client credential from
 Approval, cancellation and resumption use the thread, turn and request IDs
 emitted by BRO.
 
+To route through another Core, start the gateway with `bitrouter serve`.
+Set the provider's `api_base.executions` to the remote Core URL and bind a
+remote tenant key to that provider. Set `api_base.deployment` to pin a
+published deployment. Read the remote receipt using the native response's
+`bitrouter-execution-id` and an authorized credential. [Provider example](../../../specs/behavior/gateway/README.md#executions-upstream)
+
 ## Tenant configuration
 
 These base-build commands use the HTTP `ControlClient`. Select a named

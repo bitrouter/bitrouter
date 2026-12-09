@@ -1,6 +1,6 @@
 # Caller-addressed executions
 
-Status: **proposed, `executions/1.0.0-beta.2`**. This document specifies a
+Status: **proposed, `executions/1.0.0-beta.3`**. This document specifies a
 contract for implementation and review. Endpoint availability is deployment-specific.
 
 An application can name a generation before submitting it, choose an authorized
@@ -13,14 +13,14 @@ MAY specify requirements on conforming peers.
 
 ## Version and existing interfaces
 
-`/v1beta/executions` is the HTTP collection. `executions/1.0.0-beta.2` is the
+`/v1beta/executions` is the HTTP collection. `executions/1.0.0-beta.3` is the
 exact contract identifier. Every Executions request **body**, status view,
 independently storable receipt, feed page and API error carries
 this `spec_version`. Output events inherit the contract version and native
 protocol of the submission. The URL, SDK version and service build do not
 select the wire revision.
 
-Missing versions and unknown fields in a beta.2 envelope fail validation.
+Missing versions and unknown fields in a beta.3 envelope fail validation.
 Writers and readers MUST reject unsupported versions, including a later
 `beta.N`, without dispatch or reinterpretation. A changed wire meaning gets
 a new contract identifier. Serve one active beta at a time. Ordinary GET and fence project the active
@@ -29,6 +29,13 @@ Stop new admission, drain streams and record outstanding IDs before switching
 writers and readers. Recover outstanding work by the original ID. Restore an
 older binary only against an isolated, compatible store or after verifying it
 can read every outstanding obligation. See the [shared compatibility rules](../README.md#compatibility-over-a-supported-major).
+
+Beta.3 replaces beta.2, which shipped in the `v1.0.0-beta.2` release. Its only
+semantic change is the receipt `Usage` object, which gains five required
+members ([usage counts](#usage-counts)). The existing members keep their
+meaning. A strict beta.2 reader rejects both the new version and the new
+members, so upgrade every writer and reader of one service in the same step.
+Stored executions, fingerprints and fences carry over unchanged.
 
 Existing Chat Completions, Responses and Messages endpoints retain their public
 request/response formats. Clients MUST NOT downgrade an ambiguous Executions
@@ -91,7 +98,7 @@ For example, send the following body to `PUT /v1beta/executions/ex_781` with
 
 ```json
 {
-  "spec_version": "executions/1.0.0-beta.2",
+  "spec_version": "executions/1.0.0-beta.3",
   "routing": {"targets": ["dep_B@7"]},
   "input": {
     "protocol": "chat_completions",
@@ -109,6 +116,17 @@ For example, send the following body to `PUT /v1beta/executions/ex_781` with
   limit and stream flag. Native model field names and protocol defaults apply.
   A server may explicitly refuse unsupported protocols or native features
   before sending. Executions fields are consumed by Core.
+- Native client tools are forwarded, never executed. `tools`, `tool_choice`
+  and the protocol's other function-calling fields reach the provider as part
+  of the native request, under the same identity comparison as the rest of
+  `input.body`. Core runs no tool loop and makes no further upstream call for a
+  tool call. The provider's tool-call output streams back as ordinary native
+  `output` events, and that attempt's `finish_reason` is `tool_calls`. A caller
+  that executes the tool submits the next turn as a new execution ID.
+- `background: true` fails before dispatch with `422 unsupported_input`. A
+  background Responses request returns before generation finishes and keeps
+  running at the provider, so Core could observe neither the terminal, the
+  usage nor a cancellation of that work.
 - Omitted `routing` selects the configured route for the requested model.
   `routing.policy` selects an immutable policy revision. `routing.targets`
   selects an ordered list of 1–64 distinct immutable deployments. These two
@@ -132,7 +150,7 @@ First success sets `Location: /v1beta/executions/{id}` and
 model output. An explicit `Accept` that excludes SSE on a first submission
 yields `406` before dispatch. A duplicate returns
 `303 See Other` with that Location. Following it performs a status GET; the
-status representation is not model output. Beta.2 guarantees recovery of the
+status representation is not model output. Beta.3 guarantees recovery of the
 execution identity and facts. It does not promise regeneration, output storage
 or stream resumption. Clients can use their original ID even if they never
 received a response header.
@@ -159,7 +177,7 @@ event: output
 data: {"data":{"id":"chatcmpl-1","object":"chat.completion","created":1796083200,"model":"example/text","choices":[{"index":0,"message":{"role":"assistant","content":"Hello"},"finish_reason":"stop"}]},"terminal":true}
 
 event: receipt
-data: {"spec_version":"executions/1.0.0-beta.2","execution_id":"ex_781","revision":1,"state":"succeeded","attempts":[{"attempt_id":"a1","deployment":"dep_B@7","outcome":"succeeded","usage":{"source":"provider","uncached_input_tokens":12,"cached_input_tokens":4,"output_tokens":7}}],"owner":{"installation_id":"installation","tenant_id":"tenant","principal_id":"principal"},"accepted_at":"2026-01-01T00:00:00Z","first_output_at":"2026-01-01T00:00:00Z","ended_at":"2026-01-01T00:00:00Z"}
+data: {"spec_version":"executions/1.0.0-beta.3","execution_id":"ex_781","revision":1,"state":"succeeded","attempts":[{"attempt_id":"a1","deployment":"dep_B@7","outcome":"succeeded","usage":{"source":"provider","input_tokens":16,"uncached_input_tokens":12,"cached_input_tokens":4,"cache_write_tokens":2,"output_tokens":7,"reasoning_tokens":null,"web_search_requests":null,"media_input_tokens":null,"media_output_tokens":null}}],"owner":{"installation_id":"installation","tenant_id":"tenant","principal_id":"principal"},"accepted_at":"2026-01-01T00:00:00Z","first_output_at":"2026-01-01T00:00:00Z","ended_at":"2026-01-01T00:00:00Z"}
 
 ```
 
@@ -175,7 +193,7 @@ event: output
 data: {"data":"[DONE]","terminal":true}
 
 event: receipt
-data: {"spec_version":"executions/1.0.0-beta.2","execution_id":"ex_781","revision":1,"state":"succeeded","attempts":[{"attempt_id":"a1","deployment":"dep_B@7","outcome":"succeeded","usage":{"source":"provider","uncached_input_tokens":12,"cached_input_tokens":4,"output_tokens":7}}],"owner":{"installation_id":"installation","tenant_id":"tenant","principal_id":"principal"},"accepted_at":"2026-01-01T00:00:00Z","first_output_at":"2026-01-01T00:00:00Z","ended_at":"2026-01-01T00:00:00Z"}
+data: {"spec_version":"executions/1.0.0-beta.3","execution_id":"ex_781","revision":1,"state":"succeeded","attempts":[{"attempt_id":"a1","deployment":"dep_B@7","outcome":"succeeded","usage":{"source":"provider","input_tokens":16,"uncached_input_tokens":12,"cached_input_tokens":4,"cache_write_tokens":2,"output_tokens":7,"reasoning_tokens":null,"web_search_requests":null,"media_input_tokens":null,"media_output_tokens":null}}],"owner":{"installation_id":"installation","tenant_id":"tenant","principal_id":"principal"},"accepted_at":"2026-01-01T00:00:00Z","first_output_at":"2026-01-01T00:00:00Z","ended_at":"2026-01-01T00:00:00Z"}
 
 ```
 
@@ -208,7 +226,7 @@ receipt. Finishing the downstream response MUST NOT cancel that reader.
 If the Core connection breaks before terminal output, the relay has incomplete
 model output. If it breaks after terminal output but before the receipt, the
 Executions stream is incomplete even when the downstream response was fully
-delivered. Recover the receipt by the original execution ID or feed. Neither
+delivered. Recover the receipt by the original execution ID or feed. The [Core gateway](../../behavior/gateway/README.md#executions-upstream) exposes the original ID in its response headers. Neither
 disconnect cancels durable receipt finalization. A null receipt, an early EOF
 or a duplicate submission is never a substitute for the required receipt event.
 
@@ -224,10 +242,10 @@ must reject unrepresentable values rather than rounding distinct inputs into
 the same submission. Optional fields may be omitted; explicit null is accepted
 only where the schema allows it. Compare `accept_before` by its submitted
 string. Raw credentials, trace IDs and server-selected defaults do not enter the
-comparison. Beta.2 admits `anthropic-version` and ordered `anthropic-beta`
+comparison. Beta.3 admits `anthropic-version` and ordered `anthropic-beta`
 values for Messages as semantic headers. Compare their values after trimming
 HTTP outer whitespace, preserving value order and absence. Other headers
-cannot add upstream execution semantics in beta.2.
+cannot add upstream execution semantics in beta.3.
 
 New admission MUST atomically claim the scoped ID, persist the request identity
 and frozen execution intent before an upstream send. An authorized repeat with
@@ -310,11 +328,14 @@ transport idle timeout. A non-streaming execution is bounded by
 `tenancy.stream_idle_timeout_secs`, and its timeout is `upstream_timeout`.
 A per-execution floor needs a new submission version.
 
-The beta.1 admission grammar has the same execution semantics as beta.2.
-Preserve its stored fingerprint when comparing validated beta.2 replays,
-including all native fields and semantic headers. An equal replay returns
-303; changed semantics conflict; neither dispatches. A beta.1 submission to
-a beta.2 service fails before dispatch. Fences and retired IDs retain their
+The beta.1 and beta.2 admission grammars have the same execution semantics
+as beta.3. Preserve their stored fingerprint when comparing validated beta.3
+replays, including all native fields and semantic headers. An equal replay
+returns 303; changed semantics conflict; neither dispatches. A beta.1 or
+beta.2 submission or fence to a beta.3 service fails before dispatch with
+`400`. Beta.3 changes only the receipt `Usage` object (see
+[usage counts](#usage-counts)); GET projects records committed under beta.2
+in the beta.3 form. Fences and retired IDs retain their
 original scope. Historical digests continue to verify against original bytes.
 
 A `View` has `accepted` or `running` while work is pending, `fenced` when first
@@ -325,12 +346,12 @@ An absent receipt or unavailable count MUST NOT be interpreted as zero.
 
 ```json
 {
-  "spec_version": "executions/1.0.0-beta.2",
+  "spec_version": "executions/1.0.0-beta.3",
   "execution_id": "ex_781",
   "owner": {"installation_id": "installation", "tenant_id": "tenant", "principal_id": "principal"}, "accepted_at": "2026-01-01T00:00:00Z", "first_output_at": "2026-01-01T00:00:00Z", "ended_at": "2026-01-01T00:00:00Z", "fenced_at": null,
   "state": "succeeded",
   "receipt": {
-    "spec_version": "executions/1.0.0-beta.2",
+    "spec_version": "executions/1.0.0-beta.3",
     "execution_id": "ex_781",
     "owner": {"installation_id": "installation", "tenant_id": "tenant", "principal_id": "principal"}, "accepted_at": "2026-01-01T00:00:00Z", "first_output_at": "2026-01-01T00:00:00Z", "ended_at": "2026-01-01T00:00:00Z",
     "revision": 1,
@@ -341,9 +362,15 @@ An absent receipt or unavailable count MUST NOT be interpreted as zero.
       "outcome": "succeeded",
       "usage": {
         "source": "provider",
+        "input_tokens": 16,
         "uncached_input_tokens": 12,
         "cached_input_tokens": 4,
-        "output_tokens": 7
+        "cache_write_tokens": 2,
+        "output_tokens": 7,
+        "reasoning_tokens": 3,
+        "web_search_requests": null,
+        "media_input_tokens": null,
+        "media_output_tokens": null
       },
       "finish_reason": "stop"
     }]
@@ -357,9 +384,10 @@ candidates do not become fabricated attempts. A successful execution names a
 successful attempt. Each reported count is a nonnegative integer; the two input
 buckets are disjoint. Null represents an unavailable dimension. When the native
 meter only supplies aggregate input and the cache split is unknown, both buckets
-are null. A usage object identifies provider-reported or independently measured
-quantities; `usage: null` denotes absent qualified metering. Receipts contain
-execution facts. Public client delivery, prices, billing decisions, prompts,
+are null and `input_tokens` still carries the aggregate. A usage object
+identifies provider-reported or independently measured quantities; `usage:
+null` denotes absent qualified metering. Every member of `Usage` is always
+present. Receipts contain execution facts. Public client delivery, prices, billing decisions, prompts,
 credentials and generated content are outside their payload.
 
 A receipt revision is an immutable positive integer scoped to the execution.
@@ -374,6 +402,67 @@ returns `410 cursor_expired`. A reader saves a cursor after durable consumption,
 deduplicates by owner, execution ID and receipt revision, and may recover known
 outstanding IDs by GET. On cursor expiry it can open a fresh feed and reconcile
 outstanding IDs; expired historical evidence need not be reconstructible.
+
+### Usage counts
+
+All counts in a `Usage` object come from the same attempt's provider usage
+reports. Each is null when that provider did not report it or reported it
+inconsistently, and null never means zero.
+
+| Member | Meaning | Relationship |
+| --- | --- | --- |
+| `input_tokens` | All input tokens of the attempt | `uncached_input_tokens + cached_input_tokens` when both are present. **Reported when the split is null** |
+| `uncached_input_tokens` | Input tokens not read from the prompt cache | Disjoint from `cached_input_tokens`. **Includes cache writes** |
+| `cached_input_tokens` | Input tokens read from the prompt cache | Disjoint from `uncached_input_tokens` |
+| `cache_write_tokens` | Input tokens written to the prompt cache | A part of `uncached_input_tokens`, never of `cached_input_tokens` |
+| `output_tokens` | Output tokens | Includes reasoning |
+| `reasoning_tokens` | Output tokens spent on reasoning | A part of `output_tokens` |
+| `web_search_requests` | Web search requests the provider executed | Add-on quantity, not tokens |
+| `media_input_tokens` | Audio plus image input tokens | Part of the attempt's input |
+| `media_output_tokens` | Audio plus image output tokens | A part of `output_tokens` |
+
+A reader validates that the two buckets are both present or both null, that
+`input_tokens` is present and equals `uncached_input_tokens +
+cached_input_tokens` when they are present, and that neither
+`cache_write_tokens` nor `media_input_tokens` exceeds `input_tokens`. A
+mismatched receipt is invalid. Core never guesses a split it was not given.
+
+So the input billed at the plain input rate is `uncached_input_tokens -
+cache_write_tokens` when both are present. A reader validates that
+`cache_write_tokens <= uncached_input_tokens`, `reasoning_tokens <=
+output_tokens` and `media_output_tokens <= output_tokens` whenever both sides
+are present. Core never emits a part above its whole: it reports
+both as null instead of clamping either. `cache_write_tokens` can be
+reported while the input split is null.
+
+Core reads these original provider fields:
+
+| Member | Chat Completions | Responses | Messages |
+| --- | --- | --- | --- |
+| `input_tokens` | `prompt_tokens` | `input_tokens` | `input_tokens` + `cache_read_input_tokens` + `cache_creation_input_tokens`, or `input_tokens` alone when neither cache field is reported |
+| `cache_write_tokens` | `prompt_tokens_details.cache_write_tokens` | `input_tokens_details.cache_write_tokens` | `cache_creation_input_tokens` |
+| `reasoning_tokens` | `completion_tokens_details.reasoning_tokens` | `output_tokens_details.reasoning_tokens` | None, so null |
+| `web_search_requests` | None, so null | None, so null | `server_tool_use.web_search_requests` |
+| `media_input_tokens` | `prompt_tokens_details.audio_tokens` + `image_tokens` | `input_tokens_details.audio_tokens` + `image_tokens` | None, so null |
+| `media_output_tokens` | `completion_tokens_details.audio_tokens` + `image_tokens` | `output_tokens_details.audio_tokens` + `image_tokens` | None, so null |
+
+Inconsistent reports give nulls, never a repaired value. When a Chat
+Completions or Responses report has `total_tokens` that differs from its input
+plus output, `input_tokens`, both input buckets and `output_tokens` are null. A
+Messages report with only one of the two cache fields has no input total. When
+it has neither, `input_tokens` is its `input_tokens` and the split is null.
+
+A media count sums the members the provider reported and is null when it
+reported neither. These counts follow the same rules as the other counts. Each
+report replaces the quantities it names. Repeated Chat Completions and
+Responses reports must agree, and Messages reports may only grow. A count is
+null when a report naming it is malformed, a repeated value differs or
+decreases, or the sum overflows. In a Messages report, an explicit `null`
+counter or `server_tool_use` means that report does not carry it. If Core's bounded capture of an attempt's usage reports was
+truncated, its web search and media counts are null. Hosted tools that the
+provider bills outside its usage object, such as a Responses `web_search_call`
+output item, are not counted. A count is presence evidence for the provider's
+own report, not proof that no such work happened when it is null.
 
 ### Attempt finish reason
 
@@ -429,4 +518,4 @@ error status nor a missing terminal event grants permission to submit a second I
 
 Project ID: `executions`
 
-Coverage: [HTTP SDK contract](../../../crates/bitrouter-sdk/tests/executions_http.rs), [admission fingerprint compatibility](../../../apps/bitrouter/src/tenancy/executions/wire.rs), [gateway delivery and restart recovery](../../../apps/bitrouter/src/tenancy/tests/execution/receipts/named.rs), [output and failure evidence with pre-upgrade recovery](../../../apps/bitrouter/src/tenancy/tests/execution/receipts/named/attribution.rs), [delegated recovery by an audit reader](../../../apps/bitrouter/src/tenancy/tests/execution/receipts/named/delegated.rs), and [a Control-published singleton target](../../../apps/bitrouter/src/tenancy/tests/resources/pinned_attribution.rs).
+Coverage: [native transport extraction and recovery](../../../apps/bitrouter/src/gateway/pipeline/executor/executions/tests.rs), [HTTP SDK contract](../../../crates/bitrouter-sdk/tests/executions_http.rs), [admission fingerprint compatibility](../../../apps/bitrouter/src/tenancy/executions/wire.rs), [gateway delivery and restart recovery](../../../apps/bitrouter/src/tenancy/tests/execution/receipts/named.rs), [output and failure evidence with pre-upgrade recovery](../../../apps/bitrouter/src/tenancy/tests/execution/receipts/named/attribution.rs), [forwarded client tools](../../../apps/bitrouter/src/tenancy/tests/execution/receipts/named/tools.rs), [beta.3 usage counts](../../../apps/bitrouter/src/tenancy/tests/execution/receipts/named/usage.rs), [usage count consistency](../../../apps/bitrouter/src/tenancy/executions/projection.rs), [delegated recovery by an audit reader](../../../apps/bitrouter/src/tenancy/tests/execution/receipts/named/delegated.rs), and [a Control-published singleton target](../../../apps/bitrouter/src/tenancy/tests/resources/pinned_attribution.rs).

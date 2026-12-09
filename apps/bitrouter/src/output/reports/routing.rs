@@ -81,7 +81,7 @@ impl CliReport for ProvidersReport {
                 p.id.clone(),
                 p.models.to_string(),
                 if p.active { "yes".into() } else { "no".into() },
-                p.api_base.clone(),
+                p.api_base.as_str().to_owned(),
             ]);
         }
         h.table(&t)

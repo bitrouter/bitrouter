@@ -6,7 +6,8 @@ use bitrouter_ai::{
     },
     tenancy::{
         execution::{Dispatch, ExecutionReceipt, Outcome as NativeOutcome, Provenance, Target},
-        identity::{InstallationId, RevisionId},
+        identity::{AttemptId, AuthorityRevision, InstallationId, RevisionId},
+        usage_evidence::{Dimension, Frame, Protocol, Quantity, Semantics},
     },
 };
 use sha2::{Digest, Sha256};
@@ -42,6 +43,13 @@ pub(super) fn receipt(
     let source = self::source(terminal);
     let evidence = terminal.named()?;
     let finishes: Vec<Option<FinishReason>> = terminal.finishes()?;
+    let usage_evidence = terminal.usage_evidence()?;
+    // A truncated capture can omit the latest snapshot of any quantity.
+    let frames: &[Frame] = if usage_evidence.truncated {
+        &[]
+    } else {
+        &usage_evidence.frames
+    };
     let first = first.map(|time| time.max(accepted));
     let ended = ended.map(|time| time.max(first.unwrap_or(accepted)));
     let attempts = source
@@ -83,12 +91,31 @@ pub(super) fn receipt(
                 .and_then(|(total, cached)| {
                     total.checked_sub(cached).map(|uncached| (uncached, cached))
                 });
-            let usage = (observed.provenance == Provenance::Provider).then(|| Usage {
+            let reported = |dimensions| reported(frames, &attempt.attempt_id, dimensions);
+            let mut usage = (observed.provenance == Provenance::Provider).then(|| Usage {
                 source: UsageSource::Provider,
+                // The total survives an unknown cache split.
+                input_tokens: observed.input_tokens,
                 uncached_input_tokens: split.map(|counts| counts.0),
                 cached_input_tokens: split.map(|counts| counts.1),
+                // The validated relationships keep a cache write inside the
+                // uncached input and reasoning inside the output total.
+                cache_write_tokens: observed.cache_write_tokens,
                 output_tokens: observed.output_tokens,
+                reasoning_tokens: observed.reasoning_tokens,
+                web_search_requests: reported(&[Dimension::WebSearchRequests]),
+                media_input_tokens: reported(&[
+                    Dimension::InputAudioTokens,
+                    Dimension::InputImageTokens,
+                ]),
+                media_output_tokens: reported(&[
+                    Dimension::OutputAudioTokens,
+                    Dimension::OutputImageTokens,
+                ]),
             });
+            if let Some(usage) = usage.as_mut() {
+                bound_media(usage);
+            }
             Ok(Attempt {
                 attempt_id: attempt.attempt_id.to_string(),
                 deployment,
@@ -100,7 +127,7 @@ pub(super) fn receipt(
         })
         .collect::<anyhow::Result<Vec<_>>>()?;
     let receipt = Receipt {
-        spec_version: Version::Beta2,
+        spec_version: Version::Beta3,
         owner: owner(scope),
         accepted_at: accepted.to_rfc3339(),
         first_output_at: first.map(|t| t.to_rfc3339()),
@@ -143,5 +170,184 @@ pub(super) fn outcome(outcome: NativeOutcome) -> Outcome {
         NativeOutcome::Failed => Outcome::Failed,
         NativeOutcome::Cancelled => Outcome::Cancelled,
         NativeOutcome::Unknown => Outcome::Unknown,
+    }
+}
+
+/// The sum of the provider's latest reported values of these quantities for one
+/// attempt, under the same rules as the other usage counts: each frame is a
+/// snapshot that replaces the quantities it names, repeated Chat Completions and
+/// Responses values must agree, and Messages and GenerateContent values may only
+/// grow. Null when no frame reported any of them, a frame naming one is invalid
+/// or not a snapshot, a value is invalid, differs or decreases, or the sum
+/// overflows. Null is never a partial or clamped value.
+fn reported(frames: &[Frame], attempt: &AttemptId, dimensions: &[Dimension]) -> Option<u64> {
+    let mut latest = vec![None; dimensions.len()];
+    for frame in frames.iter().filter(|frame| &frame.attempt_id == attempt) {
+        let named = |quantity: &&Quantity| dimensions.contains(&quantity.dimension);
+        if !frame.quantities.iter().any(|quantity| named(&quantity)) {
+            continue;
+        }
+        if frame.invalid || frame.semantics != Semantics::Snapshot {
+            return None;
+        }
+        let cumulative = matches!(
+            frame.protocol,
+            Protocol::Messages | Protocol::GenerateContent
+        );
+        for quantity in frame.quantities.iter().filter(named) {
+            let index = dimensions
+                .iter()
+                .position(|dimension| *dimension == quantity.dimension)?;
+            let value = quantity.value?;
+            latest[index] = match latest[index] {
+                None => Some(value),
+                Some(previous) if value == previous || (cumulative && value > previous) => {
+                    Some(value)
+                }
+                Some(_) => return None,
+            };
+        }
+    }
+    let mut total = None;
+    for value in latest.into_iter().flatten() {
+        total = Some(total.unwrap_or(0_u64).checked_add(value)?);
+    }
+    total.filter(|total| *total <= AuthorityRevision::MAX)
+}
+
+/// Media counts are parts of the attempt's input total and of `output_tokens`.
+/// A part above its whole leaves both unknown, as a cache bucket above its input
+/// does; neither is clamped.
+fn bound_media(usage: &mut Usage) {
+    if usage
+        .media_input_tokens
+        .zip(usage.input_tokens)
+        .is_some_and(|(media, input)| media > input)
+    {
+        usage.media_input_tokens = None;
+        usage.input_tokens = None;
+        usage.uncached_input_tokens = None;
+        usage.cached_input_tokens = None;
+        usage.cache_write_tokens = None;
+    }
+    if usage
+        .media_output_tokens
+        .zip(usage.output_tokens)
+        .is_some_and(|(media, output)| media > output)
+    {
+        usage.media_output_tokens = None;
+        usage.output_tokens = None;
+        usage.reasoning_tokens = None;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use bitrouter_ai::tenancy::usage_evidence::Source;
+
+    fn frame(
+        attempt: &AttemptId,
+        protocol: Protocol,
+        values: &[(Dimension, Option<u64>)],
+    ) -> Frame {
+        Frame {
+            sequence: 0,
+            attempt_id: attempt.clone(),
+            protocol,
+            source: Source::Json,
+            semantics: Semantics::Snapshot,
+            quantities: values
+                .iter()
+                .map(|(dimension, value)| Quantity {
+                    dimension: *dimension,
+                    value: *value,
+                })
+                .collect(),
+            unsupported: false,
+            invalid: false,
+        }
+    }
+
+    #[test]
+    fn reported_counts_follow_the_accumulator_rules() -> anyhow::Result<()> {
+        let a1: AttemptId = "a1".try_into()?;
+        let web = |frames: &[Frame]| reported(frames, &a1, &[Dimension::WebSearchRequests]);
+        use Dimension::{InputAudioTokens as Audio, InputImageTokens as Image, WebSearchRequests};
+        let messages = |value| frame(&a1, Protocol::Messages, &[(WebSearchRequests, Some(value))]);
+        let chat = |value| frame(&a1, Protocol::ChatCompletions, &[(Audio, Some(value))]);
+        let audio = |frames: &[Frame]| reported(frames, &a1, &[Audio, Image]);
+        // Messages counts are cumulative: growth wins, a decrease is unknown.
+        assert_eq!(web(&[messages(1), messages(2)]), Some(2));
+        assert_eq!(web(&[messages(2), messages(0)]), None);
+        // Chat and Responses repeat one snapshot; a differing repeat is unknown.
+        assert_eq!(audio(&[chat(3), chat(3)]), Some(3));
+        assert_eq!(audio(&[chat(3), chat(4)]), None);
+        // An invalid source value or a frame flagged invalid is unknown.
+        assert_eq!(
+            web(&[frame(&a1, Protocol::Messages, &[(WebSearchRequests, None)])]),
+            None
+        );
+        let mut invalid = messages(2);
+        invalid.invalid = true;
+        assert_eq!(web(&[invalid]), None);
+        // A frame without snapshot arithmetic is unknown.
+        let mut delta = messages(2);
+        delta.semantics = Semantics::Delta;
+        assert_eq!(web(&[delta]), None);
+        // The parts are summed and an overflowing sum is unknown.
+        let both = |audio_value, image_value| {
+            frame(
+                &a1,
+                Protocol::Responses,
+                &[(Audio, Some(audio_value)), (Image, Some(image_value))],
+            )
+        };
+        assert_eq!(audio(&[both(1, 2)]), Some(3));
+        assert_eq!(audio(&[both(AuthorityRevision::MAX, 1)]), None);
+        // Frames of other attempts and unrelated quantities do not count.
+        let mut other = messages(9);
+        other.attempt_id = "a2".try_into()?;
+        assert_eq!(web(&[other]), None);
+        assert_eq!(web(&[chat(3)]), None);
+        Ok(())
+    }
+
+    #[test]
+    fn a_media_count_above_its_total_leaves_both_unknown() {
+        let usage = |input, media_input, media_output| Usage {
+            source: UsageSource::Provider,
+            input_tokens: input,
+            uncached_input_tokens: Some(8),
+            cached_input_tokens: Some(2),
+            cache_write_tokens: Some(1),
+            output_tokens: Some(5),
+            reasoning_tokens: Some(2),
+            web_search_requests: None,
+            media_input_tokens: Some(media_input),
+            media_output_tokens: Some(media_output),
+        };
+        let mut within = usage(Some(10), 10, 5);
+        bound_media(&mut within);
+        assert_eq!(within, usage(Some(10), 10, 5));
+        let mut over = usage(Some(10), 11, 6);
+        bound_media(&mut over);
+        assert_eq!(
+            [
+                over.media_input_tokens,
+                over.input_tokens,
+                over.uncached_input_tokens,
+                over.cached_input_tokens,
+                over.cache_write_tokens,
+                over.media_output_tokens,
+                over.output_tokens,
+                over.reasoning_tokens,
+            ],
+            [None; 8]
+        );
+        // An unknown input total leaves the media count as reported.
+        let mut unknown = usage(None, 11, 5);
+        bound_media(&mut unknown);
+        assert_eq!(unknown.media_input_tokens, Some(11));
     }
 }
