@@ -125,6 +125,13 @@ impl Registry {
             Some(start_drain(&runtime, entry.clone()));
         Ok(AdmissionTicket(Arc::downgrade(&entry)))
     }
+    /// The receipt owner of an execution still running on this instance.
+    pub(in crate::tenancy) fn receipt(&self, id: &ExecutionId) -> Option<Arc<Owner>> {
+        self.state()
+            .entries
+            .get(id)
+            .and_then(|entry| entry.receipt.clone())
+    }
     pub(crate) fn register(
         self: &Arc<Self>,
         id: &ExecutionId,

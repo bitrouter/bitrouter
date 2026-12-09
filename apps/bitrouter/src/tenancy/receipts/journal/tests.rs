@@ -931,3 +931,53 @@ fn finishes_are_committed_per_attempt_only_with_a_validated_terminal() -> Result
     );
     Ok(())
 }
+
+#[test]
+fn caller_cancel_before_the_send_records_no_attempt_and_stops_arming() -> Result<()> {
+    let owner = owner("execution")?;
+    let journal = Journal::owned(owner.clone());
+    let stamp = stamp(&owner, "model")?;
+    let mut reserved = journal.reserve(stamp.clone())?;
+    ensure!(journal.cancel_for_caller()?);
+    // No send happens after the cancel, and no attempt is manufactured.
+    ensure!(reserved.arm(&stamp).is_err());
+    drop(reserved);
+    ensure!(journal.reserve(stamp).is_err());
+    ensure!(journal.freeze()?.attempts.is_empty());
+    Ok(())
+}
+
+#[test]
+fn caller_cancel_turns_a_live_attempt_cancelled_but_a_validated_terminal_wins() -> Result<()> {
+    for validated in [false, true] {
+        let owner = owner("execution")?;
+        let journal = Journal::owned(owner.clone());
+        let stamp = stamp(&owner, "model")?;
+        let mut permit = journal.reserve(stamp.clone())?;
+        permit.arm(&stamp)?;
+        permit.http_status(200)?;
+        permit.observe_usage(Protocol::Decisions, &known_usage())?;
+        ensure!(journal.cancel_for_caller()?);
+        ensure!(!journal.terminal_observed()?);
+        if validated {
+            // The provider terminal arrives after the cancel was accepted.
+            permit.validated_completion(true)?;
+            ensure!(journal.terminal_observed()?);
+            ensure!(!journal.cancel_for_caller()?);
+        }
+        drop(permit);
+        let frozen = journal.freeze()?;
+        let attempt = frozen.attempts.first().context("attempt")?;
+        ensure!(
+            attempt.outcome
+                == if validated {
+                    Outcome::Completed
+                } else {
+                    Outcome::Cancelled
+                },
+            "validated={validated}"
+        );
+        ensure!(frozen.usage.input_tokens == Some(10));
+    }
+    Ok(())
+}

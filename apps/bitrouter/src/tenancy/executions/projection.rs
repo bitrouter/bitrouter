@@ -1,7 +1,7 @@
 //! Versioned public execution facts from the already validated tenant receipt.
 use bitrouter_ai::{
     executions::{
-        Attempt, FinishReason, Outcome, Receipt, Usage, UsageSource, Version,
+        Attempt, FailureClass, FinishReason, Outcome, Receipt, Usage, UsageSource, Version,
         deployment::Deployment,
     },
     tenancy::{
@@ -140,12 +140,25 @@ pub(super) fn receipt(
             .as_ref()
             .filter(|_| source.outcome != NativeOutcome::Unknown)
             .map(|evidence| evidence.output.clone()),
-        failure: evidence.and_then(|evidence| evidence.failure).filter(|_| {
-            matches!(
-                source.outcome,
-                NativeOutcome::Failed | NativeOutcome::Cancelled
-            )
-        }),
+        failure: evidence
+            .and_then(|evidence| {
+                let requested = evidence.caller_requested;
+                evidence.failure.map(|mut failure| {
+                    // Released beta.2 recorded Core-side cancels (deadline,
+                    // shutdown, lost admission) as caller_cancelled, before
+                    // a caller could cancel at all.
+                    if failure.class == FailureClass::CallerCancelled && !requested {
+                        failure.class = FailureClass::PlatformFault;
+                    }
+                    failure
+                })
+            })
+            .filter(|_| {
+                matches!(
+                    source.outcome,
+                    NativeOutcome::Failed | NativeOutcome::Cancelled
+                )
+            }),
         execution_id: id.to_owned(),
         revision: 1,
         state: outcome(source.outcome),

@@ -323,6 +323,8 @@ fn finish_codes_fit_the_bound_and_keep_legacy_bytes() -> Result<()> {
                 progress_floor_secs: Some(u64::MAX),
                 observed_at: "2026-12-06T00:00:00.000000000+00:00".into(),
             }),
+            // The largest disposition carries every optional member.
+            caller_requested: true,
         }),
     };
     let encoded = serde_json::to_string(&full)?;

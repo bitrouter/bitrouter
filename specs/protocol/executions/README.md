@@ -48,6 +48,7 @@ submission by sending the generation to an older endpoint.
 | `PUT /v1beta/executions/{id}` with a `Submission` | First success: `201 text/event-stream` carrying native output followed by one committed receipt. Equivalent repeat: `303` with the same `Location`. |
 | `GET /v1beta/executions/{id}` | `200` with a `View` containing current state and the latest receipt when available. |
 | `PUT /v1beta/executions/{id}/fence` with a `FenceRequest` | `200` with the resulting `View`. Atomically prevents first admission if it has not happened. |
+| `PUT /v1beta/executions/{id}/cancel` with a `CancelRequest` | `200` with the resulting `View`. Stops the caller's running execution and settles it `cancelled`, or returns the state it already reached. |
 | `GET /v1beta/executions?after={cursor}&limit={n}` | Optional audit feed. `200` with a `Page` or `501 feed_unavailable` if disabled. |
 
 The caller chooses `{id}`, a case-sensitive, single ASCII path segment matching
@@ -279,6 +280,47 @@ An authorized request for a retired ID returns `410 execution_retired`;
 retirement cannot re-open first admission. A definitive `fenced` response can
 authorize the caller to use a different ID for a replacement.
 
+### Caller cancel
+
+A cancel uses a JSON body containing only `spec_version` and the owner's
+credential with current submit authority. An audit reader cannot cancel.
+Core cancels when all of these hold: the execution runs on this instance, its
+receipt is still open, and no attempt has observed a validated provider
+terminal. Core then makes no further send, stops reading the upstream
+response and settles the execution `cancelled` with
+`failure: {"class": "caller_cancelled", "attempt_id": null}`. The live attempt
+has outcome `cancelled` and `finish_reason: null`. Its `usage` holds what the
+provider reported before Core stopped reading, for example the input counts
+of a Messages `message_start`. It is `null` when the provider reported
+nothing yet, such as a Chat stream before its final usage chunk. Core does not
+estimate. Earlier settled attempts keep their facts. The provider may have
+generated, and may bill, more than it reported. The submission stream ends
+without a native terminal or an inline receipt.
+
+If the provider's terminal is validated after Core accepted the cancel but
+before it stopped reading, the terminal wins. The receipt commits that
+attempt's own outcome, finish reason and usage, with no `caller_cancelled`
+failure, because the caller may already hold the complete output.
+
+Otherwise cancel changes nothing and returns the current `View`. That covers
+a settled or fenced execution, an execution whose native terminal was already
+observed (its receipt commits its own outcome), and work this instance does
+not run. Cancel is best effort per instance: a cancel that reaches an instance
+other than the one running the execution changes nothing and returns the
+state that instance can see, such as `accepted` or `unknown` after a restart.
+When Core does cancel, it waits a bounded time for the committed receipt. If
+the view is still `accepted`, the caller recovers the receipt by GET. Repeating a cancel is idempotent. A missing ID
+returns `404`, a retired ID `410`.
+
+`caller_cancelled` appears only after this operation. A cancellation that
+Core starts itself, such as an execution deadline, a shutdown or a lost
+admission response, is `platform_fault`. This is a beta.3 change: released
+beta.2 recorded those Core-side cancels as `caller_cancelled`. Receipts
+committed before this operation existed are reprojected, so every read of
+them reports `platform_fault`. A reader can therefore treat
+`state: "cancelled"` with `class: "caller_cancelled"` as a cancel the caller
+requested.
+
 ## Execution facts and receipt feed
 
 The authenticated owner contains `installation_id`, `tenant_id` and stable
@@ -319,8 +361,8 @@ when Core observed the cause, at or before `ended_at`.
 | `upstream_disconnect` | Core observed the upstream connection break, or an accepted response end without a native terminal | The attempt |
 | `upstream_timeout` | The upstream transport read timed out | The attempt |
 | `upstream_stall` | The configured progress floor expired | The attempt |
-| `caller_cancelled` | The caller cancelled the work | null |
-| `platform_fault` | Core refused or could not finish admitted work, or has no qualifying evidence | null |
+| `caller_cancelled` | The caller cancelled the work with the cancel operation | null |
+| `platform_fault` | Core refused or could not finish admitted work, including a cancellation Core started itself, or has no qualifying evidence | null |
 
 Attribution prefers the attempt's observed HTTP status over the gateway error,
 which can merge route failures. A failed attempt without qualifying evidence
@@ -530,4 +572,4 @@ error status nor a missing terminal event grants permission to submit a second I
 
 Project ID: `executions`
 
-Coverage: [native transport extraction and recovery](../../../apps/bitrouter/src/gateway/pipeline/executor/executions/tests.rs), [HTTP SDK contract](../../../crates/bitrouter-sdk/tests/executions_http.rs), [admission fingerprint compatibility](../../../apps/bitrouter/src/tenancy/executions/wire.rs), [gateway delivery and restart recovery](../../../apps/bitrouter/src/tenancy/tests/execution/receipts/named.rs), [output and failure evidence with pre-upgrade recovery](../../../apps/bitrouter/src/tenancy/tests/execution/receipts/named/attribution.rs), [forwarded client tools](../../../apps/bitrouter/src/tenancy/tests/execution/receipts/named/tools.rs), [beta.3 usage counts](../../../apps/bitrouter/src/tenancy/tests/execution/receipts/named/usage.rs), [usage count consistency](../../../apps/bitrouter/src/tenancy/executions/projection.rs), [delegated recovery by an audit reader](../../../apps/bitrouter/src/tenancy/tests/execution/receipts/named/delegated.rs), and [a Control-published singleton target](../../../apps/bitrouter/src/tenancy/tests/resources/pinned_attribution.rs).
+Coverage: [native transport extraction and recovery](../../../apps/bitrouter/src/gateway/pipeline/executor/executions/tests.rs), [HTTP SDK contract](../../../crates/bitrouter-sdk/tests/executions_http.rs), [admission fingerprint compatibility](../../../apps/bitrouter/src/tenancy/executions/wire.rs), [gateway delivery and restart recovery](../../../apps/bitrouter/src/tenancy/tests/execution/receipts/named.rs), [output and failure evidence with pre-upgrade recovery](../../../apps/bitrouter/src/tenancy/tests/execution/receipts/named/attribution.rs), [forwarded client tools](../../../apps/bitrouter/src/tenancy/tests/execution/receipts/named/tools.rs), [beta.3 usage counts](../../../apps/bitrouter/src/tenancy/tests/execution/receipts/named/usage.rs), [usage count consistency](../../../apps/bitrouter/src/tenancy/executions/projection.rs), [caller cancel](../../../apps/bitrouter/src/tenancy/tests/execution/receipts/named/cancel.rs), [delegated recovery by an audit reader](../../../apps/bitrouter/src/tenancy/tests/execution/receipts/named/delegated.rs), and [a Control-published singleton target](../../../apps/bitrouter/src/tenancy/tests/resources/pinned_attribution.rs).

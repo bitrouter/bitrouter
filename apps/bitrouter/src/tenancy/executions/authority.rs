@@ -29,6 +29,7 @@ pub(super) enum Operation {
     Submit,
     Read,
     Fence,
+    Cancel,
 }
 
 impl Owner {
@@ -94,7 +95,11 @@ impl Owner {
                     && credential
                         .permissions
                         .contains(&Permission::ExecutionRecover);
-                if matches!(operation, Operation::Submit | Operation::Fence) && !delegated {
+                if matches!(
+                    operation,
+                    Operation::Submit | Operation::Fence | Operation::Cancel
+                ) && !delegated
+                {
                     let effective =
                         snapshot.effective(&self.auth.caller, &self.tenant, Utc::now())?;
                     if !effective.permits(Permission::ExecutionSubmit) {

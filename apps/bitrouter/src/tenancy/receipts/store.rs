@@ -56,6 +56,11 @@ pub(in crate::tenancy) struct Disposition {
 pub(in crate::tenancy) struct NamedEvidence {
     pub output: bitrouter_ai::executions::OutputProgress,
     pub failure: Option<bitrouter_ai::executions::FailureObservation>,
+    /// The caller asked to cancel through the cancel operation. Evidence
+    /// written before that operation existed has no caller cancels: its
+    /// `caller_cancelled` class came from a Core-side cancel.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub caller_requested: bool,
 }
 
 // The durable disposition binds the receipt to its required usage evidence.

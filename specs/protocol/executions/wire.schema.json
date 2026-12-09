@@ -5,7 +5,7 @@
   "oneOf": [
     {"$ref": "#/$defs/Submission"},
     {"$ref": "#/$defs/OutputEvent"},
-    {"$ref": "#/$defs/FenceRequest"},
+    {"$ref": "#/$defs/ActionRequest"},
     {"$ref": "#/$defs/View"},
     {"$ref": "#/$defs/Receipt"},
     {"$ref": "#/$defs/Page"},
@@ -85,12 +85,15 @@
         }
       }
     },
-    "FenceRequest": {
+    "ActionRequest": {
+      "$comment": "The body of a fence or a cancel; the operation path selects which.",
       "type": "object",
       "additionalProperties": false,
       "required": ["spec_version"],
       "properties": {"spec_version": {"$ref": "#/$defs/Version"}}
     },
+    "FenceRequest": {"$ref": "#/$defs/ActionRequest"},
+    "CancelRequest": {"$ref": "#/$defs/ActionRequest"},
     "Owner": {"type": "object", "additionalProperties": false, "required": ["installation_id", "tenant_id", "principal_id"], "properties": {"installation_id": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$"}, "tenant_id": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$"}, "principal_id": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$"}}},
     "OutputProgress": {"type": "object", "additionalProperties": false, "required": ["events", "bytes", "last_output_at"], "properties": {"events": {"type": "integer", "minimum": 0}, "bytes": {"type": "integer", "minimum": 0}, "last_output_at": {"type": ["string", "null"], "format": "date-time"}}},
     "FailureObservation": {"type": "object", "additionalProperties": false, "required": ["attempt_id", "class", "observed_at"], "properties": {"attempt_id": {"type": ["string", "null"]}, "class": {"enum": ["upstream_error", "upstream_disconnect", "upstream_timeout", "upstream_stall", "request_rejected", "caller_cancelled", "platform_fault"]}, "observed_at": {"type": "string", "format": "date-time"}, "upstream_status": {"type": "integer", "minimum": 100, "maximum": 599}, "progress_floor_secs": {"type": "integer", "minimum": 1, "maximum": 18446744073709551615}}},
