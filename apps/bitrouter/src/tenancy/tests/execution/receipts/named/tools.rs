@@ -278,6 +278,37 @@ async fn named_provider_executed_tools_and_background_are_refused_before_dispatc
         ("responses", "background", json!(true)),
         ("responses", "background", json!("yes")),
         ("responses", "tools", json!([{"type":"web_search"}])),
+        // A hosted tool cannot hide inside a namespace, at any depth.
+        (
+            "responses",
+            "tools",
+            json!([{"type":"namespace","name":"ws","tools":[{"type":"web_search"}]}]),
+        ),
+        (
+            "responses",
+            "tools",
+            json!([{"type":"namespace","name":"outer","tools":[{"type":"namespace","name":"inner","tools":[
+                {"type":"mcp","server_label":"x","server_url":"https://mcp.invalid"}
+            ]}]}]),
+        ),
+        ("responses", "tools", json!([{"type":"tool_search"}])),
+        // A stored reasoning ID without its encrypted content is hydrated
+        // from the upstream account.
+        (
+            "responses",
+            "input",
+            json!([{"type":"reasoning","id":"rs_other","summary":[]}]),
+        ),
+        (
+            "responses",
+            "input",
+            json!([{"type":"reasoning","id":"rs_other","summary":[],"encrypted_content":null}]),
+        ),
+        (
+            "responses",
+            "input",
+            json!([{"type":"reasoning","id":"rs_other","summary":[],"encrypted_content":""}]),
+        ),
         // A shell without an explicit local environment may run in an
         // OpenAI-hosted container.
         ("responses", "tools", json!([{"type":"shell"}])),
@@ -315,6 +346,17 @@ async fn named_provider_executed_tools_and_background_are_refused_before_dispatc
             "messages",
             "tools",
             json!([{"type":"code_execution_20250825","name":"code_execution"}]),
+        ),
+        // Caller-run families match only with a dated version.
+        (
+            "messages",
+            "tools",
+            json!([{"type":"computer_use_server","name":"computer"}]),
+        ),
+        (
+            "messages",
+            "tools",
+            json!([{"type":"bash_latest","name":"bash"}]),
         ),
         (
             "messages",
@@ -429,7 +471,12 @@ async fn named_caller_run_provider_tools_are_forwarded() -> Result<()> {
                 {"type":"local_shell"},
                 {"type":"shell","environment":{"type":"local"}},
                 {"type":"apply_patch"},
-                {"type":"computer"}
+                {"type":"computer"},
+                {"type":"namespace","name":"workspace","description":"Workspace tools","tools":[
+                    {"type":"function","name":"read","parameters":{"type":"object"}},
+                    {"type":"custom","name":"edit"}
+                ]},
+                {"type":"namespace","name":"empty","tools":[]}
             ]),
         ),
         (
@@ -439,7 +486,8 @@ async fn named_caller_run_provider_tools_are_forwarded() -> Result<()> {
                 {"type":"text_editor_20250124","name":"str_replace_editor"},
                 {"type":"computer_20250124","name":"computer","display_width_px":1024,"display_height_px":768},
                 {"type":"memory_20250818","name":"memory"},
-                {"type":"browser_toolset_20260801","name":"browser"}
+                {"type":"browser_toolset_20260801","name":"browser"},
+                {"type":"computer_toolset_20260801","name":"desktop"}
             ]),
         ),
     ] {
@@ -461,6 +509,11 @@ async fn named_caller_run_provider_tools_are_forwarded() -> Result<()> {
         ensure!(
             kinds(&sent["tools"]) == kinds(&definitions),
             "{protocol}: caller-run tools not forwarded: {sent}"
+        );
+        let nested = sent["tools"].to_string();
+        ensure!(
+            protocol != "responses" || (nested.contains("\"read\"") && nested.contains("\"edit\"")),
+            "namespace tools not forwarded: {sent}"
         );
         ensure!(h.calls.load(Ordering::SeqCst) == 1);
         h.fixture.service.shutdown().await?;
@@ -542,4 +595,66 @@ fn names(tools: &Value) -> Vec<&str> {
                 .collect()
         })
         .unwrap_or_default()
+}
+
+/// A reasoning item that carries its encrypted content names no stored
+/// upstream object, so the provider-side gate admits it. (Replaying native
+/// reasoning is a separate conversion rule applied after admission.)
+#[tokio::test]
+async fn named_encrypted_reasoning_items_pass_the_provider_side_gate() -> Result<()> {
+    let reply = serde_json::to_string(&json_response("responses", full_usage("responses"))?)?;
+    let mut h = Harness::with_reply("responses", StatusCode::OK, reply, false, None).await?;
+    h.request["store"] = json!(false);
+    h.request["input"] = json!([
+        {"role":"user","content":"What is the capital?"},
+        {"type":"reasoning","id":"rs_1","summary":[],"encrypted_content":"opaque-1"},
+        {"role":"user","content":"And of Italy?"}
+    ]);
+    let client = GatewayClient::new(&h.base, h.credential.secret.as_deref())?;
+    let submission: Submission = serde_json::from_value(json!({
+        "spec_version": bitrouter_ai::executions::SPEC_VERSION,
+        "routing": {"policy": h.revision.revision_id},
+        "input": {"protocol": "responses", "body": h.request}
+    }))?;
+    let Submitted::Opened(mut stream) = client
+        .put_execution("ex_reasoning", &submission, None)
+        .await?
+    else {
+        anyhow::bail!("expected an admitted submission");
+    };
+    while tokio::time::timeout(TIMEOUT, stream.next())
+        .await?
+        .is_some_and(|event| event.is_ok())
+    {}
+    h.fixture.service.shutdown().await?;
+    Ok(())
+}
+
+/// `background: false` or `null` is the synchronous default on every protocol.
+/// Only Responses defines the member, so it is not forwarded elsewhere.
+/// `prompt_cache_retention` is a documented, non-provider-side member.
+#[tokio::test]
+async fn named_synchronous_background_and_cache_retention_are_admitted() -> Result<()> {
+    for protocol in ["chat_completions", "messages", "responses"] {
+        for background in [json!(false), Value::Null] {
+            let reply = serde_json::to_string(&json_response(protocol, full_usage(protocol))?)?;
+            let mut h = Harness::with_reply(protocol, StatusCode::OK, reply, false, None).await?;
+            h.request["background"] = background.clone();
+            if protocol != "messages" {
+                h.request["prompt_cache_retention"] = json!("24h");
+            }
+            let sent = forwarded(&mut h, protocol, &[]).await?;
+            ensure!(
+                (protocol == "responses") || sent.get("background").is_none(),
+                "{protocol}: background forwarded: {sent}"
+            );
+            ensure!(
+                protocol == "messages" || sent["prompt_cache_retention"] == "24h",
+                "{protocol}: cache retention not forwarded: {sent}"
+            );
+            ensure!(h.calls.load(Ordering::SeqCst) == 1);
+            h.fixture.service.shutdown().await?;
+        }
+    }
+    Ok(())
 }

@@ -311,7 +311,7 @@ async fn submit(
     let (inbound, generation) = protocols(protocol);
     let selected = Selection::resolve(&owner, generation, submission.routing.as_ref())?;
     let binding = service.named_submission(&owner, selected.revision, selected.ordered, &id)?;
-    let value: serde_json::Value =
+    let mut value: serde_json::Value =
         serde_json::from_str(submission.input.body.as_json()).map_err(|_| invalid())?;
     let raw = submission.input.body.as_json().as_bytes();
     let represented = serde_json::to_vec(&value).map_err(|_| invalid())?;
@@ -335,7 +335,15 @@ async fn submit(
     {
         return Err(ErrorCode::CapabilityMismatch.into());
     }
-    if !members_forwarded(protocol, &value) {
+    // `background: false` or `null` asks for the synchronous behaviour every
+    // execution has. Only Responses defines the member, so it is removed
+    // before a Chat Completions or Messages provider can reject it.
+    if protocol != bitrouter_ai::executions::Protocol::Responses
+        && let Some(members) = value.as_object_mut()
+    {
+        members.remove("background");
+    }
+    if !members_forwarded(protocol, &value) || stored_reasoning(protocol, &value) {
         return Err(provider_side());
     }
     let input = crate::gateway::http::parse_input(&inbound, value).map_err(|_| {
@@ -722,46 +730,97 @@ fn is_json(headers: &HeaderMap) -> bool {
 /// Only tools the caller executes are forwarded: function tools, Responses
 /// `custom`, `local_shell`, `apply_patch`, `computer` and
 /// `computer_use_preview`, a Responses `shell` whose `environment` is
-/// `local`, and Messages `bash_*`, `text_editor_*`, `computer_*`, `memory_*`
-/// and `browser_toolset_*`. Any other provider-defined tool (web search, code
-/// execution, a hosted shell container, file search, image generation, MCP
-/// and the like) runs and bills inside the upstream account, outside what the
-/// receipt records, and can resolve another tenant's provider objects.
+/// `local`, a Responses `namespace` whose nested tools all qualify, and
+/// dated Messages `bash_*`, `text_editor_*`, `computer_*`,
+/// `computer_toolset_*`, `memory_*` and `browser_toolset_*` tools. Any other
+/// provider-defined tool (web search, code execution, a hosted shell
+/// container, file search, image generation, MCP, tool search and the like)
+/// runs and bills inside the upstream account, outside what the receipt
+/// records, and can resolve another tenant's provider objects.
 fn client_tool(tool: &bitrouter_ai::types::Tool) -> bool {
     match tool {
         bitrouter_ai::types::Tool::Function { .. } => true,
         bitrouter_ai::types::Tool::ProviderDefined { id, args, .. } => {
             if let Some(kind) = id.strip_prefix("openai.") {
-                // OpenAI does not document where an `environment`-less shell
-                // runs, so only an explicit local environment is forwarded.
-                (kind == "shell"
-                    && args
-                        .pointer("/environment/type")
-                        .and_then(serde_json::Value::as_str)
-                        == Some("local"))
-                    || [
-                        "custom",
-                        "local_shell",
-                        "apply_patch",
-                        "computer",
-                        "computer_use_preview",
-                    ]
-                    .contains(&kind)
+                openai_client_tool(kind, args)
             } else if let Some(kind) = id.strip_prefix("anthropic.") {
+                // A version is an eight-digit date, so a future server tool
+                // that merely shares a prefix is not admitted.
                 [
                     "bash_",
                     "text_editor_",
                     "computer_",
+                    "computer_toolset_",
                     "memory_",
                     "browser_toolset_",
                 ]
                 .iter()
-                .any(|prefix| kind.starts_with(prefix))
+                .filter_map(|prefix| kind.strip_prefix(prefix))
+                .any(|date| date.len() == 8 && date.bytes().all(|byte| byte.is_ascii_digit()))
             } else {
                 false
             }
         }
     }
+}
+
+/// A Responses tool of `kind` whose configuration members are `args`. A
+/// `namespace` groups nested tool declarations, which must each qualify, so a
+/// hosted tool cannot hide inside one.
+fn openai_client_tool(kind: &str, args: &serde_json::Value) -> bool {
+    match kind {
+        "function"
+        | "custom"
+        | "local_shell"
+        | "apply_patch"
+        | "computer"
+        | "computer_use_preview" => true,
+        // OpenAI does not document where an `environment`-less shell runs,
+        // so only an explicit local environment is forwarded.
+        "shell" => {
+            args.pointer("/environment/type")
+                .and_then(serde_json::Value::as_str)
+                == Some("local")
+        }
+        "namespace" => match args.get("tools") {
+            None => true,
+            Some(tools) => tools.as_array().is_some_and(|tools| {
+                tools.iter().all(|tool| {
+                    // As at the top level, a typeless named entry is a function.
+                    match tool.get("type") {
+                        None => tool.get("name").is_some(),
+                        Some(kind) => kind
+                            .as_str()
+                            .is_some_and(|kind| openai_client_tool(kind, tool)),
+                    }
+                })
+            }),
+        },
+        _ => false,
+    }
+}
+
+/// A Responses reasoning item that names a stored `rs_…` ID without carrying
+/// its encrypted content would be hydrated from the upstream account, which
+/// can hold another tenant's reasoning.
+fn stored_reasoning(
+    protocol: bitrouter_ai::executions::Protocol,
+    body: &serde_json::Value,
+) -> bool {
+    protocol == bitrouter_ai::executions::Protocol::Responses
+        && body
+            .get("input")
+            .and_then(serde_json::Value::as_array)
+            .is_some_and(|items| {
+                items.iter().any(|item| {
+                    item.get("type").and_then(serde_json::Value::as_str) == Some("reasoning")
+                        && item.get("id").is_some_and(|id| !id.is_null())
+                        && !item
+                            .get("encrypted_content")
+                            .and_then(serde_json::Value::as_str)
+                            .is_some_and(|content| !content.is_empty())
+                })
+            })
 }
 
 /// Every top-level member must be a documented member of the native API that
@@ -808,6 +867,7 @@ fn members_forwarded(
             "verbosity",
             "safety_identifier",
             "prompt_cache_key",
+            "prompt_cache_retention",
         ],
         Protocol::Responses => &[
             "model",
@@ -834,6 +894,7 @@ fn members_forwarded(
             "client_metadata",
             "safety_identifier",
             "prompt_cache_key",
+            "prompt_cache_retention",
         ],
         Protocol::Messages => &[
             "model",
