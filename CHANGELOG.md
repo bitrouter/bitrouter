@@ -11,11 +11,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Control `beta.2`.** The Control contract moves to `control/1.0.0-beta.2`
   because its closed configuration grammar now accepts null generation
-  defaults. Clients and the gateway check the exact beta at discovery, so a
-  beta.1 client stops before any action instead of failing to decode a
-  response. Upgrade the SDK, the `bitrouter` CLI and any Control client with
-  the gateway. Stored configurations, operations and their IDs carry over; the
-  version is not part of stored data or operation replay.
+  defaults and a deployment publication returns `candidates`. Clients and the
+  gateway check the exact beta at discovery, so a beta.1 client stops before
+  any action instead of failing to decode a response. Upgrade the SDK, the
+  `bitrouter` CLI and any Control client with the gateway. Stored
+  configurations, operations and their IDs carry over; the version is not part
+  of stored data or operation replay.
   [Control](specs/protocol/control/README.md)
 - **Breaking Rust API: `Configuration.generation_defaults` is optional.** In
   `bitrouter-ai`, `tenancy::configuration::Configuration::generation_defaults`
@@ -24,9 +25,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **No downgrade after publishing without defaults.** At startup the gateway
   decodes every retained configuration revision and operation response,
   including inactive history, and revisions are immutable. Once a
-  configuration with `"generation_defaults": null` exists, an older binary
-  refuses to start. To roll back, restore a database backup taken before the
-  upgrade.
+  configuration with `"generation_defaults": null` or a retained publication
+  result with `candidates` exists, an older binary refuses to start. To roll
+  back, restore a database backup taken before the upgrade.
 - **Executions `beta.3` receipt usage.** The Executions contract moves to
   `executions/1.0.0-beta.3`. Each attempt's `usage` adds `cache_write_tokens`
   (part of `uncached_input_tokens`), `reasoning_tokens` (part of
@@ -45,6 +46,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   temperature, so a deployment forwards the caller's native body as sent. A
   Messages provider still receives Core's `max_tokens: 4096` fallback when the
   request has no output limit, because that protocol requires one.
+  [Control](specs/protocol/control/README.md#deployments)
+- **Deployment candidates.** A Control deployment publication, its operation
+  recovery and its replay now return `candidates`: for each `deployment_refs`
+  entry, at the same position, the provider, upstream model, configured
+  account, upstream credential and exact credential revision it names.
+  Tenants see these references, including operator-pool credentials and
+  admission profiles of fallback candidates, so they can price each attempt;
+  they carry IDs, never secrets. Part of the unreleased `control/1.0.0-beta.2`.
   [Control](specs/protocol/control/README.md#deployments)
 
 ## [1.0.0-beta.2]
