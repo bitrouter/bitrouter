@@ -223,7 +223,10 @@ async fn named_responses_and_messages_preserve_native_output_and_receipts() -> R
             }))?;
             let headers = (protocol == "messages").then(|| MessagesHeaders {
                 version: Some("2023-06-01".into()),
-                beta: vec!["fixture-beta-a".into(), "fixture-beta-b".into()],
+                beta: vec![
+                    "interleaved-thinking-2025-05-14".into(),
+                    "token-efficient-tools-2025-02-19".into(),
+                ],
             });
             if let Some(headers) = &headers {
                 let mut invalid = headers.clone();
@@ -295,7 +298,12 @@ async fn named_responses_and_messages_preserve_native_output_and_receipts() -> R
                             .get("anthropic-version")
                             .is_some_and(|header| header == "2023-06-01")
                     );
-                    ensure!(beta == ["fixture-beta-a", "fixture-beta-b"]);
+                    ensure!(
+                        beta == [
+                            "interleaved-thinking-2025-05-14",
+                            "token-efficient-tools-2025-02-19"
+                        ]
+                    );
                 }
                 changed.beta.reverse();
                 let result = client

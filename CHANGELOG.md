@@ -38,8 +38,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   back, restore a database backup taken before the upgrade.
 - **Executions forward client tools.** A submission may carry native `tools`
   and `tool_choice`. Core forwards them to the provider, runs no tool loop and
-  records the tool call as the attempt's `tool_calls` finish. `background: true`
-  is still refused before dispatch. [Executions](specs/protocol/executions/README.md)
+  records the tool call as the attempt's `tool_calls` finish. Only tools the
+  caller executes are forwarded, including Responses `local_shell`,
+  `apply_patch`, `computer`, `computer_use_preview`, a `shell` with a `local`
+  environment and a `namespace` of such tools, and dated Messages `bash_*`,
+  `text_editor_*`, `computer_*`, `computer_toolset_*`, `memory_*` and
+  `browser_toolset_*` versions. Refused before dispatch, with a message that
+  the request needs a tenant-owned (BYOK) provider credential:
+  provider-executed tools (web search, code execution, a hosted shell
+  container, file search, MCP, `tool_search` and other provider-defined
+  tools, also inside a `namespace`), top-level members outside each API's
+  documented, non-provider-side set (such as `plugins`, `enable_search`,
+  `service_tier`, `prompt`, `container`, `mcp_servers`,
+  `web_search_options`), provider file references, and Responses reasoning
+  items that name a stored ID without their encrypted content. Any
+  `background` other than false or null is also refused; false or null is
+  admitted on every protocol. `anthropic-beta`
+  values outside a short allowlist are dropped rather than forwarded, so a
+  Claude Code request is admitted.
+  [Executions](specs/protocol/executions/README.md)
 - **Executions `beta.3` receipt usage.** The Executions contract moves to
   `executions/1.0.0-beta.3`. Each attempt's `usage` adds `input_tokens`
   (all input: the sum of the two buckets when the cache split is known, and
