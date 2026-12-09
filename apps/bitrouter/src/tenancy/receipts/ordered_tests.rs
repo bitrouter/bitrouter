@@ -217,6 +217,7 @@ async fn ordered_1_8_9_64_attempts_preserve_ordinals_and_explicit_format_reads()
                 progress_floor_secs: Some(300),
                 observed_at: "2026-12-03T00:05:01+00:00".into(),
             }),
+            caller_requested: false,
         });
         let candidate = terminal_with(&intent, named.clone())?;
         let tx = db.begin().await?;

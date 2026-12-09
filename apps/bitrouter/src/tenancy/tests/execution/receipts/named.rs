@@ -8,6 +8,7 @@ use bitrouter_sdk::gateway::{
 use futures::StreamExt;
 
 mod attribution;
+mod cancel;
 mod timing;
 mod tools;
 mod usage;
@@ -357,6 +358,7 @@ async fn named_retired_id_refuses_late_submission_and_all_reads() -> Result<()> 
             .json(&submit),
         client.get(&resource),
         client.put(format!("{resource}/fence")).json(&fence),
+        client.put(format!("{resource}/cancel")).json(&fence),
     ] {
         let response = request.bearer_auth(bearer).send().await?;
         ensure!(response.status() == StatusCode::GONE);

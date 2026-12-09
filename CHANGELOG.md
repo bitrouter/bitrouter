@@ -65,6 +65,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   admission profiles of fallback candidates, so they can price each attempt;
   they carry IDs, never secrets. Part of the unreleased `control/1.0.0-beta.2`.
   [Control](specs/protocol/control/README.md#deployments)
+- **Executions caller cancel.** `PUT /v1beta/executions/{id}/cancel` stops the
+  caller's running execution: Core makes no further send, stops reading the
+  provider and settles it `cancelled` with `caller_cancelled` failure evidence
+  and the provider usage reported so far. Cancelling settled work returns its
+  state, and a provider terminal validated just after the cancel still wins.
+  Cancel is best effort on the instance running the execution. Part of the
+  unreleased `executions/1.0.0-beta.3`: a cancellation Core starts itself is now
+  `platform_fault`, never `caller_cancelled`, and receipts committed before
+  this change, which recorded Core-side cancels as `caller_cancelled`, read as
+  `platform_fault`. [Executions](specs/protocol/executions/README.md#caller-cancel)
 
 ## [1.0.0-beta.2]
 

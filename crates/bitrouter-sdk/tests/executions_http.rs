@@ -183,6 +183,31 @@ async fn duplicates_never_follow_the_redirect_implicitly() -> Test {
 }
 
 #[tokio::test]
+async fn cancel_sends_the_version_and_returns_the_view() -> Test {
+    let router = Router::new().route(
+        "/v1beta/executions/ex_1/cancel",
+        put(|axum::Json(body): axum::Json<serde_json::Value>| async move {
+            assert_eq!(
+                body,
+                serde_json::json!({"spec_version": "executions/1.0.0-beta.3"})
+            );
+            axum::Json(serde_json::json!({
+                "spec_version": "executions/1.0.0-beta.3",
+                "execution_id": "ex_1", "state": "accepted", "receipt": null, "fenced_at": null, "owner": {"installation_id": "installation", "tenant_id": "tenant", "principal_id": "principal"}, "accepted_at": "2026-01-01T00:00:00Z", "first_output_at": null, "ended_at": null
+            }))
+        }),
+    );
+    let (client, server) = server(router).await?;
+    assert_eq!(
+        client.cancel_execution("ex_1").await?.state,
+        State::Accepted
+    );
+    assert!(client.cancel_execution("..").await.is_err());
+    server.abort();
+    Ok(())
+}
+
+#[tokio::test]
 async fn missing_receipt_does_not_erase_native_terminal() -> Test {
     let (client, server) =
         server(Router::new().route(LOCATION, put(|| async { created(SENTINEL) }))).await?;
