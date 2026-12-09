@@ -2,7 +2,6 @@
 
 pub mod capabilities;
 pub mod client;
-pub mod conversion;
 pub mod decision;
 pub mod diagnostics;
 pub mod error;

@@ -1,5 +1,5 @@
 use super::*;
-use crate::gateway::model::conversion::ReportAdmission;
+use crate::conversion::ReportAdmission;
 use serde_json::{Value, json};
 
 #[test]
@@ -136,7 +136,7 @@ fn codex_message_phase_survives_stateless_replay() -> Result<()> {
         ApiProtocol::Custom("fixture".into()),
     ] {
         assert!(
-            crate::gateway::model::conversion::request_admission(&prompt, &protocol)
+            crate::conversion::request_admission(&prompt, &protocol)
                 .require_admitted()
                 .is_err()
         );
@@ -206,7 +206,7 @@ fn retained_reasoning_never_grants_plain_projection_authority() -> Result<()> {
         if !metadata_only {
             assert!(report.issues.iter().any(|issue| {
                 issue.reason
-                    == crate::gateway::conversion_report::ConversionReason::NativeReasoningAuthorityUnproven
+                    == crate::conversion_report::ConversionReason::NativeReasoningAuthorityUnproven
             }));
         }
         assert!(report.require_admitted().is_err());

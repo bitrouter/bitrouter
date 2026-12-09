@@ -35,6 +35,8 @@
 //! `Mutex<HashMap>`. The previous draft held a process-wide mutex across every
 //! stream part on the hot path.
 
+#[cfg(test)]
+use bitrouter_protocol::protocol::SseEvent;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -56,7 +58,6 @@ use opentelemetry_semantic_conventions::SCHEMA_URL;
 use opentelemetry_semantic_conventions::attribute::{SERVICE_NAME, SERVICE_VERSION};
 use serde::{Deserialize, Serialize};
 
-use crate::gateway::model::protocol::responses::encode_gateway_continuation_id;
 use crate::gateway::pipeline::context::{PipelineContext, StreamContext};
 use crate::gateway::pipeline::hooks::{
     HopOutcome, ObserveHook, Phase, RequestOutcome, StreamHopOutcome,
@@ -64,6 +65,7 @@ use crate::gateway::pipeline::hooks::{
 use crate::gateway::pipeline::stream::StreamInterest;
 use crate::gateway::pipeline::types::{ExecutionResult, RoutingTarget};
 use bitrouter_ai::types::{ApiProtocol, Content, Prompt, StreamPart};
+use bitrouter_protocol::protocol::responses::encode_gateway_continuation_id;
 
 use crate::gateway::observability::span_attributes::SpanAttributes;
 #[cfg(feature = "otel-http")]
@@ -1538,8 +1540,8 @@ pub(crate) mod hop_tests {
 
     use crate::gateway::caller::CallerContext;
     use crate::gateway::error::BitrouterError;
+    use crate::gateway::model::protocol::OutboundAdapter;
     use crate::gateway::model::protocol::responses::ResponsesAdapter;
-    use crate::gateway::model::protocol::{OutboundAdapter, SseEvent};
     use crate::gateway::pipeline::builder::PipelineBuilder;
     use crate::gateway::pipeline::executor::{MockExecutor, MockResponse};
     use crate::gateway::pipeline::hooks::{DenyReason, HookDecision, PreRequestHook};

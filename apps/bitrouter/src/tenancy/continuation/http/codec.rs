@@ -1,10 +1,7 @@
 //! HTTP-only capability derived from an acknowledged 031 pin. No root-key API.
 use super::super::{Crypto, PinnedCrypto, bounded_json};
 use crate::{
-    gateway::{
-        model::{protocol::responses::CausalPrefixCommitment, target::AuthScheme},
-        providers::auth::ContinuationAuthority,
-    },
+    gateway::{model::target::AuthScheme, providers::auth::ContinuationAuthority},
     runtime_crypto::SealedSecret,
 };
 use anyhow::{Result, ensure};
@@ -16,6 +13,7 @@ use bitrouter_ai::{
     },
     types::ReasoningEffort,
 };
+use bitrouter_protocol::protocol::responses::CausalPrefixCommitment;
 use chrono::{DateTime, SecondsFormat, Utc};
 use serde::{Deserialize, Serialize};
 
@@ -279,7 +277,7 @@ pub(crate) fn time(value: &str) -> Result<DateTime<Utc>> {
 pub(crate) fn validate_public(value: &str) -> Result<()> {
     ensure!(
         value.len() <= 512
-            && crate::gateway::model::protocol::responses::decode_gateway_continuation_id(value)?
+            && bitrouter_protocol::protocol::responses::decode_gateway_continuation_id(value)?
                 .is_some(),
         "HTTP public identifier invalid"
     );

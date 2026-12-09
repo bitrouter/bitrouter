@@ -2,7 +2,7 @@
 //! `StreamOutcome`, AI `SseFrame` framing, `SseKeepaliveStream`, and the
 //! `StreamProcessor` that records evidence and delivers stream observations.
 
-use crate::gateway::model::stream::SseFrame;
+use bitrouter_protocol::stream::SseFrame;
 use std::pin::Pin;
 use std::sync::Arc;
 use std::task::{Context, Poll};

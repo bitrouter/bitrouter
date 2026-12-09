@@ -456,6 +456,7 @@ dependencies = [
  "base64 0.22.1",
  "bitrouter-ai",
  "bitrouter-guardrails",
+ "bitrouter-protocol",
  "bitrouter-registry",
  "bitrouter-sdk",
  "bitrouter-skills",
@@ -599,6 +600,21 @@ dependencies = [
  "serde",
  "serde_json",
  "tokio",
+]
+
+[[package]]
+name = "bitrouter-protocol"
+version = "1.0.0-beta.2"
+dependencies = [
+ "anyhow",
+ "base64 0.22.1",
+ "bitrouter-ai",
+ "serde",
+ "serde_json",
+ "sha2 0.11.0",
+ "thiserror 2.0.18",
+ "tracing",
+ "uuid",
 ]
 
 [[package]]

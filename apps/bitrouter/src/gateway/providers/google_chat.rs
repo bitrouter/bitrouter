@@ -3,20 +3,20 @@
 //! The gateway returns a replay proof alongside a Google signature. Clients must
 //! retain both; a native signature alone does not prove its selected account.
 
-use crate::gateway::model::protocol::values::extras_for_protocol;
 use base64::Engine;
+use bitrouter_protocol::protocol::values::extras_for_protocol;
 use futures::{Stream, StreamExt};
 
-use crate::gateway::conversion_report::{
-    ConversionDisposition, ConversionEffect, ConversionIssue, ConversionLocation, ConversionReason,
-    ConversionReport, ConversionStage,
-};
 use crate::gateway::model::error::{ModelError, Result};
 use crate::gateway::model::target::ModelTarget;
 use crate::gateway::providers::auth::CredentialAuthority;
 use bitrouter_ai::types::{
     ApiProtocol, Content, GenerateResult, Prompt, ReasoningEffort, ResponseFormat, StreamPart,
     Tool, provider_namespace, set_provider_metadata,
+};
+use bitrouter_protocol::conversion_report::{
+    ConversionDisposition, ConversionEffect, ConversionIssue, ConversionLocation, ConversionReason,
+    ConversionReport, ConversionStage,
 };
 
 fn supports(target: &ModelTarget) -> bool {

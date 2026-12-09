@@ -1,257 +1,75 @@
-//! Bidirectional wire codecs and selected-target model transports.
-//!
-//! Three built-in wire protocols — Chat Completions, Responses,
-//! Messages — each convert to/from the
-//! canonical internal representation ([`Prompt`] / [`GenerateResult`] /
-//! [`StreamPart`]). Any inbound protocol can be paired with any outbound
-//! protocol (the 3×3 conversion matrix).
-//!
-//! ## The three traits
-//!
-//! Each direction is its own trait so a provider can implement only the half
-//! that applies:
-//!
-//! - [`InboundAdapter`] — parse a request body that arrived from a client
-//!   and render the canonical result back. Used by the HTTP server.
-//! - [`OutboundAdapter`] — render a canonical request into an upstream
-//!   provider's wire format and parse its response back. Used by the
-//!   executor.
-//! - [`Transport`] — URL shape + auth scheme for one outbound provider.
-//!   Bundled with an `OutboundAdapter` in the executor's
-//!   [`OutboundDispatch`] registry.
-//!
-//! The three built-in protocols implement all three.
-//!
-//! ## Design rules
-//!
-//! - streaming parsing is an **explicit state machine**, never a catch-all
-//!   `_ =>` arm that silently swallows variants;
-//! - wire types omit absent fields entirely (`skip_serializing_if`), never
-//!   emit JSON `null` (v0 #454-5);
-//! - role mapping is **total** — an unknown role is an error, not a silent
-//!   downgrade to `user` (v0 #454-4).
+//! Gateway adapters and HTTP transports composed with shared protocol codecs.
 
-pub(crate) mod values;
-
-use crate::gateway::model::conversion::ReportAdmission;
+use crate::gateway::model::error::Result;
+use crate::gateway::model::target::ModelTarget;
+use async_trait::async_trait;
+use bitrouter_ai::types::{ApiProtocol, GenerateResult, Prompt, StreamPart};
+use bitrouter_protocol::protocol::SseEvent;
+use bitrouter_protocol::protocol::{rendered_finish_reason, stash_raw_finish_reason};
+use bitrouter_protocol::stream::{SseFrame, StreamError};
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use async_trait::async_trait;
-
-use crate::gateway::model::error::Result;
-use crate::gateway::model::stream::{SseFrame, StreamError};
-use crate::gateway::model::target::ModelTarget;
-use bitrouter_ai::types::{
-    ApiProtocol, FinishReason, GenerateResult, Prompt, ProviderMetadata, StreamPart,
-    provider_namespace, set_provider_metadata,
-};
-
-/// The provider-metadata key under which a lossy finish-reason mapping stashes
-/// the **raw** provider finish reason. The canonical [`FinishReason`] enum maps
-/// several distinct native reasons onto one variant (Anthropic `stop_sequence`
-/// and `end_turn` both → `Stop`; Chat Completions
-/// `function_call` → `ToolCalls`), so re-rendering from the enum alone would
-/// lose the exact native string on a same-protocol round-trip. Adapters stash
-/// the raw string here under their own provider id when (and only when) the
-/// mapping is lossy, and read it back on render.
-pub(crate) const RAW_FINISH_REASON: &str = "rawFinishReason";
-
-/// Record the raw provider finish-reason string under
-/// `meta[provider_id]["rawFinishReason"]` **iff** re-rendering the unified
-/// `finish` through `render` would not reproduce `raw` verbatim. Reasons that
-/// already round-trip losslessly (e.g. Chat Completions `stop`)
-/// store nothing, keeping the metadata map empty in the common case.
-///
-/// This is the single source of truth every adapter's `parse_response` uses to
-/// avoid the documented cross-mapping loss; the matching read is
-/// [`rendered_finish_reason`].
-pub(crate) fn stash_raw_finish_reason(
-    meta: &mut ProviderMetadata,
-    provider_id: &str,
-    raw: Option<&str>,
-    finish: Option<&FinishReason>,
-    render: impl Fn(&FinishReason) -> String,
-) {
-    if let (Some(raw), Some(finish)) = (raw, finish)
-        && render(finish) != raw
-    {
-        set_provider_metadata(
-            meta,
-            provider_id,
-            RAW_FINISH_REASON,
-            serde_json::Value::String(raw.to_string()),
-        );
+/// Core error adaptation; codec state stays in the protocol library.
+struct Decoder(Box<dyn bitrouter_protocol::protocol::StreamDecoder>);
+impl StreamDecoder for Decoder {
+    fn decode(&mut self, event: &SseEvent) -> Result<Vec<StreamPart>> {
+        self.0.decode(event).map_err(Into::into)
+    }
+    fn pending_terminal(&self) -> Option<StreamPart> {
+        self.0.pending_terminal()
+    }
+    fn finish(&mut self) -> Result<Vec<StreamPart>> {
+        self.0.finish().map_err(Into::into)
+    }
+}
+struct Encoder(Box<dyn bitrouter_protocol::protocol::StreamEncoder>);
+impl StreamEncoder for Encoder {
+    fn encode(&mut self, part: &StreamPart) -> Result<Vec<SseFrame>> {
+        self.0.encode(part).map_err(Into::into)
+    }
+    fn encode_error(&mut self, message: &str) -> Vec<SseFrame> {
+        self.0.encode_error(message)
+    }
+    fn encode_stream_error(&mut self, error: &StreamError) -> Vec<SseFrame> {
+        self.0.encode_stream_error(error)
+    }
+    fn finish(&mut self) -> Result<Vec<SseFrame>> {
+        self.0.finish().map_err(Into::into)
     }
 }
 
-/// Render a result's finish reason to its native wire string, preferring a
-/// stashed [`RAW_FINISH_REASON`] (under `provider_id`) over the enum mapping so
-/// a lossy parse round-trips byte-for-byte. Falls back to `render(finish)` when
-/// no raw was stashed (the lossless case) and to `None` when the result carries
-/// no finish reason at all.
-///
-/// The matching write is [`stash_raw_finish_reason`].
-pub(crate) fn rendered_finish_reason(
-    result: &GenerateResult,
-    provider_id: &str,
-    render: impl Fn(&FinishReason) -> String,
-) -> Option<String> {
-    let finish = result.finish_reason.as_ref()?;
-    let raw = provider_namespace(&result.provider_metadata, provider_id)
-        .and_then(|o| o.get(RAW_FINISH_REASON))
-        .and_then(|v| v.as_str());
-    Some(raw.map_or_else(|| render(finish), str::to_string))
-}
-
-/// Apply shared initial request admission before a codec can omit or replay history.
-pub(crate) fn require_request_admission(prompt: &Prompt, protocol: &ApiProtocol) -> Result<()> {
-    crate::gateway::model::conversion::request_admission(prompt, protocol).require_admitted()
-}
-
-/// Native reasoning has no faithful output slot on the other built-in wires.
-pub(crate) fn reject_unrepresentable_native_reasoning(
-    result: &GenerateResult,
-    protocol: &ApiProtocol,
-) -> Result<()> {
-    reject_google_continuity(result, protocol)?;
-    use crate::gateway::conversion_report::{
-        ConversionDisposition, ConversionEffect, ConversionIssue, ConversionLocation,
-        ConversionReason, ConversionReport, ConversionStage,
-    };
-    ConversionReport {
-        issues: result
-            .content
-            .iter()
-            .enumerate()
-            .filter(|(_, content)| {
-                matches!(
-                    content,
-                    bitrouter_ai::types::Content::Reasoning {
-                        native: Some(_),
-                        ..
-                    }
-                )
-            })
-            .map(|(block, _)| ConversionIssue {
-                stage: ConversionStage::ResponseEncoding,
-                protocol: protocol.into(),
-                location: ConversionLocation::OutputContent { block },
-                reason: ConversionReason::NativeReasoningUnrepresentable,
-                effect: ConversionEffect::TaskSemantics,
-                disposition: ConversionDisposition::FailOutput,
-            })
-            .collect(),
-        ..Default::default()
-    }
-    .require_admitted()
-}
-
-pub(crate) fn reject_unrepresentable_native_reasoning_part(
-    part: &StreamPart,
-    protocol: &ApiProtocol,
-) -> Result<()> {
-    reject_google_continuity_part(part, protocol)?;
-    use crate::gateway::conversion_report::{
-        ConversionDisposition, ConversionEffect, ConversionIssue, ConversionLocation,
-        ConversionReason, ConversionReport, ConversionStage,
-    };
-    if matches!(
-        part,
-        StreamPart::ReasoningEnd {
-            native: Some(_),
-            ..
+macro_rules! shared_adapter {
+    ($adapter:ident, $codec:path $(, $target:item)?) => {
+        impl super::InboundAdapter for $adapter {
+            fn parse_request(&self, body: serde_json::Value) -> crate::gateway::model::error::Result<bitrouter_ai::types::Prompt> {
+                bitrouter_protocol::protocol::InboundAdapter::parse_request(&$codec, body).map_err(Into::into)
+            }
+            fn render_response(&self, result: &bitrouter_ai::types::GenerateResult, prompt: &bitrouter_ai::types::Prompt, request_id: &str) -> crate::gateway::model::error::Result<serde_json::Value> {
+                bitrouter_protocol::protocol::InboundAdapter::render_response(&$codec, result, prompt, request_id).map_err(Into::into)
+            }
+            fn stream_encoder(&self, request_id: &str, model: &str) -> Box<dyn super::StreamEncoder> {
+                Box::new(super::Encoder(bitrouter_protocol::protocol::InboundAdapter::stream_encoder(&$codec, request_id, model)))
+            }
         }
-    ) {
-        return ConversionReport {
-            issues: vec![ConversionIssue {
-                stage: ConversionStage::StreamEncoding,
-                protocol: protocol.into(),
-                location: ConversionLocation::StreamReasoning,
-                reason: ConversionReason::NativeReasoningUnrepresentable,
-                effect: ConversionEffect::TaskSemantics,
-                disposition: ConversionDisposition::FailOutput,
-            }],
-            ..Default::default()
+        impl super::OutboundAdapter for $adapter {
+            fn protocol(&self) -> bitrouter_ai::types::ApiProtocol { bitrouter_protocol::protocol::OutboundAdapter::protocol(&$codec) }
+            fn render_request(&self, prompt: &bitrouter_ai::types::Prompt) -> crate::gateway::model::error::Result<serde_json::Value> {
+                bitrouter_protocol::protocol::OutboundAdapter::render_request(&$codec, prompt).map_err(Into::into)
+            }
+            fn admission(&self, prompt: &bitrouter_ai::types::Prompt) -> bitrouter_protocol::conversion_report::ConversionReport {
+                bitrouter_protocol::protocol::OutboundAdapter::admission(&$codec, prompt)
+            }
+            fn parse_response(&self, body: serde_json::Value) -> crate::gateway::model::error::Result<bitrouter_ai::types::GenerateResult> {
+                bitrouter_protocol::protocol::OutboundAdapter::parse_response(&$codec, body).map_err(Into::into)
+            }
+            fn stream_decoder(&self) -> Box<dyn super::StreamDecoder> {
+                Box::new(super::Decoder(bitrouter_protocol::protocol::OutboundAdapter::stream_decoder(&$codec)))
+            }
+            fn supports_response_format(&self) -> bool { bitrouter_protocol::protocol::OutboundAdapter::supports_response_format(&$codec) }
+            $($target)?
         }
-        .require_admitted();
-    }
-    Ok(())
-}
-
-fn has_google_continuity(metadata: &ProviderMetadata) -> bool {
-    provider_namespace(metadata, "google")
-        .is_some_and(|fields| fields.contains_key("thoughtSignature"))
-}
-
-pub(crate) fn reject_google_continuity(
-    result: &GenerateResult,
-    protocol: &ApiProtocol,
-) -> Result<()> {
-    use crate::gateway::conversion_report::{
-        ConversionDisposition, ConversionEffect, ConversionIssue, ConversionLocation,
-        ConversionReason, ConversionReport, ConversionStage,
     };
-    ConversionReport {
-        issues: result
-            .content
-            .iter()
-            .enumerate()
-            .filter_map(|(block, content)| {
-                let metadata = match content {
-                    bitrouter_ai::types::Content::ToolCall {
-                        provider_metadata, ..
-                    } if *protocol != ApiProtocol::ChatCompletions => provider_metadata,
-                    bitrouter_ai::types::Content::Text {
-                        provider_metadata, ..
-                    }
-                    | bitrouter_ai::types::Content::File {
-                        provider_metadata, ..
-                    }
-                    | bitrouter_ai::types::Content::Reasoning {
-                        provider_metadata, ..
-                    } => provider_metadata,
-                    _ => return None,
-                };
-                has_google_continuity(metadata).then(|| ConversionIssue {
-                    stage: ConversionStage::ResponseEncoding,
-                    protocol: protocol.into(),
-                    location: ConversionLocation::OutputContent { block },
-                    reason: ConversionReason::NativeContinuityUnrepresentable,
-                    effect: ConversionEffect::ReplayAuthority,
-                    disposition: ConversionDisposition::FailOutput,
-                })
-            })
-            .collect(),
-        ..Default::default()
-    }
-    .require_admitted()
-}
-
-pub(crate) fn reject_google_continuity_part(
-    part: &StreamPart,
-    protocol: &ApiProtocol,
-) -> Result<()> {
-    use crate::gateway::conversion_report::{
-        ConversionDisposition, ConversionEffect, ConversionIssue, ConversionLocation,
-        ConversionReason, ConversionReport, ConversionStage,
-    };
-    if matches!(part, StreamPart::ToolCallDelta { provider_metadata, .. } if *protocol != ApiProtocol::ChatCompletions && has_google_continuity(provider_metadata))
-    {
-        return ConversionReport {
-            issues: vec![ConversionIssue {
-                stage: ConversionStage::StreamEncoding,
-                protocol: protocol.into(),
-                location: ConversionLocation::StreamToolCall,
-                reason: ConversionReason::NativeContinuityUnrepresentable,
-                effect: ConversionEffect::ReplayAuthority,
-                disposition: ConversionDisposition::FailOutput,
-            }],
-            ..Default::default()
-        }
-        .require_admitted();
-    }
-    Ok(())
 }
 
 pub mod chat_completions;
@@ -259,92 +77,8 @@ pub mod decisions;
 pub mod generate_content;
 pub mod messages;
 pub mod responses;
-
 #[cfg(test)]
 mod tests;
-
-/// Provider-id prefix for OpenAI tools (Responses wire): `openai.<tool>`.
-pub(crate) const PROVIDER_ID_OPENAI: &str = "openai";
-/// Provider-id prefix for Anthropic tools (Messages wire): `anthropic.<tool>`.
-pub(crate) const PROVIDER_ID_ANTHROPIC: &str = "anthropic";
-
-/// Split a provider-namespaced tool id (`<provider-id>.<tool-name>`, e.g.
-/// `openai.web_search_preview`) into `(provider_id, tool_name)`. If the id has
-/// no `.` separator the whole string is treated as the tool name with an empty
-/// provider id, so a malformed id never panics — the caller renders it verbatim.
-pub(crate) fn split_provider_id(id: &str) -> (&str, &str) {
-    match id.split_once('.') {
-        Some((provider, tool)) => (provider, tool),
-        None => ("", id),
-    }
-}
-
-/// Reconstruct a provider-defined tool's **source-native** wire object from its
-/// canonical `(id, name, args)`, as the originating provider serializes it.
-///
-/// The request serializers share this source-native reconstruction. Admission
-/// runs first: Chat's declaration omission is refused, and foreign native-family
-/// forwarding requires a classified translation rather than a verbatim guess.
-/// This helper does not validate every native attribute or backend capability.
-///
-/// Native shapes (one comment-linked doc per provider lives at each adapter's
-/// tool render site):
-/// - OpenAI / Responses — a flat object `{type:<tool>, …args}`.
-/// - Anthropic / Messages — `{type:<tool>, name, …args}` (versioned `type` + a
-///   stable `name`).
-///
-/// `args` must be a JSON object; a non-object `args` (only reachable from a
-/// hand-built canonical value) is treated as empty so this never panics.
-pub(crate) fn provider_defined_native(
-    id: &str,
-    name: &str,
-    args: &serde_json::Value,
-) -> serde_json::Value {
-    let (provider, tool) = split_provider_id(id);
-    let arg_fields = args.as_object().cloned().unwrap_or_default();
-    match provider {
-        PROVIDER_ID_ANTHROPIC => {
-            // Anthropic server tools: `{type:"web_search_20250305", name:"web_search", …args}`.
-            let mut obj = serde_json::Map::new();
-            obj.insert("type".into(), tool.into());
-            obj.insert("name".into(), name.into());
-            obj.extend(arg_fields);
-            serde_json::Value::Object(obj)
-        }
-        PROVIDER_ID_OPENAI => {
-            // Most Responses server tools are identified by `type` alone, but
-            // Codex namespace tools carry a distinct, required `name`. The
-            // canonical parser defaults an absent name to `type`, so inequality
-            // tells us the source supplied meaningful name information.
-            let mut obj = serde_json::Map::new();
-            obj.insert("type".into(), tool.into());
-            if name != tool {
-                obj.insert("name".into(), name.into());
-            }
-            obj.extend(arg_fields);
-            serde_json::Value::Object(obj)
-        }
-        // Any other provider id — a flat `{type, …args}` object, which is the
-        // most faithful generic verbatim form available here.
-        _ => {
-            let mut obj = serde_json::Map::new();
-            obj.insert("type".into(), tool.into());
-            obj.extend(arg_fields);
-            serde_json::Value::Object(obj)
-        }
-    }
-}
-
-/// A parsed Server-Sent-Events event from an upstream stream.
-#[derive(Debug, Clone, Default)]
-pub struct SseEvent {
-    /// The `event:` field, if the provider sets one (Anthropic does, OpenAI
-    /// Chat does not).
-    pub event: Option<String>,
-    /// The `data:` payload — the raw (usually JSON) string.
-    pub data: String,
-}
-
 /// **Inbound** conversion: parse a request body that arrived from a client
 /// and render the canonical result back. Used by the HTTP server to terminate
 /// one inbound wire protocol.
@@ -398,13 +132,16 @@ pub trait OutboundAdapter: Send + Sync {
 
     /// Content-free admission shared by direct calls and router preflight.
     /// Custom adapters can add rules for effects their request renderer detects.
-    fn admission(&self, prompt: &Prompt) -> crate::gateway::conversion_report::ConversionReport {
-        use crate::gateway::conversion_report::{
+    fn admission(
+        &self,
+        prompt: &Prompt,
+    ) -> bitrouter_protocol::conversion_report::ConversionReport {
+        use bitrouter_protocol::conversion_report::{
             ConversionDisposition, ConversionEffect, ConversionIssue, ConversionLocation,
             ConversionReason, ConversionStage,
         };
         let mut report =
-            crate::gateway::model::conversion::request_admission(prompt, &self.protocol());
+            bitrouter_protocol::conversion::request_admission(prompt, &self.protocol());
         if prompt.response_format.is_some() && !self.supports_response_format() {
             report.issues.push(ConversionIssue {
                 stage: ConversionStage::RequestProjection,
@@ -668,31 +405,4 @@ pub fn sanitize_model_name(raw: &str) -> String {
         .collect::<String>()
         .trim()
         .to_string()
-}
-
-/// Wrap a serde error with the target type name and a truncated body preview —
-/// v0 #367 → #391: deserialisation failures must be diagnosable, not opaque.
-pub fn describe_deser_error(
-    type_name: &str,
-    err: &serde_json::Error,
-    body: &serde_json::Value,
-) -> crate::gateway::model::error::ModelError {
-    let preview = {
-        let s = body.to_string();
-        // Take up to 240 chars (not bytes) — slicing at a byte index would
-        // panic if the cut fell inside a multi-byte UTF-8 sequence (the body
-        // is attacker-controlled JSON, see regression for non-ASCII inputs).
-        const PREVIEW_CHARS: usize = 240;
-        let truncated: String = s.chars().take(PREVIEW_CHARS).collect();
-        if truncated.chars().count() < s.chars().count() {
-            format!("{truncated}…")
-        } else {
-            truncated
-        }
-    };
-    crate::gateway::model::error::ModelError::invalid_request(format!(
-        "failed to deserialize {type_name}: {err} (at line {}, column {}); body preview: {preview}",
-        err.line(),
-        err.column(),
-    ))
 }

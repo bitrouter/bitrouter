@@ -3,7 +3,7 @@
 //! `SettlementContext` lives in
 //! [`crate::gateway::pipeline::settlement`].
 
-use crate::gateway::model::protocol::values::render_tool_result_output;
+use bitrouter_protocol::protocol::values::render_tool_result_output;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -12,10 +12,6 @@ use std::time::Instant;
 use crate::gateway::caller::CallerContext;
 use crate::gateway::error::{BitrouterError, Result};
 use crate::gateway::extensions::plugin::PluginId;
-use crate::gateway::model::protocol::responses::{
-    AssistantTurnCommitment, CausalPrefixPlan, StreamingAssistantTurnCommitment,
-    assistant_turn_commitment, extend_causal_prefix,
-};
 use crate::gateway::observability::event::EventBus;
 use crate::gateway::observability::event::PipelineEvent;
 use crate::gateway::pipeline::settlement::{RequiredFinalizationContext, SettlementContext};
@@ -29,6 +25,10 @@ use bitrouter_ai::routing::RouterRequestIdentity;
 use bitrouter_ai::types::{
     ApiProtocol, ChatStreamOptions, Content, FinishReason, GenerationParams, ModelOperation,
     Prompt, StreamPart, Usage,
+};
+use bitrouter_protocol::protocol::responses::{
+    AssistantTurnCommitment, CausalPrefixPlan, StreamingAssistantTurnCommitment,
+    assistant_turn_commitment, extend_causal_prefix,
 };
 
 // Pure post-parse merge shared by router and request-local defaults.

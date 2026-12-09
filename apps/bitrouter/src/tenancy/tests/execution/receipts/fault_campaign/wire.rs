@@ -77,7 +77,7 @@ async fn publication_ticket(harness: &Harness) -> Result<Ticket> {
     ensure!(route.resource_kind == bitrouter_ai::tenancy::authority::ResourceKind::Route);
     ensure!(
         ticket.public_id
-            == crate::gateway::model::protocol::responses::encode_gateway_continuation_id(
+            == bitrouter_protocol::protocol::responses::encode_gateway_continuation_id(
                 ticket.execution.as_str()
             )?
     );

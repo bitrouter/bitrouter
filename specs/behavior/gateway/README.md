@@ -179,6 +179,7 @@ confer native consent or workspace authority. Keep those boundaries with
 
 ## Related behavior
 
+- [Embedded protocol codecs](protocol-codecs.md)
 - [File inputs](file-inputs.md)
 - [Configuration-state comparison](configuration-state.md)
 - [Compiled extensions and request checks](extensions.md)

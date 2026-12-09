@@ -314,7 +314,7 @@ async fn codex_generate_uses_sse_without_changing_the_source_prompt() -> TestRes
     assert_eq!(source, original);
     let response_id = result.response_id.as_deref().ok_or("missing response id")?;
     assert!(
-        crate::gateway::model::protocol::responses::decode_gateway_continuation_id(response_id)?
+        bitrouter_protocol::protocol::responses::decode_gateway_continuation_id(response_id)?
             .is_some()
     );
     assert_ne!(response_id, "resp_fixture");

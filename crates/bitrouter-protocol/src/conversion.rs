@@ -1,12 +1,12 @@
-//! Gateway conversion admission and projection rules.
+//! Protocol conversion admission and projection rules.
 
 use std::collections::HashSet;
 
-use crate::gateway::conversion_report::{
+use crate::conversion_report::{
     ConversionDisposition, ConversionEffect, ConversionIssue, ConversionLocation, ConversionReason,
     ConversionReport, ConversionStage,
 };
-use crate::gateway::model::error::{ModelError, Result};
+use crate::error::{ModelError, Result};
 use bitrouter_ai::types::{
     ApiProtocol, Content, Prompt, ResponseFormat, Role, Tool, ToolChoice, ToolResultContentPart,
     ToolResultOutput, provider_namespace,
@@ -662,8 +662,7 @@ fn file_payload_unrepresentable(
             !media_type.starts_with("image/") && media_type != "application/pdf"
         }
         (ApiProtocol::Messages, DataContent::Base64 { data }) => {
-            media_type == "text/plain"
-                && crate::gateway::model::protocol::values::text_from_base64(data).is_none()
+            media_type == "text/plain" && crate::protocol::values::text_from_base64(data).is_none()
         }
         (_, DataContent::Url { .. }) => media_type == "application/octet-stream",
         (_, DataContent::Base64 { .. }) => false,
@@ -731,11 +730,8 @@ fn history_refusal(
         } => match protocol {
             ApiProtocol::Responses => Some((Reason::HistoryContentUnrepresentable, TaskSemantics)),
             ApiProtocol::Messages
-                if crate::gateway::model::protocol::messages::render_reasoning_block(
-                    text,
-                    provider_metadata,
-                )
-                .is_none() =>
+                if crate::protocol::messages::render_reasoning_block(text, provider_metadata)
+                    .is_none() =>
             {
                 Some((Reason::ReasoningContinuityMissing, ReplayAuthority))
             }
@@ -751,10 +747,8 @@ fn history_refusal(
             ApiProtocol::Messages
                 if !*dynamic
                     || (*provider_executed
-                        && crate::gateway::model::protocol::messages::mcp_server_name(
-                            provider_metadata,
-                        )
-                        .is_some()) =>
+                        && crate::protocol::messages::mcp_server_name(provider_metadata)
+                            .is_some()) =>
             {
                 None
             }

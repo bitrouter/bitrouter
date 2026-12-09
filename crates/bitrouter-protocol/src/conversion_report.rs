@@ -1,4 +1,4 @@
-//! Public conversion diagnostics. Admission rules and conversions belong to the gateway.
+//! Public conversion diagnostics. Used by both gateway and embedded codecs.
 
 use serde::{Deserialize, Serialize};
 

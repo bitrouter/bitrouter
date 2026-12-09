@@ -3,12 +3,12 @@
 use crate::gateway::error::BitrouterError;
 use crate::gateway::model::error::ModelError;
 use crate::gateway::model::protocol::inbound_adapter_for;
-use crate::gateway::model::stream::SseFrame;
 use crate::gateway::model::target::CredentialPriority;
 use crate::gateway::pipeline::hooks::FallbackDecision;
 use crate::gateway::pipeline::routing::{DefaultFallbackPolicy, FallbackPolicy};
 use crate::gateway::pipeline::types::{OutboundHeaderRule, RoutingTarget};
 use bitrouter_ai::types::{ApiProtocol, ChatTokenLimitField};
+use bitrouter_protocol::stream::SseFrame;
 
 fn all_protocols() -> [ApiProtocol; 3] {
     [
@@ -260,14 +260,14 @@ fn invocation_failures_retain_sdk_policy_and_cancellation_does_not_fallback() {
 #[test]
 fn conversion_errors_keep_reports_and_project_request_vs_output_status()
 -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-    use crate::gateway::conversion_report::{
-        ConversionDisposition, ConversionLocation, ConversionStage,
-    };
-    use crate::gateway::model::conversion::request_admission;
     use crate::gateway::model::error::ModelError;
     use crate::gateway::model::protocol::chat_completions::ChatCompletionsAdapter;
     use crate::gateway::model::protocol::responses::ResponsesAdapter;
     use crate::gateway::model::protocol::{InboundAdapter, OutboundAdapter};
+    use bitrouter_protocol::conversion::request_admission;
+    use bitrouter_protocol::conversion_report::{
+        ConversionDisposition, ConversionLocation, ConversionStage,
+    };
     let native = serde_json::json!({"type":"reasoning","id":"rs-secret","summary":[],"encrypted_content":"opaque-secret"});
     let source = ResponsesAdapter
         .parse_request(serde_json::json!({"model":"fixture","input":[native.clone()]}))?;

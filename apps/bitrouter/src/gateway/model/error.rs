@@ -10,7 +10,7 @@ pub enum ModelError {
     #[error("model conversion incompatible")]
     Incompatible {
         /// Content-free diagnostics retained for the caller's policy/observers.
-        report: crate::gateway::conversion_report::ConversionReport,
+        report: bitrouter_protocol::conversion_report::ConversionReport,
     },
     /// Invalid model configuration or request semantics.
     #[error("invalid model request: {message}")]
@@ -126,6 +126,22 @@ impl ModelError {
     pub fn invalid_credential(message: impl Into<String>) -> Self {
         Self::InvalidCredential {
             message: message.into(),
+        }
+    }
+}
+
+impl From<bitrouter_protocol::error::ModelError> for ModelError {
+    fn from(error: bitrouter_protocol::error::ModelError) -> Self {
+        use bitrouter_protocol::error::ModelError as CodecError;
+        match error {
+            CodecError::Decode { message } => Self::Decode { message },
+            CodecError::Incompatible { report } => Self::Incompatible { report },
+            CodecError::InvalidRequest { message } => Self::InvalidRequest { message },
+            CodecError::InvalidResponse { message, usage } => {
+                Self::InvalidResponse { message, usage }
+            }
+            CodecError::Provider { status, message } => Self::Provider { status, message },
+            CodecError::PolicyViolation { message } => Self::PolicyViolation { message },
         }
     }
 }

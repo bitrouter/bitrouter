@@ -1,5 +1,6 @@
 //! Provider fixtures served through the gateway's HTTP ingress and lifecycle.
 
+use bitrouter_protocol::protocol::SseEvent;
 use std::{pin::Pin, sync::Arc};
 
 use bitrouter_ai::{
@@ -16,7 +17,7 @@ use crate::gateway::{
     model::{
         client::{HttpTimeouts, ModelClient, parse_retry_after},
         error::{ModelError, Result},
-        protocol::{OutboundDispatch, SseEvent, decisions::DecisionsCodec},
+        protocol::{OutboundDispatch, decisions::DecisionsCodec},
         target::{CredentialPriority, ModelTarget},
     },
     pipeline::{

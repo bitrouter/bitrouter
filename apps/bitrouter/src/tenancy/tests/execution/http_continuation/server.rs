@@ -153,7 +153,7 @@ async fn probes(
     // roll back explicitly and never reread inside PostgreSQL's aborted tx.
     let mut other_payload = payload.clone();
     other_payload.public_id =
-        crate::gateway::model::protocol::responses::encode_gateway_continuation_id(
+        bitrouter_protocol::protocol::responses::encode_gateway_continuation_id(
             "backend-absence-race",
         )?;
     let mut metadata = original.metadata.clone();

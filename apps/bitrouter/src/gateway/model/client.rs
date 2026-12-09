@@ -2,7 +2,7 @@
 //!
 //! The gateway executor owns authenticated invocation, retries and settlement.
 
-use crate::gateway::model::conversion::ReportAdmission;
+use bitrouter_protocol::conversion::ReportAdmission;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -118,7 +118,7 @@ impl ModelClient {
         stream: bool,
     ) -> Result<(
         serde_json::Value,
-        crate::gateway::conversion_report::ConversionReport,
+        bitrouter_protocol::conversion_report::ConversionReport,
     )> {
         if let Some(message) =
             crate::gateway::providers::retired::protocol_message(target.api_protocol.as_str())
@@ -297,32 +297,10 @@ impl ModelClient {
         protocol: &ApiProtocol,
         text: &str,
     ) -> Result<GenerateResult> {
-        let json: serde_json::Value =
-            serde_json::from_str(text).map_err(|error| ModelError::Decode {
-                message: format!("upstream returned non-JSON body: {error}"),
-            })?;
-        if *protocol == ApiProtocol::Responses {
-            validate_responses_terminal(&json)?;
-        }
-        let usage = if *protocol == ApiProtocol::ChatCompletions {
-            json.get("usage")
-                .and_then(crate::gateway::model::protocol::chat_completions::parse_usage)
-                .map(Box::new)
-        } else {
-            None
-        };
-        adapter
-            .parse_response(json)
-            .map_err(|error| match response_error(error) {
-                ModelError::InvalidResponse {
-                    message,
-                    usage: observed,
-                } => ModelError::InvalidResponse {
-                    message,
-                    usage: observed.or(usage),
-                },
-                error => error,
-            })
+        bitrouter_protocol::response::parse_successful_body(protocol, text, |json| {
+            adapter.parse_response(json).map_err(response_error)
+        })
+        .map_err(Into::into)
     }
 }
 
@@ -336,42 +314,20 @@ fn io_error(context: &str, error: reqwest::Error) -> ModelError {
     }
 }
 
-fn response_error(error: ModelError) -> ModelError {
+fn response_error(error: ModelError) -> bitrouter_protocol::error::ModelError {
+    use bitrouter_protocol::error::ModelError as CodecError;
     match error {
-        error @ (ModelError::Provider { .. }
-        | ModelError::PolicyViolation { .. }
-        | ModelError::InvalidResponse { .. }) => error,
-        error => ModelError::InvalidResponse {
+        ModelError::Provider { status, message } => CodecError::Provider { status, message },
+        ModelError::PolicyViolation { message } => CodecError::PolicyViolation { message },
+        ModelError::InvalidResponse { message, usage } => {
+            CodecError::InvalidResponse { message, usage }
+        }
+        error => CodecError::InvalidResponse {
             message: error.to_string(),
             usage: None,
         },
     }
 }
-
-fn validate_responses_terminal(json: &serde_json::Value) -> Result<()> {
-    let status = json.get("status").and_then(serde_json::Value::as_str);
-    if !matches!(status, Some("completed" | "incomplete")) {
-        return Err(ModelError::InvalidResponse {
-            message: format!(
-                "Responses response has non-success terminal status '{}'",
-                status.unwrap_or("<missing>")
-            ),
-            usage: None,
-        });
-    }
-    if json
-        .get("id")
-        .and_then(serde_json::Value::as_str)
-        .is_none_or(str::is_empty)
-    {
-        return Err(ModelError::InvalidResponse {
-            message: "Responses response missing non-empty 'id'".into(),
-            usage: None,
-        });
-    }
-    Ok(())
-}
-
 /// Parse provider Retry-After as delay-seconds or an HTTP date, without retrying.
 pub fn parse_retry_after(value: Option<&reqwest::header::HeaderValue>) -> Option<u64> {
     let value = value?.to_str().ok()?.trim();

@@ -1,14 +1,13 @@
 use anyhow::{Context, Result, ensure};
 
 use super::*;
-use crate::gateway::model::{
-    protocol::{
-        SseEvent, chat_completions::ChatCompletionsAdapter, inbound_adapter_for,
-        messages::MessagesAdapter, responses::ResponsesAdapter,
-    },
-    stream::SseFrame,
+use crate::gateway::model::protocol::{
+    chat_completions::ChatCompletionsAdapter, inbound_adapter_for, messages::MessagesAdapter,
+    responses::ResponsesAdapter,
 };
 use bitrouter_ai::types::{StreamPart, ToolCallBoundary};
+use bitrouter_protocol::protocol::SseEvent;
+use bitrouter_protocol::stream::SseFrame;
 
 mod fixtures;
 mod regressions;

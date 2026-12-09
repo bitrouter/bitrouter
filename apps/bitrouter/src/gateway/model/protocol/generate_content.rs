@@ -8,13 +8,15 @@
 //! `{functionResponse}`. Reasoning is a `part` flagged `thought: true`
 //! Signatures remain native continuity metadata, not cross-provider authority.
 
+use bitrouter_protocol::protocol::values::{
+    extra_value_for_protocol, extras_for_protocol, synthesize_source_id,
+};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
 use super::{
     InboundAdapter, OutboundAdapter, StreamDecoder, StreamEncoder, rendered_finish_reason,
     stash_raw_finish_reason,
-    values::{extra_value_for_protocol, extras_for_protocol, synthesize_source_id},
 };
 use crate::gateway::model::error::{ModelError, Result};
 use bitrouter_ai::types::{
@@ -669,7 +671,7 @@ fn render_gc_function_calling_config(tc: &ToolChoice) -> serde_json::Value {
 
 impl InboundAdapter for GenerateContentAdapter {
     fn parse_request(&self, body: serde_json::Value) -> Result<Prompt> {
-        crate::gateway::wire::json(&body, 16 * 1024 * 1024).map_err(|_| {
+        bitrouter_protocol::wire::json(&body, 16 * 1024 * 1024).map_err(|_| {
             ModelError::invalid_request("GenerateContent request exceeds codec bound")
         })?;
         let mut req: GenerateContentRequest = serde_json::from_value(body)
@@ -1148,7 +1150,7 @@ impl OutboundAdapter for GenerateContentAdapter {
     }
 
     fn parse_response(&self, body: Value) -> Result<GenerateResult> {
-        crate::gateway::wire::json(&body, 16 * 1024 * 1024)
+        bitrouter_protocol::wire::json(&body, 16 * 1024 * 1024)
             .map_err(|_| invalid_response("GenerateContent response exceeds codec bound"))?;
         let failure = |message| invalid_with_usage(&body, message);
         if !body.is_object()

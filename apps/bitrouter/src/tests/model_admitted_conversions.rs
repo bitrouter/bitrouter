@@ -1,15 +1,15 @@
 //! Equivalent-effect reports cannot waive refusals or expose source payloads.
 use super::model_http::renderer;
-use crate::gateway::conversion_report::{
-    ConversionDisposition, ConversionEffect, ConversionLocation, ConversionReason, ConversionReport,
-};
-use crate::gateway::model::conversion::{ReportAdmission, request_admission};
 use crate::gateway::model::protocol::InboundAdapter;
 use crate::gateway::model::protocol::chat_completions::ChatCompletionsAdapter;
 use crate::gateway::model::target::ModelTarget;
 use bitrouter_ai::types::{
     ApiProtocol, Content, Message, NativeReasoning, Prompt, ProviderMetadata, Role,
     ToolResultOutput,
+};
+use bitrouter_protocol::conversion::{ReportAdmission, request_admission};
+use bitrouter_protocol::conversion_report::{
+    ConversionDisposition, ConversionEffect, ConversionLocation, ConversionReason, ConversionReport,
 };
 use serde_json::json;
 

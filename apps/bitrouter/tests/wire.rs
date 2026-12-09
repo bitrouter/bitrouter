@@ -1,6 +1,16 @@
+use bitrouter::gateway::http_adapter::response::Reply;
 use bitrouter::gateway::wire::{self, Frame};
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
+
+#[test]
+fn reply_json_preserves_the_public_wire_error_type() -> TestResult {
+    let rejected: Result<Reply, wire::Error> = Reply::json(&"\n", 3);
+    assert!(matches!(rejected, Err(wire::Error::Limit)));
+    let accepted: Result<Reply, wire::Error> = Reply::json(&"\n", 4);
+    accepted?;
+    Ok(())
+}
 
 #[test]
 fn json_bound_includes_escape_expansion() -> TestResult {
