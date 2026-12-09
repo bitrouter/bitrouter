@@ -396,7 +396,7 @@ impl Receipt {
                     && !attempt.deployment.is_empty()
                     && attempts.insert(attempt.attempt_id.as_str())
                     && attempt.finish_matches()
-                    && attempt.usage.as_ref().is_none_or(Usage::subsets_match)
+                    && attempt.usage.as_ref().is_none_or(Usage::counts_match)
             })
             && (self.state != Outcome::Succeeded
                 || self
@@ -545,6 +545,10 @@ strict_strings!(UsageSource, "provider" => Provider, "measured" => Measured);
 pub struct Usage {
     /// Metering provenance.
     pub source: UsageSource,
+    /// All input tokens: the sum of the two input buckets when both are known,
+    /// and still reported when the provider gave no cache split.
+    #[serde(deserialize_with = "crate::tenancy::number::nullable_full_integer")]
+    pub input_tokens: Option<u64>,
     /// Input tokens excluding cache reads, including cache writes.
     #[serde(deserialize_with = "crate::tenancy::number::nullable_full_integer")]
     pub uncached_input_tokens: Option<u64>,
@@ -572,16 +576,25 @@ pub struct Usage {
 }
 
 impl Usage {
-    /// A reported subset never exceeds its reported total.
-    fn subsets_match(&self) -> bool {
+    /// A known input split sums to the input total, and a reported subset never
+    /// exceeds its reported total.
+    fn counts_match(&self) -> bool {
         let within = |part: Option<u64>, total: Option<u64>| {
             part.zip(total).is_none_or(|(part, total)| part <= total)
         };
-        let input = self
-            .uncached_input_tokens
-            .zip(self.cached_input_tokens)
-            .and_then(|(uncached, cached)| uncached.checked_add(cached));
-        within(self.cache_write_tokens, self.uncached_input_tokens)
+        let input = self.input_tokens;
+        // A known split sums to the total. An unknown split has both buckets
+        // null; Core never reports one bucket without the other.
+        let split = match (self.uncached_input_tokens, self.cached_input_tokens) {
+            (Some(uncached), Some(cached)) => {
+                input.is_some() && uncached.checked_add(cached) == input
+            }
+            (None, None) => true,
+            _ => false,
+        };
+        split
+            && within(self.cache_write_tokens, self.uncached_input_tokens)
+            && within(self.cache_write_tokens, input)
             && within(self.reasoning_tokens, self.output_tokens)
             && within(self.media_input_tokens, input)
             && within(self.media_output_tokens, self.output_tokens)
@@ -888,39 +901,73 @@ mod tests {
     #[test]
     fn receipt_counts_are_exact_and_required() -> Result<(), serde_json::Error> {
         let usage: Usage = serde_json::from_str(
-            r#"{"source":"provider","uncached_input_tokens":1e0,"cached_input_tokens":0.0,"cache_write_tokens":1,"output_tokens":18446744073709551615,"reasoning_tokens":null,"web_search_requests":0,"media_input_tokens":null,"media_output_tokens":null}"#,
+            r#"{"source":"provider","input_tokens":1,"uncached_input_tokens":1e0,"cached_input_tokens":0.0,"cache_write_tokens":1,"output_tokens":18446744073709551615,"reasoning_tokens":null,"web_search_requests":0,"media_input_tokens":null,"media_output_tokens":null}"#,
         )?;
+        assert_eq!(usage.input_tokens, Some(1));
         assert_eq!(usage.uncached_input_tokens, Some(1));
         assert_eq!(usage.cached_input_tokens, Some(0));
         assert_eq!(usage.cache_write_tokens, Some(1));
         assert_eq!(usage.output_tokens, Some(u64::MAX));
         assert_eq!(usage.reasoning_tokens, None);
         assert_eq!(usage.web_search_requests, Some(0));
-        assert!(usage.subsets_match());
+        assert!(usage.counts_match());
         // Every count is required; a beta.2 usage object is not a beta.3 one.
         for beta2 in [
             r#"{"source":"provider","uncached_input_tokens":null,"output_tokens":0}"#,
             r#"{"source":"provider","uncached_input_tokens":1,"cached_input_tokens":0,"output_tokens":0}"#,
+            r#"{"source":"provider","uncached_input_tokens":null,"cached_input_tokens":null,"cache_write_tokens":null,"output_tokens":0,"reasoning_tokens":null,"web_search_requests":null,"media_input_tokens":null,"media_output_tokens":null}"#,
         ] {
             assert!(serde_json::from_str::<Usage>(beta2).is_err());
         }
         assert!(serde_json::from_str::<Usage>(
-            r#"{"source":"provider","uncached_input_tokens":null,"cached_input_tokens":null,"cache_write_tokens":null,"output_tokens":1.00000000000000000001,"reasoning_tokens":null,"web_search_requests":null,"media_input_tokens":null,"media_output_tokens":null}"#
+            r#"{"source":"provider","input_tokens":null,"uncached_input_tokens":null,"cached_input_tokens":null,"cache_write_tokens":null,"output_tokens":1.00000000000000000001,"reasoning_tokens":null,"web_search_requests":null,"media_input_tokens":null,"media_output_tokens":null}"#
         ).is_err());
+        let usage = |input: &str, uncached: &str, cached: &str, write: &str| {
+            serde_json::from_str::<Usage>(&format!(
+                r#"{{"source":"provider","input_tokens":{input},"uncached_input_tokens":{uncached},"cached_input_tokens":{cached},"cache_write_tokens":{write},"output_tokens":4,"reasoning_tokens":2,"web_search_requests":null,"media_input_tokens":null,"media_output_tokens":null}}"#
+            ))
+        };
+        // A known split sums to the total; an unknown split keeps the total.
+        for (input, uncached, cached, write, valid) in [
+            ("7", "5", "2", "3", true),
+            ("8", "5", "2", "null", false),
+            ("6", "5", "2", "null", false),
+            ("null", "5", "2", "null", false),
+            ("7", "null", "null", "3", true),
+            ("7", "null", "null", "8", false),
+            ("7", "8", "null", "null", false),
+            // Half a split is not a split.
+            ("7", "null", "0", "null", false),
+            ("7", "7", "null", "null", false),
+            ("null", "null", "null", "null", true),
+            (
+                "18446744073709551615",
+                "18446744073709551615",
+                "1",
+                "null",
+                false,
+            ),
+        ] {
+            assert_eq!(
+                usage(input, uncached, cached, write)?.counts_match(),
+                valid,
+                "{input} = {uncached} + {cached}, write {write}"
+            );
+        }
         // A cache write is part of the uncached input, reasoning part of output.
         let over: Usage = serde_json::from_str(
-            r#"{"source":"provider","uncached_input_tokens":2,"cached_input_tokens":5,"cache_write_tokens":3,"output_tokens":4,"reasoning_tokens":4,"web_search_requests":null,"media_input_tokens":null,"media_output_tokens":null}"#,
+            r#"{"source":"provider","input_tokens":7,"uncached_input_tokens":2,"cached_input_tokens":5,"cache_write_tokens":3,"output_tokens":4,"reasoning_tokens":4,"web_search_requests":null,"media_input_tokens":null,"media_output_tokens":null}"#,
         )?;
-        assert!(!over.subsets_match());
+        assert!(!over.counts_match());
         // Media counts are parts of the input total and of output.
         let media = |input: u64, output: u64| {
             serde_json::from_str::<Usage>(&format!(
-                r#"{{"source":"provider","uncached_input_tokens":4,"cached_input_tokens":2,"cache_write_tokens":null,"output_tokens":5,"reasoning_tokens":null,"web_search_requests":null,"media_input_tokens":{input},"media_output_tokens":{output}}}"#
+                r#"{{"source":"provider","input_tokens":6,"uncached_input_tokens":4,"cached_input_tokens":2,"cache_write_tokens":null,"output_tokens":5,"reasoning_tokens":null,"web_search_requests":null,"media_input_tokens":{input},"media_output_tokens":{output}}}"#
             ))
         };
-        assert!(media(6, 5)?.subsets_match());
-        assert!(!media(7, 5)?.subsets_match());
-        assert!(!media(6, 6)?.subsets_match());
+        assert!(media(6, 5)?.counts_match());
+        assert!(!media(7, 5)?.counts_match());
+        assert!(!media(6, 6)?.counts_match());
         Ok(())
     }
 

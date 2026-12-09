@@ -99,7 +99,8 @@ fn messages_merge_original_envelopes_without_defaulting_absent_cache_buckets() -
         Protocol::Messages,
         &json!({"input_tokens":10,"output_tokens":0}),
     );
-    ensure!(evidence.project().usage.input_tokens.is_none());
+    // No cache field reported yet: the provider's input is the whole total.
+    ensure!(evidence.project().usage.input_tokens == Some(10));
     ensure!(
         evidence
             .project()
