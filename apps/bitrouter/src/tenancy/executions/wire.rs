@@ -1,6 +1,6 @@
 //! Bounded and versioned input before the writer can claim an execution.
 use axum::http::{HeaderMap, header};
-use bitrouter_ai::executions::{FenceRequest, Protocol, Routing, Submission};
+use bitrouter_ai::executions::{CancelRequest, FenceRequest, Protocol, Routing, Submission};
 use chrono::{DateTime, Utc};
 
 use super::identity::{Fingerprint, fingerprint};
@@ -50,6 +50,10 @@ pub(super) fn submission(body: &[u8], headers: &HeaderMap) -> Result<Parsed, Inv
 }
 
 pub(super) fn fence(body: &[u8]) -> Result<FenceRequest, Invalid> {
+    serde_json::from_slice(body).map_err(|_| Invalid)
+}
+
+pub(super) fn cancel(body: &[u8]) -> Result<CancelRequest, Invalid> {
     serde_json::from_slice(body).map_err(|_| Invalid)
 }
 

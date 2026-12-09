@@ -90,14 +90,22 @@ impl NamedLifecycle {
                     Some(
                         recorded @ (Class::UpstreamStall
                         | Class::PlatformFault
-                        | Class::CallerCancelled
                         | Class::RequestRejected),
                     ),
                     _,
                 ) => recorded,
+                // A provider terminal validated after a caller cancel wins: a
+                // failed one keeps its own class.
+                (Some(Class::CallerCancelled), _) if outcome == Outcome::Cancelled => {
+                    Class::CallerCancelled
+                }
                 (_, Some(400 | 413 | 422)) => Class::RequestRejected,
                 (_, Some(300..)) => Class::UpstreamError,
-                (recorded, _) => recorded.unwrap_or(Class::PlatformFault),
+                // The provider ended the attempt with an error terminal.
+                (Some(Class::CallerCancelled), Some(_)) => Class::UpstreamError,
+                (recorded, _) => recorded
+                    .filter(|class| *class != Class::CallerCancelled)
+                    .unwrap_or(Class::PlatformFault),
             };
             let upstream = !matches!(
                 class,
@@ -123,7 +131,14 @@ impl NamedLifecycle {
                     .to_rfc3339(),
             }
         });
-        Ok(super::store::NamedEvidence { output, failure })
+        let caller_requested = failure
+            .as_ref()
+            .is_some_and(|failure| failure.class == Class::CallerCancelled);
+        Ok(super::store::NamedEvidence {
+            output,
+            failure,
+            caller_requested,
+        })
     }
 }
 
@@ -303,6 +318,47 @@ impl Owner {
             action();
         }
     }
+    /// Stop a caller-addressed execution at its caller's request. Only work
+    /// whose receipt is still open and that has observed no validated provider
+    /// terminal can be cancelled; the caller-cancel cause must also be the first
+    /// recorded cause. Returns whether this execution now settles as a caller
+    /// cancel. Repeating the request is harmless.
+    pub(in crate::tenancy) fn request_caller_cancel(&self) -> bool {
+        let Some(lifecycle) = &self.named_lifecycle else {
+            return false;
+        };
+        {
+            let Ok(phase) = self.phase.lock() else {
+                return false;
+            };
+            if !matches!(*phase, Phase::Open) || self.journal.terminal_observed().unwrap_or(true) {
+                return false;
+            }
+            // The cause decides first. The journal flag is set only once the
+            // caller cancel owns the cause, so it never outlives a stall, an
+            // upstream error or a Core-side cancel recorded first.
+            let cause = lifecycle.cause.get_or_init(|| NamedCause {
+                class: bitrouter_ai::executions::FailureClass::CallerCancelled,
+                observed_at: chrono::Utc::now(),
+                progress_floor_secs: None,
+            });
+            if cause.class != bitrouter_ai::executions::FailureClass::CallerCancelled
+                || !matches!(self.journal.cancel_for_caller(), Ok(true))
+            {
+                return false;
+            }
+        }
+        self.cancel();
+        true
+    }
+    fn caller_cancelled(&self) -> bool {
+        self.named_lifecycle
+            .as_ref()
+            .and_then(|lifecycle| lifecycle.cause.get())
+            .is_some_and(|cause| {
+                cause.class == bitrouter_ai::executions::FailureClass::CallerCancelled
+            })
+    }
     pub(crate) fn id(&self) -> &ExecutionId {
         &self.identity.execution
     }
@@ -453,7 +509,14 @@ impl Owner {
     /// The first terminal proposal owns classification. Later disconnects join it
     /// and cannot rewrite provider facts after commit has begun.
     fn begin(self: &Arc<Self>, outcome: Outcome, join: bool) -> Result<(), ErrorCode> {
-        let outcome = if outcome == Outcome::Completed && self.cancelled.is_cancelled() {
+        // A provider terminal validated after a caller cancel was accepted wins:
+        // the caller may already hold that complete output.
+        let terminal_won =
+            self.caller_cancelled() && self.journal.terminal_observed().unwrap_or(false);
+        let outcome = if !terminal_won
+            && ((outcome == Outcome::Completed && self.cancelled.is_cancelled())
+                || (outcome != Outcome::Unknown && self.caller_cancelled()))
+        {
             Outcome::Cancelled
         } else {
             outcome
@@ -609,6 +672,10 @@ impl Owner {
                 Err(ErrorCode::StorageUnavailable)
             }
         }
+    }
+    /// Resolve once the terminal receipt is durable or has failed.
+    pub(in crate::tenancy) async fn settled(&self) -> Result<(), ErrorCode> {
+        self.wait(false).await
     }
     async fn wait(&self, delivery: bool) -> Result<(), ErrorCode> {
         loop {
