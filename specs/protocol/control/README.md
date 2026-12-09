@@ -223,6 +223,27 @@ merges its own presets, publishes `"generation_defaults": null`. The choice is
 part of the immutable configuration revision. Existing revisions keep their
 object and its bytes. A reader of configuration revisions must accept `null`.
 
+The result's `candidates` lists, at the same position as each reference, the
+candidate it names. A candidate has these fields:
+
+- `candidate_index`: the ordinal in the route's protocol root, equal to the
+  reference's ordinal.
+- `target`: `provider_id`, the upstream `model_id`, the opaque configured
+  `account_id`, the opaque upstream `credential_id` and the exact
+  `credential_version`.
+- `credential`: the retained upstream credential reference with its revision.
+- `admission_profile`: the pinned profile reference when the reference's
+  admission mode is profiled, and `null` when it is unprofiled.
+
+These are the same values an Executions receipt attempt reports for that
+deployment. Operation recovery and an identical replay return the same list.
+The publishing tenant sees every candidate's references, including
+operator-pool credentials and admission profiles, and fallback candidates that
+an execution may never try. They are opaque IDs and revisions, never secrets or
+endpoints; a tenant needs them to price each attempt from the deployment it
+named. A publication recorded before this field omits `candidates`; publish
+under a new operation ID to obtain them. A present list is never empty.
+
 Submit the returned `deployment_refs` as `routing.targets` in
 `PUT /v1beta/executions/{execution_id}` with a tenant execution credential.
 Set the native request's `model` to the published route ID. See the
@@ -259,7 +280,7 @@ routes authorized by its current binding.
 
 Project ID: `control`
 
-Coverage: [Rust contract checks](../../../crates/bitrouter-ai/tests/control_contracts.rs) and [a deployment without generation defaults](../../../apps/bitrouter/src/tenancy/tests/resources/deployment_defaults.rs).
+Coverage: [Rust contract checks](../../../crates/bitrouter-ai/tests/control_contracts.rs), [a deployment without generation defaults](../../../apps/bitrouter/src/tenancy/tests/resources/deployment_defaults.rs), [deployment candidate alignment](../../../crates/bitrouter-ai/src/control/deployment.rs) and [published deployment candidates](../../../apps/bitrouter/src/tenancy/tests/resources.rs).
 
 ## Version compatibility
 
