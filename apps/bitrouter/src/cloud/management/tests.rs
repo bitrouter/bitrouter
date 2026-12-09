@@ -592,7 +592,9 @@ async fn routing_presets_are_namespace_scoped() -> anyhow::Result<()> {
         .await;
     Mock::given(method("PUT"))
         .and(path("/v1/namespaces/ns-1/routing-presets/rp-1"))
-        .and(body_json(json!({ "system_prompt": "be brief" })))
+        .and(body_json(
+            json!({ "system_prompt": "be brief", "routing": {} }),
+        ))
         .respond_with(ResponseTemplate::new(200).set_body_json(envelope.clone()))
         .expect(1)
         .mount(&server)

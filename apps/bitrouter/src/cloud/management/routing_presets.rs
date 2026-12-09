@@ -76,22 +76,24 @@ pub struct CreateRoutingPresetRequest {
     pub system_prompt: Option<String>,
 }
 
-/// Body for `PUT …/routing-presets/{id}`. Omitted fields stay unchanged.
+/// Body for `PUT …/routing-presets/{id}`. The service replaces the preset's
+/// model, params, routing and system prompt with these values, so a field
+/// left empty is cleared, not kept: read the preset first to change one
+/// field. Only an omitted `name` keeps the current name.
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
 pub struct UpdateRoutingPresetRequest {
-    /// New name.
+    /// New name; `None` keeps the current one.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
-    /// New base model substitution.
+    /// Base model substitution; `None` clears it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub model: Option<String>,
-    /// New generation-parameter defaults.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub params: Option<Map<String, Value>>,
-    /// New provider-routing constraints.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub routing: Option<RoutingConfig>,
-    /// New system prompt.
+    /// Generation-parameter defaults; empty clears them.
+    #[serde(skip_serializing_if = "Map::is_empty")]
+    pub params: Map<String, Value>,
+    /// Provider-routing constraints; the default clears them.
+    pub routing: RoutingConfig,
+    /// System prompt; `None` clears it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub system_prompt: Option<String>,
 }

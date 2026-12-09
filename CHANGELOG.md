@@ -16,11 +16,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   token revocation (`cloud::auth::revoke`), the typed management client with a
   caller-held bearer (`cloud::management::ManagementClient::with_bearer`) and
   the account-independent command tree (`cloud::cli::ManagementAction`,
-  `cloud::cli::run_management`). The `bitrouter cloud` commands are unchanged.
+  `cloud::cli::run_management`). `bitrouter cloud login` and `logout` are
+  rebuilt on these functions and behave as before.
 - **BYOK and routing.** The client fetches the BYOK public key and seals
   provider secrets locally (`EncryptionPubkey::seal`, libsodium sealed box), and
   covers named BYOK connections, custom providers and namespace routing
-  presets. `bitrouter cloud byok set --key-stdin` seals a piped key, and
+  presets (an update replaces the preset's model, params, routing and system
+  prompt). `bitrouter cloud byok set --key-stdin` seals a piped key, and
   `bitrouter cloud login --api-key-stdin` reads a key from stdin so it never
   appears in argv. The default sign-in scope adds `routing_preset:read` and
   `routing_preset:write`.
@@ -28,7 +30,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   scope are gone: billing belongs to the hosted service. The hidden
   `cloud billing` command, `cloud whoami` and any `402 Payment Required` point
   at the `portal_url` the authorization server advertises
-  (`cloud::auth::portal_url`).
+  (`cloud::auth::portal_url`). `cloud whoami` therefore reads the server's
+  metadata over the network and adds a `portal_url` field to its JSON.
 
 ### Hosted accounts
 
@@ -38,8 +41,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **CLI.** Interactive `bitrouter init` lists hosted accounts before other
   providers, recommended ones first, with their operator. Choosing one signs in
   at its authorization server and points the hosted provider at its API.
-  Interactive `bitrouter cloud login` offers the same list when no server is
-  given. `init --yes` never selects a hosted account.
+  Interactive `bitrouter cloud login` and `bitrouter providers login bitrouter`
+  offer the same list when no server is given. `init --yes` never selects a
+  hosted account.
 
 ### Updates
 
@@ -47,6 +51,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   release (package, command, GitHub repository, receipt source, tag packages,
   profile, peer command, install hints). `Product::SERVICE` and `Product::BRO`
   replace the former enum variants, so other programs can reuse the updater.
+  This is a breaking change to the `bitrouter-update` library API
+  (`Product::Service` → `Product::SERVICE`, accessor methods → fields).
 
 ## [1.0.0-beta.2]
 
