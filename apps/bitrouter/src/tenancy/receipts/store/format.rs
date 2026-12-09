@@ -112,6 +112,16 @@ impl Terminal {
     pub fn bytes(&self) -> u64 {
         (self.json().len() + self.private_json().len()) as u64
     }
+    /// Original usage frames committed and verified with this terminal.
+    pub fn usage_evidence(
+        &self,
+    ) -> Result<bitrouter_ai::tenancy::usage_evidence::ExecutionUsageEvidence> {
+        let json = match self {
+            Self::Strict(c) => &c.usage_evidence.json,
+            Self::Ordered(c) => &c.evidence.json,
+        };
+        Ok(serde_json::from_str(json)?)
+    }
     /// Caller-addressed progress and attribution recorded with this terminal.
     pub fn named(&self) -> Result<Option<super::NamedEvidence>> {
         let disposition: super::StoredDisposition = serde_json::from_str(self.private_json())?;
