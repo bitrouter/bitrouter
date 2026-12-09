@@ -211,6 +211,7 @@ async fn directory_retains_revoked_expired_audit_and_detached_owner_facts() -> R
                 principal_id: fixture.principal.clone(),
                 expires_at: expiry()?,
                 installation_id: fixture.installation.clone(),
+                recovery: false,
             },
         )
         .await?;

@@ -135,6 +135,10 @@ pub enum Permission {
     /// Read tenant execution receipts while the tenant is active.
     #[serde(rename = "receipt.read")]
     ReceiptRead,
+    /// Fence the issuing principal's executions for recovery. Only an audit
+    /// reader issued with `recovery` holds it; no role grants it.
+    #[serde(rename = "execution.recover")]
+    ExecutionRecover,
 }
 
 impl TenantRole {
@@ -300,6 +304,10 @@ pub struct AuditReaderCreate {
     pub expires_at: Timestamp,
     /// Addressed store identity.
     pub installation_id: InstallationId,
+    /// Also let the reader fence that principal's executions for recovery.
+    /// False, the default, issues a reader that can only read.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub recovery: bool,
 }
 
 /// Observed ingress credential lifecycle.
@@ -353,6 +361,11 @@ impl Validate for BindingPut {
 impl Validate for CredentialCreate {
     fn validate(&self) -> Result<(), ValidationError> {
         unique(&self.permissions, 1, 10)?;
+        // Recovery belongs only to audit readers issued with it.
+        require(
+            !self.permissions.contains(&Permission::ExecutionRecover),
+            "bound credential recovery permission",
+        )?;
         self.scope.validate()
     }
 }

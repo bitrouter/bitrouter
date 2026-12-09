@@ -1309,6 +1309,9 @@
         "installation_id"
       ],
       "properties": {
+        "recovery": {
+          "type": "boolean"
+        },
         "operation_id": {
           "$ref": "#/$defs/Id"
         },
@@ -1434,7 +1437,8 @@
         "credential.manage",
         "binding.manage",
         "credential.issue",
-        "receipt.read"
+        "receipt.read",
+        "execution.recover"
       ]
     },
     "CredentialStatus": {

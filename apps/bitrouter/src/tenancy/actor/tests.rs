@@ -95,6 +95,7 @@ impl Fixture {
                             .to_rfc3339_opts(chrono::SecondsFormat::Secs, true)
                             .try_into()?,
                         installation_id: installation.clone(),
+                        recovery: false,
                     },
                 ),
             )

@@ -87,10 +87,19 @@ impl Owner {
                 // A provisioned audit reader receives only the stable principal
                 // attached to this credential on the named path, even though the
                 // older control-plane receipt API has tenant-wide authorization.
+                // It is the delegated recovery path for that principal: it may
+                // read and fence, which never sends, but never submit. Its
+                // shape and the tenant are checked by `authorize_read` below.
+                let delegated = matches!(operation, Operation::Fence)
+                    && credential.audit_reader
+                    && credential
+                        .permissions
+                        .contains(&Permission::ExecutionRecover);
                 if matches!(
                     operation,
                     Operation::Submit | Operation::Fence | Operation::Cancel
-                ) {
+                ) && !delegated
+                {
                     let effective =
                         snapshot.effective(&self.auth.caller, &self.tenant, Utc::now())?;
                     if !effective.permits(Permission::ExecutionSubmit) {
