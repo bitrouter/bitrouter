@@ -152,7 +152,7 @@ fn request_pricing_unverified(
 ) -> bool {
     // Processing tier is a request condition, not a property of the hostname.
     // https://developers.openai.com/api/reference/resources/responses/methods/create
-    crate::gateway::model::protocol::values::extra_value_for_protocol(
+    bitrouter_protocol::protocol::values::extra_value_for_protocol(
         &prompt.params,
         protocol,
         "service_tier",

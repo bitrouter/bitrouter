@@ -11,10 +11,6 @@ use std::time::Duration;
 
 use crate::db::sqlite_writes;
 use crate::gateway::error::{BitrouterError, Result as PipelineResult};
-use crate::gateway::model::protocol::responses::{
-    AssistantTurnCommitment, CausalPrefixCommitment, CausalPrefixPlan,
-    decode_gateway_continuation_id, encode_gateway_continuation_id,
-};
 use crate::gateway::pipeline::context::{
     PipelineContext, ProviderContinuation, RequireContinuationAuthority,
     SuppressProviderContinuation,
@@ -30,6 +26,10 @@ use anyhow::{Context, Result};
 use async_trait::async_trait;
 use base64::Engine;
 use bitrouter_ai::types::{ApiProtocol, Role};
+use bitrouter_protocol::protocol::responses::{
+    AssistantTurnCommitment, CausalPrefixCommitment, CausalPrefixPlan,
+    decode_gateway_continuation_id, encode_gateway_continuation_id,
+};
 use chrono::{DateTime, SecondsFormat, TimeDelta, Utc};
 use hmac::{Hmac, KeyInit, Mac};
 use ring::aead::{AES_256_GCM, Aad, LessSafeKey, Nonce, UnboundKey};

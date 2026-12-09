@@ -4,13 +4,11 @@ mod mailbox;
 mod publication;
 use crate::{
     continuation::tenant::state::{Reservation, State as PublicationState},
-    gateway::{
-        model::protocol::responses::encode_gateway_continuation_id,
-        pipeline::settlement::RequiredFinalizationReceipt,
-    },
+    gateway::pipeline::settlement::RequiredFinalizationReceipt,
     tenancy::continuation::http::codec::Owner,
 };
 use bitrouter_ai::tenancy::operation::ErrorCode;
+use bitrouter_protocol::protocol::responses::encode_gateway_continuation_id;
 
 async fn fixture() -> Result<(Ready, Server, Arc<PublicationState>, Owner)> {
     let server = Server::start().await?;

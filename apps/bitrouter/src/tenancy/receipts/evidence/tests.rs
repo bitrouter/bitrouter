@@ -55,7 +55,7 @@ fn missing_counters_remain_null_but_explicit_zero_is_provider_evidence() -> Resu
 #[test]
 fn existing_canonical_parser_defaults_are_not_provider_presence() -> Result<()> {
     let original = json!({"input_tokens":4,"output_tokens":2,"total_tokens":6});
-    let canonical = crate::gateway::model::protocol::responses::parse_usage(&original)
+    let canonical = bitrouter_protocol::protocol::responses::parse_usage(&original)
         .ok_or_else(|| anyhow::anyhow!("canonical parser rejected fixture"))?;
     ensure!(canonical.cache_read_tokens == 0 && canonical.reasoning_tokens == 0);
     let mut evidence = Evidence::default();

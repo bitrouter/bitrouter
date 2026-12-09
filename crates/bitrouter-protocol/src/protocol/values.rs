@@ -1,4 +1,4 @@
-//! Application-owned projections between model values and provider wire fields.
+//! Shared projections between model values and provider wire fields.
 
 use bitrouter_ai::types::{
     ApiProtocol, DataContent, GenerationParams, ToolResultContentPart, ToolResultOutput,
@@ -16,7 +16,7 @@ pub(crate) fn parse_untyped_tool_result(value: &serde_json::Value) -> ToolResult
 
 /// Project a tool result onto string-only provider wires. Media references are
 /// omitted and execution denials retain the established fallback text.
-pub(crate) fn render_tool_result_output(output: &ToolResultOutput) -> String {
+pub fn render_tool_result_output(output: &ToolResultOutput) -> String {
     match output {
         ToolResultOutput::Text { value } | ToolResultOutput::ErrorText { value } => value.clone(),
         ToolResultOutput::Json { value } | ToolResultOutput::ErrorJson { value } => {
@@ -115,13 +115,13 @@ pub(crate) fn data_from_url(value: &str) -> (Option<String>, DataContent) {
 }
 
 /// Fill a missing provider citation identity with the established URL/index key.
-pub(crate) fn synthesize_source_id(url: &str, index: usize) -> String {
+pub fn synthesize_source_id(url: &str, index: usize) -> String {
     format!("{url}#{index}")
 }
 
 /// Select source-owned extras only for their original protocol, followed by
 /// server defaults. Preserve iteration order for the existing renderers.
-pub(crate) fn extras_for_protocol<'a>(
+pub fn extras_for_protocol<'a>(
     params: &'a GenerationParams,
     protocol: &'a ApiProtocol,
 ) -> impl Iterator<Item = (&'a String, &'a serde_json::Value)> + 'a {
@@ -137,7 +137,7 @@ pub(crate) fn extras_for_protocol<'a>(
 }
 
 /// Read one outbound field, preferring source-wire data over server defaults.
-pub(crate) fn extra_value_for_protocol<'a>(
+pub fn extra_value_for_protocol<'a>(
     params: &'a GenerationParams,
     protocol: &ApiProtocol,
     key: &str,

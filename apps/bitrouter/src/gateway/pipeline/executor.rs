@@ -2,7 +2,7 @@
 //! `Prompt` into an upstream call. Ships the trait, a `MockExecutor` for tests,
 //! and `HttpExecutor` — the real protocol-aware HTTP executor.
 
-use crate::gateway::model::conversion::ReportAdmission;
+use bitrouter_protocol::conversion::ReportAdmission;
 use std::pin::Pin;
 use std::sync::{Mutex, RwLock};
 #[cfg(test)]
@@ -20,7 +20,7 @@ use super::native_auth::{is_continuation_scope_header, request_scope_headers};
 use crate::gateway::error::{BitrouterError, Result};
 use crate::gateway::model::client::{HttpTimeouts, ModelClient, parse_retry_after};
 use crate::gateway::model::protocol::decisions::{DecisionsCodec, DecisionsTransport};
-use crate::gateway::model::protocol::{OutboundAdapter, OutboundDispatch, SseEvent};
+use crate::gateway::model::protocol::{OutboundAdapter, OutboundDispatch};
 use crate::gateway::pipeline::context::{
     PipelineContext, ProviderContinuation, RequireContinuationAuthority,
     SuppressProviderContinuation,
@@ -79,9 +79,9 @@ pub trait Executor: Send + Sync {
         target: &RoutingTarget,
         prompt: &Prompt,
         _stream: bool,
-    ) -> Result<crate::gateway::conversion_report::ConversionReport> {
+    ) -> Result<bitrouter_protocol::conversion_report::ConversionReport> {
         let report =
-            crate::gateway::model::conversion::request_admission(prompt, &target.api_protocol);
+            bitrouter_protocol::conversion::request_admission(prompt, &target.api_protocol);
         report.require_admitted()?;
         Ok(report)
     }
@@ -94,7 +94,7 @@ pub trait Executor: Send + Sync {
         prompt: &Prompt,
         stream: bool,
         _ctx: &PipelineContext,
-    ) -> Result<crate::gateway::conversion_report::ConversionReport> {
+    ) -> Result<bitrouter_protocol::conversion_report::ConversionReport> {
         self.preflight(target, prompt, stream)
     }
 
@@ -992,7 +992,7 @@ impl HttpExecutor {
         stream: bool,
     ) -> Result<(
         serde_json::Value,
-        crate::gateway::conversion_report::ConversionReport,
+        bitrouter_protocol::conversion_report::ConversionReport,
     )> {
         crate::gateway::catalog::execution::validate_generation(target, prompt)?;
         let mut upstream = prompt.clone();
@@ -1425,7 +1425,7 @@ impl Executor for HttpExecutor {
         prompt: &Prompt,
         stream: bool,
         ctx: &PipelineContext,
-    ) -> Result<crate::gateway::conversion_report::ConversionReport> {
+    ) -> Result<bitrouter_protocol::conversion_report::ConversionReport> {
         let (adapter, _) = self
             .dispatch
             .lookup(&target.api_protocol)
@@ -1439,7 +1439,7 @@ impl Executor for HttpExecutor {
         target: &RoutingTarget,
         prompt: &Prompt,
         stream: bool,
-    ) -> Result<crate::gateway::conversion_report::ConversionReport> {
+    ) -> Result<bitrouter_protocol::conversion_report::ConversionReport> {
         let (client, _) = self.client_for(target, false);
         client
             .render_request_with_report(&target.model_target(), prompt, stream)
@@ -1640,8 +1640,9 @@ impl Executor for HttpExecutor {
         if target.api_protocol == ApiProtocol::Responses {
             if tenant_attempt.is_some()
                 && let Some((failure, _)) =
-                    crate::gateway::model::protocol::responses::failed_terminal(&json)
+                    bitrouter_protocol::protocol::responses::failed_terminal(&json)
             {
+                let failure = crate::gateway::model::error::ModelError::from(failure);
                 receipt::complete(&mut tenant_attempt, false)?;
                 if let Some(execution) = &named {
                     let public = error_scrubber.scrub_body(&text);
@@ -1657,7 +1658,7 @@ impl Executor for HttpExecutor {
         let stored_response = target.api_protocol == ApiProtocol::Responses
             && storage_allowed
             && json.get("store") == Some(&serde_json::Value::Bool(true));
-        let replayable = crate::gateway::model::protocol::responses::output_replayable(&json);
+        let replayable = bitrouter_protocol::protocol::responses::output_replayable(&json);
         let result = ModelClient::parse_response(adapter.as_ref(), &target.api_protocol, &text)
             .map_err(|error| error_scrubber.scrub_error(error.into()))?;
         let result = crate::gateway::providers::google_chat::bind_result(
@@ -1687,7 +1688,7 @@ impl Executor for HttpExecutor {
             successful_authority.as_ref(),
         ) && let Some(input) = tenancy::http_continuation::Input::new(prompt, ctx)
         {
-            use crate::gateway::model::protocol::responses;
+            use bitrouter_protocol::protocol::responses;
             binding.record_http_source(
                 input,
                 attempt.clone(),

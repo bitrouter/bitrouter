@@ -4,7 +4,6 @@ use super::BoundAuthentication;
 use crate::{
     continuation::tenant::{runtime::Runtime, state::Ticket},
     gateway::{
-        model::protocol::responses::{self, CausalPrefixPlan, ContinuationSeed},
         pipeline::{
             context::PipelineContext, settlement::RequiredFinalizationContext, types::RoutingTarget,
         },
@@ -16,6 +15,7 @@ use bitrouter_ai::{
     tenancy::operation::ErrorCode,
     types::{ApiProtocol, Prompt},
 };
+use bitrouter_protocol::protocol::responses::{self, CausalPrefixPlan, ContinuationSeed};
 use std::sync::Arc;
 
 pub(crate) struct Proof {

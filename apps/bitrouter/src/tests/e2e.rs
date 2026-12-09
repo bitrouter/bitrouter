@@ -1933,7 +1933,7 @@ async fn e2e_responses_id_encodes_bitrouter_request_id_header() {
     let json: Value = serde_json::from_slice(&bytes).unwrap();
     assert_eq!(
         json["id"],
-        crate::gateway::model::protocol::responses::encode_gateway_continuation_id("bench-req-001")
+        bitrouter_protocol::protocol::responses::encode_gateway_continuation_id("bench-req-001")
             .unwrap()
     );
 }

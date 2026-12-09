@@ -1,9 +1,10 @@
 //! Original-provider evidence at the existing actual-send boundary.
 //! Canonical Usage is deliberately never an input: its absent fields can be zero-filled.
 
-use super::{ApiProtocol, BitrouterError, Result, SseEvent, StreamPart};
+use super::{ApiProtocol, BitrouterError, Result, StreamPart};
 use crate::tenancy::receipts::{evidence::Protocol, journal::AttemptPermit};
 use bitrouter_ai::{executions::FinishReason, tenancy::usage_evidence::Source};
+use bitrouter_protocol::protocol::SseEvent;
 use serde_json::Value;
 
 mod finish;

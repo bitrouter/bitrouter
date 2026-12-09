@@ -7,11 +7,11 @@ use serde::Serialize;
 use std::pin::Pin;
 
 use super::Error;
-use crate::gateway::wire;
 use bitrouter_ai::{
     protocol::{messages::MessagesEvent, responses::ResponsesEvent},
     stream::{ProtocolEnd, StreamItem},
 };
+use bitrouter_protocol::wire;
 
 #[derive(Clone, Copy)]
 pub(super) enum Protocol {

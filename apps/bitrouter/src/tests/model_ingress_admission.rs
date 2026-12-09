@@ -1,11 +1,11 @@
 //! Ingress must refuse unclassified data before a lossy canonical Prompt exists.
-use crate::gateway::conversion_report::{
-    ConversionDisposition, ConversionEffect, ConversionLocation, ConversionReason,
-    ConversionReport, ConversionStage,
-};
 use crate::gateway::model::error::ModelError;
 use crate::gateway::model::protocol::inbound_adapter_for;
 use bitrouter_ai::types::ApiProtocol;
+use bitrouter_protocol::conversion_report::{
+    ConversionDisposition, ConversionEffect, ConversionLocation, ConversionReason,
+    ConversionReport, ConversionStage,
+};
 use serde_json::{Value, json};
 type TestResult = Result<(), Box<dyn std::error::Error + Send + Sync>>;
 fn refused(

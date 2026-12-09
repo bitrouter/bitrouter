@@ -1,12 +1,12 @@
 //! Shared setup and refusal checks for the conversion integration suites.
 
-use crate::gateway::conversion_report::{ConversionReport, ConversionStage};
 use crate::gateway::model::error::ModelError;
 use crate::gateway::model::protocol::chat_completions::ChatCompletionsAdapter;
 use crate::gateway::model::protocol::messages::MessagesAdapter;
 use crate::gateway::model::protocol::responses::ResponsesAdapter;
 use crate::gateway::model::protocol::{InboundAdapter, OutboundAdapter};
 use bitrouter_ai::types::{ApiProtocol, Prompt};
+use bitrouter_protocol::conversion_report::{ConversionReport, ConversionStage};
 use serde_json::json;
 
 pub fn prompt() -> crate::gateway::model::error::Result<Prompt> {

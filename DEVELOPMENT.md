@@ -11,6 +11,7 @@ credential for local and hosted gateways.
 | `apps/bitrouter` | `bitrouter` executable, service configuration, gateway, server-side MCP, tenant storage, telemetry and operator CLI |
 | `apps/bro` | `bro` executable, local harness, external ACP adapters and local data |
 | `crates/bitrouter-ai` | Shared public model, routing, Policy, Eval, control and tenancy DTOs |
+| `crates/bitrouter-protocol` | Embeddable Chat Completions, Responses and Messages codecs, conversion checks and stream state machines shared with the gateway |
 | `crates/bitrouter-sdk` | HTTP/SSE clients for inference, control, tenancy and Eval |
 | `crates/bitrouter-registry` | Registry types and source-bound catalog handling |
 | `extensions/regex-checker` | Separately selectable request-check implementation |

@@ -114,6 +114,11 @@ function gateway() {
 }
 function libraries() {
   for (const flags of [[], noDefault, all]) {
+    reject(
+      tree("bitrouter-protocol", flags),
+      /^(bitrouter(-sdk|-bro|-build|-update)?|reqwest|axum(-core)?|hyper(-\S*)?|tonic(-\S*)?|tokio(-\S*)?|async-std|smol|async-io|sea-orm(-\S*)?|sqlx(-\S*)?|opentelemetry\S*|tracing-opentelemetry|agent-client-protocol\S*|rmcp) v/,
+      "Protocol codecs pulled transport, runtime or service dependencies",
+    );
     const ai = tree("bitrouter-ai", flags);
     reject(
       ai,
@@ -185,6 +190,8 @@ tasks({
       ["bitrouter-registry", all],
       ["bitrouter-ai", []],
       ["bitrouter-ai", all],
+      ["bitrouter-protocol", []],
+      ["bitrouter-protocol", all],
       ["bitrouter-sdk", []],
       ["bitrouter-sdk", all],
       ["bitrouter-guardrails", all],

@@ -1,14 +1,15 @@
 //! Responses completed reasoning survives JSON/SSE output without replay authority.
-use crate::gateway::model::conversion::ReportAdmission;
 use crate::gateway::model::error::{ModelError, Result};
 use crate::gateway::model::protocol::chat_completions::ChatCompletionsAdapter;
 use crate::gateway::model::protocol::responses::ResponsesAdapter;
-use crate::gateway::model::protocol::{InboundAdapter, OutboundAdapter, SseEvent};
+use crate::gateway::model::protocol::{InboundAdapter, OutboundAdapter};
 use crate::gateway::model::stream::collect::collect_generate;
 use bitrouter_ai::types::{Content, Prompt, StreamPart};
+use bitrouter_protocol::conversion::ReportAdmission;
 use futures::stream;
 use serde_json::{Value, json};
 
+use bitrouter_protocol::protocol::SseEvent;
 type TestResult = std::result::Result<(), Box<dyn std::error::Error + Send + Sync>>;
 
 fn prompt() -> Result<Prompt> {
@@ -31,12 +32,12 @@ fn decode(events: Vec<Value>) -> Result<Vec<StreamPart>> {
     Ok(parts)
 }
 fn frame_values(
-    frames: Vec<crate::gateway::model::stream::SseFrame>,
+    frames: Vec<bitrouter_protocol::stream::SseFrame>,
 ) -> std::result::Result<Vec<Value>, serde_json::Error> {
     frames
         .into_iter()
         .filter_map(|frame| match frame {
-            crate::gateway::model::stream::SseFrame::Event { data, .. } => {
+            bitrouter_protocol::stream::SseFrame::Event { data, .. } => {
                 Some(serde_json::from_str(&data))
             }
             _ => None,
@@ -413,11 +414,11 @@ fn ingress_preserves_encrypted_only_reasoning_and_native_array_order() -> TestRe
 
 #[test]
 fn admission_reports_source_locations_without_opaque_material() -> TestResult {
-    use crate::gateway::conversion_report::{
+    use bitrouter_ai::types::ApiProtocol;
+    use bitrouter_protocol::conversion::request_admission;
+    use bitrouter_protocol::conversion_report::{
         ConversionDisposition, ConversionEffect, ConversionLocation, ConversionReason,
     };
-    use crate::gateway::model::conversion::request_admission;
-    use bitrouter_ai::types::ApiProtocol;
     let native = reasoning("rs-report-secret", "visible", json!("opaque-report-secret"));
     let source = ResponsesAdapter.parse_request(json!({"model":"fixture","input":[native.clone(),{"role":"user","content":"between"},native]}))?;
     let original = source.clone();
@@ -477,14 +478,14 @@ fn admission_reports_source_locations_without_opaque_material() -> TestResult {
         assert!(!serialized.to_string().contains("secret"));
         assert!(!format!("{report:?}").contains("visible"));
         assert_eq!(
-            serde_json::from_value::<crate::gateway::conversion_report::ConversionReport>(
+            serde_json::from_value::<bitrouter_protocol::conversion_report::ConversionReport>(
                 serialized
             )?,
             report
         );
         assert!(matches!(
             report.require_admitted(),
-            Err(ModelError::Incompatible { .. })
+            Err(bitrouter_protocol::error::ModelError::Incompatible { .. })
         ));
     }
     assert_eq!(source, original);

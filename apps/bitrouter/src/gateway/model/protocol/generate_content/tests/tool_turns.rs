@@ -1,6 +1,7 @@
 //! Canonical conversion preserves complete tool ownership through source EOF.
 use super::*;
 
+use bitrouter_protocol::protocol::SseEvent;
 fn responses_projection(arguments: &str, item_status: Option<&str>) -> Result<Vec<Value>> {
     let item = json!({"id":"tool_item","type":"function_call","call_id":"call_c",
         "name":"lookup","arguments":arguments,"status":"completed"});
