@@ -2,10 +2,7 @@
 use crate::{
     gateway::{
         error::{BitrouterError, Result},
-        model::{
-            protocol::{StreamEncoder, tenant_adapter_for},
-            stream::SseFrame,
-        },
+        model::protocol::{StreamEncoder, tenant_adapter_for},
         pipeline::execution::{DeliveryPermit, Pipeline, PreparedPipelineStream},
     },
     tenancy::{
@@ -19,6 +16,7 @@ use axum::{
     response::Response,
 };
 use bitrouter_ai::types::ApiProtocol;
+use bitrouter_protocol::stream::SseFrame;
 use futures::StreamExt;
 use std::sync::Arc;
 const CHUNK: usize = 64 * 1024;

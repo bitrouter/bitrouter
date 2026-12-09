@@ -1,9 +1,7 @@
 use super::super::{
-    InboundAdapter, OutboundAdapter, SseEvent, messages::MessagesAdapter,
-    responses::ResponsesAdapter,
+    InboundAdapter, OutboundAdapter, messages::MessagesAdapter, responses::ResponsesAdapter,
 };
 use crate::gateway::http::{AppState, tests::build_router};
-use crate::gateway::model::stream::SseFrame;
 use crate::gateway::model::target::AuthScheme;
 use crate::gateway::pipeline::{
     builder::PipelineBuilder, executor::HttpExecutor, routing::StaticRoutingTable,
@@ -15,6 +13,7 @@ use axum::{
     http::{Request, StatusCode},
 };
 use bitrouter_ai::types::{ApiProtocol, FinishReason, StreamPart};
+use bitrouter_protocol::stream::SseFrame;
 use serde_json::{Value, json};
 use std::{collections::BTreeMap, sync::Arc};
 use tower::ServiceExt;
@@ -23,6 +22,7 @@ use wiremock::{
     matchers::{method, path},
 };
 
+use bitrouter_protocol::protocol::SseEvent;
 const A: &str = r#"{"prompt":"alpha"}"#;
 const B: &str = r#"{"prompt":"beta"}"#;
 
@@ -705,7 +705,7 @@ fn native_responses_rejects_tool_identity_and_completion_contradictions() -> Res
 
 #[test]
 fn responses_snapshot_only_tools_do_not_amplify_the_terminal_wire_batch() -> Result<()> {
-    use crate::gateway::wire::DEFAULT_JSON_LIMIT;
+    use bitrouter_protocol::wire::DEFAULT_JSON_LIMIT;
     let mut decoder = ResponsesAdapter.stream_decoder();
     let mut encoder = ResponsesAdapter.stream_encoder("large-response", "fixture");
     let mut output = Vec::new();
@@ -773,7 +773,7 @@ fn responses_snapshot_only_tools_do_not_amplify_the_terminal_wire_batch() -> Res
 #[test]
 fn chat_turn_boundaries_keep_large_responses_batches_bounded_and_names_stable() -> Result<()> {
     use super::super::chat_completions::ChatCompletionsAdapter;
-    use crate::gateway::wire::DEFAULT_JSON_LIMIT;
+    use bitrouter_protocol::wire::DEFAULT_JSON_LIMIT;
 
     let arguments = format!(r#"{{"blob":"{}"}}"#, "x".repeat(3 * 1024 * 1024));
     let mut decoder = ChatCompletionsAdapter.stream_decoder();
@@ -945,8 +945,8 @@ fn messages_statusless_terminal_snapshot_waits_for_response_outcome() -> Result<
 
 #[test]
 fn nine_mib_projected_close_uses_individually_bounded_sse_events() -> Result<()> {
-    use crate::gateway::wire::DEFAULT_JSON_LIMIT;
     use bitrouter_ai::types::ToolCallBoundary;
+    use bitrouter_protocol::wire::DEFAULT_JSON_LIMIT;
     let args = format!(r#"{{"x":"{}"}}"#, "x".repeat(9 * 1024 * 1024));
     let mut encoder = ResponsesAdapter.stream_encoder("single-large", "fixture");
     encoder.encode(&StreamPart::ToolCallDelta {

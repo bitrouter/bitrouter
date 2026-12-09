@@ -6,6 +6,8 @@
 //! `Finish` closes the merged stream. Keep-alive during tool execution is the
 //! SSE layer's job (a gap in this part stream), not a `StreamPart`.
 
+#[cfg(test)]
+use bitrouter_protocol::protocol::SseEvent;
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -460,7 +462,7 @@ mod tests {
         }
     }
 
-    struct RawMessages(Vec<crate::gateway::model::protocol::SseEvent>);
+    struct RawMessages(Vec<bitrouter_protocol::protocol::SseEvent>);
 
     #[async_trait]
     impl UpstreamStream for RawMessages {
@@ -483,7 +485,6 @@ mod tests {
 
     #[tokio::test]
     async fn duplicate_messages_identity_cannot_execute_router_owned_tool() -> anyhow::Result<()> {
-        use crate::gateway::model::protocol::SseEvent;
         use serde_json::json;
 
         let event = |kind: &str, mut value: serde_json::Value| {

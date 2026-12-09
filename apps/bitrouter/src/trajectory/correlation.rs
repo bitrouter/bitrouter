@@ -1,6 +1,6 @@
-use crate::gateway::model::protocol::responses::decode_gateway_continuation_id;
 use anyhow::Result;
 use bitrouter_ai::types::{ApiProtocol, Prompt};
+use bitrouter_protocol::protocol::responses::decode_gateway_continuation_id;
 use sha2::{Digest, Sha256};
 
 use super::canonical::{CanonicalPromptDigests, Canonicalizer};
@@ -715,7 +715,7 @@ mod tests {
         let runtime_a = runtime_with_key(&db, CorrelationKey::from_bytes(rand::random())?);
         let runtime_b = runtime_with_key(&db, CorrelationKey::from_bytes(rand::random())?);
         let public_continuation_id =
-            crate::gateway::model::protocol::responses::encode_gateway_continuation_id(
+            bitrouter_protocol::protocol::responses::encode_gateway_continuation_id(
                 "request-root",
             )?;
 

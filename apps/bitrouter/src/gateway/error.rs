@@ -13,10 +13,16 @@
 //! protocol-specific projections; provider bad requests preserve the selected
 //! upstream `error` object or string.
 
-use crate::gateway::model::conversion::ReportAdmission;
+use bitrouter_protocol::conversion::ReportAdmission;
 use std::fmt;
 
 use serde::{Deserialize, Serialize};
+
+impl From<bitrouter_protocol::error::ModelError> for BitrouterError {
+    fn from(error: bitrouter_protocol::error::ModelError) -> Self {
+        Self::from(crate::gateway::model::error::ModelError::from(error))
+    }
+}
 
 /// Crate-wide result alias.
 pub type Result<T> = std::result::Result<T, BitrouterError>;
@@ -33,7 +39,7 @@ pub enum BitrouterError {
     #[error("model conversion incompatible")]
     Incompatible {
         /// Content-free model diagnostics, preserved for trusted callers.
-        report: crate::gateway::conversion_report::ConversionReport,
+        report: bitrouter_protocol::conversion_report::ConversionReport,
     },
     /// 400 — malformed request (bad JSON, unknown enum variant, …).
     #[error("bad request: {message}")]
@@ -160,8 +166,8 @@ fn upstream_payload_text(error: &serde_json::Value) -> String {
 
 impl BitrouterError {
     /// Select the safe public presentation before a model codec encodes SSE.
-    pub(crate) fn stream_error(&self) -> crate::gateway::model::stream::StreamError {
-        crate::gateway::model::stream::StreamError {
+    pub(crate) fn stream_error(&self) -> bitrouter_protocol::stream::StreamError {
+        bitrouter_protocol::stream::StreamError {
             message: self.public_message(),
             error_type: self.error_type().to_owned(),
             code: self.error_code().to_owned(),

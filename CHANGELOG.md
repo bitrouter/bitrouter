@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Embeddable protocol codecs.** `bitrouter-protocol` exposes the gateway's
+  Chat Completions, Responses and Messages request/response conversion,
+  rendering, admission diagnostics and streaming state machines. Core uses
+  the same implementation. HTTP transport, authentication, routing and billing
+  remain outside the protocol crate; existing wire behavior is preserved.
+
 ### Changed
 
 - **Control `beta.2`.** The Control contract moves to `control/1.0.0-beta.2`

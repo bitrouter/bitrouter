@@ -114,10 +114,9 @@ async fn rootless_image_output_hook_change_denies_publication_but_keeps_provider
             // test hook installed before registration; no synthetic proof is fed
             // to the continuation API. HTTP ingress parsing itself is separate.
             let mut stream = pipeline.clone().execute_stream(request).await?;
-            let public =
-                crate::gateway::model::protocol::responses::encode_gateway_continuation_id(
-                    &request_id,
-                )?;
+            let public = bitrouter_protocol::protocol::responses::encode_gateway_continuation_id(
+                &request_id,
+            )?;
             let mut text = String::new();
             let mut failed = false;
             let mut finished = false;

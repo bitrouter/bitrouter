@@ -2,7 +2,6 @@
 
 use super::conversion::{adapters, prompt, refusal};
 
-use crate::gateway::conversion_report::{ConversionEffect, ConversionLocation, ConversionReason};
 use crate::gateway::model::protocol::chat_completions::ChatCompletionsAdapter;
 use crate::gateway::model::protocol::messages::MessagesAdapter;
 use crate::gateway::model::protocol::responses::ResponsesAdapter;
@@ -10,6 +9,9 @@ use crate::gateway::model::protocol::{InboundAdapter, OutboundAdapter};
 use bitrouter_ai::types::{
     ApiProtocol, Content, DataContent, Message, Prompt, ProviderMetadata, ResponseFormat, Role,
     Tool, ToolResultOutput,
+};
+use bitrouter_protocol::conversion_report::{
+    ConversionEffect, ConversionLocation, ConversionReason,
 };
 use serde_json::{Value, json};
 

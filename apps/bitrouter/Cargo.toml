@@ -84,6 +84,7 @@ process-wrap = { workspace = true, optional = true, features = ["tokio1", "proce
 rmcp = { workspace = true, optional = true }
 regex.workspace = true
 bitrouter-guardrails = { workspace = true, optional = true }
+bitrouter-protocol.workspace = true
 bitrouter-ai = { workspace = true, features = ["schema"] }
 chrono.workspace = true
 sha2.workspace = true

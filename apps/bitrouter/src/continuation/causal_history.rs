@@ -52,15 +52,12 @@ fn has_complete_visible_causal_history(prompt: &Prompt) -> bool {
 
 pub(super) fn authenticated_visible_causal_prefix(
     prompt: &Prompt,
-    expected: &crate::gateway::model::protocol::responses::CausalPrefixCommitment,
+    expected: &bitrouter_protocol::protocol::responses::CausalPrefixCommitment,
 ) -> Option<usize> {
     if !has_complete_visible_causal_history(prompt) {
         return None;
     }
-    crate::gateway::model::protocol::responses::find_unique_causal_prefix(
-        &prompt.messages,
-        expected,
-    )
+    bitrouter_protocol::protocol::responses::find_unique_causal_prefix(&prompt.messages, expected)
 }
 
 #[cfg(test)]

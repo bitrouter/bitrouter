@@ -1,6 +1,6 @@
 //! The `language_model` flight pipeline plus its interleaved StreamHook stage.
 
-use crate::gateway::model::conversion::ReportAdmission;
+use bitrouter_protocol::conversion::ReportAdmission;
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
@@ -1772,7 +1772,7 @@ impl Pipeline {
             .flat_map(|prompt| &prompt.messages)
             .flat_map(|message| &message.content)
         {
-            crate::gateway::model::protocol::responses::validate_reasoning_projection(content)
+            bitrouter_protocol::protocol::responses::validate_reasoning_projection(content)
                 .map_err(BitrouterError::bad_request)?;
         }
         let runner = self.request_checker_runner.as_ref();
@@ -2125,7 +2125,7 @@ impl Pipeline {
     ) -> Result<ExecutionResult> {
         let mut errors = Vec::new();
         #[cfg(feature = "server-tools")]
-        let mut excluded = crate::gateway::conversion_report::ConversionReport::default();
+        let mut excluded = bitrouter_protocol::conversion_report::ConversionReport::default();
         for (attempt_index, target) in chain.iter().enumerate() {
             if target.api_protocol.operation() != ctx.operation() {
                 continue;
@@ -2247,7 +2247,7 @@ impl Pipeline {
         ctx: &PipelineContext,
     ) -> Result<ControlledExecution> {
         let mut errors = Vec::new();
-        let mut excluded = crate::gateway::conversion_report::ConversionReport::default();
+        let mut excluded = bitrouter_protocol::conversion_report::ConversionReport::default();
         let mut dispatched = 0;
         for (attempt_index, target) in chain.iter().enumerate() {
             if !self
@@ -2366,7 +2366,7 @@ impl Pipeline {
         ctx: &PipelineContext,
     ) -> Result<StreamingExecution> {
         let mut errors = Vec::new();
-        let mut excluded = crate::gateway::conversion_report::ConversionReport::default();
+        let mut excluded = bitrouter_protocol::conversion_report::ConversionReport::default();
         for (attempt_index, target) in chain.iter().enumerate() {
             let admitted = self
                 .admit_candidate(
@@ -2468,7 +2468,7 @@ impl Pipeline {
         prompt: &Prompt,
         stream: bool,
         ctx: &PipelineContext,
-        excluded: &mut crate::gateway::conversion_report::ConversionReport,
+        excluded: &mut bitrouter_protocol::conversion_report::ConversionReport,
     ) -> Result<bool> {
         let assessment = super::executor::tenancy::prepare_google_chat(target, ctx)
             .await
@@ -2489,10 +2489,10 @@ impl Pipeline {
 
     async fn admit_assessment(
         &self,
-        assessment: Result<crate::gateway::conversion_report::ConversionReport>,
+        assessment: Result<bitrouter_protocol::conversion_report::ConversionReport>,
         target: &RoutingTarget,
         ctx: &PipelineContext,
-        excluded: &mut crate::gateway::conversion_report::ConversionReport,
+        excluded: &mut bitrouter_protocol::conversion_report::ConversionReport,
     ) -> Result<bool> {
         match assessment {
             Ok(report) => {
