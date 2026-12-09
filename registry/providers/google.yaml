@@ -975,12 +975,12 @@
           "pricing": {
             "currency": "USD",
             "input_tokens": {
-              "cache_read": 0.1,
-              "no_cache": 2
+              "cache_read": 0.2,
+              "no_cache": 4
             },
             "kind": "token",
             "output_tokens": {
-              "text": 10
+              "text": 20
             }
           },
           "protocol": "chat_completions",
@@ -1005,18 +1005,55 @@
         "scope": "account",
         "source_url": "https://generativelanguage.googleapis.com/v1beta/models"
       },
+      "canonical_id": "google/gemini-4-carbon",
       "description": "Gemini 4 Carbon",
-      "interfaces": [],
+      "interfaces": [
+        {
+          "base_url": "https://generativelanguage.googleapis.com/v1beta/openai",
+          "capabilities": [
+            "reasoning",
+            "tools",
+            "image_input",
+            "structured_outputs"
+          ],
+          "compatibility": {
+            "google_extensions": true,
+            "supports_store": false
+          },
+          "operation": "generation",
+          "pricing": {
+            "currency": "USD",
+            "input_tokens": {
+              "cache_read": 0.2,
+              "no_cache": 4
+            },
+            "kind": "token",
+            "output_tokens": {
+              "text": 20
+            }
+          },
+          "protocol": "chat_completions",
+          "rate_limits": {
+            "requests_per_minute": 60
+          },
+          "reasoning_effort": {
+            "default": "medium",
+            "levels": [
+              "low",
+              "medium",
+              "high"
+            ]
+          }
+        }
+      ],
       "name": "Gemini 4 Carbon",
       "provider_model_id": "gemini-4-carbon",
       "status": "active",
       "sync": {
         "field_owners": {
           "/description": "catalog",
-          "/name": "catalog",
-          "/status": "catalog"
-        },
-        "owner": "catalog"
+          "/name": "catalog"
+        }
       }
     },
     {
