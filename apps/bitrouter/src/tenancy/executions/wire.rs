@@ -1,5 +1,5 @@
 //! Bounded and versioned input before the writer can claim an execution.
-use axum::http::{HeaderMap, header};
+use axum::http::{HeaderMap, HeaderValue, header};
 use bitrouter_ai::executions::{CancelRequest, FenceRequest, Protocol, Routing, Submission};
 use chrono::{DateTime, Utc};
 
@@ -61,12 +61,48 @@ pub(super) fn cancel(body: &[u8]) -> Result<CancelRequest, Invalid> {
 #[error("invalid execution envelope")]
 pub(super) struct Invalid;
 
+/// Anthropic betas that only change how a request is generated or streamed.
+/// Any other value is dropped, not refused: harnesses such as Claude Code
+/// send profile and provider-feature betas on every request. A beta that
+/// enables a provider-side feature (the Files API, MCP, code execution, web
+/// fetch) or a differently priced mode never reaches the shared upstream
+/// account; the body checks refuse the members and tools that would need it.
+const FORWARDED_BETAS: [&str; 11] = [
+    "interleaved-thinking-2025-05-14",
+    "fine-grained-tool-streaming-2025-05-14",
+    "token-efficient-tools-2025-02-19",
+    "output-128k-2025-02-19",
+    "prompt-caching-2024-07-31",
+    "context-management-2025-06-27",
+    "structured-outputs-2025-11-13",
+    "effort-2025-11-24",
+    "computer-use-2024-10-22",
+    "computer-use-2025-01-24",
+    "computer-use-2025-11-24",
+];
+
+/// The request identity keeps the raw `anthropic-beta` values; only the
+/// forwarded copy is filtered, so a later allowlist change cannot change the
+/// identity of an admitted execution.
 pub(super) fn native_headers(headers: &HeaderMap, protocol: Protocol) -> HeaderMap {
     let mut result = HeaderMap::new();
     if protocol == Protocol::Messages {
-        for name in ["anthropic-version", "anthropic-beta"] {
-            for value in headers.get_all(name) {
-                result.append(name, value.clone());
+        for value in headers.get_all("anthropic-version") {
+            result.append("anthropic-version", value.clone());
+        }
+        for value in headers.get_all("anthropic-beta") {
+            let betas = value
+                .to_str()
+                .unwrap_or_default()
+                .split(',')
+                .map(str::trim)
+                .filter(|beta| FORWARDED_BETAS.contains(beta))
+                .collect::<Vec<_>>()
+                .join(",");
+            if let Ok(value) = HeaderValue::from_str(&betas)
+                && !betas.is_empty()
+            {
+                result.append("anthropic-beta", value);
             }
         }
     }
@@ -157,6 +193,57 @@ mod tests {
     use super::*;
 
     #[test]
+    fn forwards_only_allowlisted_betas_and_keeps_raw_identity() -> anyhow::Result<()> {
+        let body = br#"{"spec_version":"executions/1.0.0-beta.3","input":{"protocol":"messages","body":{"model":"m"}}}"#;
+        let mut claude_code = HeaderMap::new();
+        claude_code.insert("anthropic-version", "2023-06-01".parse()?);
+        claude_code.append(
+            "anthropic-beta",
+            "claude-code-20250219,context-management-2025-06-27".parse()?,
+        );
+        claude_code.append(
+            "anthropic-beta",
+            " interleaved-thinking-2025-05-14 ".parse()?,
+        );
+        let forwarded = native_headers(&claude_code, Protocol::Messages);
+        assert_eq!(
+            forwarded
+                .get_all("anthropic-beta")
+                .iter()
+                .collect::<Vec<_>>(),
+            [
+                "context-management-2025-06-27",
+                "interleaved-thinking-2025-05-14"
+            ]
+        );
+        assert_eq!(forwarded.get_all("anthropic-version").iter().count(), 1);
+
+        let mut dropped = HeaderMap::new();
+        dropped.insert(
+            "anthropic-beta",
+            "files-api-2025-04-14,context-1m-2025-08-07".parse()?,
+        );
+        assert!(native_headers(&dropped, Protocol::Messages).is_empty());
+        assert!(native_headers(&claude_code, Protocol::Responses).is_empty());
+
+        // Identity keeps the raw values: a dropped beta still distinguishes
+        // two submissions.
+        let mut filtered = HeaderMap::new();
+        filtered.insert("anthropic-version", "2023-06-01".parse()?);
+        filtered.insert(
+            "anthropic-beta",
+            "context-management-2025-06-27,interleaved-thinking-2025-05-14".parse()?,
+        );
+        let identity = |headers: &HeaderMap| -> anyhow::Result<Fingerprint> {
+            Ok(submission(body, headers)
+                .map_err(|_| anyhow::anyhow!("invalid submission"))?
+                .fingerprint)
+        };
+        assert_ne!(identity(&claude_code)?, identity(&filtered)?);
+        Ok(())
+    }
+
+    #[test]
     fn equivalent_upgrade_reuses_the_persisted_beta_one_hash() -> anyhow::Result<()> {
         // Frozen by the beta.1 encoder for the original admitted request, and
         // reused unchanged by beta.2 admissions.
@@ -205,7 +292,7 @@ mod tests {
     #[test]
     fn preserves_original_body_and_checks_the_closed_envelope() -> anyhow::Result<()> {
         let mut headers = HeaderMap::new();
-        headers.append("anthropic-beta", "native".parse()?);
+        headers.append("anthropic-beta", "interleaved-thinking-2025-05-14".parse()?);
         headers.append("authorization", "Bearer ignored-here".parse()?);
         let body = br#"{
           "spec_version":"executions/1.0.0-beta.3",

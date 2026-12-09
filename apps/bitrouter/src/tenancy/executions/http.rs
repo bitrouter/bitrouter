@@ -123,6 +123,17 @@ fn retired() -> Rejection {
     )
 }
 
+/// Provider-executed tools, provider file references and provider extensions run
+/// and bill inside the upstream account. Core refuses them on the shared
+/// credential it dispatches executions with.
+fn provider_side() -> Rejection {
+    Rejection(
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "unsupported_input",
+        "Provider-executed tools, provider file references and provider extensions need a tenant-owned (BYOK) provider credential.",
+    )
+}
+
 fn expired() -> Rejection {
     Rejection(
         StatusCode::CONFLICT,
@@ -293,7 +304,6 @@ async fn submit(
             .next()
             .is_some_and(|value| value.to_str().ok().map(str::trim) != Some("2023-06-01"))
             || versions.next().is_some()
-            || !betas_forwarded(&headers)
         {
             return Err(ErrorCode::CapabilityMismatch.into());
         }
@@ -322,9 +332,11 @@ async fn submit(
     if value
         .get("background")
         .is_some_and(|background| !background.is_null() && background.as_bool() != Some(false))
-        || !members_forwarded(protocol, &value)
     {
         return Err(ErrorCode::CapabilityMismatch.into());
+    }
+    if !members_forwarded(protocol, &value) {
+        return Err(provider_side());
     }
     let input = crate::gateway::http::parse_input(&inbound, value).map_err(|_| {
         Rejection(
@@ -337,7 +349,7 @@ async fn submit(
         && (!prompt.tools.iter().all(client_tool)
             || crate::gateway::pipeline::file_reference::carries_provider_file(prompt))
     {
-        return Err(ErrorCode::CapabilityMismatch.into());
+        return Err(provider_side());
     }
     let execution = match service.admit_http_input(binding, &input, &inbound).await {
         Ok(execution) => execution,
@@ -708,29 +720,43 @@ fn is_json(headers: &HeaderMap) -> bool {
 }
 
 /// Only tools the caller executes are forwarded: function tools, Responses
-/// `custom`, `local_shell`, `shell`, `apply_patch` and `computer_use_preview`,
-/// and Messages `bash_*`, `text_editor_*` and `computer_*`. Any other
-/// provider-defined tool (web search, code execution, file search, image
-/// generation, MCP and the like) runs and bills inside the shared upstream
-/// account, outside what the receipt records, and can resolve another tenant's
-/// provider objects.
+/// `custom`, `local_shell`, `apply_patch`, `computer` and
+/// `computer_use_preview`, a Responses `shell` whose `environment` is
+/// `local`, and Messages `bash_*`, `text_editor_*`, `computer_*`, `memory_*`
+/// and `browser_toolset_*`. Any other provider-defined tool (web search, code
+/// execution, a hosted shell container, file search, image generation, MCP
+/// and the like) runs and bills inside the upstream account, outside what the
+/// receipt records, and can resolve another tenant's provider objects.
 fn client_tool(tool: &bitrouter_ai::types::Tool) -> bool {
     match tool {
         bitrouter_ai::types::Tool::Function { .. } => true,
-        bitrouter_ai::types::Tool::ProviderDefined { id, .. } => {
+        bitrouter_ai::types::Tool::ProviderDefined { id, args, .. } => {
             if let Some(kind) = id.strip_prefix("openai.") {
-                [
-                    "custom",
-                    "local_shell",
-                    "shell",
-                    "apply_patch",
-                    "computer_use_preview",
-                ]
-                .contains(&kind)
+                // OpenAI does not document where an `environment`-less shell
+                // runs, so only an explicit local environment is forwarded.
+                (kind == "shell"
+                    && args
+                        .pointer("/environment/type")
+                        .and_then(serde_json::Value::as_str)
+                        == Some("local"))
+                    || [
+                        "custom",
+                        "local_shell",
+                        "apply_patch",
+                        "computer",
+                        "computer_use_preview",
+                    ]
+                    .contains(&kind)
             } else if let Some(kind) = id.strip_prefix("anthropic.") {
-                ["bash_", "text_editor_", "computer_"]
-                    .iter()
-                    .any(|prefix| kind.starts_with(prefix))
+                [
+                    "bash_",
+                    "text_editor_",
+                    "computer_",
+                    "memory_",
+                    "browser_toolset_",
+                ]
+                .iter()
+                .any(|prefix| kind.starts_with(prefix))
             } else {
                 false
             }
@@ -805,6 +831,7 @@ fn members_forwarded(
             "parallel_tool_calls",
             "user",
             "metadata",
+            "client_metadata",
             "safety_identifier",
             "prompt_cache_key",
         ],
@@ -820,6 +847,7 @@ fn members_forwarded(
             "top_k",
             "stop_sequences",
             "thinking",
+            "context_management",
             "output_config",
             "output_format",
             "cache_control",
@@ -831,28 +859,5 @@ fn members_forwarded(
         members
             .keys()
             .all(|member| allowed.contains(&member.as_str()))
-    })
-}
-
-/// Anthropic betas that only change how a request is generated or streamed.
-/// A beta that turns on a provider-side feature (the Files API, MCP, code
-/// execution, web fetch) or a differently priced mode is refused.
-fn betas_forwarded(headers: &HeaderMap) -> bool {
-    const ALLOWED: [&str; 7] = [
-        "interleaved-thinking-2025-05-14",
-        "fine-grained-tool-streaming-2025-05-14",
-        "token-efficient-tools-2025-02-19",
-        "output-128k-2025-02-19",
-        "prompt-caching-2024-07-31",
-        "computer-use-2024-10-22",
-        "computer-use-2025-01-24",
-    ];
-    headers.get_all("anthropic-beta").iter().all(|value| {
-        value.to_str().is_ok_and(|value| {
-            value
-                .split(',')
-                .map(str::trim)
-                .all(|beta| ALLOWED.contains(&beta))
-        })
     })
 }
