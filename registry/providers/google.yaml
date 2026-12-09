@@ -975,12 +975,12 @@
           "pricing": {
             "currency": "USD",
             "input_tokens": {
-              "cache_read": 0.1,
-              "no_cache": 2
+              "cache_read": 0.2,
+              "no_cache": 4
             },
             "kind": "token",
             "output_tokens": {
-              "text": 10
+              "text": 20
             }
           },
           "protocol": "chat_completions",
@@ -1001,13 +1001,50 @@
     },
     {
       "provider_model_id": "gemini-4-carbon",
-      "interfaces": [],
+      "canonical_id": "google/gemini-4-carbon",
+      "interfaces": [
+        {
+          "base_url": "https://generativelanguage.googleapis.com/v1beta/openai",
+          "capabilities": [
+            "reasoning",
+            "tools",
+            "image_input",
+            "structured_outputs"
+          ],
+          "compatibility": {
+            "google_extensions": true,
+            "supports_store": false
+          },
+          "operation": "generation",
+          "pricing": {
+            "currency": "USD",
+            "input_tokens": {
+              "cache_read": 0.2,
+              "no_cache": 4
+            },
+            "kind": "token",
+            "output_tokens": {
+              "text": 20
+            }
+          },
+          "protocol": "chat_completions",
+          "rate_limits": {
+            "requests_per_minute": 60
+          },
+          "reasoning_effort": {
+            "default": "medium",
+            "levels": [
+              "low",
+              "medium",
+              "high"
+            ]
+          }
+        }
+      ],
       "sync": {
-        "owner": "catalog",
         "field_owners": {
           "/description": "catalog",
-          "/name": "catalog",
-          "/status": "catalog"
+          "/name": "catalog"
         }
       },
       "description": "Gemini 4 Carbon",
