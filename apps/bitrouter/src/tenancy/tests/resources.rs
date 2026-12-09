@@ -1199,3 +1199,45 @@ async fn execute_published_deployment(
     ensure!(persisted.state == State::Succeeded && persisted.receipt.as_ref() == Some(&receipt));
     Ok(())
 }
+
+#[tokio::test]
+async fn a_stored_recovery_reader_survives_restart_validation() -> Result<()> {
+    use bitrouter_ai::tenancy::authority::{AuditReaderCreate, Permission};
+    let mut fixture = keyed_fixture().await?;
+    let reader = issued(
+        fixture
+            .service
+            .execute(
+                fixture.operator.clone(),
+                crate::tenancy::command::Command::AuditReader(
+                    fixture.tenant.clone(),
+                    AuditReaderCreate {
+                        operation_id: "recovery-reader".try_into()?,
+                        principal_id: fixture.principal.clone(),
+                        expected_authority_revision: fixture
+                            .service
+                            .current()
+                            .map_err(failure)?
+                            .revision,
+                        expires_at: expiry()?,
+                        installation_id: fixture.installation.clone(),
+                        recovery: true,
+                    },
+                ),
+            )
+            .await
+            .map_err(failure)?,
+    )?;
+    // Startup validates every retained credential, including this reader.
+    restart(&mut fixture).await?;
+    let credential = crate::tenancy::store::directory::credential_in(
+        &fixture.db,
+        &reader.credential_id,
+        fixture.service.authority.load_budget(),
+    )
+    .await?
+    .context("recovery reader after restart")?;
+    ensure!(credential.audit_reader && credential.permissions == [Permission::ExecutionRecover]);
+    fixture.service.shutdown().await?;
+    Ok(())
+}

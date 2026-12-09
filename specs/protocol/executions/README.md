@@ -64,6 +64,34 @@ policy use additionally requires a current execution grant on those resources.
 A known ID, cursor or deployment reference grants no access. An audit reader
 can be delegated access to a specific owner's facts. Each read credential must
 resolve to exactly one owner namespace for these paths; refuse ambiguous scope.
+
+**Delegated recovery.** An installation administrator issues an audit-reader
+access credential (Control `{"kind":"audit_reader"}`) for one tenant and the
+submitting `principal_id`. That credential resolves to exactly that owner
+namespace and reads the status of its executions by ID. Only a reader issued
+with `"recovery": true` also fences them, and it holds the
+`execution.recover` permission. A reader issued without it, the default,
+gets `403` for a fence. No reader can submit. A read of another principal's ID
+returns `404`, because it resolves in the reader's own namespace. A fence of
+such an ID also acts only on that namespace, where the ID is unused, so it
+returns `200` with a `fenced` view and the other principal's execution is
+unaffected. Its authority does not depend on the owner's other credentials or on
+the tenant lifecycle. It keeps working after the submitting credential is
+revoked and while the tenant is `suspended` or `deleting`, so a service can
+settle outstanding work for an owner it is shutting off. The administrator
+can issue the reader before or after suspending the tenant. A fence by the reader
+has the ordinary fence semantics: it prevents a first admission that has not
+happened and otherwise returns the original state. Revoking or expiring the
+reader ends the delegation. Bound credentials keep the ordinary rules:
+fencing needs current submit authority, and a revoked credential or inactive
+tenant is refused.
+
+A fence writes a permanent claim, so a recovery reader could fence unused IDs
+that the owner later submits, and each fence uses storage reserved for
+maintenance. Issue recovery readers only to the service that settles the
+owner's work, not to an outside auditor. Core does not limit how many fences a
+recovery reader writes; that risk is accepted because only an installation
+administrator can issue one.
 The feed applies the same boundary as per-ID reads, so two principals' locally
 identical IDs cannot collide in a page. Clients cannot set the owner in the body.
 
@@ -544,4 +572,4 @@ error status nor a missing terminal event grants permission to submit a second I
 
 Project ID: `executions`
 
-Coverage: [native transport extraction and recovery](../../../apps/bitrouter/src/gateway/pipeline/executor/executions/tests.rs), [HTTP SDK contract](../../../crates/bitrouter-sdk/tests/executions_http.rs), [admission fingerprint compatibility](../../../apps/bitrouter/src/tenancy/executions/wire.rs), [gateway delivery and restart recovery](../../../apps/bitrouter/src/tenancy/tests/execution/receipts/named.rs), [output and failure evidence with pre-upgrade recovery](../../../apps/bitrouter/src/tenancy/tests/execution/receipts/named/attribution.rs), [forwarded client tools](../../../apps/bitrouter/src/tenancy/tests/execution/receipts/named/tools.rs), [beta.3 usage counts](../../../apps/bitrouter/src/tenancy/tests/execution/receipts/named/usage.rs), [usage count consistency](../../../apps/bitrouter/src/tenancy/executions/projection.rs), [caller cancel](../../../apps/bitrouter/src/tenancy/tests/execution/receipts/named/cancel.rs), and [a Control-published singleton target](../../../apps/bitrouter/src/tenancy/tests/resources/pinned_attribution.rs).
+Coverage: [native transport extraction and recovery](../../../apps/bitrouter/src/gateway/pipeline/executor/executions/tests.rs), [HTTP SDK contract](../../../crates/bitrouter-sdk/tests/executions_http.rs), [admission fingerprint compatibility](../../../apps/bitrouter/src/tenancy/executions/wire.rs), [gateway delivery and restart recovery](../../../apps/bitrouter/src/tenancy/tests/execution/receipts/named.rs), [output and failure evidence with pre-upgrade recovery](../../../apps/bitrouter/src/tenancy/tests/execution/receipts/named/attribution.rs), [forwarded client tools](../../../apps/bitrouter/src/tenancy/tests/execution/receipts/named/tools.rs), [beta.3 usage counts](../../../apps/bitrouter/src/tenancy/tests/execution/receipts/named/usage.rs), [usage count consistency](../../../apps/bitrouter/src/tenancy/executions/projection.rs), [caller cancel](../../../apps/bitrouter/src/tenancy/tests/execution/receipts/named/cancel.rs), [delegated recovery by an audit reader](../../../apps/bitrouter/src/tenancy/tests/execution/receipts/named/delegated.rs), and [a Control-published singleton target](../../../apps/bitrouter/src/tenancy/tests/resources/pinned_attribution.rs).

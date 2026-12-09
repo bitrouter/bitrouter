@@ -3,7 +3,7 @@
 use super::*;
 use crate::tenancy::model::AuthorityClass;
 use anyhow::Context;
-use bitrouter_ai::tenancy::identity::Digest;
+use bitrouter_ai::tenancy::{authority::Permission, identity::Digest};
 use sea_orm::{
     DatabaseBackend,
     sea_query::{Order, SelectStatement},
@@ -308,7 +308,11 @@ pub(super) async fn validate_directory_in(
             );
             if credential.audit_reader {
                 ensure!(
-                    credential.binding.is_none() && credential.permissions.is_empty(),
+                    credential.binding.is_none()
+                        && credential
+                            .permissions
+                            .iter()
+                            .all(|permission| *permission == Permission::ExecutionRecover),
                     "invalid audit-reader grant"
                 );
             } else {

@@ -3,7 +3,10 @@
 use super::{Binding, Credential, Principal, Tenant, enum_from, json_from, string};
 use crate::tenancy::model::{Deadline, ManagedBy};
 use anyhow::{Result, ensure};
-use bitrouter_ai::tenancy::{authority::GrantScope, validation::Validate};
+use bitrouter_ai::tenancy::{
+    authority::{GrantScope, Permission},
+    validation::Validate,
+};
 use sea_orm::QueryResult;
 
 pub(super) fn tenant_from(row: &QueryResult) -> Result<Tenant> {
@@ -83,7 +86,11 @@ pub(super) fn credential_from(row: &QueryResult) -> Result<Credential> {
     let binding: Option<String> = row.try_get("", "binding_id")?;
     ensure!(
         if audit_reader {
-            binding.is_none() && permissions.is_empty()
+            // A reader holds no grant beyond the opt-in recovery fence.
+            binding.is_none()
+                && permissions
+                    .iter()
+                    .all(|permission| *permission == Permission::ExecutionRecover)
         } else {
             binding.is_some() && !permissions.is_empty()
         },

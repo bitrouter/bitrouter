@@ -75,6 +75,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `platform_fault`, never `caller_cancelled`, and receipts committed before
   this change, which recorded Core-side cancels as `caller_cancelled`, read as
   `platform_fault`. [Executions](specs/protocol/executions/README.md#caller-cancel)
+- **Delegated Executions recovery.** An audit reader issued for the submitting
+  principal with `"recovery": true` can fence that principal's executions as
+  well as read them, including after the submitting credential is revoked or
+  the tenant is suspended or deleting. Readers issued without it, the default,
+  only read, and no reader submits. A recovery reader holds the new
+  `execution.recover` permission. Its fences are not capped, so issue it only
+  to the service that settles the owner's work. A gateway that has stored a
+  recovery reader cannot be downgraded to a binary that predates it.
+  [Executions](specs/protocol/executions/README.md#operations-and-authority)
 
 ## [1.0.0-beta.2]
 

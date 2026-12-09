@@ -489,7 +489,8 @@
         "credential.manage",
         "binding.manage",
         "credential.issue",
-        "receipt.read"
+        "receipt.read",
+        "execution.recover"
       ]
     },
     "CredentialState": {

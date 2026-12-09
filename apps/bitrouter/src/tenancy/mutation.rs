@@ -603,7 +603,12 @@ pub(super) fn apply(
                     principal: input.principal_id.clone(),
                     binding: None,
                     audit_reader: true,
-                    permissions: Vec::new(),
+                    // Recovery is opt-in at issuance: a plain reader only reads.
+                    permissions: if input.recovery {
+                        vec![Permission::ExecutionRecover]
+                    } else {
+                        Vec::new()
+                    },
                     scope: tenant_scope(),
                     expires,
                 },
