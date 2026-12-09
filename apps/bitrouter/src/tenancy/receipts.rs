@@ -42,8 +42,12 @@ pub(in crate::tenancy) fn authorize_read(
     if credential.audit_reader {
         // Audit authority is separately provisioned by the installation operator.
         // No lifecycle bypass is granted to an ordinary ReceiptRead permission.
+        // Its only possible grant is the opt-in recovery fence.
         if credential.binding.is_none()
-            && credential.permissions.is_empty()
+            && credential
+                .permissions
+                .iter()
+                .all(|permission| *permission == Permission::ExecutionRecover)
             && matches!(&credential.scope,GrantScope::Tenant{operator_pools} if operator_pools.is_empty())
         {
             return Ok(());

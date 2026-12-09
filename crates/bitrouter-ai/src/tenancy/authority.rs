@@ -361,6 +361,11 @@ impl Validate for BindingPut {
 impl Validate for CredentialCreate {
     fn validate(&self) -> Result<(), ValidationError> {
         unique(&self.permissions, 1, 10)?;
+        // Recovery belongs only to audit readers issued with it.
+        require(
+            !self.permissions.contains(&Permission::ExecutionRecover),
+            "bound credential recovery permission",
+        )?;
         self.scope.validate()
     }
 }
