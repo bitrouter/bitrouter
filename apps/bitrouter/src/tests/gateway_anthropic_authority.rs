@@ -40,6 +40,7 @@ impl RequiredFinalizer for Capture {
 
 fn target(key: &str) -> RoutingTarget {
     RoutingTarget {
+        executions: None,
         registry: None,
         provider_name: PROVIDER_ID.into(),
         service_id: "claude-opus-4-7".into(),

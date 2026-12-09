@@ -188,18 +188,18 @@ impl ContinuationKey {
             crate::gateway::model::target::AuthScheme::Bearer => "bearer",
         };
         let credential_authority = hex::encode(credential_authority.credential().proof_bytes());
-        let digest = hmac_bytes(
-            &self.secret,
-            TARGET_FINGERPRINT_DOMAIN,
-            &[
-                target.provider_name.as_str(),
-                account,
-                protocol.as_str(),
-                api_base,
-                auth_scheme,
-                credential_authority.as_str(),
-            ],
-        )?;
+        let mut fields = vec![
+            target.provider_name.as_str(),
+            account,
+            protocol.as_str(),
+            api_base,
+            auth_scheme,
+            credential_authority.as_str(),
+        ];
+        if let Some(config) = &target.executions {
+            fields.extend(["executions", config.deployment.as_deref().unwrap_or("")]);
+        }
+        let digest = hmac_bytes(&self.secret, TARGET_FINGERPRINT_DOMAIN, &fields)?;
         Ok(format!("continuation-target-{}", hex::encode(digest)))
     }
 }
@@ -3006,6 +3006,7 @@ mod tests {
 
     pub(super) fn target(api_key: &str) -> RoutingTarget {
         RoutingTarget {
+            executions: None,
             registry: None,
             provider_name: "openai".into(),
             service_id: "gpt-5".into(),

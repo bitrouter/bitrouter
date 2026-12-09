@@ -2564,6 +2564,16 @@ impl Pipeline {
         err: &BitrouterError,
         target: &RoutingTarget,
     ) -> FallbackDecision {
+        // Never replace an ambiguous remote execution with a second physical generation.
+        if target.executions.as_ref().is_some_and(|mode| {
+            mode.deployment.is_some()
+                || ctx
+                    .extension::<super::executor::executions::RemoteExecutionId>()
+                    .and_then(|state| state.get())
+                    .is_some()
+        }) {
+            return FallbackDecision::Fail(err.clone());
+        }
         // A provider file reference resolves only at the dispatched account.
         if ctx
             .extension::<super::file_reference::SingleDispatch>()
@@ -2892,6 +2902,7 @@ mod policy_effort_target_tests {
 
     fn target(name: &str, levels: Option<Vec<ReasoningEffort>>) -> RoutingTarget {
         RoutingTarget {
+            executions: None,
             registry: None,
             provider_name: name.to_string(),
             service_id: "model".to_string(),

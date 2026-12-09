@@ -794,8 +794,8 @@ pub struct ProviderConfig {
     #[serde(skip)]
     #[schemars(skip)]
     pub registry: Option<registry_json::Value>,
-    /// Upstream API base URL.
-    pub api_base: String,
+    /// Native provider URL, or an Executions endpoint with an optional remote deployment.
+    pub api_base: ProviderBase,
     /// Upstream API key (often a `${VAR}` reference).
     pub api_key: String,
     /// Credential presentation for Messages-compatible providers. Omission uses
@@ -954,6 +954,91 @@ pub enum AccountStrategy {
     Balance,
 }
 
+/// The map form is intentionally incompatible with legacy string-only readers:
+/// loading it must never silently switch a pinned route back to native HTTP.
+#[derive(Clone, Debug, Deserialize, schemars::JsonSchema)]
+#[serde(untagged, deny_unknown_fields)]
+pub enum ProviderBase {
+    Native(String),
+    Executions {
+        executions: String,
+        #[serde(default)]
+        deployment: Option<String>,
+    },
+}
+
+impl ProviderBase {
+    pub fn as_str(&self) -> &str {
+        match self {
+            Self::Native(url)
+            | Self::Executions {
+                executions: url, ..
+            } => url,
+        }
+    }
+
+    pub(crate) fn executions(&self) -> Option<ExecutionsUpstream> {
+        match self {
+            Self::Native(_) => None,
+            Self::Executions { deployment, .. } => Some(ExecutionsUpstream {
+                deployment: deployment.clone(),
+            }),
+        }
+    }
+
+    /// Preserve the selected transport when projecting a protocol-specific endpoint.
+    pub(crate) fn set_url(&mut self, url: String) {
+        match self {
+            Self::Native(base)
+            | Self::Executions {
+                executions: base, ..
+            } => *base = url,
+        }
+    }
+}
+
+impl std::ops::Deref for ProviderBase {
+    type Target = str;
+    fn deref(&self) -> &str {
+        self.as_str()
+    }
+}
+impl From<String> for ProviderBase {
+    fn from(url: String) -> Self {
+        Self::Native(url)
+    }
+}
+impl From<&str> for ProviderBase {
+    fn from(url: &str) -> Self {
+        Self::Native(url.into())
+    }
+}
+
+/// Execute one selected provider hop using its remote Core tenant credential.
+#[derive(
+    Debug, Clone, Default, PartialEq, Eq, serde::Serialize, Deserialize, schemars::JsonSchema,
+)]
+#[serde(deny_unknown_fields)]
+pub struct ExecutionsUpstream {
+    /// Immutable deployment published by the remote Core. Omit to use its active model route.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub deployment: Option<String>,
+}
+
+impl ExecutionsUpstream {
+    pub(crate) fn valid(&self) -> bool {
+        self.deployment
+            .as_ref()
+            .is_none_or(|id| !id.trim().is_empty())
+    }
+    pub(crate) fn supports(&self, protocol: &ApiProtocol) -> bool {
+        matches!(
+            protocol,
+            ApiProtocol::ChatCompletions | ApiProtocol::Responses | ApiProtocol::Messages
+        )
+    }
+}
+
 impl std::fmt::Debug for ProviderConfig {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("ProviderConfig")
@@ -989,7 +1074,7 @@ impl Default for ProviderConfig {
         Self {
             registry_endpoint_profile: None,
             registry: None,
-            api_base: String::new(),
+            api_base: String::new().into(),
             api_key: String::new(),
             auth_scheme: None,
             headers: BTreeMap::new(),
@@ -1466,6 +1551,26 @@ pub(crate) fn parse_resolved(document: &str) -> Result<Config> {
     // Validated post-`resolve_derivations` so an inherited `api_base` is
     // checked against the *effective* value.
     for (id, provider) in &config.providers {
+        if let Some(mode) = provider.api_base.executions() {
+            if provider.api_base.is_empty() {
+                return Err(BitrouterError::bad_request("empty Executions endpoint"));
+            }
+            let protocols = provider.api_protocol.values().chain(
+                provider
+                    .models
+                    .iter()
+                    .filter_map(|model| model.api_protocol.as_ref()),
+            );
+            if !mode.valid()
+                || !protocols
+                    .flat_map(|list| list.as_slice())
+                    .all(|p| mode.supports(p))
+            {
+                return Err(BitrouterError::bad_request(format!(
+                    "provider {id} has an invalid Executions deployment or generation protocol"
+                )));
+            }
+        }
         provider.outbound_headers().map_err(|error| {
             BitrouterError::bad_request(format!("provider '{id}' has invalid headers: {error}"))
         })?;
@@ -1592,7 +1697,7 @@ fn resolve_one_derivation(
     if child.auth_scheme.is_none() {
         child.auth_scheme = parent.auth_scheme;
     }
-    if child.protocol_endpoints.is_empty() {
+    if child.protocol_endpoints.is_empty() && child.api_base.executions().is_none() {
         child.protocol_endpoints = parent.protocol_endpoints.clone();
     }
     if child.rate_limits.is_empty() {

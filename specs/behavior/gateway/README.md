@@ -20,6 +20,47 @@ execution. The current set of accepted fields, extension handling and failure
 behavior is described by the relevant public DTO and adapter; callers should
 consult the corresponding vendor specification for the base protocol.
 
+## Executions upstream
+
+A normal `bitrouter serve` instance can route a generation hop to another Core.
+The provider's `api_protocol` selects the native body (Responses, Messages or
+Chat Completions). The map form of `api_base` selects the Executions transport.
+For example, this file declares a model served by the remote Core:
+
+```yaml
+providers:
+  remote:
+    api_base:
+      executions: https://inner.example
+      deployment: "dep_B@7"
+    api_key: ${REMOTE_CORE_TENANT_KEY}
+    api_protocol:
+      - "*": responses
+    models:
+      - id: example/text
+```
+
+Use a deployment reference returned by the inner Core's Control API to pin
+`routing.targets` to that one immutable deployment. Omit `deployment` to use
+the inner Core's active route. Each published deployment has one native protocol.
+Use that protocol for the pinned provider. A Control-published outer route accepts the
+same provider shape under `routing.providers` and binds its own credential slot.
+The client authenticates to the outer gateway. The outer gateway authorizes
+the remote PUT and recovery GET with its configured upstream tenant key.
+
+Each native request to this provider sends one named PUT with the rendered
+native body. Client-side tool results return in a new generation with a new ID.
+The adapter extracts native data, event names and IDs, and hands them to the
+ordinary inference pipeline for accounting and downstream rendering. The
+client's message IDs and chunk boundaries can therefore differ from the
+provider's. The response header `bitrouter-execution-id` identifies the
+remote execution for an authorized reader on the inner Core. Native output
+ends at the native terminal. The adapter continues reading the receipt, and
+queries the original ID if delivery or receipt validation is interrupted.
+A pinned hop or an uncertain admission stops fallback. A definitive
+pre-admission refusal on an unpinned hop follows the normal fallback policy.
+See the [Executions contract](../../protocol/executions/README.md#submit-and-return-native-output).
+
 ## Streaming and termination
 
 Streaming uses server-sent events where supported. Chat Completions ends with
@@ -146,4 +187,6 @@ confer native consent or workspace authority. Keep those boundaries with
 
 Project ID: `gateway`
 
-Coverage: TODO compare saved and active state after a rejected remote reload.
+The [streaming tool loop](../streaming-tool-loop/README.md) exercises native extraction between two Core processes. Comparing saved and active state after a rejected remote reload still needs coverage.
+
+Coverage: [terminal delivery and attachment recovery](../../../apps/bitrouter/src/gateway/pipeline/executor/executions/tests.rs).

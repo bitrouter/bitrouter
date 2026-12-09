@@ -720,6 +720,38 @@ providers:
 }
 
 #[test]
+fn executions_endpoint_selects_its_own_authority_and_generation_protocol()
+-> crate::gateway::error::Result<()> {
+    let config = |base: &str, protocol: &str| {
+        format!(
+            "providers:\n  bitrouter:\n    api_base: {base}\n    api_protocol: [{{'*': {protocol}}}]\n"
+        )
+    };
+    let endpoint = "{executions: 'https://remote.example/prefix'}";
+    let mut parsed = parse_with(&config(endpoint, "messages"), |_| None)?;
+    crate::providers::apply::apply_builtin_defaults(&mut parsed);
+    let remote = &parsed.providers["bitrouter"];
+    assert_eq!(remote.api_base.as_str(), "https://remote.example/prefix");
+    assert_eq!(remote.api_base.executions(), Some(Default::default()));
+    assert!(remote.api_key.is_empty() && remote.protocol_endpoints.is_empty());
+    for (base, protocol) in [
+        ("{executions: ''}", "messages"),
+        (
+            "{executions: 'https://remote.example', deployment: '  '}",
+            "responses",
+        ),
+        (
+            "{executions: 'https://remote.example', deploymnt: 'dep'}",
+            "messages",
+        ),
+        (endpoint, "decisions"),
+    ] {
+        assert!(parse_with(&config(base, protocol), |_| None).is_err());
+    }
+    Ok(())
+}
+
+#[test]
 fn multi_protocol_provider_resolves_set_and_endpoints() {
     // Case 1: one provider advertising several protocols for its models, with a
     // per-protocol endpoint override for the Anthropic Messages path.
@@ -898,7 +930,10 @@ providers:
     assert_eq!(azure.tags, vec!["premium"]);
     assert!(azure.auto_discover);
     // NOT inherited: api_base / api_key are intrinsic.
-    assert_eq!(azure.api_base, "https://my-azure.openai.azure.com/v1");
+    assert_eq!(
+        azure.api_base.as_str(),
+        "https://my-azure.openai.azure.com/v1"
+    );
     assert_eq!(azure.api_key, "azure-secret");
     // The `derives` link is cleared so re-resolution is idempotent.
     assert_eq!(azure.derives, None);

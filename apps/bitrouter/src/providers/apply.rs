@@ -108,6 +108,9 @@ pub fn apply_builtin_defaults(config: &mut Config) {
         return;
     }
     for (id, provider) in config.providers.iter_mut() {
+        if provider.api_base.executions().is_some() {
+            continue; // A remote Core has its own authority and endpoints.
+        }
         if crate::gateway::providers::retired::provider_message(id).is_some() {
             continue;
         }
@@ -115,7 +118,7 @@ pub fn apply_builtin_defaults(config: &mut Config) {
             continue;
         };
         if provider.api_base.is_empty() {
-            provider.api_base = builtin.api_base.clone();
+            provider.api_base.set_url(builtin.api_base.clone());
         }
         if provider.api_protocol.is_empty() {
             provider.api_protocol = protocol_mapping_to_pattern_map(&builtin.api_protocol);
@@ -176,6 +179,9 @@ pub fn apply_builtin_defaults(config: &mut Config) {
 /// them.
 pub fn activate_stored_credential_providers(config: &mut Config, store: &CredentialStore) {
     for (id, provider) in config.providers.iter_mut() {
+        if provider.api_base.executions().is_some() {
+            continue; // A remote Core has its own authority and endpoints.
+        }
         if crate::gateway::providers::retired::provider_message(id).is_some() {
             continue;
         }
@@ -220,7 +226,7 @@ mod tests {
 
     fn provider_with_base(api_base: &str) -> ProviderConfig {
         ProviderConfig {
-            api_base: api_base.to_string(),
+            api_base: api_base.into(),
             ..Default::default()
         }
     }
@@ -235,7 +241,7 @@ mod tests {
         let mut config = config_with("bitrouter", ProviderConfig::default());
         apply_builtin_defaults(&mut config);
         let p = &config.providers["bitrouter"];
-        assert_eq!(p.api_base, "https://api.bitrouter.ai/v1");
+        assert_eq!(p.api_base.as_str(), "https://api.bitrouter.ai/v1");
         assert_eq!(
             p.api_protocol.resolve("gpt-4o"),
             Some(&ProtocolList(vec![ApiProtocol::ChatCompletions]))
@@ -250,7 +256,7 @@ mod tests {
         apply_builtin_defaults(&mut config);
         let p = &config.providers["bitrouter"];
         // user-set api_base wins; api_protocol still gets the built-in default
-        assert_eq!(p.api_base, "https://gateway.internal.example/v1");
+        assert_eq!(p.api_base.as_str(), "https://gateway.internal.example/v1");
         assert_eq!(
             p.api_protocol.resolve("gpt-4o"),
             Some(&ProtocolList(vec![ApiProtocol::ChatCompletions]))
@@ -402,7 +408,7 @@ mod tests {
             apply_builtin_defaults(&mut cfg);
             let p = &cfg.providers["bitrouter"];
             assert_eq!(p.api_key, "br-from-env");
-            assert_eq!(p.api_base, "https://api.bitrouter.ai/v1");
+            assert_eq!(p.api_base.as_str(), "https://api.bitrouter.ai/v1");
             assert!(p.active);
             Ok(())
         })?;

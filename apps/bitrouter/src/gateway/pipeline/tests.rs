@@ -50,6 +50,7 @@ mod unified_routing;
 
 fn target(provider: &str) -> RoutingTarget {
     RoutingTarget {
+        executions: None,
         registry: None,
         provider_name: provider.to_string(),
         service_id: "test-model".to_string(),
@@ -3526,6 +3527,7 @@ async fn executor_rejects_response_format_on_unsupported_outbound() -> Result<()
     let executor = HttpExecutor::with_dispatch(Default::default(), dispatch)?;
 
     let target = RoutingTarget {
+        executions: None,
         registry: None,
         provider_name: "fake".into(),
         service_id: "m".into(),
@@ -3944,6 +3946,7 @@ fn spawn_auth_retry_server(
 
 fn auth_retry_target(api_base: String) -> RoutingTarget {
     RoutingTarget {
+        executions: None,
         registry: None,
         provider_name: "retry-provider".into(),
         service_id: "test-model".into(),
@@ -6492,5 +6495,79 @@ async fn provider_file_reference_dispatches_one_target_without_fallback() -> Res
         pipeline.execute(provider_file_request()).await,
         Err(BitrouterError::UpstreamRateLimited { .. })
     ));
+    Ok(())
+}
+
+#[tokio::test]
+async fn executions_fallback_depends_on_admission_and_the_deployment_pin() -> Result<()> {
+    use super::executor::HttpExecutor;
+    use wiremock::{
+        Mock, MockServer, ResponseTemplate,
+        matchers::{header, method},
+    };
+    for (status, code, pinned, fallback, lookup) in [
+        (429, Some("capacity_exceeded"), false, true, false),
+        (429, Some("capacity_exceeded"), true, false, false),
+        (429, None, false, false, true),
+        (429, Some("other_error"), false, false, true),
+        (504, None, false, false, true),
+    ] {
+        let remote = MockServer::start().await;
+        let next = MockServer::start().await;
+        let refusal = ResponseTemplate::new(status);
+        let refusal = match code {
+            Some(code) => refusal.set_body_json(serde_json::json!({
+                "spec_version":bitrouter_ai::executions::SPEC_VERSION, "error":{"code":code,"message":"refused"}
+            })),
+            None => refusal.set_body_string("proxy error"),
+        };
+        Mock::given(method("PUT"))
+            .and(header("authorization", "Bearer k"))
+            .respond_with(refusal)
+            .expect(1)
+            .mount(&remote)
+            .await;
+        Mock::given(method("GET"))
+            .and(header("authorization", "Bearer k"))
+            .respond_with(ResponseTemplate::new(404))
+            .expect(u64::from(lookup))
+            .mount(&remote)
+            .await;
+        Mock::given(method("POST")).respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+            "id":"one","object":"chat.completion","created":0,"model":"test-model",
+            "choices":[{"index":0,"message":{"role":"assistant","content":"done"},"finish_reason":"stop"}]
+        }))).expect(u64::from(fallback)).mount(&next).await;
+        let mut upstream = target("remote");
+        upstream.api_base = remote.uri();
+        upstream.executions = Some(crate::config::ExecutionsUpstream {
+            deployment: pinned.then(|| "dep@1".to_owned()),
+        });
+        let mut native = target("second");
+        native.api_base = next.uri();
+        let routes = Arc::new(StaticRoutingTable::new());
+        routes.insert("test-model", vec![upstream, native]);
+        let pipeline = pipeline_with(routes, Arc::new(HttpExecutor::with_defaults()?), |_| {});
+        let outcome = pipeline.execute(request()).await;
+        assert_eq!(
+            outcome.is_ok(),
+            fallback,
+            "HTTP {status}, pinned {pinned}: {:?}",
+            outcome.err()
+        );
+        if lookup {
+            tokio::time::timeout(std::time::Duration::from_secs(5), async {
+                loop {
+                    let calls = remote.received_requests().await.unwrap_or_default();
+                    if calls.len() == 2 {
+                        assert_eq!(calls[0].url.path(), calls[1].url.path());
+                        break;
+                    }
+                    tokio::task::yield_now().await;
+                }
+            })
+            .await
+            .expect("original execution ID lookup");
+        }
+    }
     Ok(())
 }

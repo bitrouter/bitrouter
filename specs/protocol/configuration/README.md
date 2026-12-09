@@ -1,6 +1,6 @@
 # BitRouter configuration formats
 
-Status: **accepted, `configuration/1.0.0-beta.7`**.
+Status: **accepted, `configuration/1.0.0-beta.8`**.
 
 Beta.6 removes shared gateway and its separate Operator listener. Single-instance
 tenant authority and PostgreSQL remain supported. A former shared configuration
@@ -45,6 +45,16 @@ tries `./bitrouter.yaml`, then `$BITROUTER_HOME/bitrouter.yaml` if a home was
 specified. A missing file at that explicit home is an error. With no configured
 home, it tries `~/.bitrouter/bitrouter.yaml` before using in-memory defaults.
 Run `bitrouter config validate` to check the selected configuration.
+
+`providers.<id>.api_base` accepts a native HTTP(S) URL string or a mapping
+with the remote Core URL in `executions` and an optional immutable
+`deployment` reference. The endpoint and transport belong to that provider.
+The existing `api_protocol` selects the native generation format within an
+execution. File routes use the configured upstream key; Control routes bind
+their own credential slot. The beta.8 reader accepts existing string bases.
+Earlier readers reject the mapping where they require a string. Roll back
+active routes that contain this form before downgrading.
+[Gateway example and delivery semantics](../../behavior/gateway/README.md#executions-upstream)
 
 `providers.<id>.auth_scheme` selects Messages credential presentation using
 exactly `x-api-key` or `bearer`. Omission or null declares no override: a derived

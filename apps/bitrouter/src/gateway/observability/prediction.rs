@@ -2235,6 +2235,7 @@ mod tests {
 
     fn target() -> RoutingTarget {
         RoutingTarget {
+            executions: None,
             registry: None,
             provider_name: "provider".into(),
             service_id: "model".into(),

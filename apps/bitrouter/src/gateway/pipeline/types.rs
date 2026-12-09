@@ -294,6 +294,8 @@ fn is_reserved_provider_header(name: &http::HeaderName) -> bool {
 /// otherwise leak the upstream credential into structured logs.
 #[derive(Clone)]
 pub struct RoutingTarget {
+    /// Optional upstream Executions transport and remote deployment pin.
+    pub executions: Option<crate::config::ExecutionsUpstream>,
     /// Exact public interface and auth contract frozen by Registry v1 routing.
     pub registry: Option<std::sync::Arc<crate::gateway::catalog::execution::SelectedInterface>>,
     /// Provider id (config key).
@@ -346,6 +348,7 @@ pub struct RoutingTarget {
 impl std::fmt::Debug for RoutingTarget {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("RoutingTarget")
+            .field("executions", &self.executions)
             .field("provider_name", &self.provider_name)
             .field("service_id", &self.service_id)
             .field("api_base", &self.api_base)

@@ -367,7 +367,8 @@ fn route_shape(
                 "headers",
             ];
             ensure!(
-                fields.len() == names.len() && names.iter().all(|name| fields.contains_key(*name)),
+                fields.len() == names.len() + usize::from(fields.contains_key("executions"))
+                    && names.iter().all(|name| fields.contains_key(*name)),
                 "invalid retained target fields"
             );
             ensure!(
@@ -383,6 +384,14 @@ fn route_shape(
             )
             .map_err(|_| anyhow::anyhow!("invalid retained target URL"))?;
             let protocol: ApiProtocol = serde_json::from_value(fields["protocol"].clone())?;
+            if let Some(value) = fields.get("executions") {
+                let config: crate::config::ExecutionsUpstream =
+                    serde_json::from_value(value.clone())?;
+                ensure!(
+                    config.valid() && config.supports(&protocol),
+                    "invalid retained Executions transport"
+                );
+            }
             ensure!(
                 match &protocol {
                     ApiProtocol::Custom(name) =>

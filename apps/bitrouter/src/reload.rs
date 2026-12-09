@@ -2892,6 +2892,7 @@ policies:
 
         let api_base = stalled_json_server().await;
         let target = RoutingTarget {
+            executions: None,
             registry: None,
             provider_name: "slow".into(),
             service_id: "m".into(),
@@ -2956,7 +2957,8 @@ policies:
                 .providers
                 .get("alpha")
                 .ok_or_else(|| anyhow::anyhow!("active alpha provider missing"))?
-                .api_base,
+                .api_base
+                .as_str(),
             "https://alpha.example.com/v1"
         );
         assert_eq!(
@@ -3050,7 +3052,8 @@ policies:
                     .providers
                     .get("alpha")
                     .ok_or_else(|| anyhow::anyhow!("active alpha provider missing"))?
-                    .api_base,
+                    .api_base
+                    .as_str(),
                 expected_routing_endpoint
             );
 
@@ -3168,7 +3171,8 @@ policies:
                 .providers
                 .get("alpha")
                 .ok_or_else(|| anyhow::anyhow!("active alpha provider missing"))?
-                .api_base,
+                .api_base
+                .as_str(),
             "https://beta.example.com/v1"
         );
         let policy = fixture.policy_store.effective_for(&["operator"]);

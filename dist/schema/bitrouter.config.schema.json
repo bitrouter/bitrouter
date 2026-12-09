@@ -1407,6 +1407,33 @@
       },
       "type": "object"
     },
+    "ProviderBase": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "deployment": {
+              "default": null,
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "executions": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "executions"
+          ],
+          "type": "object"
+        }
+      ],
+      "description": "The map form is intentionally incompatible with legacy string-only readers:\nloading it must never silently switch a pinned route back to native HTTP."
+    },
     "ProviderClass": {
       "description": "A provider's routing-preference class. Its position in\n[`RegistryConfig::provider_priority`] is its rank (earlier = preferred); the\ndefault ladder, highest first, is: first-party subscription ▸ gateway\nsubscription ▸ first-party token API ▸ bitrouter-cloud ▸ third-party token\nAPI.",
       "oneOf": [
@@ -1457,9 +1484,8 @@
           "type": "boolean"
         },
         "api_base": {
-          "default": "",
-          "description": "Upstream API base URL.",
-          "type": "string"
+          "$ref": "#/$defs/ProviderBase",
+          "description": "Native provider URL, or an Executions endpoint with an optional remote deployment."
         },
         "api_key": {
           "default": "",
@@ -3040,5 +3066,5 @@
   },
   "title": "BitRouter config",
   "type": "object",
-  "x-bitrouter-spec-version": "configuration/1.0.0-beta.7"
+  "x-bitrouter-spec-version": "configuration/1.0.0-beta.8"
 }

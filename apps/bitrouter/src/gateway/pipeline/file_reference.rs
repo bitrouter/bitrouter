@@ -92,6 +92,7 @@ mod tests {
 
     fn target(provider: &str, account: Option<&str>, protocol: ApiProtocol) -> RoutingTarget {
         RoutingTarget {
+            executions: None,
             registry: None,
             provider_name: provider.to_string(),
             service_id: "model".to_string(),

@@ -239,8 +239,9 @@ fn build_targets(
     if provider.accounts.is_empty() {
         let api_base = protocol_base
             .map(str::to_string)
-            .unwrap_or_else(|| provider.api_base.clone());
+            .unwrap_or_else(|| provider.api_base.as_str().to_owned());
         return Ok(vec![RoutingTarget {
+            executions: provider.api_base.executions(),
             registry: None,
             provider_name: provider_id.to_string(),
             service_id: service_id.to_string(),
@@ -283,9 +284,10 @@ fn build_targets(
             } else {
                 protocol_base
                     .map(str::to_string)
-                    .unwrap_or_else(|| provider.api_base.clone())
+                    .unwrap_or_else(|| provider.api_base.as_str().to_owned())
             };
             RoutingTarget {
+                executions: provider.api_base.executions(),
                 registry: None,
                 provider_name: provider_id.to_string(),
                 service_id: service_id.to_string(),

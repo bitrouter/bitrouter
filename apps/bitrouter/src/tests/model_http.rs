@@ -75,6 +75,7 @@ impl RoutingTable for Route {
 fn route(target: &ModelTarget) -> RoutingTarget {
     let chat = &target.compatibility.chat_completions;
     RoutingTarget {
+        executions: None,
         registry: None,
         provider_name: target.provider_name.clone(),
         service_id: target.service_id.clone(),

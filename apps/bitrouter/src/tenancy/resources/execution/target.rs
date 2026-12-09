@@ -21,6 +21,8 @@ const MAX_HEADERS: usize = 4096;
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Target {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    executions: Option<crate::config::ExecutionsUpstream>,
     provider: String,
     model: String,
     api_base: String,
@@ -46,6 +48,8 @@ struct Header {
 
 #[derive(Serialize)]
 struct Projection<'a> {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    executions: &'a Option<crate::config::ExecutionsUpstream>,
     provider: &'a str,
     model: &'a str,
     api_base: &'a str,
@@ -73,6 +77,7 @@ pub(super) fn project(target: &RoutingTarget) -> Result<Vec<u8>> {
     // Deliberately exhaustive: adding any behavioral field must break this
     // projection at compile time rather than silently broadening membership.
     let RoutingTarget {
+        executions,
         registry,
         provider_name,
         service_id,
@@ -116,6 +121,7 @@ pub(super) fn project(target: &RoutingTarget) -> Result<Vec<u8>> {
         .collect::<Result<Vec<_>>>()?;
     bounded_bytes(
         &Projection {
+            executions,
             provider: provider_name,
             model: service_id,
             api_base,
@@ -184,6 +190,7 @@ pub(super) fn decode(value: Value) -> Result<(RoutingTarget, Vec<u8>)> {
         .collect::<Result<Vec<_>>>()?;
     let target = RoutingTarget {
         // Compiler-v1 has no registry authority; preserve its exact wire shape.
+        executions: decoded.executions,
         registry: None,
         provider_name: decoded.provider,
         service_id: decoded.model,

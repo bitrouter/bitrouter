@@ -107,6 +107,7 @@ struct Extensions(http::Extensions);
 /// native id into the outbound Responses request.
 #[derive(Clone)]
 pub struct ProviderContinuation {
+    executions: Option<crate::config::ExecutionsUpstream>,
     response_id: String,
     provider_name: String,
     service_id: String,
@@ -137,6 +138,7 @@ impl ProviderContinuation {
     ) -> Self {
         Self {
             response_id,
+            executions: target.executions.clone(),
             provider_name: target.provider_name.clone(),
             service_id: target.service_id.clone(),
             account_label: target.account_label.clone(),
@@ -166,7 +168,8 @@ impl ProviderContinuation {
             .api_key_override
             .as_deref()
             .unwrap_or(target.api_key.as_str());
-        self.provider_name == target.provider_name
+        self.executions == target.executions
+            && self.provider_name == target.provider_name
             && self.service_id == target.service_id
             && self.account_label == target.account_label
             && self.api_protocol == target.api_protocol
@@ -267,7 +270,9 @@ pub struct PipelineContext {
 
 impl PipelineContext {
     /// Build a fresh context from an inbound request.
-    pub fn new(req: PipelineRequest) -> Self {
+    pub fn new(mut req: PipelineRequest) -> Self {
+        req.extensions
+            .get_or_insert_default::<Arc<super::executor::executions::RemoteExecutionId>>();
         let mut events = EventBus::new();
         if let Some(claim) = req
             .extensions

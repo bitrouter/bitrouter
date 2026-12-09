@@ -214,6 +214,7 @@ mod tests {
 
     fn target_for_origin(origin: &str) -> RoutingTarget {
         RoutingTarget {
+            executions: None,
             registry: None,
             provider_name: crate::gateway::providers::hosted::PROVIDER_ID.to_owned(),
             service_id: "gpt-4o".to_owned(),
@@ -428,7 +429,7 @@ mod tests {
         config.providers.insert(
             PROVIDER_ID.to_string(),
             ProviderConfig {
-                api_base: "https://example.invalid".to_string(),
+                api_base: "https://example.invalid".into(),
                 ..ProviderConfig::default()
             },
         );
@@ -437,7 +438,7 @@ mod tests {
             Some(provider) => provider,
             None => anyhow::bail!("configured bitrouter provider disappeared"),
         };
-        assert_eq!(provider.api_base, "https://example.invalid");
+        assert_eq!(provider.api_base.as_str(), "https://example.invalid");
         Ok(())
     }
 

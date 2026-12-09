@@ -484,7 +484,9 @@ providers:
 
     // Sanity: assembly already filled the catalog `api_base`.
     assert_eq!(
-        assembled.routing_table.snapshot_config().providers["bitrouter"].api_base,
+        assembled.routing_table.snapshot_config().providers["bitrouter"]
+            .api_base
+            .as_str(),
         "https://api.bitrouter.ai/v1",
     );
 
@@ -505,7 +507,8 @@ providers:
         .get("bitrouter")
         .ok_or_else(|| anyhow::anyhow!("bitrouter provider disappeared after reload"))?;
     assert_eq!(
-        gateway.api_base, "https://api.bitrouter.ai/v1",
+        gateway.api_base.as_str(),
+        "https://api.bitrouter.ai/v1",
         "built-in `api_base` must survive a file reload",
     );
     assert!(
@@ -766,6 +769,7 @@ async fn settle_attributed_request(metering: MeteringStore, controller: &str, ro
     let mut pricing = PricingTable::new();
     pricing.insert("openai", "gpt-5", ModelPricing::new(2.0, 10.0));
     let target = crate::gateway::pipeline::types::RoutingTarget {
+        executions: None,
         registry: None,
         model_constraints: Default::default(),
         provider_name: "openai".into(),

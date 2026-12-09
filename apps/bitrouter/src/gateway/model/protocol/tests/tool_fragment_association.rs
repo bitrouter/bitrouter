@@ -338,6 +338,7 @@ async fn mounted_output(
     table.insert(
         "fixture",
         vec![RoutingTarget {
+            executions: None,
             registry: None,
             provider_name: "loopback-fixture".to_owned(),
             service_id: "fixture".to_owned(),
