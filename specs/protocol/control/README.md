@@ -189,8 +189,10 @@ until it is null. The default resource scan limit is 32 and the maximum is 100.
 Newly signed
 access credentials disclose their secret on the first successful response.
 Their request input uses `{"kind":"bound","credential":{...}}` or
-`{"kind":"audit_reader","credential":{...}}`. Recovery includes the operation
-outcome and cannot reproduce the secret.
+`{"kind":"audit_reader","credential":{...}}`. An audit reader's optional
+`recovery` member, `false` by default, also lets it fence the principal's
+executions (see [Executions](../executions/README.md)). Operation recovery
+includes the outcome and cannot reproduce the secret.
 
 A tenant operation is durable across process restarts for 30 days. Recovery
 returns `result.operation` and, for a successful deployment, the original

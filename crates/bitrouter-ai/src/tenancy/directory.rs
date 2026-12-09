@@ -246,7 +246,10 @@ impl Validate for DirectoryEntryV1 {
                 unique(permissions, usize::from(!*audit_reader), 10)?;
                 require(
                     if *audit_reader {
-                        binding_id.is_none() && permissions.is_empty()
+                        binding_id.is_none()
+                            && permissions
+                                .iter()
+                                .all(|permission| *permission == Permission::ExecutionRecover)
                     } else {
                         binding_id.is_some()
                     },

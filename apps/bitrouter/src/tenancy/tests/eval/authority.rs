@@ -448,6 +448,7 @@ async fn host_operator_and_receipt_audit_tokens_do_not_become_ordinary_ledger_cr
                                 .revision,
                             expires_at: expiry()?,
                             installation_id: fixture.installation.clone(),
+                            recovery: false,
                         },
                     ),
                 )

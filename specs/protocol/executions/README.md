@@ -67,9 +67,14 @@ resolve to exactly one owner namespace for these paths; refuse ambiguous scope.
 **Delegated recovery.** An installation administrator issues an audit-reader
 access credential (Control `{"kind":"audit_reader"}`) for one tenant and the
 submitting `principal_id`. That credential resolves to exactly that owner
-namespace and can perform status reads and fences for its executions by ID.
-It cannot submit, and it cannot reach another principal's IDs, which appear as
-`404`. Its authority does not depend on the owner's other credentials or on
+namespace and reads the status of its executions by ID. Only a reader issued
+with `"recovery": true` also fences them, and it holds the
+`execution.recover` permission. A reader issued without it, the default,
+gets `403` for a fence. No reader can submit. A read of another principal's ID
+returns `404`, because it resolves in the reader's own namespace. A fence of
+such an ID also acts only on that namespace, where the ID is unused, so it
+returns `200` with a `fenced` view and the other principal's execution is
+unaffected. Its authority does not depend on the owner's other credentials or on
 the tenant lifecycle. It keeps working after the submitting credential is
 revoked and while the tenant is `suspended` or `deleting`, so a service can
 settle outstanding work for an owner it is shutting off. The administrator
@@ -79,6 +84,13 @@ happened and otherwise returns the original state. Revoking or expiring the
 reader ends the delegation. Bound credentials keep the ordinary rules:
 fencing needs current submit authority, and a revoked credential or inactive
 tenant is refused.
+
+A fence writes a permanent claim, so a recovery reader could fence unused IDs
+that the owner later submits, and each fence uses storage reserved for
+maintenance. Issue recovery readers only to the service that settles the
+owner's work, not to an outside auditor. Core does not limit how many fences a
+recovery reader writes; that risk is accepted because only an installation
+administrator can issue one.
 The feed applies the same boundary as per-ID reads, so two principals' locally
 identical IDs cannot collide in a page. Clients cannot set the owner in the body.
 

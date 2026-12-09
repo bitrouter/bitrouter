@@ -89,7 +89,11 @@ impl Owner {
                 // It is the delegated recovery path for that principal: it may
                 // read and fence, which never sends, but never submit. Its
                 // shape and the tenant are checked by `authorize_read` below.
-                let delegated = matches!(operation, Operation::Fence) && credential.audit_reader;
+                let delegated = matches!(operation, Operation::Fence)
+                    && credential.audit_reader
+                    && credential
+                        .permissions
+                        .contains(&Permission::ExecutionRecover);
                 if matches!(operation, Operation::Submit | Operation::Fence) && !delegated {
                     let effective =
                         snapshot.effective(&self.auth.caller, &self.tenant, Utc::now())?;

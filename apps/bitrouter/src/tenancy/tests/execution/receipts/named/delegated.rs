@@ -1,13 +1,14 @@
-//! An installation-issued audit reader on the submitting principal recovers
-//! that principal's executions after its credential is revoked or its tenant
-//! is suspended. It reads and fences; it never submits.
+//! An installation-issued audit reader on the submitting principal reads that
+//! principal's executions after its credential is revoked or its tenant is
+//! suspended or deleting. Only a reader issued with recovery fences; no
+//! reader submits.
 use super::*;
 use crate::tenancy::{
     command::Command,
     tests::{expiry, failure, issued},
 };
 use bitrouter_ai::tenancy::{
-    authority::{AuditReaderCreate, PrincipalPut, TenantPut, TenantState},
+    authority::{AuditReaderCreate, CredentialIssued, PrincipalPut, TenantPut, TenantState},
     identity::PrincipalId,
     operation::Mutation,
 };
@@ -16,7 +17,8 @@ async fn audit_reader(
     h: &Harness,
     principal: &PrincipalId,
     operation: &str,
-) -> Result<GatewayClient> {
+    recovery: bool,
+) -> Result<(GatewayClient, CredentialIssued)> {
     let service = &h.fixture.service;
     let reader = issued(
         service
@@ -30,13 +32,17 @@ async fn audit_reader(
                         expected_authority_revision: service.current().map_err(failure)?.revision,
                         expires_at: expiry()?,
                         installation_id: h.fixture.installation.clone(),
+                        recovery,
                     },
                 ),
             )
             .await
             .map_err(failure)?,
     )?;
-    Ok(GatewayClient::new(&h.base, reader.secret.as_deref())?)
+    Ok((
+        GatewayClient::new(&h.base, reader.secret.as_deref())?,
+        reader,
+    ))
 }
 
 fn refused<T>(result: std::result::Result<T, ExecutionError>, status: u16) -> bool {
@@ -71,7 +77,12 @@ async fn audit_reader_on_the_submitter_recovers_after_revocation_and_suspension(
     ensure!(settled.state == State::Succeeded);
 
     let service = &h.fixture.service;
-    let reader = audit_reader(&h, &h.fixture.principal, "delegated-reader").await?;
+    let (reader, issued_reader) =
+        audit_reader(&h, &h.fixture.principal, "delegated-reader", true).await?;
+    // Recovery is opt-in: a plain reader on the same principal only reads.
+    let (plain, _) = audit_reader(&h, &h.fixture.principal, "plain-reader", false).await?;
+    ensure!(plain.get_execution(TEST_ID).await? == settled);
+    ensure!(refused(plain.fence_execution("ex_plain_unsent").await, 403));
     // A reader on another principal resolves to that principal's namespace.
     let stranger: PrincipalId = "stranger-principal".try_into()?;
     service
@@ -90,8 +101,11 @@ async fn audit_reader_on_the_submitter_recovers_after_revocation_and_suspension(
         )
         .await
         .map_err(failure)?;
-    let other = audit_reader(&h, &stranger, "stranger-reader").await?;
+    let (other, _) = audit_reader(&h, &stranger, "stranger-reader", true).await?;
     ensure!(refused(other.get_execution(TEST_ID).await, 404));
+    // Its fence claims the ID in the stranger's own namespace only.
+    ensure!(other.fence_execution(TEST_ID).await?.state == State::Fenced);
+    ensure!(submitter.get_execution(TEST_ID).await? == settled);
 
     // The submitting credential is revoked; its principal stays readable.
     service
@@ -146,7 +160,7 @@ async fn audit_reader_on_the_submitter_recovers_after_revocation_and_suspension(
         .await
         .map_err(failure)?;
     // A reader can still be issued for the suspended tenant.
-    let late = audit_reader(&h, &h.fixture.principal, "late-reader").await?;
+    let (late, _) = audit_reader(&h, &h.fixture.principal, "late-reader", false).await?;
     ensure!(late.get_execution(TEST_ID).await? == settled);
     ensure!(reader.get_execution(TEST_ID).await? == settled);
     ensure!(reader.fence_execution(TEST_ID).await? == settled);
@@ -160,6 +174,54 @@ async fn audit_reader_on_the_submitter_recovers_after_revocation_and_suspension(
         403
     ));
     ensure!(h.calls.load(Ordering::SeqCst) == 1);
+
+    // While the tenant is deleting, recovery still reads and fences.
+    let tenant = crate::tenancy::store::directory::tenant_in(
+        &h.fixture.db,
+        &h.fixture.tenant,
+        service.authority.load_budget(),
+    )
+    .await?
+    .context("tenant")?;
+    service
+        .execute(
+            h.fixture.operator.clone(),
+            Command::Tenant(
+                h.fixture.tenant.clone(),
+                TenantPut {
+                    operation_id: "delegated-delete".try_into()?,
+                    expected_revision: Some(tenant.revision),
+                    state: TenantState::Deleting,
+                    installation_id: h.fixture.installation.clone(),
+                },
+            ),
+        )
+        .await
+        .map_err(failure)?;
+    ensure!(reader.get_execution(TEST_ID).await? == settled);
+    ensure!(reader.fence_execution("ex_deleting_unsent").await?.state == State::Fenced);
+
+    // Revoking the reader ends the delegation.
+    service
+        .execute(
+            h.fixture.operator.clone(),
+            Command::Revoke(
+                h.fixture.tenant.clone(),
+                issued_reader.credential_id.clone(),
+                Mutation {
+                    operation_id: "delegated-reader-revoke".try_into()?,
+                    expected_revision: issued_reader.credential_revision.clone(),
+                    installation_id: h.fixture.installation.clone(),
+                },
+            ),
+        )
+        .await
+        .map_err(failure)?;
+    ensure!(refused(reader.get_execution(TEST_ID).await, 401));
+    ensure!(refused(
+        reader.fence_execution("ex_after_revoke").await,
+        401
+    ));
     service.shutdown().await?;
     Ok(())
 }
