@@ -380,7 +380,7 @@ pub(super) fn validate_graph(artifacts: &[Artifact]) -> Result<()> {
                 {
                     ensure!(matches!(&credential.definition, Definition::Credential {
                         credential: crate::gateway::providers::auth::credentials::Credential::ApiKey { .. }, oauth: None, oauth_generation: 0,
-                    }), "profiled route requires static credentials");
+                    } | Definition::EnvironmentCredential { .. }), "profiled route requires static credentials");
                 }
             }
         }

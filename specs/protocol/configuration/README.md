@@ -314,6 +314,15 @@ data/configuration/key copy, never a downgraded new store.
   and userinfo fail validation; origin comparison never expands wildcards or
   matches URL prefixes. Removing an approved origin leaves retained revisions
   intact until explicit revocation.
+- `tenancy.secret_env` maps at most 256 environment variable names to
+  `{origins: [...]}`, with 1 to 256 exact origins each, using the
+  `resource_origins` origin rules. It requires enabled tenancy. Names follow the
+  Control `secret_env` grammar and must not equal `wrapping_key_env` or a
+  Control credential's `token_env`. Only listed variables can back
+  operator-pool credentials, and only for routes to their listed origins. Core
+  checks the current list before every send, so removing a name or an origin
+  fails later sends without revoking revisions. Changing the list requires a
+  restart.
 - A valid restart preserves imported and managed resources when the import
   path is omitted. Retained encrypted resources fail
   closed with a missing or wrong wrapping key; restart does not generate one.
@@ -329,6 +338,12 @@ Project ID: `configuration`
 Coverage: [Rust contract checks](../../../apps/bitrouter/src/config/schema.rs).
 
 ## Version compatibility
+
+Beta.8 adds the optional tenancy mapping `secret_env` for operator-pool
+credentials read from the Core environment. Omission keeps it empty, so no
+credential can name a variable. Remove the key, and the environment credentials
+and routes that depend on it, before starting a beta.7 binary, whose closed
+reader rejects it.
 
 Beta.7 adds the optional tenancy setting `progress_floor_secs` for streaming
 Executions. Omission or null keeps the floor disabled. An integer from 1 through

@@ -73,8 +73,39 @@ pub(super) struct Resources {
     installation: InstallationId,
     key: Option<DeploymentKey>,
     approved_origins: Vec<String>,
+    /// Operator environment variables a pool credential may name, each with
+    /// the normalized origins its value may be sent to.
+    secret_env: std::collections::BTreeMap<String, Vec<String>>,
     file_pool: Option<String>,
     configured: std::sync::OnceLock<execution::catalog::Catalog>,
+}
+
+/// Normalize `tenancy.secret_env` into variable names and exact origins.
+fn secret_env_allowlist(
+    config: &TenancyConfig,
+) -> Result<std::collections::BTreeMap<String, Vec<String>>> {
+    config
+        .secret_env
+        .iter()
+        .map(|(name, allowed)| {
+            let origins = allowed
+                .origins
+                .iter()
+                .map(|origin| crate::config::tenancy::exact_origin(origin))
+                .collect::<Result<_>>()?;
+            Ok((name.clone(), origins))
+        })
+        .collect()
+}
+
+/// One retained static upstream credential slot, before any send.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum CredentialSlot {
+    /// A sealed or file-configured API key.
+    Stored(crate::gateway::providers::auth::credentials::Credential),
+    /// The name of an allowlisted operator environment variable; the value is
+    /// read only for a send.
+    Environment(String),
 }
 
 /// Safe for configuration_store.compiled_json; definitions are ciphertext only.
@@ -232,12 +263,12 @@ impl Resources {
 
     /// Read one exact separately owned static credential slot. No ambient
     /// provider/account lookup or refresh is performed; callers authorize use.
+    /// An environment slot yields its variable name, never a value.
     pub(crate) async fn credential(
         &self,
         db: &DatabaseConnection,
         reference: &ResourceRef,
-    ) -> std::result::Result<crate::gateway::providers::auth::credentials::Credential, ErrorCode>
-    {
+    ) -> std::result::Result<CredentialSlot, ErrorCode> {
         if reference.resource_kind != ResourceKind::Credential {
             return Err(ErrorCode::InvalidRequest);
         }
@@ -245,11 +276,11 @@ impl Resources {
             .configured()
             .and_then(|catalog| catalog.credential(reference))
         {
-            return Ok(
+            return Ok(CredentialSlot::Stored(
                 crate::gateway::providers::auth::credentials::Credential::ApiKey {
                     value: secret.to_owned(),
                 },
-            );
+            ));
         }
         let artifact = self.load(db, reference).await?;
         if artifact.reference != *reference || artifact.envelope.is_some() {
@@ -263,8 +294,51 @@ impl Resources {
                     },
                 oauth_generation: 0,
                 oauth: None,
-            } => Ok(credential),
+            } => Ok(CredentialSlot::Stored(credential)),
+            Definition::EnvironmentCredential { secret_env }
+                if reference.owner_kind == OwnerKind::OperatorPool =>
+            {
+                Ok(CredentialSlot::Environment(secret_env))
+            }
             _ => Err(ErrorCode::AuthorityUnavailable),
+        }
+    }
+
+    /// Whether the operator allows the value of `name` to reach the origin of
+    /// `api_base`. Origins compare exactly, never by prefix or wildcard.
+    pub(in crate::tenancy) fn secret_env_allows(&self, name: &str, api_base: &str) -> bool {
+        url::Url::parse(api_base).is_ok_and(|url| {
+            let origin = url.origin().ascii_serialization();
+            self.secret_env
+                .get(name)
+                .is_some_and(|origins| origins.contains(&origin))
+        })
+    }
+
+    /// Read an environment slot's key for one send to `api_base`. Core never
+    /// sends without it: a variable that is no longer allowed for this origin,
+    /// missing, empty or not UTF-8 is an operator configuration fault.
+    pub(in crate::tenancy) fn environment_secret(
+        &self,
+        name: &str,
+        api_base: &str,
+    ) -> std::result::Result<String, ErrorCode> {
+        if !self.secret_env_allows(name, api_base) {
+            tracing::warn!(
+                secret_env = name,
+                "environment credential is not allowed for this upstream origin"
+            );
+            return Err(ErrorCode::CapabilityMismatch);
+        }
+        match std::env::var(name) {
+            Ok(value) if !value.is_empty() => Ok(value),
+            _ => {
+                tracing::warn!(
+                    secret_env = name,
+                    "environment credential variable is missing or empty"
+                );
+                Err(ErrorCode::CapabilityMismatch)
+            }
         }
     }
 
@@ -308,7 +382,15 @@ impl Resources {
                         .map_err(|_| anyhow::anyhow!("invalid approved resource origin"))
                 })
                 .collect::<Result<_>>()?,
+            secret_env: secret_env_allowlist(config)?,
         })
+    }
+
+    #[cfg(test)]
+    /// Apply the operator's `tenancy.secret_env` allowlist to a test key.
+    pub(crate) fn with_secret_env(mut self, config: &TenancyConfig) -> Result<Self> {
+        self.secret_env = secret_env_allowlist(config)?;
+        Ok(self)
     }
 
     #[cfg(test)]
@@ -406,6 +488,7 @@ impl Resources {
             installation,
             key: Some(DeploymentKey::from_bytes(secret)?),
             approved_origins: Vec::new(),
+            secret_env: std::collections::BTreeMap::new(),
             configured: std::sync::OnceLock::new(),
             file_pool: None,
         })
@@ -568,6 +651,12 @@ impl Resources {
                 "duplicate imported resource"
             );
             resource.validate()?;
+            if let Definition::EnvironmentCredential { secret_env } = &resource.definition {
+                ensure!(
+                    self.secret_env.contains_key(secret_env),
+                    "imported environment credential names an unlisted variable"
+                );
+            }
         }
         admission::preflight_import(self, db, &manifest.resources).await?;
         self.preflight_oauth(db, &manifest.resources).await?;
@@ -608,6 +697,14 @@ impl Resources {
             };
             let envelope = compiler::prepare_route(resource, policy.as_ref())
                 .map_err(|_| anyhow::anyhow!("invalid imported route closure"))?;
+            let dependencies = self
+                .closure(db, &resource.definition.dependencies())
+                .await
+                .map_err(|_| anyhow::anyhow!("imported resource dependency unavailable"))?;
+            self.authorize_secret_env(&envelope, &dependencies)
+                .map_err(|_| {
+                    anyhow::anyhow!("imported route sends an environment credential elsewhere")
+                })?;
             storage::retain(
                 self,
                 db,
@@ -701,7 +798,7 @@ impl Resources {
         } else {
             let artifacts: Vec<_> = artifacts
                 .into_iter()
-                .filter(|artifact| !matches!(artifact.definition, Definition::Credential { .. }))
+                .filter(|artifact| !artifact.definition.is_credential())
                 .collect();
             let envelope = Envelope {
                 format: Envelope::format(&artifacts),

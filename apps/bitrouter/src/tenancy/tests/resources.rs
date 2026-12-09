@@ -16,6 +16,8 @@ mod native_catalog;
 #[cfg(unix)]
 mod pinned_attribution;
 mod profile_observation;
+#[cfg(unix)]
+mod secret_env;
 mod shared_admission;
 
 async fn keyed_fixture() -> Result<Fixture> {
@@ -580,10 +582,13 @@ async fn owned_fixture(
         fixture.db.clone(),
         Some(owner),
         crate::tenancy::store::load(&fixture.db, Utc::now()).await?,
-        Arc::new(crate::tenancy::resources::Resources::with_key(
-            fixture.installation.clone(),
-            fixture.wrapping_key,
-        )?),
+        Arc::new(
+            crate::tenancy::resources::Resources::with_key(
+                fixture.installation.clone(),
+                fixture.wrapping_key,
+            )?
+            .with_secret_env(config)?,
+        ),
         crate::tenancy::Provisioning {
             import: None,
             continuations: &crate::config::ContinuationConfig::default(),
@@ -645,7 +650,7 @@ async fn control_server(
 async fn control_upstream_credentials_publish_rotate_and_revoke_exact_revisions() -> Result<()> {
     use bitrouter_ai::control::{
         Version,
-        credentials::{CredentialPut, CredentialRevoke},
+        credentials::{CredentialPut, CredentialRevoke, CredentialSource},
     };
     use bitrouter_ai::tenancy::identity::ResourceId;
     use bitrouter_sdk::control::{ControlClient, ResourceCollection, ResourceOwner};
@@ -680,7 +685,7 @@ async fn control_upstream_credentials_publish_rotate_and_revoke_exact_revisions(
         installation_id: fixture.installation.clone(),
         operation_id: "create-slot".try_into()?,
         expected_revision: None,
-        secret: "WRITE_ONLY_PROVIDER_SECRET".into(),
+        source: CredentialSource::Secret("WRITE_ONLY_PROVIDER_SECRET".into()),
     };
     let response = reqwest::Client::new()
         .put(format!(
@@ -711,7 +716,7 @@ async fn control_upstream_credentials_publish_rotate_and_revoke_exact_revisions(
     ensure!(recovered.resource_revision.as_ref() == Some(&original));
     write.operation_id = "rotate-slot".try_into()?;
     write.expected_revision = Some(original.clone());
-    write.secret = "ROTATED_WRITE_ONLY_SECRET".into();
+    write.source = CredentialSource::Secret("ROTATED_WRITE_ONLY_SECRET".into());
     let rotated = client
         .put_upstream_credential(&fixture.tenant, &id, &write)
         .await?;
@@ -770,7 +775,7 @@ async fn control_upstream_credentials_publish_rotate_and_revoke_exact_revisions(
         installation_id: fixture.installation.clone(),
         operation_id: "create-pool-slot".try_into()?,
         expected_revision: None,
-        secret: "POOL_WRITE_ONLY_SECRET".into(),
+        source: CredentialSource::Secret("POOL_WRITE_ONLY_SECRET".into()),
     };
     let http = reqwest::Client::new();
     let response = http
@@ -831,7 +836,7 @@ async fn control_upstream_credentials_publish_rotate_and_revoke_exact_revisions(
     let upstream_base = format!("http://{}/v1", upstream.local_addr()?);
     let calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
     let observed_calls = calls.clone();
-    let expected_authorization = format!("Bearer {}", write.secret);
+    let expected_authorization = "Bearer ROTATED_WRITE_ONLY_SECRET".to_owned();
     let provider = axum::Router::new().route(
         "/v1/chat/completions",
         axum::routing::post(move |headers: axum::http::HeaderMap| {

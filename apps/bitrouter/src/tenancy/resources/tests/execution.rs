@@ -398,6 +398,82 @@ async fn retained_policy_accessors_and_tier_chains_are_immutable() -> Result<()>
 }
 
 #[tokio::test]
+async fn environment_slots_import_only_listed_names_for_their_origins() -> Result<()> {
+    const NAME: &str = "BITROUTER_TEST_IMPORTED_SECRET_ENV";
+    let (db, resources) = fixture().await?;
+    let resources = resources.with_secret_env(&crate::config::tenancy::TenancyConfig {
+        secret_env: [(
+            NAME.to_owned(),
+            crate::config::tenancy::SecretEnvConfig {
+                origins: vec!["https://example.com".into()],
+            },
+        )]
+        .into(),
+        ..Default::default()
+    })?;
+    let pool = |kind, name: &str| -> Result<ResourceRef> {
+        let mut reference = reference("platform", kind, name)?;
+        reference.owner_kind = OwnerKind::OperatorPool;
+        Ok(reference)
+    };
+    let slot = |id: &str, name: &str| -> Result<Value> {
+        Ok(json!({"reference": pool(ResourceKind::Credential, id)?,
+            "definition": {"kind": "environment_credential", "secret_env": name}}))
+    };
+    let route = |id: &str, slot: &str, api_base: &str| -> Result<Value> {
+        Ok(
+            json!({"reference": pool(ResourceKind::Route, id)?, "definition": {
+                "kind": "route", "selector": "fixture:model-a", "policy": null,
+                "routing": {"providers": {"fixture": {"api_base": api_base, "models": [{"id": "model-a"}]}}},
+                "credentials": [{"provider": "fixture", "account": "default",
+                    "credential": pool(ResourceKind::Credential, slot)?}]
+            }}),
+        )
+    };
+    let mut tenant = slot("tenant-slot", NAME)?;
+    tenant["reference"]["owner_kind"] = json!("tenant");
+    for refused in [
+        vec![tenant],
+        vec![slot("unlisted", "BITROUTER_TEST_UNLISTED_SECRET_ENV")?],
+        vec![
+            slot("elsewhere", NAME)?,
+            route(
+                "elsewhere-route",
+                "elsewhere",
+                "https://elsewhere.example/v1",
+            )?,
+        ],
+    ] {
+        assert!(import(&resources, &db, refused).await.is_err());
+    }
+    import(
+        &resources,
+        &db,
+        vec![
+            slot("slot", NAME)?,
+            route("route", "slot", "https://example.com/v1")?,
+        ],
+    )
+    .await?;
+    // The retained slot yields its name; the value is read only for a send.
+    assert_eq!(
+        checked(
+            resources
+                .credential(&db, &pool(ResourceKind::Credential, "slot")?)
+                .await
+        )?,
+        CredentialSlot::Environment(NAME.into())
+    );
+    for api_base in ["https://elsewhere.example/v1", "https://example.com/v1"] {
+        assert!(matches!(
+            resources.environment_secret(NAME, api_base),
+            Err(ErrorCode::CapabilityMismatch)
+        ));
+    }
+    Ok(())
+}
+
+#[tokio::test]
 async fn credentials_are_exact_owned_static_slots_with_no_fallback() -> Result<()> {
     let (db, resources) = fixture().await?;
     import(
@@ -410,9 +486,9 @@ async fn credentials_are_exact_owned_static_slots_with_no_fallback() -> Result<(
     let value = checked(resources.credential(&db, &original).await)?;
     assert_eq!(
         value,
-        Credential::ApiKey {
+        CredentialSlot::Stored(Credential::ApiKey {
             value: "PRIVATE_STATIC_TOKEN".into()
-        }
+        })
     );
     let mut missing = original.clone();
     missing.revision_id = "missing".to_owned().try_into()?;

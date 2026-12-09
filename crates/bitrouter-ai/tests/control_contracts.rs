@@ -206,6 +206,53 @@ fn current_policy_report_carries_resubmittable_source_and_refuses_runtime_ir()
 }
 
 #[test]
+fn credential_writes_carry_exactly_one_secret_source() -> Result<(), Box<dyn std::error::Error>> {
+    use bitrouter_ai::control::credentials::{CredentialPut, CredentialSource};
+    let base = json!({
+        "spec_version": "control/1.0.0-beta.2", "installation_id": "inst-1",
+        "operation_id": "write-1", "expected_revision": null
+    });
+    let with = |member: &str, value: Value| {
+        let mut body = base.clone();
+        body[member] = value;
+        body
+    };
+    let stored = with("secret", json!("PROVIDER_SECRET"));
+    let input: CredentialPut = serde_json::from_value(stored.clone())?;
+    assert!(
+        matches!(&input.source, CredentialSource::Secret(secret) if secret == "PROVIDER_SECRET")
+    );
+    assert_eq!(serde_json::to_value(&input)?, stored);
+    assert!(!format!("{input:?}").contains("PROVIDER_SECRET"));
+    let named = with("secret_env", json!("ANTHROPIC_API_KEY"));
+    let input: CredentialPut = serde_json::from_value(named.clone())?;
+    assert!(
+        matches!(&input.source, CredentialSource::SecretEnv(name) if name == "ANTHROPIC_API_KEY")
+    );
+    assert_eq!(serde_json::to_value(&input)?, named);
+    let mut both = stored.clone();
+    both["secret_env"] = json!("ANTHROPIC_API_KEY");
+    let mut absent_revision = named.clone();
+    if let Some(body) = absent_revision.as_object_mut() {
+        body.remove("expected_revision");
+    }
+    for invalid in [
+        base.clone(),
+        both,
+        with("secret_env", Value::Null),
+        with("secret", Value::Null),
+        with("secret_ref", json!("ANTHROPIC_API_KEY")),
+        absent_revision,
+    ] {
+        assert!(
+            serde_json::from_value::<CredentialPut>(invalid.clone()).is_err(),
+            "{invalid}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
 fn specifications_identify_the_implemented_revisions() {
     for (version, spec) in [
         (

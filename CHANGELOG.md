@@ -9,6 +9,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Operator-pool keys from Core's environment.** An installation administrator
+  can write a pool upstream credential that carries `secret_env`, the name of a
+  Core environment variable, instead of `secret`. Core reads the value when an
+  execution needs it and stores only the name; no Control read returns either
+  one. The new
+  `tenancy.secret_env` setting lists the allowed variables, each with the exact
+  upstream origins its value may reach. To rotate a key, change the variable and
+  restart; the credential revision and the routes that pin it stay valid.
+  Tenant-owned credentials refuse `secret_env`. A missing variable fails the
+  execution as a `platform_fault` before any send. In `bitrouter-ai`,
+  `CredentialPut.secret` becomes `source: CredentialSource`
+  (`Secret` or `SecretEnv`). [Control](specs/protocol/control/README.md#upstream-credential-revisions)
 - **Embeddable protocol codecs.** `bitrouter-protocol` exposes the gateway's
   Chat Completions, Responses and Messages request/response conversion,
   rendering, admission diagnostics and streaming state machines. Core uses
@@ -19,7 +31,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Control `beta.2`.** The Control contract moves to `control/1.0.0-beta.2`
   because its closed configuration grammar now accepts null generation
-  defaults and a deployment publication returns `candidates`. Clients and the
+  defaults, a deployment publication returns `candidates`, and an upstream
+  credential write may carry `secret_env` instead of `secret`. Clients and the
   gateway check the exact beta at discovery, so a beta.1 client stops before
   any action instead of failing to decode a response. Upgrade the SDK, the
   `bitrouter` CLI and any Control client with the gateway. Stored

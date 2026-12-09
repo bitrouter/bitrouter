@@ -2190,6 +2190,23 @@
       },
       "type": "object"
     },
+    "SecretEnvConfig": {
+      "additionalProperties": false,
+      "description": "Where the value of one operator environment variable may be sent.",
+      "properties": {
+        "origins": {
+          "description": "Exact HTTP(S) origins of the upstreams that may receive this secret,\nfrom 1 through 256. A route target elsewhere cannot use it.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "origins"
+      ],
+      "type": "object"
+    },
     "ServerConfig": {
       "description": "HTTP server settings.",
       "properties": {
@@ -2412,6 +2429,13 @@
             "type": "string"
           },
           "type": "array"
+        },
+        "secret_env": {
+          "additionalProperties": {
+            "$ref": "#/$defs/SecretEnvConfig"
+          },
+          "description": "Environment variables that operator-pool upstream credentials may name\nwith `secret_env`, each with the upstream origins its value may reach.\nCore reads a value for each send and never stores or returns it.",
+          "type": "object"
         },
         "stream_idle_timeout_secs": {
           "default": 120,

@@ -67,6 +67,11 @@ pub(super) enum Definition {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         oauth: Option<crate::tenancy::oauth::profile::Profile>,
     },
+    /// Operator-pool static key read from the named Core environment variable
+    /// for each send. The value is never part of the retained definition.
+    EnvironmentCredential {
+        secret_env: String,
+    },
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -197,6 +202,14 @@ impl Import {
                 }
                 ResourceKind::Credential
             }
+            Definition::EnvironmentCredential { secret_env } => {
+                bitrouter_ai::tenancy::validation::environment_name(secret_env)?;
+                ensure!(
+                    self.reference.owner_kind == OwnerKind::OperatorPool,
+                    "environment credential requires an operator-pool owner"
+                );
+                ResourceKind::Credential
+            }
         };
         ensure!(
             self.reference.resource_kind == kind,
@@ -222,6 +235,14 @@ impl Import {
 }
 
 impl Definition {
+    /// Credential slots, never part of a compiled configuration envelope.
+    pub(super) fn is_credential(&self) -> bool {
+        matches!(
+            self,
+            Self::Credential { .. } | Self::EnvironmentCredential { .. }
+        )
+    }
+
     pub(super) fn uses_model_policy(&self) -> bool {
         matches!(self, Self::Policy { .. }) || self.policy_reference().is_some()
     }
@@ -291,7 +312,7 @@ impl Definition {
                 .chain(credentials.iter().map(|binding| binding.credential.clone()))
                 .collect(),
             Self::Policy { dependencies, .. } => dependencies.clone(),
-            Self::Credential { .. } => Vec::new(),
+            Self::Credential { .. } | Self::EnvironmentCredential { .. } => Vec::new(),
         };
         let mut seen = HashSet::new();
         candidates

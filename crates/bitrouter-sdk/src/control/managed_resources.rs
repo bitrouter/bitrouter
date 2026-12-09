@@ -184,7 +184,7 @@ impl ControlClient {
             }
             Definition::Policy { .. } => ResourceCollection::Policies,
             Definition::AdmissionProfile { .. } => ResourceCollection::AdmissionProfiles,
-            Definition::Credential { .. } => {
+            Definition::Credential { .. } | Definition::EnvironmentCredential { .. } => {
                 return Err(Error::Request("use the upstream credential write contract"));
             }
         };

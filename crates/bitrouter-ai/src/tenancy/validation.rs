@@ -24,6 +24,23 @@ pub(crate) fn require(condition: bool, message: &'static str) -> Result<(), Vali
     }
 }
 
+/// Check the name of a Core process environment variable: an ASCII letter or
+/// `_`, then ASCII letters, digits or `_`, at most 128 bytes in all.
+///
+/// # Errors
+/// Returns a redacted error for any other name.
+pub fn environment_name(value: &str) -> Result<(), ValidationError> {
+    let mut bytes = value.bytes();
+    require(
+        value.len() <= 128
+            && bytes
+                .next()
+                .is_some_and(|first| first == b'_' || first.is_ascii_alphabetic())
+            && bytes.all(|byte| byte == b'_' || byte.is_ascii_alphanumeric()),
+        "environment variable name",
+    )
+}
+
 pub(super) fn text(value: &str, max: usize) -> Result<(), ValidationError> {
     require(
         !value.is_empty() && value.chars().count() <= max,

@@ -205,6 +205,26 @@
           ]
         },
         {
+          "description": "Operator-pool upstream credential whose secret Core reads from its own\nprocess environment for each send. Only the variable name is retained.",
+          "type": "object",
+          "properties": {
+            "secret_env": {
+              "description": "Variable name allowed by the operator; never its value.",
+              "type": "string",
+              "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,127}$"
+            },
+            "kind": {
+              "type": "string",
+              "const": "environment_credential"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "secret_env"
+          ]
+        },
+        {
           "description": "Explicit routing source, without ambient providers or inline credentials.",
           "type": "object",
           "properties": {
