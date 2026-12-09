@@ -109,17 +109,52 @@ For example, send the following body to `PUT /v1beta/executions/ex_781` with
   `output` events, and that attempt's `finish_reason` is `tool_calls`. A caller
   that executes the tool submits the next turn as a new execution ID. Tool
   results in the native history are forwarded the same way.
-- Only tools the caller executes are forwarded: function tools, Messages
-  `custom` tools and Responses `custom` tools. A provider-executed tool fails
-  before dispatch with `422 unsupported_input`. That covers Responses
-  `web_search`, `code_interpreter`, `file_search`, `image_generation` and
-  `mcp`, Messages server tools such as `web_search_*`, `web_fetch_*` and
-  `code_execution_*`, Messages `mcp_toolset`, and every other provider-defined
-  tool. So are Messages `mcp_servers` and Chat Completions `web_search_options`.
-  A BitRouter server-tool declaration such as `bitrouter:advisor` or
-  `bitrouter:fusion` is refused the same way. Such tools run and bill inside
-  the shared upstream account outside receipt usage, and can resolve another
-  tenant's provider objects.
+- Only tools the caller executes are forwarded:
+  - function tools and Messages `custom` tools;
+  - Responses `custom`, `local_shell`, `shell`, `apply_patch` and
+    `computer_use_preview`;
+  - Messages `bash_*`, `text_editor_*` and `computer_*`.
+
+  A provider-executed tool fails before dispatch with `422 unsupported_input`.
+  That covers Responses `web_search`, `code_interpreter`, `file_search`,
+  `image_generation` and `mcp`, Messages server tools such as `web_search_*`,
+  `web_fetch_*` and `code_execution_*`, Messages `mcp_toolset`, and every other
+  provider-defined tool. A BitRouter server-tool declaration such as
+  `bitrouter:advisor` or `bitrouter:fusion` is refused the same way. Such tools
+  run and bill inside the shared upstream account, where the receipt does not
+  fully record their cost, and can resolve another tenant's provider objects.
+- Every top-level member of `input.body` must be a documented member of the
+  native API that starts no provider-side work; any other member fails before
+  dispatch with `422 unsupported_input`. Non-standard extensions such as
+  `plugins` or `enable_search` are refused, and so are `service_tier`,
+  Responses `prompt` (a stored prompt), Messages `container` and
+  `mcp_servers`, and Chat Completions `web_search_options`. The allowed members
+  are, for Chat Completions: `model`, `messages`, `tools`, `tool_choice`,
+  `functions`, `function_call`, `temperature`, `top_p`, `max_tokens`,
+  `max_completion_tokens`, `reasoning_effort`, `response_format`, `seed`,
+  `stop`, `presence_penalty`, `frequency_penalty`, `n`, `logprobs`,
+  `top_logprobs`, `logit_bias`, `stream`, `stream_options`, `store`,
+  `parallel_tool_calls`, `user`, `metadata`, `modalities`, `audio`,
+  `prediction`, `verbosity`, `safety_identifier` and `prompt_cache_key`. For
+  Responses: `model`, `input`, `instructions`, `tools`, `tool_choice`,
+  `temperature`, `top_p`, `max_output_tokens`, `max_tool_calls`, `reasoning`,
+  `text`, `top_logprobs`, `include`, `truncation`, `stream`, `stream_options`,
+  `store`, `background`, `parallel_tool_calls`, `user`, `metadata`,
+  `safety_identifier` and `prompt_cache_key`. For Messages: `model`, `system`,
+  `messages`, `tools`, `tool_choice`, `max_tokens`, `temperature`, `top_p`,
+  `top_k`, `stop_sequences`, `thinking`, `output_config`, `output_format`,
+  `cache_control`, `stream` and `metadata`.
+- A provider file reference fails before dispatch with `422
+  unsupported_input`: a Responses `input_file` or `input_image` with `file_id`,
+  a Messages content `source` of type `file`, a Chat Completions `file` part
+  with `file_id`, or such a reference in a tool result. These IDs resolve in
+  the shared upstream account.
+- A Messages `anthropic-beta` header may name only
+  `interleaved-thinking-2025-05-14`, `fine-grained-tool-streaming-2025-05-14`,
+  `token-efficient-tools-2025-02-19`, `output-128k-2025-02-19`,
+  `prompt-caching-2024-07-31`, `computer-use-2024-10-22` or
+  `computer-use-2025-01-24`. A beta that enables a provider-side feature or a
+  differently priced mode fails before dispatch with `422 unsupported_input`.
 - A `background` member other than `false` or `null` fails before dispatch with
   `422 unsupported_input`. A background Responses request returns before
   generation finishes and keeps running at the provider, so Core could observe

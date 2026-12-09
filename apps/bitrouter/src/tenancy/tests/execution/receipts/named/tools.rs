@@ -309,6 +309,29 @@ async fn named_provider_executed_tools_and_background_are_refused_before_dispatc
             json!([{"type":"url","url":"https://mcp.invalid","name":"x"}]),
         ),
         ("chat_completions", "web_search_options", json!({})),
+        // Non-standard members a provider would act on are refused.
+        ("chat_completions", "plugins", json!([{"id":"web"}])),
+        ("chat_completions", "enable_search", json!(true)),
+        ("chat_completions", "service_tier", json!("priority")),
+        ("responses", "prompt", json!({"id":"pmpt_other"})),
+        ("messages", "container", json!("container_other")),
+        ("messages", "service_tier", json!("auto")),
+        // Provider file references resolve in the shared upstream account.
+        (
+            "responses",
+            "input",
+            json!([{"role":"user","content":[{"type":"input_file","file_id":"file_other"}]}]),
+        ),
+        (
+            "messages",
+            "messages",
+            json!([{"role":"user","content":[{"type":"document","source":{"type":"file","file_id":"file_other"}}]}]),
+        ),
+        (
+            "chat_completions",
+            "messages",
+            json!([{"role":"user","content":[{"type":"file","file":{"file_id":"file_other"}}]}]),
+        ),
     ];
     for (protocol, member, value) in cases {
         let mut h = Harness::with_reply(
@@ -340,6 +363,83 @@ async fn named_provider_executed_tools_and_background_are_refused_before_dispatc
             "{protocol} {member}={value}: not refused"
         );
         ensure!(h.calls.load(Ordering::SeqCst) == 0);
+        h.fixture.service.shutdown().await?;
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn named_messages_betas_that_enable_provider_features_are_refused() -> Result<()> {
+    let h = Harness::with_reply(
+        "messages",
+        StatusCode::OK,
+        tool_call_reply("messages", false)?,
+        false,
+        None,
+    )
+    .await?;
+    let client = GatewayClient::new(&h.base, h.credential.secret.as_deref())?;
+    let submission: Submission = serde_json::from_value(json!({
+        "spec_version": bitrouter_ai::executions::SPEC_VERSION,
+        "routing": {"policy": h.revision.revision_id},
+        "input": {"protocol": "messages", "body": h.request}
+    }))?;
+    for beta in ["files-api-2025-04-14", "mcp-client-2025-04-04"] {
+        let headers = MessagesHeaders {
+            version: Some("2023-06-01".into()),
+            beta: vec![beta.into()],
+        };
+        let result = client
+            .put_execution("ex_beta", &submission, Some(&headers))
+            .await;
+        ensure!(
+            matches!(&result, Err(ExecutionError::Service(error)) if error.status == 422),
+            "{beta}: not refused"
+        );
+    }
+    ensure!(h.calls.load(Ordering::SeqCst) == 0);
+    h.fixture.service.shutdown().await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn named_caller_run_provider_tools_are_forwarded() -> Result<()> {
+    for (protocol, definitions) in [
+        (
+            "responses",
+            json!([
+                {"type":"custom","name":"patch","description":"Apply a patch"},
+                {"type":"local_shell"}
+            ]),
+        ),
+        (
+            "messages",
+            json!([
+                {"type":"bash_20250124","name":"bash"},
+                {"type":"text_editor_20250124","name":"str_replace_editor"}
+            ]),
+        ),
+    ] {
+        let reply = serde_json::to_string(&json_response(protocol, full_usage(protocol))?)?;
+        let mut h = Harness::with_reply(protocol, StatusCode::OK, reply, false, None).await?;
+        h.request["tools"] = definitions.clone();
+        let sent = forwarded(&mut h, protocol).await?;
+        let kinds = |tools: &Value| -> Vec<String> {
+            tools
+                .as_array()
+                .map(|tools| {
+                    tools
+                        .iter()
+                        .filter_map(|tool| tool["type"].as_str().map(str::to_owned))
+                        .collect()
+                })
+                .unwrap_or_default()
+        };
+        ensure!(
+            kinds(&sent["tools"]) == kinds(&definitions),
+            "{protocol}: caller-run tools not forwarded: {sent}"
+        );
+        ensure!(h.calls.load(Ordering::SeqCst) == 1);
         h.fixture.service.shutdown().await?;
     }
     Ok(())

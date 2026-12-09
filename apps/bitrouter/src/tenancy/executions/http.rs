@@ -293,6 +293,7 @@ async fn submit(
             .next()
             .is_some_and(|value| value.to_str().ok().map(str::trim) != Some("2023-06-01"))
             || versions.next().is_some()
+            || !betas_forwarded(&headers)
         {
             return Err(ErrorCode::CapabilityMismatch.into());
         }
@@ -321,7 +322,7 @@ async fn submit(
     if value
         .get("background")
         .is_some_and(|background| !background.is_null() && background.as_bool() != Some(false))
-        || provider_executed(&value)
+        || !members_forwarded(protocol, &value)
     {
         return Err(ErrorCode::CapabilityMismatch.into());
     }
@@ -333,7 +334,8 @@ async fn submit(
         )
     })?;
     if let crate::gateway::pipeline::types::PipelineInput::Generation(prompt) = &input
-        && !prompt.tools.iter().all(client_tool)
+        && (!prompt.tools.iter().all(client_tool)
+            || crate::gateway::pipeline::file_reference::carries_provider_file(prompt))
     {
         return Err(ErrorCode::CapabilityMismatch.into());
     }
@@ -705,22 +707,152 @@ fn is_json(headers: &HeaderMap) -> bool {
         .is_some_and(|value| value.trim().eq_ignore_ascii_case("application/json"))
 }
 
-/// Only tools the caller executes are forwarded: function tools, and Responses
-/// `custom` tools. A provider-defined tool (web search, code execution, file
-/// search, image generation, MCP and the like) runs and bills inside the
-/// shared upstream account, outside receipt usage, and can resolve another
-/// tenant's provider objects.
+/// Only tools the caller executes are forwarded: function tools, Responses
+/// `custom`, `local_shell`, `shell`, `apply_patch` and `computer_use_preview`,
+/// and Messages `bash_*`, `text_editor_*` and `computer_*`. Any other
+/// provider-defined tool (web search, code execution, file search, image
+/// generation, MCP and the like) runs and bills inside the shared upstream
+/// account, outside what the receipt records, and can resolve another tenant's
+/// provider objects.
 fn client_tool(tool: &bitrouter_ai::types::Tool) -> bool {
     match tool {
         bitrouter_ai::types::Tool::Function { .. } => true,
-        bitrouter_ai::types::Tool::ProviderDefined { id, .. } => id == "openai.custom",
+        bitrouter_ai::types::Tool::ProviderDefined { id, .. } => {
+            if let Some(kind) = id.strip_prefix("openai.") {
+                [
+                    "custom",
+                    "local_shell",
+                    "shell",
+                    "apply_patch",
+                    "computer_use_preview",
+                ]
+                .contains(&kind)
+            } else if let Some(kind) = id.strip_prefix("anthropic.") {
+                ["bash_", "text_editor_", "computer_"]
+                    .iter()
+                    .any(|prefix| kind.starts_with(prefix))
+            } else {
+                false
+            }
+        }
     }
 }
 
-/// Request members that make the provider execute tools on its own account:
-/// Messages `mcp_servers` (the MCP connector) and Chat `web_search_options`.
-fn provider_executed(body: &serde_json::Value) -> bool {
-    ["mcp_servers", "web_search_options"]
-        .iter()
-        .any(|member| body.get(*member).is_some_and(|value| !value.is_null()))
+/// Every top-level member must be a documented member of the native API that
+/// starts no provider-side work. Unknown members would be forwarded verbatim
+/// to a same-protocol provider, where extensions such as `plugins` or
+/// `enable_search` run and bill outside the receipt. `service_tier`, stored
+/// prompts (`prompt`), containers and MCP connectors are left out on purpose.
+fn members_forwarded(
+    protocol: bitrouter_ai::executions::Protocol,
+    body: &serde_json::Value,
+) -> bool {
+    use bitrouter_ai::executions::Protocol;
+    let allowed: &[&str] = match protocol {
+        Protocol::ChatCompletions => &[
+            "model",
+            "messages",
+            "tools",
+            "tool_choice",
+            "functions",
+            "function_call",
+            "temperature",
+            "top_p",
+            "max_tokens",
+            "max_completion_tokens",
+            "reasoning_effort",
+            "response_format",
+            "seed",
+            "stop",
+            "presence_penalty",
+            "frequency_penalty",
+            "n",
+            "logprobs",
+            "top_logprobs",
+            "logit_bias",
+            "stream",
+            "stream_options",
+            "store",
+            "parallel_tool_calls",
+            "user",
+            "metadata",
+            "modalities",
+            "audio",
+            "prediction",
+            "verbosity",
+            "safety_identifier",
+            "prompt_cache_key",
+        ],
+        Protocol::Responses => &[
+            "model",
+            "input",
+            "instructions",
+            "tools",
+            "tool_choice",
+            "temperature",
+            "top_p",
+            "max_output_tokens",
+            "max_tool_calls",
+            "reasoning",
+            "text",
+            "top_logprobs",
+            "include",
+            "truncation",
+            "stream",
+            "stream_options",
+            "store",
+            "background",
+            "parallel_tool_calls",
+            "user",
+            "metadata",
+            "safety_identifier",
+            "prompt_cache_key",
+        ],
+        Protocol::Messages => &[
+            "model",
+            "system",
+            "messages",
+            "tools",
+            "tool_choice",
+            "max_tokens",
+            "temperature",
+            "top_p",
+            "top_k",
+            "stop_sequences",
+            "thinking",
+            "output_config",
+            "output_format",
+            "cache_control",
+            "stream",
+            "metadata",
+        ],
+    };
+    body.as_object().is_some_and(|members| {
+        members
+            .keys()
+            .all(|member| allowed.contains(&member.as_str()))
+    })
+}
+
+/// Anthropic betas that only change how a request is generated or streamed.
+/// A beta that turns on a provider-side feature (the Files API, MCP, code
+/// execution, web fetch) or a differently priced mode is refused.
+fn betas_forwarded(headers: &HeaderMap) -> bool {
+    const ALLOWED: [&str; 7] = [
+        "interleaved-thinking-2025-05-14",
+        "fine-grained-tool-streaming-2025-05-14",
+        "token-efficient-tools-2025-02-19",
+        "output-128k-2025-02-19",
+        "prompt-caching-2024-07-31",
+        "computer-use-2024-10-22",
+        "computer-use-2025-01-24",
+    ];
+    headers.get_all("anthropic-beta").iter().all(|value| {
+        value.to_str().is_ok_and(|value| {
+            value
+                .split(',')
+                .map(str::trim)
+                .all(|beta| ALLOWED.contains(&beta))
+        })
+    })
 }

@@ -31,10 +31,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Executions forward client tools.** A submission may carry native `tools`
   and `tool_choice`. Core forwards them to the provider, runs no tool loop and
   records the tool call as the attempt's `tool_calls` finish. Only tools the
-  caller executes are forwarded: provider-executed tools (web search, code
-  execution, file search, MCP and other provider-defined tools, Messages
-  `mcp_servers`, Chat `web_search_options`) and any `background` other than
-  false or null are refused before dispatch.
+  caller executes are forwarded, including Responses `local_shell`, `shell`,
+  `apply_patch` and `computer_use_preview` and Messages `bash_*`,
+  `text_editor_*` and `computer_*`. Refused before dispatch: provider-executed
+  tools (web search, code execution, file search, MCP and other
+  provider-defined tools), top-level members outside each API's documented,
+  non-provider-side set (such as `plugins`, `enable_search`, `service_tier`,
+  `prompt`, `container`, `mcp_servers`, `web_search_options`), provider file
+  references, `anthropic-beta` values outside a short allowlist, and any
+  `background` other than false or null.
   [Executions](specs/protocol/executions/README.md)
 - **Executions `beta.3` receipt usage.** The Executions contract moves to
   `executions/1.0.0-beta.3`. Each attempt's `usage` adds `input_tokens`
