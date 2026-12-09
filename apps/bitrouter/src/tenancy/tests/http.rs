@@ -108,7 +108,7 @@ async fn ambiguous_http_inputs_and_host_read_tokens_never_admit_mutations() -> R
     )?;
     let router = super::super::http::router(fixture.service.clone(), operators);
     let input = serde_json::to_string(&Write {
-        spec_version: Version::Beta1,
+        spec_version: Version::Beta2,
         input: TenantPut {
             operation_id: "must-not-admit".try_into()?,
             expected_revision: None,
@@ -226,7 +226,7 @@ async fn ambiguous_http_inputs_and_host_read_tokens_never_admit_mutations() -> R
         );
         let bytes = axum::body::to_bytes(response.into_body(), 4096).await?;
         let error: ErrorEnvelope = serde_json::from_slice(&bytes)?;
-        ensure!(error.spec_version == Version::Beta1 && error.operation_id.is_none());
+        ensure!(error.spec_version == Version::Beta2 && error.operation_id.is_none());
         ensure!(!String::from_utf8_lossy(&bytes).contains(operator_token));
     }
     ensure!(fixture.service.current().map_err(failure)?.operation_ids == before);

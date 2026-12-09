@@ -563,18 +563,22 @@ pub(super) fn configuration_routes_with_operation(
             .charge(envelope)
             .map_err(|_| ErrorCode::CapacityExceeded)?;
         if let Some(operation) = operation {
-            // Covers the cloned projection plus the two inserted default
-            // keys/values; replacement may consume less, never more.
-            let defaults = super::manifest::bounded_bytes(
-                &(
-                    "max_output_tokens",
-                    document.generation_defaults.max_output_tokens,
-                    "temperature",
-                    document.generation_defaults.temperature,
-                ),
-                128,
-            )
-            .map_err(|_| ErrorCode::CapacityExceeded)?;
+            // Covers the cloned projection plus any inserted default keys and
+            // values (none without generation defaults); replacement may
+            // consume less, never more.
+            let defaults = match &document.generation_defaults {
+                Some(defaults) => super::manifest::bounded_bytes(
+                    &(
+                        "max_output_tokens",
+                        defaults.max_output_tokens,
+                        "temperature",
+                        defaults.temperature,
+                    ),
+                    128,
+                )
+                .map_err(|_| ErrorCode::CapacityExceeded)?,
+                None => Vec::new(),
+            };
             operation
                 .charge(0, before - budget.remaining() + defaults.len())
                 .map_err(|error| match error {
@@ -591,14 +595,16 @@ pub(super) fn configuration_routes_with_operation(
         let mut envelope = envelope.clone();
         // These values remain defaults. Request values are applied ahead of them
         // by the execution adapter; compilation never rewrites a request body.
-        envelope.defaults.insert(
-            "max_output_tokens".into(),
-            json!(document.generation_defaults.max_output_tokens),
-        );
-        envelope.defaults.insert(
-            "temperature".into(),
-            json!(document.generation_defaults.temperature),
-        );
+        // A configuration without defaults leaves omitted fields omitted.
+        if let Some(defaults) = &document.generation_defaults {
+            envelope.defaults.insert(
+                "max_output_tokens".into(),
+                json!(defaults.max_output_tokens),
+            );
+            envelope
+                .defaults
+                .insert("temperature".into(), json!(defaults.temperature));
+        }
         routes.push(envelope);
     }
     Ok(routes)

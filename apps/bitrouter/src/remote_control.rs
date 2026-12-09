@@ -112,7 +112,7 @@ fn current_capabilities(
             ),
             ("max_response_bytes".into(), 8 * 1024 * 1024),
         ]),
-        spec_version: Version::Beta1,
+        spec_version: Version::Beta2,
         server_version: crate::VERSION.into(),
         action_descriptors: rows
             .iter()
@@ -760,7 +760,7 @@ impl ControlError {
         Self::with_body(
             status,
             ErrorEnvelope {
-                spec_version: Version::Beta1,
+                spec_version: Version::Beta2,
                 operation_id: None,
                 error: ErrorBody {
                     code: code.into(),
@@ -1383,7 +1383,7 @@ providers:
         );
         let bytes = axum::body::to_bytes(response.into_body(), usize::MAX).await?;
         let report: CapabilitiesReport = serde_json::from_slice(&bytes)?;
-        assert_eq!(report.spec_version, Version::Beta1);
+        assert_eq!(report.spec_version, Version::Beta2);
         let wire: serde_json::Value = serde_json::from_slice(&bytes)?;
         assert!(wire.get("actions").is_none());
         assert_eq!(wire["action_descriptors"]["list_models"]["version"], 2);

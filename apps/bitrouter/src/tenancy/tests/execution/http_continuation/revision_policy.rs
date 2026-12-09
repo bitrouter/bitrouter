@@ -83,7 +83,9 @@ async fn revision(
     let mut input = fixture.configuration_input(operation)?;
     input.document.routes = vec![route.clone()];
     input.document.policy = Some(policy.clone());
-    input.document.generation_defaults.max_output_tokens = tokens;
+    if let Some(defaults) = input.document.generation_defaults.as_mut() {
+        defaults.max_output_tokens = tokens;
+    }
     input.document.limits.active_executions = 4;
     input.document.limits.queued_work = 4;
     match fixture

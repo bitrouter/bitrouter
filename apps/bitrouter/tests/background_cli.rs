@@ -262,7 +262,7 @@ fn remote_response(scenario: RemoteScenario, request: &RemoteRequest) -> (u16, &
     match (request.method.as_str(), target) {
         ("GET", "/v1beta/control/capabilities") => (
             200,
-            r#"{"spec_version":"control/1.0.0-beta.1","server_version":"REMOTE_ADMINISTRATION_CAPABILITIES","server_instance_id":"47da0290-4510-4f39-ab53-a0b09ba707c2","scopes":["control:read"],"action_descriptors":{"status":{"method":"GET","path":"/v1beta/control/status","version":1,"required_scope":"control:read","input_schema":{},"output_schema":{}},"list_models":{"method":"GET","path":"/v1beta/control/diagnostics/models","version":2,"required_scope":"control:read","input_schema":{},"output_schema":{}},"route":{"method":"POST","path":"/v1beta/control/diagnostics/route-preview","version":2,"required_scope":"control:read","input_schema":{},"output_schema":{}},"requests":{"method":"GET","path":"/v1beta/control/diagnostics/requests","version":1,"required_scope":"control:read","input_schema":{},"output_schema":{}}}}"#,
+            r#"{"spec_version":"control/1.0.0-beta.2","server_version":"REMOTE_ADMINISTRATION_CAPABILITIES","server_instance_id":"47da0290-4510-4f39-ab53-a0b09ba707c2","scopes":["control:read"],"action_descriptors":{"status":{"method":"GET","path":"/v1beta/control/status","version":1,"required_scope":"control:read","input_schema":{},"output_schema":{}},"list_models":{"method":"GET","path":"/v1beta/control/diagnostics/models","version":2,"required_scope":"control:read","input_schema":{},"output_schema":{}},"route":{"method":"POST","path":"/v1beta/control/diagnostics/route-preview","version":2,"required_scope":"control:read","input_schema":{},"output_schema":{}},"requests":{"method":"GET","path":"/v1beta/control/diagnostics/requests","version":1,"required_scope":"control:read","input_schema":{},"output_schema":{}}}}"#,
         ),
         ("GET", "/v1beta/control/status") => (
             200,
@@ -273,7 +273,7 @@ fn remote_response(scenario: RemoteScenario, request: &RemoteRequest) -> (u16, &
         {
             (
                 502,
-                r#"{"spec_version":"control/1.0.0-beta.1","error":{"code":"fixture_unavailable","message":"REMOTE_ADMINISTRATION_MODELS_FAILURE"}}"#,
+                r#"{"spec_version":"control/1.0.0-beta.2","error":{"code":"fixture_unavailable","message":"REMOTE_ADMINISTRATION_MODELS_FAILURE"}}"#,
             )
         }
         ("GET", "/v1beta/control/diagnostics/models") => (
@@ -290,7 +290,7 @@ fn remote_response(scenario: RemoteScenario, request: &RemoteRequest) -> (u16, &
         ),
         _ => (
             404,
-            r#"{"spec_version":"control/1.0.0-beta.1","error":{"code":"fixture_not_found","message":"REMOTE_ADMINISTRATION_UNEXPECTED_REQUEST"}}"#,
+            r#"{"spec_version":"control/1.0.0-beta.2","error":{"code":"fixture_not_found","message":"REMOTE_ADMINISTRATION_UNEXPECTED_REQUEST"}}"#,
         ),
     }
 }
