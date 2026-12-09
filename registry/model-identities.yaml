@@ -2801,6 +2801,12 @@
         "provider_model_id": "google/gemini-4-carbon",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
         "verified_at": "2026-11-14T05:57:19.269024984Z"
+      },
+      {
+        "provider": "google",
+        "provider_model_id": "gemini-4-carbon",
+        "source_url": "https://aistudio.google.com/docs/models/gemini-4-carbon",
+        "verified_at": "2026-12-09T05:00:00Z"
       }
     ],
     "canonical_id": "google/gemini-4-carbon",

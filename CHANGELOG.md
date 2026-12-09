@@ -31,6 +31,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Registry: Gemini 4 Carbon on Google.** Google's `gemini-4-carbon` offer is
+  now bound to `google/gemini-4-carbon` and served through the OpenAI-compatible
+  endpoint at Google's Standard rates ($4 input, $20 output, $0.20 cached input
+  per 1M tokens). Google's `gemini-4-argon` offer moves to the same Standard
+  rates: Google deprecates Argon on 2026-12-15 and routes its requests to Carbon
+  at Carbon rates.
 - **Control `beta.2`.** The Control contract moves to `control/1.0.0-beta.2`
   because its closed configuration grammar now accepts null generation
   defaults, a deployment publication returns `candidates`, and an upstream
