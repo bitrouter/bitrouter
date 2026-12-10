@@ -48,6 +48,42 @@ fn target(base: &str) -> ModelTarget {
     target
 }
 
+#[tokio::test]
+async fn google_chat_output_counts_use_the_selected_endpoint_for_json_and_stream() -> TestResult {
+    use crate::gateway::providers::google_chat::{bind_result, bind_stream};
+    use bitrouter_ai::types::StreamPart;
+    use futures::StreamExt;
+    let base = "https://generativelanguage.googleapis.com/v1beta/openai";
+    for (url, extensions, expected) in [
+        (base, true, (258, 253)),
+        (base, false, (5, 0)),
+        ("https://fixture.test/v1beta/openai", true, (5, 0)),
+    ] {
+        let mut selected = target(url);
+        selected.compatibility.chat_completions.google_extensions = extensions;
+        let raw = json!({"prompt_tokens":36,"completion_tokens":5,"total_tokens":294});
+        let reply = json!({"choices":[{"message":{"role":"assistant","content":"ok"},"finish_reason":"stop"}],"usage":raw});
+        let parsed = ChatCompletionsAdapter.parse_response(reply)?;
+        let original = parsed.usage.clone().ok_or("missing raw usage")?;
+        let result = bind_result(parsed, &selected)?
+            .usage
+            .ok_or("missing bound usage")?;
+        let stream = bind_stream(
+            stream::iter([Ok::<_, ModelError>(StreamPart::Usage { usage: original })]),
+            selected,
+        );
+        futures::pin_mut!(stream);
+        let Some(Ok(StreamPart::Usage { usage: streamed })) = stream.next().await else {
+            return Err("missing streamed usage".into());
+        };
+        for usage in [result, streamed] {
+            assert_eq!((usage.completion_tokens, usage.reasoning_tokens), expected);
+            assert_eq!(usage.raw.as_deref(), Some(&raw));
+        }
+    }
+    Ok(())
+}
+
 fn signed_response() -> Value {
     json!({"choices":[{"message":{"role":"assistant","tool_calls":[
         {"id":"one","type":"function","function":{"name":"weather","arguments":"{\"city\":\"Paris\"}"},"extra_content":{"google":{"thought_signature":"first-opaque-signature"}}}

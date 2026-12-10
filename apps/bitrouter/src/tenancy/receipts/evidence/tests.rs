@@ -9,6 +9,32 @@ use serde_json::json;
 mod chat_metadata;
 mod text_tokens;
 
+#[test]
+fn google_chat_derivation_requires_one_valid_frame_and_no_conflicting_observations() {
+    let sample = json!({"prompt_tokens":36,"completion_tokens":5,"total_tokens":294});
+    for frames in [
+        vec![
+            json!({"prompt_tokens":36,"total_tokens":294}),
+            json!({"completion_tokens":5}),
+        ],
+        vec![json!({"prompt_tokens":36,"completion_tokens":"5","total_tokens":294})],
+        vec![
+            json!({"prompt_tokens":36,"completion_tokens":5,"total_tokens":294,"completion_tokens_details":null}),
+        ],
+        vec![sample.clone(), json!({"completion_tokens_details":{}})],
+        vec![sample.clone(), json!({"completion_tokens":4})],
+        vec![sample, json!({"total_tokens":293})],
+    ] {
+        let mut evidence = Evidence::for_target(true);
+        for frame in frames {
+            evidence.observe(Protocol::ChatCompletions, &frame);
+        }
+        let usage = evidence.project().usage;
+        assert!(usage.reasoning_tokens.is_none());
+        assert!(usage.output_tokens.is_none());
+    }
+}
+
 fn full() -> Value {
     json!({"input_tokens":10,"output_tokens":4,"total_tokens":14,
         "input_tokens_details":{"cached_tokens":2,"cache_write_tokens":1},

@@ -453,7 +453,7 @@ async fn submit(
                     _ => Err(anyhow::anyhow!("committed claim unavailable")),
                 }
             } else {
-                projection::receipt(&original, &terminal, &owner, accepted_at,
+                projection::receipt(&original, &terminal, projection::owner(&owner), accepted_at,
                     milestones.and_then(|m| m.first_output_at.get().copied()),
                     milestones.and_then(|m| m.terminal_at.get().copied()))
             };
@@ -651,7 +651,7 @@ async fn view(
                     let mut facts = projection::receipt(
                         id,
                         &terminal,
-                        owner,
+                        projection::owner(owner),
                         accepted_at,
                         first_output_at,
                         terminal_at,

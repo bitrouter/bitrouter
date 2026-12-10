@@ -32,6 +32,7 @@ fn stamp(owner: &Owner, model: &str) -> Result<TargetStamp> {
     let credential = reference(ResourceKind::Credential)?;
     Ok(TargetStamp {
         owner: owner.clone(),
+        google_chat_usage: false,
         target: project_target(
             &owner.installation,
             &route,
@@ -658,6 +659,77 @@ fn bounded_projection_satisfies_frozen_receipt_validation_even_when_sum_overflow
     let receipt = receipt(frozen, Outcome::Completed)?;
     receipt.validate()?;
     ensure!(serde_json::to_vec(&receipt)?.len() <= 1024 * 1024);
+    Ok(())
+}
+
+#[test]
+fn google_chat_binds_original_usage_to_the_named_receipt() -> Result<()> {
+    use crate::tenancy::receipts::store::{Candidate, Disposition, format::Terminal};
+    use bitrouter_ai::tenancy::usage_evidence::{Dimension, Source};
+    for source in [Source::Json, Source::ChatChunk] {
+        for qualified in [false, true] {
+            let identity = owner("google-execution")?;
+            let journal = Journal::owned(identity.clone());
+            let mut target = stamp(&identity, "model")?;
+            target.google_chat_usage = qualified;
+            let mut permit = journal.reserve(target.clone())?;
+            permit.arm(&target)?;
+            permit.http_status(200)?;
+            let original = json!({"prompt_tokens":36,"completion_tokens":5,"total_tokens":294});
+            permit.observe_usage_frame(Protocol::ChatCompletions, source, &original)?;
+            permit.validated_completion(true)?;
+            drop(permit);
+            let frozen = journal.freeze()?;
+            let snapshot = frozen.usage_evidence.clone();
+            let disposition = Disposition {
+                dispatch: frozen.dispatch,
+                statuses: frozen.http_statuses.clone(),
+                finishes: frozen.finishes.clone(),
+                auxiliary_digest: None,
+                named: None,
+            };
+            let strict = receipt(frozen, Outcome::Completed)?;
+            let scope = bitrouter_ai::executions::Owner {
+                installation_id: strict.installation_id.clone(),
+                tenant_id: strict.tenant_id.clone(),
+                principal_id: strict.principal_id.clone(),
+            };
+            let terminal = Terminal::Strict(std::sync::Arc::new(Candidate::captured(
+                strict,
+                disposition,
+                snapshot,
+            )?));
+            let evidence = terminal.usage_evidence()?;
+            let raw = &evidence.frames[0].quantities;
+            assert!(
+                raw.iter()
+                    .any(|q| q.dimension == Dimension::OutputTokens && q.value == Some(5))
+            );
+            assert!(
+                raw.iter()
+                    .any(|q| q.dimension == Dimension::TotalTokens && q.value == Some(294))
+            );
+            assert!(
+                !raw.iter()
+                    .any(|q| q.dimension == Dimension::ReasoningTokens)
+            );
+            let at = chrono::Utc::now();
+            let named = crate::tenancy::executions::projection::receipt(
+                "ex_google",
+                &terminal,
+                scope,
+                at,
+                None,
+                Some(at),
+            )?;
+            let usage = named.attempts[0].usage.as_ref().context("attempt usage")?;
+            assert_eq!(usage.input_tokens, qualified.then_some(36));
+            assert_eq!(usage.output_tokens, qualified.then_some(258));
+            assert_eq!(usage.reasoning_tokens, qualified.then_some(253));
+            assert_eq!(usage.cached_input_tokens, None);
+            assert_eq!(usage.uncached_input_tokens, None);
+        }
+    }
     Ok(())
 }
 

@@ -1494,32 +1494,12 @@ fn finish_reason_str(r: &FinishReason) -> String {
 /// Parse independently verifiable Chat usage, including on malformed content events.
 pub fn parse_usage(value: &serde_json::Value) -> Option<Usage> {
     let prompt_tokens = value.get("prompt_tokens")?.as_u64()?;
-    let completion_tokens = value
-        .get("completion_tokens")
-        .and_then(|v| v.as_u64())
-        .unwrap_or(0);
+    let completion_tokens = value.get("completion_tokens")?.as_u64()?;
     let details = value.get("completion_tokens_details");
     let reasoning_tokens = details
         .and_then(|d| d.get("reasoning_tokens"))
         .and_then(|v| v.as_u64())
         .unwrap_or(0);
-    // Chat defines `total_tokens` as prompt + completion, with reasoning inside
-    // `completion_tokens`. Google's OpenAI-compatible endpoint instead leaves
-    // thinking out of `completion_tokens`, sends no `completion_tokens_details`
-    // and counts it only in `total_tokens` (observed: prompt 36, completion 5,
-    // total 294). Without details, tokens the provider counted beyond prompt +
-    // completion are unreported reasoning, billed as completion like any other.
-    let unreported_reasoning = if details.is_none() {
-        value
-            .get("total_tokens")
-            .and_then(|v| v.as_u64())
-            .and_then(|total| total.checked_sub(prompt_tokens.saturating_add(completion_tokens)))
-            .unwrap_or(0)
-    } else {
-        0
-    };
-    let completion_tokens = completion_tokens.saturating_add(unreported_reasoning);
-    let reasoning_tokens = reasoning_tokens.saturating_add(unreported_reasoning);
     // Chat Completions surfaces cached prompt tokens under
     // `prompt_tokens_details.cached_tokens` — subset of `prompt_tokens`. Ref:
     // <https://platform.openai.com/docs/api-reference/chat/object> →
@@ -2437,25 +2417,22 @@ mod google_compat_tests {
     }
 
     #[test]
-    fn total_beyond_prompt_and_completion_without_details_is_billed_reasoning() -> Result<()> {
-        // Gemini 3.8 Flash through Google's OpenAI-compatible endpoint.
-        let google =
-            usage(json!({"prompt_tokens": 36, "completion_tokens": 5, "total_tokens": 294}))?;
+    fn shared_parser_requires_reported_counts_and_never_attributes_a_mismatched_total() -> Result<()>
+    {
+        for raw in [
+            json!({"prompt_tokens":12,"total_tokens":21}),
+            json!({"prompt_tokens":12,"completion_tokens":"5","total_tokens":21}),
+            json!({"completion_tokens":5,"total_tokens":21}),
+        ] {
+            assert!(parse_usage(&raw).is_none());
+        }
+        let raw = json!({"prompt_tokens":36,"completion_tokens":5,"total_tokens":294});
+        let generic = usage(raw.clone())?;
         assert_eq!(
-            (
-                google.prompt_tokens,
-                google.completion_tokens,
-                google.reasoning_tokens
-            ),
-            (36, 258, 253)
+            (generic.completion_tokens, generic.reasoning_tokens),
+            (5, 0)
         );
-        // A turn whose answer Google reports as zero completion tokens.
-        let silent =
-            usage(json!({"prompt_tokens": 12, "completion_tokens": 0, "total_tokens": 111}))?;
-        assert_eq!(
-            (silent.completion_tokens, silent.reasoning_tokens),
-            (99, 99)
-        );
+        assert_eq!(generic.raw.as_deref(), Some(&raw));
         // OpenAI semantics: total is prompt + completion, nothing is added.
         let openai =
             usage(json!({"prompt_tokens": 12, "completion_tokens": 9, "total_tokens": 21}))?;
@@ -2489,7 +2466,7 @@ mod google_compat_tests {
             matches!(result.content.as_slice(), [Content::Text { text, provider_metadata }]
             if text == "$0.05" && provider_metadata.is_empty())
         );
-        assert!(matches!(&result.usage, Some(usage) if usage.completion_tokens == 258));
+        assert!(matches!(&result.usage, Some(usage) if usage.completion_tokens == 5));
 
         let mut decoder = ChatStreamDecoder::default();
         let parts = decoder.decode(&SseEvent {
