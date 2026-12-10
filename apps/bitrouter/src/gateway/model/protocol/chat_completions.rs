@@ -98,6 +98,20 @@ fn parse_google_chat_metadata(extra: Option<&serde_json::Value>) -> Result<Provi
     Ok(metadata)
 }
 
+/// Validate and drop a message-level Google thought signature.
+///
+/// Gemini 3 signs plain text turns at the message level as well as function
+/// calls. Google enforces only the function-call signatures on replay: a
+/// Gemini 3.8 Flash text turn replayed without its signature is accepted
+/// (observed 2026-12-10). Only call-level signatures get a replay proof, so
+/// the unproven message-level one is never handed to the client.
+fn discard_message_google_signature(extra: Option<&serde_json::Value>) -> Result<()> {
+    if extra.is_some_and(|extra| extra.get("google").is_some()) {
+        parse_google_chat_metadata(extra)?;
+    }
+    Ok(())
+}
+
 fn google_chat_extra_content(metadata: &ProviderMetadata) -> Result<Option<serde_json::Value>> {
     let Some(value) =
         provider_namespace(metadata, "google").and_then(|google| google.get("thoughtSignature"))
@@ -1031,15 +1045,7 @@ impl OutboundAdapter for ChatCompletionsAdapter {
             .get("message")
             .ok_or_else(|| ModelError::invalid_request("chat choice missing 'message'"))?;
 
-        if message
-            .get("extra_content")
-            .and_then(|extra| extra.get("google"))
-            .is_some()
-        {
-            return Err(ModelError::invalid_request(
-                "message-level Google continuity is not supported",
-            ));
-        }
+        discard_message_google_signature(message.get("extra_content"))?;
 
         let mut content = Vec::new();
         if let Some(reasoning) = reasoning_text(message) {
@@ -1597,11 +1603,28 @@ pub fn parse_usage(value: &serde_json::Value) -> Option<Usage> {
         .get("completion_tokens")
         .and_then(|v| v.as_u64())
         .unwrap_or(0);
-    let reasoning_tokens = value
-        .get("completion_tokens_details")
+    let details = value.get("completion_tokens_details");
+    let reasoning_tokens = details
         .and_then(|d| d.get("reasoning_tokens"))
         .and_then(|v| v.as_u64())
         .unwrap_or(0);
+    // Chat defines `total_tokens` as prompt + completion, with reasoning inside
+    // `completion_tokens`. Google's OpenAI-compatible endpoint instead leaves
+    // thinking out of `completion_tokens`, sends no `completion_tokens_details`
+    // and counts it only in `total_tokens` (observed: prompt 36, completion 5,
+    // total 294). Without details, tokens the provider counted beyond prompt +
+    // completion are unreported reasoning, billed as completion like any other.
+    let unreported_reasoning = if details.is_none() {
+        value
+            .get("total_tokens")
+            .and_then(|v| v.as_u64())
+            .and_then(|total| total.checked_sub(prompt_tokens.saturating_add(completion_tokens)))
+            .unwrap_or(0)
+    } else {
+        0
+    };
+    let completion_tokens = completion_tokens.saturating_add(unreported_reasoning);
+    let reasoning_tokens = reasoning_tokens.saturating_add(unreported_reasoning);
     // Chat Completions surfaces cached prompt tokens under
     // `prompt_tokens_details.cached_tokens` — subset of `prompt_tokens`. Ref:
     // <https://platform.openai.com/docs/api-reference/chat/object> →
@@ -1786,15 +1809,7 @@ impl StreamDecoder for ChatStreamDecoder {
             .and_then(|c| c.first())
         {
             if let Some(delta) = choice.get("delta") {
-                if delta
-                    .get("extra_content")
-                    .and_then(|extra| extra.get("google"))
-                    .is_some()
-                {
-                    return Err(ModelError::invalid_request(
-                        "message-level Google continuity is not supported",
-                    ));
-                }
+                discard_message_google_signature(delta.get("extra_content"))?;
                 if let Some(text) = delta.get("content").and_then(|c| c.as_str())
                     && !text.is_empty()
                 {
@@ -2514,5 +2529,101 @@ mod stream_error_tests {
             error,
             Err(ModelError::Provider { status: 502, .. })
         ));
+    }
+}
+
+#[cfg(test)]
+mod google_compat_tests {
+    use super::*;
+    use serde_json::json;
+
+    fn usage(raw: serde_json::Value) -> Result<Usage> {
+        parse_usage(&raw).ok_or_else(|| ModelError::invalid_request("usage absent"))
+    }
+
+    #[test]
+    fn total_beyond_prompt_and_completion_without_details_is_billed_reasoning() -> Result<()> {
+        // Gemini 3.8 Flash through Google's OpenAI-compatible endpoint.
+        let google =
+            usage(json!({"prompt_tokens": 36, "completion_tokens": 5, "total_tokens": 294}))?;
+        assert_eq!(
+            (
+                google.prompt_tokens,
+                google.completion_tokens,
+                google.reasoning_tokens
+            ),
+            (36, 258, 253)
+        );
+        // A turn whose answer Google reports as zero completion tokens.
+        let silent =
+            usage(json!({"prompt_tokens": 12, "completion_tokens": 0, "total_tokens": 111}))?;
+        assert_eq!(
+            (silent.completion_tokens, silent.reasoning_tokens),
+            (99, 99)
+        );
+        // OpenAI semantics: total is prompt + completion, nothing is added.
+        let openai =
+            usage(json!({"prompt_tokens": 12, "completion_tokens": 9, "total_tokens": 21}))?;
+        assert_eq!((openai.completion_tokens, openai.reasoning_tokens), (9, 0));
+        // Reported details are authoritative; total is not consulted.
+        let detailed = usage(json!({
+            "prompt_tokens": 12, "completion_tokens": 9, "total_tokens": 40,
+            "completion_tokens_details": {"reasoning_tokens": 7}
+        }))?;
+        assert_eq!(
+            (detailed.completion_tokens, detailed.reasoning_tokens),
+            (9, 7)
+        );
+        // A total below prompt + completion never subtracts.
+        let short = usage(json!({"prompt_tokens": 12, "completion_tokens": 9, "total_tokens": 3}))?;
+        assert_eq!((short.completion_tokens, short.reasoning_tokens), (9, 0));
+        Ok(())
+    }
+
+    #[test]
+    fn message_level_google_signature_is_validated_and_dropped() -> Result<()> {
+        let result = ChatCompletionsAdapter.parse_response(json!({
+            "id": "google-turn",
+            "choices": [{"index": 0, "finish_reason": "stop", "message": {
+                "role": "assistant", "content": "$0.05",
+                "extra_content": {"google": {"thought_signature": "opaque-message-signature"}}
+            }}],
+            "usage": {"prompt_tokens": 36, "completion_tokens": 5, "total_tokens": 294}
+        }))?;
+        assert!(
+            matches!(result.content.as_slice(), [Content::Text { text, provider_metadata }]
+            if text == "$0.05" && provider_metadata.is_empty())
+        );
+        assert!(matches!(&result.usage, Some(usage) if usage.completion_tokens == 258));
+
+        let mut decoder = ChatStreamDecoder::default();
+        let parts = decoder.decode(&SseEvent {
+            event: None,
+            data: json!({"id": "google-turn", "choices": [{"index": 0, "delta": {
+                "content": "$0.05",
+                "extra_content": {"google": {"thought_signature": "opaque-message-signature"}}
+            }}]})
+            .to_string(),
+        })?;
+        assert!(
+            parts
+                .iter()
+                .any(|part| matches!(part, StreamPart::TextDelta { text } if text == "$0.05"))
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn malformed_message_level_google_metadata_is_refused() {
+        for google in [
+            json!({"thought_signature": ""}),
+            json!({"unknown": "x"}),
+            json!("x"),
+        ] {
+            let body = json!({"choices": [{"index": 0, "finish_reason": "stop", "message": {
+                "role": "assistant", "content": "x", "extra_content": {"google": google}
+            }}]});
+            assert!(ChatCompletionsAdapter.parse_response(body).is_err());
+        }
     }
 }
