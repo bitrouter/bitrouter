@@ -107,6 +107,32 @@
     "bindings": [
       {
         "provider": "openrouter",
+        "provider_model_id": "alibaba/happywan",
+        "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
+        "verified_at": "2026-12-08T07:30:48.328526778Z"
+      }
+    ],
+    "canonical_id": "alibaba/happywan",
+    "observed_at": "2026-12-08T07:30:48.328526778Z",
+    "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
+  },
+  {
+    "bindings": [
+      {
+        "provider": "openrouter",
+        "provider_model_id": "alibaba/happywan-prime",
+        "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
+        "verified_at": "2026-12-08T07:30:48.328526778Z"
+      }
+    ],
+    "canonical_id": "alibaba/happywan-prime",
+    "observed_at": "2026-12-08T07:30:48.328526778Z",
+    "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
+  },
+  {
+    "bindings": [
+      {
+        "provider": "openrouter",
         "provider_model_id": "alibaba/wan-2.6",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
         "verified_at": "2026-10-31T18:49:26.697912Z"
@@ -172,6 +198,19 @@
     "bindings": [
       {
         "provider": "openrouter",
+        "provider_model_id": "amazon/ergo-1.0:tee",
+        "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
+        "verified_at": "2026-12-09T06:33:48.897885837Z"
+      }
+    ],
+    "canonical_id": "amazon/ergo-1.0:tee",
+    "observed_at": "2026-12-09T06:33:48.897885837Z",
+    "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
+  },
+  {
+    "bindings": [
+      {
+        "provider": "openrouter",
         "provider_model_id": "amazon/nova-2-lite-v1",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
         "verified_at": "2026-10-31T18:49:26.697912Z"
@@ -231,6 +270,19 @@
     ],
     "canonical_id": "amazon/nova-pro-v1",
     "observed_at": "2026-10-31T18:49:26.697912Z",
+    "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
+  },
+  {
+    "bindings": [
+      {
+        "provider": "openrouter",
+        "provider_model_id": "amazon/rerank-v1",
+        "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
+        "verified_at": "2026-12-04T10:59:38.131426448Z"
+      }
+    ],
+    "canonical_id": "amazon/rerank-v1",
+    "observed_at": "2026-12-04T10:59:38.131426448Z",
     "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
   },
   {
@@ -529,6 +581,45 @@
     ],
     "canonical_id": "anthropic/claude-haiku-5.5",
     "observed_at": "2026-10-22T17:30:00Z",
+    "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
+  },
+  {
+    "bindings": [
+      {
+        "provider": "openrouter",
+        "provider_model_id": "anthropic/claude-mythos-5",
+        "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
+        "verified_at": "2026-12-05T03:30:25.515580979Z"
+      }
+    ],
+    "canonical_id": "anthropic/claude-mythos-5",
+    "observed_at": "2026-12-05T03:30:25.515580979Z",
+    "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
+  },
+  {
+    "bindings": [
+      {
+        "provider": "openrouter",
+        "provider_model_id": "anthropic/claude-mythos-5.1",
+        "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
+        "verified_at": "2026-12-05T03:30:25.515580979Z"
+      }
+    ],
+    "canonical_id": "anthropic/claude-mythos-5.1",
+    "observed_at": "2026-12-05T03:30:25.515580979Z",
+    "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
+  },
+  {
+    "bindings": [
+      {
+        "provider": "openrouter",
+        "provider_model_id": "anthropic/claude-mythos-5.2",
+        "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
+        "verified_at": "2026-12-05T03:30:25.515580979Z"
+      }
+    ],
+    "canonical_id": "anthropic/claude-mythos-5.2",
+    "observed_at": "2026-12-05T03:30:25.515580979Z",
     "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
   },
   {
@@ -985,6 +1076,19 @@
     "bindings": [
       {
         "provider": "openrouter",
+        "provider_model_id": "assemblyai/assemblyai-tts-1-1",
+        "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
+        "verified_at": "2026-12-08T07:30:48.328526778Z"
+      }
+    ],
+    "canonical_id": "assemblyai/assemblyai-tts-1-1",
+    "observed_at": "2026-12-08T07:30:48.328526778Z",
+    "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
+  },
+  {
+    "bindings": [
+      {
+        "provider": "openrouter",
         "provider_model_id": "assemblyai/universal-3-5-pro",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
         "verified_at": "2026-10-31T18:49:26.697912Z"
@@ -1044,6 +1148,19 @@
     ],
     "canonical_id": "baai/bge-m3",
     "observed_at": "2026-10-31T18:49:26.697912Z",
+    "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
+  },
+  {
+    "bindings": [
+      {
+        "provider": "openrouter",
+        "provider_model_id": "baidu/ernie-5.5-flash-preview",
+        "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
+        "verified_at": "2026-12-08T07:30:48.328526778Z"
+      }
+    ],
+    "canonical_id": "baidu/ernie-5.5-flash-preview",
+    "observed_at": "2026-12-08T07:30:48.328526778Z",
     "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
   },
   {
@@ -1135,6 +1252,32 @@
     ],
     "canonical_id": "baseten/mammoth-1",
     "observed_at": "2026-10-31T18:49:26.697912Z",
+    "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
+  },
+  {
+    "bindings": [
+      {
+        "provider": "openrouter",
+        "provider_model_id": "black-forest-labs/flux-3-1-image",
+        "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
+        "verified_at": "2026-12-03T21:26:31.829668685Z"
+      }
+    ],
+    "canonical_id": "black-forest-labs/flux-3-1-image",
+    "observed_at": "2026-12-03T21:26:31.829668685Z",
+    "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
+  },
+  {
+    "bindings": [
+      {
+        "provider": "openrouter",
+        "provider_model_id": "black-forest-labs/flux-3-1-video",
+        "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
+        "verified_at": "2026-12-10T10:16:40.277428986Z"
+      }
+    ],
+    "canonical_id": "black-forest-labs/flux-3-1-video",
+    "observed_at": "2026-12-10T10:16:40.277428986Z",
     "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
   },
   {
@@ -1343,6 +1486,19 @@
     ],
     "canonical_id": "bytedance-seed/seed-audio-1-0",
     "observed_at": "2026-10-31T18:49:26.697912Z",
+    "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
+  },
+  {
+    "bindings": [
+      {
+        "provider": "openrouter",
+        "provider_model_id": "bytedance-seed/seed-audio-1-5",
+        "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
+        "verified_at": "2026-12-03T21:26:31.829668685Z"
+      }
+    ],
+    "canonical_id": "bytedance-seed/seed-audio-1-5",
+    "observed_at": "2026-12-03T21:26:31.829668685Z",
     "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
   },
   {
@@ -1687,6 +1843,45 @@
     "bindings": [
       {
         "provider": "openrouter",
+        "provider_model_id": "cohere/embed-english-v3.0",
+        "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
+        "verified_at": "2026-12-04T10:59:38.131426448Z"
+      }
+    ],
+    "canonical_id": "cohere/embed-english-v3.0",
+    "observed_at": "2026-12-04T10:59:38.131426448Z",
+    "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
+  },
+  {
+    "bindings": [
+      {
+        "provider": "openrouter",
+        "provider_model_id": "cohere/embed-multilingual-v3.0",
+        "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
+        "verified_at": "2026-12-04T10:59:38.131426448Z"
+      }
+    ],
+    "canonical_id": "cohere/embed-multilingual-v3.0",
+    "observed_at": "2026-12-04T10:59:38.131426448Z",
+    "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
+  },
+  {
+    "bindings": [
+      {
+        "provider": "openrouter",
+        "provider_model_id": "cohere/embed-v4",
+        "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
+        "verified_at": "2026-12-04T10:59:38.131426448Z"
+      }
+    ],
+    "canonical_id": "cohere/embed-v4",
+    "observed_at": "2026-12-04T10:59:38.131426448Z",
+    "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
+  },
+  {
+    "bindings": [
+      {
+        "provider": "openrouter",
         "provider_model_id": "cohere/north-mini-code:free",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
         "verified_at": "2026-10-31T18:49:26.697912Z"
@@ -1759,6 +1954,32 @@
     ],
     "canonical_id": "cohere/rerank-v3.5",
     "observed_at": "2026-10-31T18:49:26.697912Z",
+    "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
+  },
+  {
+    "bindings": [
+      {
+        "provider": "openrouter",
+        "provider_model_id": "cohere/transcribe-2",
+        "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
+        "verified_at": "2026-12-08T07:30:48.328526778Z"
+      }
+    ],
+    "canonical_id": "cohere/transcribe-2",
+    "observed_at": "2026-12-08T07:30:48.328526778Z",
+    "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
+  },
+  {
+    "bindings": [
+      {
+        "provider": "openrouter",
+        "provider_model_id": "cohere/transcribe-2-nano",
+        "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
+        "verified_at": "2026-12-08T07:30:48.328526778Z"
+      }
+    ],
+    "canonical_id": "cohere/transcribe-2-nano",
+    "observed_at": "2026-12-08T07:30:48.328526778Z",
     "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
   },
   {
@@ -2077,6 +2298,19 @@
     "bindings": [
       {
         "provider": "openrouter",
+        "provider_model_id": "deepseek/deepseek-v4.1-flash-1017:tee",
+        "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
+        "verified_at": "2026-12-03T21:26:31.829668685Z"
+      }
+    ],
+    "canonical_id": "deepseek/deepseek-v4.1-flash-1017:tee",
+    "observed_at": "2026-12-03T21:26:31.829668685Z",
+    "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
+  },
+  {
+    "bindings": [
+      {
+        "provider": "openrouter",
         "provider_model_id": "dots-studio/dots-3-note-preview:free",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
         "verified_at": "2026-10-31T18:49:26.697912Z"
@@ -2324,6 +2558,19 @@
     "bindings": [
       {
         "provider": "openrouter",
+        "provider_model_id": "fish-audio/s3-pro:free",
+        "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
+        "verified_at": "2026-12-03T21:26:31.829668685Z"
+      }
+    ],
+    "canonical_id": "fish-audio/s3-pro:free",
+    "observed_at": "2026-12-03T21:26:31.829668685Z",
+    "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
+  },
+  {
+    "bindings": [
+      {
+        "provider": "openrouter",
         "provider_model_id": "fish-audio/transcribe-1",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
         "verified_at": "2026-10-31T18:49:26.697912Z"
@@ -2344,6 +2591,19 @@
     ],
     "canonical_id": "fish-audio/transcribe-1-pro",
     "observed_at": "2026-10-31T18:49:26.697912Z",
+    "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
+  },
+  {
+    "bindings": [
+      {
+        "provider": "openrouter",
+        "provider_model_id": "fish-audio/transcribe-2-pro:free",
+        "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
+        "verified_at": "2026-12-03T21:26:31.829668685Z"
+      }
+    ],
+    "canonical_id": "fish-audio/transcribe-2-pro:free",
+    "observed_at": "2026-12-03T21:26:31.829668685Z",
     "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
   },
   {
@@ -2914,6 +3174,19 @@
     "bindings": [
       {
         "provider": "openrouter",
+        "provider_model_id": "google/gemini-nano-banana-3",
+        "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
+        "verified_at": "2026-12-09T06:33:48.897885837Z"
+      }
+    ],
+    "canonical_id": "google/gemini-nano-banana-3",
+    "observed_at": "2026-12-09T06:33:48.897885837Z",
+    "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
+  },
+  {
+    "bindings": [
+      {
+        "provider": "openrouter",
         "provider_model_id": "google/gemini-omni-1.1-flash",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
         "verified_at": "2026-11-14T05:57:19.269024984Z"
@@ -3018,6 +3291,19 @@
     "bindings": [
       {
         "provider": "openrouter",
+        "provider_model_id": "google/gemma-4-26b-a4b-it:tee",
+        "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
+        "verified_at": "2026-12-08T07:30:48.328526778Z"
+      }
+    ],
+    "canonical_id": "google/gemma-4-26b-a4b-it:tee",
+    "observed_at": "2026-12-08T07:30:48.328526778Z",
+    "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
+  },
+  {
+    "bindings": [
+      {
+        "provider": "openrouter",
         "provider_model_id": "google/gemma-4-31b-it",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
         "verified_at": "2026-10-31T18:49:26.697912Z"
@@ -3038,6 +3324,19 @@
     ],
     "canonical_id": "google/gemma-4-31b-it:free",
     "observed_at": "2026-10-31T18:49:26.697912Z",
+    "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
+  },
+  {
+    "bindings": [
+      {
+        "provider": "openrouter",
+        "provider_model_id": "google/gemma-4-31b-it:tee",
+        "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
+        "verified_at": "2026-12-09T06:33:48.897885837Z"
+      }
+    ],
+    "canonical_id": "google/gemma-4-31b-it:tee",
+    "observed_at": "2026-12-09T06:33:48.897885837Z",
     "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
   },
   {
@@ -3376,6 +3675,19 @@
     ],
     "canonical_id": "inclusionai/ling-3.2-air",
     "observed_at": "2026-12-01T10:34:15.471860369Z",
+    "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
+  },
+  {
+    "bindings": [
+      {
+        "provider": "openrouter",
+        "provider_model_id": "inclusionai/ling-3.2-flash",
+        "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
+        "verified_at": "2026-12-08T07:30:48.328526778Z"
+      }
+    ],
+    "canonical_id": "inclusionai/ling-3.2-flash",
+    "observed_at": "2026-12-08T07:30:48.328526778Z",
     "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
   },
   {
@@ -3889,6 +4201,19 @@
     "bindings": [
       {
         "provider": "openrouter",
+        "provider_model_id": "meta/muse-ember-1.1:free",
+        "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
+        "verified_at": "2026-12-09T06:33:48.897885837Z"
+      }
+    ],
+    "canonical_id": "meta/muse-ember-1.1:free",
+    "observed_at": "2026-12-09T06:33:48.897885837Z",
+    "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
+  },
+  {
+    "bindings": [
+      {
+        "provider": "openrouter",
         "provider_model_id": "meta/muse-glimmer-30b",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
         "verified_at": "2026-10-31T18:49:26.697912Z"
@@ -4130,6 +4455,19 @@
     ],
     "canonical_id": "microsoft/mai-transcribe-2",
     "observed_at": "2026-10-31T18:49:26.697912Z",
+    "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
+  },
+  {
+    "bindings": [
+      {
+        "provider": "openrouter",
+        "provider_model_id": "microsoft/mai-transcribe-2.5",
+        "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
+        "verified_at": "2026-12-03T21:26:31.829668685Z"
+      }
+    ],
+    "canonical_id": "microsoft/mai-transcribe-2.5",
+    "observed_at": "2026-12-03T21:26:31.829668685Z",
     "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
   },
   {
@@ -4566,6 +4904,19 @@
     "canonical_id": "minimax/minimax-m3.1-flash",
     "canonical_slug": "minimax/minimax-m3.1-flash-20261019",
     "observed_at": "2026-10-28T19:35:49Z",
+    "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
+  },
+  {
+    "bindings": [
+      {
+        "provider": "openrouter",
+        "provider_model_id": "minimax/minimax-m4",
+        "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
+        "verified_at": "2026-12-03T21:26:31.829668685Z"
+      }
+    ],
+    "canonical_id": "minimax/minimax-m4",
+    "observed_at": "2026-12-03T21:26:31.829668685Z",
     "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
   },
   {
@@ -6453,6 +6804,19 @@
   {
     "bindings": [
       {
+        "provider": "openrouter",
+        "provider_model_id": "openai/gpt-5.6-cyber",
+        "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
+        "verified_at": "2026-12-05T03:30:25.515580979Z"
+      }
+    ],
+    "canonical_id": "openai/gpt-5.6-cyber",
+    "observed_at": "2026-12-05T03:30:25.515580979Z",
+    "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
+  },
+  {
+    "bindings": [
+      {
         "provider": "github-copilot",
         "provider_model_id": "gpt-5.6-luna",
         "source_url": "https://docs.github.com/en/copilot/reference/api-reference/copilot-api-endpoints",
@@ -7797,6 +8161,71 @@
     "bindings": [
       {
         "provider": "openrouter",
+        "provider_model_id": "qwen/qwen-audio-3.1-asr-flash",
+        "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
+        "verified_at": "2026-12-08T07:30:48.328526778Z"
+      }
+    ],
+    "canonical_id": "qwen/qwen-audio-3.1-asr-flash",
+    "observed_at": "2026-12-08T07:30:48.328526778Z",
+    "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
+  },
+  {
+    "bindings": [
+      {
+        "provider": "openrouter",
+        "provider_model_id": "qwen/qwen-audio-3.1-asr-flash-filetrans",
+        "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
+        "verified_at": "2026-12-08T07:30:48.328526778Z"
+      }
+    ],
+    "canonical_id": "qwen/qwen-audio-3.1-asr-flash-filetrans",
+    "observed_at": "2026-12-08T07:30:48.328526778Z",
+    "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
+  },
+  {
+    "bindings": [
+      {
+        "provider": "openrouter",
+        "provider_model_id": "qwen/qwen-audio-3.1-tts-flash",
+        "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
+        "verified_at": "2026-12-02T17:21:21.813867565Z"
+      }
+    ],
+    "canonical_id": "qwen/qwen-audio-3.1-tts-flash",
+    "observed_at": "2026-12-02T17:21:21.813867565Z",
+    "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
+  },
+  {
+    "bindings": [
+      {
+        "provider": "openrouter",
+        "provider_model_id": "qwen/qwen-audio-3.1-tts-next",
+        "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
+        "verified_at": "2026-12-08T07:30:48.328526778Z"
+      }
+    ],
+    "canonical_id": "qwen/qwen-audio-3.1-tts-next",
+    "observed_at": "2026-12-08T07:30:48.328526778Z",
+    "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
+  },
+  {
+    "bindings": [
+      {
+        "provider": "openrouter",
+        "provider_model_id": "qwen/qwen-audio-3.1-tts-plus",
+        "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
+        "verified_at": "2026-12-02T17:21:21.813867565Z"
+      }
+    ],
+    "canonical_id": "qwen/qwen-audio-3.1-tts-plus",
+    "observed_at": "2026-12-02T17:21:21.813867565Z",
+    "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
+  },
+  {
+    "bindings": [
+      {
+        "provider": "openrouter",
         "provider_model_id": "qwen/qwen-image-2.1-pro",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
         "verified_at": "2026-10-31T18:49:26.697912Z"
@@ -8187,6 +8616,19 @@
     "bindings": [
       {
         "provider": "openrouter",
+        "provider_model_id": "qwen/qwen3.5-27b:tee",
+        "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
+        "verified_at": "2026-12-09T06:33:48.897885837Z"
+      }
+    ],
+    "canonical_id": "qwen/qwen3.5-27b:tee",
+    "observed_at": "2026-12-09T06:33:48.897885837Z",
+    "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
+  },
+  {
+    "bindings": [
+      {
+        "provider": "openrouter",
         "provider_model_id": "qwen/qwen3.5-35b-a3b",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
         "verified_at": "2026-10-31T18:49:26.697912Z"
@@ -8272,6 +8714,19 @@
     ],
     "canonical_id": "qwen/qwen3.6-27b",
     "observed_at": "2026-10-31T18:49:26.697912Z",
+    "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
+  },
+  {
+    "bindings": [
+      {
+        "provider": "openrouter",
+        "provider_model_id": "qwen/qwen3.6-27b:tee",
+        "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
+        "verified_at": "2026-12-09T06:33:48.897885837Z"
+      }
+    ],
+    "canonical_id": "qwen/qwen3.6-27b:tee",
+    "observed_at": "2026-12-09T06:33:48.897885837Z",
     "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
   },
   {
@@ -8591,6 +9046,19 @@
   {
     "bindings": [
       {
+        "provider": "openrouter",
+        "provider_model_id": "qwen/qwen3.8-27b:tee",
+        "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
+        "verified_at": "2026-12-09T06:33:48.897885837Z"
+      }
+    ],
+    "canonical_id": "qwen/qwen3.8-27b:tee",
+    "observed_at": "2026-12-09T06:33:48.897885837Z",
+    "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
+  },
+  {
+    "bindings": [
+      {
         "provider": "opencode-zen",
         "provider_model_id": "qwen3.8-flash",
         "source_url": "https://opencode.ai/docs/zen/",
@@ -8759,6 +9227,32 @@
     "bindings": [
       {
         "provider": "openrouter",
+        "provider_model_id": "qwen/qwen4-35b-a3b",
+        "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
+        "verified_at": "2026-12-05T03:30:25.515580979Z"
+      }
+    ],
+    "canonical_id": "qwen/qwen4-35b-a3b",
+    "observed_at": "2026-12-05T03:30:25.515580979Z",
+    "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
+  },
+  {
+    "bindings": [
+      {
+        "provider": "openrouter",
+        "provider_model_id": "qwen/qwen4-35b-a3b:tee",
+        "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
+        "verified_at": "2026-12-08T07:30:48.328526778Z"
+      }
+    ],
+    "canonical_id": "qwen/qwen4-35b-a3b:tee",
+    "observed_at": "2026-12-08T07:30:48.328526778Z",
+    "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
+  },
+  {
+    "bindings": [
+      {
+        "provider": "openrouter",
         "provider_model_id": "qwen/qwen4-max",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
         "verified_at": "2026-11-16T03:29:37.622809704Z"
@@ -8779,6 +9273,19 @@
     ],
     "canonical_id": "radixark/daisyrose-27b",
     "observed_at": "2026-11-21T03:04:41.951160561Z",
+    "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
+  },
+  {
+    "bindings": [
+      {
+        "provider": "openrouter",
+        "provider_model_id": "recraft/recraft-v2",
+        "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
+        "verified_at": "2026-12-04T10:59:38.131426448Z"
+      }
+    ],
+    "canonical_id": "recraft/recraft-v2",
+    "observed_at": "2026-12-04T10:59:38.131426448Z",
     "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
   },
   {
@@ -9026,6 +9533,19 @@
     ],
     "canonical_id": "recursive/flint-v1.0:free",
     "observed_at": "2026-10-31T18:49:26.697912Z",
+    "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
+  },
+  {
+    "bindings": [
+      {
+        "provider": "openrouter",
+        "provider_model_id": "recursive/flint-v1.1:free",
+        "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
+        "verified_at": "2026-12-03T21:26:31.829668685Z"
+      }
+    ],
+    "canonical_id": "recursive/flint-v1.1:free",
+    "observed_at": "2026-12-03T21:26:31.829668685Z",
     "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
   },
   {
@@ -9767,6 +10287,19 @@
     ],
     "canonical_id": "thinkingmachines/inkling-2-mini",
     "observed_at": "2026-11-22T02:01:26.578833611Z",
+    "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
+  },
+  {
+    "bindings": [
+      {
+        "provider": "openrouter",
+        "provider_model_id": "thinkingmachines/inkling-2-mini:tee",
+        "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
+        "verified_at": "2026-12-08T07:30:48.328526778Z"
+      }
+    ],
+    "canonical_id": "thinkingmachines/inkling-2-mini:tee",
+    "observed_at": "2026-12-08T07:30:48.328526778Z",
     "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
   },
   {
@@ -10896,6 +11429,19 @@
   {
     "bindings": [
       {
+        "provider": "openrouter",
+        "provider_model_id": "z-ai/glm-5.1:tee",
+        "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
+        "verified_at": "2026-12-08T07:30:48.328526778Z"
+      }
+    ],
+    "canonical_id": "z-ai/glm-5.1:tee",
+    "observed_at": "2026-12-08T07:30:48.328526778Z",
+    "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
+  },
+  {
+    "bindings": [
+      {
         "provider": "tencent_cn",
         "provider_model_id": "glm-5.2",
         "source_url": "https://github.com/bitrouter/bitrouter/tree/1548ccdd6d27bf3fd77bfb89439ca9a789464152/registry/providers",
@@ -11158,6 +11704,19 @@
     "bindings": [
       {
         "provider": "openrouter",
+        "provider_model_id": "z-ai/glm-5.3-flash:tee",
+        "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
+        "verified_at": "2026-12-03T21:26:31.829668685Z"
+      }
+    ],
+    "canonical_id": "z-ai/glm-5.3-flash:tee",
+    "observed_at": "2026-12-03T21:26:31.829668685Z",
+    "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
+  },
+  {
+    "bindings": [
+      {
+        "provider": "openrouter",
         "provider_model_id": "z-ai/glm-5.3-flashx",
         "source_url": "https://openrouter.ai/docs/api-reference/overview",
         "verified_at": "2026-10-22T17:30:00Z"
@@ -11294,6 +11853,19 @@
     ],
     "canonical_id": "~deepseek/deepseek-flash-latest",
     "observed_at": "2026-10-31T18:49:26.697912Z",
+    "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
+  },
+  {
+    "bindings": [
+      {
+        "provider": "openrouter",
+        "provider_model_id": "~deepseek/deepseek-flash-latest:tee",
+        "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
+        "verified_at": "2026-12-03T21:26:31.829668685Z"
+      }
+    ],
+    "canonical_id": "~deepseek/deepseek-flash-latest:tee",
+    "observed_at": "2026-12-03T21:26:31.829668685Z",
     "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
   },
   {
@@ -11521,6 +12093,19 @@
     "bindings": [
       {
         "provider": "openrouter",
+        "provider_model_id": "~perplexity/pplx-decider-flash-latest:free",
+        "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
+        "verified_at": "2026-12-03T21:26:31.829668685Z"
+      }
+    ],
+    "canonical_id": "~perplexity/pplx-decider-flash-latest:free",
+    "observed_at": "2026-12-03T21:26:31.829668685Z",
+    "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
+  },
+  {
+    "bindings": [
+      {
+        "provider": "openrouter",
         "provider_model_id": "~perplexity/pplx-decider-latest",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
         "verified_at": "2026-10-31T18:49:26.697912Z"
@@ -11528,6 +12113,32 @@
     ],
     "canonical_id": "~perplexity/pplx-decider-latest",
     "observed_at": "2026-10-31T18:49:26.697912Z",
+    "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
+  },
+  {
+    "bindings": [
+      {
+        "provider": "openrouter",
+        "provider_model_id": "~perplexity/pplx-decider-latest:free",
+        "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
+        "verified_at": "2026-12-03T21:26:31.829668685Z"
+      }
+    ],
+    "canonical_id": "~perplexity/pplx-decider-latest:free",
+    "observed_at": "2026-12-03T21:26:31.829668685Z",
+    "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
+  },
+  {
+    "bindings": [
+      {
+        "provider": "openrouter",
+        "provider_model_id": "~recursive/flint-latest:free",
+        "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
+        "verified_at": "2026-12-03T21:26:31.829668685Z"
+      }
+    ],
+    "canonical_id": "~recursive/flint-latest:free",
+    "observed_at": "2026-12-03T21:26:31.829668685Z",
     "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
   },
   {
@@ -11580,6 +12191,19 @@
     ],
     "canonical_id": "~z-ai/glm-flash-latest",
     "observed_at": "2026-10-31T18:49:26.697912Z",
+    "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
+  },
+  {
+    "bindings": [
+      {
+        "provider": "openrouter",
+        "provider_model_id": "~z-ai/glm-flash-latest:tee",
+        "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
+        "verified_at": "2026-12-03T21:26:31.829668685Z"
+      }
+    ],
+    "canonical_id": "~z-ai/glm-flash-latest:tee",
+    "observed_at": "2026-12-03T21:26:31.829668685Z",
     "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
   },
   {

@@ -301,6 +301,22 @@
       "sync": {
         "field_owners": {}
       }
+    },
+    {
+      "availability": {
+        "checked_at": "2026-12-03T21:26:27.336232058Z",
+        "scope": "account",
+        "source_url": "https://api.minimax.io/v1/models"
+      },
+      "interfaces": [],
+      "provider_model_id": "MiniMax-M4",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/status": "catalog"
+        },
+        "owner": "catalog"
+      }
     }
   ],
   "name": "minimax",

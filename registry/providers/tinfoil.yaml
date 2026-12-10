@@ -444,6 +444,26 @@
     },
     {
       "availability": {
+        "checked_at": "2026-12-08T07:30:55.752927844Z",
+        "scope": "public",
+        "source_url": "https://inference.tinfoil.sh/v1/models"
+      },
+      "description": "Multilingual text embeddings for semantic search and retrieval.",
+      "interfaces": [],
+      "name": "Qwen3 Embedding 0.6B",
+      "provider_model_id": "qwen-embed-text",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/description": "catalog",
+          "/name": "catalog",
+          "/status": "catalog"
+        },
+        "owner": "catalog"
+      }
+    },
+    {
+      "availability": {
         "checked_at": "2026-11-14T05:57:28.378138374Z",
         "scope": "public",
         "source_url": "https://inference.tinfoil.sh/v1/models"

@@ -270,6 +270,26 @@
       }
     },
     {
+      "availability": {
+        "checked_at": "2026-12-03T21:26:31.298740612Z",
+        "scope": "public",
+        "source_url": "https://opencode.ai/zen/go/v1/models"
+      },
+      "description": "Multimodal GLM flagship model for coding, agents, and complex project delivery",
+      "interfaces": [],
+      "name": "GLM-5.4",
+      "provider_model_id": "glm-5.4",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/description": "catalog",
+          "/name": "catalog",
+          "/status": "catalog"
+        },
+        "owner": "catalog"
+      }
+    },
+    {
       "canonical_id": "openai/gpt-5.6-luna",
       "description": "Cost-efficient GPT-5.6 model for fast, high-volume workloads",
       "interfaces": [
@@ -734,6 +754,46 @@
     },
     {
       "availability": {
+        "checked_at": "2026-12-03T21:26:31.298740612Z",
+        "scope": "public",
+        "source_url": "https://opencode.ai/zen/go/v1/models"
+      },
+      "description": "MiniMax flagship natively multimodal model for long-horizon coding and agentic tasks",
+      "interfaces": [],
+      "name": "MiniMax M4",
+      "provider_model_id": "minimax-m4",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/description": "catalog",
+          "/name": "catalog",
+          "/status": "catalog"
+        },
+        "owner": "catalog"
+      }
+    },
+    {
+      "availability": {
+        "checked_at": "2026-12-09T06:33:48.425473564Z",
+        "scope": "public",
+        "source_url": "https://opencode.ai/zen/go/v1/models"
+      },
+      "description": "Muse Ember 1.1 is Meta's efficient reasoning model for agent work, free for a limited time",
+      "interfaces": [],
+      "name": "Muse Ember 1.1 Free",
+      "provider_model_id": "muse-ember-1.1-free",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/description": "catalog",
+          "/name": "catalog",
+          "/status": "catalog"
+        },
+        "owner": "catalog"
+      }
+    },
+    {
+      "availability": {
         "checked_at": "2026-11-14T05:57:18.740533923Z",
         "scope": "public",
         "source_url": "https://opencode.ai/zen/go/v1/models"
@@ -892,11 +952,11 @@
     },
     {
       "availability": {
-        "checked_at": "2026-12-01T10:34:14.892517277Z",
+        "checked_at": "2026-12-10T15:18:47.289438570Z",
         "scope": "public",
         "source_url": "https://opencode.ai/zen/go/v1/models"
       },
-      "description": "StepFun's flagship model for coding and professional knowledge work, with native text, image, and video input and a 1M-token context window",
+      "description": "StepFun's flagship model for agentic work, coding and professional tasks, with native text, image and video input and a 1M-token context window",
       "interfaces": [],
       "name": "Step 5",
       "provider_model_id": "step-5",
@@ -920,6 +980,26 @@
       "interfaces": [],
       "name": "Step 5 Preview",
       "provider_model_id": "step-5-preview",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/description": "catalog",
+          "/name": "catalog",
+          "/status": "catalog"
+        },
+        "owner": "catalog"
+      }
+    },
+    {
+      "availability": {
+        "checked_at": "2026-12-06T03:07:19.162635166Z",
+        "scope": "public",
+        "source_url": "https://opencode.ai/zen/go/v1/models"
+      },
+      "description": "Subquadratic's long-context reasoning model that reads up to 4M tokens in one request, with tool calling, structured outputs, and image and PDF input",
+      "interfaces": [],
+      "name": "SubQ Savant 1.4 Free",
+      "provider_model_id": "subq-savant-1.4-free",
       "status": "active",
       "sync": {
         "field_owners": {
