@@ -1,5 +1,5 @@
 {
-  "as_of": "2026-12-02T11:35:38.439624113Z",
+  "as_of": "2026-12-10T15:19:01.841401511Z",
   "version": 1,
   "spec_revision": "1.0.0-beta.7",
   "data": {
@@ -341,7 +341,8 @@
       },
       {
         "curation": {
-          "checked_at": "2026-10-22T17:30:00Z",
+          "checked_at": "2026-12-03T21:26:44.058122441Z",
+          "expires_at": "2027-01-02T21:26:44.058122441Z",
           "reason": "Migrated reviewed recommendation; current identity and active offer verified",
           "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
         },
@@ -379,6 +380,25 @@
           "text"
         ],
         "release_date": "2026-10-19"
+      },
+      {
+        "context_window": 1000000,
+        "curation": {
+          "checked_at": "2026-12-03T21:26:44.058122441Z",
+          "reason": "Eligible release in approved family retention window",
+          "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
+        },
+        "description": "MiniMax M4 is a flagship open-weight multimodal reasoning model from MiniMax, with 66B active / 2.74T total parameters. It is suited for demanding agentic workloads, including complex software engineering, long-horizon...",
+        "id": "minimax/minimax-m4",
+        "input_modalities": [
+          "text",
+          "image",
+          "video"
+        ],
+        "name": "MiniMax: MiniMax M4",
+        "output_modalities": [
+          "text"
+        ]
       },
       {
         "curation": {
@@ -793,6 +813,25 @@
         "release_date": "2026-09-21"
       },
       {
+        "context_window": 1048576,
+        "curation": {
+          "checked_at": "2026-12-05T03:30:39.417721702Z",
+          "reason": "Eligible release in approved family retention window",
+          "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
+        },
+        "description": "Qwen4-35B-A3B is an open-weight multimodal model from Alibaba's Qwen team, built on the same architecture as Qwen4 Max. It is suited for coding, tool-driven agents, and long-running knowledge work, and...",
+        "id": "qwen/qwen4-35b-a3b",
+        "input_modalities": [
+          "text",
+          "image",
+          "video"
+        ],
+        "name": "Qwen: Qwen4 35B A3B",
+        "output_modalities": [
+          "text"
+        ]
+      },
+      {
         "context_window": 1000000,
         "curation": {
           "checked_at": "2026-11-16T03:29:48.003363751Z",
@@ -1173,6 +1212,16 @@
           },
           {
             "availability": {
+              "checked_at": "2026-12-09T06:33:33.617494295Z",
+              "scope": "account",
+              "source_url": "https://dashscope-intl.aliyuncs.com/compatible-mode/v1/models"
+            },
+            "interfaces": [],
+            "provider_model_id": "decision-model-preview",
+            "status": "active"
+          },
+          {
+            "availability": {
               "checked_at": "2026-11-14T05:57:02.502130843Z",
               "scope": "account",
               "source_url": "https://dashscope-intl.aliyuncs.com/compatible-mode/v1/models"
@@ -1324,6 +1373,16 @@
             },
             "interfaces": [],
             "provider_model_id": "glm-5.3-prime",
+            "status": "active"
+          },
+          {
+            "availability": {
+              "checked_at": "2026-12-04T10:59:21.011495792Z",
+              "scope": "account",
+              "source_url": "https://dashscope-intl.aliyuncs.com/compatible-mode/v1/models"
+            },
+            "interfaces": [],
+            "provider_model_id": "glm-5.4",
             "status": "active"
           },
           {
@@ -2988,6 +3047,16 @@
           },
           {
             "availability": {
+              "checked_at": "2026-12-04T10:59:21.011495792Z",
+              "scope": "account",
+              "source_url": "https://dashscope-intl.aliyuncs.com/compatible-mode/v1/models"
+            },
+            "interfaces": [],
+            "provider_model_id": "qwen4-35b-a3b",
+            "status": "active"
+          },
+          {
+            "availability": {
               "checked_at": "2026-11-19T03:04:31.276556174Z",
               "scope": "account",
               "source_url": "https://dashscope-intl.aliyuncs.com/compatible-mode/v1/models"
@@ -3209,6 +3278,30 @@
           },
           {
             "availability": {
+              "checked_at": "2026-12-06T03:07:05.183459149Z",
+              "scope": "public",
+              "source_url": "https://models.dev/api.json?type=all"
+            },
+            "description": "MiniMax flagship natively multimodal model for long-horizon coding and agentic tasks",
+            "interfaces": [],
+            "name": "MiniMax-M4",
+            "provider_model_id": "MiniMax/MiniMax-M4",
+            "status": "staging"
+          },
+          {
+            "availability": {
+              "checked_at": "2026-12-06T03:07:05.183459149Z",
+              "scope": "public",
+              "source_url": "https://models.dev/api.json?type=all"
+            },
+            "description": "Flagship GLM model for long-horizon coding, agents, and complex project delivery",
+            "interfaces": [],
+            "name": "GLM-5.3",
+            "provider_model_id": "ZHIPU/GLM-5.3",
+            "status": "staging"
+          },
+          {
+            "availability": {
               "checked_at": "2026-12-01T10:34:01.127376383Z",
               "scope": "public",
               "source_url": "https://models.dev/api.json?type=all"
@@ -3217,6 +3310,30 @@
             "interfaces": [],
             "name": "GLM-5.3-Flash",
             "provider_model_id": "ZHIPU/GLM-5.3-Flash",
+            "status": "staging"
+          },
+          {
+            "availability": {
+              "checked_at": "2026-12-06T03:07:05.183459149Z",
+              "scope": "public",
+              "source_url": "https://models.dev/api.json?type=all"
+            },
+            "description": "High-speed GLM-5.3-Flash serving option for coding and agent workflows",
+            "interfaces": [],
+            "name": "GLM-5.3-FlashX",
+            "provider_model_id": "ZHIPU/GLM-5.3-FlashX",
+            "status": "staging"
+          },
+          {
+            "availability": {
+              "checked_at": "2026-12-05T03:30:10.357558804Z",
+              "scope": "public",
+              "source_url": "https://models.dev/api.json?type=all"
+            },
+            "description": "Multimodal GLM flagship model for coding, agents, and complex project delivery",
+            "interfaces": [],
+            "name": "GLM-5.4",
+            "provider_model_id": "ZHIPU/GLM-5.4",
             "status": "staging"
           },
           {
@@ -3515,6 +3632,18 @@
           },
           {
             "availability": {
+              "checked_at": "2026-12-10T10:16:25.511824656Z",
+              "scope": "public",
+              "source_url": "https://models.dev/api.json?type=all"
+            },
+            "description": "Multimodal GLM flagship model for coding, agents, and complex project delivery",
+            "interfaces": [],
+            "name": "GLM-5.4",
+            "provider_model_id": "glm-5.4",
+            "status": "staging"
+          },
+          {
+            "availability": {
               "checked_at": "2026-12-01T10:34:01.127376383Z",
               "scope": "public",
               "source_url": "https://models.dev/api.json?type=all"
@@ -3635,6 +3764,30 @@
             "interfaces": [],
             "name": "kimi/kimi-k2.5",
             "provider_model_id": "kimi/kimi-k2.5",
+            "status": "staging"
+          },
+          {
+            "availability": {
+              "checked_at": "2026-12-06T03:07:05.183459149Z",
+              "scope": "public",
+              "source_url": "https://models.dev/api.json?type=all"
+            },
+            "description": "Multimodal Kimi model with 1M context and always-on thinking for long-horizon agent work",
+            "interfaces": [],
+            "name": "Kimi K3",
+            "provider_model_id": "kimi/kimi-k3",
+            "status": "staging"
+          },
+          {
+            "availability": {
+              "checked_at": "2026-12-06T03:07:05.183459149Z",
+              "scope": "public",
+              "source_url": "https://models.dev/api.json?type=all"
+            },
+            "description": "Multimodal Kimi model with a 1M-token context window and always-on reasoning, for coding, 3D creation and financial research",
+            "interfaces": [],
+            "name": "Kimi K3.1 Pro",
+            "provider_model_id": "kimi/kimi-k3.1-pro",
             "status": "staging"
           },
           {
@@ -3863,6 +4016,30 @@
             "interfaces": [],
             "name": "Qwen3.5 Flash",
             "provider_model_id": "qwen3.5-flash",
+            "status": "staging"
+          },
+          {
+            "availability": {
+              "checked_at": "2026-12-08T07:30:30.257282792Z",
+              "scope": "public",
+              "source_url": "https://models.dev/api.json?type=all"
+            },
+            "description": "Faster, lower-cost Qwen3.5 omni model for text, image, audio and video understanding with text and speech output",
+            "interfaces": [],
+            "name": "Qwen3.5 Omni Flash",
+            "provider_model_id": "qwen3.5-omni-flash",
+            "status": "staging"
+          },
+          {
+            "availability": {
+              "checked_at": "2026-12-08T07:30:30.257282792Z",
+              "scope": "public",
+              "source_url": "https://models.dev/api.json?type=all"
+            },
+            "description": "Qwen3.5 omni model for text, image, audio and video understanding with text and speech output",
+            "interfaces": [],
+            "name": "Qwen3.5 Omni Plus",
+            "provider_model_id": "qwen3.5-omni-plus",
             "status": "staging"
           },
           {
@@ -4657,6 +4834,18 @@
           },
           {
             "availability": {
+              "checked_at": "2026-12-05T03:30:10.357558804Z",
+              "scope": "public",
+              "source_url": "https://models.dev/api.json?type=all"
+            },
+            "description": "Qwen 4 small MoE (35B total, 3B active) with vision, tool calling and reasoning",
+            "interfaces": [],
+            "name": "Qwen4 35B-A3B",
+            "provider_model_id": "qwen4-35b-a3b",
+            "status": "staging"
+          },
+          {
+            "availability": {
               "checked_at": "2026-11-25T04:50:54.556435245Z",
               "scope": "public",
               "source_url": "https://models.dev/api.json?type=all"
@@ -4729,6 +4918,18 @@
           },
           {
             "availability": {
+              "checked_at": "2026-12-06T03:07:05.183459149Z",
+              "scope": "public",
+              "source_url": "https://models.dev/api.json?type=all"
+            },
+            "description": "StepFun's flagship model for agentic work, coding and professional tasks, with native text, image and video input and a 1M-token context window",
+            "interfaces": [],
+            "name": "Step 5",
+            "provider_model_id": "stepfun/step-5",
+            "status": "staging"
+          },
+          {
+            "availability": {
               "checked_at": "2026-11-14T05:57:03.959409748Z",
               "scope": "public",
               "source_url": "https://models.dev/api.json?type=all"
@@ -4737,6 +4938,42 @@
             "interfaces": [],
             "name": "Tongyi Intent Detect V3",
             "provider_model_id": "tongyi-intent-detect-v3",
+            "status": "staging"
+          },
+          {
+            "availability": {
+              "checked_at": "2026-12-08T07:30:30.257282792Z",
+              "scope": "public",
+              "source_url": "https://models.dev/api.json?type=all"
+            },
+            "description": "Open MoE flagship with million-token context for coding and long agent runs",
+            "interfaces": [],
+            "name": "vanchin/deepseek-v4-pro",
+            "provider_model_id": "vanchin/deepseek-v4-pro",
+            "status": "staging"
+          },
+          {
+            "availability": {
+              "checked_at": "2026-12-08T07:30:30.257282792Z",
+              "scope": "public",
+              "source_url": "https://models.dev/api.json?type=all"
+            },
+            "description": "DeepSeek V4 Pro snapshot with million-token context and support for thinking and non-thinking modes",
+            "interfaces": [],
+            "name": "vanchin/deepseek-v4-pro-0813",
+            "provider_model_id": "vanchin/deepseek-v4-pro-0813",
+            "status": "staging"
+          },
+          {
+            "availability": {
+              "checked_at": "2026-12-08T07:30:30.257282792Z",
+              "scope": "public",
+              "source_url": "https://models.dev/api.json?type=all"
+            },
+            "description": "DeepSeek V4.1 Flash model for reasoning and agentic coding",
+            "interfaces": [],
+            "name": "vanchin/deepseek-v4.1-flash",
+            "provider_model_id": "vanchin/deepseek-v4.1-flash",
             "status": "staging"
           },
           {
@@ -4896,13 +5133,13 @@
           },
           {
             "availability": {
-              "checked_at": "2026-11-14T05:57:05.484313403Z",
+              "checked_at": "2026-12-03T21:26:19.455561394Z",
               "scope": "public",
               "source_url": "https://api.ambient.xyz/v1/models"
             },
-            "description": "Ambient Small Model",
+            "description": "Qwen3.6 35B A3B - reasoning MoE (35B total / 3B active). Served FP8 at 262K context; thinking off via reasoning_effort \"none\".",
             "interfaces": [],
-            "name": "qwen3.8-27b-4q",
+            "name": "Qwen3.6 35B A3B",
             "provider_model_id": "ambient/small",
             "status": "active"
           },
@@ -5644,6 +5881,18 @@
           "terms_of_service_url": "https://www.atlascloud.ai/acceptable-use"
         },
         "models": [
+          {
+            "availability": {
+              "checked_at": "2026-12-05T03:30:13.441760483Z",
+              "scope": "public",
+              "source_url": "https://api.atlascloud.ai/api/v1/models?type=Text"
+            },
+            "description": "AWS-oriented model for practical reasoning, reliable assistance, and enterprise workflows.",
+            "interfaces": [],
+            "name": "Ergo 1.0",
+            "provider_model_id": "amazon/ergo-1.0",
+            "status": "active"
+          },
           {
             "availability": {
               "checked_at": "2026-11-14T05:57:07.164708996Z",
@@ -7552,6 +7801,42 @@
           },
           {
             "availability": {
+              "checked_at": "2026-12-05T03:30:13.441760483Z",
+              "scope": "public",
+              "source_url": "https://api.atlascloud.ai/api/v1/models?type=Text"
+            },
+            "description": "Lightweight model optimized for instant responses, efficient inference, and high-volume tasks.",
+            "interfaces": [],
+            "name": "MiMo V2.6 Flash",
+            "provider_model_id": "xiaomi/mimo-v2.6-flash",
+            "status": "active"
+          },
+          {
+            "availability": {
+              "checked_at": "2026-12-05T03:30:13.441760483Z",
+              "scope": "public",
+              "source_url": "https://api.atlascloud.ai/api/v1/models?type=Text"
+            },
+            "description": "Flagship MiMo model for deep reasoning, complex coding, and autonomous task execution.",
+            "interfaces": [],
+            "name": "MiMo V2.6 Pro",
+            "provider_model_id": "xiaomi/mimo-v2.6-pro",
+            "status": "active"
+          },
+          {
+            "availability": {
+              "checked_at": "2026-12-05T03:30:13.441760483Z",
+              "scope": "public",
+              "source_url": "https://api.atlascloud.ai/api/v1/models?type=Text"
+            },
+            "description": "High-speed flagship model built for rapid reasoning, responsive coding, and real-time agents.",
+            "interfaces": [],
+            "name": "MiMo V2.6 Pro Ultraspeed",
+            "provider_model_id": "xiaomi/mimo-v2.6-pro-ultraspeed",
+            "status": "active"
+          },
+          {
+            "availability": {
               "checked_at": "2026-12-02T11:35:07.297682133Z",
               "scope": "public",
               "source_url": "https://api.atlascloud.ai/api/v1/models?type=Text"
@@ -8984,6 +9269,18 @@
           },
           {
             "availability": {
+              "checked_at": "2026-12-08T07:30:34.594215993Z",
+              "scope": "public",
+              "source_url": "https://models.dev/api.json?type=all"
+            },
+            "description": "Multimodal GLM flagship model for coding, agents, and complex project delivery",
+            "interfaces": [],
+            "name": "GLM-5.4 (Global)",
+            "provider_model_id": "global.zai.glm-5.4",
+            "status": "staging"
+          },
+          {
+            "availability": {
               "checked_at": "2026-11-14T05:57:08.547365445Z",
               "scope": "public",
               "source_url": "https://models.dev/api.json?type=all"
@@ -9208,6 +9505,18 @@
             "interfaces": [],
             "name": "Claude Sonnet 5 (JP)",
             "provider_model_id": "jp.anthropic.claude-sonnet-5",
+            "status": "staging"
+          },
+          {
+            "availability": {
+              "checked_at": "2026-12-08T07:30:34.594215993Z",
+              "scope": "public",
+              "source_url": "https://models.dev/api.json?type=all"
+            },
+            "description": "Fast Claude model for everyday coding, agents, and knowledge work",
+            "interfaces": [],
+            "name": "Claude Sonnet 5.5 (JP)",
+            "provider_model_id": "jp.anthropic.claude-sonnet-5-5",
             "status": "staging"
           },
           {
@@ -10172,6 +10481,30 @@
           },
           {
             "availability": {
+              "checked_at": "2026-12-08T07:30:34.594215993Z",
+              "scope": "public",
+              "source_url": "https://models.dev/api.json?type=all"
+            },
+            "description": "Agent-ready GPT for coding and computer-use workflows at a lower cost",
+            "interfaces": [],
+            "name": "GPT-5.4 (US)",
+            "provider_model_id": "us.openai.gpt-5.4",
+            "status": "staging"
+          },
+          {
+            "availability": {
+              "checked_at": "2026-12-08T07:30:34.594215993Z",
+              "scope": "public",
+              "source_url": "https://models.dev/api.json?type=all"
+            },
+            "description": "Default frontier GPT for coding, computer use, research, and knowledge work",
+            "interfaces": [],
+            "name": "GPT-5.5 (US)",
+            "provider_model_id": "us.openai.gpt-5.5",
+            "status": "staging"
+          },
+          {
+            "availability": {
               "checked_at": "2026-11-14T05:57:08.547365445Z",
               "scope": "public",
               "source_url": "https://models.dev/api.json?type=all"
@@ -10324,6 +10657,18 @@
             "interfaces": [],
             "name": "GLM-5.3 (US)",
             "provider_model_id": "us.zai.glm-5.3",
+            "status": "staging"
+          },
+          {
+            "availability": {
+              "checked_at": "2026-12-08T07:30:34.594215993Z",
+              "scope": "public",
+              "source_url": "https://models.dev/api.json?type=all"
+            },
+            "description": "Multimodal GLM flagship model for coding, agents, and complex project delivery",
+            "interfaces": [],
+            "name": "GLM-5.4 (US)",
+            "provider_model_id": "us.zai.glm-5.4",
             "status": "staging"
           },
           {
@@ -14121,6 +14466,16 @@
           },
           {
             "availability": {
+              "checked_at": "2026-12-06T03:07:12.191555621Z",
+              "scope": "public",
+              "source_url": "https://llm.chutes.ai/v1/models"
+            },
+            "interfaces": [],
+            "provider_model_id": "Qwen/Qwen4-35B-A3B-TEE",
+            "status": "active"
+          },
+          {
+            "availability": {
               "checked_at": "2026-11-22T02:01:20.912698278Z",
               "scope": "public",
               "source_url": "https://llm.chutes.ai/v1/models"
@@ -14239,6 +14594,16 @@
           },
           {
             "availability": {
+              "checked_at": "2026-12-06T03:07:12.191555621Z",
+              "scope": "public",
+              "source_url": "https://llm.chutes.ai/v1/models"
+            },
+            "interfaces": [],
+            "provider_model_id": "google/gemma-4-26B-A4B-it-TEE",
+            "status": "active"
+          },
+          {
+            "availability": {
               "checked_at": "2026-11-14T05:57:10.951390928Z",
               "scope": "public",
               "source_url": "https://llm.chutes.ai/v1/models"
@@ -14295,6 +14660,16 @@
             },
             "interfaces": [],
             "provider_model_id": "tencent/Hy4",
+            "status": "active"
+          },
+          {
+            "availability": {
+              "checked_at": "2026-12-06T03:07:12.191555621Z",
+              "scope": "public",
+              "source_url": "https://llm.chutes.ai/v1/models"
+            },
+            "interfaces": [],
+            "provider_model_id": "thinkingmachines/Inkling-2-Mini-TEE",
             "status": "active"
           },
           {
@@ -15481,6 +15856,17 @@
           },
           {
             "availability": {
+              "checked_at": "2026-12-09T06:33:43.869194654Z",
+              "scope": "account",
+              "source_url": "https://api.gmi-serving.com/v1/models"
+            },
+            "interfaces": [],
+            "name": "MiniMaxAI/MiniMax-M4",
+            "provider_model_id": "MiniMaxAI/MiniMax-M4",
+            "status": "active"
+          },
+          {
+            "availability": {
               "checked_at": "2026-11-14T05:57:13.164289978Z",
               "scope": "account",
               "source_url": "https://api.gmi-serving.com/v1/models"
@@ -15702,6 +16088,17 @@
             "interfaces": [],
             "name": "Qwen3.8 Max 0902",
             "provider_model_id": "Qwen/Qwen3.8-Max-0902",
+            "status": "active"
+          },
+          {
+            "availability": {
+              "checked_at": "2026-12-10T10:16:34.996535879Z",
+              "scope": "account",
+              "source_url": "https://api.gmi-serving.com/v1/models"
+            },
+            "interfaces": [],
+            "name": "Qwen4-Max",
+            "provider_model_id": "Qwen/Qwen4-Max",
             "status": "active"
           },
           {
@@ -16047,6 +16444,17 @@
           },
           {
             "availability": {
+              "checked_at": "2026-12-09T06:33:43.869194654Z",
+              "scope": "account",
+              "source_url": "https://api.gmi-serving.com/v1/models"
+            },
+            "interfaces": [],
+            "name": "Gemini-4-Neon",
+            "provider_model_id": "google/gemini-4-neon",
+            "status": "active"
+          },
+          {
+            "availability": {
               "checked_at": "2026-11-14T05:57:13.164289978Z",
               "scope": "account",
               "source_url": "https://api.gmi-serving.com/v1/models"
@@ -16345,6 +16753,17 @@
           },
           {
             "availability": {
+              "checked_at": "2026-12-09T06:33:43.869194654Z",
+              "scope": "account",
+              "source_url": "https://api.gmi-serving.com/v1/models"
+            },
+            "interfaces": [],
+            "name": "gpt-6.1-terra",
+            "provider_model_id": "openai/gpt-6.1-terra",
+            "status": "active"
+          },
+          {
+            "availability": {
               "checked_at": "2026-11-02T11:26:54.163342Z",
               "scope": "account",
               "source_url": "https://api.gmi-serving.com/v1/models"
@@ -16540,6 +16959,17 @@
             "interfaces": [],
             "name": "ZAI: GLM-5.3 Flash",
             "provider_model_id": "zai-org/GLM-5.3-Flash",
+            "status": "active"
+          },
+          {
+            "availability": {
+              "checked_at": "2026-12-05T03:30:20.149569556Z",
+              "scope": "account",
+              "source_url": "https://api.gmi-serving.com/v1/models"
+            },
+            "interfaces": [],
+            "name": "ZAI: GLM-5.4",
+            "provider_model_id": "zai-org/GLM-5.4",
             "status": "active"
           }
         ],
@@ -17148,12 +17578,12 @@
                 "pricing": {
                   "currency": "USD",
                   "input_tokens": {
-                    "cache_read": 0.1,
-                    "no_cache": 2
+                    "cache_read": 0.2,
+                    "no_cache": 4
                   },
                   "kind": "token",
                   "output_tokens": {
-                    "text": 10
+                    "text": 20
                   }
                 },
                 "protocol": "chat_completions",
@@ -17172,8 +17602,47 @@
               "scope": "account",
               "source_url": "https://generativelanguage.googleapis.com/v1beta/models"
             },
+            "canonical_id": "google/gemini-4-carbon",
             "description": "Gemini 4 Carbon",
-            "interfaces": [],
+            "interfaces": [
+              {
+                "base_url": "https://generativelanguage.googleapis.com/v1beta/openai",
+                "capabilities": [
+                  "reasoning",
+                  "tools",
+                  "image_input",
+                  "structured_outputs"
+                ],
+                "compatibility": {
+                  "google_extensions": true,
+                  "supports_store": false
+                },
+                "operation": "generation",
+                "pricing": {
+                  "currency": "USD",
+                  "input_tokens": {
+                    "cache_read": 0.2,
+                    "no_cache": 4
+                  },
+                  "kind": "token",
+                  "output_tokens": {
+                    "text": 20
+                  }
+                },
+                "protocol": "chat_completions",
+                "rate_limits": {
+                  "requests_per_minute": 60
+                },
+                "reasoning_effort": {
+                  "default": "medium",
+                  "levels": [
+                    "low",
+                    "medium",
+                    "high"
+                  ]
+                }
+              }
+            ],
             "name": "Gemini 4 Carbon",
             "provider_model_id": "gemini-4-carbon",
             "status": "active"
@@ -17188,6 +17657,30 @@
             "interfaces": [],
             "name": "Gemini 4 Hydrogen",
             "provider_model_id": "gemini-4-hydrogen",
+            "status": "active"
+          },
+          {
+            "availability": {
+              "checked_at": "2026-12-02T17:21:17.125280941Z",
+              "scope": "account",
+              "source_url": "https://generativelanguage.googleapis.com/v1beta/models"
+            },
+            "description": "Gemini 4 Live",
+            "interfaces": [],
+            "name": "Gemini 4 Live",
+            "provider_model_id": "gemini-4-live",
+            "status": "active"
+          },
+          {
+            "availability": {
+              "checked_at": "2026-12-02T17:21:17.125280941Z",
+              "scope": "account",
+              "source_url": "https://generativelanguage.googleapis.com/v1beta/models"
+            },
+            "description": "Gemini 4 Live Translate",
+            "interfaces": [],
+            "name": "Gemini 4 Live Translate",
+            "provider_model_id": "gemini-4-live-translate",
             "status": "active"
           },
           {
@@ -17284,6 +17777,18 @@
             "interfaces": [],
             "name": "Nano Banana 2.1",
             "provider_model_id": "gemini-nano-banana-2.1",
+            "status": "active"
+          },
+          {
+            "availability": {
+              "checked_at": "2026-12-09T06:33:44.056630576Z",
+              "scope": "account",
+              "source_url": "https://generativelanguage.googleapis.com/v1beta/models"
+            },
+            "description": "Gemini Nano Banana 3.",
+            "interfaces": [],
+            "name": "Nano Banana 3",
+            "provider_model_id": "gemini-nano-banana-3",
             "status": "active"
           },
           {
@@ -17989,6 +18494,16 @@
             ],
             "provider_model_id": "MiniMax-M3.1-Flash",
             "status": "active"
+          },
+          {
+            "availability": {
+              "checked_at": "2026-12-03T21:26:27.336232058Z",
+              "scope": "account",
+              "source_url": "https://api.minimax.io/v1/models"
+            },
+            "interfaces": [],
+            "provider_model_id": "MiniMax-M4",
+            "status": "active"
           }
         ],
         "name": "minimax",
@@ -18160,6 +18675,18 @@
             "name": "MiniMax-M3.1-Flash",
             "provider_model_id": "MiniMax-M3.1-Flash",
             "status": "active"
+          },
+          {
+            "availability": {
+              "checked_at": "2026-12-03T21:26:28.375331665Z",
+              "scope": "public",
+              "source_url": "https://models.dev/api.json?type=all"
+            },
+            "description": "MiniMax flagship natively multimodal model for long-horizon coding and agentic tasks",
+            "interfaces": [],
+            "name": "MiniMax-M4",
+            "provider_model_id": "MiniMax-M4",
+            "status": "staging"
           }
         ],
         "name": "minimax_cn",
@@ -18803,6 +19330,18 @@
             "interfaces": [],
             "name": "DeepSeek V4 Pro 0813",
             "provider_model_id": "deepseek/deepseek-v4-pro-0813",
+            "status": "active"
+          },
+          {
+            "availability": {
+              "checked_at": "2026-12-03T21:26:30.039738548Z",
+              "scope": "public",
+              "source_url": "https://api.novita.ai/openai/models"
+            },
+            "description": "",
+            "interfaces": [],
+            "name": "DeepSeek V4 Pro 0813",
+            "provider_model_id": "deepseek/deepseek-v4-pro-0813-byteplus",
             "status": "active"
           },
           {
@@ -19743,11 +20282,23 @@
           },
           {
             "availability": {
-              "checked_at": "2026-11-22T02:01:25.011947495Z",
+              "checked_at": "2026-12-08T07:30:45.859045614Z",
               "scope": "public",
               "source_url": "https://api.novita.ai/openai/models"
             },
-            "description": "Qwen4‑max is the new‑generation MoE flagship model of the Qwen4 family, with 2.4T total parameters and 71B activated parameters. Boasting million‑token context window and native vision capability, it delivers major improvements in coding and office productivity. It can autonomously drive long‑cycle projects and deliver complete outputs in tens of days, supporting hundreds of professional domains such as law, finance, design and scientific research for end‑to‑end production‑grade results. Native visual understanding runs through planning, execution and verification, enabling deep semantic analysis of ultra‑long documents and long‑form videos. Powered by Live‑Delivery mechanism, it performs self‑planning and closed‑loop iteration for long‑horizon tasks, steadily iterating deliverables for real‑world complex workflows。（Tips：Maximum output in non-thinking mode is 131k）",
+            "description": "Qwen4-35B-A3B is the open-source version from the latest flagship series of the Qwen (Tongyi Qianwen) family, released in December 2026. It utilizes a sparse Mixture-of-Experts (MoE) architecture with a total of 35 billion parameters—of which approximately 3 billion are activated per step—and supports a context window of 1 million tokens.",
+            "interfaces": [],
+            "name": "Qwen4 35B A3B",
+            "provider_model_id": "qwen/qwen4-35b-a3b",
+            "status": "active"
+          },
+          {
+            "availability": {
+              "checked_at": "2026-12-03T21:26:30.039738548Z",
+              "scope": "public",
+              "source_url": "https://api.novita.ai/openai/models"
+            },
+            "description": "Qwen4‑max is the new‑generation MoE flagship model of the Qwen4 family, with 2.4T total parameters and 71B activated parameters. Boasting million‑token context window and native vision capability, it delivers major improvements in coding and office productivity. It can autonomously drive long‑cycle projects and deliver complete outputs in tens of days, supporting hundreds of professional domains such as law, finance, design and scientific research for end‑to‑end production‑grade results. Native visual understanding runs through planning, execution and verification, enabling deep semantic analysis of ultra‑long documents and long‑form videos. Powered by Live‑Delivery mechanism, it performs self‑planning and closed‑loop iteration for long‑horizon tasks, steadily iterating deliverables for real‑world complex workflows。",
             "interfaces": [],
             "name": "Qwen4 Max",
             "provider_model_id": "qwen/qwen4-max",
@@ -19775,6 +20326,18 @@
             "interfaces": [],
             "name": "Step 3.7 Flash",
             "provider_model_id": "stepfun/step-3.7-flash",
+            "status": "active"
+          },
+          {
+            "availability": {
+              "checked_at": "2026-12-08T07:30:45.859045614Z",
+              "scope": "public",
+              "source_url": "https://api.novita.ai/openai/models"
+            },
+            "description": "Step 5 is StepFun’s latest flagship model for agentic work, built on a sparse Mixture-of-Experts (MoE) architecture with 27B active and 600B total parameters. Compared with Step 5 Preview, it delivers stronger performance in software engineering and professional knowledge work while using substantially fewer output tokens and reducing task costs.",
+            "interfaces": [],
+            "name": "Step 5",
+            "provider_model_id": "stepfun/step-5",
             "status": "active"
           },
           {
@@ -20027,6 +20590,18 @@
             "interfaces": [],
             "name": "GLM 5.3 Flash",
             "provider_model_id": "zai-org/glm-5.3-flash",
+            "status": "active"
+          },
+          {
+            "availability": {
+              "checked_at": "2026-12-03T21:26:30.039738548Z",
+              "scope": "public",
+              "source_url": "https://api.novita.ai/openai/models"
+            },
+            "description": "GLM-5.3-Flash is a native multimodal model from Z.ai. It is suited for efficient coding and long-horizon agent tasks. Its hybrid sparse and linear attention architecture maintains accurate long-context behavior while reducing compute overhead.",
+            "interfaces": [],
+            "name": "GLM 5.3 Flash Z Ai",
+            "provider_model_id": "zai-org/glm-5.3-flash-z-ai",
             "status": "active"
           },
           {
@@ -21522,6 +22097,18 @@
             "status": "active"
           },
           {
+            "availability": {
+              "checked_at": "2026-12-03T21:26:31.298740612Z",
+              "scope": "public",
+              "source_url": "https://opencode.ai/zen/go/v1/models"
+            },
+            "description": "Multimodal GLM flagship model for coding, agents, and complex project delivery",
+            "interfaces": [],
+            "name": "GLM-5.4",
+            "provider_model_id": "glm-5.4",
+            "status": "active"
+          },
+          {
             "canonical_id": "openai/gpt-5.6-luna",
             "description": "Cost-efficient GPT-5.6 model for fast, high-volume workloads",
             "interfaces": [
@@ -21846,6 +22433,30 @@
           },
           {
             "availability": {
+              "checked_at": "2026-12-03T21:26:31.298740612Z",
+              "scope": "public",
+              "source_url": "https://opencode.ai/zen/go/v1/models"
+            },
+            "description": "MiniMax flagship natively multimodal model for long-horizon coding and agentic tasks",
+            "interfaces": [],
+            "name": "MiniMax M4",
+            "provider_model_id": "minimax-m4",
+            "status": "active"
+          },
+          {
+            "availability": {
+              "checked_at": "2026-12-09T06:33:48.425473564Z",
+              "scope": "public",
+              "source_url": "https://opencode.ai/zen/go/v1/models"
+            },
+            "description": "Muse Ember 1.1 is Meta's efficient reasoning model for agent work, free for a limited time",
+            "interfaces": [],
+            "name": "Muse Ember 1.1 Free",
+            "provider_model_id": "muse-ember-1.1-free",
+            "status": "active"
+          },
+          {
+            "availability": {
               "checked_at": "2026-11-14T05:57:18.740533923Z",
               "scope": "public",
               "source_url": "https://opencode.ai/zen/go/v1/models"
@@ -21954,11 +22565,11 @@
           },
           {
             "availability": {
-              "checked_at": "2026-12-01T10:34:14.892517277Z",
+              "checked_at": "2026-12-10T15:18:47.289438570Z",
               "scope": "public",
               "source_url": "https://opencode.ai/zen/go/v1/models"
             },
-            "description": "StepFun's flagship model for coding and professional knowledge work, with native text, image, and video input and a 1M-token context window",
+            "description": "StepFun's flagship model for agentic work, coding and professional tasks, with native text, image and video input and a 1M-token context window",
             "interfaces": [],
             "name": "Step 5",
             "provider_model_id": "step-5",
@@ -21974,6 +22585,18 @@
             "interfaces": [],
             "name": "Step 5 Preview",
             "provider_model_id": "step-5-preview",
+            "status": "active"
+          },
+          {
+            "availability": {
+              "checked_at": "2026-12-06T03:07:19.162635166Z",
+              "scope": "public",
+              "source_url": "https://opencode.ai/zen/go/v1/models"
+            },
+            "description": "Subquadratic's long-context reasoning model that reads up to 4M tokens in one request, with tool calling, structured outputs, and image and PDF input",
+            "interfaces": [],
+            "name": "SubQ Savant 1.4 Free",
+            "provider_model_id": "subq-savant-1.4-free",
             "status": "active"
           },
           {
@@ -22012,6 +22635,18 @@
           "terms_of_service_url": "https://opencode.ai/legal/terms-of-service"
         },
         "models": [
+          {
+            "availability": {
+              "checked_at": "2026-12-08T07:30:47.834365813Z",
+              "scope": "public",
+              "source_url": "https://opencode.ai/zen/v1/models"
+            },
+            "description": "Open-weights agentic reasoning model for software engineering and long-running professional work",
+            "interfaces": [],
+            "name": "Amazon Ergo 1.0",
+            "provider_model_id": "amazon-ergo-1.0",
+            "status": "active"
+          },
           {
             "availability": {
               "checked_at": "2026-11-14T05:57:18.809347795Z",
@@ -22457,6 +23092,18 @@
           },
           {
             "availability": {
+              "checked_at": "2026-12-08T07:30:47.834365813Z",
+              "scope": "public",
+              "source_url": "https://opencode.ai/zen/v1/models"
+            },
+            "description": "October 17 update of DeepSeek V4.1 Flash with improved reasoning, coding, agentic tasks, and visual understanding",
+            "interfaces": [],
+            "name": "DeepSeek V4.1 Flash Ultra Fast",
+            "provider_model_id": "deepseek-v4.1-flash-ultra-fast",
+            "status": "active"
+          },
+          {
+            "availability": {
               "checked_at": "2026-11-14T05:57:18.809347795Z",
               "scope": "public",
               "source_url": "https://opencode.ai/zen/v1/models"
@@ -22465,6 +23112,18 @@
             "interfaces": [],
             "name": "Flint 40B Free",
             "provider_model_id": "flint-40b-free",
+            "status": "active"
+          },
+          {
+            "availability": {
+              "checked_at": "2026-12-10T10:16:39.898035752Z",
+              "scope": "public",
+              "source_url": "https://opencode.ai/zen/v1/models"
+            },
+            "description": "Recursive's mixture-of-experts coding model, tuned for harness support and tool calling, free for a limited time",
+            "interfaces": [],
+            "name": "Flint 1.1 Free",
+            "provider_model_id": "flint-v1.1-free",
             "status": "active"
           },
           {
@@ -22581,8 +23240,25 @@
               "scope": "public",
               "source_url": "https://opencode.ai/zen/v1/models"
             },
+            "canonical_id": "google/gemini-4-carbon",
             "description": "Google's most capable reasoning model for complex software engineering, deep math and science, high factual accuracy, and long-horizon autonomous agents",
-            "interfaces": [],
+            "interfaces": [
+              {
+                "operation": "generation",
+                "pricing": {
+                  "currency": "USD",
+                  "input_tokens": {
+                    "cache_read": 0.2,
+                    "no_cache": 4
+                  },
+                  "kind": "token",
+                  "output_tokens": {
+                    "text": 20
+                  }
+                },
+                "protocol": "chat_completions"
+              }
+            ],
             "name": "Gemini 4 Carbon",
             "provider_model_id": "gemini-4-carbon",
             "status": "active"
@@ -22657,6 +23333,18 @@
             "interfaces": [],
             "name": "Nano Banana 2.1",
             "provider_model_id": "gemini-nano-banana-2.1",
+            "status": "active"
+          },
+          {
+            "availability": {
+              "checked_at": "2026-12-10T15:18:47.367106483Z",
+              "scope": "public",
+              "source_url": "https://opencode.ai/zen/v1/models"
+            },
+            "description": "Image model for generation and editing with native transparency, layer decomposition, object segmentation, and up to 8K output",
+            "interfaces": [],
+            "name": "Nano Banana 3",
+            "provider_model_id": "gemini-nano-banana-3",
             "status": "active"
           },
           {
@@ -23675,6 +24363,18 @@
           },
           {
             "availability": {
+              "checked_at": "2026-12-09T06:33:48.584631111Z",
+              "scope": "public",
+              "source_url": "https://opencode.ai/zen/v1/models"
+            },
+            "description": "Muse Ember 1.1 is Meta's efficient reasoning model for agent work, free for a limited time",
+            "interfaces": [],
+            "name": "Muse Ember 1.1 Free",
+            "provider_model_id": "muse-ember-1.1-free",
+            "status": "active"
+          },
+          {
+            "availability": {
               "checked_at": "2026-11-14T05:57:18.809347795Z",
               "scope": "public",
               "source_url": "https://opencode.ai/zen/v1/models"
@@ -23833,6 +24533,18 @@
           },
           {
             "availability": {
+              "checked_at": "2026-12-09T06:33:48.584631111Z",
+              "scope": "public",
+              "source_url": "https://opencode.ai/zen/v1/models"
+            },
+            "description": "Qwen omni model for text, vision, audio, and multimodal agent tasks",
+            "interfaces": [],
+            "name": "Qwen3.8 Omni Flash",
+            "provider_model_id": "qwen3.8-omni-flash",
+            "status": "active"
+          },
+          {
+            "availability": {
               "checked_at": "2026-11-26T04:03:15.124839776Z",
               "scope": "public",
               "source_url": "https://opencode.ai/zen/v1/models"
@@ -23841,6 +24553,42 @@
             "interfaces": [],
             "name": "Seaglass Alpha Free",
             "provider_model_id": "seaglass-alpha-free",
+            "status": "active"
+          },
+          {
+            "availability": {
+              "checked_at": "2026-12-09T06:33:48.584631111Z",
+              "scope": "public",
+              "source_url": "https://opencode.ai/zen/v1/models"
+            },
+            "description": "ByteDance multimodal audio-video model with up to 30-second single-pass generation, multi-round extension, reference inputs and timestamp-level editing.",
+            "interfaces": [],
+            "name": "Seedance 2.5",
+            "provider_model_id": "seedance-2.5",
+            "status": "active"
+          },
+          {
+            "availability": {
+              "checked_at": "2026-12-09T06:33:48.584631111Z",
+              "scope": "public",
+              "source_url": "https://opencode.ai/zen/v1/models"
+            },
+            "description": "Faster, lower-cost Seedance 2.5 variant for up to 30-second video generation, editing and extension from text, image, video and audio references.",
+            "interfaces": [],
+            "name": "Seedance 2.5 Flash",
+            "provider_model_id": "seedance-2.5-flash",
+            "status": "active"
+          },
+          {
+            "availability": {
+              "checked_at": "2026-12-05T03:30:25.151078574Z",
+              "scope": "public",
+              "source_url": "https://opencode.ai/zen/v1/models"
+            },
+            "description": "Subquadratic's long-context reasoning model that reads up to 4M tokens in one request, with tool calling, structured outputs, and image and PDF input",
+            "interfaces": [],
+            "name": "SubQ Savant 1.4 Free",
+            "provider_model_id": "subq-savant-1.4-free",
             "status": "active"
           },
           {
@@ -23865,6 +24613,30 @@
             "interfaces": [],
             "name": "text-embedding-3-small",
             "provider_model_id": "text-embedding-3-small",
+            "status": "active"
+          },
+          {
+            "availability": {
+              "checked_at": "2026-12-09T06:33:48.584631111Z",
+              "scope": "public",
+              "source_url": "https://opencode.ai/zen/v1/models"
+            },
+            "description": "Video model for prompt-guided generation, editing, and motion workflows",
+            "interfaces": [],
+            "name": "Veo 3.1",
+            "provider_model_id": "veo-3.1",
+            "status": "active"
+          },
+          {
+            "availability": {
+              "checked_at": "2026-12-09T06:33:48.584631111Z",
+              "scope": "public",
+              "source_url": "https://opencode.ai/zen/v1/models"
+            },
+            "description": "Video model for prompt-guided generation, editing, and motion workflows",
+            "interfaces": [],
+            "name": "Veo 3.1 Fast",
+            "provider_model_id": "veo-3.1-fast",
             "status": "active"
           },
           {
@@ -24148,6 +24920,34 @@
           },
           {
             "availability": {
+              "checked_at": "2026-12-08T07:30:48.328526778Z",
+              "scope": "public",
+              "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
+            },
+            "canonical_id": "alibaba/happywan",
+            "description": "HappyWan is an all-in-one video generation model from Alibaba. It covers text-to-video, image-to-video from a first frame, a last frame, or both, and reference-to-video generation guided by up to 50...",
+            "interfaces": [],
+            "model_types": [],
+            "name": "Alibaba: HappyWan",
+            "provider_model_id": "alibaba/happywan",
+            "status": "active"
+          },
+          {
+            "availability": {
+              "checked_at": "2026-12-08T07:30:48.328526778Z",
+              "scope": "public",
+              "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
+            },
+            "canonical_id": "alibaba/happywan-prime",
+            "description": "HappyWan Prime is the fast version of [HappyWan](https://openrouter.ai/alibaba/happywan) from Alibaba. It has the same capabilities and finishes generation tasks faster.",
+            "interfaces": [],
+            "model_types": [],
+            "name": "Alibaba: HappyWan Prime",
+            "provider_model_id": "alibaba/happywan-prime",
+            "status": "active"
+          },
+          {
+            "availability": {
               "checked_at": "2026-11-14T05:57:19.269024984Z",
               "scope": "public",
               "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
@@ -24234,6 +25034,42 @@
             ],
             "name": "Amazon Ergo",
             "provider_model_id": "amazon/ergo-1.0",
+            "status": "active"
+          },
+          {
+            "availability": {
+              "checked_at": "2026-12-09T06:33:48.897885837Z",
+              "scope": "public",
+              "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
+            },
+            "canonical_id": "amazon/ergo-1.0:tee",
+            "description": "Amazon Ergo is an open-weight agentic reasoning model built for enterprise agent and software development work. It is a mixture-of-experts transformer with 1.1T total and 55B active parameters. The weights...",
+            "interfaces": [
+              {
+                "capabilities": [
+                  "tools",
+                  "reasoning",
+                  "structured_outputs",
+                  "logprobs"
+                ],
+                "input_modalities": [
+                  "text"
+                ],
+                "limits": {
+                  "context_window": 1048576
+                },
+                "operation": "generation",
+                "output_modalities": [
+                  "text"
+                ],
+                "protocol": "chat_completions"
+              }
+            ],
+            "model_types": [
+              "language"
+            ],
+            "name": "Amazon Ergo (TEE)",
+            "provider_model_id": "amazon/ergo-1.0:tee",
             "status": "active"
           },
           {
@@ -24346,7 +25182,6 @@
               "scope": "public",
               "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
             },
-            "canonical_id": "amazon/nova-premier-v1",
             "description": "Amazon Nova Premier is the most capable of Amazon’s multimodal models for complex reasoning tasks and for use as the best teacher for distilling custom models.",
             "interfaces": [
               {
@@ -24406,6 +25241,20 @@
             ],
             "name": "Amazon: Nova Pro 1.0",
             "provider_model_id": "amazon/nova-pro-v1",
+            "status": "active"
+          },
+          {
+            "availability": {
+              "checked_at": "2026-12-04T10:59:38.131426448Z",
+              "scope": "public",
+              "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
+            },
+            "canonical_id": "amazon/rerank-v1",
+            "description": "Amazon Rerank 1.0 is a text reranking model from Amazon. Given a query and a list of documents, it scores each document for relevance so search and retrieval-augmented generation pipelines...",
+            "interfaces": [],
+            "model_types": [],
+            "name": "Amazon: Rerank 1.0",
+            "provider_model_id": "amazon/rerank-v1",
             "status": "active"
           },
           {
@@ -24470,7 +25319,6 @@
               "scope": "public",
               "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
             },
-            "canonical_id": "anthracite-org/magnum-v4-72b",
             "description": "This is a series of models designed to replicate the prose quality of the Claude 3 models, specifically Sonnet(https://openrouter.ai/anthropic/claude-3.5-sonnet) and Opus(https://openrouter.ai/anthropic/claude-3-opus).\n\nThe model is fine-tuned on top of [Qwen2.5 72B](https://openrouter.ai/qwen/qwen-2.5-72b-instruct).",
             "interfaces": [
               {
@@ -24865,6 +25713,117 @@
             ],
             "name": "Anthropic: Claude Haiku 5.5",
             "provider_model_id": "anthropic/claude-haiku-5.5",
+            "status": "active"
+          },
+          {
+            "availability": {
+              "checked_at": "2026-12-05T03:30:25.515580979Z",
+              "scope": "public",
+              "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
+            },
+            "canonical_id": "anthropic/claude-mythos-5",
+            "description": "Claude Mythos 5 is the same model as Claude Fable 5, offered by Anthropic to organizations verified through its verification programs (such as the Cyber Verification Program) for defensive cybersecurity...",
+            "interfaces": [
+              {
+                "capabilities": [
+                  "tools",
+                  "reasoning",
+                  "structured_outputs"
+                ],
+                "input_modalities": [
+                  "text",
+                  "image",
+                  "file"
+                ],
+                "limits": {
+                  "context_window": 1000000
+                },
+                "operation": "generation",
+                "output_modalities": [
+                  "text"
+                ],
+                "protocol": "chat_completions"
+              }
+            ],
+            "model_types": [
+              "language"
+            ],
+            "name": "Anthropic: Claude Mythos 5",
+            "provider_model_id": "anthropic/claude-mythos-5",
+            "status": "active"
+          },
+          {
+            "availability": {
+              "checked_at": "2026-12-05T03:30:25.515580979Z",
+              "scope": "public",
+              "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
+            },
+            "canonical_id": "anthropic/claude-mythos-5.1",
+            "description": "Claude Mythos 5.1 is the same model as Claude Fable 5.1, offered by Anthropic to organizations verified through its verification programs (such as the Cyber Verification Program) for defensive cybersecurity...",
+            "interfaces": [
+              {
+                "capabilities": [
+                  "tools",
+                  "reasoning",
+                  "structured_outputs"
+                ],
+                "input_modalities": [
+                  "text",
+                  "image",
+                  "file"
+                ],
+                "limits": {
+                  "context_window": 1000000
+                },
+                "operation": "generation",
+                "output_modalities": [
+                  "text"
+                ],
+                "protocol": "chat_completions"
+              }
+            ],
+            "model_types": [
+              "language"
+            ],
+            "name": "Anthropic: Claude Mythos 5.1",
+            "provider_model_id": "anthropic/claude-mythos-5.1",
+            "status": "active"
+          },
+          {
+            "availability": {
+              "checked_at": "2026-12-05T03:30:25.515580979Z",
+              "scope": "public",
+              "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
+            },
+            "canonical_id": "anthropic/claude-mythos-5.2",
+            "description": "Claude Mythos 5.2 is the same model as Claude Fable 5.2, offered by Anthropic to organizations verified through its verification programs (such as the Cyber Verification Program) for defensive cybersecurity...",
+            "interfaces": [
+              {
+                "capabilities": [
+                  "tools",
+                  "reasoning",
+                  "structured_outputs"
+                ],
+                "input_modalities": [
+                  "text",
+                  "image",
+                  "file"
+                ],
+                "limits": {
+                  "context_window": 1000000
+                },
+                "operation": "generation",
+                "output_modalities": [
+                  "text"
+                ],
+                "protocol": "chat_completions"
+              }
+            ],
+            "model_types": [
+              "language"
+            ],
+            "name": "Anthropic: Claude Mythos 5.2",
+            "provider_model_id": "anthropic/claude-mythos-5.2",
             "status": "active"
           },
           {
@@ -25604,6 +26563,20 @@
           },
           {
             "availability": {
+              "checked_at": "2026-12-08T07:30:48.328526778Z",
+              "scope": "public",
+              "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
+            },
+            "canonical_id": "assemblyai/assemblyai-tts-1-1",
+            "description": "AssemblyAI TTS 1.1 is AssemblyAI's text-to-speech model with improved prosody and naturalness over TTS 1. It supports 25 languages with cross-lingual synthesis (any voice can speak any supported language) and...",
+            "interfaces": [],
+            "model_types": [],
+            "name": "AssemblyAI: TTS 1.1",
+            "provider_model_id": "assemblyai/assemblyai-tts-1-1",
+            "status": "active"
+          },
+          {
+            "availability": {
               "checked_at": "2026-11-14T05:57:19.269024984Z",
               "scope": "public",
               "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
@@ -25674,11 +26647,45 @@
           },
           {
             "availability": {
+              "checked_at": "2026-12-08T07:30:48.328526778Z",
+              "scope": "public",
+              "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
+            },
+            "canonical_id": "baidu/ernie-5.5-flash-preview",
+            "description": "ERNIE 5.5 Flash Preview is the latest foundation model in the ERNIE family, with comprehensive improvements in coding, agentic capabilities, knowledge work, and deep research. It has 280 billion total...",
+            "interfaces": [
+              {
+                "capabilities": [
+                  "tools",
+                  "reasoning",
+                  "structured_outputs"
+                ],
+                "input_modalities": [
+                  "text"
+                ],
+                "limits": {
+                  "context_window": 1024000
+                },
+                "operation": "generation",
+                "output_modalities": [
+                  "text"
+                ],
+                "protocol": "chat_completions"
+              }
+            ],
+            "model_types": [
+              "language"
+            ],
+            "name": "Baidu: ERNIE-5.5-Flash-Preview",
+            "provider_model_id": "baidu/ernie-5.5-flash-preview",
+            "status": "active"
+          },
+          {
+            "availability": {
               "checked_at": "2026-11-14T05:57:19.269024984Z",
               "scope": "public",
               "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
             },
-            "canonical_id": "baidu/ernie-5.5-flash-preview:free",
             "description": "ERNIE 5.5 Flash Preview is the latest foundation model in the ERNIE family, with comprehensive improvements in coding, agentic capabilities, knowledge work, and deep research. It has 280 billion total...",
             "interfaces": [
               {
@@ -25810,6 +26817,34 @@
             "model_types": [],
             "name": "Baseten: Mammoth 1",
             "provider_model_id": "baseten/mammoth-1",
+            "status": "active"
+          },
+          {
+            "availability": {
+              "checked_at": "2026-12-03T21:26:31.829668685Z",
+              "scope": "public",
+              "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
+            },
+            "canonical_id": "black-forest-labs/flux-3-1-image",
+            "description": "FLUX 3.1 Image is Black Forest Labs' image generation and editing model. It supports text-to-image and multi-reference editing with up to 10 input images, across six resolution tiers from 1K...",
+            "interfaces": [],
+            "model_types": [],
+            "name": "Black Forest Labs: FLUX 3.1 Image",
+            "provider_model_id": "black-forest-labs/flux-3-1-image",
+            "status": "active"
+          },
+          {
+            "availability": {
+              "checked_at": "2026-12-10T10:16:40.277428986Z",
+              "scope": "public",
+              "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
+            },
+            "canonical_id": "black-forest-labs/flux-3-1-video",
+            "description": "FLUX 3.1 Video is Black Forest Labs' video generation model. It supports text-to-video, image-to-video from a first frame, and multimodal generation from up to 8 mixed image, video and audio...",
+            "interfaces": [],
+            "model_types": [],
+            "name": "Black Forest Labs: FLUX 3.1 Video",
+            "provider_model_id": "black-forest-labs/flux-3-1-video",
             "status": "active"
           },
           {
@@ -26169,6 +27204,20 @@
             "model_types": [],
             "name": "ByteDance Seed: Seed Audio 1.0",
             "provider_model_id": "bytedance-seed/seed-audio-1-0",
+            "status": "active"
+          },
+          {
+            "availability": {
+              "checked_at": "2026-12-03T21:26:31.829668685Z",
+              "scope": "public",
+              "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
+            },
+            "canonical_id": "bytedance-seed/seed-audio-1-5",
+            "description": "Seed Audio 1.5 is ByteDance Seed's audio generation model. From a natural-language text prompt it produces speech, sound effects, and background music in a single request, with timestamp-level control over...",
+            "interfaces": [],
+            "model_types": [],
+            "name": "ByteDance Seed: Seed Audio 1.5",
+            "provider_model_id": "bytedance-seed/seed-audio-1-5",
             "status": "active"
           },
           {
@@ -26676,6 +27725,48 @@
           },
           {
             "availability": {
+              "checked_at": "2026-12-04T10:59:38.131426448Z",
+              "scope": "public",
+              "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
+            },
+            "canonical_id": "cohere/embed-english-v3.0",
+            "description": "Embed English v3 is Cohere's English-language text embedding model. It returns 1,024-dimension vectors for semantic search, retrieval-augmented generation, classification, and clustering. Each input is limited to 512 tokens, and a...",
+            "interfaces": [],
+            "model_types": [],
+            "name": "Cohere: Embed English v3",
+            "provider_model_id": "cohere/embed-english-v3.0",
+            "status": "active"
+          },
+          {
+            "availability": {
+              "checked_at": "2026-12-04T10:59:38.131426448Z",
+              "scope": "public",
+              "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
+            },
+            "canonical_id": "cohere/embed-multilingual-v3.0",
+            "description": "Embed Multilingual v3 is Cohere's text embedding model for more than 100 languages. It returns 1,024-dimension vectors in a shared space across languages, for multilingual and cross-lingual search, retrieval-augmented generation,...",
+            "interfaces": [],
+            "model_types": [],
+            "name": "Cohere: Embed Multilingual v3",
+            "provider_model_id": "cohere/embed-multilingual-v3.0",
+            "status": "active"
+          },
+          {
+            "availability": {
+              "checked_at": "2026-12-04T10:59:38.131426448Z",
+              "scope": "public",
+              "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
+            },
+            "canonical_id": "cohere/embed-v4",
+            "description": "Cohere Embed v4 is a multimodal embedding model that supports both text and image inputs. It can process interleaved text and image content, making it ideal for document understanding, visual...",
+            "interfaces": [],
+            "model_types": [],
+            "name": "Cohere: Embed v4",
+            "provider_model_id": "cohere/embed-v4",
+            "status": "active"
+          },
+          {
+            "availability": {
               "checked_at": "2026-11-14T05:57:19.269024984Z",
               "scope": "public",
               "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
@@ -26779,6 +27870,34 @@
           },
           {
             "availability": {
+              "checked_at": "2026-12-08T07:30:48.328526778Z",
+              "scope": "public",
+              "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
+            },
+            "canonical_id": "cohere/transcribe-2",
+            "description": "Transcribe 2 is a speech-to-text model from Cohere with about 2B parameters. It transcribes audio in FLAC, MP3, OGG, and WAV into text, with word-level timestamps, automatic language detection, and...",
+            "interfaces": [],
+            "model_types": [],
+            "name": "Cohere: Transcribe 2",
+            "provider_model_id": "cohere/transcribe-2",
+            "status": "active"
+          },
+          {
+            "availability": {
+              "checked_at": "2026-12-08T07:30:48.328526778Z",
+              "scope": "public",
+              "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
+            },
+            "canonical_id": "cohere/transcribe-2-nano",
+            "description": "Transcribe 2 Nano is a small, fast speech-to-text model from Cohere. It transcribes audio in FLAC, MP3, OGG, and WAV into text, with word-level timestamps, automatic language detection, and a...",
+            "interfaces": [],
+            "model_types": [],
+            "name": "Cohere: Transcribe 2 Nano",
+            "provider_model_id": "cohere/transcribe-2-nano",
+            "status": "active"
+          },
+          {
+            "availability": {
               "checked_at": "2026-11-14T05:57:19.269024984Z",
               "scope": "public",
               "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
@@ -26793,12 +27912,12 @@
           },
           {
             "availability": {
-              "checked_at": "2026-11-14T05:57:19.269024984Z",
+              "checked_at": "2026-12-04T10:59:38.131426448Z",
               "scope": "public",
               "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
             },
             "canonical_id": "deepgram/flux-tts",
-            "description": "Flux TTS is a text-to-speech model from Deepgram. It is suited for natural, expressive English speech synthesis across Deepgram's Flux voice catalog.",
+            "description": "Flux TTS is a text-to-speech model from Deepgram. It is suited for natural, expressive speech synthesis across Deepgram's Flux voice catalog, with voices in English, Dutch, French, German, Hindi, Italian,...",
             "interfaces": [],
             "model_types": [],
             "name": "Deepgram: Flux TTS",
@@ -26889,7 +28008,7 @@
           },
           {
             "availability": {
-              "checked_at": "2026-11-14T05:57:19.269024984Z",
+              "checked_at": "2026-12-08T07:30:48.328526778Z",
               "scope": "public",
               "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
             },
@@ -26900,8 +28019,7 @@
                 "capabilities": [
                   "tools",
                   "reasoning",
-                  "structured_outputs",
-                  "logprobs"
+                  "structured_outputs"
                 ],
                 "input_modalities": [
                   "text"
@@ -27404,6 +28522,43 @@
           },
           {
             "availability": {
+              "checked_at": "2026-12-03T21:26:31.829668685Z",
+              "scope": "public",
+              "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
+            },
+            "canonical_id": "deepseek/deepseek-v4.1-flash-1017:tee",
+            "description": "DeepSeek V4.1 Flash 1017 is the October 17, 2026 snapshot of DeepSeek V4.1 Flash, served by DeepSeek under the `deepseek-flash` API model name. V4.1 Flash is a sparse mixture-of-experts model...",
+            "interfaces": [
+              {
+                "capabilities": [
+                  "tools",
+                  "reasoning",
+                  "structured_outputs",
+                  "logprobs"
+                ],
+                "input_modalities": [
+                  "text",
+                  "image"
+                ],
+                "limits": {
+                  "context_window": 1048576
+                },
+                "operation": "generation",
+                "output_modalities": [
+                  "text"
+                ],
+                "protocol": "chat_completions"
+              }
+            ],
+            "model_types": [
+              "language"
+            ],
+            "name": "DeepSeek: DeepSeek V4.1 Flash 1017 (TEE)",
+            "provider_model_id": "deepseek/deepseek-v4.1-flash-1017:tee",
+            "status": "active"
+          },
+          {
+            "availability": {
               "checked_at": "2026-11-14T05:57:19.269024984Z",
               "scope": "public",
               "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
@@ -27738,6 +28893,20 @@
           },
           {
             "availability": {
+              "checked_at": "2026-12-03T21:26:31.829668685Z",
+              "scope": "public",
+              "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
+            },
+            "canonical_id": "fish-audio/s3-pro:free",
+            "description": "S3 Pro is Fish Audio's flagship text-to-speech model for low-latency voice agents, with improved naturalness, accuracy and multilingual support over S2.1 Pro.",
+            "interfaces": [],
+            "model_types": [],
+            "name": "Fish Audio: S3 Pro (free)",
+            "provider_model_id": "fish-audio/s3-pro:free",
+            "status": "active"
+          },
+          {
+            "availability": {
               "checked_at": "2026-11-14T05:57:19.269024984Z",
               "scope": "public",
               "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
@@ -27762,6 +28931,20 @@
             "model_types": [],
             "name": "Fish Audio: Transcribe 1 Pro",
             "provider_model_id": "fish-audio/transcribe-1-pro",
+            "status": "active"
+          },
+          {
+            "availability": {
+              "checked_at": "2026-12-03T21:26:31.829668685Z",
+              "scope": "public",
+              "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
+            },
+            "canonical_id": "fish-audio/transcribe-2-pro:free",
+            "description": "Transcribe 2 Pro is Fish Audio's next-generation speech-to-text model, with improved accuracy and multilingual support over Transcribe 1 Pro.",
+            "interfaces": [],
+            "model_types": [],
+            "name": "Fish Audio: Transcribe 2 Pro (free)",
+            "provider_model_id": "fish-audio/transcribe-2-pro:free",
             "status": "active"
           },
           {
@@ -28737,6 +29920,18 @@
                 "output_modalities": [
                   "text"
                 ],
+                "pricing": {
+                  "currency": "USD",
+                  "input_tokens": {
+                    "cache_read": 0.2,
+                    "cache_write": 0.375,
+                    "no_cache": 4
+                  },
+                  "kind": "token",
+                  "output_tokens": {
+                    "text": 20
+                  }
+                },
                 "protocol": "chat_completions"
               }
             ],
@@ -28893,6 +30088,20 @@
             "model_types": [],
             "name": "Google: Nano Banana 2.1",
             "provider_model_id": "google/gemini-nano-banana-2.1",
+            "status": "active"
+          },
+          {
+            "availability": {
+              "checked_at": "2026-12-09T06:33:48.897885837Z",
+              "scope": "public",
+              "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
+            },
+            "canonical_id": "google/gemini-nano-banana-3",
+            "description": "Nano Banana 3 (Gemini Nano Banana 3) is Google's image generation and editing model, succeeding Nano Banana 2.1. It accepts text and image inputs and returns images with optional text....",
+            "interfaces": [],
+            "model_types": [],
+            "name": "Google: Nano Banana 3",
+            "provider_model_id": "google/gemini-nano-banana-3",
             "status": "active"
           },
           {
@@ -29138,6 +30347,44 @@
           },
           {
             "availability": {
+              "checked_at": "2026-12-08T07:30:48.328526778Z",
+              "scope": "public",
+              "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
+            },
+            "canonical_id": "google/gemma-4-26b-a4b-it:tee",
+            "description": "Gemma 4 26B A4B IT is an instruction-tuned Mixture-of-Experts (MoE) model from Google DeepMind. Despite 25.2B total parameters, only 3.8B activate per token during inference — delivering near-31B quality at...",
+            "interfaces": [
+              {
+                "capabilities": [
+                  "tools",
+                  "reasoning",
+                  "structured_outputs",
+                  "logprobs"
+                ],
+                "input_modalities": [
+                  "image",
+                  "text",
+                  "video"
+                ],
+                "limits": {
+                  "context_window": 262144
+                },
+                "operation": "generation",
+                "output_modalities": [
+                  "text"
+                ],
+                "protocol": "chat_completions"
+              }
+            ],
+            "model_types": [
+              "language"
+            ],
+            "name": "Google: Gemma 4 26B A4B  (TEE)",
+            "provider_model_id": "google/gemma-4-26b-a4b-it:tee",
+            "status": "active"
+          },
+          {
+            "availability": {
               "checked_at": "2026-11-14T05:57:19.269024984Z",
               "scope": "public",
               "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
@@ -29212,6 +30459,44 @@
           },
           {
             "availability": {
+              "checked_at": "2026-12-09T06:33:48.897885837Z",
+              "scope": "public",
+              "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
+            },
+            "canonical_id": "google/gemma-4-31b-it:tee",
+            "description": "Gemma 4 31B Instruct is Google DeepMind's 30.7B dense multimodal model supporting text and image input with text output. Features a 256K token context window, configurable thinking/reasoning mode, native function...",
+            "interfaces": [
+              {
+                "capabilities": [
+                  "tools",
+                  "reasoning",
+                  "structured_outputs",
+                  "logprobs"
+                ],
+                "input_modalities": [
+                  "image",
+                  "text",
+                  "video"
+                ],
+                "limits": {
+                  "context_window": 131072
+                },
+                "operation": "generation",
+                "output_modalities": [
+                  "text"
+                ],
+                "protocol": "chat_completions"
+              }
+            ],
+            "model_types": [
+              "language"
+            ],
+            "name": "Google: Gemma 4 31B (TEE)",
+            "provider_model_id": "google/gemma-4-31b-it:tee",
+            "status": "active"
+          },
+          {
+            "availability": {
               "checked_at": "2026-11-14T05:57:19.269024984Z",
               "scope": "public",
               "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
@@ -29282,7 +30567,7 @@
           },
           {
             "availability": {
-              "checked_at": "2026-11-14T05:57:19.269024984Z",
+              "checked_at": "2026-12-05T03:30:25.515580979Z",
               "scope": "public",
               "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
             },
@@ -29298,7 +30583,7 @@
                   "text"
                 ],
                 "limits": {
-                  "context_window": 8192
+                  "context_window": 4096
                 },
                 "operation": "generation",
                 "output_modalities": [
@@ -29782,6 +31067,43 @@
             ],
             "name": "inclusionAI: Ling 3.2 Air",
             "provider_model_id": "inclusionai/ling-3.2-air",
+            "status": "active"
+          },
+          {
+            "availability": {
+              "checked_at": "2026-12-10T10:16:40.277428986Z",
+              "scope": "public",
+              "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
+            },
+            "canonical_id": "inclusionai/ling-3.2-flash",
+            "description": "Ling 3.2 Flash is a hybrid reasoning model from inclusionAI that accepts text and image input, with a 1M-token context window and up to 200 images per request. Thinking can...",
+            "interfaces": [
+              {
+                "capabilities": [
+                  "tools",
+                  "reasoning",
+                  "structured_outputs",
+                  "logprobs"
+                ],
+                "input_modalities": [
+                  "text",
+                  "image"
+                ],
+                "limits": {
+                  "context_window": 1048576
+                },
+                "operation": "generation",
+                "output_modalities": [
+                  "text"
+                ],
+                "protocol": "chat_completions"
+              }
+            ],
+            "model_types": [
+              "language"
+            ],
+            "name": "inclusionAI: Ling 3.2 Flash",
+            "provider_model_id": "inclusionai/ling-3.2-flash",
             "status": "active"
           },
           {
@@ -30387,7 +31709,6 @@
               "scope": "public",
               "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
             },
-            "canonical_id": "mancer/weaver",
             "description": "An attempt to recreate Claude-style verbosity, but don't expect the same level of coherence or memory. Meant for use in roleplay/narrative situations.",
             "interfaces": [
               {
@@ -30754,6 +32075,45 @@
             ],
             "name": "Meta: Muse Ember",
             "provider_model_id": "meta/muse-ember",
+            "status": "active"
+          },
+          {
+            "availability": {
+              "checked_at": "2026-12-09T06:33:48.897885837Z",
+              "scope": "public",
+              "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
+            },
+            "canonical_id": "meta/muse-ember-1.1:free",
+            "description": "Muse Ember 1.1 is a lightweight execution model from Meta and the successor to [Muse Ember](/meta/muse-ember). It is suited for high-volume coding and agent work, such as coding subtasks, document...",
+            "interfaces": [
+              {
+                "capabilities": [
+                  "tools",
+                  "reasoning",
+                  "structured_outputs"
+                ],
+                "input_modalities": [
+                  "text",
+                  "image",
+                  "video",
+                  "file",
+                  "audio"
+                ],
+                "limits": {
+                  "context_window": 1048576
+                },
+                "operation": "generation",
+                "output_modalities": [
+                  "text"
+                ],
+                "protocol": "chat_completions"
+              }
+            ],
+            "model_types": [
+              "language"
+            ],
+            "name": "Meta: Muse Ember 1.1 (free)",
+            "provider_model_id": "meta/muse-ember-1.1:free",
             "status": "active"
           },
           {
@@ -31212,6 +32572,20 @@
             "model_types": [],
             "name": "Microsoft AI: MAI-Transcribe 2",
             "provider_model_id": "microsoft/mai-transcribe-2",
+            "status": "active"
+          },
+          {
+            "availability": {
+              "checked_at": "2026-12-03T21:26:31.829668685Z",
+              "scope": "public",
+              "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
+            },
+            "canonical_id": "microsoft/mai-transcribe-2.5",
+            "description": "MAI-Transcribe 2.5 is a multilingual speech-to-text model from Microsoft AI and the successor to MAI-Transcribe 2. It supports 60 languages with automatic language identification, code switching for mixed-language speech, speaker...",
+            "interfaces": [],
+            "model_types": [],
+            "name": "Microsoft AI: MAI-Transcribe 2.5",
+            "provider_model_id": "microsoft/mai-transcribe-2.5",
             "status": "active"
           },
           {
@@ -31830,6 +33204,42 @@
           },
           {
             "availability": {
+              "checked_at": "2026-12-03T21:26:31.829668685Z",
+              "scope": "public",
+              "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
+            },
+            "canonical_id": "minimax/minimax-m4",
+            "description": "MiniMax M4 is a flagship open-weight multimodal reasoning model from MiniMax, with 66B active / 2.74T total parameters. It is suited for demanding agentic workloads, including complex software engineering, long-horizon...",
+            "interfaces": [
+              {
+                "capabilities": [
+                  "tools",
+                  "reasoning"
+                ],
+                "input_modalities": [
+                  "text",
+                  "image",
+                  "video"
+                ],
+                "limits": {
+                  "context_window": 1000000
+                },
+                "operation": "generation",
+                "output_modalities": [
+                  "text"
+                ],
+                "protocol": "chat_completions"
+              }
+            ],
+            "model_types": [
+              "language"
+            ],
+            "name": "MiniMax: MiniMax M4",
+            "provider_model_id": "minimax/minimax-m4",
+            "status": "active"
+          },
+          {
+            "availability": {
               "checked_at": "2026-11-14T05:57:19.269024984Z",
               "scope": "public",
               "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
@@ -31911,7 +33321,6 @@
               "scope": "public",
               "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
             },
-            "canonical_id": "mistralai/devstral-2512",
             "description": "Devstral 2 is a state-of-the-art open-source model by Mistral AI specializing in agentic coding. It is a 123B-parameter dense transformer model supporting a 256K context window. Devstral 2 supports exploring...",
             "interfaces": [
               {
@@ -32065,7 +33474,6 @@
               "scope": "public",
               "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
             },
-            "canonical_id": "mistralai/mistral-large",
             "description": "This is Mistral AI's flagship model, Mistral Large 2 (version `mistral-large-2407`). It's a proprietary weights-available model and excels at reasoning, code, JSON, chat, and more. Read the launch announcement [here](https://mistral.ai/news/mistral-large-2407/)....",
             "interfaces": [
               {
@@ -32100,7 +33508,6 @@
               "scope": "public",
               "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
             },
-            "canonical_id": "mistralai/mistral-large-2407",
             "description": "This is Mistral AI's flagship model, Mistral Large 2 (version mistral-large-2407). It's a proprietary weights-available model and excels at reasoning, code, JSON, chat, and more. Read the launch announcement [here](https://mistral.ai/news/mistral-large-2407/)....",
             "interfaces": [
               {
@@ -32350,7 +33757,6 @@
               "scope": "public",
               "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
             },
-            "canonical_id": "mistralai/mistral-saba",
             "description": "Mistral Saba is a 24B-parameter language model specifically designed for the Middle East and South Asia, delivering accurate and contextually relevant responses while maintaining efficient performance. Trained on curated regional...",
             "interfaces": [
               {
@@ -32486,7 +33892,7 @@
           },
           {
             "availability": {
-              "checked_at": "2026-11-14T05:57:19.269024984Z",
+              "checked_at": "2026-12-08T07:30:48.328526778Z",
               "scope": "public",
               "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
             },
@@ -32504,7 +33910,7 @@
                   "text"
                 ],
                 "limits": {
-                  "context_window": 256000
+                  "context_window": 131072
                 },
                 "operation": "generation",
                 "output_modalities": [
@@ -32526,7 +33932,6 @@
               "scope": "public",
               "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
             },
-            "canonical_id": "mistralai/mixtral-8x22b-instruct",
             "description": "Mistral's official instruct fine-tuned version of [Mixtral 8x22B](/models/mistralai/mixtral-8x22b). It uses 39B active parameters out of 141B, offering unparalleled cost efficiency for its size. Its strengths include: - strong math, coding,...",
             "interfaces": [
               {
@@ -32965,7 +34370,6 @@
               "scope": "public",
               "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
             },
-            "canonical_id": "moonshotai/kimi-k2-0905",
             "description": "Kimi K2 0905 is the September update of [Kimi K2 0711](moonshotai/kimi-k2). It is a large-scale Mixture-of-Experts (MoE) language model developed by Moonshot AI, featuring 1 trillion total parameters with 32...",
             "interfaces": [
               {
@@ -33747,7 +35151,6 @@
               "scope": "public",
               "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
             },
-            "canonical_id": "nvidia/nemotron-3-embed-1b:free",
             "description": "NVIDIA Nemotron 3 Embed 1B is an open text embedding model from NVIDIA, optimized for high-throughput, low-latency retrieval. It is suited for enterprise search, RAG, code retrieval, and agentic retrieval...",
             "interfaces": [],
             "model_types": [],
@@ -34264,7 +35667,6 @@
               "scope": "public",
               "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
             },
-            "canonical_id": "openai/gpt-3.5-turbo-0613",
             "description": "GPT-3.5 Turbo is OpenAI's fastest model. It can understand and generate natural language or code, and is optimized for chat and traditional completion tasks.\n\nTraining data up to Sep 2021.",
             "interfaces": [
               {
@@ -34299,7 +35701,6 @@
               "scope": "public",
               "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
             },
-            "canonical_id": "openai/gpt-3.5-turbo-16k",
             "description": "This model offers four times the context length of gpt-3.5-turbo, allowing it to support approximately 20 pages of text in a single request at a higher cost. Training data: up...",
             "interfaces": [
               {
@@ -34334,7 +35735,6 @@
               "scope": "public",
               "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
             },
-            "canonical_id": "openai/gpt-4",
             "description": "OpenAI's flagship model, GPT-4 is a large-scale multimodal language model capable of solving difficult problems with greater accuracy than previous models due to its broader general knowledge and advanced reasoning...",
             "interfaces": [
               {
@@ -35457,6 +36857,42 @@
             ],
             "name": "OpenAI: GPT-5.5 Pro",
             "provider_model_id": "openai/gpt-5.5-pro",
+            "status": "active"
+          },
+          {
+            "availability": {
+              "checked_at": "2026-12-05T03:30:25.515580979Z",
+              "scope": "public",
+              "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
+            },
+            "canonical_id": "openai/gpt-5.6-cyber",
+            "description": "GPT-5.6 Cyber is OpenAI's purpose-trained cybersecurity model for approved defenders conducting authorized vulnerability research, exploit validation, and security testing. It accepts text and image input, produces text, supports reasoning, and...",
+            "interfaces": [
+              {
+                "capabilities": [
+                  "tools",
+                  "reasoning",
+                  "structured_outputs"
+                ],
+                "input_modalities": [
+                  "text",
+                  "image"
+                ],
+                "limits": {
+                  "context_window": 400000
+                },
+                "operation": "generation",
+                "output_modalities": [
+                  "text"
+                ],
+                "protocol": "chat_completions"
+              }
+            ],
+            "model_types": [
+              "language"
+            ],
+            "name": "OpenAI: GPT-5.6 Cyber",
+            "provider_model_id": "openai/gpt-5.6-cyber",
             "status": "active"
           },
           {
@@ -37071,7 +38507,6 @@
               "scope": "public",
               "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
             },
-            "canonical_id": "openai/gpt-image-1",
             "description": "OpenAI's GPT Image 1 generates and edits images via the dedicated Images API. Features accurate text rendering, transparent backgrounds, and up to 16 reference images for edits.",
             "interfaces": [],
             "model_types": [],
@@ -38298,6 +39733,76 @@
           },
           {
             "availability": {
+              "checked_at": "2026-12-08T07:30:48.328526778Z",
+              "scope": "public",
+              "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
+            },
+            "canonical_id": "qwen/qwen-audio-3.1-asr-flash",
+            "description": "Qwen-Audio-3.1-ASR Flash is a fast, low-cost speech recognition model from Alibaba's Qwen team. It transcribes a complete audio file in a single request, with optional language and context hints to...",
+            "interfaces": [],
+            "model_types": [],
+            "name": "Qwen: Qwen-Audio-3.1-ASR Flash",
+            "provider_model_id": "qwen/qwen-audio-3.1-asr-flash",
+            "status": "active"
+          },
+          {
+            "availability": {
+              "checked_at": "2026-12-08T07:30:48.328526778Z",
+              "scope": "public",
+              "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
+            },
+            "canonical_id": "qwen/qwen-audio-3.1-asr-flash-filetrans",
+            "description": "Qwen-Audio-3.1-ASR Flash Filetrans is the file transcription variant of Alibaba's Qwen-Audio-3.1-ASR Flash. It runs as an asynchronous provider job suited to longer recordings, and OpenRouter returns the finished transcript in...",
+            "interfaces": [],
+            "model_types": [],
+            "name": "Qwen: Qwen-Audio-3.1-ASR Flash Filetrans",
+            "provider_model_id": "qwen/qwen-audio-3.1-asr-flash-filetrans",
+            "status": "active"
+          },
+          {
+            "availability": {
+              "checked_at": "2026-12-02T17:21:21.813867565Z",
+              "scope": "public",
+              "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
+            },
+            "canonical_id": "qwen/qwen-audio-3.1-tts-flash",
+            "description": "Qwen-Audio-3.1-TTS Flash is a fast, cost-efficient text-to-speech model from Alibaba's Qwen team. It supports natural-language style instructions, emotion and nonverbal tags, and a broad multilingual and dialect system voice catalog...",
+            "interfaces": [],
+            "model_types": [],
+            "name": "Qwen: Qwen-Audio-3.1-TTS Flash",
+            "provider_model_id": "qwen/qwen-audio-3.1-tts-flash",
+            "status": "active"
+          },
+          {
+            "availability": {
+              "checked_at": "2026-12-08T07:30:48.328526778Z",
+              "scope": "public",
+              "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
+            },
+            "canonical_id": "qwen/qwen-audio-3.1-tts-next",
+            "description": "Qwen-Audio-3.1-TTS Next is a prompt-driven text-to-speech model from Alibaba's Qwen team. Instead of choosing from a fixed voice catalog, you describe the speaker, tone, and delivery in the input text...",
+            "interfaces": [],
+            "model_types": [],
+            "name": "Qwen: Qwen-Audio-3.1-TTS Next",
+            "provider_model_id": "qwen/qwen-audio-3.1-tts-next",
+            "status": "active"
+          },
+          {
+            "availability": {
+              "checked_at": "2026-12-02T17:21:21.813867565Z",
+              "scope": "public",
+              "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
+            },
+            "canonical_id": "qwen/qwen-audio-3.1-tts-plus",
+            "description": "Qwen-Audio-3.1-TTS Plus is a higher-quality text-to-speech model from Alibaba's Qwen team. It supports natural-language style instructions, SSML, and emotion tags for expressive voice broadcasting, audiobook narration, and virtual human applications.",
+            "interfaces": [],
+            "model_types": [],
+            "name": "Qwen: Qwen-Audio-3.1-TTS Plus",
+            "provider_model_id": "qwen/qwen-audio-3.1-tts-plus",
+            "status": "active"
+          },
+          {
+            "availability": {
               "checked_at": "2026-11-14T05:57:19.269024984Z",
               "scope": "public",
               "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
@@ -39121,6 +40626,44 @@
           },
           {
             "availability": {
+              "checked_at": "2026-12-09T06:33:48.897885837Z",
+              "scope": "public",
+              "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
+            },
+            "canonical_id": "qwen/qwen3.5-27b:tee",
+            "description": "The Qwen3.5 27B native vision-language Dense model incorporates a linear attention mechanism, delivering fast response times while balancing inference speed and performance. Its overall capabilities are comparable to those of...",
+            "interfaces": [
+              {
+                "capabilities": [
+                  "tools",
+                  "reasoning",
+                  "structured_outputs",
+                  "logprobs"
+                ],
+                "input_modalities": [
+                  "text",
+                  "image",
+                  "video"
+                ],
+                "limits": {
+                  "context_window": 262144
+                },
+                "operation": "generation",
+                "output_modalities": [
+                  "text"
+                ],
+                "protocol": "chat_completions"
+              }
+            ],
+            "model_types": [
+              "language"
+            ],
+            "name": "Qwen: Qwen3.5-27B (TEE)",
+            "provider_model_id": "qwen/qwen3.5-27b:tee",
+            "status": "active"
+          },
+          {
+            "availability": {
               "checked_at": "2026-11-14T05:57:19.269024984Z",
               "scope": "public",
               "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
@@ -39382,6 +40925,44 @@
             ],
             "name": "Qwen: Qwen3.6 27B",
             "provider_model_id": "qwen/qwen3.6-27b",
+            "status": "active"
+          },
+          {
+            "availability": {
+              "checked_at": "2026-12-09T06:33:48.897885837Z",
+              "scope": "public",
+              "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
+            },
+            "canonical_id": "qwen/qwen3.6-27b:tee",
+            "description": "Qwen3.6 27B is a dense 27-billion-parameter language model from the Qwen Team at Alibaba, released in April 2026. It features hybrid multimodal capabilities — accepting text, image, and video inputs...",
+            "interfaces": [
+              {
+                "capabilities": [
+                  "tools",
+                  "reasoning",
+                  "structured_outputs",
+                  "logprobs"
+                ],
+                "input_modalities": [
+                  "text",
+                  "image",
+                  "video"
+                ],
+                "limits": {
+                  "context_window": 262144
+                },
+                "operation": "generation",
+                "output_modalities": [
+                  "text"
+                ],
+                "protocol": "chat_completions"
+              }
+            ],
+            "model_types": [
+              "language"
+            ],
+            "name": "Qwen: Qwen3.6 27B (TEE)",
+            "provider_model_id": "qwen/qwen3.6-27b:tee",
             "status": "active"
           },
           {
@@ -40008,6 +41589,44 @@
           },
           {
             "availability": {
+              "checked_at": "2026-12-09T06:33:48.897885837Z",
+              "scope": "public",
+              "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
+            },
+            "canonical_id": "qwen/qwen3.8-27b:tee",
+            "description": "Qwen3.8 27B is an open-weight dense vision-language model from Qwen. It is suited for coding, professional workflows, research, multimodal interaction, and long-running agent tasks, with flexible thinking that can be...",
+            "interfaces": [
+              {
+                "capabilities": [
+                  "tools",
+                  "reasoning",
+                  "structured_outputs",
+                  "logprobs"
+                ],
+                "input_modalities": [
+                  "text",
+                  "image",
+                  "video"
+                ],
+                "limits": {
+                  "context_window": 262144
+                },
+                "operation": "generation",
+                "output_modalities": [
+                  "text"
+                ],
+                "protocol": "chat_completions"
+              }
+            ],
+            "model_types": [
+              "language"
+            ],
+            "name": "Qwen: Qwen3.8 27B (TEE)",
+            "provider_model_id": "qwen/qwen3.8-27b:tee",
+            "status": "active"
+          },
+          {
+            "availability": {
               "checked_at": "2026-11-14T05:57:19.269024984Z",
               "scope": "public",
               "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
@@ -40399,6 +42018,82 @@
           },
           {
             "availability": {
+              "checked_at": "2026-12-05T03:30:25.515580979Z",
+              "scope": "public",
+              "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
+            },
+            "canonical_id": "qwen/qwen4-35b-a3b",
+            "description": "Qwen4-35B-A3B is an open-weight multimodal model from Alibaba's Qwen team, built on the same architecture as Qwen4 Max. It is suited for coding, tool-driven agents, and long-running knowledge work, and...",
+            "interfaces": [
+              {
+                "capabilities": [
+                  "tools",
+                  "reasoning",
+                  "structured_outputs",
+                  "logprobs"
+                ],
+                "input_modalities": [
+                  "text",
+                  "image",
+                  "video"
+                ],
+                "limits": {
+                  "context_window": 1048576
+                },
+                "operation": "generation",
+                "output_modalities": [
+                  "text"
+                ],
+                "protocol": "chat_completions"
+              }
+            ],
+            "model_types": [
+              "language"
+            ],
+            "name": "Qwen: Qwen4 35B A3B",
+            "provider_model_id": "qwen/qwen4-35b-a3b",
+            "status": "active"
+          },
+          {
+            "availability": {
+              "checked_at": "2026-12-08T07:30:48.328526778Z",
+              "scope": "public",
+              "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
+            },
+            "canonical_id": "qwen/qwen4-35b-a3b:tee",
+            "description": "Qwen4-35B-A3B is an open-weight multimodal model from Alibaba's Qwen team, built on the same architecture as Qwen4 Max. It is suited for coding, tool-driven agents, and long-running knowledge work, and...",
+            "interfaces": [
+              {
+                "capabilities": [
+                  "tools",
+                  "reasoning",
+                  "structured_outputs",
+                  "logprobs"
+                ],
+                "input_modalities": [
+                  "text",
+                  "image",
+                  "video"
+                ],
+                "limits": {
+                  "context_window": 1048576
+                },
+                "operation": "generation",
+                "output_modalities": [
+                  "text"
+                ],
+                "protocol": "chat_completions"
+              }
+            ],
+            "model_types": [
+              "language"
+            ],
+            "name": "Qwen: Qwen4 35B A3B (TEE)",
+            "provider_model_id": "qwen/qwen4-35b-a3b:tee",
+            "status": "active"
+          },
+          {
+            "availability": {
               "checked_at": "2026-11-16T03:29:37.622809704Z",
               "scope": "public",
               "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
@@ -40469,6 +42164,20 @@
             ],
             "name": "RadixArk: DaisyRose 27B",
             "provider_model_id": "radixark/daisyrose-27b",
+            "status": "active"
+          },
+          {
+            "availability": {
+              "checked_at": "2026-12-04T10:59:38.131426448Z",
+              "scope": "public",
+              "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
+            },
+            "canonical_id": "recraft/recraft-v2",
+            "description": "Recraft V2 is an earlier-generation, lower-cost image generation model from Recraft. It takes text input and produces raster image output across multiple aspect ratios. Supports the following `image_config` parameters: `style`...",
+            "interfaces": [],
+            "model_types": [],
+            "name": "Recraft: Recraft V2",
+            "provider_model_id": "recraft/recraft-v2",
             "status": "active"
           },
           {
@@ -40728,7 +42437,6 @@
               "scope": "public",
               "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
             },
-            "canonical_id": "recursive/flint-v1.0:free",
             "description": "Flint is an open-weight mixture-of-experts model from Recursive, with about 2.5B active parameters out of 40B total, built by Recursive's autoresearch system Eureka Machine for coding agents. It is suited...",
             "interfaces": [
               {
@@ -40755,6 +42463,41 @@
             ],
             "name": "Recursive: Flint (free)",
             "provider_model_id": "recursive/flint-v1.0:free",
+            "status": "active"
+          },
+          {
+            "availability": {
+              "checked_at": "2026-12-03T21:26:31.829668685Z",
+              "scope": "public",
+              "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
+            },
+            "canonical_id": "recursive/flint-v1.1:free",
+            "description": "Flint 1.1 is an open-weight mixture-of-experts model from Recursive, with about 2.5B active parameters out of 39.8B total, built for coding agents. It improves agentic coding, multi-turn tool use, and...",
+            "interfaces": [
+              {
+                "capabilities": [
+                  "tools",
+                  "reasoning",
+                  "logprobs"
+                ],
+                "input_modalities": [
+                  "text"
+                ],
+                "limits": {
+                  "context_window": 262144
+                },
+                "operation": "generation",
+                "output_modalities": [
+                  "text"
+                ],
+                "protocol": "chat_completions"
+              }
+            ],
+            "model_types": [
+              "language"
+            ],
+            "name": "Recursive: Flint 1.1 (free)",
+            "provider_model_id": "recursive/flint-v1.1:free",
             "status": "active"
           },
           {
@@ -40987,7 +42730,7 @@
           },
           {
             "availability": {
-              "checked_at": "2026-11-14T05:57:19.269024984Z",
+              "checked_at": "2026-12-04T10:59:38.131426448Z",
               "scope": "public",
               "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
             },
@@ -40996,7 +42739,6 @@
             "interfaces": [
               {
                 "capabilities": [
-                  "tools",
                   "reasoning",
                   "structured_outputs",
                   "logprobs"
@@ -41005,7 +42747,7 @@
                   "text"
                 ],
                 "limits": {
-                  "context_window": 1048576
+                  "context_window": 131072
                 },
                 "operation": "generation",
                 "output_modalities": [
@@ -41616,7 +43358,7 @@
           },
           {
             "availability": {
-              "checked_at": "2026-12-01T10:34:15.471860369Z",
+              "checked_at": "2026-12-03T21:26:31.829668685Z",
               "scope": "public",
               "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
             },
@@ -41636,7 +43378,7 @@
                   "video"
                 ],
                 "limits": {
-                  "context_window": 1000000
+                  "context_window": 1048576
                 },
                 "operation": "generation",
                 "output_modalities": [
@@ -41658,7 +43400,6 @@
               "scope": "public",
               "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
             },
-            "canonical_id": "stepfun/step-5-preview",
             "description": "Step 5 Preview is StepFun's flagship model for agentic work, built on a sparse Mixture-of-Experts architecture (27B active / 600B total parameters). It performs strongly in software engineering and professional...",
             "interfaces": [
               {
@@ -42009,7 +43750,6 @@
               "scope": "public",
               "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
             },
-            "canonical_id": "tencent/hy4-preview",
             "description": "Tencent: Hy4 preview is a mixture-of-experts model from Tencent, with 49B active parameters out of 770B total. It is designed for coding agents, complex tool-use workflows, and productivity tasks that...",
             "interfaces": [
               {
@@ -42244,6 +43984,43 @@
           },
           {
             "availability": {
+              "checked_at": "2026-12-08T07:30:48.328526778Z",
+              "scope": "public",
+              "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
+            },
+            "canonical_id": "thinkingmachines/inkling-2-mini:tee",
+            "description": "Inkling 2 Mini is an open-weight multimodal looped transformer from Thinking Machines Lab, with 3.4B active parameters out of 26.4B total (MoE). Its middle layers run three times with shared...",
+            "interfaces": [
+              {
+                "capabilities": [
+                  "tools",
+                  "reasoning",
+                  "structured_outputs",
+                  "logprobs"
+                ],
+                "input_modalities": [
+                  "text",
+                  "image"
+                ],
+                "limits": {
+                  "context_window": 262144
+                },
+                "operation": "generation",
+                "output_modalities": [
+                  "text"
+                ],
+                "protocol": "chat_completions"
+              }
+            ],
+            "model_types": [
+              "language"
+            ],
+            "name": "Thinking Machines: Inkling 2 Mini (TEE)",
+            "provider_model_id": "thinkingmachines/inkling-2-mini:tee",
+            "status": "active"
+          },
+          {
+            "availability": {
               "checked_at": "2026-11-14T05:57:19.269024984Z",
               "scope": "public",
               "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
@@ -42421,7 +44198,7 @@
           },
           {
             "availability": {
-              "checked_at": "2026-11-26T04:03:15.613725240Z",
+              "checked_at": "2026-12-08T07:30:48.328526778Z",
               "scope": "public",
               "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
             },
@@ -42430,8 +44207,7 @@
             "interfaces": [
               {
                 "capabilities": [
-                  "reasoning",
-                  "structured_outputs"
+                  "reasoning"
                 ],
                 "input_modalities": [
                   "text"
@@ -42640,7 +44416,6 @@
               "scope": "public",
               "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
             },
-            "canonical_id": "undi95/remm-slerp-l2-13b",
             "description": "A recreation trial of the original MythoMax-L2-B13 but with updated models. #merge",
             "interfaces": [
               {
@@ -42698,12 +44473,12 @@
           },
           {
             "availability": {
-              "checked_at": "2026-12-02T11:35:22.174441042Z",
+              "checked_at": "2026-12-03T21:26:31.829668685Z",
               "scope": "public",
               "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
             },
             "canonical_id": "upstage/solar-mini-4-5",
-            "description": "Solar Mini 4.5 is Upstage's compact language model, built on a proprietary mixture-of-experts architecture with 35B total and 3B active parameters and a 524K context window. It is a step...",
+            "description": "Solar Mini 4.5 is Upstage's compact language model, built on a proprietary mixture-of-experts architecture with 34B total and 3B active parameters and a 524K context window. It is a step...",
             "interfaces": [
               {
                 "capabilities": [
@@ -42737,7 +44512,6 @@
               "scope": "public",
               "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
             },
-            "canonical_id": "upstage/solar-mini4",
             "description": "Solar Mini 4 is Upstage's compact, cost-efficient language model, a 35B-parameter mixture-of-experts with 3B active parameters and a 524K context window. It is built for agentic use cases where response...",
             "interfaces": [
               {
@@ -43901,7 +45675,7 @@
           },
           {
             "availability": {
-              "checked_at": "2026-11-25T04:51:11.325116214Z",
+              "checked_at": "2026-12-08T07:30:48.328526778Z",
               "scope": "public",
               "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
             },
@@ -43911,8 +45685,7 @@
               {
                 "capabilities": [
                   "tools",
-                  "reasoning",
-                  "structured_outputs"
+                  "reasoning"
                 ],
                 "input_modalities": [
                   "text",
@@ -44308,7 +46081,7 @@
           },
           {
             "availability": {
-              "checked_at": "2026-11-14T05:57:19.269024984Z",
+              "checked_at": "2026-12-03T21:26:31.829668685Z",
               "scope": "public",
               "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
             },
@@ -44325,7 +46098,7 @@
                   "text"
                 ],
                 "limits": {
-                  "context_window": 204800
+                  "context_window": 202752
                 },
                 "operation": "generation",
                 "output_modalities": [
@@ -44481,6 +46254,42 @@
             ],
             "name": "Z.ai: GLM 5.1",
             "provider_model_id": "z-ai/glm-5.1",
+            "status": "active"
+          },
+          {
+            "availability": {
+              "checked_at": "2026-12-08T07:30:48.328526778Z",
+              "scope": "public",
+              "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
+            },
+            "canonical_id": "z-ai/glm-5.1:tee",
+            "description": "GLM-5.1 delivers a major leap in coding capability, with particularly significant gains in handling long-horizon tasks. Unlike previous models built around minute-level interactions, GLM-5.1 can work independently and continuously on...",
+            "interfaces": [
+              {
+                "capabilities": [
+                  "tools",
+                  "reasoning",
+                  "structured_outputs",
+                  "logprobs"
+                ],
+                "input_modalities": [
+                  "text"
+                ],
+                "limits": {
+                  "context_window": 202752
+                },
+                "operation": "generation",
+                "output_modalities": [
+                  "text"
+                ],
+                "protocol": "chat_completions"
+              }
+            ],
+            "model_types": [
+              "language"
+            ],
+            "name": "Z.ai: GLM 5.1 (TEE)",
+            "provider_model_id": "z-ai/glm-5.1:tee",
             "status": "active"
           },
           {
@@ -44777,6 +46586,44 @@
             ],
             "name": "Z.ai: GLM 5.3 Flash",
             "provider_model_id": "z-ai/glm-5.3-flash",
+            "status": "active"
+          },
+          {
+            "availability": {
+              "checked_at": "2026-12-03T21:26:31.829668685Z",
+              "scope": "public",
+              "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
+            },
+            "canonical_id": "z-ai/glm-5.3-flash:tee",
+            "description": "GLM-5.3-Flash is a native multimodal model from Z.ai. It is suited for efficient coding and long-horizon agent tasks. Its hybrid sparse and linear attention architecture maintains accurate long-context behavior while...",
+            "interfaces": [
+              {
+                "capabilities": [
+                  "tools",
+                  "reasoning",
+                  "structured_outputs",
+                  "logprobs"
+                ],
+                "input_modalities": [
+                  "text",
+                  "image",
+                  "video"
+                ],
+                "limits": {
+                  "context_window": 1048576
+                },
+                "operation": "generation",
+                "output_modalities": [
+                  "text"
+                ],
+                "protocol": "chat_completions"
+              }
+            ],
+            "model_types": [
+              "language"
+            ],
+            "name": "Z.ai: GLM 5.3 Flash (TEE)",
+            "provider_model_id": "z-ai/glm-5.3-flash:tee",
             "status": "active"
           },
           {
@@ -45229,6 +47076,43 @@
             ],
             "name": "DeepSeek: DeepSeek Flash Latest",
             "provider_model_id": "~deepseek/deepseek-flash-latest",
+            "status": "active"
+          },
+          {
+            "availability": {
+              "checked_at": "2026-12-03T21:26:31.829668685Z",
+              "scope": "public",
+              "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
+            },
+            "canonical_id": "~deepseek/deepseek-flash-latest:tee",
+            "description": "This model always redirects to the latest model in the DeepSeek Flash family.",
+            "interfaces": [
+              {
+                "capabilities": [
+                  "tools",
+                  "reasoning",
+                  "structured_outputs",
+                  "logprobs"
+                ],
+                "input_modalities": [
+                  "text",
+                  "image"
+                ],
+                "limits": {
+                  "context_window": 1048576
+                },
+                "operation": "generation",
+                "output_modalities": [
+                  "text"
+                ],
+                "protocol": "chat_completions"
+              }
+            ],
+            "model_types": [
+              "language"
+            ],
+            "name": "DeepSeek: DeepSeek Flash Latest (TEE)",
+            "provider_model_id": "~deepseek/deepseek-flash-latest:tee",
             "status": "active"
           },
           {
@@ -45803,6 +47687,20 @@
           },
           {
             "availability": {
+              "checked_at": "2026-12-03T21:26:31.829668685Z",
+              "scope": "public",
+              "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
+            },
+            "canonical_id": "~perplexity/pplx-decider-flash-latest:free",
+            "description": "This model always redirects to the latest model in the Decider Flash family.",
+            "interfaces": [],
+            "model_types": [],
+            "name": "Perplexity: Decider Flash Latest (free)",
+            "provider_model_id": "~perplexity/pplx-decider-flash-latest:free",
+            "status": "active"
+          },
+          {
+            "availability": {
               "checked_at": "2026-11-14T05:57:19.269024984Z",
               "scope": "public",
               "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
@@ -45813,6 +47711,55 @@
             "model_types": [],
             "name": "Perplexity: Decider Latest",
             "provider_model_id": "~perplexity/pplx-decider-latest",
+            "status": "active"
+          },
+          {
+            "availability": {
+              "checked_at": "2026-12-03T21:26:31.829668685Z",
+              "scope": "public",
+              "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
+            },
+            "canonical_id": "~perplexity/pplx-decider-latest:free",
+            "description": "This model always redirects to the latest model in the Decider family.",
+            "interfaces": [],
+            "model_types": [],
+            "name": "Perplexity: Decider Latest (free)",
+            "provider_model_id": "~perplexity/pplx-decider-latest:free",
+            "status": "active"
+          },
+          {
+            "availability": {
+              "checked_at": "2026-12-03T21:26:31.829668685Z",
+              "scope": "public",
+              "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
+            },
+            "canonical_id": "~recursive/flint-latest:free",
+            "description": "This model always redirects to the latest model in the Flint family.",
+            "interfaces": [
+              {
+                "capabilities": [
+                  "tools",
+                  "reasoning",
+                  "logprobs"
+                ],
+                "input_modalities": [
+                  "text"
+                ],
+                "limits": {
+                  "context_window": 262144
+                },
+                "operation": "generation",
+                "output_modalities": [
+                  "text"
+                ],
+                "protocol": "chat_completions"
+              }
+            ],
+            "model_types": [
+              "language"
+            ],
+            "name": "Recursive: Flint Latest (free)",
+            "provider_model_id": "~recursive/flint-latest:free",
             "status": "active"
           },
           {
@@ -45939,6 +47886,44 @@
           },
           {
             "availability": {
+              "checked_at": "2026-12-03T21:26:31.829668685Z",
+              "scope": "public",
+              "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
+            },
+            "canonical_id": "~z-ai/glm-flash-latest:tee",
+            "description": "This model always redirects to the latest model in the GLM Flash family.",
+            "interfaces": [
+              {
+                "capabilities": [
+                  "tools",
+                  "reasoning",
+                  "structured_outputs",
+                  "logprobs"
+                ],
+                "input_modalities": [
+                  "text",
+                  "image",
+                  "video"
+                ],
+                "limits": {
+                  "context_window": 1048576
+                },
+                "operation": "generation",
+                "output_modalities": [
+                  "text"
+                ],
+                "protocol": "chat_completions"
+              }
+            ],
+            "model_types": [
+              "language"
+            ],
+            "name": "Z.ai: GLM Flash Latest (TEE)",
+            "provider_model_id": "~z-ai/glm-flash-latest:tee",
+            "status": "active"
+          },
+          {
+            "availability": {
               "checked_at": "2026-12-02T11:35:22.174441042Z",
               "scope": "public",
               "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
@@ -46012,13 +47997,13 @@
           },
           {
             "availability": {
-              "checked_at": "2026-11-14T05:57:20.310111018Z",
+              "checked_at": "2026-12-06T03:07:20.580104294Z",
               "scope": "public",
               "source_url": "https://inference.phala.com/v1/models"
             },
             "description": "FLUX.2 [klein] 4B is Black Forest Labs' compact text-to-image model, built for fast, high-quality image generation in a single small architecture.",
             "interfaces": [],
-            "name": "FLUX.2 klein 4B",
+            "name": "Black Forest Labs: FLUX.2 klein 4B",
             "provider_model_id": "black-forest-labs/flux.2-klein-4b",
             "status": "active"
           },
@@ -46096,13 +48081,13 @@
           },
           {
             "availability": {
-              "checked_at": "2026-11-14T05:57:20.310111018Z",
+              "checked_at": "2026-12-06T03:07:20.580104294Z",
               "scope": "public",
               "source_url": "https://inference.phala.com/v1/models"
             },
             "description": "Voxtral Small 24B is Mistral AI's speech understanding model, transcribing audio in many languages with strong accuracy on long and noisy recordings.",
             "interfaces": [],
-            "name": "Voxtral Small 24B",
+            "name": "Mistral: Voxtral Small 24B",
             "provider_model_id": "mistralai/voxtral-small-24b-2507",
             "status": "active"
           },
@@ -46174,13 +48159,13 @@
           },
           {
             "availability": {
-              "checked_at": "2026-11-14T05:57:20.310111018Z",
+              "checked_at": "2026-12-06T03:07:20.580104294Z",
               "scope": "public",
               "source_url": "https://inference.phala.com/v1/models"
             },
             "description": "Whisper large-v3 is OpenAI's speech recognition model, transcribing audio in nearly 100 languages into text.",
             "interfaces": [],
-            "name": "Whisper Large v3",
+            "name": "OpenAI: Whisper Large v3",
             "provider_model_id": "openai/whisper-large-v3",
             "status": "active"
           },
@@ -46246,13 +48231,25 @@
           },
           {
             "availability": {
-              "checked_at": "2026-11-14T05:57:20.310111018Z",
+              "checked_at": "2026-12-06T03:07:20.580104294Z",
+              "scope": "public",
+              "source_url": "https://inference.phala.com/v1/models"
+            },
+            "description": "Uncensored variant of Qwen4 35B A3B, built as a rank-1 refusal-direction adapter on the official weights. Refuses far less in English and Chinese while keeping the base model's capabilities, tool calling, and image input. Served with SGLang in a TDX-attested enclave, with a 262K-token context.",
+            "interfaces": [],
+            "name": "Phala: Qwen4 35B A3B Uncensored",
+            "provider_model_id": "phala/qwen4-35b-a3b-uncensored",
+            "status": "active"
+          },
+          {
+            "availability": {
+              "checked_at": "2026-12-06T03:07:20.580104294Z",
               "scope": "public",
               "source_url": "https://inference.phala.com/v1/models"
             },
             "description": "Qwen2.5 7B is the latest series of Qwen large language models. Qwen2.5 brings the following improvements upon Qwen2:\n\n- Significantly more knowledge and has greatly improved capabilities in coding and mathematics, thanks to our specialized expert models in these domains.\n\n- Significant improvements in instruction following, generating long texts (over 8K tokens), understanding structured data (e.g, tables), and generating structured outputs especially JSON. More resilient to the diversity of system prompts, enhancing role-play implementation and condition-setting for chatbots.\n\n- Long-context Support up to 128K tokens and can generate up to 8K tokens.\n\n- Multilingual support for over 29 languages, including Chinese, English, French, Spanish, Portuguese, German, Italian, Russian, Japanese, Korean, Vietnamese, Thai, Arabic, and more.\n\nUsage of this model is subject to [Tongyi Qianwen LICENSE AGREEMENT](https://huggingface.co/Qwen/Qwen1.5-110B-Chat/blob/main/LICENSE).",
             "interfaces": [],
-            "name": "Qwen2.5 7B Instruct",
+            "name": "Qwen: Qwen2.5 7B Instruct",
             "provider_model_id": "qwen/qwen-2.5-7b-instruct",
             "status": "active"
           },
@@ -46350,6 +48347,18 @@
             "interfaces": [],
             "name": "Qwen: Qwen3.8 27B",
             "provider_model_id": "qwen/qwen3.8-27b",
+            "status": "active"
+          },
+          {
+            "availability": {
+              "checked_at": "2026-12-06T03:07:20.580104294Z",
+              "scope": "public",
+              "source_url": "https://inference.phala.com/v1/models"
+            },
+            "description": "Qwen4-35B-A3B is an open-weight mixture-of-experts model from Alibaba Cloud with 35 billion total and 3 billion active parameters per token, with image input and optional reasoning. Served with SGLang in a TDX-attested enclave on NVIDIA Blackwell confidential computing, with a 262K-token context.",
+            "interfaces": [],
+            "name": "Qwen: Qwen4 35B A3B",
+            "provider_model_id": "qwen/qwen4-35b-a3b",
             "status": "active"
           },
           {
@@ -46669,6 +48678,18 @@
           },
           {
             "availability": {
+              "checked_at": "2026-12-10T15:18:49.421391927Z",
+              "scope": "public",
+              "source_url": "https://api.baiduqianfan.ai/v1/models"
+            },
+            "description": "GLM-5.4 is Z.ai's flagship multimodal model built on the Loop Transformer architecture. This endpoint accepts text, images, and video and returns text, with a 1M-token context window and up to 128K output tokens.",
+            "interfaces": [],
+            "name": "GLM-5.4-Intl",
+            "provider_model_id": "glm-5.4-intl",
+            "status": "active"
+          },
+          {
+            "availability": {
               "checked_at": "2026-11-02T11:27:10.239472Z",
               "scope": "public",
               "source_url": "https://api.baiduqianfan.ai/v1/models"
@@ -46725,6 +48746,18 @@
             "interfaces": [],
             "name": "Baidu Qianfan: Qianfan-OCR-Fast",
             "provider_model_id": "qianfan-ocr-fast",
+            "status": "active"
+          },
+          {
+            "availability": {
+              "checked_at": "2026-12-10T10:16:41.987270939Z",
+              "scope": "public",
+              "source_url": "https://api.baiduqianfan.ai/v1/models"
+            },
+            "description": "Unlimited-SVG is a multimodal model that redraws any image as a structured, editable SVG using just 0.5B activated parameters. Generating a complete SVG for a complex image often exceeds 10,000 tokens—a long-context regime where large models quickly become slow and prohibitive. Built on DeepSeek-OCR, Unlimited SVG breaks this bottleneck from both ends. On the input side, DeepEncoder compresses an entire 2048 × 2048 image into just 1024 vision tokens while preserving fine details such as small text, thin strokes, and exact spatial coordinates—dramatically shrinking the visual prefix before decoding even begins. On the decoding side, its mixture-of-experts (MoE) architecture activates only ~0.5B parameters per token. Minimal visual prefix meets sparse active compute: Unlimited SVG sustains real-time generation well past 10,000 tokens—making long-horizon, complex SVG conversion practical on a compact, locally deployable model rather than relying on heavy frontier APIs.",
+            "interfaces": [],
+            "name": "Baidu: Unlimited-SVG",
+            "provider_model_id": "unlimited-svg-intl",
             "status": "active"
           }
         ],
@@ -46899,13 +48932,13 @@
           },
           {
             "availability": {
-              "checked_at": "2026-11-14T05:57:21.357104013Z",
+              "checked_at": "2026-12-06T03:07:21.743892063Z",
               "scope": "public",
               "source_url": "https://api.redpill.ai/v1/models"
             },
             "description": "FLUX.2 [klein] 4B is Black Forest Labs' compact text-to-image model, built for fast, high-quality image generation in a single small architecture.",
             "interfaces": [],
-            "name": "FLUX.2 klein 4B",
+            "name": "Black Forest Labs: FLUX.2 klein 4B",
             "provider_model_id": "black-forest-labs/flux.2-klein-4b",
             "status": "active"
           },
@@ -47079,13 +49112,13 @@
           },
           {
             "availability": {
-              "checked_at": "2026-11-14T05:57:21.357104013Z",
+              "checked_at": "2026-12-06T03:07:21.743892063Z",
               "scope": "public",
               "source_url": "https://api.redpill.ai/v1/models"
             },
             "description": "Voxtral Small 24B is Mistral AI's speech understanding model, transcribing audio in many languages with strong accuracy on long and noisy recordings.",
             "interfaces": [],
-            "name": "Voxtral Small 24B",
+            "name": "Mistral: Voxtral Small 24B",
             "provider_model_id": "mistralai/voxtral-small-24b-2507",
             "status": "active"
           },
@@ -47421,13 +49454,13 @@
           },
           {
             "availability": {
-              "checked_at": "2026-11-14T05:57:21.357104013Z",
+              "checked_at": "2026-12-06T03:07:21.743892063Z",
               "scope": "public",
               "source_url": "https://api.redpill.ai/v1/models"
             },
             "description": "Whisper large-v3 is OpenAI's speech recognition model, transcribing audio in nearly 100 languages into text.",
             "interfaces": [],
-            "name": "Whisper Large v3",
+            "name": "OpenAI: Whisper Large v3",
             "provider_model_id": "openai/whisper-large-v3",
             "status": "active"
           },
@@ -47493,13 +49526,25 @@
           },
           {
             "availability": {
-              "checked_at": "2026-11-14T05:57:21.357104013Z",
+              "checked_at": "2026-12-06T03:07:21.743892063Z",
+              "scope": "public",
+              "source_url": "https://api.redpill.ai/v1/models"
+            },
+            "description": "Uncensored variant of Qwen4 35B A3B, built as a rank-1 refusal-direction adapter on the official weights. Refuses far less in English and Chinese while keeping the base model's capabilities, tool calling, and image input. Served with SGLang in a TDX-attested enclave, with a 262K-token context.",
+            "interfaces": [],
+            "name": "Phala: Qwen4 35B A3B Uncensored",
+            "provider_model_id": "phala/qwen4-35b-a3b-uncensored",
+            "status": "active"
+          },
+          {
+            "availability": {
+              "checked_at": "2026-12-06T03:07:21.743892063Z",
               "scope": "public",
               "source_url": "https://api.redpill.ai/v1/models"
             },
             "description": "Qwen2.5 7B is the latest series of Qwen large language models. Qwen2.5 brings the following improvements upon Qwen2:\n\n- Significantly more knowledge and has greatly improved capabilities in coding and mathematics, thanks to our specialized expert models in these domains.\n\n- Significant improvements in instruction following, generating long texts (over 8K tokens), understanding structured data (e.g, tables), and generating structured outputs especially JSON. More resilient to the diversity of system prompts, enhancing role-play implementation and condition-setting for chatbots.\n\n- Long-context Support up to 128K tokens and can generate up to 8K tokens.\n\n- Multilingual support for over 29 languages, including Chinese, English, French, Spanish, Portuguese, German, Italian, Russian, Japanese, Korean, Vietnamese, Thai, Arabic, and more.\n\nUsage of this model is subject to [Tongyi Qianwen LICENSE AGREEMENT](https://huggingface.co/Qwen/Qwen1.5-110B-Chat/blob/main/LICENSE).",
             "interfaces": [],
-            "name": "Qwen2.5 7B Instruct",
+            "name": "Qwen: Qwen2.5 7B Instruct",
             "provider_model_id": "qwen/qwen-2.5-7b-instruct",
             "status": "active"
           },
@@ -47597,6 +49642,18 @@
             "interfaces": [],
             "name": "Qwen: Qwen3.8 27B",
             "provider_model_id": "qwen/qwen3.8-27b",
+            "status": "active"
+          },
+          {
+            "availability": {
+              "checked_at": "2026-12-06T03:07:21.743892063Z",
+              "scope": "public",
+              "source_url": "https://api.redpill.ai/v1/models"
+            },
+            "description": "Qwen4-35B-A3B is an open-weight mixture-of-experts model from Alibaba Cloud with 35 billion total and 3 billion active parameters per token, with image input and optional reasoning. Served with SGLang in a TDX-attested enclave on NVIDIA Blackwell confidential computing, with a 262K-token context.",
+            "interfaces": [],
+            "name": "Qwen: Qwen4 35B A3B",
+            "provider_model_id": "qwen/qwen4-35b-a3b",
             "status": "active"
           },
           {
@@ -49565,6 +51622,28 @@
           },
           {
             "availability": {
+              "checked_at": "2026-12-10T10:16:46.833735425Z",
+              "scope": "account",
+              "source_url": "https://tokenhub-intl.tencentcloudmaas.com/v1/models"
+            },
+            "interfaces": [],
+            "name": "Hy3D Polygen flash Image 3.0",
+            "provider_model_id": "hy-3d-polygen-flash-image-3.0",
+            "status": "active"
+          },
+          {
+            "availability": {
+              "checked_at": "2026-12-10T10:16:46.833735425Z",
+              "scope": "account",
+              "source_url": "https://tokenhub-intl.tencentcloudmaas.com/v1/models"
+            },
+            "interfaces": [],
+            "name": "Hy3D Polygen flash Mesh 3.0",
+            "provider_model_id": "hy-3d-polygen-flash-mesh-3.0",
+            "status": "active"
+          },
+          {
+            "availability": {
               "checked_at": "2026-11-29T02:56:47.135012619Z",
               "scope": "account",
               "source_url": "https://tokenhub-intl.tencentcloudmaas.com/v1/models"
@@ -49638,6 +51717,17 @@
             "interfaces": [],
             "name": "Hy3D UV",
             "provider_model_id": "hy-3d-uv",
+            "status": "active"
+          },
+          {
+            "availability": {
+              "checked_at": "2026-12-06T03:07:25.844157199Z",
+              "scope": "account",
+              "source_url": "https://tokenhub-intl.tencentcloudmaas.com/v1/models"
+            },
+            "interfaces": [],
+            "name": "Hy3D UV 3.0",
+            "provider_model_id": "hy-3d-uv-3.0",
             "status": "active"
           },
           {
@@ -50277,6 +52367,17 @@
           },
           {
             "availability": {
+              "checked_at": "2026-12-03T21:26:37.012767087Z",
+              "scope": "account",
+              "source_url": "https://tokenhub-intl.tencentcloudmaas.com/v1/models"
+            },
+            "interfaces": [],
+            "name": "MiniMax-M4",
+            "provider_model_id": "minimax-m4",
+            "status": "active"
+          },
+          {
+            "availability": {
               "checked_at": "2026-11-14T05:57:26.456132256Z",
               "scope": "account",
               "source_url": "https://tokenhub-intl.tencentcloudmaas.com/v1/models"
@@ -50453,6 +52554,17 @@
           },
           {
             "availability": {
+              "checked_at": "2026-12-04T10:59:44.536027522Z",
+              "scope": "account",
+              "source_url": "https://tokenhub-intl.tencentcloudmaas.com/v1/models"
+            },
+            "interfaces": [],
+            "name": "Mureka-Music-v9.5",
+            "provider_model_id": "mureka-music-v9.5",
+            "status": "active"
+          },
+          {
+            "availability": {
               "checked_at": "2026-11-14T05:57:26.456132256Z",
               "scope": "account",
               "source_url": "https://tokenhub-intl.tencentcloudmaas.com/v1/models"
@@ -50570,6 +52682,17 @@
             "interfaces": [],
             "name": "Tripo-3D-3.1",
             "provider_model_id": "tripo-3d-3.1",
+            "status": "active"
+          },
+          {
+            "availability": {
+              "checked_at": "2026-12-04T10:59:44.536027522Z",
+              "scope": "account",
+              "source_url": "https://tokenhub-intl.tencentcloudmaas.com/v1/models"
+            },
+            "interfaces": [],
+            "name": "Tripo-3D-3.5",
+            "provider_model_id": "tripo-3d-3.5",
             "status": "active"
           },
           {
@@ -50827,6 +52950,17 @@
           },
           {
             "availability": {
+              "checked_at": "2026-12-09T06:33:54.637841555Z",
+              "scope": "account",
+              "source_url": "https://tokenhub-intl.tencentcloudmaas.com/v1/models"
+            },
+            "interfaces": [],
+            "name": "WAND-Vega-Motion-1.0-Lite",
+            "provider_model_id": "wand-vega-motion-1.0-lite",
+            "status": "active"
+          },
+          {
+            "availability": {
               "checked_at": "2026-11-27T04:02:03.500030895Z",
               "scope": "account",
               "source_url": "https://tokenhub-intl.tencentcloudmaas.com/v1/models"
@@ -51052,6 +53186,66 @@
             "interfaces": [],
             "name": "GLM-5.3-Flash",
             "provider_model_id": "glm-5.3-flash",
+            "status": "staging"
+          },
+          {
+            "availability": {
+              "checked_at": "2026-12-03T21:26:38.082435619Z",
+              "scope": "public",
+              "source_url": "https://models.dev/api.json?type=all"
+            },
+            "description": "High-speed GLM-5.3-Flash serving option for coding and agent workflows",
+            "interfaces": [],
+            "name": "GLM-5.3-FlashX",
+            "provider_model_id": "glm-5.3-flashx",
+            "status": "staging"
+          },
+          {
+            "availability": {
+              "checked_at": "2026-12-03T21:26:38.082435619Z",
+              "scope": "public",
+              "source_url": "https://models.dev/api.json?type=all"
+            },
+            "description": "Multimodal GLM flagship model for coding, agents, and complex project delivery",
+            "interfaces": [],
+            "name": "GLM-5.4",
+            "provider_model_id": "glm-5.4",
+            "status": "staging"
+          },
+          {
+            "availability": {
+              "checked_at": "2026-12-03T21:26:38.082435619Z",
+              "scope": "public",
+              "source_url": "https://models.dev/api.json?type=all"
+            },
+            "description": "Tencent Hy third-generation 1.8B dense translation model covering 102 languages",
+            "interfaces": [],
+            "name": "Hy-MT3 Lite",
+            "provider_model_id": "hy-mt3-lite",
+            "status": "staging"
+          },
+          {
+            "availability": {
+              "checked_at": "2026-12-03T21:26:38.082435619Z",
+              "scope": "public",
+              "source_url": "https://models.dev/api.json?type=all"
+            },
+            "description": "Tencent Hy third-generation 7B dense translation model covering 102 languages",
+            "interfaces": [],
+            "name": "Hy-MT3 Plus",
+            "provider_model_id": "hy-mt3-plus",
+            "status": "staging"
+          },
+          {
+            "availability": {
+              "checked_at": "2026-12-03T21:26:38.082435619Z",
+              "scope": "public",
+              "source_url": "https://models.dev/api.json?type=all"
+            },
+            "description": "Tencent Hy third-generation 30B-total, 3B-active mixture-of-experts translation model covering 102 languages",
+            "interfaces": [],
+            "name": "Hy-MT3 Pro",
+            "provider_model_id": "hy-mt3-pro",
             "status": "staging"
           },
           {
@@ -51410,6 +53604,30 @@
           },
           {
             "availability": {
+              "checked_at": "2026-12-03T21:26:38.082435619Z",
+              "scope": "public",
+              "source_url": "https://models.dev/api.json?type=all"
+            },
+            "description": "MiniMax flagship natively multimodal model for long-horizon coding and agentic tasks",
+            "interfaces": [],
+            "name": "MiniMax-M4",
+            "provider_model_id": "minimax-m4",
+            "status": "staging"
+          },
+          {
+            "availability": {
+              "checked_at": "2026-12-03T21:26:38.082435619Z",
+              "scope": "public",
+              "source_url": "https://models.dev/api.json?type=all"
+            },
+            "description": "StepFun's flagship model for agentic work, coding and professional tasks, with native text, image and video input and a 1M-token context window",
+            "interfaces": [],
+            "name": "Step 5",
+            "provider_model_id": "step-5",
+            "status": "staging"
+          },
+          {
+            "availability": {
               "checked_at": "2026-11-25T04:51:20.407133439Z",
               "scope": "public",
               "source_url": "https://models.dev/api.json?type=all"
@@ -51715,6 +53933,18 @@
             "interfaces": [],
             "name": "Privacy Filter",
             "provider_model_id": "pii-filter",
+            "status": "active"
+          },
+          {
+            "availability": {
+              "checked_at": "2026-12-08T07:30:55.752927844Z",
+              "scope": "public",
+              "source_url": "https://inference.tinfoil.sh/v1/models"
+            },
+            "description": "Multilingual text embeddings for semantic search and retrieval.",
+            "interfaces": [],
+            "name": "Qwen3 Embedding 0.6B",
+            "provider_model_id": "qwen-embed-text",
             "status": "active"
           },
           {
@@ -53299,6 +55529,18 @@
             "name": "MiMo-V2.6-Pro",
             "provider_model_id": "mimo-v2.6-pro",
             "status": "active"
+          },
+          {
+            "availability": {
+              "checked_at": "2026-12-09T06:33:58.087074427Z",
+              "scope": "public",
+              "source_url": "https://models.dev/api.json?type=all"
+            },
+            "description": "MiMo pro model for strong multimodal reasoning and agent execution",
+            "interfaces": [],
+            "name": "MiMo-V2.6-Pro-UltraSpeed",
+            "provider_model_id": "mimo-v2.6-pro-ultraspeed",
+            "status": "staging"
           }
         ],
         "name": "xiaomi_token_plan",
@@ -53502,6 +55744,18 @@
             "name": "MiMo-V2.6-Pro",
             "provider_model_id": "mimo-v2.6-pro",
             "status": "active"
+          },
+          {
+            "availability": {
+              "checked_at": "2026-12-08T07:30:59.592835474Z",
+              "scope": "public",
+              "source_url": "https://models.dev/api.json?type=all"
+            },
+            "description": "MiMo pro model for strong multimodal reasoning and agent execution",
+            "interfaces": [],
+            "name": "MiMo-V2.6-Pro-UltraSpeed",
+            "provider_model_id": "mimo-v2.6-pro-ultraspeed",
+            "status": "staging"
           }
         ],
         "name": "xiaomi_token_plan_cn",
@@ -53705,6 +55959,18 @@
             "name": "MiMo-V2.6-Pro",
             "provider_model_id": "mimo-v2.6-pro",
             "status": "active"
+          },
+          {
+            "availability": {
+              "checked_at": "2026-12-09T06:34:00.182103753Z",
+              "scope": "public",
+              "source_url": "https://models.dev/api.json?type=all"
+            },
+            "description": "MiMo pro model for strong multimodal reasoning and agent execution",
+            "interfaces": [],
+            "name": "MiMo-V2.6-Pro-UltraSpeed",
+            "provider_model_id": "mimo-v2.6-pro-ultraspeed",
+            "status": "staging"
           }
         ],
         "name": "xiaomi_token_plan_eu",
