@@ -69,11 +69,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   [Executions](specs/protocol/executions/README.md#usage-counts)
 - **Executions replay reasoning to its producing credential.** A stateless
   Codex turn that replays encrypted Responses `reasoning` items no longer fails
-  after admission. Core records which upstream credential produced each
-  encrypted reasoning item when a successful attempt's receipt commits, for 30
-  days and per tenant. It forwards a replayed item verbatim to that credential
-  and drops it, with the item IDs paired with it, for any other target, instead
-  of failing the execution. The receipt and the request identity are unchanged.
+  after admission. Core records which upstream credential and model produced
+  each encrypted reasoning item when a successful attempt's receipt commits,
+  for 30 days and per tenant, and a next turn waits briefly for a producing
+  turn that is still committing. It sends a replayed item to that credential and
+  model and drops it, with the item IDs paired with it, for any other target,
+  including Chat Completions and Messages fallbacks, instead of failing the
+  execution. The receipt and the request identity are unchanged.
   The SQLite and PostgreSQL store formats move to
   `m20261209_000013_gateway_sqlite_reasoning_provenance` and
   `m20261209_000014_gateway_postgres_reasoning_provenance`; the previous

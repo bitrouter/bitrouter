@@ -1,13 +1,19 @@
 use super::*;
 use anyhow::{Context, Result, ensure};
+use bitrouter_protocol::conversion::ReportAdmission as _;
 use bitrouter_protocol::protocol::{InboundAdapter, responses::ResponsesAdapter};
 use sea_orm::{ConnectionTrait, DatabaseConnection, Statement};
 use serde_json::json;
 
 fn origin(credential: &str, version: &str) -> Origin {
+    model_origin(credential, version, "model-a")
+}
+
+fn model_origin(credential: &str, version: &str, model: &str) -> Origin {
     Origin {
         credential_id: credential.into(),
         credential_version: version.into(),
+        model_id: model.into(),
     }
 }
 
@@ -79,9 +85,14 @@ async fn recorded_origin_is_read_back_only_by_its_tenant() -> Result<()> {
     .await?;
     let own = origins(&db, "tenant-a", &["opaque-1"], now).await?;
     ensure!(own.produced_by(&digest("opaque-1"), &a));
-    // Another credential, or another version of the same one, is another origin.
+    // Another credential, another version of the same one or another model
+    // is another origin.
     ensure!(!own.produced_by(&digest("opaque-1"), &b));
     ensure!(!own.produced_by(&digest("opaque-1"), &origin("cred1-a", "v2")));
+    ensure!(!own.produced_by(
+        &digest("opaque-1"),
+        &model_origin("cred1-a", "v1", "model-b")
+    ));
     let other = origins(&db, "tenant-b", &["opaque-1"], now).await?;
     ensure!(!other.produced_by(&digest("opaque-1"), &a));
     // The first recorded origin is kept.
@@ -211,9 +222,9 @@ fn each_target_forwards_only_reasoning_its_credential_produced() -> Result<()> {
     let (a, b) = (origin("cred1-a", "v1"), origin("cred1-b", "v1"));
     let recorded = index(&[("opaque-1", &a)]);
 
-    // The first target uses the producing credential: forwarded verbatim.
+    // The first target uses the producing credential and model: forwarded.
     let mut first = codex_turn()?;
-    let (replay, dropped) = project(&mut first, &recorded, &a);
+    let (replay, dropped) = project(&mut first, &recorded, Some(&a));
     ensure!(dropped == 0);
     let sent = ResponsesAdapter.render_request_with(&first, &replay)?;
     ensure!(
@@ -225,7 +236,7 @@ fn each_target_forwards_only_reasoning_its_credential_produced() -> Result<()> {
 
     // A fallback target with another credential drops it and the paired ID.
     let mut fallback = codex_turn()?;
-    let (replay, dropped) = project(&mut fallback, &recorded, &b);
+    let (replay, dropped) = project(&mut fallback, &recorded, Some(&b));
     ensure!(dropped == 1);
     let sent = ResponsesAdapter.render_request_with(&fallback, &replay)?;
     let input = sent["input"].as_array().context("input")?;
@@ -244,7 +255,7 @@ fn each_target_forwards_only_reasoning_its_credential_produced() -> Result<()> {
 fn unrecorded_or_unencrypted_reasoning_is_dropped() -> Result<()> {
     let a = origin("cred1-a", "v1");
     let mut prompt = codex_turn()?;
-    let (replay, dropped) = project(&mut prompt, &Index::default(), &a);
+    let (replay, dropped) = project(&mut prompt, &Index::default(), Some(&a));
     ensure!(dropped == 1);
     let sent = ResponsesAdapter.render_request_with(&prompt, &replay)?;
     ensure!(!sent.to_string().contains("opaque-1"), "{sent}");
@@ -256,8 +267,97 @@ fn unrecorded_or_unencrypted_reasoning_is_dropped() -> Result<()> {
             {"type":"reasoning","summary":[{"type":"summary_text","text":"plan"}]}
         ]
     }))?;
-    let (replay, dropped) = project(&mut summary_only, &index(&[("opaque-1", &a)]), &a);
+    let (replay, dropped) = project(&mut summary_only, &index(&[("opaque-1", &a)]), Some(&a));
     ensure!(dropped == 1 && summary_only.messages.len() == 1);
     ResponsesAdapter.render_request_with(&summary_only, &replay)?;
     Ok(())
+}
+
+#[test]
+fn another_model_or_protocol_drops_the_reasoning() -> Result<()> {
+    let a = origin("cred1-a", "v1");
+    let recorded = index(&[("opaque-1", &a)]);
+    // A fallback to another model on the same credential drops it.
+    let mut other_model = codex_turn()?;
+    let (replay, dropped) = project(
+        &mut other_model,
+        &recorded,
+        Some(&model_origin("cred1-a", "v1", "model-b")),
+    );
+    ensure!(dropped == 1);
+    let sent = ResponsesAdapter.render_request_with(&other_model, &replay)?;
+    ensure!(!sent.to_string().contains("opaque-1"), "{sent}");
+    // A target of another protocol has no origin and drops every item, so the
+    // prompt no longer carries native Responses reasoning.
+    let mut messages = codex_turn()?;
+    let (_, dropped) = project(&mut messages, &recorded, None);
+    ensure!(dropped == 1);
+    ensure!(
+        bitrouter_protocol::conversion::request_admission(
+            &messages,
+            &bitrouter_ai::types::ApiProtocol::Messages
+        )
+        .require_admitted()
+        .is_ok()
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn one_receipt_removes_at_most_one_batch_of_expired_rows() -> Result<()> {
+    let db = database().await?;
+    let now = Utc::now();
+    let a = origin("cred1-a", "v1");
+    let old = now - RETENTION - TimeDelta::minutes(1);
+    let expired: Vec<_> = (0..PRUNE_BATCH + 6)
+        .map(|n| produced(&format!("opaque-old-{n}"), &a))
+        .collect();
+    // Recording at `old` prunes nothing older than itself.
+    record(&db, &identity("tenant-a")?, &expired, old).await?;
+    ensure!(rows(&db).await? == i64::try_from(PRUNE_BATCH + 6)?);
+    record(&db, &identity("tenant-a")?, &[], now).await?;
+    ensure!(rows(&db).await? == 6);
+    record(&db, &identity("tenant-a")?, &[], now).await?;
+    ensure!(rows(&db).await? == 0);
+    Ok(())
+}
+
+/// Record, read back and prune on PostgreSQL.
+#[cfg(feature = "db-postgres")]
+#[tokio::test]
+#[ignore = "requires BITROUTER_TEST_DATABASE_URL with PostgreSQL CREATE/DROP DATABASE privileges"]
+async fn db_server_postgres_reasoning_provenance_records_reads_and_prunes() -> Result<()> {
+    let fixture = crate::db::migration::server_fixture::OwnedServer::new(
+        sea_orm::DatabaseBackend::Postgres,
+        "BITROUTER_TEST_DATABASE_URL",
+    )
+    .await?;
+    let checked = async {
+        let db = &fixture.database;
+        crate::db::run_migrations(db).await?;
+        let now = Utc::now();
+        let (a, b) = (origin("cred1-a", "v1"), origin("cred1-b", "v1"));
+        let old = now - RETENTION - TimeDelta::minutes(1);
+        let expired: Vec<_> = (0..PRUNE_BATCH + 1)
+            .map(|n| produced(&format!("opaque-old-{n}"), &a))
+            .collect();
+        record(db, &identity("tenant-a")?, &expired, old).await?;
+        record(db, &identity("tenant-a")?, &[produced("opaque-1", &a)], now).await?;
+        // One batch removed exactly 64 of the 65 expired rows.
+        ensure!(rows(db).await? == 2);
+        // The first origin is kept; the next batch removes the last expired row.
+        record(db, &identity("tenant-a")?, &[produced("opaque-1", &b)], now).await?;
+        ensure!(rows(db).await? == 1);
+        let own = origins(db, "tenant-a", &["opaque-1", "opaque-old-0"], now).await?;
+        ensure!(own.produced_by(&digest("opaque-1"), &a));
+        ensure!(!own.produced_by(&digest("opaque-1"), &b));
+        ensure!(
+            !origins(db, "tenant-b", &["opaque-1"], now)
+                .await?
+                .produced_by(&digest("opaque-1"), &a)
+        );
+        Ok(())
+    }
+    .await;
+    fixture.finish(checked).await
 }

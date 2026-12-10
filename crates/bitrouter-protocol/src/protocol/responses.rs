@@ -2523,7 +2523,7 @@ fn render_responses_request(
 
 impl ResponsesAdapter {
     /// Render for a target to which `replay` proves that retained reasoning
-    /// items may be sent verbatim. Every other item is rendered as usual.
+    /// items may be sent. Every other item is rendered as usual.
     pub fn render_request_with(
         &self,
         prompt: &Prompt,
@@ -3054,12 +3054,18 @@ fn render_message_items(m: &Message, replay: &ReasoningReplay) -> Vec<serde_json
                 text_parts.push(serde_json::json!({ "type": kind, "text": text }));
             }
             // Retained reasoning is replayed only when the caller proved that
-            // this target's credential produced its encrypted content.
+            // this target's credential produced its encrypted content. Only the
+            // members that carry it are sent: a client item ID could name
+            // reasoning stored in the provider account.
             Content::Reasoning {
                 native: Some(native @ NativeReasoning::Responses(item)),
                 ..
             } if m.role == Role::Assistant && replay.covers(native) => {
-                items.push(item.clone());
+                items.push(serde_json::json!({
+                    "type": "reasoning",
+                    "summary": item.get("summary").cloned().unwrap_or_else(|| serde_json::json!([])),
+                    "encrypted_content": item.get("encrypted_content").cloned(),
+                }));
             }
             Content::Reasoning { .. } => {}
             Content::ToolCall {

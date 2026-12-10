@@ -359,10 +359,7 @@ async fn submit(
     {
         return Err(provider_side());
     }
-    let provenance = match replayed_reasoning(&input) {
-        Some(digests) => Some(reasoning_origins(service, &owner, &digests).await),
-        None => None,
-    };
+    let replayed = replayed_reasoning(&input);
     let execution = match service.admit_http_input(binding, &input, &inbound).await {
         Ok(execution) => execution,
         Err(error) => {
@@ -372,11 +369,6 @@ async fn submit(
             return Err(error.into());
         }
     };
-    if let Some(index) = provenance {
-        execution
-            .set_reasoning_provenance(index)
-            .map_err(|_| unavailable())?;
-    }
     drop(ingress);
     let pipeline = execution.pipeline().map_err(|_| unavailable())?;
     let tasks = pipeline.owned_tasks().ok_or_else(unavailable)?.clone();
@@ -432,6 +424,14 @@ async fn submit(
     let finish = finished.clone().drop_guard();
     tasks.spawn_execution(async move {
         let _finish = finish;
+        // Origins are read when dispatch starts, after the producing turns
+        // this input replays have committed their receipts.
+        if let Some(digests) = replayed {
+            let index = reasoning_origins(&run_service, &owner, &digests).await;
+            if execution.set_reasoning_provenance(index).is_err() {
+                tracing::debug!(execution_id = %execution.id(), "reasoning provenance already loaded");
+            }
+        }
         if let Err(error) = crate::gateway::http::drive_named_execution(
             &execution, pipeline, headers, inbound, input,
         ).await {
@@ -838,12 +838,22 @@ fn replayed_reasoning(
     replayed.then_some(digests)
 }
 
-/// A storage miss only drops reasoning items; it never refuses the submission.
+/// Wait for this tenant's running producers of the replayed items, then read
+/// their recorded origins. A storage miss only drops reasoning items; it never
+/// refuses the submission.
 async fn reasoning_origins(
     service: &Service,
     owner: &Owner,
     digests: &HashSet<provenance::Digest>,
 ) -> provenance::Index {
+    provenance::settle(
+        &service.reasoning_in_flight,
+        &owner.installation,
+        &owner.tenant,
+        digests,
+        provenance::SETTLE_WAIT,
+    )
+    .await;
     let read = async {
         let _permit = service
             .read_permit()

@@ -1013,6 +1013,16 @@ impl TenantExecution {
             .reserve(stamp)
             .map_err(super::receipts::journal_error)?;
         permit.bind_operational(self.bound_hop(target)?);
+        if let Some(owner) = self
+            .receipt
+            .get()
+            .filter(|owner| owner.named_lifecycle.is_some())
+        {
+            permit.bind_producer(super::executions::provenance::Producer::new(
+                self.service.reasoning_in_flight.clone(),
+                owner,
+            ));
+        }
         Ok(permit)
     }
 

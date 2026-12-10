@@ -2734,6 +2734,14 @@
         "default": null
       },
       {
+        "name": "model_id",
+        "kind": "varchar(256)",
+        "nullable": false,
+        "binary": true,
+        "automatic": false,
+        "default": null
+      },
+      {
         "name": "recorded_at",
         "kind": "bigint",
         "sqlite_kind": "integer",

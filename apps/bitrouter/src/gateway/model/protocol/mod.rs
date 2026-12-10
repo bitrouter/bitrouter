@@ -132,7 +132,7 @@ pub trait OutboundAdapter: Send + Sync {
     }
 
     /// Render for a target to which `replay` proves that retained reasoning
-    /// items may be sent verbatim. Adapters that cannot replay them render as
+    /// items may be sent. Adapters that cannot replay them render as
     /// usual, and [`Self::admission_with`] keeps refusing such items for them.
     fn render_request_with(
         &self,
@@ -144,7 +144,7 @@ pub trait OutboundAdapter: Send + Sync {
     }
 
     /// [`Self::admission`] for a target to which `replay` proves that retained
-    /// reasoning items may be sent verbatim.
+    /// reasoning items may be sent.
     fn admission_with(
         &self,
         prompt: &Prompt,

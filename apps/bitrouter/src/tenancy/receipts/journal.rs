@@ -418,6 +418,7 @@ impl Journal {
         });
         Ok(AttemptPermit {
             operational: None,
+            producer: None,
             journal: self.clone(),
             index,
             stamp,
@@ -629,6 +630,7 @@ fn outcome(phase: Phase) -> Result<Outcome, Error> {
 /// Non-Clone, Send+Sync custody of exactly one slot. No writable fields or public constructor.
 pub(crate) struct AttemptPermit {
     operational: Option<Arc<crate::tenancy::operational::Hop>>,
+    producer: Option<crate::tenancy::executions::provenance::Producer>,
     journal: Arc<Journal>,
     index: usize,
     stamp: TargetStamp,
@@ -640,6 +642,14 @@ impl AttemptPermit {
         hop: Option<Arc<crate::tenancy::operational::Hop>>,
     ) {
         self.operational = hop;
+    }
+
+    /// Register this attempt's observed reasoning while its receipt is pending.
+    pub(in crate::tenancy) fn bind_producer(
+        &mut self,
+        producer: crate::tenancy::executions::provenance::Producer,
+    ) {
+        self.producer = Some(producer);
     }
 
     pub(crate) fn operational(&self) -> Option<&Arc<crate::tenancy::operational::Hop>> {
@@ -780,12 +790,17 @@ impl AttemptPermit {
     /// It becomes provenance only if this attempt completes.
     pub(crate) fn observe_reasoning(&mut self, encrypted_content: &str) -> Result<(), Error> {
         let digest = crate::tenancy::executions::provenance::digest(encrypted_content);
+        let mut recorded = false;
         self.edit(|entry| {
             if entry.reasoning.len() < crate::tenancy::executions::provenance::MAX_PER_ATTEMPT {
-                entry.reasoning.insert(digest);
+                recorded = entry.reasoning.insert(digest);
             }
             Ok(())
-        })
+        })?;
+        if recorded && let Some(producer) = &self.producer {
+            producer.observed(digest);
+        }
+        Ok(())
     }
 
     /// The adapter must call this if its available raw payload was filtered or

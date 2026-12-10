@@ -264,7 +264,7 @@ pub fn request_admission(prompt: &Prompt, protocol: &ApiProtocol) -> ConversionR
 }
 
 /// [`request_admission`] for a target to which `replay` proves the listed
-/// Responses reasoning items may be sent verbatim.
+/// Responses reasoning items may be sent.
 pub fn request_admission_with(
     prompt: &Prompt,
     protocol: &ApiProtocol,

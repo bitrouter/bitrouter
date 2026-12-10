@@ -195,23 +195,30 @@ For example, send the following body to `PUT /v1beta/executions/ex_781` with
   These IDs resolve in the shared upstream account. The error message is the
   one for provider-executed tools.
 - A Responses input `reasoning` item is replayed only to the upstream
-  credential that produced it. Only the organization that produced its
-  `encrypted_content` can decrypt it, and another one refuses the whole request.
-  When an attempt ends with a validated successful terminal, Core records the
-  SHA-256 of each non-empty `encrypted_content` in its Responses output items,
-  with that attempt's credential and credential version, in the transaction that
-  commits the receipt. A failed, cancelled or unknown attempt records nothing.
-  A record is scoped to the receipt's tenant and proves a replay for 30 days;
-  expired records are removed as later receipts commit. Before each attempt to
-  a Responses target, Core forwards a replayed item verbatim when its record
-  names that attempt's credential at the same version. Otherwise it drops the
-  item and removes the item IDs of the assistant items that follow it up to
-  the next `reasoning` item or non-assistant item, because the provider pairs
-  those IDs with the dropped item. A dropped item is logged in Core's
-  diagnostics, never refuses the submission and does not appear in the receipt.
-  An ordered fallback to another credential therefore drops an item that the
-  first target forwarded. Other protocols refuse a replayed Responses item as
-  before. The request identity uses the submitted body.
+  credential and model that produced it. Only the organization that produced
+  its `encrypted_content` can decrypt it, and another one refuses the whole
+  request. While an attempt streams or returns Responses output, Core notes the
+  SHA-256 of each non-empty `encrypted_content`, at most 16 for each attempt.
+  When the attempt ends with a validated successful terminal, Core records
+  them with that attempt's credential, credential version and native model, in
+  the transaction that commits the receipt. A failed, cancelled or unknown
+  attempt records nothing. A record is scoped to the receipt's tenant, proves a
+  replay for 30 days and is not counted in receipt capacity. Each Executions
+  receipt that commits removes at most 64 expired records. When dispatch of a
+  submission that replays reasoning starts, Core waits up to 10 seconds for this tenant's
+  running attempts that produced one of its items to commit or fail their
+  receipts, then reads the records once for the execution. Before each
+  attempt to a Responses target, Core sends a replayed item, as its `type`,
+  `summary` and `encrypted_content` only, when its record names that
+  attempt's credential at the same version and the same model. Otherwise, and
+  for every target of another protocol, it drops the item and removes the
+  provider item IDs of the assistant items that follow it up to the next
+  `reasoning` item or non-assistant item, because the provider pairs those IDs
+  with the dropped item. A `local_shell_call` then carries its `call_id` as its
+  required `id`. A dropped item is logged in Core's diagnostics, never refuses
+  the submission and does not appear in the receipt. An ordered fallback to
+  another credential, model or protocol therefore drops an item that the first
+  target sent. The request identity uses the submitted body.
 - Core forwards only these Messages `anthropic-beta` values:
   `interleaved-thinking-2025-05-14`, `fine-grained-tool-streaming-2025-05-14`,
   `token-efficient-tools-2025-02-19`, `output-128k-2025-02-19`,

@@ -160,3 +160,142 @@ async fn another_tenants_reasoning_origin_is_not_used() -> Result<()> {
     h.fixture.service.shutdown().await?;
     Ok(())
 }
+
+/// The `reasoning_reply` turn as a Responses event stream. The first call
+/// holds its transport open after `response.completed` until `release` gets a
+/// permit, so its receipt cannot commit before then.
+fn held_reasoning_stream(release: Arc<Semaphore>) -> Result<Script> {
+    let reasoning =
+        json!({"id":"rs_1","type":"reasoning","summary":[],"encrypted_content":"opaque-1"});
+    let call = json!({"id":"fc_1","type":"function_call","status":"completed","call_id":"call_1",
+        "name":"lookup","arguments":"{\"q\":\"capital\"}"});
+    let response = json!({"id":"resp_reasoning","object":"response","created_at":0,
+        "status":"completed","model":"model-a","usage":full_usage("responses"),
+        "output":[reasoning, call]});
+    let body = [
+        json!({"type":"response.created","response":{"id":"resp_reasoning","status":"in_progress"}}),
+        json!({"type":"response.output_item.added","output_index":0,
+            "item":{"id":"rs_1","type":"reasoning","summary":[]}}),
+        json!({"type":"response.output_item.done","output_index":0,"item":reasoning}),
+        json!({"type":"response.output_item.added","output_index":1,
+            "item":{"id":"fc_1","type":"function_call","call_id":"call_1","name":"lookup","arguments":""}}),
+        json!({"type":"response.function_call_arguments.delta","output_index":1,"item_id":"fc_1",
+            "delta":"{\"q\":\"capital\"}"}),
+        json!({"type":"response.output_item.done","output_index":1,"item":call}),
+        json!({"type":"response.completed","response":response}),
+    ]
+    .iter()
+    .map(|event| {
+        Ok(format!(
+            "event: {}\ndata: {}\n\n",
+            event["type"].as_str().context("event type")?,
+            serde_json::to_string(event)?
+        ))
+    })
+    .collect::<Result<String>>()?;
+    let first = Arc::new(std::sync::atomic::AtomicBool::new(true));
+    Ok(Arc::new(move || {
+        let held = first.swap(false, Ordering::SeqCst).then(|| release.clone());
+        let frames = futures::stream::iter([Ok::<_, std::io::Error>(axum::body::Bytes::from(
+            body.clone(),
+        ))]);
+        let end = futures::stream::once(async move {
+            if let Some(release) = held {
+                drop(release.acquire().await);
+            }
+        })
+        .filter_map(|()| async { None::<std::result::Result<axum::body::Bytes, std::io::Error>> });
+        axum::body::Body::from_stream(frames.chain(end))
+    }))
+}
+
+#[tokio::test]
+async fn a_turn_sent_before_its_producer_receipt_commits_still_replays() -> Result<()> {
+    let release = Arc::new(Semaphore::new(0));
+    let mut h = Harness::scripted(
+        "responses",
+        held_reasoning_stream(release.clone())?,
+        None,
+        None,
+    )
+    .await?;
+    h.request["store"] = json!(false);
+    h.request["include"] = json!(["reasoning.encrypted_content"]);
+    h.request["tools"] = serde_json::from_str(LOOKUP)?;
+    let user = json!({"type":"message","role":"user","content":[{"type":"input_text","text":"What is the capital?"}]});
+    let client = GatewayClient::new(&h.base, h.credential.secret.as_deref())?;
+    let submission = |input: Value| -> Result<Submission> {
+        let mut body = h.request.clone();
+        body["input"] = input;
+        Ok(serde_json::from_value(json!({
+            "spec_version": bitrouter_ai::executions::SPEC_VERSION,
+            "routing": {"policy": h.revision.revision_id},
+            "input": {"protocol": "responses", "body": body}
+        }))?)
+    };
+    let Submitted::Opened(mut first) = client
+        .put_execution("ex_stream_1", &submission(json!([user]))?, None)
+        .await?
+    else {
+        anyhow::bail!("expected first submission");
+    };
+    tokio::time::timeout(TIMEOUT, h.received.recv())
+        .await?
+        .context("first provider request")?;
+    // Codex starts its next turn as soon as it reads the native terminal.
+    loop {
+        match tokio::time::timeout(TIMEOUT, first.next()).await? {
+            Some(Ok(Event::Output(frame)))
+                if frame.event.as_deref() == Some("response.completed") =>
+            {
+                break;
+            }
+            Some(Ok(Event::Output(_))) => {}
+            other => anyhow::bail!(
+                "turn 1 ended before its native terminal: {:?}",
+                other.is_some()
+            ),
+        }
+    }
+    let reasoning = json!({"type":"reasoning","summary":[],"encrypted_content":"opaque-1"});
+    let history = json!([
+        user,
+        reasoning,
+        {"type":"function_call","call_id":"call_1","name":"lookup","arguments":"{\"q\":\"capital\"}"},
+        {"type":"function_call_output","call_id":"call_1","output":"Paris"}
+    ]);
+    let Submitted::Opened(mut second) = client
+        .put_execution("ex_stream_2", &submission(history)?, None)
+        .await?
+    else {
+        anyhow::bail!("expected second submission");
+    };
+    // Turn 2 waits for turn 1's receipt instead of dropping the item.
+    ensure!(
+        tokio::time::timeout(Duration::from_millis(300), h.received.recv())
+            .await
+            .is_err(),
+        "turn 2 dispatched before turn 1's receipt committed"
+    );
+    release.add_permits(1);
+    let sent = tokio::time::timeout(TIMEOUT, h.received.recv())
+        .await?
+        .context("second provider request")?;
+    ensure!(sent["input"][1] == reasoning, "not replayed: {sent}");
+    for stream in [&mut first, &mut second] {
+        let mut receipt = None;
+        while let Some(event) = tokio::time::timeout(TIMEOUT, stream.next()).await? {
+            if let Event::Receipt(committed) = event? {
+                receipt = Some(committed);
+            }
+        }
+        let receipt = receipt.context("committed receipt")?;
+        ensure!(
+            receipt.state == bitrouter_ai::executions::Outcome::Succeeded,
+            "{receipt:?}"
+        );
+    }
+    ensure!(h.calls.load(Ordering::SeqCst) == 2);
+    h.fixture.service.shutdown().await?;
+    Ok(())
+}

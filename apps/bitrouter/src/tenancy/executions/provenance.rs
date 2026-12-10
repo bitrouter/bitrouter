@@ -1,11 +1,16 @@
-//! Which upstream credential produced each encrypted Responses reasoning item.
+//! Which upstream credential and model produced each encrypted Responses
+//! reasoning item.
 //!
 //! Only the organization that produced `encrypted_content` can decrypt it, and
 //! another organization refuses the whole request. Core forwards a replayed
-//! reasoning item only to the credential that produced it and drops it for
-//! every other target. Rows are written with the producing attempt's terminal
-//! receipt, are scoped to one tenant and are kept for [`RETENTION`].
-use std::collections::{HashMap, HashSet};
+//! reasoning item only to the credential and model that produced it and drops
+//! it for every other target. Rows are written with the producing attempt's
+//! terminal receipt, are scoped to one tenant and are kept for [`RETENTION`].
+use std::{
+    collections::{HashMap, HashSet},
+    sync::{Arc, Mutex, Weak},
+    time::Duration,
+};
 
 use bitrouter_ai::{
     tenancy::{
@@ -23,18 +28,23 @@ use sea_orm::{
 use sha2::{Digest as _, Sha256};
 
 use crate::db::migration::reasoning_provenance::TABLE;
-use crate::tenancy::receipts::owner::Identity;
+use crate::tenancy::receipts::owner::{Identity, Owner};
 
 /// How long a recorded origin can prove a replay.
 pub(crate) const RETENTION: TimeDelta = TimeDelta::days(30);
-/// Recorded reasoning items per attempt; later items are not recorded.
-pub(crate) const MAX_PER_ATTEMPT: usize = 256;
+/// Recorded reasoning items per attempt; later items are not recorded. A
+/// Responses turn normally produces one. Rows are outside receipt capacity, so
+/// this bounds what one attempt can retain.
+pub(crate) const MAX_PER_ATTEMPT: usize = 16;
 /// Upper bound of one recorded row, for the receipt write reservation.
-pub(crate) const ROW_BYTES: usize = 512;
+pub(crate) const ROW_BYTES: usize = 768;
 /// Expired rows removed by one receipt transaction.
 const PRUNE_BATCH: u64 = 64;
 /// Reasoning items looked up for one submission; the rest are dropped.
 const MAX_LOOKUP: usize = 1024;
+/// How long a submission waits for a running attempt that produced one of its
+/// replayed items to commit its receipt.
+pub(crate) const SETTLE_WAIT: Duration = Duration::from_secs(10);
 
 /// SHA-256 of the item's `encrypted_content`.
 pub(crate) type Digest = [u8; 32];
@@ -43,12 +53,14 @@ pub(crate) fn digest(encrypted_content: &str) -> Digest {
     Sha256::digest(encrypted_content.as_bytes()).into()
 }
 
-/// One upstream credential at one version, as a receipt attempt names it.
-/// A new credential version is a different origin.
+/// One upstream credential at one version and one native model, as a receipt
+/// attempt names them. A new credential version or another model is a
+/// different origin.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub(crate) struct Origin {
     credential_id: String,
     credential_version: String,
+    model_id: String,
 }
 
 impl Origin {
@@ -56,11 +68,12 @@ impl Origin {
         Self {
             credential_id: target.credential_id.as_str().to_owned(),
             credential_version: target.credential_version.as_str().to_owned(),
+            model_id: target.model_id.clone(),
         }
     }
 }
 
-/// A reasoning item a completed attempt produced, and that attempt's credential.
+/// A reasoning item a completed attempt produced, and that attempt's origin.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Produced {
     pub(crate) digest: Digest,
@@ -79,14 +92,15 @@ impl Index {
 }
 
 /// Keep each replayed reasoning item that `origin` produced, proven for
-/// verbatim replay, and drop every other one. A dropped item's provider pairs
-/// it with the assistant items that follow it, so their item IDs are removed
-/// up to the next reasoning item or non-assistant message. Returns the proof
-/// and the number of dropped items.
+/// replay, and drop every other one; a target with no origin, such as one that
+/// does not speak Responses, drops them all. A dropped item's provider pairs it
+/// with the assistant items that follow it, so their item IDs are removed up to
+/// the next reasoning item or non-assistant message. Returns the proof and the
+/// number of dropped items.
 pub(crate) fn project(
     prompt: &mut Prompt,
     index: &Index,
-    origin: &Origin,
+    origin: Option<&Origin>,
 ) -> (ReasoningReplay, usize) {
     let mut replay = ReasoningReplay::default();
     let (mut dropped, mut stripping) = (0_usize, false);
@@ -103,8 +117,9 @@ pub(crate) fn project(
                 native: Some(NativeReasoning::Responses(item)),
                 ..
             } => {
-                let produced = encrypted_content(item)
-                    .filter(|encrypted| index.produced_by(&digest(encrypted), origin));
+                let produced = encrypted_content(item).filter(|encrypted| {
+                    origin.is_some_and(|origin| index.produced_by(&digest(encrypted), origin))
+                });
                 stripping = produced.is_none();
                 match produced {
                     Some(encrypted) => replay.prove(encrypted.to_owned()),
@@ -135,6 +150,99 @@ pub(crate) fn project(
     (replay, dropped)
 }
 
+/// Reasoning items that running caller-addressed attempts produced before
+/// their receipts commit. A caller can submit its next turn as soon as it reads
+/// the native terminal, before that turn's receipt records the items.
+#[derive(Default)]
+pub(crate) struct InFlight(Mutex<HashMap<Digest, Vec<Weak<Owner>>>>);
+
+impl InFlight {
+    fn register(&self, digest: Digest, owner: &Weak<Owner>) {
+        let Ok(mut producers) = self.0.lock() else {
+            return;
+        };
+        producers.retain(|_, owners| {
+            owners.retain(|owner| owner.upgrade().is_some_and(|owner| !settled(&owner)));
+            !owners.is_empty()
+        });
+        let owners = producers.entry(digest).or_default();
+        if !owners.iter().any(|known| known.ptr_eq(owner)) {
+            owners.push(owner.clone());
+        }
+    }
+
+    /// Unsettled owners of this tenant that produced any of `digests`.
+    fn producers(
+        &self,
+        installation: &InstallationId,
+        tenant: &TenantId,
+        digests: &HashSet<Digest>,
+    ) -> Vec<Arc<Owner>> {
+        let Ok(producers) = self.0.lock() else {
+            return Vec::new();
+        };
+        let mut found: Vec<Arc<Owner>> = Vec::new();
+        for owner in digests
+            .iter()
+            .filter_map(|digest| producers.get(digest))
+            .flatten()
+            .filter_map(Weak::upgrade)
+        {
+            if &owner.identity.installation == installation
+                && &owner.identity.tenant == tenant
+                && !settled(&owner)
+                && !found.iter().any(|known| Arc::ptr_eq(known, &owner))
+            {
+                found.push(owner);
+            }
+        }
+        found
+    }
+}
+
+fn settled(owner: &Owner) -> bool {
+    owner.durable() || owner.failure().is_some()
+}
+
+/// Registers the reasoning items one caller-addressed attempt observes.
+pub(crate) struct Producer {
+    in_flight: Arc<InFlight>,
+    owner: Weak<Owner>,
+}
+
+impl Producer {
+    pub(in crate::tenancy) fn new(in_flight: Arc<InFlight>, owner: &Arc<Owner>) -> Self {
+        Self {
+            in_flight,
+            owner: Arc::downgrade(owner),
+        }
+    }
+
+    pub(in crate::tenancy) fn observed(&self, digest: Digest) {
+        self.in_flight.register(digest, &self.owner);
+    }
+}
+
+/// Wait up to `wait` for the running attempts of this tenant that produced any
+/// of `digests` to settle their receipts. A failed attempt records nothing, so
+/// its items stay unproven.
+pub(in crate::tenancy) async fn settle(
+    in_flight: &InFlight,
+    installation: &InstallationId,
+    tenant: &TenantId,
+    digests: &HashSet<Digest>,
+    wait: Duration,
+) {
+    let producers = in_flight.producers(installation, tenant, digests);
+    if producers.is_empty() {
+        return;
+    }
+    let settled = futures::future::join_all(producers.iter().map(|owner| owner.settled()));
+    if tokio::time::timeout(wait, settled).await.is_err() {
+        tracing::debug!("replayed reasoning producer still running; its items are dropped");
+    }
+}
+
 /// Read the live origins for `digests` within one tenant.
 pub(in crate::tenancy) async fn lookup(
     db: &impl ConnectionTrait,
@@ -149,7 +257,15 @@ pub(in crate::tenancy) async fn lookup(
     }
     let query = Query::select()
         .from(Alias::new(TABLE))
-        .columns(["reasoning_digest", "credential_id", "credential_version"].map(Alias::new))
+        .columns(
+            [
+                "reasoning_digest",
+                "credential_id",
+                "credential_version",
+                "model_id",
+            ]
+            .map(Alias::new),
+        )
         .and_where(Expr::col(Alias::new("installation_id")).eq(installation.as_str()))
         .and_where(Expr::col(Alias::new("tenant_id")).eq(tenant.as_str()))
         .and_where(Expr::col(Alias::new("recorded_at")).gte(cutoff(now)))
@@ -171,6 +287,7 @@ pub(in crate::tenancy) async fn lookup(
             Origin {
                 credential_id: row.try_get("", "credential_id")?,
                 credential_version: row.try_get("", "credential_version")?,
+                model_id: row.try_get("", "model_id")?,
             },
         );
     }
@@ -199,6 +316,7 @@ pub(in crate::tenancy) async fn record(
                 "reasoning_digest",
                 "credential_id",
                 "credential_version",
+                "model_id",
                 "recorded_at",
             ]
             .map(Alias::new),
@@ -211,23 +329,25 @@ pub(in crate::tenancy) async fn record(
                     hex::encode(row.digest).into(),
                     row.origin.credential_id.as_str().into(),
                     row.origin.credential_version.as_str().into(),
+                    row.origin.model_id.as_str().into(),
                     now.timestamp().into(),
                 ])
                 .map_err(|error| DbErr::Custom(error.to_string()))?;
         }
         insert.on_conflict(
-            OnConflict::columns(
-                ["installation_id", "tenant_id", "reasoning_digest"].map(Alias::new),
-            )
-            .do_nothing()
-            .to_owned(),
+            OnConflict::columns(KEY.map(Alias::new))
+                .do_nothing()
+                .to_owned(),
         );
         db.execute(backend.build(&insert)).await?;
     }
     prune(db, now).await
 }
 
-/// Remove up to [`PRUNE_BATCH`] rows older than [`RETENTION`], in any tenant.
+const KEY: [&str; 3] = ["installation_id", "tenant_id", "reasoning_digest"];
+
+/// Remove at most [`PRUNE_BATCH`] rows older than [`RETENTION`], in any
+/// tenant, by primary key.
 async fn prune(db: &impl ConnectionTrait, now: DateTime<Utc>) -> Result<(), DbErr> {
     let backend = db.get_database_backend();
     if backend == DatabaseBackend::MySql {
@@ -235,14 +355,16 @@ async fn prune(db: &impl ConnectionTrait, now: DateTime<Utc>) -> Result<(), DbEr
     }
     let expired = Query::select()
         .from(Alias::new(TABLE))
-        .column(Alias::new("reasoning_digest"))
+        .columns(KEY.map(Alias::new))
         .and_where(Expr::col(Alias::new("recorded_at")).lt(cutoff(now)))
         .limit(PRUNE_BATCH)
         .to_owned();
     let delete = Query::delete()
         .from_table(Alias::new(TABLE))
-        .and_where(Expr::col(Alias::new("recorded_at")).lt(cutoff(now)))
-        .and_where(Expr::col(Alias::new("reasoning_digest")).in_subquery(expired))
+        .and_where(
+            Expr::tuple(KEY.map(|column| Expr::col(Alias::new(column)).into()))
+                .in_subquery(expired),
+        )
         .to_owned();
     db.execute(backend.build(&delete)).await?;
     Ok(())

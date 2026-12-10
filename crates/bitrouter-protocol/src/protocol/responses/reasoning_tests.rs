@@ -247,7 +247,7 @@ fn retained_reasoning_never_grants_plain_projection_authority() -> Result<()> {
 }
 
 #[test]
-fn proven_reasoning_replays_verbatim_only_to_responses() -> Result<()> {
+fn proven_reasoning_replays_its_content_only_to_responses() -> Result<()> {
     let adapter = ResponsesAdapter;
     let item = json!({"type":"reasoning", "id":"rs_a", "summary":[{"type":"summary_text","text":"plan"}], "encrypted_content":"opaque-a", "status":"completed"});
     let input = json!([
@@ -260,7 +260,11 @@ fn proven_reasoning_replays_verbatim_only_to_responses() -> Result<()> {
     let mut replay = ReasoningReplay::default();
     replay.prove("opaque-a".into());
     let rendered = adapter.render_request_with(&prompt, &replay)?;
-    assert_eq!(rendered["input"][1], item);
+    // Only the members carrying the content are sent, never the client ID.
+    assert_eq!(
+        rendered["input"][1],
+        json!({"type":"reasoning", "summary":item["summary"], "encrypted_content":"opaque-a"})
+    );
     assert_eq!(rendered["input"][2]["type"], "function_call");
     assert!(rendered["input"][2].get("id").is_none());
     assert_eq!(rendered["input"][3]["type"], "function_call_output");
@@ -269,6 +273,8 @@ fn proven_reasoning_replays_verbatim_only_to_responses() -> Result<()> {
             .require_admitted()
             .is_ok()
     );
+    // Other protocols cannot carry the item; the gateway drops it before
+    // conversion, so an unprojected prompt is still refused here.
     for protocol in [ApiProtocol::Messages, ApiProtocol::ChatCompletions] {
         assert!(
             crate::conversion::request_admission_with(&prompt, &protocol, &replay)

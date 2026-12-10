@@ -2474,7 +2474,7 @@ impl Pipeline {
             .await
             .and_then(|google| {
                 // Replayed reasoning is checked against this target's credential.
-                if google || super::executor::tenancy::checks_reasoning_origin(target, ctx) {
+                if google || super::executor::tenancy::checks_reasoning_origin(ctx) {
                     self.executor.preflight_managed(target, prompt, stream, ctx)
                 } else {
                     self.executor.preflight(target, prompt, stream)
