@@ -144,9 +144,9 @@
 <text class="model" x="922.0" y="169.0">gemini-3.8-flash</text>
 <text class="routes" x="1162.0" y="169.0" text-anchor="end">5</text>
 <rect x="914.0" y="180.0" width="214.0" height="22.0" rx="4" fill="#f4f4f5"/>
-<rect x="914.0" y="180.0" width="9.7" height="22.0" rx="4" fill="#d4d4d8"/>
+<rect x="914.0" y="180.0" width="29.2" height="22.0" rx="4" fill="#d4d4d8"/>
 <text class="model" x="922.0" y="195.0">gemini-4-carbon</text>
-<text class="routes" x="1162.0" y="195.0" text-anchor="end">1</text>
+<text class="routes" x="1162.0" y="195.0" text-anchor="end">3</text>
 <rect x="914.0" y="206.0" width="214.0" height="22.0" rx="4" fill="#f4f4f5"/>
 <rect x="914.0" y="206.0" width="9.7" height="22.0" rx="4" fill="#d4d4d8"/>
 <text class="model" x="922.0" y="221.0">gemini-4-hydrogen</text>
@@ -266,5 +266,5 @@
 <rect x="38.0" y="724.0" width="68.1" height="22.0" rx="4" fill="#d4d4d8"/>
 <text class="model" x="46.0" y="739.0">grok-4.7</text>
 <text class="routes" x="286.0" y="739.0" text-anchor="end">7</text>
-<text class="caption" x="28.0" y="780.0">54 models · 50 providers · 317 model→provider routes · 11 providers billed by subscription</text>
+<text class="caption" x="28.0" y="780.0">54 models · 50 providers · 319 model→provider routes · 11 providers billed by subscription</text>
 </svg>
