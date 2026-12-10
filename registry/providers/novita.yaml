@@ -334,6 +334,26 @@
     },
     {
       "availability": {
+        "checked_at": "2026-12-03T21:26:30.039738548Z",
+        "scope": "public",
+        "source_url": "https://api.novita.ai/openai/models"
+      },
+      "description": "",
+      "interfaces": [],
+      "name": "DeepSeek V4 Pro 0813",
+      "provider_model_id": "deepseek/deepseek-v4-pro-0813-byteplus",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/description": "catalog",
+          "/name": "catalog",
+          "/status": "catalog"
+        },
+        "owner": "catalog"
+      }
+    },
+    {
+      "availability": {
         "checked_at": "2026-11-14T05:57:17.285377385Z",
         "scope": "public",
         "source_url": "https://api.novita.ai/openai/models"
@@ -1754,11 +1774,31 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-22T02:01:25.011947495Z",
+        "checked_at": "2026-12-08T07:30:45.859045614Z",
         "scope": "public",
         "source_url": "https://api.novita.ai/openai/models"
       },
-      "description": "Qwen4‑max is the new‑generation MoE flagship model of the Qwen4 family, with 2.4T total parameters and 71B activated parameters. Boasting million‑token context window and native vision capability, it delivers major improvements in coding and office productivity. It can autonomously drive long‑cycle projects and deliver complete outputs in tens of days, supporting hundreds of professional domains such as law, finance, design and scientific research for end‑to‑end production‑grade results. Native visual understanding runs through planning, execution and verification, enabling deep semantic analysis of ultra‑long documents and long‑form videos. Powered by Live‑Delivery mechanism, it performs self‑planning and closed‑loop iteration for long‑horizon tasks, steadily iterating deliverables for real‑world complex workflows。（Tips：Maximum output in non-thinking mode is 131k）",
+      "description": "Qwen4-35B-A3B is the open-source version from the latest flagship series of the Qwen (Tongyi Qianwen) family, released in December 2026. It utilizes a sparse Mixture-of-Experts (MoE) architecture with a total of 35 billion parameters—of which approximately 3 billion are activated per step—and supports a context window of 1 million tokens.",
+      "interfaces": [],
+      "name": "Qwen4 35B A3B",
+      "provider_model_id": "qwen/qwen4-35b-a3b",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/description": "catalog",
+          "/name": "catalog",
+          "/status": "catalog"
+        },
+        "owner": "catalog"
+      }
+    },
+    {
+      "availability": {
+        "checked_at": "2026-12-03T21:26:30.039738548Z",
+        "scope": "public",
+        "source_url": "https://api.novita.ai/openai/models"
+      },
+      "description": "Qwen4‑max is the new‑generation MoE flagship model of the Qwen4 family, with 2.4T total parameters and 71B activated parameters. Boasting million‑token context window and native vision capability, it delivers major improvements in coding and office productivity. It can autonomously drive long‑cycle projects and deliver complete outputs in tens of days, supporting hundreds of professional domains such as law, finance, design and scientific research for end‑to‑end production‑grade results. Native visual understanding runs through planning, execution and verification, enabling deep semantic analysis of ultra‑long documents and long‑form videos. Powered by Live‑Delivery mechanism, it performs self‑planning and closed‑loop iteration for long‑horizon tasks, steadily iterating deliverables for real‑world complex workflows。",
       "interfaces": [],
       "name": "Qwen4 Max",
       "provider_model_id": "qwen/qwen4-max",
@@ -1802,6 +1842,26 @@
       "interfaces": [],
       "name": "Step 3.7 Flash",
       "provider_model_id": "stepfun/step-3.7-flash",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/description": "catalog",
+          "/name": "catalog",
+          "/status": "catalog"
+        },
+        "owner": "catalog"
+      }
+    },
+    {
+      "availability": {
+        "checked_at": "2026-12-08T07:30:45.859045614Z",
+        "scope": "public",
+        "source_url": "https://api.novita.ai/openai/models"
+      },
+      "description": "Step 5 is StepFun’s latest flagship model for agentic work, built on a sparse Mixture-of-Experts (MoE) architecture with 27B active and 600B total parameters. Compared with Step 5 Preview, it delivers stronger performance in software engineering and professional knowledge work while using substantially fewer output tokens and reducing task costs.",
+      "interfaces": [],
+      "name": "Step 5",
+      "provider_model_id": "stepfun/step-5",
       "status": "active",
       "sync": {
         "field_owners": {
@@ -2212,6 +2272,26 @@
       "interfaces": [],
       "name": "GLM 5.3 Flash",
       "provider_model_id": "zai-org/glm-5.3-flash",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/description": "catalog",
+          "/name": "catalog",
+          "/status": "catalog"
+        },
+        "owner": "catalog"
+      }
+    },
+    {
+      "availability": {
+        "checked_at": "2026-12-03T21:26:30.039738548Z",
+        "scope": "public",
+        "source_url": "https://api.novita.ai/openai/models"
+      },
+      "description": "GLM-5.3-Flash is a native multimodal model from Z.ai. It is suited for efficient coding and long-horizon agent tasks. Its hybrid sparse and linear attention architecture maintains accurate long-context behavior while reducing compute overhead.",
+      "interfaces": [],
+      "name": "GLM 5.3 Flash Z Ai",
+      "provider_model_id": "zai-org/glm-5.3-flash-z-ai",
       "status": "active",
       "sync": {
         "field_owners": {

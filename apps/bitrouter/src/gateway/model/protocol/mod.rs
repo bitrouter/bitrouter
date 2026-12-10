@@ -4,6 +4,7 @@ use crate::gateway::model::error::Result;
 use crate::gateway::model::target::ModelTarget;
 use async_trait::async_trait;
 use bitrouter_ai::types::{ApiProtocol, GenerateResult, Prompt, StreamPart};
+use bitrouter_protocol::conversion::ReasoningReplay;
 use bitrouter_protocol::protocol::SseEvent;
 use bitrouter_protocol::protocol::{rendered_finish_reason, stash_raw_finish_reason};
 use bitrouter_protocol::stream::{SseFrame, StreamError};
@@ -40,7 +41,7 @@ impl StreamEncoder for Encoder {
 }
 
 macro_rules! shared_adapter {
-    ($adapter:ident, $codec:path $(, $target:item)?) => {
+    ($adapter:ident, $codec:path $(, $target:item)*) => {
         impl super::InboundAdapter for $adapter {
             fn parse_request(&self, body: serde_json::Value) -> crate::gateway::model::error::Result<bitrouter_ai::types::Prompt> {
                 bitrouter_protocol::protocol::InboundAdapter::parse_request(&$codec, body).map_err(Into::into)
@@ -67,7 +68,7 @@ macro_rules! shared_adapter {
                 Box::new(super::Decoder(bitrouter_protocol::protocol::OutboundAdapter::stream_decoder(&$codec)))
             }
             fn supports_response_format(&self) -> bool { bitrouter_protocol::protocol::OutboundAdapter::supports_response_format(&$codec) }
-            $($target)?
+            $($target)*
         }
     };
 }
@@ -128,6 +129,28 @@ pub trait OutboundAdapter: Send + Sync {
         _target: &ModelTarget,
     ) -> Result<serde_json::Value> {
         self.render_request(prompt)
+    }
+
+    /// Render for a target to which `replay` proves that retained reasoning
+    /// items may be sent. Adapters that cannot replay them render as
+    /// usual, and [`Self::admission_with`] keeps refusing such items for them.
+    fn render_request_with(
+        &self,
+        prompt: &Prompt,
+        target: &ModelTarget,
+        _replay: &ReasoningReplay,
+    ) -> Result<serde_json::Value> {
+        self.render_request_for_target(prompt, target)
+    }
+
+    /// [`Self::admission`] for a target to which `replay` proves that retained
+    /// reasoning items may be sent.
+    fn admission_with(
+        &self,
+        prompt: &Prompt,
+        _replay: &ReasoningReplay,
+    ) -> bitrouter_protocol::conversion_report::ConversionReport {
+        self.admission(prompt)
     }
 
     /// Content-free admission shared by direct calls and router preflight.

@@ -130,6 +130,7 @@ pub(crate) struct Service {
     #[cfg(any(feature = "otel-http", feature = "otel-grpc"))]
     operational_exporter: Arc<std::sync::OnceLock<Arc<crate::telemetry::exporter::OtelExporter>>>,
     pipelines: Arc<execution::lifecycle::Registry>,
+    reasoning_in_flight: Arc<executions::provenance::InFlight>,
     #[cfg(test)]
     dispatch_test_ready: Arc<AtomicBool>,
     #[cfg(test)]
@@ -549,6 +550,7 @@ impl Service {
             pipelines: execution::lifecycle::Registry::with_capacity(
                 capacity.execution.instance_active,
             ),
+            reasoning_in_flight: Arc::default(),
             #[cfg(test)]
             dispatch_test_ready: Arc::new(AtomicBool::new(false)),
             #[cfg(test)]

@@ -56,6 +56,28 @@ pub(super) fn json(
         };
         // A complete JSON body without a finish reason leaves it unobserved.
         permit.observe_finish(finish).map_err(|_| unavailable())?;
+        if *wire == ApiProtocol::Responses {
+            reasoning(permit, body.get("output"))?;
+        }
+    }
+    Ok(())
+}
+
+/// Record the encrypted reasoning items in a Responses `output` array or item.
+fn reasoning(permit: &mut AttemptPermit, items: Option<&Value>) -> Result<()> {
+    let items = match items {
+        Some(Value::Array(items)) => items.as_slice(),
+        Some(item) => std::slice::from_ref(item),
+        None => &[],
+    };
+    for item in items {
+        if item.get("type").and_then(Value::as_str) == Some("reasoning")
+            && let Some(encrypted) = bitrouter_protocol::conversion::encrypted_content(item)
+        {
+            permit
+                .observe_reasoning(encrypted)
+                .map_err(|_| unavailable())?;
+        }
     }
     Ok(())
 }
@@ -117,6 +139,17 @@ pub(super) fn event(
         permit
             .observe_finish(Some(finish))
             .map_err(|_| unavailable())?;
+    }
+    if *wire == ApiProtocol::Responses {
+        match event_kind(wire, label, &body) {
+            Some(Some("response.output_item.done")) => reasoning(permit, body.get("item"))?,
+            Some(Some("response.completed")) => reasoning(
+                permit,
+                body.get("response")
+                    .and_then(|response| response.get("output")),
+            )?,
+            _ => {}
+        }
     }
     Ok(())
 }

@@ -598,8 +598,8 @@ fn names(tools: &Value) -> Vec<&str> {
 }
 
 /// A reasoning item that carries its encrypted content names no stored
-/// upstream object, so the provider-side gate admits it. (Replaying native
-/// reasoning is a separate conversion rule applied after admission.)
+/// upstream object, so the provider-side gate admits it. No credential of this
+/// tenant recorded producing it, so dispatch drops it instead of failing.
 #[tokio::test]
 async fn named_encrypted_reasoning_items_pass_the_provider_side_gate() -> Result<()> {
     let reply = serde_json::to_string(&json_response("responses", full_usage("responses"))?)?;
@@ -622,10 +622,15 @@ async fn named_encrypted_reasoning_items_pass_the_provider_side_gate() -> Result
     else {
         anyhow::bail!("expected an admitted submission");
     };
+    let sent = tokio::time::timeout(TIMEOUT, h.received.recv())
+        .await?
+        .context("provider request")?;
+    ensure!(!sent.to_string().contains("opaque-1"), "{sent}");
     while tokio::time::timeout(TIMEOUT, stream.next())
         .await?
         .is_some_and(|event| event.is_ok())
     {}
+    ensure!(h.calls.load(Ordering::SeqCst) == 1);
     h.fixture.service.shutdown().await?;
     Ok(())
 }

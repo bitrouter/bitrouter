@@ -190,10 +190,41 @@ For example, send the following body to `PUT /v1beta/executions/ex_781` with
   unsupported_input`: a Responses `input_file` or `input_image` with `file_id`,
   a Messages content `source` of type `file`, a Chat Completions `file` part
   with `file_id`, or such a reference in a tool result. So does a Responses
-  input `reasoning` item with a non-null `id` and no non-empty
-  `encrypted_content`, which the provider would hydrate from stored state.
+  input `reasoning` item with a non-null `id` that carries neither a valid
+  inline text payload nor non-empty `encrypted_content`. The provider would
+  need to hydrate the item from stored state.
   These IDs resolve in the shared upstream account. The error message is the
   one for provider-executed tools.
+- A Responses target accepts self-contained assistant reasoning with one or more
+  non-empty `reasoning_text` parts and absent or null `encrypted_content`.
+  Core sends the ordered `content` and `summary` and removes the provider item ID
+  and the IDs paired with it. Tool outputs keep their original `call_id`.
+  A target using another protocol drops the native reasoning as before.
+- An encrypted Responses input `reasoning` item is replayed only to the upstream
+  credential and model that produced it. Only the organization that produced
+  its `encrypted_content` can decrypt it, and another one refuses the whole
+  request. While an attempt streams or returns Responses output, Core notes the
+  SHA-256 of each non-empty `encrypted_content`, at most 16 for each attempt.
+  When the attempt ends with a validated successful terminal, Core records
+  them with that attempt's credential, credential version and native model, in
+  the transaction that commits the receipt. A failed, cancelled or unknown
+  attempt records nothing. A record is scoped to the receipt's tenant, proves a
+  replay for 30 days and is not counted in receipt capacity. Each Executions
+  receipt that commits removes at most 64 expired records. When dispatch of a
+  submission that replays reasoning starts, Core waits up to 10 seconds for this tenant's
+  running attempts that produced one of its items to commit or fail their
+  receipts, then reads the records once for the execution. Before each
+  attempt to a Responses target, Core sends a replayed item, as its `type`,
+  `summary` and `encrypted_content` only, when its record names that
+  attempt's credential at the same version and the same model. Otherwise, and
+  for every target of another protocol, it drops the item and removes the
+  provider item IDs of the assistant items that follow it up to the next
+  `reasoning` item or non-assistant item, because the provider pairs those IDs
+  with the dropped item. A `local_shell_call` then carries its `call_id` as its
+  required `id`. A dropped item is logged in Core's diagnostics, never refuses
+  the submission and does not appear in the receipt. An ordered fallback to
+  another credential, model or protocol therefore drops an item that the first
+  target sent. The request identity uses the submitted body.
 - Core forwards only these Messages `anthropic-beta` values:
   `interleaved-thinking-2025-05-14`, `fine-grained-tool-streaming-2025-05-14`,
   `token-efficient-tools-2025-02-19`, `output-128k-2025-02-19`,
@@ -644,4 +675,4 @@ error status nor a missing terminal event grants permission to submit a second I
 
 Project ID: `executions`
 
-Coverage: [native transport extraction and recovery](../../../apps/bitrouter/src/gateway/pipeline/executor/executions/tests.rs), [HTTP SDK contract](../../../crates/bitrouter-sdk/tests/executions_http.rs), [admission fingerprint compatibility](../../../apps/bitrouter/src/tenancy/executions/wire.rs), [gateway delivery and restart recovery](../../../apps/bitrouter/src/tenancy/tests/execution/receipts/named.rs), [output and failure evidence with pre-upgrade recovery](../../../apps/bitrouter/src/tenancy/tests/execution/receipts/named/attribution.rs), [forwarded client tools](../../../apps/bitrouter/src/tenancy/tests/execution/receipts/named/tools.rs), [beta.3 usage counts](../../../apps/bitrouter/src/tenancy/tests/execution/receipts/named/usage.rs), [usage count consistency](../../../apps/bitrouter/src/tenancy/executions/projection.rs), [caller cancel](../../../apps/bitrouter/src/tenancy/tests/execution/receipts/named/cancel.rs), [delegated recovery by an audit reader](../../../apps/bitrouter/src/tenancy/tests/execution/receipts/named/delegated.rs), and [a Control-published singleton target](../../../apps/bitrouter/src/tenancy/tests/resources/pinned_attribution.rs).
+Coverage: [native transport extraction and recovery](../../../apps/bitrouter/src/gateway/pipeline/executor/executions/tests.rs), [HTTP SDK contract](../../../crates/bitrouter-sdk/tests/executions_http.rs), [admission fingerprint compatibility](../../../apps/bitrouter/src/tenancy/executions/wire.rs), [gateway delivery and restart recovery](../../../apps/bitrouter/src/tenancy/tests/execution/receipts/named.rs), [output and failure evidence with pre-upgrade recovery](../../../apps/bitrouter/src/tenancy/tests/execution/receipts/named/attribution.rs), [forwarded client tools](../../../apps/bitrouter/src/tenancy/tests/execution/receipts/named/tools.rs), [reasoning replay to its producing credential](../../../apps/bitrouter/src/tenancy/tests/execution/receipts/named/reasoning.rs), [reasoning provenance storage and per-target projection](../../../apps/bitrouter/src/tenancy/executions/provenance/tests.rs), [beta.3 usage counts](../../../apps/bitrouter/src/tenancy/tests/execution/receipts/named/usage.rs), [usage count consistency](../../../apps/bitrouter/src/tenancy/executions/projection.rs), [caller cancel](../../../apps/bitrouter/src/tenancy/tests/execution/receipts/named/cancel.rs), [delegated recovery by an audit reader](../../../apps/bitrouter/src/tenancy/tests/execution/receipts/named/delegated.rs), and [a Control-published singleton target](../../../apps/bitrouter/src/tenancy/tests/resources/pinned_attribution.rs).

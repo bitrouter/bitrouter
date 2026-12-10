@@ -76,13 +76,13 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-14T05:57:05.484313403Z",
+        "checked_at": "2026-12-03T21:26:19.455561394Z",
         "scope": "public",
         "source_url": "https://api.ambient.xyz/v1/models"
       },
-      "description": "Ambient Small Model",
+      "description": "Qwen3.6 35B A3B - reasoning MoE (35B total / 3B active). Served FP8 at 262K context; thinking off via reasoning_effort \"none\".",
       "interfaces": [],
-      "name": "qwen3.8-27b-4q",
+      "name": "Qwen3.6 35B A3B",
       "provider_model_id": "ambient/small",
       "status": "active",
       "sync": {

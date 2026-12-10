@@ -2690,6 +2690,86 @@
     "indexes": []
   },
   {
+    "name": "tenancy_reasoning_provenance",
+    "owned_only": true,
+    "columns": [
+      {
+        "name": "installation_id",
+        "kind": "varchar(128)",
+        "nullable": false,
+        "binary": true,
+        "automatic": false,
+        "default": null
+      },
+      {
+        "name": "tenant_id",
+        "kind": "varchar(128)",
+        "nullable": false,
+        "binary": true,
+        "automatic": false,
+        "default": null
+      },
+      {
+        "name": "reasoning_digest",
+        "kind": "varchar(64)",
+        "nullable": false,
+        "binary": true,
+        "automatic": false,
+        "default": null
+      },
+      {
+        "name": "credential_id",
+        "kind": "varchar(128)",
+        "nullable": false,
+        "binary": true,
+        "automatic": false,
+        "default": null
+      },
+      {
+        "name": "credential_version",
+        "kind": "varchar(128)",
+        "nullable": false,
+        "binary": true,
+        "automatic": false,
+        "default": null
+      },
+      {
+        "name": "model_id",
+        "kind": "varchar(256)",
+        "nullable": false,
+        "binary": true,
+        "automatic": false,
+        "default": null
+      },
+      {
+        "name": "recorded_at",
+        "kind": "bigint",
+        "sqlite_kind": "integer",
+        "nullable": false,
+        "binary": false,
+        "automatic": false,
+        "default": null
+      }
+    ],
+    "primary": [
+      "installation_id",
+      "tenant_id",
+      "reasoning_digest"
+    ],
+    "unique": [],
+    "foreign": [],
+    "checks": [],
+    "indexes": [
+      {
+        "name": "idx_tenancy_reasoning_provenance_recorded_at",
+        "columns": [
+          "recorded_at"
+        ],
+        "unique": false
+      }
+    ]
+  },
+  {
     "name": "tenancy_receipt_archive",
     "owned_only": true,
     "columns": [

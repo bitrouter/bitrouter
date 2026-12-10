@@ -998,10 +998,14 @@ impl HttpExecutor {
         let mut upstream = prompt.clone();
         upstream.model = target.service_id.clone();
         upstream.stream = stream;
-        let report = adapter.admission(&upstream);
+        let replay = tenancy::reasoning_replay(target, ctx, &mut upstream)?;
+        let report = adapter.admission_with(&upstream, &replay);
         report.require_admitted()?;
-        let body =
-            adapter.render_request_for_target(&upstream, &tenancy::model_target(target, ctx)?)?;
+        let body = adapter.render_request_with(
+            &upstream,
+            &tenancy::model_target(target, ctx)?,
+            &replay,
+        )?;
         Ok((body, report))
     }
 

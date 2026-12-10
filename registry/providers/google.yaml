@@ -975,12 +975,12 @@
           "pricing": {
             "currency": "USD",
             "input_tokens": {
-              "cache_read": 0.1,
-              "no_cache": 2
+              "cache_read": 0.2,
+              "no_cache": 4
             },
             "kind": "token",
             "output_tokens": {
-              "text": 10
+              "text": 20
             }
           },
           "protocol": "chat_completions",
@@ -1005,18 +1005,55 @@
         "scope": "account",
         "source_url": "https://generativelanguage.googleapis.com/v1beta/models"
       },
+      "canonical_id": "google/gemini-4-carbon",
       "description": "Gemini 4 Carbon",
-      "interfaces": [],
+      "interfaces": [
+        {
+          "base_url": "https://generativelanguage.googleapis.com/v1beta/openai",
+          "capabilities": [
+            "reasoning",
+            "tools",
+            "image_input",
+            "structured_outputs"
+          ],
+          "compatibility": {
+            "google_extensions": true,
+            "supports_store": false
+          },
+          "operation": "generation",
+          "pricing": {
+            "currency": "USD",
+            "input_tokens": {
+              "cache_read": 0.2,
+              "no_cache": 4
+            },
+            "kind": "token",
+            "output_tokens": {
+              "text": 20
+            }
+          },
+          "protocol": "chat_completions",
+          "rate_limits": {
+            "requests_per_minute": 60
+          },
+          "reasoning_effort": {
+            "default": "medium",
+            "levels": [
+              "low",
+              "medium",
+              "high"
+            ]
+          }
+        }
+      ],
       "name": "Gemini 4 Carbon",
       "provider_model_id": "gemini-4-carbon",
       "status": "active",
       "sync": {
         "field_owners": {
           "/description": "catalog",
-          "/name": "catalog",
-          "/status": "catalog"
-        },
-        "owner": "catalog"
+          "/name": "catalog"
+        }
       }
     },
     {
@@ -1029,6 +1066,46 @@
       "interfaces": [],
       "name": "Gemini 4 Hydrogen",
       "provider_model_id": "gemini-4-hydrogen",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/description": "catalog",
+          "/name": "catalog",
+          "/status": "catalog"
+        },
+        "owner": "catalog"
+      }
+    },
+    {
+      "availability": {
+        "checked_at": "2026-12-02T17:21:17.125280941Z",
+        "scope": "account",
+        "source_url": "https://generativelanguage.googleapis.com/v1beta/models"
+      },
+      "description": "Gemini 4 Live",
+      "interfaces": [],
+      "name": "Gemini 4 Live",
+      "provider_model_id": "gemini-4-live",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/description": "catalog",
+          "/name": "catalog",
+          "/status": "catalog"
+        },
+        "owner": "catalog"
+      }
+    },
+    {
+      "availability": {
+        "checked_at": "2026-12-02T17:21:17.125280941Z",
+        "scope": "account",
+        "source_url": "https://generativelanguage.googleapis.com/v1beta/models"
+      },
+      "description": "Gemini 4 Live Translate",
+      "interfaces": [],
+      "name": "Gemini 4 Live Translate",
+      "provider_model_id": "gemini-4-live-translate",
       "status": "active",
       "sync": {
         "field_owners": {
@@ -1189,6 +1266,26 @@
       "interfaces": [],
       "name": "Nano Banana 2.1",
       "provider_model_id": "gemini-nano-banana-2.1",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/description": "catalog",
+          "/name": "catalog",
+          "/status": "catalog"
+        },
+        "owner": "catalog"
+      }
+    },
+    {
+      "availability": {
+        "checked_at": "2026-12-09T06:33:44.056630576Z",
+        "scope": "account",
+        "source_url": "https://generativelanguage.googleapis.com/v1beta/models"
+      },
+      "description": "Gemini Nano Banana 3.",
+      "interfaces": [],
+      "name": "Nano Banana 3",
+      "provider_model_id": "gemini-nano-banana-3",
       "status": "active",
       "sync": {
         "field_owners": {

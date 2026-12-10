@@ -529,6 +529,42 @@
     },
     {
       "availability": {
+        "checked_at": "2026-12-10T10:16:46.833735425Z",
+        "scope": "account",
+        "source_url": "https://tokenhub-intl.tencentcloudmaas.com/v1/models"
+      },
+      "interfaces": [],
+      "name": "Hy3D Polygen flash Image 3.0",
+      "provider_model_id": "hy-3d-polygen-flash-image-3.0",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/name": "catalog",
+          "/status": "catalog"
+        },
+        "owner": "catalog"
+      }
+    },
+    {
+      "availability": {
+        "checked_at": "2026-12-10T10:16:46.833735425Z",
+        "scope": "account",
+        "source_url": "https://tokenhub-intl.tencentcloudmaas.com/v1/models"
+      },
+      "interfaces": [],
+      "name": "Hy3D Polygen flash Mesh 3.0",
+      "provider_model_id": "hy-3d-polygen-flash-mesh-3.0",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/name": "catalog",
+          "/status": "catalog"
+        },
+        "owner": "catalog"
+      }
+    },
+    {
+      "availability": {
         "checked_at": "2026-11-29T02:56:47.135012619Z",
         "scope": "account",
         "source_url": "https://tokenhub-intl.tencentcloudmaas.com/v1/models"
@@ -644,6 +680,24 @@
       "interfaces": [],
       "name": "Hy3D UV",
       "provider_model_id": "hy-3d-uv",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/name": "catalog",
+          "/status": "catalog"
+        },
+        "owner": "catalog"
+      }
+    },
+    {
+      "availability": {
+        "checked_at": "2026-12-06T03:07:25.844157199Z",
+        "scope": "account",
+        "source_url": "https://tokenhub-intl.tencentcloudmaas.com/v1/models"
+      },
+      "interfaces": [],
+      "name": "Hy3D UV 3.0",
+      "provider_model_id": "hy-3d-uv-3.0",
       "status": "active",
       "sync": {
         "field_owners": {
@@ -1601,6 +1655,24 @@
     },
     {
       "availability": {
+        "checked_at": "2026-12-03T21:26:37.012767087Z",
+        "scope": "account",
+        "source_url": "https://tokenhub-intl.tencentcloudmaas.com/v1/models"
+      },
+      "interfaces": [],
+      "name": "MiniMax-M4",
+      "provider_model_id": "minimax-m4",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/name": "catalog",
+          "/status": "catalog"
+        },
+        "owner": "catalog"
+      }
+    },
+    {
+      "availability": {
         "checked_at": "2026-11-14T05:57:26.456132256Z",
         "scope": "account",
         "source_url": "https://tokenhub-intl.tencentcloudmaas.com/v1/models"
@@ -1889,6 +1961,24 @@
     },
     {
       "availability": {
+        "checked_at": "2026-12-04T10:59:44.536027522Z",
+        "scope": "account",
+        "source_url": "https://tokenhub-intl.tencentcloudmaas.com/v1/models"
+      },
+      "interfaces": [],
+      "name": "Mureka-Music-v9.5",
+      "provider_model_id": "mureka-music-v9.5",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/name": "catalog",
+          "/status": "catalog"
+        },
+        "owner": "catalog"
+      }
+    },
+    {
+      "availability": {
         "checked_at": "2026-11-14T05:57:26.456132256Z",
         "scope": "account",
         "source_url": "https://tokenhub-intl.tencentcloudmaas.com/v1/models"
@@ -2076,6 +2166,24 @@
       "interfaces": [],
       "name": "Tripo-3D-3.1",
       "provider_model_id": "tripo-3d-3.1",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/name": "catalog",
+          "/status": "catalog"
+        },
+        "owner": "catalog"
+      }
+    },
+    {
+      "availability": {
+        "checked_at": "2026-12-04T10:59:44.536027522Z",
+        "scope": "account",
+        "source_url": "https://tokenhub-intl.tencentcloudmaas.com/v1/models"
+      },
+      "interfaces": [],
+      "name": "Tripo-3D-3.5",
+      "provider_model_id": "tripo-3d-3.5",
       "status": "active",
       "sync": {
         "field_owners": {
@@ -2490,6 +2598,24 @@
       "interfaces": [],
       "name": "WAND-Vega-Image-1.0-Pro",
       "provider_model_id": "wand-vega-image-pro",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/name": "catalog",
+          "/status": "catalog"
+        },
+        "owner": "catalog"
+      }
+    },
+    {
+      "availability": {
+        "checked_at": "2026-12-09T06:33:54.637841555Z",
+        "scope": "account",
+        "source_url": "https://tokenhub-intl.tencentcloudmaas.com/v1/models"
+      },
+      "interfaces": [],
+      "name": "WAND-Vega-Motion-1.0-Lite",
+      "provider_model_id": "wand-vega-motion-1.0-lite",
       "status": "active",
       "sync": {
         "field_owners": {

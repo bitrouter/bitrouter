@@ -59,6 +59,26 @@
   "models": [
     {
       "availability": {
+        "checked_at": "2026-12-08T07:30:47.834365813Z",
+        "scope": "public",
+        "source_url": "https://opencode.ai/zen/v1/models"
+      },
+      "description": "Open-weights agentic reasoning model for software engineering and long-running professional work",
+      "interfaces": [],
+      "name": "Amazon Ergo 1.0",
+      "provider_model_id": "amazon-ergo-1.0",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/description": "catalog",
+          "/name": "catalog",
+          "/status": "catalog"
+        },
+        "owner": "catalog"
+      }
+    },
+    {
+      "availability": {
         "checked_at": "2026-11-14T05:57:18.809347795Z",
         "scope": "public",
         "source_url": "https://opencode.ai/zen/v1/models"
@@ -670,6 +690,26 @@
     },
     {
       "availability": {
+        "checked_at": "2026-12-08T07:30:47.834365813Z",
+        "scope": "public",
+        "source_url": "https://opencode.ai/zen/v1/models"
+      },
+      "description": "October 17 update of DeepSeek V4.1 Flash with improved reasoning, coding, agentic tasks, and visual understanding",
+      "interfaces": [],
+      "name": "DeepSeek V4.1 Flash Ultra Fast",
+      "provider_model_id": "deepseek-v4.1-flash-ultra-fast",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/description": "catalog",
+          "/name": "catalog",
+          "/status": "catalog"
+        },
+        "owner": "catalog"
+      }
+    },
+    {
+      "availability": {
         "checked_at": "2026-11-14T05:57:18.809347795Z",
         "scope": "public",
         "source_url": "https://opencode.ai/zen/v1/models"
@@ -678,6 +718,26 @@
       "interfaces": [],
       "name": "Flint 40B Free",
       "provider_model_id": "flint-40b-free",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/description": "catalog",
+          "/name": "catalog",
+          "/status": "catalog"
+        },
+        "owner": "catalog"
+      }
+    },
+    {
+      "availability": {
+        "checked_at": "2026-12-10T10:16:39.898035752Z",
+        "scope": "public",
+        "source_url": "https://opencode.ai/zen/v1/models"
+      },
+      "description": "Recursive's mixture-of-experts coding model, tuned for harness support and tool calling, free for a limited time",
+      "interfaces": [],
+      "name": "Flint 1.1 Free",
+      "provider_model_id": "flint-v1.1-free",
       "status": "active",
       "sync": {
         "field_owners": {
@@ -844,8 +904,25 @@
         "scope": "public",
         "source_url": "https://opencode.ai/zen/v1/models"
       },
+      "canonical_id": "google/gemini-4-carbon",
       "description": "Google's most capable reasoning model for complex software engineering, deep math and science, high factual accuracy, and long-horizon autonomous agents",
-      "interfaces": [],
+      "interfaces": [
+        {
+          "operation": "generation",
+          "pricing": {
+            "currency": "USD",
+            "input_tokens": {
+              "cache_read": 0.2,
+              "no_cache": 4
+            },
+            "kind": "token",
+            "output_tokens": {
+              "text": 20
+            }
+          },
+          "protocol": "chat_completions"
+        }
+      ],
       "name": "Gemini 4 Carbon",
       "provider_model_id": "gemini-4-carbon",
       "status": "active",
@@ -968,6 +1045,26 @@
       "interfaces": [],
       "name": "Nano Banana 2.1",
       "provider_model_id": "gemini-nano-banana-2.1",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/description": "catalog",
+          "/name": "catalog",
+          "/status": "catalog"
+        },
+        "owner": "catalog"
+      }
+    },
+    {
+      "availability": {
+        "checked_at": "2026-12-10T15:18:47.367106483Z",
+        "scope": "public",
+        "source_url": "https://opencode.ai/zen/v1/models"
+      },
+      "description": "Image model for generation and editing with native transparency, layer decomposition, object segmentation, and up to 8K output",
+      "interfaces": [],
+      "name": "Nano Banana 3",
+      "provider_model_id": "gemini-nano-banana-3",
       "status": "active",
       "sync": {
         "field_owners": {
@@ -2486,6 +2583,26 @@
     },
     {
       "availability": {
+        "checked_at": "2026-12-09T06:33:48.584631111Z",
+        "scope": "public",
+        "source_url": "https://opencode.ai/zen/v1/models"
+      },
+      "description": "Muse Ember 1.1 is Meta's efficient reasoning model for agent work, free for a limited time",
+      "interfaces": [],
+      "name": "Muse Ember 1.1 Free",
+      "provider_model_id": "muse-ember-1.1-free",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/description": "catalog",
+          "/name": "catalog",
+          "/status": "catalog"
+        },
+        "owner": "catalog"
+      }
+    },
+    {
+      "availability": {
         "checked_at": "2026-11-14T05:57:18.809347795Z",
         "scope": "public",
         "source_url": "https://opencode.ai/zen/v1/models"
@@ -2718,6 +2835,26 @@
     },
     {
       "availability": {
+        "checked_at": "2026-12-09T06:33:48.584631111Z",
+        "scope": "public",
+        "source_url": "https://opencode.ai/zen/v1/models"
+      },
+      "description": "Qwen omni model for text, vision, audio, and multimodal agent tasks",
+      "interfaces": [],
+      "name": "Qwen3.8 Omni Flash",
+      "provider_model_id": "qwen3.8-omni-flash",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/description": "catalog",
+          "/name": "catalog",
+          "/status": "catalog"
+        },
+        "owner": "catalog"
+      }
+    },
+    {
+      "availability": {
         "checked_at": "2026-11-26T04:03:15.124839776Z",
         "scope": "public",
         "source_url": "https://opencode.ai/zen/v1/models"
@@ -2726,6 +2863,66 @@
       "interfaces": [],
       "name": "Seaglass Alpha Free",
       "provider_model_id": "seaglass-alpha-free",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/description": "catalog",
+          "/name": "catalog",
+          "/status": "catalog"
+        },
+        "owner": "catalog"
+      }
+    },
+    {
+      "availability": {
+        "checked_at": "2026-12-09T06:33:48.584631111Z",
+        "scope": "public",
+        "source_url": "https://opencode.ai/zen/v1/models"
+      },
+      "description": "ByteDance multimodal audio-video model with up to 30-second single-pass generation, multi-round extension, reference inputs and timestamp-level editing.",
+      "interfaces": [],
+      "name": "Seedance 2.5",
+      "provider_model_id": "seedance-2.5",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/description": "catalog",
+          "/name": "catalog",
+          "/status": "catalog"
+        },
+        "owner": "catalog"
+      }
+    },
+    {
+      "availability": {
+        "checked_at": "2026-12-09T06:33:48.584631111Z",
+        "scope": "public",
+        "source_url": "https://opencode.ai/zen/v1/models"
+      },
+      "description": "Faster, lower-cost Seedance 2.5 variant for up to 30-second video generation, editing and extension from text, image, video and audio references.",
+      "interfaces": [],
+      "name": "Seedance 2.5 Flash",
+      "provider_model_id": "seedance-2.5-flash",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/description": "catalog",
+          "/name": "catalog",
+          "/status": "catalog"
+        },
+        "owner": "catalog"
+      }
+    },
+    {
+      "availability": {
+        "checked_at": "2026-12-05T03:30:25.151078574Z",
+        "scope": "public",
+        "source_url": "https://opencode.ai/zen/v1/models"
+      },
+      "description": "Subquadratic's long-context reasoning model that reads up to 4M tokens in one request, with tool calling, structured outputs, and image and PDF input",
+      "interfaces": [],
+      "name": "SubQ Savant 1.4 Free",
+      "provider_model_id": "subq-savant-1.4-free",
       "status": "active",
       "sync": {
         "field_owners": {
@@ -2766,6 +2963,46 @@
       "interfaces": [],
       "name": "text-embedding-3-small",
       "provider_model_id": "text-embedding-3-small",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/description": "catalog",
+          "/name": "catalog",
+          "/status": "catalog"
+        },
+        "owner": "catalog"
+      }
+    },
+    {
+      "availability": {
+        "checked_at": "2026-12-09T06:33:48.584631111Z",
+        "scope": "public",
+        "source_url": "https://opencode.ai/zen/v1/models"
+      },
+      "description": "Video model for prompt-guided generation, editing, and motion workflows",
+      "interfaces": [],
+      "name": "Veo 3.1",
+      "provider_model_id": "veo-3.1",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/description": "catalog",
+          "/name": "catalog",
+          "/status": "catalog"
+        },
+        "owner": "catalog"
+      }
+    },
+    {
+      "availability": {
+        "checked_at": "2026-12-09T06:33:48.584631111Z",
+        "scope": "public",
+        "source_url": "https://opencode.ai/zen/v1/models"
+      },
+      "description": "Video model for prompt-guided generation, editing, and motion workflows",
+      "interfaces": [],
+      "name": "Veo 3.1 Fast",
+      "provider_model_id": "veo-3.1-fast",
       "status": "active",
       "sync": {
         "field_owners": {

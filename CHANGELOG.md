@@ -7,6 +7,35 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.0.0-beta.3](https://github.com/bitrouter/bitrouter/compare/v1.0.0-beta.2...v1.0.0-beta.3)
+
+
+### ⛰️ Features
+
+- *(control)* Read pool credentials from Core env ([#1117](https://github.com/bitrouter/bitrouter/pull/1117)) - ([8f101e9](https://github.com/bitrouter/bitrouter/commit/8f101e9d02686d3fd069cbfb99c10129b877148d))
+- *(control)* Return candidate descriptors with deployments ([#1104](https://github.com/bitrouter/bitrouter/pull/1104)) - ([c44dfeb](https://github.com/bitrouter/bitrouter/commit/c44dfeba7ae4c658593417a4f3d313f8c957dc42))
+- *(control)* Allow configurations without generation defaults ([#1103](https://github.com/bitrouter/bitrouter/pull/1103)) - ([11d4f7a](https://github.com/bitrouter/bitrouter/commit/11d4f7aedc9d69a8fe1944e659ea668a486bbd1d))
+- *(executions)* Replay reasoning to its credential ([#1118](https://github.com/bitrouter/bitrouter/pull/1118)) - ([2d9b678](https://github.com/bitrouter/bitrouter/commit/2d9b678a32ba70de5b982f419ca201797444716e))
+- *(executions)* Let audit readers fence for recovery ([#1100](https://github.com/bitrouter/bitrouter/pull/1100)) - ([7a60f2c](https://github.com/bitrouter/bitrouter/commit/7a60f2c76d4932857eea6e0ed89dcf507448422e))
+- *(executions)* Add caller cancel with partial usage ([#1102](https://github.com/bitrouter/bitrouter/pull/1102)) - ([e7434c4](https://github.com/bitrouter/bitrouter/commit/e7434c45fa501e941f2003f6f9f08143f2b7e54a))
+- *(executions)* Keep receipt input total without a split ([#1105](https://github.com/bitrouter/bitrouter/pull/1105)) - ([6fb7e7c](https://github.com/bitrouter/bitrouter/commit/6fb7e7ccb6e9a2fc73ce5a4cfec41c4a8723207a))
+- *(executions)* Forward client tools to providers ([#1099](https://github.com/bitrouter/bitrouter/pull/1099)) - ([50e713f](https://github.com/bitrouter/bitrouter/commit/50e713f34a8d33b3856de3c2fef95479156bc2f5))
+- *(executions)* [**breaking**] Add receipt usage counts in beta.3 ([#1101](https://github.com/bitrouter/bitrouter/pull/1101)) - ([ac7a71a](https://github.com/bitrouter/bitrouter/commit/ac7a71a1eb0fab818c8ecd800276d6ca70261561))
+- *(protocol)* Extract shared model codecs ([#1115](https://github.com/bitrouter/bitrouter/pull/1115)) - ([e57988d](https://github.com/bitrouter/bitrouter/commit/e57988d4825b6981357a5bf833fb85006600bded))
+- *(registry)* Serve Gemini 4 Carbon on Google at Standard rates ([#1114](https://github.com/bitrouter/bitrouter/pull/1114)) - ([563f24a](https://github.com/bitrouter/bitrouter/commit/563f24ae055793da989db1f7a8e98ddce2fd0b3d))
+- Route inference through Executions upstreams ([#1108](https://github.com/bitrouter/bitrouter/pull/1108)) - ([873fb60](https://github.com/bitrouter/bitrouter/commit/873fb6010ec5fd303cab29f8f7494b05569de8c2))
+
+### 🐛 Bug Fixes
+
+- *(ci)* Scope Cargo checks and bound release history ([#1107](https://github.com/bitrouter/bitrouter/pull/1107)) - ([ad18a82](https://github.com/bitrouter/bitrouter/commit/ad18a82ec424203f2db8f5a03f986370867f06ff))
+- *(executions)* Refuse provider-executed tools ([#1112](https://github.com/bitrouter/bitrouter/pull/1112)) - ([887b8d2](https://github.com/bitrouter/bitrouter/commit/887b8d2eff9ee10bc5f57463cc80fd2ddc462f9a))
+- *(protocol)* Replay inline Responses reasoning ([#1120](https://github.com/bitrouter/bitrouter/pull/1120)) - ([bd3acc7](https://github.com/bitrouter/bitrouter/commit/bd3acc7e89fc76ff9305973f6e2c9e51ebd40e82))
+
+### ⚙️ Miscellaneous Tasks
+
+- Review registry identity repairs ([#1089](https://github.com/bitrouter/bitrouter/pull/1089)) - ([d60e2b3](https://github.com/bitrouter/bitrouter/commit/d60e2b3f15ea3c0ef564be5b7f62e4863eee51c1))
+
+
 ### Added
 
 - **Operator-pool keys from Core's environment.** An installation administrator
@@ -31,6 +60,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Registry: Gemini 4 Carbon on Google.** Google's `gemini-4-carbon` offer is
+  now bound to `google/gemini-4-carbon` and served through the OpenAI-compatible
+  endpoint at Google's Standard rates ($4 input, $20 output, $0.20 cached input
+  per 1M tokens). Google's `gemini-4-argon` offer moves to the same Standard
+  rates: Google deprecates Argon on 2026-12-15 and routes its requests to Carbon
+  at Carbon rates.
+- **Registry: Gemini 4 Carbon on OpenRouter and OpenCode Zen.** OpenRouter's
+  `google/gemini-4-carbon` chat offer is priced at $4 input, $20 output, $0.20
+  cached input and $0.375 cache write per 1M tokens, and OpenCode Zen's
+  `gemini-4-carbon` offer is bound to `google/gemini-4-carbon` and priced at $4
+  input, $20 output and $0.20 cached input, the rates both publish, so Carbon can
+  fall back to them.
 - **Control `beta.2`.** The Control contract moves to `control/1.0.0-beta.2`
   because its closed configuration grammar now accepts null generation
   defaults, a deployment publication returns `candidates`, and an upstream
@@ -82,6 +123,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   clamped. Beta.2 requests are refused, and strict beta.2 readers cannot
   decode beta.3 receipts, so upgrade clients and the gateway together. Stored executions and their IDs carry over.
   [Executions](specs/protocol/executions/README.md#usage-counts)
+- **Executions replay reasoning to its producing credential.** A stateless
+  Codex turn that replays encrypted Responses `reasoning` items no longer fails
+  after admission. Core records which upstream credential and model produced
+  each encrypted reasoning item when a successful attempt's receipt commits,
+  for 30 days and per tenant, and a next turn waits briefly for a producing
+  turn that is still committing. It sends a replayed item to that credential and
+  model and drops it, with the item IDs paired with it, for any other target,
+  including Chat Completions and Messages fallbacks, instead of failing the
+  execution. The receipt and the request identity are unchanged.
+  The SQLite and PostgreSQL store formats move to
+  `m20261209_000013_gateway_sqlite_reasoning_provenance` and
+  `m20261209_000014_gateway_postgres_reasoning_provenance`; the previous
+  formats upgrade in place, and an older binary cannot open an upgraded store.
+  [Executions](specs/protocol/executions/README.md#submit-and-return-native-output)
 
 ### Added
 

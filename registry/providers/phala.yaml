@@ -77,13 +77,13 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-14T05:57:20.310111018Z",
+        "checked_at": "2026-12-06T03:07:20.580104294Z",
         "scope": "public",
         "source_url": "https://inference.phala.com/v1/models"
       },
       "description": "FLUX.2 [klein] 4B is Black Forest Labs' compact text-to-image model, built for fast, high-quality image generation in a single small architecture.",
       "interfaces": [],
-      "name": "FLUX.2 klein 4B",
+      "name": "Black Forest Labs: FLUX.2 klein 4B",
       "provider_model_id": "black-forest-labs/flux.2-klein-4b",
       "status": "active",
       "sync": {
@@ -217,13 +217,13 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-14T05:57:20.310111018Z",
+        "checked_at": "2026-12-06T03:07:20.580104294Z",
         "scope": "public",
         "source_url": "https://inference.phala.com/v1/models"
       },
       "description": "Voxtral Small 24B is Mistral AI's speech understanding model, transcribing audio in many languages with strong accuracy on long and noisy recordings.",
       "interfaces": [],
-      "name": "Voxtral Small 24B",
+      "name": "Mistral: Voxtral Small 24B",
       "provider_model_id": "mistralai/voxtral-small-24b-2507",
       "status": "active",
       "sync": {
@@ -333,13 +333,13 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-14T05:57:20.310111018Z",
+        "checked_at": "2026-12-06T03:07:20.580104294Z",
         "scope": "public",
         "source_url": "https://inference.phala.com/v1/models"
       },
       "description": "Whisper large-v3 is OpenAI's speech recognition model, transcribing audio in nearly 100 languages into text.",
       "interfaces": [],
-      "name": "Whisper Large v3",
+      "name": "OpenAI: Whisper Large v3",
       "provider_model_id": "openai/whisper-large-v3",
       "status": "active",
       "sync": {
@@ -453,13 +453,33 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-14T05:57:20.310111018Z",
+        "checked_at": "2026-12-06T03:07:20.580104294Z",
+        "scope": "public",
+        "source_url": "https://inference.phala.com/v1/models"
+      },
+      "description": "Uncensored variant of Qwen4 35B A3B, built as a rank-1 refusal-direction adapter on the official weights. Refuses far less in English and Chinese while keeping the base model's capabilities, tool calling, and image input. Served with SGLang in a TDX-attested enclave, with a 262K-token context.",
+      "interfaces": [],
+      "name": "Phala: Qwen4 35B A3B Uncensored",
+      "provider_model_id": "phala/qwen4-35b-a3b-uncensored",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/description": "catalog",
+          "/name": "catalog",
+          "/status": "catalog"
+        },
+        "owner": "catalog"
+      }
+    },
+    {
+      "availability": {
+        "checked_at": "2026-12-06T03:07:20.580104294Z",
         "scope": "public",
         "source_url": "https://inference.phala.com/v1/models"
       },
       "description": "Qwen2.5 7B is the latest series of Qwen large language models. Qwen2.5 brings the following improvements upon Qwen2:\n\n- Significantly more knowledge and has greatly improved capabilities in coding and mathematics, thanks to our specialized expert models in these domains.\n\n- Significant improvements in instruction following, generating long texts (over 8K tokens), understanding structured data (e.g, tables), and generating structured outputs especially JSON. More resilient to the diversity of system prompts, enhancing role-play implementation and condition-setting for chatbots.\n\n- Long-context Support up to 128K tokens and can generate up to 8K tokens.\n\n- Multilingual support for over 29 languages, including Chinese, English, French, Spanish, Portuguese, German, Italian, Russian, Japanese, Korean, Vietnamese, Thai, Arabic, and more.\n\nUsage of this model is subject to [Tongyi Qianwen LICENSE AGREEMENT](https://huggingface.co/Qwen/Qwen1.5-110B-Chat/blob/main/LICENSE).",
       "interfaces": [],
-      "name": "Qwen2.5 7B Instruct",
+      "name": "Qwen: Qwen2.5 7B Instruct",
       "provider_model_id": "qwen/qwen-2.5-7b-instruct",
       "status": "active",
       "sync": {
@@ -621,6 +641,26 @@
       "interfaces": [],
       "name": "Qwen: Qwen3.8 27B",
       "provider_model_id": "qwen/qwen3.8-27b",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/description": "catalog",
+          "/name": "catalog",
+          "/status": "catalog"
+        },
+        "owner": "catalog"
+      }
+    },
+    {
+      "availability": {
+        "checked_at": "2026-12-06T03:07:20.580104294Z",
+        "scope": "public",
+        "source_url": "https://inference.phala.com/v1/models"
+      },
+      "description": "Qwen4-35B-A3B is an open-weight mixture-of-experts model from Alibaba Cloud with 35 billion total and 3 billion active parameters per token, with image input and optional reasoning. Served with SGLang in a TDX-attested enclave on NVIDIA Blackwell confidential computing, with a 262K-token context.",
+      "interfaces": [],
+      "name": "Qwen: Qwen4 35B A3B",
+      "provider_model_id": "qwen/qwen4-35b-a3b",
       "status": "active",
       "sync": {
         "field_owners": {

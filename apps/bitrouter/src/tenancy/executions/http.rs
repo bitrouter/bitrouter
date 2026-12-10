@@ -1,5 +1,5 @@
 //! The caller-addressed HTTP surface. Ordinary inference keeps its own wire.
-use std::{convert::Infallible, sync::Arc, time::Duration};
+use std::{collections::HashSet, convert::Infallible, sync::Arc, time::Duration};
 
 use axum::{
     Json,
@@ -23,7 +23,7 @@ use super::{
     claim::{self, Action, Disposition},
     identity::Fingerprint,
     output::OutputChannel,
-    projection,
+    projection, provenance,
     routing::{Selection, protocols},
     store::{self, Claim},
     wire,
@@ -359,6 +359,7 @@ async fn submit(
     {
         return Err(provider_side());
     }
+    let replayed = replayed_reasoning(&input);
     let execution = match service.admit_http_input(binding, &input, &inbound).await {
         Ok(execution) => execution,
         Err(error) => {
@@ -423,6 +424,14 @@ async fn submit(
     let finish = finished.clone().drop_guard();
     tasks.spawn_execution(async move {
         let _finish = finish;
+        // Origins are read when dispatch starts, after the producing turns
+        // this input replays have committed their receipts.
+        if let Some(digests) = replayed {
+            let index = reasoning_origins(&run_service, &owner, &digests).await;
+            if execution.set_reasoning_provenance(index).is_err() {
+                tracing::debug!(execution_id = %execution.id(), "reasoning provenance already loaded");
+            }
+        }
         if let Err(error) = crate::gateway::http::drive_named_execution(
             &execution, pipeline, headers, inbound, input,
         ).await {
@@ -800,9 +809,76 @@ fn openai_client_tool(kind: &str, args: &serde_json::Value) -> bool {
     }
 }
 
-/// A Responses reasoning item that names a stored `rs_…` ID without carrying
-/// its encrypted content would be hydrated from the upstream account, which
-/// can hold another tenant's reasoning.
+/// Digests of the encrypted content of every replayed Responses reasoning
+/// item, or `None` when the input replays none.
+fn replayed_reasoning(
+    input: &crate::gateway::pipeline::types::PipelineInput,
+) -> Option<HashSet<provenance::Digest>> {
+    use bitrouter_ai::types::{Content, NativeReasoning};
+    let crate::gateway::pipeline::types::PipelineInput::Generation(prompt) = input else {
+        return None;
+    };
+    let mut replayed = false;
+    let digests = prompt
+        .messages
+        .iter()
+        .flat_map(|message| &message.content)
+        .filter_map(|content| match content {
+            Content::Reasoning {
+                native: Some(NativeReasoning::Responses(item)),
+                ..
+            } => {
+                replayed = true;
+                bitrouter_protocol::conversion::encrypted_content(item)
+            }
+            _ => None,
+        })
+        .map(provenance::digest)
+        .collect();
+    replayed.then_some(digests)
+}
+
+/// Wait for this tenant's running producers of the replayed items, then read
+/// their recorded origins. A storage miss only drops reasoning items; it never
+/// refuses the submission.
+async fn reasoning_origins(
+    service: &Service,
+    owner: &Owner,
+    digests: &HashSet<provenance::Digest>,
+) -> provenance::Index {
+    provenance::settle(
+        &service.reasoning_in_flight,
+        &owner.installation,
+        &owner.tenant,
+        digests,
+        provenance::SETTLE_WAIT,
+    )
+    .await;
+    let read = async {
+        let _permit = service
+            .read_permit()
+            .map_err(|_| anyhow::anyhow!("no read permit"))?;
+        tokio::time::timeout(
+            MANAGEMENT_TIMEOUT,
+            provenance::lookup(
+                &service.db,
+                &owner.installation,
+                &owner.tenant,
+                digests,
+                Utc::now(),
+            ),
+        )
+        .await?
+        .map_err(anyhow::Error::from)
+    };
+    read.await.unwrap_or_else(|error| {
+        tracing::warn!(%error, "reasoning provenance unavailable; replayed reasoning is dropped");
+        provenance::Index::default()
+    })
+}
+
+/// An ID without inline text or encrypted content would load stored reasoning
+/// from the shared upstream account.
 fn stored_reasoning(
     protocol: bitrouter_ai::executions::Protocol,
     body: &serde_json::Value,
@@ -815,10 +891,8 @@ fn stored_reasoning(
                 items.iter().any(|item| {
                     item.get("type").and_then(serde_json::Value::as_str) == Some("reasoning")
                         && item.get("id").is_some_and(|id| !id.is_null())
-                        && !item
-                            .get("encrypted_content")
-                            .and_then(serde_json::Value::as_str)
-                            .is_some_and(|content| !content.is_empty())
+                        && !bitrouter_protocol::protocol::responses::has_inline_reasoning(item)
+                        && bitrouter_protocol::conversion::encrypted_content(item).is_none()
                 })
             })
 }

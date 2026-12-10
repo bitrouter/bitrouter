@@ -10,23 +10,30 @@ fn sql(s: impl Into<String>) -> Statement {
 }
 
 pub(super) async fn validate(db: &impl ConnectionTrait, serving: bool) -> Result<()> {
-    validate_selected(db, serving, None, false, false).await
+    validate_selected(db, serving, None, false, false, false).await
 }
 
 pub(super) async fn validate_legacy(db: &impl ConnectionTrait, serving: bool) -> Result<()> {
-    validate_selected(db, serving, None, true, true).await
+    validate_selected(db, serving, None, true, true, true).await
 }
 
 pub(super) async fn validate_pre_executions(
     db: &impl ConnectionTrait,
     serving: bool,
 ) -> Result<()> {
-    validate_selected(db, serving, None, false, true).await
+    validate_selected(db, serving, None, false, true, true).await
+}
+
+pub(super) async fn validate_pre_provenance(
+    db: &impl ConnectionTrait,
+    serving: bool,
+) -> Result<()> {
+    validate_selected(db, serving, None, false, false, true).await
 }
 
 /// Validate the exact current objects used by an independent receipt/authority reader.
 pub(super) async fn validate_tables(db: &impl ConnectionTrait, tables: &[&str]) -> Result<()> {
-    validate_selected(db, false, Some(tables), false, false).await
+    validate_selected(db, false, Some(tables), false, false, false).await
 }
 
 async fn validate_selected(
@@ -35,6 +42,7 @@ async fn validate_selected(
     selected: Option<&[&str]>,
     legacy: bool,
     pre_executions: bool,
+    pre_provenance: bool,
 ) -> Result<()> {
     ensure!(
         db.get_database_backend() == DatabaseBackend::Sqlite,
@@ -62,7 +70,10 @@ async fn validate_selected(
             | ["CREATE", "INDEX", name, "ON", table, ..] => ("index", *name, *table),
             _ => anyhow::bail!("invalid compiled SQLite schema declaration"),
         };
-        if pre_executions && table.trim_matches('"') == super::migration::named_executions::TABLE {
+        if (pre_executions && table.trim_matches('"') == super::migration::named_executions::TABLE)
+            || (pre_provenance
+                && table.trim_matches('"') == super::migration::reasoning_provenance::TABLE)
+        {
             continue;
         }
         if selected.is_some_and(|tables| !tables.contains(&table.trim_matches('"'))) {
@@ -182,7 +193,14 @@ async fn validate_selected(
         }
     }
     ensure!(expected.is_empty(), "incomplete migration catalog");
-    super::current_schema::validate_sqlite_metadata(db, selected, legacy, pre_executions).await?;
+    super::current_schema::validate_sqlite_metadata(
+        db,
+        selected,
+        legacy,
+        pre_executions,
+        pre_provenance,
+    )
+    .await?;
     require_active_format(db).await
 }
 

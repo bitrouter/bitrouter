@@ -195,63 +195,63 @@
       }
     },
     {
+      "availability": {
+        "checked_at": "2026-11-14T05:57:20.977916937Z",
+        "scope": "public",
+        "source_url": "https://api.baiduqianfan.ai/v1/models"
+      },
+      "description": "ERNIE 5.5 Flash Preview is the latest foundation model in the ERNIE family, with comprehensive improvements in coding, agentic capabilities, knowledge work, and deep research. It has 280 billion total parameters, activates 14 billion parameters per token, and supports a context window of 1 million tokens. Its new architecture combines strong model capabilities with efficient inference, delivering generation speeds of more than 200 tokens per second.",
+      "interfaces": [],
+      "name": "Baidu: ERNIE-5.5-Flash-Preview",
       "provider_model_id": "ernie-5.5-flash-preview",
-      "interfaces": [],
+      "status": "active",
       "sync": {
-        "owner": "catalog",
         "field_owners": {
           "/description": "catalog",
           "/name": "catalog",
           "/status": "catalog"
-        }
-      },
-      "description": "ERNIE 5.5 Flash Preview is the latest foundation model in the ERNIE family, with comprehensive improvements in coding, agentic capabilities, knowledge work, and deep research. It has 280 billion total parameters, activates 14 billion parameters per token, and supports a context window of 1 million tokens. Its new architecture combines strong model capabilities with efficient inference, delivering generation speeds of more than 200 tokens per second.",
-      "name": "Baidu: ERNIE-5.5-Flash-Preview",
-      "status": "active",
-      "availability": {
-        "source_url": "https://api.baiduqianfan.ai/v1/models",
-        "checked_at": "2026-11-14T05:57:20.977916937Z",
-        "scope": "public"
+        },
+        "owner": "catalog"
       }
     },
     {
+      "availability": {
+        "checked_at": "2026-11-14T05:57:20.977916937Z",
+        "scope": "public",
+        "source_url": "https://api.baiduqianfan.ai/v1/models"
+      },
+      "description": "ERNIE 5.5 Flash Preview is the latest foundation model in the ERNIE family, with comprehensive improvements in coding, agentic capabilities, knowledge work, and deep research. It has 280 billion total parameters, activates 14 billion parameters per token, and supports a context window of 1 million tokens. Its new architecture combines strong model capabilities with efficient inference, delivering generation speeds of more than 200 tokens per second.",
+      "interfaces": [],
+      "name": "Baidu: ERNIE-5.5-Flash-Preview",
       "provider_model_id": "ernie-5.5-flash-preview-intl",
-      "interfaces": [],
+      "status": "active",
       "sync": {
-        "owner": "catalog",
         "field_owners": {
           "/description": "catalog",
           "/name": "catalog",
           "/status": "catalog"
-        }
-      },
-      "description": "ERNIE 5.5 Flash Preview is the latest foundation model in the ERNIE family, with comprehensive improvements in coding, agentic capabilities, knowledge work, and deep research. It has 280 billion total parameters, activates 14 billion parameters per token, and supports a context window of 1 million tokens. Its new architecture combines strong model capabilities with efficient inference, delivering generation speeds of more than 200 tokens per second.",
-      "name": "Baidu: ERNIE-5.5-Flash-Preview",
-      "status": "active",
-      "availability": {
-        "source_url": "https://api.baiduqianfan.ai/v1/models",
-        "checked_at": "2026-11-14T05:57:20.977916937Z",
-        "scope": "public"
+        },
+        "owner": "catalog"
       }
     },
     {
-      "provider_model_id": "ernie-light-dt-1.0-intl",
-      "interfaces": [],
-      "sync": {
-        "owner": "catalog",
-        "field_owners": {
-          "/description": "catalog",
-          "/name": "catalog",
-          "/status": "catalog"
-        }
+      "availability": {
+        "checked_at": "2026-11-14T05:57:20.977916937Z",
+        "scope": "public",
+        "source_url": "https://api.baiduqianfan.ai/v1/models"
       },
       "description": "ERNIE-Light-DT-1.0 is based on open-source GLM models and includes research findings from Baidu Search's Lightning large model. It features Baidu Sparse Attention (BSA), a unique sparse attention mechanism developed by Baidu ERNIE. By using feedback-driven history compression, it improves the storage and indexing of historical information. This significantly reduces KV cache storage and computational costs while maintaining model performance. As a result, it allows for longer context windows at a lower cost.",
+      "interfaces": [],
       "name": "Baidu: ERNIE-Light-DT-1.0",
+      "provider_model_id": "ernie-light-dt-1.0-intl",
       "status": "active",
-      "availability": {
-        "source_url": "https://api.baiduqianfan.ai/v1/models",
-        "checked_at": "2026-11-14T05:57:20.977916937Z",
-        "scope": "public"
+      "sync": {
+        "field_owners": {
+          "/description": "catalog",
+          "/name": "catalog",
+          "/status": "catalog"
+        },
+        "owner": "catalog"
       }
     },
     {
@@ -386,6 +386,26 @@
     },
     {
       "availability": {
+        "checked_at": "2026-12-10T15:18:49.421391927Z",
+        "scope": "public",
+        "source_url": "https://api.baiduqianfan.ai/v1/models"
+      },
+      "description": "GLM-5.4 is Z.ai's flagship multimodal model built on the Loop Transformer architecture. This endpoint accepts text, images, and video and returns text, with a 1M-token context window and up to 128K output tokens.",
+      "interfaces": [],
+      "name": "GLM-5.4-Intl",
+      "provider_model_id": "glm-5.4-intl",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/description": "catalog",
+          "/name": "catalog",
+          "/status": "catalog"
+        },
+        "owner": "catalog"
+      }
+    },
+    {
+      "availability": {
         "checked_at": "2026-11-02T11:27:10.239472Z",
         "scope": "public",
         "source_url": "https://api.baiduqianfan.ai/v1/models"
@@ -474,6 +494,26 @@
       "interfaces": [],
       "name": "Baidu Qianfan: Qianfan-OCR-Fast",
       "provider_model_id": "qianfan-ocr-fast",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/description": "catalog",
+          "/name": "catalog",
+          "/status": "catalog"
+        },
+        "owner": "catalog"
+      }
+    },
+    {
+      "availability": {
+        "checked_at": "2026-12-10T10:16:41.987270939Z",
+        "scope": "public",
+        "source_url": "https://api.baiduqianfan.ai/v1/models"
+      },
+      "description": "Unlimited-SVG is a multimodal model that redraws any image as a structured, editable SVG using just 0.5B activated parameters. Generating a complete SVG for a complex image often exceeds 10,000 tokens—a long-context regime where large models quickly become slow and prohibitive. Built on DeepSeek-OCR, Unlimited SVG breaks this bottleneck from both ends. On the input side, DeepEncoder compresses an entire 2048 × 2048 image into just 1024 vision tokens while preserving fine details such as small text, thin strokes, and exact spatial coordinates—dramatically shrinking the visual prefix before decoding even begins. On the decoding side, its mixture-of-experts (MoE) architecture activates only ~0.5B parameters per token. Minimal visual prefix meets sparse active compute: Unlimited SVG sustains real-time generation well past 10,000 tokens—making long-horizon, complex SVG conversion practical on a compact, locally deployable model rather than relying on heavy frontier APIs.",
+      "interfaces": [],
+      "name": "Baidu: Unlimited-SVG",
+      "provider_model_id": "unlimited-svg-intl",
       "status": "active",
       "sync": {
         "field_owners": {
