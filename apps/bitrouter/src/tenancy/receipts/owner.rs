@@ -31,6 +31,8 @@ pub(in crate::tenancy) struct NamedLifecycle {
     pub output: Mutex<NamedOutput>,
     /// The first classified cause of a failure, before its terminal is prepared.
     pub cause: std::sync::OnceLock<NamedCause>,
+    /// Reasoning items completed attempts produced, recorded with the terminal.
+    pub reasoning: std::sync::OnceLock<Vec<crate::tenancy::executions::provenance::Produced>>,
 }
 
 #[derive(Default)]
@@ -733,7 +735,8 @@ impl Owner {
             .snapshot()
             .map_err(|_| anyhow::anyhow!("auxiliary producers remain live"))?;
         let auxiliary_unclean = auxiliary.unclean();
-        let frozen = self.journal.settled().await?;
+        let mut frozen = self.journal.settled().await?;
+        let reasoning = std::mem::take(&mut frozen.reasoning);
         self.journal.technical.freeze();
         anyhow::ensure!(
             frozen.belongs_to_identity(&self.identity.installation, &self.identity.execution),
@@ -897,6 +900,10 @@ impl Owner {
                 .terminal_at
                 .set(terminal_at)
                 .map_err(|_| anyhow::anyhow!("named terminal already prepared"))?;
+            lifecycle
+                .reasoning
+                .set(reasoning)
+                .map_err(|_| anyhow::anyhow!("named reasoning already prepared"))?;
         }
         *phase = Phase::Prepared(candidate.clone());
         Ok(candidate)

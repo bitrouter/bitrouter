@@ -194,6 +194,24 @@ For example, send the following body to `PUT /v1beta/executions/ex_781` with
   `encrypted_content`, which the provider would hydrate from stored state.
   These IDs resolve in the shared upstream account. The error message is the
   one for provider-executed tools.
+- A Responses input `reasoning` item is replayed only to the upstream
+  credential that produced it. Only the organization that produced its
+  `encrypted_content` can decrypt it, and another one refuses the whole request.
+  When an attempt ends with a validated successful terminal, Core records the
+  SHA-256 of each non-empty `encrypted_content` in its Responses output items,
+  with that attempt's credential and credential version, in the transaction that
+  commits the receipt. A failed, cancelled or unknown attempt records nothing.
+  A record is scoped to the receipt's tenant and proves a replay for 30 days;
+  expired records are removed as later receipts commit. Before each attempt to
+  a Responses target, Core forwards a replayed item verbatim when its record
+  names that attempt's credential at the same version. Otherwise it drops the
+  item and removes the item IDs of the assistant items that follow it up to
+  the next `reasoning` item or non-assistant item, because the provider pairs
+  those IDs with the dropped item. A dropped item is logged in Core's
+  diagnostics, never refuses the submission and does not appear in the receipt.
+  An ordered fallback to another credential therefore drops an item that the
+  first target forwarded. Other protocols refuse a replayed Responses item as
+  before. The request identity uses the submitted body.
 - Core forwards only these Messages `anthropic-beta` values:
   `interleaved-thinking-2025-05-14`, `fine-grained-tool-streaming-2025-05-14`,
   `token-efficient-tools-2025-02-19`, `output-128k-2025-02-19`,
@@ -644,4 +662,4 @@ error status nor a missing terminal event grants permission to submit a second I
 
 Project ID: `executions`
 
-Coverage: [native transport extraction and recovery](../../../apps/bitrouter/src/gateway/pipeline/executor/executions/tests.rs), [HTTP SDK contract](../../../crates/bitrouter-sdk/tests/executions_http.rs), [admission fingerprint compatibility](../../../apps/bitrouter/src/tenancy/executions/wire.rs), [gateway delivery and restart recovery](../../../apps/bitrouter/src/tenancy/tests/execution/receipts/named.rs), [output and failure evidence with pre-upgrade recovery](../../../apps/bitrouter/src/tenancy/tests/execution/receipts/named/attribution.rs), [forwarded client tools](../../../apps/bitrouter/src/tenancy/tests/execution/receipts/named/tools.rs), [beta.3 usage counts](../../../apps/bitrouter/src/tenancy/tests/execution/receipts/named/usage.rs), [usage count consistency](../../../apps/bitrouter/src/tenancy/executions/projection.rs), [caller cancel](../../../apps/bitrouter/src/tenancy/tests/execution/receipts/named/cancel.rs), [delegated recovery by an audit reader](../../../apps/bitrouter/src/tenancy/tests/execution/receipts/named/delegated.rs), and [a Control-published singleton target](../../../apps/bitrouter/src/tenancy/tests/resources/pinned_attribution.rs).
+Coverage: [native transport extraction and recovery](../../../apps/bitrouter/src/gateway/pipeline/executor/executions/tests.rs), [HTTP SDK contract](../../../crates/bitrouter-sdk/tests/executions_http.rs), [admission fingerprint compatibility](../../../apps/bitrouter/src/tenancy/executions/wire.rs), [gateway delivery and restart recovery](../../../apps/bitrouter/src/tenancy/tests/execution/receipts/named.rs), [output and failure evidence with pre-upgrade recovery](../../../apps/bitrouter/src/tenancy/tests/execution/receipts/named/attribution.rs), [forwarded client tools](../../../apps/bitrouter/src/tenancy/tests/execution/receipts/named/tools.rs), [reasoning replay to its producing credential](../../../apps/bitrouter/src/tenancy/tests/execution/receipts/named/reasoning.rs), [reasoning provenance storage and per-target projection](../../../apps/bitrouter/src/tenancy/executions/provenance/tests.rs), [beta.3 usage counts](../../../apps/bitrouter/src/tenancy/tests/execution/receipts/named/usage.rs), [usage count consistency](../../../apps/bitrouter/src/tenancy/executions/projection.rs), [caller cancel](../../../apps/bitrouter/src/tenancy/tests/execution/receipts/named/cancel.rs), [delegated recovery by an audit reader](../../../apps/bitrouter/src/tenancy/tests/execution/receipts/named/delegated.rs), and [a Control-published singleton target](../../../apps/bitrouter/src/tenancy/tests/resources/pinned_attribution.rs).

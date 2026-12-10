@@ -2473,7 +2473,8 @@ impl Pipeline {
         let assessment = super::executor::tenancy::prepare_google_chat(target, ctx)
             .await
             .and_then(|google| {
-                if google {
+                // Replayed reasoning is checked against this target's credential.
+                if google || super::executor::tenancy::checks_reasoning_origin(target, ctx) {
                     self.executor.preflight_managed(target, prompt, stream, ctx)
                 } else {
                     self.executor.preflight(target, prompt, stream)

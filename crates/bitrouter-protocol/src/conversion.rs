@@ -8,9 +8,39 @@ use crate::conversion_report::{
 };
 use crate::error::{ModelError, Result};
 use bitrouter_ai::types::{
-    ApiProtocol, Content, Prompt, ResponseFormat, Role, Tool, ToolChoice, ToolResultContentPart,
-    ToolResultOutput, provider_namespace,
+    ApiProtocol, Content, NativeReasoning, Prompt, ResponseFormat, Role, Tool, ToolChoice,
+    ToolResultContentPart, ToolResultOutput, provider_namespace,
 };
+
+/// Responses reasoning items whose replay to one selected target the caller
+/// proved, keyed by their non-empty `encrypted_content`. Only the producing
+/// upstream credential can decrypt that content, so the proof is that this
+/// target uses the credential that produced it. An empty set proves nothing.
+#[derive(Clone, Default)]
+pub struct ReasoningReplay {
+    proven: HashSet<String>,
+}
+
+impl ReasoningReplay {
+    /// Record that `encrypted_content` came from the selected target's credential.
+    pub fn prove(&mut self, encrypted_content: String) {
+        self.proven.insert(encrypted_content);
+    }
+
+    /// Whether this retained Responses item carries proven encrypted content.
+    pub fn covers(&self, native: &NativeReasoning) -> bool {
+        let NativeReasoning::Responses(item) = native;
+        item.get("type").and_then(serde_json::Value::as_str) == Some("reasoning")
+            && encrypted_content(item).is_some_and(|content| self.proven.contains(content))
+    }
+}
+
+/// The non-empty `encrypted_content` of a Responses reasoning item.
+pub fn encrypted_content(item: &serde_json::Value) -> Option<&str> {
+    item.get("encrypted_content")
+        .and_then(serde_json::Value::as_str)
+        .filter(|content| !content.is_empty())
+}
 
 /// Gateway admission and diagnostic construction for public conversion reports.
 pub trait ReportAdmission {
@@ -230,6 +260,16 @@ pub(crate) fn function_tool_selection<'a>(
 /// resolving credentials. Passing these rules is not a replay-authority proof
 /// or a certification of remaining codec or schema/model behavior.
 pub fn request_admission(prompt: &Prompt, protocol: &ApiProtocol) -> ConversionReport {
+    request_admission_with(prompt, protocol, &ReasoningReplay::default())
+}
+
+/// [`request_admission`] for a target to which `replay` proves the listed
+/// Responses reasoning items may be sent verbatim.
+pub fn request_admission_with(
+    prompt: &Prompt,
+    protocol: &ApiProtocol,
+    replay: &ReasoningReplay,
+) -> ConversionReport {
     let mut report = ConversionReport::default();
     if *protocol == ApiProtocol::Decisions {
         report.push_projection(
@@ -410,9 +450,16 @@ pub fn request_admission(prompt: &Prompt, protocol: &ApiProtocol) -> ConversionR
                 continue;
             }
             if let Content::Reasoning {
-                native: Some(_), ..
+                native: Some(native),
+                ..
             } = content
             {
+                if *protocol == ApiProtocol::Responses
+                    && entry.role == Role::Assistant
+                    && replay.covers(native)
+                {
+                    continue;
+                }
                 let (reason, effect) = match protocol {
                     ApiProtocol::Responses => (
                         ConversionReason::NativeReasoningAuthorityUnproven,

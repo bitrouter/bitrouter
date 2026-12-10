@@ -26,7 +26,9 @@ pub(super) async fn load(
         .context("archive format ledger missing")?;
     let current = matches!(
         format.try_get::<String>("", "version")?.as_str(),
-        crate::db::store_format::GATEWAY_SQLITE | crate::db::store_format::PRE_EXECUTIONS_SQLITE
+        crate::db::store_format::GATEWAY_SQLITE
+            | crate::db::store_format::PRE_PROVENANCE_SQLITE
+            | crate::db::store_format::PRE_EXECUTIONS_SQLITE
     );
     load_contents(db, budget, current).await
 }

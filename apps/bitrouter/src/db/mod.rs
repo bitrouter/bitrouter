@@ -209,6 +209,15 @@ async fn connect_inner(
                     ))
                 })?;
         }
+        if state == store_format::State::PreProvenance {
+            current_schema::validate_pre_provenance(&db)
+                .await
+                .map_err(|error| {
+                    BitrouterError::bad_request(format!(
+                        "validating pre-provenance gateway database: {error}"
+                    ))
+                })?;
+        }
         if state == store_format::State::Legacy {
             current_schema::validate_legacy(&db)
                 .await

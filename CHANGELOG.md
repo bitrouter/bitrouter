@@ -67,6 +67,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   clamped. Beta.2 requests are refused, and strict beta.2 readers cannot
   decode beta.3 receipts, so upgrade clients and the gateway together. Stored executions and their IDs carry over.
   [Executions](specs/protocol/executions/README.md#usage-counts)
+- **Executions replay reasoning to its producing credential.** A stateless
+  Codex turn that replays encrypted Responses `reasoning` items no longer fails
+  after admission. Core records which upstream credential produced each
+  encrypted reasoning item when a successful attempt's receipt commits, for 30
+  days and per tenant. It forwards a replayed item verbatim to that credential
+  and drops it, with the item IDs paired with it, for any other target, instead
+  of failing the execution. The receipt and the request identity are unchanged.
+  The SQLite and PostgreSQL store formats move to
+  `m20261209_000013_gateway_sqlite_reasoning_provenance` and
+  `m20261209_000014_gateway_postgres_reasoning_provenance`; the previous
+  formats upgrade in place, and an older binary cannot open an upgraded store.
+  [Executions](specs/protocol/executions/README.md#submit-and-return-native-output)
 
 ### Added
 

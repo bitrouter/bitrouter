@@ -111,6 +111,7 @@ pub(crate) struct TenantExecution {
     observation: std::sync::OnceLock<Arc<super::eval::observation::RequiredObservation>>,
     receipt: std::sync::OnceLock<Arc<super::receipts::owner::Owner>>,
     named_output: std::sync::OnceLock<Arc<super::executions::output::OutputChannel>>,
+    reasoning_provenance: std::sync::OnceLock<super::executions::provenance::Index>,
     receipt_ticket: std::sync::OnceLock<lifecycle::AdmissionTicket>,
 }
 
@@ -681,6 +682,7 @@ impl Service {
             observation: std::sync::OnceLock::new(),
             receipt: std::sync::OnceLock::new(),
             named_output: std::sync::OnceLock::new(),
+            reasoning_provenance: std::sync::OnceLock::new(),
             receipt_ticket: std::sync::OnceLock::new(),
         });
         execution
@@ -848,6 +850,31 @@ impl TenantExecution {
 
     pub(crate) fn named_output(&self) -> Option<&Arc<super::executions::output::OutputChannel>> {
         self.named_output.get()
+    }
+
+    /// Set before dispatch when the submission replays Responses reasoning.
+    pub(in crate::tenancy) fn set_reasoning_provenance(
+        &self,
+        index: super::executions::provenance::Index,
+    ) -> Result<(), ErrorCode> {
+        self.reasoning_provenance
+            .set(index)
+            .map_err(|_| ErrorCode::CapabilityMismatch)
+    }
+
+    /// Recorded origins of the replayed reasoning, when dispatch must check them.
+    pub(crate) fn reasoning_provenance(&self) -> Option<&super::executions::provenance::Index> {
+        self.reasoning_provenance.get()
+    }
+
+    /// The upstream credential a send to `target` would use, as receipts name it.
+    pub(crate) fn reasoning_origin(
+        &self,
+        target: &RoutingTarget,
+    ) -> Result<super::executions::provenance::Origin, ErrorCode> {
+        let stamp = super::receipts::journal::TargetStamp::for_execution(self, target)
+            .map_err(super::receipts::journal_error)?;
+        Ok(super::executions::provenance::Origin::of(stamp.target()))
     }
 
     /// Persist the actual armed attempts of a caller-addressed execution.

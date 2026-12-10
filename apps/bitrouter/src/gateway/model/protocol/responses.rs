@@ -13,7 +13,28 @@ pub struct ResponsesTransport;
 
 shared_adapter!(
     ResponsesAdapter,
-    bitrouter_protocol::protocol::responses::ResponsesAdapter
+    bitrouter_protocol::protocol::responses::ResponsesAdapter,
+    fn render_request_with(
+        &self,
+        prompt: &bitrouter_ai::types::Prompt,
+        _target: &ModelTarget,
+        replay: &bitrouter_protocol::conversion::ReasoningReplay,
+    ) -> Result<serde_json::Value> {
+        bitrouter_protocol::protocol::responses::ResponsesAdapter
+            .render_request_with(prompt, replay)
+            .map_err(Into::into)
+    },
+    fn admission_with(
+        &self,
+        prompt: &bitrouter_ai::types::Prompt,
+        replay: &bitrouter_protocol::conversion::ReasoningReplay,
+    ) -> bitrouter_protocol::conversion_report::ConversionReport {
+        bitrouter_protocol::conversion::request_admission_with(
+            prompt,
+            &ApiProtocol::Responses,
+            replay,
+        )
+    }
 );
 
 #[async_trait]

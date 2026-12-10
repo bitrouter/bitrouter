@@ -152,6 +152,43 @@ pub(super) fn model_target(
     }
 }
 
+/// Whether dispatch to `target` checks replayed reasoning against its origin.
+pub(crate) fn checks_reasoning_origin(target: &RoutingTarget, ctx: &PipelineContext) -> bool {
+    target.api_protocol == bitrouter_ai::types::ApiProtocol::Responses
+        && execution(ctx).is_some_and(|execution| execution.reasoning_provenance().is_some())
+}
+
+/// Keep each replayed Responses reasoning item that this target's credential
+/// produced, proven for verbatim replay, and drop every other one. Other
+/// targets and executions are unchanged.
+pub(super) fn reasoning_replay(
+    target: &RoutingTarget,
+    ctx: &PipelineContext,
+    prompt: &mut bitrouter_ai::types::Prompt,
+) -> Result<bitrouter_protocol::conversion::ReasoningReplay> {
+    let execution = execution(ctx).filter(|_| checks_reasoning_origin(target, ctx));
+    let Some((execution, index)) = execution
+        .as_ref()
+        .and_then(|execution| Some((execution, execution.reasoning_provenance()?)))
+    else {
+        return Ok(Default::default());
+    };
+    let origin = execution
+        .reasoning_origin(target)
+        .map_err(|code| execution.reject(code))?;
+    let (replay, dropped) = crate::tenancy::executions::provenance::project(prompt, index, &origin);
+    if dropped > 0 {
+        tracing::info!(
+            target: "bitrouter::reasoning_provenance",
+            execution_id = %execution.id(),
+            provider = %target.provider_name,
+            dropped,
+            "dropped replayed reasoning that this target's credential did not produce"
+        );
+    }
+    Ok(replay)
+}
+
 pub(super) fn legacy_routing(ctx: &PipelineContext) -> bool {
     execution(ctx).is_some_and(|execution| !execution.profiled())
 }

@@ -117,6 +117,9 @@ impl TargetStamp {
     pub(crate) fn credential(&self) -> &ResourceRef {
         &self.credential
     }
+    pub(crate) fn target(&self) -> &Target {
+        &self.target
+    }
     pub(crate) fn matches(&self, other: &Self) -> bool {
         self.owner == other.owner
             && self.route == other.route
@@ -221,6 +224,8 @@ struct Entry {
     finish: Option<FinishReason>,
     live: bool,
     ordinal: Option<u16>,
+    /// Encrypted reasoning items this attempt produced, recorded only if it completes.
+    reasoning: std::collections::BTreeSet<crate::tenancy::executions::provenance::Digest>,
 }
 
 // Ordinary executions retain their inline eight slots. Extended allocation is
@@ -274,6 +279,8 @@ pub(crate) struct Frozen {
     pub(crate) finishes: Vec<Option<FinishReason>>,
     pub(crate) candidate_ordinals: Vec<Option<u16>>,
     pub(crate) usage_evidence: super::usage_evidence::Snapshot,
+    /// Reasoning items produced by completed attempts, with their credentials.
+    pub(crate) reasoning: Vec<crate::tenancy::executions::provenance::Produced>,
 }
 
 /// Evidence for the existing fallback classifier, never permission to retry.
@@ -407,6 +414,7 @@ impl Journal {
             finish: None,
             live: true,
             ordinal: stamp.ordinal,
+            reasoning: std::collections::BTreeSet::new(),
         });
         Ok(AttemptPermit {
             operational: None,
@@ -539,9 +547,19 @@ impl Journal {
         let mut statuses = Vec::with_capacity(entries.len());
         let mut finishes = Vec::with_capacity(entries.len());
         let mut candidate_ordinals = Vec::with_capacity(entries.len());
+        let mut reasoning = Vec::new();
         let mut dispatch = DispatchState::NotStarted;
         for entry in entries {
             let outcome = outcome(entry.phase)?;
+            if outcome == Outcome::Completed {
+                let origin = crate::tenancy::executions::provenance::Origin::of(&entry.target);
+                reasoning.extend(entry.reasoning.iter().map(|digest| {
+                    crate::tenancy::executions::provenance::Produced {
+                        digest: *digest,
+                        origin: origin.clone(),
+                    }
+                }));
+            }
             dispatch = if outcome == Outcome::Unknown || dispatch == DispatchState::Unknown {
                 DispatchState::Unknown
             } else {
@@ -593,6 +611,7 @@ impl Journal {
             finishes,
             candidate_ordinals,
             usage_evidence,
+            reasoning,
         })
     }
 }
@@ -752,6 +771,18 @@ impl AttemptPermit {
         self.edit(|entry| {
             if !entry.terminal_observed {
                 entry.finish = finish;
+            }
+            Ok(())
+        })
+    }
+
+    /// Record an encrypted reasoning item from an original provider payload.
+    /// It becomes provenance only if this attempt completes.
+    pub(crate) fn observe_reasoning(&mut self, encrypted_content: &str) -> Result<(), Error> {
+        let digest = crate::tenancy::executions::provenance::digest(encrypted_content);
+        self.edit(|entry| {
+            if entry.reasoning.len() < crate::tenancy::executions::provenance::MAX_PER_ATTEMPT {
+                entry.reasoning.insert(digest);
             }
             Ok(())
         })
