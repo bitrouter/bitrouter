@@ -20748,8 +20748,25 @@
               "scope": "public",
               "source_url": "https://opencode.ai/zen/v1/models"
             },
+            "canonical_id": "google/gemini-4-carbon",
             "description": "Google's most capable reasoning model for complex software engineering, deep math and science, high factual accuracy, and long-horizon autonomous agents",
-            "interfaces": [],
+            "interfaces": [
+              {
+                "operation": "generation",
+                "pricing": {
+                  "currency": "USD",
+                  "input_tokens": {
+                    "cache_read": 0.2,
+                    "no_cache": 4
+                  },
+                  "kind": "token",
+                  "output_tokens": {
+                    "text": 20
+                  }
+                },
+                "protocol": "chat_completions"
+              }
+            ],
             "name": "Gemini 4 Carbon",
             "provider_model_id": "gemini-4-carbon",
             "status": "active"
@@ -26432,6 +26449,18 @@
                 "output_modalities": [
                   "text"
                 ],
+                "pricing": {
+                  "currency": "USD",
+                  "input_tokens": {
+                    "cache_read": 0.2,
+                    "cache_write": 0.375,
+                    "no_cache": 4
+                  },
+                  "kind": "token",
+                  "output_tokens": {
+                    "text": 20
+                  }
+                },
                 "protocol": "chat_completions"
               }
             ],

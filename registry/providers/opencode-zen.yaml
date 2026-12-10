@@ -760,7 +760,24 @@
     },
     {
       "provider_model_id": "gemini-4-carbon",
-      "interfaces": [],
+      "canonical_id": "google/gemini-4-carbon",
+      "interfaces": [
+        {
+          "operation": "generation",
+          "pricing": {
+            "currency": "USD",
+            "input_tokens": {
+              "cache_read": 0.2,
+              "no_cache": 4
+            },
+            "kind": "token",
+            "output_tokens": {
+              "text": 20
+            }
+          },
+          "protocol": "chat_completions"
+        }
+      ],
       "sync": {
         "owner": "catalog",
         "field_owners": {

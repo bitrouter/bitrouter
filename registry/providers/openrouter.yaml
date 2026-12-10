@@ -7269,7 +7269,19 @@
           "output_modalities": [
             "text"
           ],
-          "protocol": "chat_completions"
+          "protocol": "chat_completions",
+          "pricing": {
+            "currency": "USD",
+            "input_tokens": {
+              "cache_read": 0.2,
+              "cache_write": 0.375,
+              "no_cache": 4
+            },
+            "kind": "token",
+            "output_tokens": {
+              "text": 20
+            }
+          }
         }
       ],
       "model_types": [
