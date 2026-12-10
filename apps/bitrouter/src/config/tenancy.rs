@@ -6,7 +6,7 @@ pub mod catalog;
 use anyhow::{Result, ensure};
 use bitrouter_ai::control::ControlScope;
 use serde::Deserialize;
-use std::path::PathBuf;
+use std::{collections::BTreeMap, path::PathBuf};
 
 fn valid_env_name(name: &str) -> bool {
     !name.is_empty()
@@ -43,6 +43,10 @@ pub struct TenancyConfig {
     /// Exact HTTP(S) origins allowed for tenant-managed routes. Empty keeps
     /// route provisioning operator-only; installation operators remain trusted.
     pub resource_origins: Vec<String>,
+    /// Environment variables that operator-pool upstream credentials may name
+    /// with `secret_env`, each with the upstream origins its value may reach.
+    /// Core reads a value for each send and never stores or returns it.
+    pub secret_env: BTreeMap<String, SecretEnvConfig>,
     /// Maximum time for submission body upload and execution admission.
     #[serde(default = "default_submission_timeout")]
     pub submission_timeout_secs: u64,
@@ -58,6 +62,39 @@ pub struct TenancyConfig {
     /// that does not read is not counted. Omitted, no floor applies.
     #[schemars(range(min = 1, max = 31536000))]
     pub progress_floor_secs: Option<u64>,
+}
+
+/// Where the value of one operator environment variable may be sent.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SecretEnvConfig {
+    /// Exact HTTP(S) origins of the upstreams that may receive this secret,
+    /// from 1 through 256. A route target elsewhere cannot use it.
+    pub origins: Vec<String>,
+}
+
+/// Normalize one exact HTTP(S) origin: no userinfo, path, query, fragment or
+/// wildcard. A trailing slash is accepted.
+pub(crate) fn exact_origin(origin: &str) -> Result<String> {
+    let url = url::Url::parse(origin)?;
+    ensure!(
+        matches!(url.scheme(), "http" | "https")
+            && url.host_str().is_some()
+            && url.username().is_empty()
+            && url.password().is_none()
+            && url.query().is_none()
+            && url.fragment().is_none()
+            && matches!(url.path(), "" | "/")
+            && !origin.bytes().any(|byte| byte.is_ascii_whitespace())
+            && origin.split_once("://").is_some_and(|(_, authority)| {
+                !authority.contains(['@', '\\'])
+                    && authority
+                        .split_once('/')
+                        .is_none_or(|(_, path)| path.is_empty())
+            }),
+        "tenancy origin must be an exact HTTP(S) origin"
+    );
+    Ok(url.origin().ascii_serialization())
 }
 
 const fn default_submission_timeout() -> u64 {
@@ -79,6 +116,7 @@ impl Default for TenancyConfig {
             resource_import: None,
             wrapping_key_env: None,
             resource_origins: Vec::new(),
+            secret_env: BTreeMap::new(),
             submission_timeout_secs: default_submission_timeout(),
             execution_timeout_secs: None,
             stream_idle_timeout_secs: default_stream_idle_timeout(),
@@ -114,29 +152,12 @@ impl TenancyConfig {
         );
         let mut origins = std::collections::BTreeSet::new();
         for origin in &self.resource_origins {
-            let url = url::Url::parse(origin)?;
             ensure!(
-                matches!(url.scheme(), "http" | "https")
-                    && url.host_str().is_some()
-                    && url.username().is_empty()
-                    && url.password().is_none()
-                    && url.query().is_none()
-                    && url.fragment().is_none()
-                    && matches!(url.path(), "" | "/")
-                    && !origin.bytes().any(|byte| byte.is_ascii_whitespace())
-                    && origin.split_once("://").is_some_and(|(_, authority)| {
-                        !authority.contains(['@', '\\'])
-                            && authority
-                                .split_once('/')
-                                .is_none_or(|(_, path)| path.is_empty())
-                    }),
-                "tenancy resource origin must be an exact HTTP(S) origin"
-            );
-            ensure!(
-                origins.insert(url.origin().ascii_serialization()),
+                origins.insert(exact_origin(origin)?),
                 "duplicate tenancy resource origin"
             );
         }
+        self.validate_secret_env(config)?;
         ensure!(
             self.enabled || (self.resource_import.is_none() && self.wrapping_key_env.is_none()),
             "tenancy resource provisioning requires tenancy.enabled"
@@ -210,6 +231,46 @@ impl TenancyConfig {
                         .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)),
                 "invalid expected wrapping key digest"
             );
+        }
+        Ok(())
+    }
+
+    fn validate_secret_env(&self, config: &super::Config) -> Result<()> {
+        ensure!(
+            self.enabled || self.secret_env.is_empty(),
+            "tenancy secret_env requires tenancy.enabled"
+        );
+        ensure!(
+            self.secret_env.len() <= 256,
+            "too many tenancy secret_env names"
+        );
+        for (name, allowed) in &self.secret_env {
+            ensure!(valid_env_name(name), "invalid tenancy secret_env name");
+            // Process authority secrets never become provider credentials,
+            // under any spelling a case-insensitive environment would match.
+            ensure!(
+                !self
+                    .wrapping_key_env
+                    .as_deref()
+                    .is_some_and(|wrapping| wrapping.eq_ignore_ascii_case(name))
+                    && !config
+                        .control
+                        .credentials
+                        .iter()
+                        .any(|credential| credential.token_env.eq_ignore_ascii_case(name)),
+                "tenancy secret_env names a process authority secret"
+            );
+            ensure!(
+                (1..=256).contains(&allowed.origins.len()),
+                "tenancy secret_env requires 1 to 256 origins"
+            );
+            let mut origins = std::collections::BTreeSet::new();
+            for origin in &allowed.origins {
+                ensure!(
+                    origins.insert(exact_origin(origin)?),
+                    "duplicate tenancy secret_env origin"
+                );
+            }
         }
         Ok(())
     }
@@ -425,6 +486,50 @@ mod tests {
         settings.resource_origins = vec!["https://example.com".into()];
         settings.enabled = false;
         assert!(settings.validate(&config).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn secret_env_names_exact_origins_and_never_an_authority_secret() -> anyhow::Result<()> {
+        let config = crate::config::parse_resolved(
+            "tenancy:\n  enabled: true\n  wrapping_key_env: TENANCY_WRAP_KEY\n  secret_env:\n    ANTHROPIC_API_KEY: {origins: ['https://api.anthropic.com']}\nserver: {skip_auth: false}\ncontrol:\n  enabled: true\n  credentials:\n    - id: tenancy-operator\n      token_env: TEST_TENANCY_OPERATOR\n      scopes: [control:tenancy]\n",
+        )?;
+        assert_eq!(
+            config.tenancy.secret_env["ANTHROPIC_API_KEY"].origins,
+            ["https://api.anthropic.com"]
+        );
+        let allowed = |name: &str, origins: &[&str]| {
+            let mut settings = config.tenancy.clone();
+            settings.secret_env = [(
+                name.to_owned(),
+                super::SecretEnvConfig {
+                    origins: origins.iter().map(|origin| (*origin).to_owned()).collect(),
+                },
+            )]
+            .into();
+            settings.validate(&config).is_ok()
+        };
+        assert!(allowed("_PROVIDER_KEY", &["http://127.0.0.1:8000/"]));
+        for (name, origins) in [
+            ("1_LEADING_DIGIT", &["https://api.example.com"][..]),
+            ("HAS-DASH", &["https://api.example.com"]),
+            ("TENANCY_WRAP_KEY", &["https://api.example.com"]),
+            ("tenancy_wrap_key", &["https://api.example.com"]),
+            ("TEST_TENANCY_OPERATOR", &["https://api.example.com"]),
+            ("Test_Tenancy_Operator", &["https://api.example.com"]),
+            ("NO_ORIGIN", &[]),
+            ("PATH_ORIGIN", &["https://api.example.com/v1"]),
+            (
+                "TWICE",
+                &["https://api.example.com", "HTTPS://API.EXAMPLE.COM:443/"],
+            ),
+        ] {
+            assert!(!allowed(name, origins), "{name}");
+        }
+        let mut disabled = config.tenancy.clone();
+        disabled.enabled = false;
+        disabled.wrapping_key_env = None;
+        assert!(disabled.validate(&config).is_err());
         Ok(())
     }
 

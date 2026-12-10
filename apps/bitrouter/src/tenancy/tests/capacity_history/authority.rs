@@ -68,7 +68,7 @@ async fn put_credential(h: &Harness, input: &ResourcePut) -> Result<OperationRes
             installation_id: input.installation_id.clone(),
             operation_id: input.operation_id.clone(),
             expected_revision: input.expected_revision.clone(),
-            secret: secret.clone(),
+            source: bitrouter_ai::control::credentials::CredentialSource::Secret(secret.clone()),
         },
     )
     .await

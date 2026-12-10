@@ -200,14 +200,34 @@ may list up to 256 distinct HTTP(S) origins (for example,
 queries, fragments and duplicate normalized origins are rejected. This is a
 host-controlled allowlist, not a field in a tenant draft.
 
+To keep operator provider keys out of every Control client, list them in
+`tenancy.secret_env`, each with the exact origins its value may reach:
+
+```yaml
+tenancy:
+  secret_env:
+    ANTHROPIC_API_KEY:
+      origins: ["https://api.anthropic.com"]
+```
+
+An installation administrator then writes a pool upstream credential with
+`"secret_env": "ANTHROPIC_API_KEY"` in place of `"secret"`
+(`PUT /v1beta/control/pools/{pool}/upstream-credentials/{id}`) and binds its
+revision in pool routes as usual. Core reads the variable on each send and
+returns neither the name nor the value in any read. To rotate, change the
+variable and restart; the revision stays valid. Tenant credentials, unlisted
+names and routes to unlisted origins are refused, and a missing variable fails
+the execution before any send.
+
 `tenancy.resource_import` optionally imports an operator JSON resource manifest
 at startup; relative paths use the server process working directory. Set
 `tenancy.wrapping_key_env` to an environment variable holding a stable base64
 32-byte key. Import requires that key, and retained resources require the same
 key on later restarts even after removing the import path. These settings are
 restart-only. Never treat a replacement key as automatic rotation. The importer
-accepts explicit route/policy definitions, static API-key credential slots, and
-explicit Claude Code OAuth seeds pinned to the known Anthropic registration
+accepts explicit route/policy definitions, static API-key credential slots,
+operator-pool `environment_credential` slots under the same `tenancy.secret_env`
+rules, and explicit Claude Code OAuth seeds pinned to the known Anthropic registration
 under the [owned OAuth profile](../../../specs/behavior/tenancy/tenancy-auxiliary.md).
 Ambient credential backends and native request checks remain unsupported. Definitions
 are retained as authenticated ciphertext, and a changed definition requires a

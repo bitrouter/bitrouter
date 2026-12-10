@@ -121,11 +121,66 @@ reference.
 These paths are relative to `/v1beta/control`. Each request requires the
 `Bitrouter-Installation-Id` header. Writes also carry the installation, the
 exact `spec_version` and a caller-generated `operation_id` in the JSON body.
-PUT carries a write-only `secret` and a required nullable
-`expected_revision`. DELETE compares `expected_authority_revision`.
+PUT carries a required nullable `expected_revision` and exactly one source:
+a write-only `secret`, or `secret_env`, the name of an environment variable of
+the Core process. DELETE compares `expected_authority_revision`.
 Replay uses the original authenticated identity and identical input. The
 service assigns an immutable revision and preserves prior revisions until
 explicitly revoked. Status reports and operation results omit the secret.
+
+### Environment-sourced pool credentials
+
+Only an operator pool can hold a `secret_env` credential. A tenant-owned write
+with `secret_env` fails with 400 `invalid_request`, even when the variable is
+allowed, because a tenant must never name a variable of the Core process.
+A name matches `^[A-Za-z_][A-Za-z0-9_]{0,127}$`. Sending both sources, neither
+one, or a null source is also 400 `invalid_request`.
+
+```json
+{
+  "spec_version": "control/1.0.0-beta.2",
+  "installation_id": "inst-1",
+  "operation_id": "platform-anthropic-1",
+  "expected_revision": null,
+  "secret_env": "ANTHROPIC_API_KEY"
+}
+```
+
+The operator lists the allowed variables in `tenancy.secret_env`, each with
+the exact HTTP(S) origins its value may reach:
+
+```yaml
+tenancy:
+  secret_env:
+    ANTHROPIC_API_KEY:
+      origins: ["https://api.anthropic.com"]
+```
+
+A write naming any other variable fails with 403 `forbidden`. A route binds
+the credential's exact revision through `credentials`, like a stored
+credential. A route write that binds it to a target whose `api_base` origin is
+not listed for that variable also fails with 403 `forbidden`, whoever writes the
+route. A Control client can therefore choose which allowed key a route uses,
+but not where that key is sent. A privileged resource import follows the same
+two rules.
+
+Core retains only the variable name. The revision and its content digest cover
+the name, not the value. Control reads return neither the name nor the value.
+Core reads the variable when an execution needs the key and never keeps the
+value in its shared credential cache or beyond that execution. To rotate a key,
+change the variable and restart Core: the credential revision
+stays the same, so routes and deployments that pin it need no change. To point
+the credential at another variable, write a new revision with
+`expected_revision`.
+
+Before each send, Core checks the variable against the current
+`tenancy.secret_env` and the target's origin, then reads it. If the variable is
+no longer allowed for that origin, or is missing, empty or not UTF-8, Core
+refuses the execution with `capability_mismatch` before that send, as for any
+other credential it cannot use, so it never makes an unauthenticated upstream
+request. Later fallback candidates are not tried. A named execution settles as
+`failed` with `failure.class` `platform_fault` and a null `attempt_id`: an
+operator configuration fault, not an upstream one.
 
 Recover a tenant write from `GET /operations/{operation_id}` with the
 installation header and original caller identity. The header selects an
@@ -282,7 +337,7 @@ routes authorized by its current binding.
 
 Project ID: `control`
 
-Coverage: [Rust contract checks](../../../crates/bitrouter-ai/tests/control_contracts.rs), [a deployment without generation defaults](../../../apps/bitrouter/src/tenancy/tests/resources/deployment_defaults.rs), [deployment candidate alignment](../../../crates/bitrouter-ai/src/control/deployment.rs) and [published deployment candidates](../../../apps/bitrouter/src/tenancy/tests/resources.rs).
+Coverage: [Rust contract checks](../../../crates/bitrouter-ai/tests/control_contracts.rs), [a deployment without generation defaults](../../../apps/bitrouter/src/tenancy/tests/resources/deployment_defaults.rs), [deployment candidate alignment](../../../crates/bitrouter-ai/src/control/deployment.rs), [published deployment candidates](../../../apps/bitrouter/src/tenancy/tests/resources.rs) and [environment-sourced pool credentials](../../../apps/bitrouter/src/tenancy/tests/resources/secret_env.rs).
 
 ## Version compatibility
 

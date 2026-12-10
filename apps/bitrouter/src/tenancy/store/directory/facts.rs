@@ -361,7 +361,9 @@ pub(super) async fn load_command_in(
             .len()
             .checked_add(usize::from(input.document.policy.is_some())),
         Command::Resource(_, input) | Command::PoolResource(input) => match &input.definition {
-            Definition::Credential { .. } | Definition::AdmissionProfile { .. } => Some(1),
+            Definition::Credential { .. }
+            | Definition::EnvironmentCredential { .. }
+            | Definition::AdmissionProfile { .. } => Some(1),
             Definition::Route {
                 policy,
                 credentials,
@@ -478,7 +480,9 @@ pub(super) async fn load_command_in(
                 facts.snapshot.resource_lifecycle.insert(record);
             }
             match &input.definition {
-                Definition::Credential { .. } | Definition::AdmissionProfile { .. } => {}
+                Definition::Credential { .. }
+                | Definition::EnvironmentCredential { .. }
+                | Definition::AdmissionProfile { .. } => {}
                 Definition::Route {
                     policy,
                     credentials,

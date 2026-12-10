@@ -1,7 +1,10 @@
 //! Failure evidence on a Control-published singleton `routing.targets`
 //! deployment, with the actual upstream send count.
 use super::*;
-use bitrouter_ai::control::{Version, credentials::CredentialPut};
+use bitrouter_ai::control::{
+    Version,
+    credentials::{CredentialPut, CredentialSource},
+};
 use bitrouter_ai::executions::{FailureClass, Outcome, Receipt, Routing, State, Submission};
 use bitrouter_ai::tenancy::identity::ResourceId;
 use bitrouter_sdk::control::ControlClient;
@@ -118,7 +121,7 @@ pub(super) async fn with_published_target(
                 installation_id: fixture.installation.clone(),
                 operation_id: "create-slot".try_into()?,
                 expected_revision: None,
-                secret: "PINNED_PROVIDER_SECRET".into(),
+                source: CredentialSource::Secret("PINNED_PROVIDER_SECRET".into()),
             },
         )
         .await?;

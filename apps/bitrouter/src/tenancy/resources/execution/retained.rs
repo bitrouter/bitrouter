@@ -112,7 +112,7 @@ pub(super) fn decode_with_operation(
                     },
                 );
             }
-            Definition::Credential { .. } => {
+            Definition::Credential { .. } | Definition::EnvironmentCredential { .. } => {
                 anyhow::bail!("credential plaintext in compiled envelope")
             }
         }

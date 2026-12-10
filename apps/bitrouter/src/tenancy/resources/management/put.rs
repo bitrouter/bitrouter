@@ -92,6 +92,11 @@ impl Put<'_> {
                 oauth_generation: 0,
                 oauth: None,
             },
+            PublicDefinition::EnvironmentCredential { secret_env } => {
+                Definition::EnvironmentCredential {
+                    secret_env: secret_env.clone(),
+                }
+            }
             PublicDefinition::Route {
                 routing,
                 selector,

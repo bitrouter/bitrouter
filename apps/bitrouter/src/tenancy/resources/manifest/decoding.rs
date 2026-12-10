@@ -36,6 +36,9 @@ enum SourceDefinition {
         #[serde(default)]
         oauth: Option<crate::tenancy::oauth::profile::Profile>,
     },
+    EnvironmentCredential {
+        secret_env: String,
+    },
 }
 
 impl<'de> Deserialize<'de> for Definition {

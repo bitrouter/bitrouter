@@ -70,6 +70,13 @@ struct Credential {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+struct EnvironmentCredential {
+    kind: String,
+    secret_env: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct UnprofiledRoute {
     kind: String,
     #[serde(deserialize_with = "routing")]
@@ -123,6 +130,16 @@ impl<'de> Deserialize<'de> for Definition {
                 }
                 Ok(Self::Credential {
                     secret: value.secret,
+                })
+            }
+            "environment_credential" => {
+                let value: EnvironmentCredential =
+                    serde_json::from_str(raw.get()).map_err(D::Error::custom)?;
+                if value.kind != "environment_credential" {
+                    return Err(D::Error::custom("invalid resource kind"));
+                }
+                Ok(Self::EnvironmentCredential {
+                    secret_env: value.secret_env,
                 })
             }
             "route" => {

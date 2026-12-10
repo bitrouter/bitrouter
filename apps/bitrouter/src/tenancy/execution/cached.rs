@@ -23,7 +23,7 @@ use crate::{
         cache::{Cache, CacheError, Pin},
         configuration_store,
         error::Failure,
-        resources::execution::RetainedExecutionRevision,
+        resources::{CredentialSlot, execution::RetainedExecutionRevision},
     },
 };
 
@@ -153,8 +153,19 @@ impl CredentialKey {
     }
 }
 
-struct StaticCredential {
-    secret: Box<str>,
+/// A cached static slot. An environment slot caches only the variable name,
+/// so a restart with a changed value takes effect without a new revision.
+enum StaticCredential {
+    Stored(Box<str>),
+    Environment(Box<str>),
+}
+
+impl StaticCredential {
+    fn heap_bytes(&self) -> usize {
+        match self {
+            Self::Stored(value) | Self::Environment(value) => value.len(),
+        }
+    }
 }
 
 impl Service {
@@ -329,6 +340,7 @@ impl Service {
         &self,
         submission: &Submission,
         reference: &ResourceRef,
+        api_base: &str,
     ) -> Result<Credential, Failure> {
         let authority_revision = self
             .with_dispatch_authority(submission, |state| {
@@ -370,13 +382,18 @@ impl Service {
                     .await
                     .map_err(|_| self.read_timeout(submission))?
                     .map_err(|code| self.retained_access_failure(code))?;
-                    let Credential::ApiKey { value } = value else {
-                        return Err(ErrorCode::AuthorityUnavailable.into());
+                    let credential = match value {
+                        CredentialSlot::Stored(Credential::ApiKey { value }) => {
+                            StaticCredential::Stored(value.into_boxed_str())
+                        }
+                        CredentialSlot::Environment(name) => {
+                            StaticCredential::Environment(name.into_boxed_str())
+                        }
+                        CredentialSlot::Stored(_) => {
+                            return Err(ErrorCode::AuthorityUnavailable.into());
+                        }
                     };
-                    let credential = StaticCredential {
-                        secret: value.into_boxed_str(),
-                    };
-                    let heap = credential.secret.len();
+                    let heap = credential.heap_bytes();
                     let key_heap = key.heap_bytes();
                     self.with_dispatch_authority(submission, |state| {
                         authorize_route(state, submission, std::slice::from_ref(reference))?;
@@ -395,8 +412,13 @@ impl Service {
         .map_err(Failure::from)?;
         // The short-lived outbound copy belongs to the admitted execution, not
         // the immutable cache. Provider requests never receive a cache handle.
-        Ok(Credential::ApiKey {
-            value: credential.secret.to_string(),
-        })
+        let value = match &*credential {
+            StaticCredential::Stored(secret) => secret.to_string(),
+            StaticCredential::Environment(name) => self
+                .resources
+                .environment_secret(name, api_base)
+                .map_err(Failure::from)?,
+        };
+        Ok(Credential::ApiKey { value })
     }
 }

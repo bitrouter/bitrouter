@@ -1,5 +1,8 @@
 use super::*;
-use bitrouter_ai::control::{Report, Version, credentials::CredentialPut};
+use bitrouter_ai::control::{
+    Report, Version,
+    credentials::{CredentialPut, CredentialSource},
+};
 use sea_orm::{ConnectionTrait, DatabaseBackend, Statement};
 
 #[tokio::test]
@@ -30,7 +33,7 @@ async fn directory_does_not_project_resource_ciphertext_or_operation_payloads() 
                 operation_id: "directory-secret-operation".try_into()?,
                 installation_id: fixture.installation.clone(),
                 expected_revision: None,
-                secret: "SYNTHETIC_UPSTREAM_SECRET".into(),
+                source: CredentialSource::Secret("SYNTHETIC_UPSTREAM_SECRET".into()),
             },
         )
         .await?;

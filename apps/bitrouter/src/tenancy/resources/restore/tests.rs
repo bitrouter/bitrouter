@@ -57,6 +57,7 @@ async fn epoch_guard_projects_null_before_transferring_oversized_or_wrong_type_f
         installation: "installation".try_into()?,
         key: Some(DeploymentKey::from_bytes(rand::random())?),
         approved_origins: Vec::new(),
+        secret_env: std::collections::BTreeMap::new(),
     };
     let key = resources.key.as_ref().context("test key")?.id();
     for (mutation, projected) in [
