@@ -19,6 +19,11 @@ prompt content. Output and stream encoding retain their output checks.
 Same-protocol full-response rendering retains the codec's raw finish-reason
 stash when canonical mapping loses its original spelling.
 
+On a Responses-to-Responses tool turn, an assistant reasoning item with full
+inline `reasoning_text` content can accompany the call and its result. Core sends
+the ordered text parts and summary without the provider item ID. Encrypted items
+still require proof of origin, and a summary alone cannot supply the full text.
+
 The successful complete-body parser shares Core's existing Responses
 terminal/ID validation and response-error classification, including observed
 Chat usage on malformed output. A raw object projection is not evidence of a

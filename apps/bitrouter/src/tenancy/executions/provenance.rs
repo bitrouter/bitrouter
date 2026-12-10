@@ -2,7 +2,7 @@
 //! reasoning item.
 //!
 //! Only the organization that produced `encrypted_content` can decrypt it, and
-//! another organization refuses the whole request. Core forwards a replayed
+//! another organization refuses the whole request. Core forwards an encrypted
 //! reasoning item only to the credential and model that produced it and drops
 //! it for every other target. Rows are written with the producing attempt's
 //! terminal receipt, are scoped to one tenant and are kept for [`RETENTION`].
@@ -91,12 +91,10 @@ impl Index {
     }
 }
 
-/// Keep each replayed reasoning item that `origin` produced, proven for
-/// replay, and drop every other one; a target with no origin, such as one that
-/// does not speak Responses, drops them all. A dropped item's provider pairs it
-/// with the assistant items that follow it, so their item IDs are removed up to
-/// the next reasoning item or non-assistant message. Returns the proof and the
-/// number of dropped items.
+/// Keep inline text for Responses and encrypted items proven to come from `origin`.
+/// Drop native reasoning for other protocols. Strip the paired assistant item IDs
+/// when replaying without a proven provider identity. Return the encrypted replay
+/// proof and the number of dropped reasoning items.
 pub(crate) fn project(
     prompt: &mut Prompt,
     index: &Index,
@@ -121,11 +119,18 @@ pub(crate) fn project(
                     origin.is_some_and(|origin| index.produced_by(&digest(encrypted), origin))
                 });
                 stripping = produced.is_none();
-                match produced {
-                    Some(encrypted) => replay.prove(encrypted.to_owned()),
-                    None => dropped += 1,
+                if let Some(encrypted) = produced {
+                    replay.prove(encrypted.to_owned());
+                    true
+                } else if origin.is_some()
+                    && bitrouter_protocol::protocol::responses::has_inline_reasoning(item)
+                {
+                    // The text survives. Its paired provider IDs still lack proof.
+                    true
+                } else {
+                    dropped += 1;
+                    false
                 }
-                !stripping
             }
             Content::Text {
                 provider_metadata, ..

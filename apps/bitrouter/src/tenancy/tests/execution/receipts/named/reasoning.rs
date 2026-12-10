@@ -1,4 +1,4 @@
-//! Replayed Responses reasoning reaches only the credential that produced it.
+//! Inline Responses reasoning and credential-bound encrypted replay.
 use super::*;
 
 const LOOKUP: &str = r#"[{"type":"function","name":"lookup","description":"Look up a fact","parameters":{"type":"object","properties":{"q":{"type":"string"}},"required":["q"]}}]"#;
@@ -43,6 +43,27 @@ async fn turn(h: &mut Harness, id: &str, input: Value) -> Result<(Value, Submiss
         "{id}: {receipt:?}"
     );
     Ok((sent, submission))
+}
+
+#[tokio::test]
+async fn named_responses_forwards_inline_reasoning_and_tool_history_without_item_id() -> Result<()>
+{
+    let mut h =
+        Harness::with_reply("responses", StatusCode::OK, reasoning_reply()?, false, None).await?;
+    h.request["tools"] = serde_json::from_str(LOOKUP)?;
+    let content = json!([{"type":"reasoning_text","text":"Look up the capital."}]);
+    let call = json!({"type":"function_call","call_id":"call_1","name":"lookup","arguments":"{}"});
+    let result = json!({"type":"function_call_output","call_id":"call_1","output":"Paris"});
+    let reasoning = json!({"type":"reasoning","id":"rs_step","summary":[],"content":content});
+    let (sent, _) = turn(&mut h, "ex_inline", json!([reasoning, call, result])).await?;
+    ensure!(
+        sent["input"]
+            == json!([
+                {"type":"reasoning","summary":[],"content":content}, call, result
+            ])
+    );
+    h.fixture.service.shutdown().await?;
+    Ok(())
 }
 
 #[tokio::test]
