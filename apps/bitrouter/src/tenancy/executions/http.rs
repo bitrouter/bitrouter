@@ -877,9 +877,8 @@ async fn reasoning_origins(
     })
 }
 
-/// A Responses reasoning item that names a stored `rs_…` ID without carrying
-/// its encrypted content would be hydrated from the upstream account, which
-/// can hold another tenant's reasoning.
+/// An ID without inline text or encrypted content would load stored reasoning
+/// from the shared upstream account.
 fn stored_reasoning(
     protocol: bitrouter_ai::executions::Protocol,
     body: &serde_json::Value,
@@ -892,10 +891,8 @@ fn stored_reasoning(
                 items.iter().any(|item| {
                     item.get("type").and_then(serde_json::Value::as_str) == Some("reasoning")
                         && item.get("id").is_some_and(|id| !id.is_null())
-                        && !item
-                            .get("encrypted_content")
-                            .and_then(serde_json::Value::as_str)
-                            .is_some_and(|content| !content.is_empty())
+                        && !bitrouter_protocol::protocol::responses::has_inline_reasoning(item)
+                        && bitrouter_protocol::conversion::encrypted_content(item).is_none()
                 })
             })
 }

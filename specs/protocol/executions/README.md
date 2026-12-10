@@ -190,11 +190,17 @@ For example, send the following body to `PUT /v1beta/executions/ex_781` with
   unsupported_input`: a Responses `input_file` or `input_image` with `file_id`,
   a Messages content `source` of type `file`, a Chat Completions `file` part
   with `file_id`, or such a reference in a tool result. So does a Responses
-  input `reasoning` item with a non-null `id` and no non-empty
-  `encrypted_content`, which the provider would hydrate from stored state.
+  input `reasoning` item with a non-null `id` that carries neither a valid
+  inline text payload nor non-empty `encrypted_content`. The provider would
+  need to hydrate the item from stored state.
   These IDs resolve in the shared upstream account. The error message is the
   one for provider-executed tools.
-- A Responses input `reasoning` item is replayed only to the upstream
+- A Responses target accepts self-contained assistant reasoning with one or more
+  non-empty `reasoning_text` parts and absent or null `encrypted_content`.
+  Core sends the ordered `content` and `summary` and removes the provider item ID
+  and the IDs paired with it. Tool outputs keep their original `call_id`.
+  A target using another protocol drops the native reasoning as before.
+- An encrypted Responses input `reasoning` item is replayed only to the upstream
   credential and model that produced it. Only the organization that produced
   its `encrypted_content` can decrypt it, and another one refuses the whole
   request. While an attempt streams or returns Responses output, Core notes the

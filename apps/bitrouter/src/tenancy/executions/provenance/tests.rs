@@ -252,6 +252,28 @@ fn each_target_forwards_only_reasoning_its_credential_produced() -> Result<()> {
 }
 
 #[test]
+fn inline_reasoning_keeps_the_call_id_and_releases_the_provider_item_id() -> Result<()> {
+    let content = json!([{"type":"reasoning_text","text":"Inspect files."}]);
+    let prompt = ResponsesAdapter.parse_request(json!({"model":"served","input":[
+        {"type":"reasoning","id":"rs_step","summary":[],"content":content},
+        {"type":"local_shell_call","id":"lsh_1","call_id":"call_1","status":"completed",
+         "action":{"type":"exec","command":["ls"]}},
+        {"type":"function_call_output","call_id":"call_1","output":"README.md"}
+    ]}))?;
+    let mut responses = prompt.clone();
+    let (replay, dropped) = project(&mut responses, &Index::default(), Some(&origin("a", "v1")));
+    ensure!(dropped == 0);
+    let sent = ResponsesAdapter.render_request_with(&responses, &replay)?;
+    let input = &sent["input"];
+    ensure!(input[0] == json!({"type":"reasoning","summary":[],"content":content}));
+    ensure!(input[1]["id"] == "call_1" && input[1]["call_id"] == input[2]["call_id"]);
+    let mut other_protocol = prompt;
+    let (_, dropped) = project(&mut other_protocol, &Index::default(), None);
+    ensure!(dropped == 1);
+    Ok(())
+}
+
+#[test]
 fn unrecorded_or_unencrypted_reasoning_is_dropped() -> Result<()> {
     let a = origin("cred1-a", "v1");
     let mut prompt = codex_turn()?;

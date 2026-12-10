@@ -456,7 +456,8 @@ pub fn request_admission_with(
             {
                 if *protocol == ApiProtocol::Responses
                     && entry.role == Role::Assistant
-                    && replay.covers(native)
+                    && (replay.covers(native)
+                        || crate::protocol::responses::can_replay_inline(content))
                 {
                     continue;
                 }

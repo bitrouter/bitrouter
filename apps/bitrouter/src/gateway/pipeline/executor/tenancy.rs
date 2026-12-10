@@ -157,8 +157,8 @@ pub(crate) fn checks_reasoning_origin(ctx: &PipelineContext) -> bool {
     execution(ctx).is_some_and(|execution| execution.reasoning_provenance().is_some())
 }
 
-/// Keep each replayed Responses reasoning item that this Responses target's
-/// credential and model produced, proven for replay, and drop every other one.
+/// Keep inline Responses reasoning and encrypted reasoning produced by the
+/// selected Responses credential and model.
 /// A target of another protocol drops them all. Executions that replay no
 /// reasoning are unchanged.
 pub(super) fn reasoning_replay(

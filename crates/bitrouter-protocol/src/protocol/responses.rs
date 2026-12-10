@@ -2522,8 +2522,7 @@ fn render_responses_request(
 }
 
 impl ResponsesAdapter {
-    /// Render for a target to which `replay` proves that retained reasoning
-    /// items may be sent. Every other item is rendered as usual.
+    /// Render a Responses request using `replay` to authorize encrypted reasoning.
     pub fn render_request_with(
         &self,
         prompt: &Prompt,
@@ -3053,7 +3052,17 @@ fn render_message_items(m: &Message, replay: &ReasoningReplay) -> Vec<serde_json
                 };
                 text_parts.push(serde_json::json!({ "type": kind, "text": text }));
             }
-            // Retained reasoning is replayed only when the caller proved that
+            Content::Reasoning {
+                native: Some(NativeReasoning::Responses(item)),
+                ..
+            } if m.role == Role::Assistant && has_inline_reasoning(item) => {
+                items.push(serde_json::json!({
+                    "type": "reasoning",
+                    "summary": item["summary"].as_array().map(Vec::as_slice).unwrap_or_default(),
+                    "content": item["content"],
+                }));
+            }
+            // Encrypted reasoning is replayed only when the caller proved that
             // this target's credential produced its encrypted content. Only the
             // members that carry it are sent: a client item ID could name
             // reasoning stored in the provider account.
@@ -3368,6 +3377,11 @@ fn parse_responses_tool_output_part(part: &serde_json::Value) -> Option<ToolResu
 
 fn native_reasoning_item(native: &NativeReasoning) -> Result<&serde_json::Value> {
     let NativeReasoning::Responses(item) = native;
+    check_native_reasoning_item(item)?;
+    Ok(item)
+}
+
+fn check_native_reasoning_item(item: &serde_json::Value) -> Result<()> {
     if item.get("type").and_then(serde_json::Value::as_str) != Some("reasoning") {
         return Err(ModelError::InvalidResponse {
             message: "native reasoning payload is not a Responses reasoning item".into(),
@@ -3407,7 +3421,7 @@ fn native_reasoning_item(native: &NativeReasoning) -> Result<&serde_json::Value>
             }
         }
     }
-    Ok(item)
+    Ok(())
 }
 
 fn flush_output_text(
@@ -5271,6 +5285,38 @@ pub fn validate_reasoning_projection(content: &Content) -> std::result::Result<(
         (Some(NativeReasoning::Responses(item)), _) | (None, Some(item)) => item,
         (None, None) => return Ok(()),
     };
+    let foreign_opaque = provider_namespace(provider_metadata, "anthropic").is_some_and(|fields| {
+        fields.contains_key("redactedThinking") || fields.contains_key("redactedData")
+    });
+    let retained = NativeReasoning::Responses(item.clone());
+    if foreign_opaque || retained.visible_text() != *text {
+        return Err("responses_reasoning_item_invalid");
+    }
+    validate_reasoning_fields(item)
+}
+
+/// Whether the full reasoning text can be sent inline after discarding the provider item ID.
+/// A summary or an encrypted payload can require provider-owned state.
+/// <https://api-docs.deepseek.com/guides/responses_api/#input-items>
+pub fn has_inline_reasoning(item: &serde_json::Value) -> bool {
+    contains_inline_text(item) && validate_reasoning_fields(item).is_ok()
+}
+
+pub(crate) fn can_replay_inline(content: &Content) -> bool {
+    matches!(content, Content::Reasoning { native: Some(NativeReasoning::Responses(item)), .. }
+        if contains_inline_text(item) && validate_reasoning_projection(content).is_ok())
+}
+
+fn contains_inline_text(item: &serde_json::Value) -> bool {
+    item["encrypted_content"].is_null()
+        && item["content"].as_array().is_some_and(|parts| {
+            parts
+                .iter()
+                .any(|part| part["text"].as_str().is_some_and(|s| !s.is_empty()))
+        })
+}
+
+fn validate_reasoning_fields(item: &serde_json::Value) -> std::result::Result<(), &'static str> {
     let known = item.as_object().is_some_and(|fields| {
         fields.keys().all(|key| {
             matches!(
@@ -5279,14 +5325,8 @@ pub fn validate_reasoning_projection(content: &Content) -> std::result::Result<(
             )
         })
     });
-    let foreign_opaque = provider_namespace(provider_metadata, "anthropic").is_some_and(|fields| {
-        fields.contains_key("redactedThinking") || fields.contains_key("redactedData")
-    });
-    let retained = NativeReasoning::Responses(item.clone());
     if !known
-        || foreign_opaque
-        || native_reasoning_item(&retained).is_err()
-        || retained.visible_text() != *text
+        || check_native_reasoning_item(item).is_err()
         || item
             .get("id")
             .is_some_and(|value| !value.as_str().is_some_and(|id| !id.is_empty()))
