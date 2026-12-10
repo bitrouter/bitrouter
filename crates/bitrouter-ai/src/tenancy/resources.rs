@@ -72,6 +72,16 @@ pub enum Definition {
         #[cfg_attr(feature = "schema", schemars(length(min = 1, max = 65536)))]
         secret: String,
     },
+    /// Operator-pool upstream credential whose secret Core reads from its own
+    /// process environment for each send. Only the variable name is retained.
+    EnvironmentCredential {
+        /// Variable name allowed by the operator; never its value.
+        #[cfg_attr(
+            feature = "schema",
+            schemars(pattern(r"^[A-Za-z_][A-Za-z0-9_]{0,127}$"))
+        )]
+        secret_env: String,
+    },
     /// Explicit routing source, without ambient providers or inline credentials.
     Route {
         /// Service routing document (providers, models, routers and defaults).
@@ -140,7 +150,9 @@ impl Definition {
     /// Resource class required for the addressed key.
     pub fn resource_kind(&self) -> ResourceKind {
         match self {
-            Self::Credential { .. } => ResourceKind::Credential,
+            Self::Credential { .. } | Self::EnvironmentCredential { .. } => {
+                ResourceKind::Credential
+            }
             Self::Route { .. } | Self::ProfiledRoute { .. } => ResourceKind::Route,
             Self::Policy { .. } | Self::AdmissionProfile { .. } => ResourceKind::Policy,
         }
@@ -253,6 +265,9 @@ impl Validate for Definition {
                 !secret.is_empty() && secret.len() <= 65_536,
                 "upstream credential length",
             ),
+            Self::EnvironmentCredential { secret_env } => {
+                super::validation::environment_name(secret_env)
+            }
             Self::Route {
                 routing,
                 selector,
@@ -318,6 +333,12 @@ impl Validate for ResourcePut {
             !matches!(self.definition, Definition::AdmissionProfile { .. })
                 || self.key.owner_kind == OwnerKind::OperatorPool,
             "admission profile owner",
+        )?;
+        // A tenant must never name a variable of the Core process environment.
+        require(
+            !matches!(self.definition, Definition::EnvironmentCredential { .. })
+                || self.key.owner_kind == OwnerKind::OperatorPool,
+            "environment credential owner",
         )?;
         require(
             self.key.resource_kind == self.definition.resource_kind(),

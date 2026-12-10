@@ -17,7 +17,7 @@ use sea_orm::ConnectionTrait;
 
 use super::{
     Resources, compiler, lifecycle,
-    manifest::{Artifact, Import},
+    manifest::{Artifact, Definition, Import},
     storage,
 };
 use crate::tenancy::{
@@ -137,6 +137,12 @@ impl Resources {
             definition,
         };
         import.validate().map_err(|_| ErrorCode::InvalidRequest)?;
+        // Only variables the operator listed can become provider credentials.
+        if let Definition::EnvironmentCredential { secret_env } = &import.definition
+            && !self.secret_env.contains_key(secret_env)
+        {
+            return Err(ErrorCode::Forbidden);
+        }
         let dependencies = import.definition.dependencies();
         for dependency in &dependencies {
             authorize(
@@ -186,6 +192,7 @@ impl Resources {
             let envelope =
                 compiler::prepare_route(&import, policy).map_err(|_| ErrorCode::InvalidRequest)?;
             self.authorize_endpoints(caller, &envelope)?;
+            self.authorize_secret_env(&envelope, &closure)?;
             Some(envelope)
         } else {
             None
@@ -201,6 +208,33 @@ impl Resources {
             super::admission::validate_graph(&complete).map_err(|_| ErrorCode::InvalidRequest)?;
         }
         storage::seal(self, &artifact).map_err(|_| ErrorCode::InvalidRequest)
+    }
+
+    /// An environment-sourced key reaches only the origins its operator
+    /// allowlist entry names, whoever writes the route.
+    pub(super) fn authorize_secret_env(
+        &self,
+        envelope: &compiler::RouteEnvelope,
+        closure: &[Artifact],
+    ) -> Result<()> {
+        for target in envelope.chains.iter().flat_map(|chain| &chain.targets) {
+            let Some(Definition::EnvironmentCredential { secret_env }) = closure
+                .iter()
+                .find(|artifact| artifact.reference == target.credential)
+                .map(|artifact| &artifact.definition)
+            else {
+                continue;
+            };
+            let api_base = target
+                .target
+                .get("api_base")
+                .and_then(serde_json::Value::as_str)
+                .ok_or(ErrorCode::InvalidRequest)?;
+            if !self.secret_env_allows(secret_env, api_base) {
+                return Err(ErrorCode::Forbidden);
+            }
+        }
+        Ok(())
     }
 
     fn authorize_endpoints(

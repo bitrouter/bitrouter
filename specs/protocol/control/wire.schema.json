@@ -71,6 +71,13 @@
           "minLength": 1,
           "maxLength": 65536,
           "writeOnly": true
+        },
+        "secret_env": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,127}$",
+          "description": "Operator pools only: name of an allowed Core environment variable holding the secret."
         }
       },
       "additionalProperties": false,
@@ -78,8 +85,19 @@
         "spec_version",
         "installation_id",
         "operation_id",
-        "expected_revision",
-        "secret"
+        "expected_revision"
+      ],
+      "oneOf": [
+        {
+          "required": [
+            "secret"
+          ]
+        },
+        {
+          "required": [
+            "secret_env"
+          ]
+        }
       ]
     },
     "ResourceRevisionRevoke": {

@@ -955,7 +955,7 @@ impl TenantExecution {
         let reference = self.route.match_candidate(target)?;
         let credential = self
             .service
-            .retained_credential(&self.submission, &reference)
+            .retained_credential(&self.submission, &reference, &target.api_base)
             .await
             .map_err(|failure| failure.0.code)?;
         #[cfg(test)]

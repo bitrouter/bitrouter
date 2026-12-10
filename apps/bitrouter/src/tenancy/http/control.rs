@@ -19,7 +19,7 @@ use axum::{
 use bitrouter_ai::{
     control::{
         Report, Version,
-        credentials::{CredentialPut, CredentialRevoke},
+        credentials::{CredentialPut, CredentialRevoke, CredentialSource},
         resources::ResourcePageQuery,
     },
     tenancy::{
@@ -197,8 +197,11 @@ async fn put_credential(
         installation_id: input.installation_id,
         key: resource_key(owner_kind, owner, ResourceKind::Credential, id),
         expected_revision: input.expected_revision,
-        definition: Definition::Credential {
-            secret: input.secret,
+        definition: match input.source {
+            CredentialSource::Secret(secret) => Definition::Credential { secret },
+            CredentialSource::SecretEnv(secret_env) => {
+                Definition::EnvironmentCredential { secret_env }
+            }
         },
     };
     let command = resource_put(tenant, put);

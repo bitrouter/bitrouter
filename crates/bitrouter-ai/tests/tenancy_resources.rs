@@ -44,6 +44,45 @@ fn resource_commands_require_explicit_cas_and_redact_diagnostics()
 }
 
 #[test]
+fn environment_credentials_name_a_variable_only_for_operator_pools()
+-> Result<(), Box<dyn std::error::Error>> {
+    let mut value = put();
+    value["key"]["owner_kind"] = json!("operator_pool");
+    value["definition"] =
+        json!({"kind":"environment_credential", "secret_env":"ANTHROPIC_API_KEY"});
+    let input: ResourcePut = serde_json::from_value(value.clone())?;
+    input.validate()?;
+    assert!(matches!(
+        &input.definition,
+        Definition::EnvironmentCredential { secret_env } if secret_env == "ANTHROPIC_API_KEY"
+    ));
+    assert_eq!(serde_json::to_value(&input)?, value);
+    assert!(!format!("{input:?}").contains("ANTHROPIC_API_KEY"));
+    // A tenant can never name a variable of the Core process.
+    let mut tenant = value.clone();
+    tenant["key"]["owner_kind"] = json!("tenant");
+    assert!(
+        serde_json::from_value::<ResourcePut>(tenant)?
+            .validate()
+            .is_err()
+    );
+    for name in ["", "1_KEY", "HAS-DASH", "HAS SPACE", &"K".repeat(129)] {
+        let mut invalid = value.clone();
+        invalid["definition"]["secret_env"] = json!(name);
+        assert!(
+            serde_json::from_value::<ResourcePut>(invalid)?
+                .validate()
+                .is_err(),
+            "{name}"
+        );
+    }
+    let mut extra = value;
+    extra["definition"]["secret"] = json!("inline");
+    assert!(serde_json::from_value::<ResourcePut>(extra).is_err());
+    Ok(())
+}
+
+#[test]
 fn malformed_revoke_and_credential_bindings_fail_closed() -> Result<(), Box<dyn std::error::Error>>
 {
     assert!(serde_json::from_value::<ResourceRevoke>(json!({
