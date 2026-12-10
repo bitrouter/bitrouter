@@ -318,11 +318,11 @@ data/configuration/key copy, never a downgraded new store.
   `{origins: [...]}`, with 1 to 256 exact origins each, using the
   `resource_origins` origin rules. It requires enabled tenancy. Names follow the
   Control `secret_env` grammar and must not equal `wrapping_key_env` or a
-  Control credential's `token_env`. Only listed variables can back
-  operator-pool credentials, and only for routes to their listed origins. Core
-  checks the current list before every send, so removing a name or an origin
-  fails later sends without revoking revisions. Changing the list requires a
-  restart.
+  Control credential's `token_env`, ignoring ASCII case. Only listed
+  variables can back operator-pool credentials, and only for routes to their
+  listed origins. Core checks the current list before every send, so removing
+  a name or an origin fails later sends without revoking revisions. Changing
+  the list requires a restart.
 - A valid restart preserves imported and managed resources when the import
   path is omitted. Retained encrypted resources fail
   closed with a missing or wrong wrapping key; restart does not generate one.

@@ -246,14 +246,18 @@ impl TenancyConfig {
         );
         for (name, allowed) in &self.secret_env {
             ensure!(valid_env_name(name), "invalid tenancy secret_env name");
-            // Process authority secrets never become provider credentials.
+            // Process authority secrets never become provider credentials,
+            // under any spelling a case-insensitive environment would match.
             ensure!(
-                self.wrapping_key_env.as_deref() != Some(name.as_str())
-                    && config
+                !self
+                    .wrapping_key_env
+                    .as_deref()
+                    .is_some_and(|wrapping| wrapping.eq_ignore_ascii_case(name))
+                    && !config
                         .control
                         .credentials
                         .iter()
-                        .all(|credential| credential.token_env != *name),
+                        .any(|credential| credential.token_env.eq_ignore_ascii_case(name)),
                 "tenancy secret_env names a process authority secret"
             );
             ensure!(
@@ -510,7 +514,9 @@ mod tests {
             ("1_LEADING_DIGIT", &["https://api.example.com"][..]),
             ("HAS-DASH", &["https://api.example.com"]),
             ("TENANCY_WRAP_KEY", &["https://api.example.com"]),
+            ("tenancy_wrap_key", &["https://api.example.com"]),
             ("TEST_TENANCY_OPERATOR", &["https://api.example.com"]),
+            ("Test_Tenancy_Operator", &["https://api.example.com"]),
             ("NO_ORIGIN", &[]),
             ("PATH_ORIGIN", &["https://api.example.com/v1"]),
             (

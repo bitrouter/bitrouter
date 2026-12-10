@@ -575,23 +575,52 @@ async fn control_refuses_environment_credentials_outside_operator_policy() -> Re
                 == (400, "invalid_request".into())
         );
     }
-    // An allowlisted key reaches only its own origins, even through the operator.
+    // An allowlisted key reaches only its own origins, whichever route owner
+    // the operator writes for.
     let credential = harness.env_credential("absent-key", ABSENT).await?;
+    let listed = format!("{}/v1", upstream.origin);
     let elsewhere = format!("{}/v1", upstream.origin.replace("127.0.0.1", "localhost"));
+    let forbidden = |written: &std::result::Result<_, bitrouter_sdk::error::Error>| {
+        matches!(written, Err(bitrouter_sdk::error::Error::Control(failure))
+            if failure.status == 403
+                && failure.body.as_ref().is_some_and(|body| body.error.code == "forbidden"))
+    };
     let refused = harness
         .control
         .put_managed_resource(
             ResourceOwner::Pool(&harness.pool),
             &"elsewhere".try_into()?,
-            &harness.route("put-elsewhere", &elsewhere, credential)?,
+            &harness.route("put-elsewhere", &elsewhere, credential.clone())?,
         )
         .await;
-    ensure!(
-        matches!(&refused, Err(bitrouter_sdk::error::Error::Control(failure))
-            if failure.status == 403
-                && failure.body.as_ref().is_some_and(|body| body.error.code == "forbidden")),
-        "{refused:?}"
-    );
+    ensure!(forbidden(&refused), "{refused:?}");
+    let tenant_route = ResourceOwner::Tenant(&harness.fixture.tenant);
+    harness
+        .control
+        .put_managed_resource(
+            tenant_route,
+            &"tenant-listed".try_into()?,
+            &harness.route("tenant-listed", &listed, credential.clone())?,
+        )
+        .await?;
+    let refused = harness
+        .control
+        .put_managed_resource(
+            tenant_route,
+            &"tenant-elsewhere".try_into()?,
+            &harness.route("tenant-elsewhere", &elsewhere, credential.clone())?,
+        )
+        .await;
+    ensure!(forbidden(&refused), "{refused:?}");
+    // A tenant never binds an operator-pool key in a route it writes itself.
+    let refused = ControlClient::new(&harness.endpoint, &tenant_token)?
+        .put_managed_resource(
+            tenant_route,
+            &"tenant-own".try_into()?,
+            &harness.route("tenant-own", &listed, credential)?,
+        )
+        .await;
+    ensure!(forbidden(&refused), "{refused:?}");
     harness.fixture.service.shutdown().await?;
     Ok(())
 }

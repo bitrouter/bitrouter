@@ -20,7 +20,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Tenant-owned credentials refuse `secret_env`. A missing variable fails the
   execution as a `platform_fault` before any send. In `bitrouter-ai`,
   `CredentialPut.secret` becomes `source: CredentialSource`
-  (`Secret` or `SecretEnv`). [Control](specs/protocol/control/README.md#upstream-credential-revisions)
+  (`Secret` or `SecretEnv`), `tenancy::resources::Definition` gains
+  `EnvironmentCredential` and `tenancy::validation::environment_name` checks
+  a variable name. [Control](specs/protocol/control/README.md#upstream-credential-revisions)
 - **Embeddable protocol codecs.** `bitrouter-protocol` exposes the gateway's
   Chat Completions, Responses and Messages request/response conversion,
   rendering, admission diagnostics and streaming state machines. Core uses
