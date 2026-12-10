@@ -125,6 +125,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   recovery reader cannot be downgraded to a binary that predates it.
   [Executions](specs/protocol/executions/README.md#operations-and-authority)
 
+### Fixed
+
+- **Google Chat thinking is billed.** Google's OpenAI-compatible endpoint
+  leaves thinking out of `completion_tokens`, sends no
+  `completion_tokens_details` and counts it only in `total_tokens`. When a Chat
+  usage object has no `completion_tokens_details`, tokens counted beyond
+  prompt + completion are now reasoning tokens, billed inside completion.
+  Usage with OpenAI semantics, or with reported details, is unchanged.
+- **Gemini 3 text turns no longer fail.** A Google `thought_signature` on a
+  Chat message (or stream delta) is validated and dropped instead of failing
+  the response. Google enforces only function-call signatures on replay;
+  those keep their replay proof.
+- **Registry: Gemini 3.8 Flash on Google** no longer declares the `minimal`
+  reasoning effort, which Google rejects for that model.
+
 ## [1.0.0-beta.2]
 
 ### Gateway core and BRO
