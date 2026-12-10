@@ -152,6 +152,7 @@ impl Fixture {
         capacity::ensure_table(&sea_orm_migration::SchemaManager::new(&tx)).await?;
         capacity::initialize(&tx, &Inventory::default(), false).await?;
         crate::db::migration::named_executions::install(&tx).await?;
+        crate::db::migration::reasoning_provenance::install(&tx).await?;
         Ok(tx)
     }
 
@@ -159,6 +160,7 @@ impl Fixture {
         for table in [
             capacity::TABLE,
             crate::db::migration::named_executions::TABLE,
+            crate::db::migration::reasoning_provenance::TABLE,
         ] {
             tx.execute_unprepared(&format!("DROP TABLE {table}"))
                 .await?;
@@ -170,6 +172,7 @@ impl Fixture {
                 .await?
         );
         ensure!(!crate::db::migration::named_executions::available(&self.db).await?);
+        ensure!(!crate::db::migration::reasoning_provenance::available(&self.db).await?);
         ensure!(store_format::inspect(&self.db).await? == store_format::State::Legacy);
         if self.db.get_database_backend() == DatabaseBackend::Postgres {
             crate::db::current_schema::validate_legacy(&self.db).await?;

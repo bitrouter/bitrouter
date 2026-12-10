@@ -202,6 +202,10 @@ fn retained_reasoning_never_grants_plain_projection_authority() -> Result<()> {
         });
         let original = prompt.clone();
         assert!(adapter.render_request(&prompt).is_err());
+        // A proof for other encrypted content grants nothing here.
+        let mut unrelated = ReasoningReplay::default();
+        unrelated.prove("other".into());
+        assert!(adapter.render_request_with(&prompt, &unrelated).is_err());
         let report = adapter.admission(&prompt);
         if !metadata_only {
             assert!(report.issues.iter().any(|issue| {
@@ -238,6 +242,51 @@ fn retained_reasoning_never_grants_plain_projection_authority() -> Result<()> {
         );
     }
     assert!(validate_reasoning_projection(&prompt.messages[0].content[0]).is_err());
+    assert!(adapter.render_request(&prompt).is_err());
+    Ok(())
+}
+
+#[test]
+fn proven_reasoning_replays_its_content_only_to_responses() -> Result<()> {
+    let adapter = ResponsesAdapter;
+    let item = json!({"type":"reasoning", "id":"rs_a", "summary":[{"type":"summary_text","text":"plan"}], "encrypted_content":"opaque-a", "status":"completed"});
+    let input = json!([
+        {"type":"message", "role":"user", "content":[{"type":"input_text","text":"task"}]},
+        item,
+        {"type":"function_call", "call_id":"call_a", "name":"inspect", "arguments":"{}"},
+        {"type":"function_call_output", "call_id":"call_a", "output":"ok"}
+    ]);
+    let prompt = adapter.parse_request(json!({"model":"served", "store":false, "input":input}))?;
+    let mut replay = ReasoningReplay::default();
+    replay.prove("opaque-a".into());
+    let rendered = adapter.render_request_with(&prompt, &replay)?;
+    // Only the members carrying the content are sent, never the client ID.
+    assert_eq!(
+        rendered["input"][1],
+        json!({"type":"reasoning", "summary":item["summary"], "encrypted_content":"opaque-a"})
+    );
+    assert_eq!(rendered["input"][2]["type"], "function_call");
+    assert!(rendered["input"][2].get("id").is_none());
+    assert_eq!(rendered["input"][3]["type"], "function_call_output");
+    assert!(
+        crate::conversion::request_admission_with(&prompt, &ApiProtocol::Responses, &replay)
+            .require_admitted()
+            .is_ok()
+    );
+    // Other protocols cannot carry the item; the gateway drops it before
+    // conversion, so an unprojected prompt is still refused here.
+    for protocol in [ApiProtocol::Messages, ApiProtocol::ChatCompletions] {
+        assert!(
+            crate::conversion::request_admission_with(&prompt, &protocol, &replay)
+                .require_admitted()
+                .is_err()
+        );
+    }
+    // Reasoning outside an assistant turn is never replayed.
+    let mut user = prompt.clone();
+    user.messages[1].role = Role::User;
+    assert!(adapter.render_request_with(&user, &replay).is_err());
+    // Without the proof, the same prompt is refused as before.
     assert!(adapter.render_request(&prompt).is_err());
     Ok(())
 }

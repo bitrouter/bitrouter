@@ -122,7 +122,9 @@ pub(crate) fn legacy_statements(backend: DatabaseBackend) -> Result<Vec<String>>
     tables.retain(|t| {
         !matches!(
             t.name.as_str(),
-            crate::db::migration::capacity::TABLE | crate::db::migration::named_executions::TABLE
+            crate::db::migration::capacity::TABLE
+                | crate::db::migration::named_executions::TABLE
+                | crate::db::migration::reasoning_provenance::TABLE
         )
     });
     definition::statements(backend, tables)
@@ -133,10 +135,12 @@ pub(super) async fn validate_sqlite_metadata(
     selected: Option<&[&str]>,
     legacy: bool,
     pre_executions: bool,
+    pre_provenance: bool,
 ) -> Result<()> {
     for table in expected(DatabaseBackend::Sqlite)? {
         if (legacy && table.name == crate::db::migration::capacity::TABLE)
             || (pre_executions && table.name == crate::db::migration::named_executions::TABLE)
+            || (pre_provenance && table.name == crate::db::migration::reasoning_provenance::TABLE)
         {
             continue;
         }
@@ -153,21 +157,32 @@ pub(super) async fn validate_sqlite_metadata(
 /// Rejects incomplete catalogs, altered constraints, identity collations,
 /// mutation hooks, and nontransactional storage engines. Performs no writes.
 pub(crate) async fn validate(db: &impl ConnectionTrait) -> Result<(), DbErr> {
-    validate_inner(db, false, false)
+    validate_inner(db, false, false, false)
         .await
         .map_err(|error| DbErr::Custom(format!("incompatible current server schema: {error:#}")))
 }
 pub(crate) async fn validate_legacy(db: &impl ConnectionTrait) -> Result<(), DbErr> {
-    validate_inner(db, true, true)
+    validate_inner(db, true, true, true)
         .await
         .map_err(|error| DbErr::Custom(format!("incompatible legacy server schema: {error:#}")))
 }
 pub(crate) async fn validate_pre_executions(db: &impl ConnectionTrait) -> Result<(), DbErr> {
-    validate_inner(db, false, true).await.map_err(|error| {
-        DbErr::Custom(format!(
-            "incompatible pre-executions server schema: {error:#}"
-        ))
-    })
+    validate_inner(db, false, true, true)
+        .await
+        .map_err(|error| {
+            DbErr::Custom(format!(
+                "incompatible pre-executions server schema: {error:#}"
+            ))
+        })
+}
+pub(crate) async fn validate_pre_provenance(db: &impl ConnectionTrait) -> Result<(), DbErr> {
+    validate_inner(db, false, false, true)
+        .await
+        .map_err(|error| {
+            DbErr::Custom(format!(
+                "incompatible pre-provenance server schema: {error:#}"
+            ))
+        })
 }
 async fn rows(db: &impl ConnectionTrait, sql: &str) -> Result<Vec<QueryResult>> {
     let result = db
@@ -180,6 +195,7 @@ async fn validate_inner(
     db: &impl ConnectionTrait,
     legacy: bool,
     pre_executions: bool,
+    pre_provenance: bool,
 ) -> Result<()> {
     let backend = db.get_database_backend();
     ensure!(
@@ -205,6 +221,9 @@ async fn validate_inner(
     }
     if pre_executions {
         expected.retain(|table| table.name != crate::db::migration::named_executions::TABLE);
+    }
+    if pre_provenance {
+        expected.retain(|table| table.name != crate::db::migration::reasoning_provenance::TABLE);
     }
     ensure!(
         expected.iter().all(|table| names.contains(&table.name)),

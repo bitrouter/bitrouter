@@ -10,6 +10,7 @@ use futures::StreamExt;
 mod attribution;
 mod cancel;
 mod delegated;
+mod reasoning;
 mod timing;
 mod tools;
 mod usage;

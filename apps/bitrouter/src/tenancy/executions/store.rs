@@ -404,8 +404,10 @@ mod tests {
         let db = crate::db::connect("sqlite::memory:").await?;
         crate::db::run_migrations(&db).await?;
         let backend = DatabaseBackend::Sqlite;
-        db.execute_unprepared("DROP TABLE tenancy_named_executions")
-            .await?;
+        db.execute_unprepared(
+            "DROP TABLE tenancy_named_executions; DROP TABLE tenancy_reasoning_provenance",
+        )
+        .await?;
         assert!(store_format::inspect(&db).await.is_err());
 
         db.execute(Statement::from_sql_and_values(
@@ -435,8 +437,10 @@ async fn postgres_upgrade_and_concurrent_claims_use_the_same_catalog() -> anyhow
     let db = &fixture.database;
     let result = async {
         crate::db::run_migrations(db).await?;
-        db.execute_unprepared("DROP TABLE tenancy_named_executions")
-            .await?;
+        db.execute_unprepared(
+            "DROP TABLE tenancy_named_executions; DROP TABLE tenancy_reasoning_provenance",
+        )
+        .await?;
         let old_marker = store_format::pre_executions_marker(backend)
             .ok_or_else(|| anyhow::anyhow!("missing previous marker"))?;
         db.execute(Statement::from_sql_and_values(

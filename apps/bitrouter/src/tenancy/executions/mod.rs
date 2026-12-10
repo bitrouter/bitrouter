@@ -6,6 +6,7 @@ pub(super) mod http;
 mod identity;
 pub(crate) mod output;
 mod projection;
+pub(crate) mod provenance;
 mod routing;
 pub(super) mod store;
 
