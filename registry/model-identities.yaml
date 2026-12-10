@@ -2807,6 +2807,12 @@
         "provider_model_id": "gemini-4-carbon",
         "source_url": "https://aistudio.google.com/docs/models/gemini-4-carbon",
         "verified_at": "2026-12-09T05:00:00Z"
+      },
+      {
+        "provider": "opencode-zen",
+        "provider_model_id": "gemini-4-carbon",
+        "source_url": "https://opencode.ai/zen/v1/models",
+        "verified_at": "2026-12-10T04:00:00Z"
       }
     ],
     "canonical_id": "google/gemini-4-carbon",
