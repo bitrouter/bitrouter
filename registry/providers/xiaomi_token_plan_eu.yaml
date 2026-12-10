@@ -258,6 +258,26 @@
           "/name": "directory"
         }
       }
+    },
+    {
+      "availability": {
+        "checked_at": "2026-12-09T06:34:00.182103753Z",
+        "scope": "public",
+        "source_url": "https://models.dev/api.json?type=all"
+      },
+      "description": "MiMo pro model for strong multimodal reasoning and agent execution",
+      "interfaces": [],
+      "name": "MiMo-V2.6-Pro-UltraSpeed",
+      "provider_model_id": "mimo-v2.6-pro-ultraspeed",
+      "status": "staging",
+      "sync": {
+        "field_owners": {
+          "/description": "directory",
+          "/name": "directory",
+          "/status": "directory"
+        },
+        "owner": "directory"
+      }
     }
   ],
   "name": "xiaomi_token_plan_eu",

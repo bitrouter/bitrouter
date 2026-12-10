@@ -266,6 +266,106 @@
     },
     {
       "availability": {
+        "checked_at": "2026-12-03T21:26:38.082435619Z",
+        "scope": "public",
+        "source_url": "https://models.dev/api.json?type=all"
+      },
+      "description": "High-speed GLM-5.3-Flash serving option for coding and agent workflows",
+      "interfaces": [],
+      "name": "GLM-5.3-FlashX",
+      "provider_model_id": "glm-5.3-flashx",
+      "status": "staging",
+      "sync": {
+        "field_owners": {
+          "/description": "directory",
+          "/name": "directory",
+          "/status": "directory"
+        },
+        "owner": "directory"
+      }
+    },
+    {
+      "availability": {
+        "checked_at": "2026-12-03T21:26:38.082435619Z",
+        "scope": "public",
+        "source_url": "https://models.dev/api.json?type=all"
+      },
+      "description": "Multimodal GLM flagship model for coding, agents, and complex project delivery",
+      "interfaces": [],
+      "name": "GLM-5.4",
+      "provider_model_id": "glm-5.4",
+      "status": "staging",
+      "sync": {
+        "field_owners": {
+          "/description": "directory",
+          "/name": "directory",
+          "/status": "directory"
+        },
+        "owner": "directory"
+      }
+    },
+    {
+      "availability": {
+        "checked_at": "2026-12-03T21:26:38.082435619Z",
+        "scope": "public",
+        "source_url": "https://models.dev/api.json?type=all"
+      },
+      "description": "Tencent Hy third-generation 1.8B dense translation model covering 102 languages",
+      "interfaces": [],
+      "name": "Hy-MT3 Lite",
+      "provider_model_id": "hy-mt3-lite",
+      "status": "staging",
+      "sync": {
+        "field_owners": {
+          "/description": "directory",
+          "/name": "directory",
+          "/status": "directory"
+        },
+        "owner": "directory"
+      }
+    },
+    {
+      "availability": {
+        "checked_at": "2026-12-03T21:26:38.082435619Z",
+        "scope": "public",
+        "source_url": "https://models.dev/api.json?type=all"
+      },
+      "description": "Tencent Hy third-generation 7B dense translation model covering 102 languages",
+      "interfaces": [],
+      "name": "Hy-MT3 Plus",
+      "provider_model_id": "hy-mt3-plus",
+      "status": "staging",
+      "sync": {
+        "field_owners": {
+          "/description": "directory",
+          "/name": "directory",
+          "/status": "directory"
+        },
+        "owner": "directory"
+      }
+    },
+    {
+      "availability": {
+        "checked_at": "2026-12-03T21:26:38.082435619Z",
+        "scope": "public",
+        "source_url": "https://models.dev/api.json?type=all"
+      },
+      "description": "Tencent Hy third-generation 30B-total, 3B-active mixture-of-experts translation model covering 102 languages",
+      "interfaces": [],
+      "name": "Hy-MT3 Pro",
+      "provider_model_id": "hy-mt3-pro",
+      "status": "staging",
+      "sync": {
+        "field_owners": {
+          "/description": "directory",
+          "/name": "directory",
+          "/status": "directory"
+        },
+        "owner": "directory"
+      }
+    },
+    {
+      "availability": {
         "checked_at": "2026-11-14T05:57:27.820231140Z",
         "scope": "public",
         "source_url": "https://models.dev/api.json?type=all"
@@ -742,6 +842,46 @@
       "interfaces": [],
       "name": "MiniMax-M3.1-Flash",
       "provider_model_id": "minimax-m3.1-flash",
+      "status": "staging",
+      "sync": {
+        "field_owners": {
+          "/description": "directory",
+          "/name": "directory",
+          "/status": "directory"
+        },
+        "owner": "directory"
+      }
+    },
+    {
+      "availability": {
+        "checked_at": "2026-12-03T21:26:38.082435619Z",
+        "scope": "public",
+        "source_url": "https://models.dev/api.json?type=all"
+      },
+      "description": "MiniMax flagship natively multimodal model for long-horizon coding and agentic tasks",
+      "interfaces": [],
+      "name": "MiniMax-M4",
+      "provider_model_id": "minimax-m4",
+      "status": "staging",
+      "sync": {
+        "field_owners": {
+          "/description": "directory",
+          "/name": "directory",
+          "/status": "directory"
+        },
+        "owner": "directory"
+      }
+    },
+    {
+      "availability": {
+        "checked_at": "2026-12-03T21:26:38.082435619Z",
+        "scope": "public",
+        "source_url": "https://models.dev/api.json?type=all"
+      },
+      "description": "StepFun's flagship model for agentic work, coding and professional tasks, with native text, image and video input and a 1M-token context window",
+      "interfaces": [],
+      "name": "Step 5",
+      "provider_model_id": "step-5",
       "status": "staging",
       "sync": {
         "field_owners": {

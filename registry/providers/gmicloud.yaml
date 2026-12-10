@@ -127,6 +127,24 @@
     },
     {
       "availability": {
+        "checked_at": "2026-12-09T06:33:43.869194654Z",
+        "scope": "account",
+        "source_url": "https://api.gmi-serving.com/v1/models"
+      },
+      "interfaces": [],
+      "name": "MiniMaxAI/MiniMax-M4",
+      "provider_model_id": "MiniMaxAI/MiniMax-M4",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/name": "catalog",
+          "/status": "catalog"
+        },
+        "owner": "catalog"
+      }
+    },
+    {
+      "availability": {
         "checked_at": "2026-11-14T05:57:13.164289978Z",
         "scope": "account",
         "source_url": "https://api.gmi-serving.com/v1/models"
@@ -454,6 +472,24 @@
       "interfaces": [],
       "name": "Qwen3.8 Max 0902",
       "provider_model_id": "Qwen/Qwen3.8-Max-0902",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/name": "catalog",
+          "/status": "catalog"
+        },
+        "owner": "catalog"
+      }
+    },
+    {
+      "availability": {
+        "checked_at": "2026-12-10T10:16:34.996535879Z",
+        "scope": "account",
+        "source_url": "https://api.gmi-serving.com/v1/models"
+      },
+      "interfaces": [],
+      "name": "Qwen4-Max",
+      "provider_model_id": "Qwen/Qwen4-Max",
       "status": "active",
       "sync": {
         "field_owners": {
@@ -995,6 +1031,24 @@
     },
     {
       "availability": {
+        "checked_at": "2026-12-09T06:33:43.869194654Z",
+        "scope": "account",
+        "source_url": "https://api.gmi-serving.com/v1/models"
+      },
+      "interfaces": [],
+      "name": "Gemini-4-Neon",
+      "provider_model_id": "google/gemini-4-neon",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/name": "catalog",
+          "/status": "catalog"
+        },
+        "owner": "catalog"
+      }
+    },
+    {
+      "availability": {
         "checked_at": "2026-11-14T05:57:13.164289978Z",
         "scope": "account",
         "source_url": "https://api.gmi-serving.com/v1/models"
@@ -1473,6 +1527,24 @@
     },
     {
       "availability": {
+        "checked_at": "2026-12-09T06:33:43.869194654Z",
+        "scope": "account",
+        "source_url": "https://api.gmi-serving.com/v1/models"
+      },
+      "interfaces": [],
+      "name": "gpt-6.1-terra",
+      "provider_model_id": "openai/gpt-6.1-terra",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/name": "catalog",
+          "/status": "catalog"
+        },
+        "owner": "catalog"
+      }
+    },
+    {
+      "availability": {
         "checked_at": "2026-11-02T11:26:54.163342Z",
         "scope": "account",
         "source_url": "https://api.gmi-serving.com/v1/models"
@@ -1778,6 +1850,24 @@
       "interfaces": [],
       "name": "ZAI: GLM-5.3 Flash",
       "provider_model_id": "zai-org/GLM-5.3-Flash",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/name": "catalog",
+          "/status": "catalog"
+        },
+        "owner": "catalog"
+      }
+    },
+    {
+      "availability": {
+        "checked_at": "2026-12-05T03:30:20.149569556Z",
+        "scope": "account",
+        "source_url": "https://api.gmi-serving.com/v1/models"
+      },
+      "interfaces": [],
+      "name": "ZAI: GLM-5.4",
+      "provider_model_id": "zai-org/GLM-5.4",
       "status": "active",
       "sync": {
         "field_owners": {
