@@ -113,6 +113,22 @@
     },
     {
       "availability": {
+        "checked_at": "2026-12-09T06:33:33.617494295Z",
+        "scope": "account",
+        "source_url": "https://dashscope-intl.aliyuncs.com/compatible-mode/v1/models"
+      },
+      "interfaces": [],
+      "provider_model_id": "decision-model-preview",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/status": "catalog"
+        },
+        "owner": "catalog"
+      }
+    },
+    {
+      "availability": {
         "checked_at": "2026-11-14T05:57:02.502130843Z",
         "scope": "account",
         "source_url": "https://dashscope-intl.aliyuncs.com/compatible-mode/v1/models"
@@ -315,6 +331,22 @@
       },
       "interfaces": [],
       "provider_model_id": "glm-5.3-prime",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/status": "catalog"
+        },
+        "owner": "catalog"
+      }
+    },
+    {
+      "availability": {
+        "checked_at": "2026-12-04T10:59:21.011495792Z",
+        "scope": "account",
+        "source_url": "https://dashscope-intl.aliyuncs.com/compatible-mode/v1/models"
+      },
+      "interfaces": [],
+      "provider_model_id": "glm-5.4",
       "status": "active",
       "sync": {
         "field_owners": {
@@ -2527,6 +2559,22 @@
       },
       "interfaces": [],
       "provider_model_id": "qwen3.8-omni-flash-realtime",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/status": "catalog"
+        },
+        "owner": "catalog"
+      }
+    },
+    {
+      "availability": {
+        "checked_at": "2026-12-04T10:59:21.011495792Z",
+        "scope": "account",
+        "source_url": "https://dashscope-intl.aliyuncs.com/compatible-mode/v1/models"
+      },
+      "interfaces": [],
+      "provider_model_id": "qwen4-35b-a3b",
       "status": "active",
       "sync": {
         "field_owners": {
