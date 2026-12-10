@@ -70,6 +70,7 @@ pub(crate) struct TargetStamp {
     route: ResourceRef,
     credential: ResourceRef,
     candidate: Arc<[u8]>,
+    google_chat_usage: bool,
     target: Target,
     ordinal: Option<u16>,
 }
@@ -104,6 +105,11 @@ impl TargetStamp {
             route,
             credential,
             candidate: candidate.into(),
+            google_chat_usage: crate::gateway::providers::google_chat::meters_usage(
+                &target.api_protocol,
+                target.chat_google_extensions,
+                target.effective_api_base(),
+            ),
             target: projected,
             ordinal: execution
                 .actual_ordinal(target)
@@ -125,6 +131,7 @@ impl TargetStamp {
             && self.route == other.route
             && self.credential == other.credential
             && self.candidate == other.candidate
+            && self.google_chat_usage == other.google_chat_usage
             && self.ordinal == other.ordinal
     }
 }
@@ -409,7 +416,7 @@ impl Journal {
             order: 0,
             phase: Phase::Reserved,
             status: None,
-            evidence: Evidence::default(),
+            evidence: Evidence::for_target(stamp.google_chat_usage),
             terminal_observed: false,
             finish: None,
             live: true,

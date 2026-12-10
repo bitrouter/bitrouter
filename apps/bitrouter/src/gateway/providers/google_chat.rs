@@ -12,7 +12,7 @@ use crate::gateway::model::target::ModelTarget;
 use crate::gateway::providers::auth::CredentialAuthority;
 use bitrouter_ai::types::{
     ApiProtocol, Content, GenerateResult, Prompt, ReasoningEffort, ResponseFormat, StreamPart,
-    Tool, provider_namespace, set_provider_metadata,
+    Tool, Usage, provider_namespace, set_provider_metadata,
 };
 use bitrouter_protocol::conversion_report::{
     ConversionDisposition, ConversionEffect, ConversionIssue, ConversionLocation, ConversionReason,
@@ -22,6 +22,41 @@ use bitrouter_protocol::conversion_report::{
 fn supports(target: &ModelTarget) -> bool {
     target.api_protocol == ApiProtocol::ChatCompletions
         && target.compatibility.chat_completions.google_extensions
+}
+
+/// Google reports visible completion separately from the inclusive total on this endpoint.
+pub(crate) fn meters_usage(protocol: &ApiProtocol, extensions: bool, base: &str) -> bool {
+    *protocol == ApiProtocol::ChatCompletions
+        && extensions
+        && base.trim_end_matches('/') == "https://generativelanguage.googleapis.com/v1beta/openai"
+}
+
+/// Require a single original frame with all three integer counts and no output breakdown.
+pub(crate) fn output_counts(raw: &serde_json::Value) -> Option<(u64, u64)> {
+    if raw.get("completion_tokens_details").is_some() {
+        return None;
+    }
+    let input = raw.get("prompt_tokens")?.as_u64()?;
+    let visible = raw.get("completion_tokens")?.as_u64()?;
+    let total = raw.get("total_tokens")?.as_u64()?;
+    if total > bitrouter_ai::tenancy::identity::AuthorityRevision::MAX {
+        return None;
+    }
+    let output = total.checked_sub(input)?;
+    let reasoning = output.checked_sub(visible)?;
+    (reasoning > 0).then_some((output, reasoning))
+}
+
+fn bind_usage(usage: &mut Usage, target: &ModelTarget) {
+    if meters_usage(
+        &target.api_protocol,
+        target.compatibility.chat_completions.google_extensions,
+        &target.api_base,
+    ) && let Some((output, reasoning)) = usage.raw.as_deref().and_then(output_counts)
+    {
+        usage.completion_tokens = output;
+        usage.reasoning_tokens = reasoning;
+    }
 }
 
 fn signature(content: &Content) -> Option<&str> {
@@ -340,6 +375,9 @@ pub fn bind_result(mut result: GenerateResult, target: &ModelTarget) -> Result<G
     if target.api_protocol != ApiProtocol::ChatCompletions {
         return Ok(result);
     }
+    if let Some(usage) = &mut result.usage {
+        bind_usage(usage, target);
+    }
     for content in &mut result.content {
         bind_call(content, target).map_err(|error| ModelError::InvalidResponse {
             message: error.to_string(),
@@ -365,7 +403,10 @@ where
         let mut usage = None;
         while let Some(part) = source.next().await {
             let mut part = match part { Ok(part) => part, Err(error) => { yield Err(error); return; } };
-            if let StreamPart::Usage { usage: reported } = &part { usage = Some(Box::new(reported.clone())); }
+            if let StreamPart::Usage { usage: reported } = &mut part {
+                bind_usage(reported, &target);
+                usage = Some(Box::new(reported.clone()));
+            }
             if !supports(&target) {
                 if target.api_protocol == ApiProtocol::ChatCompletions
                     && matches!(&part, StreamPart::ToolCallDelta { provider_metadata, .. }

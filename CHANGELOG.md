@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **Google Chat thinking usage.** On the Google Chat endpoint, original
+  prompt, visible completion and total counts can establish inclusive output
+  and reasoning when the completion breakdown is absent. Gateway usage and
+  Executions receipts now agree on those counts. The receipt keeps the
+  original numeric observations and any unreported cache split stays unknown.
+- **Gemini 3 text turns no longer fail.** A Google `thought_signature` on a
+  Chat message (or stream delta) is validated and dropped instead of failing
+  the response. Google enforces only function-call signatures on replay;
+  those keep their replay proof.
+- **Registry: Gemini 3.8 Flash on Google** no longer declares the `minimal`
+  reasoning effort, which Google rejects for that model.
+
 ## [1.0.0-beta.3](https://github.com/bitrouter/bitrouter/compare/v1.0.0-beta.2...v1.0.0-beta.3)
 
 

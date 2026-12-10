@@ -32,10 +32,10 @@ pub(super) fn source(
 
 /// Project a committed terminal with the named evidence and attempt-ordered
 /// finishes from its private disposition.
-pub(super) fn receipt(
+pub(in crate::tenancy) fn receipt(
     id: &str,
     terminal: &crate::tenancy::receipts::store::format::Terminal,
-    scope: &super::authority::Owner,
+    scope: bitrouter_ai::executions::Owner,
     accepted: chrono::DateTime<chrono::Utc>,
     first: Option<chrono::DateTime<chrono::Utc>>,
     ended: Option<chrono::DateTime<chrono::Utc>>,
@@ -128,7 +128,7 @@ pub(super) fn receipt(
         .collect::<anyhow::Result<Vec<_>>>()?;
     let receipt = Receipt {
         spec_version: Version::Beta3,
-        owner: owner(scope),
+        owner: scope,
         accepted_at: accepted.to_rfc3339(),
         first_output_at: first.map(|t| t.to_rfc3339()),
         ended_at: ended

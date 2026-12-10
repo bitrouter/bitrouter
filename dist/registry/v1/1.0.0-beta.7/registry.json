@@ -17508,7 +17508,6 @@
                 "reasoning_effort": {
                   "default": "medium",
                   "levels": [
-                    "minimal",
                     "low",
                     "medium",
                     "high"

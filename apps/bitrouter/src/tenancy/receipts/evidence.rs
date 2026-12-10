@@ -66,6 +66,8 @@ pub(crate) struct Evidence {
     counters: [Counter; 5],
     // Redundant provider consistency constraint, never a sixth usage dimension.
     total: Counter,
+    google_chat_usage: bool,
+    google_output: Option<(u64, u64)>,
     observations: u16,
     incomplete: bool,
 }
@@ -76,6 +78,23 @@ pub(crate) struct Projection {
 }
 
 impl Evidence {
+    pub(crate) fn for_target(google_chat_usage: bool) -> Self {
+        Self {
+            google_chat_usage,
+            ..Self::default()
+        }
+    }
+
+    /// Canonical output and reasoning qualify only while all original counters agree.
+    fn google_output(&self) -> Option<(u64, u64)> {
+        let (output, reasoning) = self.google_output?;
+        let input = self.counters[0].value()?;
+        let visible = self.counters[1].value()?;
+        (self.total.value()? == input.checked_add(output)?
+            && output == visible.checked_add(reasoning)?)
+        .then_some((output, reasoning))
+    }
+
     /// Estimates require explicit presence; never pass default-filled canonical usage.
     #[cfg(test)]
     pub(crate) fn estimated(values: [Option<u64>; 5]) -> Self {
@@ -89,6 +108,7 @@ impl Evidence {
             total: Counter::Absent,
             observations: 0,
             incomplete: true,
+            ..Self::default()
         }
     }
 
@@ -153,6 +173,16 @@ impl Evidence {
             );
         } else {
             let chat = protocol == Protocol::ChatCompletions;
+            if chat && self.google_chat_usage {
+                if raw.get(output_details).is_some() {
+                    self.google_chat_usage = false;
+                    self.google_output = None;
+                } else if let Some(counts) =
+                    crate::gateway::providers::google_chat::output_counts(raw)
+                {
+                    self.google_output = Some(counts);
+                }
+            }
             if chat
                 && (!valid_chat_text_tokens(raw)
                     || !valid_chat_advisory_cost(raw)
@@ -206,6 +236,7 @@ impl Evidence {
             self.counters[0].value(),
             self.counters[1].value(),
         ) && input.checked_add(output) != Some(total)
+            && self.google_output().is_none()
         {
             self.total = Counter::Invalid;
         }
@@ -310,6 +341,12 @@ impl Evidence {
             _ => Provenance::Unknown,
         };
         let mut complete = !self.incomplete;
+        if matches!(self.source, Source::Provider(Protocol::ChatCompletions))
+            && let Some((output, reasoning)) = self.google_output()
+        {
+            values[1] = Some(output);
+            values[4] = Some(reasoning);
+        }
         if matches!(self.source, Source::Provider(Protocol::Messages)) {
             // Anthropic input_tokens is exclusive of both cache buckets, so the
             // total is their sum. A provider that reports neither bucket gives

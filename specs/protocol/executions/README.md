@@ -603,8 +603,19 @@ Core reads these original provider fields:
 | `media_input_tokens` | `prompt_tokens_details.audio_tokens` + `image_tokens` | `input_tokens_details.audio_tokens` + `image_tokens` | None, so null |
 | `media_output_tokens` | `completion_tokens_details.audio_tokens` + `image_tokens` | `output_tokens_details.audio_tokens` + `image_tokens` | None, so null |
 
+Google's Chat Completions endpoint at
+`https://generativelanguage.googleapis.com/v1beta/openai` can report visible
+completion separately from the inclusive total. On a selected target with
+Google Chat extensions enabled, one original report with integer
+`prompt_tokens`, `completion_tokens`, and `total_tokens`, no
+`completion_tokens_details`, and a total greater than prompt plus visible
+completion qualifies for this convention. Inclusive output is total minus
+prompt. Reasoning is inclusive output minus visible completion. The original
+usage evidence retains the provider's visible completion and total. Repeated
+observations must agree. An omitted cache split stays unknown.
+
 Inconsistent reports give nulls, never a repaired value. When a Chat
-Completions or Responses report has `total_tokens` that differs from its input
+Completions or Responses report outside the Google convention has `total_tokens` that differs from its input
 plus output, `input_tokens`, both input buckets and `output_tokens` are null. A
 Messages report with only one of the two cache fields has no input total. When
 it has neither, `input_tokens` is its `input_tokens` and the split is null.
