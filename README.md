@@ -3,64 +3,171 @@
 [![Build status](https://github.com/bitrouter/bitrouter/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/bitrouter/bitrouter/actions)
 [![Crates.io](https://img.shields.io/crates/v/bitrouter)](https://crates.io/crates/bitrouter)
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
-[![Twitter](https://img.shields.io/badge/Twitter-black?logo=x&logoColor=white)](https://x.com/BitRouterAI)
-[![Discord](https://img.shields.io/badge/Discord-5865F2?logo=discord&logoColor=white)](https://discord.gg/G3zVrZDa5C)
-[![Hugging Face](https://img.shields.io/badge/Hugging_Face-FFD21E?logo=huggingface&logoColor=black)](https://huggingface.co/BitRouterAI)
-[![Docs](https://img.shields.io/badge/Docs-bitrouter.ai-green)](https://bitrouter.ai)
-[![LinkedIn](https://img.shields.io/badge/LinkedIn-0A66C2?logo=linkedin&logoColor=white)](https://www.linkedin.com/company/bitrouterai/?viewAsMember=true)
-[![Book a call](https://img.shields.io/badge/Book_a_call-founders-000000?logo=cal.com&logoColor=white)](https://cal.com/kelsenliu)
+[![Docs](https://img.shields.io/badge/Docs-GitHub-green)](docs/README.md)
 
-**A deployable model gateway with inspectable routing policies.**
+**OpenAI- and Anthropic-compatible inference gateway & router.**
 
-Point an OpenAI-compatible agent at your local BitRouter instance and choose
-`bitrouter/auto` after configuring an `auto` router and policy. See the
-[routing guide](skills/bitrouter/references/adaptive-routing.md) for setup.
+Run one gateway for your models and providers. Connect existing clients through
+OpenAI Chat Completions, Responses, or Anthropic Messages, with cross-protocol
+routing, provider fallback, and inspectable routing policies.
 
-```diff
-- OPENAI_BASE_URL=https://api.openai.com/v1
-+ OPENAI_BASE_URL=http://localhost:4356/v1
+An open-source project by [BitRouter Labs](https://bitrouter.ai).
+Read the [user guides](docs/README.md) on GitHub.
+
+## Quickstart
+
+### 1. Install the CLI
+
+Get the standalone **`bitrouter` service** from
+[GitHub Releases](https://github.com/bitrouter/bitrouter/releases).
+Use the selected release's shell installer on macOS/Linux, PowerShell installer
+on Windows, or a matching platform archive. Add the installed executable's
+directory to your `PATH` if needed, then verify the installation:
+
+```sh
+bitrouter --version
+bitrouter build-info
 ```
 
-Then set the request model to:
+Choose a release that includes the standalone service assets. Older releases
+may provide `bitrouter` as an alias for `bro`; that is not the gateway described
+here. If a release has no service assets yet, use the [source build](#development).
 
-```text
-bitrouter/auto
+Official service builds support Apple Silicon macOS, ARM64 and x86-64 GNU/Linux,
+and x86-64 Windows. See [installation receipts and updates](skills/bitrouter/references/updating.md)
+for package ownership and updates.
+
+### 2. Configure and start the gateway
+
+On the machine that will hold your provider credentials, set at least one
+provider API key. For example, replace the placeholder below with your OpenAI
+key in your shell, not in a configuration file:
+
+```sh
+export OPENAI_API_KEY='your-provider-api-key'
+bitrouter init --yes --use-detected --after exit
+bitrouter serve
 ```
 
-BitRouter runs locally and exposes an OpenAI-compatible API, so existing agents and tools can switch over with minimal changes.
+You can use `ANTHROPIC_API_KEY`, `GEMINI_API_KEY`, or another supported
+[provider credential](skills/bitrouter/references/providers.md) instead.
+Initialization saves the configuration; `serve` starts the gateway in the
+foreground at `127.0.0.1:4356`.
 
-You can also give your coding agent the `/bitrouter` skill to install, configure, migrate to, and troubleshoot BitRouter for you:
+For a fresh local setup, the generated configuration skips client authentication.
+Keep it on loopback. Configure an explicit authentication policy before exposing
+the gateway to another machine, and keep provider credentials on the gateway host.
 
-```bash
+### 3. Send your first request
+
+Leave the gateway running and open another terminal:
+
+```sh
+bitrouter models
+```
+
+Copy a routable selector from the output, replace `REPLACE_WITH_A_MODEL_SELECTOR`,
+and send an OpenAI-compatible Chat Completions request:
+
+```sh
+MODEL='REPLACE_WITH_A_MODEL_SELECTOR'
+curl --fail-with-body http://127.0.0.1:4356/v1/chat/completions \
+  -H 'Content-Type: application/json' \
+  --data @- <<JSON
+{
+  "model": "$MODEL",
+  "messages": [{"role": "user", "content": "Say hello in one sentence."}]
+}
+JSON
+```
+
+A successful response contains the model's reply in `choices[0].message.content`.
+This uses the local setup above; an authenticated gateway also requires an
+authorized client credential.
+
+### Set up with your coding agent
+
+Prefer agent-assisted setup? Install the existing `/bitrouter` Agent Skill:
+
+```sh
 npx skills add bitrouter/bitrouter
 ```
 
-> **[Try BitRouter Cloud →](https://cloud.bitrouter.ai):** Use `https://api.bitrouter.ai/v1` with a Cloud credential and a catalog model ID. Hosted routing presets use `@<name>`; the local `bitrouter/auto` selector requires a local router.
+Ask your coding agent to install the standalone gateway, configure a provider,
+start it, and verify a request. The [skill](skills/bitrouter/SKILL.md) covers the
+same CLI workflow, client migration, and troubleshooting.
 
-## Core features
+## Why BitRouter
 
-### Minimal core. Lightweight & extensible.
+- **OpenAI and Anthropic compatibility** — expose Chat Completions, Responses,
+  and Messages through one gateway for existing SDKs, agents, and tools.
+- **Cross-protocol routing** — route supported requests between client and
+  provider protocols without changing client libraries.
+- **Provider fallback** — order eligible providers by configured priority and
+  fall back on retryable failures.
+- **Inspectable routing policies** — keep policy source in files you own,
+  review diffs, and explicitly publish changes rather than silently activating
+  evaluation results.
 
-One Rust router sits between your agents and every model provider. Extend it
-with providers, routing policies and operator-configured server tools. Install
-BRO separately for workspace tools, skills and local agent delegation.
+## Connect your clients
 
-### Interpretable decisions. Under your control.
+Point your client at the local gateway and use a model selector from
+`bitrouter models`. SDK base URLs differ:
 
-Routing policy lives in files you own. Routes are inspectable, changes are
-diffable, and a live policy changes only when you explicitly publish it.
+| Client API | Endpoint | SDK base URL |
+| --- | --- | --- |
+| OpenAI Chat Completions | `/v1/chat/completions` | `http://127.0.0.1:4356/v1` |
+| OpenAI Responses | `/v1/responses` | `http://127.0.0.1:4356/v1` |
+| Anthropic Messages | `/v1/messages` | `http://127.0.0.1:4356` |
 
-### A customizable router. Adapt it to your workflow.
+The Anthropic SDK appends `/v1/messages` itself; do not add `/v1` to its base URL.
+For the fresh local setup, SDKs that require an API key can use `unused`.
+For an authenticated gateway, supply its client credential instead, not an
+upstream provider key.
 
-Start with `bitrouter/auto` and evaluate the selected model against your own outcomes.
-An evaluator can submit evidence through the SDK. An authorized operator publishes
-and activates a policy revision explicitly.
+See [client setup](docs/clients.md) for request examples and links to
+client-specific migration references.
 
-## Integrates with your agent stack
+## Models & providers
 
-- **Model APIs** — OpenAI Chat Completions and Responses, and Anthropic Messages, with cross-protocol routing. Metered Gemini uses Google's OpenAI-compatible Chat endpoint.
-- **Tools** — configure upstream MCP servers through `bitrouter mcp`. Server tools run only on routes configured to expose them.
-- **Local agents** — install BRO to run a headless native task or prompt a supported external ACP adapter. BRO uses a gateway endpoint and a client credential. It owns workspace tool approvals and local thread history.
+Select a model from the catalog and let BitRouter resolve its eligible providers,
+or explicitly pin a provider. `bitrouter models` lists the selectors available to
+your configuration, including provider-pinned selectors for subscription logins.
+
+Eligible routes use configured provider priority and can fall back on retryable
+failures. Current cost and latency sort options use that same deterministic
+priority order, not live price or latency scoring.
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/bitrouter/bitrouter/charts/dist/charts/registry-by-lab-dark.svg" />
+    <source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/bitrouter/bitrouter/charts/dist/charts/registry-by-lab.svg" />
+    <img alt="BitRouter model catalog grouped by lab; bar length is the number of providers routing each model" src="https://raw.githubusercontent.com/bitrouter/bitrouter/charts/dist/charts/registry-by-lab.svg" />
+  </picture>
+</p>
+
+Bring your own provider keys or use supported subscription sign-ins. See
+[provider setup](skills/bitrouter/references/providers.md) for credential options.
+Metered Gemini uses Google's OpenAI-compatible Chat endpoint.
+
+The chart is generated from [`dist/registry/`](dist/registry) on catalog changes;
+bar length is the number of providers serving a model. Full catalog source is
+in [`registry/`](registry).
+
+## Routing
+
+Start with an explicit model selector, then add a named router when you want
+policy-based model selection. `bitrouter/auto` addresses a router named `auto`;
+it is not a built-in route that works without configuration.
+
+Use the [routing guide](skills/bitrouter/references/adaptive-routing.md) to create
+the router and policy, inspect the saved source, and explicitly load it into the
+running gateway before sending requests. `bitrouter route` previews route
+configuration; it does not execute a dynamic policy decision.
+
+An evaluator can submit outcome evidence through the SDK. Publishing and
+activating a policy revision remains an explicit operator action. See
+[evaluation and policy updates](skills/bitrouter/references/workflow-optimization.md).
 
 ## Benchmarks
 
@@ -80,93 +187,32 @@ Results use the strict 80-task common-valid set and frozen API prices. This is a
 
 The [frozen study dataset](https://huggingface.co/datasets/BitRouterAI/benchmarks/tree/a9ea4fe7a120a4ab1d2b3af99c665ef3f815ad00/terminal-bench-2.1/router-random-study) contains the evaluation protocol, results and limitations.
 
-## Install
+## Optional integrations
 
-The service package installs `bitrouter`. The optional local harness package
-`bitrouter-bro` installs `bro`. From a checkout of this revision:
-
-```sh
-cargo install --locked --path apps/bitrouter
-cargo install --locked --path apps/bro
-```
-
-Each release has separate installers and archives for the two packages. Official
-macOS builds target Apple Silicon. The gateway archive provides a minimal service build. See [installation receipts and updates](skills/bitrouter/references/updating.md)
-for artifact ownership and how to update each product.
-
-## Quick start
-
-On the machine that holds the provider credentials:
-
-```sh
-bitrouter init --yes --use-detected --after exit
-bitrouter serve
-```
-
-The gateway listens on `127.0.0.1:4356` by default. A client on another machine
-needs a reachable gateway endpoint and an authorized client credential.
-
-```sh
-export BITROUTER_ENDPOINT=http://127.0.0.1:4356
-bro task run 'Summarize this project' --workspace . --read-only --model provider/model
-bro thread list
-bro acp list
-```
-
-Replace `provider/model` with a selector from `bitrouter models`. Set
-`BITROUTER_API_KEY` in the BRO environment when the gateway requires a bearer token. Provider keys and gateway databases belong on the service host.
-Use `bitrouter policy --help` and `bitrouter tenancy --help` to inspect the
-service administration commands. See the [gateway and BRO command reference](skills/bitrouter/references/cli.md).
-
-## Models & providers
-
-BitRouter routes to a *model*, not a provider. Each model below is served by many
-providers — its own lab, hyperscalers, gateways, and serverless clouds. BitRouter
-orders eligible routes by configured provider priority and can fall back on
-retryable failures. The bars are those routes: the more providers serve a model,
-the more room the router has to move. Current cost and latency sort options use
-the same deterministic priority order rather than live price or latency scoring.
-
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/bitrouter/bitrouter/charts/dist/charts/registry-by-lab-dark.svg" />
-    <source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/bitrouter/bitrouter/charts/dist/charts/registry-by-lab.svg" />
-    <img alt="BitRouter model catalog grouped by lab; bar length is the number of providers routing each model" src="https://raw.githubusercontent.com/bitrouter/bitrouter/charts/dist/charts/registry-by-lab.svg" />
-  </picture>
-</p>
-
-**Bring your own key** to any of them, or use one **BitRouter Cloud** account with
-no keys at all. Frontier models from OpenAI, Anthropic, Google, and xAI also route
-over a subscription sign-in (Claude Pro/Max, GitHub Copilot, ChatGPT Codex)
-instead of a key.
-
-The chart is generated from [`dist/registry/`](dist/registry) on every catalog
-change — it is never hand-maintained, so it cannot drift from what the router
-actually resolves. Full catalog in [`registry/`](registry).
-
-## Talk to founders
-
-**[Try BitRouter Cloud →](https://cloud.bitrouter.ai)** or reach out directly:
-
-Want a first-party provider integration, or building an open-source agent/harness? Email [kelsenliu@bitrouter.ai](mailto:kelsenliu@bitrouter.ai) or [book a meeting](https://cal.com/kelsenliu) — open-source builders get **up to 50% off** for you and your community.
+- **Server tools** — configure upstream MCP servers through `bitrouter mcp`.
+  Tools run only on routes configured to expose them.
+- **BRO** — a separate local harness for workspace tools, headless tasks,
+  local agent delegation, thread history, and supported external ACP adapters.
+  It connects with a gateway endpoint and client credential; it is not required
+  to use the inference gateway. See the [gateway and BRO command reference](skills/bitrouter/references/cli.md).
 
 ## Development
 
+To build the gateway from a checkout of this revision:
+
+```sh
+cargo install --locked --path apps/bitrouter
+```
+
+The optional BRO harness is built separately with
+`cargo install --locked --path apps/bro`.
+
 - [Specifications](specs/README.md) — protocol, behavior and repository rules
 - [Development guide](DEVELOPMENT.md) — workspace architecture and source map
+- [User guides](docs/README.md) — GitHub-only OSS documentation
 - [`CONTRIBUTING.md`](CONTRIBUTING.md) — contribution workflow, issue reporting, and provider updates
 - [`CLAUDE.md`](CLAUDE.md) — guidance for AI coding agents working in this repository
 - [`skills/`](skills) — the `/bitrouter` Agent Skill (source of truth)
-
-## Star History
-
-<a href="https://www.star-history.com/?type=date&repos=bitrouter%2Fbitrouter">
- <picture>
-   <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/chart?repos=bitrouter/bitrouter&type=date&theme=dark&legend=top-left&sealed_token=x3Lz0HqHPkyoGN8dh_Jdtkc-5lJ4iA_8eOmldMrXMyhVq7WCOxS03oBNGQXOxM962xv1AUhdyLKAtz6d1XK9ZSWUGHHd8HAWjEU44sXlwWT_I7iXPaTfizw7aDpxA-PrsxC3Jd5IN-SWladKBNoK2weKlIKVs9JQax5sbImPT9srpEeKzbYt_VsafBwd" />
-   <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/chart?repos=bitrouter/bitrouter&type=date&legend=top-left&sealed_token=x3Lz0HqHPkyoGN8dh_Jdtkc-5lJ4iA_8eOmldMrXMyhVq7WCOxS03oBNGQXOxM962xv1AUhdyLKAtz6d1XK9ZSWUGHHd8HAWjEU44sXlwWT_I7iXPaTfizw7aDpxA-PrsxC3Jd5IN-SWladKBNoK2weKlIKVs9JQax5sbImPT9srpEeKzbYt_VsafBwd" />
-   <img alt="Star History Chart" src="https://api.star-history.com/chart?repos=bitrouter/bitrouter&type=date&legend=top-left&sealed_token=x3Lz0HqHPkyoGN8dh_Jdtkc-5lJ4iA_8eOmldMrXMyhVq7WCOxS03oBNGQXOxM962xv1AUhdyLKAtz6d1XK9ZSWUGHHd8HAWjEU44sXlwWT_I7iXPaTfizw7aDpxA-PrsxC3Jd5IN-SWladKBNoK2weKlIKVs9JQax5sbImPT9srpEeKzbYt_VsafBwd" />
- </picture>
-</a>
 
 ## License
 

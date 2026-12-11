@@ -2,7 +2,11 @@
   "name": "bitrouter-workspace",
   "private": true,
   "packageManager": "bun@1.4.5",
+  "workspaces": ["website"],
   "scripts": {
+    "dev:website": "bun run --cwd website dev",
+    "build:website": "bun run --cwd website build",
+    "test:website": "bun run build:website && bun test ./website",
     "registry:test-proposal": "bun .github/scripts/registry-propose.test.cjs",
     "release:plan": "bun helpers/dist-helper/packaging/release-plan.mjs",
     "release:verify-archives": "bun helpers/dist-helper/packaging/verify-archives.mjs",

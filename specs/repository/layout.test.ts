@@ -75,3 +75,37 @@ test("root display assets need a real README image or link", () => {
     checkLayout(snapshot({ [asset]: "", "README.md": "`assets/current.png`" })),
   ).toContain(`Root asset has no README use: ${asset}`);
 });
+
+test("GitHub user guides are plain Markdown, indexed and link checked", () => {
+  const files = {
+    "docs/README.md": "# User guides\n[Start](quickstart.md#first-request)",
+    "docs/quickstart.md": "# Quickstart\n## First request\n[Reference](../specs/README.md)",
+    "specs/README.md": "# Specifications",
+  };
+  expect(checkLayout(snapshot(files))).toEqual([]);
+  expect(checkLayout(snapshot({
+    ...files,
+    "docs/orphan.md": "# An unindexed guide",
+  }))).toContain("Unindexed user guide: docs/orphan.md");
+  expect(checkLayout(snapshot({
+    ...files,
+    "docs/quickstart.md": "# Quickstart\n[Missing](missing.md)",
+  }))).toEqual(expect.arrayContaining([
+    "Missing heading in docs/README.md: quickstart.md#first-request",
+    "Broken link in docs/quickstart.md: missing.md",
+  ]));
+  expect(checkLayout(snapshot({
+    ...files,
+    "docs/interactive.mdx": "# Framework-dependent content",
+  }))).toContain("User guides must be plain Markdown: docs/interactive.mdx");
+});
+
+test("Labs articles have a website role without admitting arbitrary repository notes", () => {
+  expect(checkLayout(snapshot({
+    "website/src/content/notes/routing.md": "# Routing research",
+    "website/public/llms.txt": "# BitRouter Labs",
+  }))).toEqual([]);
+  expect(checkLayout(snapshot({
+    "website/plans/migration.md": "# A development plan",
+  }))).toContain("Document has no repository or distribution role: website/plans/migration.md");
+});

@@ -18,6 +18,45 @@ credential for local and hosted gateways.
 | `crates/bitrouter-update` | Product-owned release updates |
 | `helpers/bitrouter-skills` | Shared Agent Skills frontmatter and bounded inspection used by gateway MCP and local BRO |
 | `helpers/dist-helper` | Contributor registry, schema and distribution tools |
+| `docs/` | Plain Markdown user guides, read directly on GitHub |
+| `website/` | Static BitRouter Labs website; no commercial backend or hosted docs |
+
+## Labs website
+
+The Labs website is an independent Astro workspace. It needs Node.js 22.12+
+and the repository's Bun version, not Cargo or provider credentials:
+
+```sh
+bun install --frozen-lockfile --ignore-scripts
+bun run dev:website
+bun run test:website
+```
+
+`test:website` type-checks and builds the site, then checks its initial HTML,
+Markdown, discovery, indexing policy and redirect targets. Static output is in
+`website/dist/` (ignored). The site has no React components, client scripts,
+Cloud requests, accounts, documentation renderer or MCP endpoint. Add research
+articles only when actual publishable content exists; do not restore the old
+commercial portal to populate an empty section.
+
+Builds default to **noindex**. Set `SITE_URL` to a preview origin when building
+a preview so canonical/discovery links stay on that origin. An explicitly
+authorized production build uses the default Labs origin and
+`SITE_INDEXABLE=true`. These flags do not deploy anything.
+
+The output includes `_redirects` and `_headers` for static hosts supporting
+those formats. Other hosts must translate the same policies into actual HTTP
+responses; Astro's preview server does not apply these files. Check real 301
+responses, MIME types, 404s, noindex and security headers on the selected staging
+host before switching the domain.
+
+Only legacy OSS guide URLs with an exact GitHub replacement are mapped so far.
+Before cutover, audit the remaining URL history, verify commercial destinations
+on SpareInference, preserve applicable legal commitments and explicitly retire
+the old docs MCP/discovery endpoints. Do not redirect API clients to HTML or send
+every old commercial page to an unrelated homepage. The existing site remains
+untouched until an authorized deployment; this change neither archives its
+repository nor changes production routing.
 
 ## Follow a BRO turn
 

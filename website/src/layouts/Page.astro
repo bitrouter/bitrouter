@@ -1,0 +1,47 @@
+---
+import { indexable, labs } from "../site";
+import "../styles/site.css";
+
+interface Props {
+  title?: string;
+  description?: string;
+  noindex?: boolean;
+  markdownPath?: string;
+}
+const { title = labs.name, description = labs.description, noindex = false, markdownPath } = Astro.props;
+const canonical = new URL(Astro.url.pathname, Astro.site);
+---
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="description" content={description} />
+    <meta name="robots" content={indexable && !noindex ? "index, follow" : "noindex, nofollow"} />
+    <meta name="color-scheme" content="light dark" />
+    <title>{title}</title>
+    {!noindex && <link rel="canonical" href={canonical} />}
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    {markdownPath && <link rel="alternate" type="text/markdown" href={markdownPath} />}
+    <link rel="alternate" type="text/plain" title="LLM information" href="/llms.txt" />
+  </head>
+  <body>
+    <a class="skip-link" href="#main">Skip to content</a>
+    <div class="page">
+      <header class="masthead">
+        <a class="wordmark" href="/" aria-label="BitRouter Labs home">
+          <span>{labs.name}</span>
+        </a>
+        <nav aria-label="Main navigation">
+          <a href={labs.repository}>GitHub <span aria-hidden="true">↗</span></a>
+          <a href={`mailto:${labs.email}`}>Contact</a>
+        </nav>
+      </header>
+      <main id="main" tabindex="-1"><slot /></main>
+      <footer>
+        <span>BitRouter Labs</span>
+        <div><a href="/index.md">Markdown</a><a href="/llms.txt">llms.txt</a></div>
+      </footer>
+    </div>
+  </body>
+</html>
