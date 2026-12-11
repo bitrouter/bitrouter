@@ -491,12 +491,13 @@ pub async fn login_provider_with_options(
     options: ProviderLoginOptions,
 ) -> Result<LoginOutcome> {
     use crate::providers::builtin;
+    require_upstream_provider(provider_id)?;
     if let Some(message) = crate::gateway::providers::retired::provider_message(provider_id) {
         anyhow::bail!("{message}");
     }
 
-    // Cloud and the maintained ACP subscription providers have bundled login
-    // defaults. Other providers resolve against the fetched/cached registry.
+    // Maintained subscription providers have bundled login defaults.
+    // Other providers resolve against the fetched/cached registry.
     let entry: crate::providers::entry::ProviderEntry = match builtin::find(provider_id)
         .cloned()
         .or(crate::gateway::catalog::bundled::provider(provider_id)?)
@@ -534,6 +535,7 @@ pub async fn login_provider_with_options(
 pub(crate) async fn login_registry_provider(
     provider: &crate::gateway::catalog::types::RegistryProvider,
 ) -> Result<LoginOutcome> {
+    require_upstream_provider(&provider.name)?;
     let entry = crate::providers::builtin::entry_from_registry(provider)?;
     login_entry(
         &entry,
@@ -549,6 +551,7 @@ async fn login_entry(
     options: ProviderLoginOptions,
 ) -> Result<LoginOutcome> {
     let provider_id = entry.id.as_str();
+    require_upstream_provider(provider_id)?;
     let methods = available_methods(entry);
     if methods.is_empty() {
         anyhow::bail!(
@@ -985,6 +988,7 @@ impl crate::gateway::providers::auth::login::LoginUx for StderrLoginUx {
 /// `bitrouter providers logout <provider>` — drop every stored credential for
 /// the provider (subscription OAuth or pasted API key), if any.
 pub async fn logout_provider(provider_id: &str) -> Result<usize> {
+    require_upstream_provider(provider_id)?;
     let mut store =
         crate::provider_credentials::load_default().context("opening credential store")?;
     let removed = store
@@ -995,6 +999,17 @@ pub async fn logout_provider(provider_id: &str) -> Result<usize> {
         n => eprintln!("  ✓ Removed {n} stored credential(s) for {provider_id}."),
     }
     Ok(removed)
+}
+
+/// Interactive provider credentials belong to upstream providers, not hosted accounts.
+pub(crate) fn require_upstream_provider(provider_id: &str) -> Result<()> {
+    if provider_id == crate::gateway::providers::hosted::PROVIDER_ID {
+        anyhow::bail!(
+            "hosted bitrouter account management is not part of the OSS CLI; \
+             set BITROUTER_API_KEY or providers.bitrouter.api_key in gateway config"
+        );
+    }
+    Ok(())
 }
 
 #[cfg(test)]

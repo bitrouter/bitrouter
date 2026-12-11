@@ -13,14 +13,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   commands plus model discovery, reusing the public SDK for native JSON/SSE
   transport. Includes bounded file/stdin bodies, injected target/authorization
   and I/O, JSON/JSONL/text output and explicit terminal failure handling.
-  Existing `bro` harness and Cloud CLI behavior are unchanged; no server loops
+  Existing `bro` harness behavior is unchanged; no server loops
   are introduced.
 - `bitrouter responses create`, `bitrouter messages create` and
   `bitrouter chat completions create`: native gateway calls through the shared
   CLI library, with endpoint/bearer environment defaults, file/stdin bodies,
   JSON/JSONL/text output and safe stderr failures. Calls neither load service
   configuration nor start a local daemon. Existing `models`, Control contexts,
-  BRO, Cloud commands and installation behavior remain unchanged.
+  BRO and installation behavior remain unchanged.
+
+### Removed
+
+- **Standalone OSS Cloud CLI.** Removed the `bitrouter cloud` login/logout,
+  identity, raw API and namespace/key/usage/request/billing/policy/budget/preset/
+  BYOK management commands, hosted `providers login/logout bitrouter` aliases,
+  and `init --cloud-login`/`init --api-key` and its interactive
+  Cloud sign-in step. No replacement Cloud executable is shipped or integrated
+  here; Git history is the downstream migration source. Obtain new API keys in
+  the Console and supply `BITROUTER_API_KEY` or env-interpolated
+  `providers.bitrouter.api_key`. Existing saved gateway account credentials,
+  OAuth refresh, origin confinement, zero-config hosted-provider support and
+  telemetry attribution remain. Native `responses create`, `messages create`
+  and `chat completions create` keep their endpoint/key flags and environment
+  defaults, independently of local configuration, account state or a daemon.
+  General upstream-provider commands and gateway-local policy, requests, keys
+  and tenancy administration remain.
 
 ## [1.0.0-beta.3](https://github.com/bitrouter/bitrouter/compare/v1.0.0-beta.2...v1.0.0-beta.3)
 

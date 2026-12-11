@@ -13,7 +13,6 @@ mod prebuilt_example;
 
 mod artifact_build_metadata;
 mod artifact_profiles;
-mod cloud_api;
 mod configuration_state;
 mod daemon;
 mod database_backends;
@@ -41,7 +40,6 @@ mod model_explicit_login;
 mod model_file_store;
 mod model_google_chat;
 mod model_hosted;
-mod model_hosted_login;
 mod model_http;
 mod model_ingress_admission;
 mod model_invocation;

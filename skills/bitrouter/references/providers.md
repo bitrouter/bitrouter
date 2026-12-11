@@ -12,6 +12,13 @@ not switch to an environment key or another account. `CLAUDE_CODE_OAUTH_TOKEN`
 is a non-refreshable fallback for headless Claude Code use; an adopted live CLI
 session or stored OAuth credential takes priority. Model calls never open login.
 
+The hosted `bitrouter` provider has a separate rule: a nonempty target API key
+from environment or configuration bypasses saved account credentials and refresh.
+Existing saved hosted credentials remain the origin-confined fallback, not a
+new sign-in mechanism. Acquire new Console API keys outside the OSS executable;
+`providers login/logout bitrouter` is not supported. See
+[hosted credentials](cloud-setup.md) for paths and zero-config activation.
+
 ## Known providers
 
 BitRouter already knows how to talk to these providers — their `api_base`,
@@ -29,6 +36,7 @@ committed offline baseline without waiting for HTTP, then refreshes in the backg
 | `aws-bedrock` | `AWS_BEARER_TOKEN_BEDROCK` | Bearer | Bedrock `bedrock-mantle` OpenAI-compatible endpoints; the catalog endpoint is `us-east-1`; configure a concrete `api_base` for another region. Native Converse features (cross-region profiles, Guardrails) not served |
 | `azure` | `AZURE_OPENAI_API_KEY` | Bearer | Azure OpenAI `/openai/v1` surface; configure your resource’s concrete `api_base` ending in `/openai/v1`. Entra ID tokens also work as the bearer |
 | `openrouter` | `OPENROUTER_API_KEY` | Bearer | Routes catalog offers with a supported, verified interface |
+| `bitrouter` | `BITROUTER_API_KEY` | Bearer or existing saved account credential | Hosted inference; Console API keys are acquired outside OSS, and saved OAuth refresh remains supported |
 | `claude-code` | `CLAUDE_CODE_OAUTH_TOKEN` or local OAuth | Claude Code subscription | `bitrouter providers login claude-code`, or a long-lived `claude setup-token` value for headless use; distinct from `anthropic` API-key billing |
 | `github-copilot` | — (local OAuth) | Device flow | `bitrouter providers login github-copilot`; per-model protocol map (Claude → Anthropic, gpt-5.x-codex → Responses, rest → Chat) |
 | `openai-codex` | — (local PKCE) | ChatGPT subscription | `bitrouter providers login openai-codex` |

@@ -12,9 +12,13 @@ The library has no dependencies on gateway host, database, harness or Cloud.
 It reads no process environment or credential/configuration files.
 
 The `bitrouter` executable hosts the three generation command families through
-the shared definitions and executor. Existing `bro` harness, `bitrouter cloud`,
+the shared definitions and executor. Existing `bro` harness,
 gateway lifecycle/administration commands and installation behavior remain
-unchanged. The independent consumer fixture is not a released application.
+unchanged. Cloud sign-in and management are not shipped by the standalone OSS
+executable; their removal does not alter native inference. See the
+[hosted credential boundary](README.md#hosted-provider-credentials).
+The independent consumer fixture is not a released application or a replacement
+Cloud CLI.
 
 ## Native commands and inputs
 
@@ -68,10 +72,12 @@ explicit empty value is invalid rather than falling back. Environment values
 are read only when needed; an overridden environment value cannot replace
 the selected target or credential.
 
-These commands do not read gateway YAML, provider credentials, Control contexts,
+These commands require no local daemon, configuration or saved account.
+They do not read gateway YAML, provider credentials, Control contexts,
 Cloud account state, local databases or a daemon locator. A remote error is not
 retried against the default local endpoint. An unavailable local endpoint fails
-without starting a daemon. Existing bare-invocation onboarding is unchanged.
+without starting a daemon. Bare invocation remains a separate gateway
+onboarding/lifecycle path; native inference never invokes it.
 
 `--context` (including `local`) is rejected before context resolution.
 Administration `--json`, `--human` and `-H` are rejected; native output is
@@ -137,3 +143,8 @@ exercise all three JSON/SSE generation families, explicit target/bearer preceden
 file/stdin bodies, anonymous calls, failed/incomplete Responses, safe failures,
 and rejection of Control/administration flags. Invalid local gateway/account
 files do not prevent a selected HTTP call; no daemon or harness is started.
+`oss_cli_rejects_cloud_root_and_exclusive_aliases_without_touching_credentials`
+in that same test source verifies that removed Cloud commands, exclusive root
+aliases, hosted-provider login/logout and Cloud init flags fail without changing
+saved credentials. `native_commands_send_one_request_without_loading_local_service_state`
+keeps the retained native inference boundary executable.

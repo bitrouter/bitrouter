@@ -120,6 +120,69 @@ this contract does not promise that an arbitrary unknown request field is
 forwarded. The [adapter contracts](../../../crates/bitrouter-ai/src/protocol)
 and their consuming tests define the supported conversion shapes.
 
+## Hosted provider credentials
+
+Standalone OSS `bitrouter` retains the hosted `bitrouter` upstream provider,
+not the former Cloud management CLI. The `cloud` tree (login/logout/whoami,
+raw API, namespace, keys, usage, requests, billing, policy, budget, preset and
+BYOK) and root `login`/`logout`/`whoami`/`api` commands are absent.
+`providers login bitrouter` and `providers logout bitrouter` are not account
+aliases. `init` no longer accepts `--cloud-login` or a Cloud `--api-key`,
+and offers no interactive Cloud sign-in step. General upstream-provider
+commands and gateway-local policy, requests, keys and tenancy remain.
+
+New credentials are acquired outside the OSS executable through Console API
+keys, supplied as `BITROUTER_API_KEY` or env-interpolated
+`providers.bitrouter.api_key` for gateway upstream authentication.
+The three [native inference command families](native-cli.md) retain their
+endpoint/key flags and `BITROUTER_ENDPOINT`/`BITROUTER_API_KEY` defaults.
+They require no local configuration, account state or daemon, and do not use
+the saved account credential as a fallback.
+
+The gateway continues to read existing `account-credentials.json` using
+[the application path policy](../../../apps/bitrouter/src/cloud/account/credentials.rs):
+nonempty `XDG_DATA_HOME` selects `$XDG_DATA_HOME/bitrouter/`; otherwise Windows
+uses nonempty `%LOCALAPPDATA%\bitrouter\data\`; otherwise nonempty `HOME`
+selects `$HOME/.local/share/bitrouter/`. The last path also applies on macOS.
+Existing tagged API-key/OAuth and legacy untagged OAuth credentials remain
+readable. Refresh writes use owner-only mode 0600 on Unix.
+
+Zero-config hosted-provider activation from an existing account file or
+`BITROUTER_API_KEY` remains. The configured provider's nonempty explicit key wins
+without reading or refreshing the saved account. Otherwise saved credentials
+are confined to their bound origin, and OAuth refresh within 60 seconds of
+expiry retains rotated credentials durably before use. Identity contradictions
+or origin mismatches do not authorize a different account fallback.
+Model discovery, not a registry entry alone, establishes the hosted catalog.
+
+Account-attributed telemetry retains its separate saved-bearer resolution and
+refresh. Custom exporters must match the credential origin; the explicit
+first-party mapping permits the default hosted account credential for
+`https://telemetry.bitrouter.ai`. Anonymous attribution does not read the account
+store. Best-effort resolution failures degrade attribution to anonymous rather
+than blocking startup or exporting credentials to another origin.
+
+### Compatibility and migration
+
+Consumers of removed CLI commands now receive usage errors rather than
+management calls, credential acquisition or Cloud onboarding. Scripts must
+acquire new keys outside OSS and pass them through the supported inference or
+provider configuration path. Existing saved gateway credentials need no file
+migration; general provider and local administration command meanings do not
+change. Native inference is unchanged in both directions.
+
+The [native executable regression suite](../../../apps/bitrouter/tests/native_cli.rs)
+includes `oss_cli_rejects_cloud_root_and_exclusive_aliases_without_touching_credentials`
+for rejected Cloud commands, aliases and init flags with unchanged credential
+files, alongside `native_commands_send_one_request_without_loading_local_service_state`
+for retained inference without local service/account state.
+
+There is no shipped or integrated replacement Cloud CLI in this checkout.
+Git history is the sole source for downstream migration of the removed
+management implementation; no downstream checkout, command or service change
+is an OSS build requirement. Restoring an older executable restores its old CLI
+surface, not any guarantee that remote account services still support it.
+
 ## MCP adaptation
 
 When configured, the gateway accepts JSON-RPC requests at `POST /mcp/{server}`
@@ -191,4 +254,4 @@ Project ID: `gateway`
 
 The [streaming tool loop](../streaming-tool-loop/README.md) exercises native extraction between two Core processes. Comparing saved and active state after a rejected remote reload still needs coverage.
 
-Coverage: [terminal delivery and attachment recovery](../../../apps/bitrouter/src/gateway/pipeline/executor/executions/tests.rs) and [native CLI composition and execution](../../../crates/bitrouter-cli/tests/commands.rs).
+Coverage: [terminal delivery and attachment recovery](../../../apps/bitrouter/src/gateway/pipeline/executor/executions/tests.rs), [native CLI composition and execution](../../../crates/bitrouter-cli/tests/commands.rs), [native executable calls and removed-Cloud-command rejection](../../../apps/bitrouter/tests/native_cli.rs), [hosted credential storage and origins](../../../apps/bitrouter/src/cloud/account/manager.rs), [refresh durability](../../../apps/bitrouter/src/cloud/account/manager/transaction_tests.rs) and [zero-config hosted activation and telemetry confinement](../../../apps/bitrouter/src/cloud/mod.rs).

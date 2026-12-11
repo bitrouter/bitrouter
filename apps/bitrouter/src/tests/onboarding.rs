@@ -360,11 +360,12 @@ fn seed_onboarding_state(home: &Path, data_home: &Path) -> anyhow::Result<Vec<(P
 }
 
 #[test]
-fn non_tty_reset_without_yes_preserves_provider_credentials() -> anyhow::Result<()> {
+fn non_tty_reset_without_yes_preserves_account_and_provider_credentials() -> anyhow::Result<()> {
     let home = TempDir::new()?;
     let data = TempDir::new()?;
     let saved = seed_onboarding_state(home.path(), data.path())?;
     let provider_path = data.path().join("bitrouter/oauth-tokens.json");
+    let cloud_path = data.path().join("bitrouter/account-credentials.json");
     let out = run_cli(
         home.path(),
         data.path(),
@@ -377,21 +378,50 @@ fn non_tty_reset_without_yes_preserves_provider_credentials() -> anyhow::Result<
         String::from_utf8_lossy(&out.stderr)
     );
     assert_eq!(stdout_json(&out)["after"], "exit");
-    assert!(
-        !data
-            .path()
-            .join("bitrouter/account-credentials.json")
-            .exists()
-    );
     for (path, bytes) in saved {
-        if path == provider_path {
+        if path == provider_path || path == cloud_path {
             assert_eq!(
                 std::fs::read(path)?,
                 bytes,
-                "non-TTY reset granted provider removal consent"
+                "reset without consent must preserve account and provider credentials"
             );
         }
     }
+    Ok(())
+}
+
+#[test]
+fn init_yes_reset_removes_providers_but_preserves_cloud_account() -> anyhow::Result<()> {
+    let home = TempDir::new()?;
+    let data = TempDir::new()?;
+    let saved = seed_onboarding_state(home.path(), data.path())?;
+    let cloud_path = data.path().join("bitrouter/account-credentials.json");
+    let out = run_cli(
+        home.path(),
+        data.path(),
+        &["init", "--yes", "--reset", "--after", "exit"],
+        &[],
+    )?;
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let report = stdout_json(&out);
+    assert_eq!(
+        report["providers_configured"],
+        serde_json::json!(["bitrouter"])
+    );
+    for (path, bytes) in saved {
+        if path == cloud_path {
+            assert_eq!(std::fs::read(path)?, bytes);
+        }
+    }
+    let store = crate::gateway::providers::auth::file::snapshot::CredentialStore::load(
+        data.path().join("bitrouter/oauth-tokens.json"),
+    )?;
+    assert!(store.providers().is_empty());
+    assert!(!String::from_utf8_lossy(&out.stdout).contains("brk_existing.fixture"));
     Ok(())
 }
 
@@ -470,32 +500,106 @@ fn init_yes_no_creds_reports_zero_providers_and_scaffolds() -> anyhow::Result<()
 }
 
 #[test]
-fn init_yes_cloud_login_without_key_is_reported_and_skipped() -> anyhow::Result<()> {
-    let home = TempDir::new().unwrap();
-    let data = TempDir::new().unwrap();
+fn init_rejects_removed_cloud_flags_before_scaffolding() -> anyhow::Result<()> {
+    let home = TempDir::new()?;
+    let data = TempDir::new()?;
     let cfg = home.path().join("bitrouter.yaml");
-    // A bare --cloud-login can't be completed by a machine (device flow), so
-    // headless reports-and-skips it rather than attempting/hanging.
+    let cfg_arg = cfg.to_str().ok_or_else(|| anyhow::anyhow!("config path"))?;
+    for flag in ["--cloud-login", "--api-key"] {
+        let mut args = vec!["init", "--yes", "-c", cfg_arg, flag];
+        if flag == "--api-key" {
+            args.push("brk_fixture.secret");
+        }
+        let out = run_cli(home.path(), data.path(), &args, &[])?;
+        assert!(!out.status.success());
+        assert!(
+            String::from_utf8_lossy(&out.stderr).contains(&format!("unexpected argument '{flag}'"))
+        );
+        assert!(!cfg.exists(), "{flag} must fail before scaffolding");
+    }
+    Ok(())
+}
+
+#[test]
+fn init_rejects_cloud_provider_without_changing_existing_state() -> anyhow::Result<()> {
+    let home = TempDir::new()?;
+    let data = TempDir::new()?;
+    let saved = seed_onboarding_state(home.path(), data.path())?;
+    for key in [None, Some("brk_fixture.secret")] {
+        let mut args = vec![
+            "init",
+            "--yes",
+            "--reset",
+            "--provider",
+            "bitrouter",
+            "--after",
+            "exit",
+        ];
+        if let Some(key) = key {
+            args.extend(["--provider-api-key", key]);
+        }
+        let out = run_cli(home.path(), data.path(), &args, &[])?;
+        assert!(!out.status.success());
+        assert!(
+            stdout_json(&out)["error"]["message"]
+                .as_str()
+                .is_some_and(|message| message.contains("not available for onboarding"))
+        );
+        assert!(!String::from_utf8_lossy(&out.stdout).contains("brk_fixture.secret"));
+        for (path, bytes) in &saved {
+            assert_eq!(std::fs::read(path)?, *bytes);
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn init_keeps_provider_key_and_headless_oauth_onboarding() -> anyhow::Result<()> {
+    let home = TempDir::new()?;
+    let data = TempDir::new()?;
     let out = run_cli(
         home.path(),
         data.path(),
         &[
             "init",
             "--yes",
-            "--cloud-login",
+            "--provider",
+            "openai",
+            "--provider-api-key",
+            "sk-fixture.secret",
+            "--provider",
+            "claude-code",
             "--after",
             "exit",
-            "-c",
-            cfg.to_str().unwrap(),
         ],
         &[],
     )?;
-    assert!(out.status.success());
-    let v = stdout_json(&out);
-    assert_eq!(
-        v["providers_skipped_interactive"],
-        serde_json::json!(["bitrouter"])
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
     );
+    let report = stdout_json(&out);
+    assert_eq!(
+        report["providers_configured"],
+        serde_json::json!(["openai"])
+    );
+    assert_eq!(
+        report["providers_skipped_interactive"],
+        serde_json::json!(["claude-code"])
+    );
+    assert!(!String::from_utf8_lossy(&out.stdout).contains("sk-fixture.secret"));
+    let store = crate::gateway::providers::auth::file::snapshot::CredentialStore::load(
+        data.path().join("bitrouter/oauth-tokens.json"),
+    )?;
+    assert!(store.providers().contains(&"openai"));
+    assert!(
+        !data
+            .path()
+            .join("bitrouter/account-credentials.json")
+            .exists()
+    );
+    assert!(home.path().join(".bitrouter/bitrouter.yaml").is_file());
     Ok(())
 }
 
@@ -579,11 +683,42 @@ fn public_help_exposes_gateway_operator_commands() -> anyhow::Result<()> {
     let out = run_cli(home.path(), data.path(), &["--help"], &[])?;
     assert!(out.status.success());
     let help = String::from_utf8_lossy(&out.stdout);
-    for command in ["serve", "key", "route", "policy", "eval", "tenancy"] {
+    for command in [
+        "serve",
+        "key",
+        "route",
+        "policy",
+        "eval",
+        "tenancy",
+        "responses",
+        "messages",
+        "chat",
+    ] {
         assert!(help.contains(&format!("  {command}")), "{command}: {help}");
     }
     for hidden in [
-        "spawn", "chat", "tui", "launch", "claude", "codex", "run", "code", "acp", "task", "thread",
+        "spawn",
+        "tui",
+        "launch",
+        "claude",
+        "codex",
+        "run",
+        "code",
+        "acp",
+        "task",
+        "thread",
+        "cloud",
+        "login",
+        "logout",
+        "whoami",
+        "api",
+        "namespace",
+        "keys",
+        "usage",
+        "billing",
+        "budget",
+        "preset",
+        "byok",
     ] {
         assert!(
             !help.contains(&format!("  {hidden}")),

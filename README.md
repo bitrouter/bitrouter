@@ -35,7 +35,7 @@ You can also give your coding agent the `/bitrouter` skill to install, configure
 npx skills add bitrouter/bitrouter
 ```
 
-> **[Try BitRouter Cloud →](https://cloud.bitrouter.ai):** Use `https://api.bitrouter.ai/v1` with a Cloud credential and a catalog model ID. Hosted routing presets use `@<name>`; the local `bitrouter/auto` selector requires a local router.
+> **[Try BitRouter Cloud →](https://cloud.bitrouter.ai):** Obtain an API key in the Console and use `https://api.bitrouter.ai/v1` with a catalog model ID. The OSS executable does not provide Cloud sign-in or account management; the local `bitrouter/auto` selector requires a local router.
 
 ## Core features
 
@@ -116,8 +116,11 @@ bitrouter messages create --model provider/model --input 'Hello' --max-tokens 12
 bitrouter chat completions create --model provider/model --input 'Hello' --stream
 ```
 
-These commands use the shared `bitrouter-cli` library. They do not load local
-gateway configuration, use a Cloud login, or start a daemon. JSON is the default;
+These commands use the shared `bitrouter-cli` library. They need no local
+gateway configuration, saved account credentials or daemon. For hosted inference,
+set `BITROUTER_ENDPOINT=https://api.bitrouter.ai/v1` and supply a Console API key
+through `BITROUTER_API_KEY`. Explicit `--endpoint` and `--api-key` flags remain
+available. JSON is the default;
 streaming emits JSONL. See [native inference inputs and output](skills/bitrouter/references/cli.md#native-inference-client)
 for full JSON bodies, text output and explicit endpoint selection.
 
@@ -152,8 +155,11 @@ the same deterministic priority order rather than live price or latency scoring.
   </picture>
 </p>
 
-**Bring your own key** to any of them, or use one **BitRouter Cloud** account with
-no keys at all. Frontier models from OpenAI, Anthropic, Google, and xAI also route
+**Bring your own key** to any of them, or use one **BitRouter Cloud** API key
+instead of per-provider keys. The gateway retains support for existing saved
+hosted credentials, refresh and zero-config hosted-provider discovery; see
+[hosted credentials](skills/bitrouter/references/cloud-setup.md). New credentials
+are acquired outside the OSS executable. Frontier models from OpenAI, Anthropic, Google, and xAI also route
 over a subscription sign-in (Claude Pro/Max, GitHub Copilot, ChatGPT Codex)
 instead of a key.
 

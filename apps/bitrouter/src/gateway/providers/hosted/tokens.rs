@@ -1,10 +1,10 @@
-//! Full hosted token envelopes shared by native refresh and caller-driven login.
+//! Full hosted token envelopes used by gateway credential refresh.
 
 use chrono::{DateTime, Utc};
 use serde::Deserialize;
 use std::fmt;
 
-/// RFC 6749 §5.1 token response shared with application-driven device polling.
+/// RFC 6749 §5.1 token response.
 /// The union of fields returned by the
 /// device, refresh, and any other grant. Optional fields stay `None`
 /// when omitted so a new grant doesn't break parsing.
@@ -29,12 +29,10 @@ pub struct TokenResponse {
     /// Granted scope when supplied.
     pub scope: Option<String>,
     /// Non-standard bitrouter extension: the namespace the issued token
-    /// is baked into. `Some` for every device-flow token; absent for a
-    /// namespace-null credential. Persisted so the management client can
-    /// resolve the implicit namespace for `/v1/namespaces/{nsid}/…` calls.
+    /// is baked into. Retained across refresh to detect identity changes.
     #[serde(default)]
     pub namespace_id: Option<String>,
-    /// OIDC id_token, used to extract the `sub` claim for `whoami`.
+    /// OIDC id_token, used to retain the non-authoritative subject hint.
     #[serde(default)]
     pub id_token: Option<String>,
     /// RFC 6749 §5.2 error envelope (lives in the same body shape).
@@ -218,13 +216,12 @@ pub fn token_set_from_response(access_token: String, parsed: TokenResponse) -> T
 
 /// Pull the `sub` claim out of a serialized JWT-shaped id_token without
 /// verifying its signature. We do NOT trust this for authorization —
-/// it's only surfaced by `bitrouter cloud whoami` as a hint of "which
-/// account did I sign in as", and the AS already signed the
-/// access_token that grants the actual access. RFC 9068 + RFC 7519
+/// it is retained only as an account identity hint, and the AS already signed
+/// the access_token that grants the actual access. RFC 9068 + RFC 7519
 /// describe the structure; per OpenID Connect Core §3.1.3.7 the
 /// relying party would normally validate the signature, but since
 /// bitrouter doesn't ship JWKS-fetching today we deliberately limit
-/// the use of `sub` to display.
+/// the use of `sub` to non-authoritative identity metadata.
 fn extract_id_token_sub(id_token: &str) -> Option<String> {
     let mut parts = id_token.split('.');
     let _header = parts.next()?;
