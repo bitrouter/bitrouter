@@ -28,6 +28,45 @@ fn validated_json_preserves_the_wire_bytes_and_validation_errors() -> TestResult
 }
 
 #[test]
+fn deepseek_v3_is_additive_and_protocol_bound_without_rewriting_legacy() -> TestResult {
+    let legacy: ExecutionUsageEvidence = serde_json::from_value(document())?;
+    let old_bytes = legacy.to_validated_json()?;
+    let restored: ExecutionUsageEvidence = serde_json::from_str(&old_bytes)?;
+    assert_eq!(restored.to_validated_json()?, old_bytes);
+    for dimension in ["prompt_cache_hit_tokens", "prompt_cache_miss_tokens"] {
+        let mut input = document();
+        input["extractor_version"] = 3.into();
+        input["frames"][0]["protocol"] = "chat_completions".into();
+        input["frames"][0]["source"] = "chat_chunk".into();
+        input["frames"][0]["quantities"] = json!([{"dimension":dimension,"value":0}]);
+        assert!(valid(input.clone()));
+        for wrong_version in [1, 2, 4] {
+            let mut wrong = input.clone();
+            wrong["extractor_version"] = wrong_version.into();
+            assert!(!valid(wrong));
+        }
+        input["frames"][0]["protocol"] = "responses".into();
+        input["frames"][0]["source"] = "response_terminal".into();
+        assert!(!valid(input));
+    }
+    let mut missing_new_dimension = document();
+    missing_new_dimension["extractor_version"] = 3.into();
+    assert!(!valid(missing_new_dimension));
+    let mut contradiction = document();
+    contradiction["extractor_version"] = 3.into();
+    contradiction["frames"][0]["protocol"] = "chat_completions".into();
+    contradiction["frames"][0]["source"] = "json".into();
+    contradiction["frames"][0]["quantities"] = json!([
+        {"dimension":"cache_read_tokens","value":8},
+        {"dimension":"prompt_cache_hit_tokens","value":7}
+    ]);
+    assert!(!valid(contradiction.clone()));
+    contradiction["frames"][0]["invalid"] = true.into();
+    assert!(valid(contradiction));
+    Ok(())
+}
+
+#[test]
 fn validated_json_rejects_an_oversized_document_with_valid_frame_counts() -> TestResult {
     use bitrouter_ai::tenancy::usage_evidence::MAX_ATTEMPT_FRAMES;
     const MAX_FRAMES: usize = 512;

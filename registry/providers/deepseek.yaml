@@ -44,6 +44,7 @@
     ]
   },
   "billing": "usage",
+  "doc_url": "https://api-docs.deepseek.com",
   "metadata": {
     "datacenters": [
       "CN"
@@ -61,7 +62,131 @@
         "scope": "account",
         "source_url": "https://api.deepseek.com/models"
       },
-      "interfaces": [],
+      "interfaces": [
+        {
+          "base_url": "https://api.deepseek.com/beta",
+          "capabilities": [
+            "file_input",
+            "image_input",
+            "logprobs",
+            "reasoning",
+            "tools"
+          ],
+          "compatibility": {
+            "file_format": "deepseek_flat",
+            "supports_prefix_completion": true,
+            "supports_store": false,
+            "supports_stream_options": true,
+            "token_limit_field": "max_tokens"
+          },
+          "input_modalities": [
+            "text",
+            "image",
+            "file"
+          ],
+          "operation": "generation",
+          "output_modalities": [
+            "text"
+          ],
+          "protocol": "chat_completions",
+          "requires": [
+            "chat_completions.prefix_completion.v1",
+            "chat_completions.file_format.v1"
+          ],
+          "reasoning_effort": {
+            "default": "high",
+            "levels": [
+              "none",
+              "minimal",
+              "low",
+              "medium",
+              "high",
+              "xhigh",
+              "max"
+            ]
+          }
+        },
+        {
+          "base_url": "https://api.deepseek.com/anthropic",
+          "capabilities": [
+            "file_input",
+            "image_input",
+            "reasoning",
+            "tools"
+          ],
+          "compatibility": {
+            "deferred_tool_loading": true,
+            "unsigned_thinking": true
+          },
+          "input_modalities": [
+            "text",
+            "image",
+            "file"
+          ],
+          "operation": "generation",
+          "output_modalities": [
+            "text"
+          ],
+          "protocol": "messages",
+          "requires": [
+            "messages.unsigned_thinking.v1",
+            "messages.deferred_tool_loading.v1"
+          ],
+          "reasoning_effort": {
+            "default": "high",
+            "levels": [
+              "none",
+              "minimal",
+              "low",
+              "medium",
+              "high",
+              "xhigh",
+              "max"
+            ]
+          }
+        },
+        {
+          "base_url": "https://api.deepseek.com",
+          "capabilities": [
+            "file_input",
+            "image_input",
+            "logprobs",
+            "reasoning",
+            "structured_outputs",
+            "tools"
+          ],
+          "compatibility": {
+            "client_tool_search": true,
+            "stateless": true
+          },
+          "input_modalities": [
+            "text",
+            "image",
+            "file"
+          ],
+          "operation": "generation",
+          "output_modalities": [
+            "text"
+          ],
+          "protocol": "responses",
+          "requires": [
+            "responses.stateless.v1",
+            "responses.client_tool_search.v1"
+          ],
+          "reasoning_effort": {
+            "default": "high",
+            "levels": [
+              "none",
+              "minimal",
+              "low",
+              "medium",
+              "high",
+              "xhigh",
+              "max"
+            ]
+          }
+        }
+      ],
       "name": "DeepSeek-V4.1-Flash",
       "provider_model_id": "deepseek-flash",
       "status": "active",
@@ -79,7 +204,115 @@
         "scope": "account",
         "source_url": "https://api.deepseek.com/models"
       },
-      "interfaces": [],
+      "interfaces": [
+        {
+          "base_url": "https://api.deepseek.com/beta",
+          "capabilities": [
+            "logprobs",
+            "reasoning",
+            "tools"
+          ],
+          "compatibility": {
+            "file_format": "deepseek_flat",
+            "supports_prefix_completion": true,
+            "supports_store": false,
+            "supports_stream_options": true,
+            "token_limit_field": "max_tokens"
+          },
+          "input_modalities": [
+            "text"
+          ],
+          "operation": "generation",
+          "output_modalities": [
+            "text"
+          ],
+          "protocol": "chat_completions",
+          "requires": [
+            "chat_completions.prefix_completion.v1",
+            "chat_completions.file_format.v1"
+          ],
+          "reasoning_effort": {
+            "default": "high",
+            "levels": [
+              "none",
+              "minimal",
+              "low",
+              "medium",
+              "high",
+              "xhigh",
+              "max"
+            ]
+          }
+        },
+        {
+          "base_url": "https://api.deepseek.com/anthropic",
+          "capabilities": [
+            "reasoning",
+            "tools"
+          ],
+          "compatibility": {
+            "unsigned_thinking": true
+          },
+          "input_modalities": [
+            "text"
+          ],
+          "operation": "generation",
+          "output_modalities": [
+            "text"
+          ],
+          "protocol": "messages",
+          "requires": [
+            "messages.unsigned_thinking.v1"
+          ],
+          "reasoning_effort": {
+            "default": "high",
+            "levels": [
+              "none",
+              "minimal",
+              "low",
+              "medium",
+              "high",
+              "xhigh",
+              "max"
+            ]
+          }
+        },
+        {
+          "base_url": "https://api.deepseek.com",
+          "capabilities": [
+            "logprobs",
+            "reasoning",
+            "structured_outputs",
+            "tools"
+          ],
+          "compatibility": {
+            "stateless": true
+          },
+          "input_modalities": [
+            "text"
+          ],
+          "operation": "generation",
+          "output_modalities": [
+            "text"
+          ],
+          "protocol": "responses",
+          "requires": [
+            "responses.stateless.v1"
+          ],
+          "reasoning_effort": {
+            "default": "high",
+            "levels": [
+              "none",
+              "minimal",
+              "low",
+              "medium",
+              "high",
+              "xhigh",
+              "max"
+            ]
+          }
+        }
+      ],
       "name": "DeepSeek-V4-Pro",
       "provider_model_id": "deepseek-v4-pro",
       "status": "active",

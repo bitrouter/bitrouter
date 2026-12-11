@@ -320,9 +320,19 @@
     "ChatCompletionsCompatibility": {
       "description": "Chat Completions request-shape compatibility settings.",
       "properties": {
+        "file_format": {
+          "$ref": "#/$defs/ChatFileFormat",
+          "default": "openai_nested",
+          "description": "Native file-block grammar; never inferred from a provider name or URL."
+        },
         "google_extensions": {
           "default": false,
           "description": "Enable the demonstrated Google Chat extensions for this selected model.\nSigned tool history additionally requires a credential-bound replay proof.",
+          "type": "boolean"
+        },
+        "supports_prefix_completion": {
+          "default": false,
+          "description": "Positive selected-target support for explicit Chat Prefix Completion.\nThis never selects or rewrites the configured interface base URL.",
           "type": "boolean"
         },
         "supports_store": {
@@ -355,6 +365,21 @@
         }
       },
       "type": "object"
+    },
+    "ChatFileFormat": {
+      "description": "Native Chat file content grammar selected explicitly by the target.",
+      "oneOf": [
+        {
+          "const": "openai_nested",
+          "description": "OpenAI's `{type:\"file\",file:{...}}` content block.",
+          "type": "string"
+        },
+        {
+          "const": "deepseek_flat",
+          "description": "DeepSeek's `{type:\"file\",file_id:...}` or `file_data` content block.",
+          "type": "string"
+        }
+      ]
     },
     "ChatTokenLimitField": {
       "description": "Chat Completions field used to carry the output-token budget.\n\nOpenAI-compatible providers are split between the legacy `max_tokens`\nspelling and the current `max_completion_tokens` spelling. The canonical\nprompt keeps one semantic token budget; this enum only records which wire\nspelling should be used when the prompt is rendered back to Chat\nCompletions.",
@@ -1138,18 +1163,52 @@
         }
       ]
     },
+    "MessagesCompatibility": {
+      "description": "Explicit selected-target Messages capabilities; never replay proof.",
+      "properties": {
+        "deferred_tool_loading": {
+          "default": false,
+          "description": "Honor deferred declarations and chronological loading records.",
+          "type": "boolean"
+        },
+        "unsigned_thinking": {
+          "default": false,
+          "description": "Accept unsigned plain-text full-history thinking.",
+          "type": "boolean"
+        }
+      },
+      "type": "object"
+    },
     "ModelCompatibility": {
       "description": "Provider/model request-shape compatibility settings.",
       "properties": {
         "chat_completions": {
           "$ref": "#/$defs/ChatCompletionsCompatibility",
           "default": {
+            "file_format": "openai_nested",
             "google_extensions": false,
+            "supports_prefix_completion": false,
             "supports_store": null,
             "supports_stream_options": null,
             "token_limit_field": null
           },
           "description": "Chat Completions-specific request settings."
+        },
+        "messages": {
+          "$ref": "#/$defs/MessagesCompatibility",
+          "default": {
+            "deferred_tool_loading": false,
+            "unsigned_thinking": false
+          },
+          "description": "Messages representation and client loading capabilities."
+        },
+        "responses": {
+          "$ref": "#/$defs/ResponsesCompatibility",
+          "default": {
+            "client_tool_search": false,
+            "stateless": false
+          },
+          "description": "Responses history and client loading capabilities."
         }
       },
       "type": "object"
@@ -1650,10 +1709,20 @@
           "$ref": "#/$defs/ModelCompatibility",
           "default": {
             "chat_completions": {
+              "file_format": "openai_nested",
               "google_extensions": false,
+              "supports_prefix_completion": false,
               "supports_store": null,
               "supports_stream_options": null,
               "token_limit_field": null
+            },
+            "messages": {
+              "deferred_tool_loading": false,
+              "unsigned_thinking": false
+            },
+            "responses": {
+              "client_tool_search": false,
+              "stateless": false
             }
           },
           "description": "Provider/model request-shape quirks that do not change model semantics."
@@ -1966,6 +2035,22 @@
       "minLength": 1,
       "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
       "type": "string"
+    },
+    "ResponsesCompatibility": {
+      "description": "Explicit selected-target Responses capabilities.",
+      "properties": {
+        "client_tool_search": {
+          "default": false,
+          "description": "Honor client-executed tool_search calls and loaded definitions.",
+          "type": "boolean"
+        },
+        "stateless": {
+          "default": false,
+          "description": "Require full history; continuation IDs and storage are unsupported.",
+          "type": "boolean"
+        }
+      },
+      "type": "object"
     },
     "RouterChecks": {
       "additionalProperties": false,

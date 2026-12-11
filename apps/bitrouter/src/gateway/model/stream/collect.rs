@@ -29,12 +29,18 @@ where
     let mut reasoning_block: Option<(String, usize)> = None;
     let mut reasoning_summaries = HashMap::<usize, String>::new();
     let mut usage = None;
+    let mut usage_unavailable = false;
     let mut finish_reason = None;
     let mut response_id = None;
 
     while let Some(part) = stream.next().await {
         let part = part?;
-        if finish_reason.is_some() && !matches!(part, StreamPart::Usage { .. }) {
+        if finish_reason.is_some()
+            && !matches!(
+                part,
+                StreamPart::Usage { .. } | StreamPart::UsageUnavailable
+            )
+        {
             return Err(invalid(
                 "model stream emitted content or another terminal after completion",
             )
@@ -179,8 +185,8 @@ where
                 arguments,
                 server_name,
                 dynamic,
+                mut provider_metadata,
             } => {
-                let mut provider_metadata = Default::default();
                 if dynamic {
                     set_provider_metadata(
                         &mut provider_metadata,
@@ -211,12 +217,13 @@ where
                 tool_name,
                 output,
                 dynamic,
+                provider_metadata,
             } => content.push(Content::ToolResult {
                 call_id,
                 tool_name,
                 output,
                 dynamic,
-                provider_metadata: Default::default(),
+                provider_metadata,
             }),
             StreamPart::File { media_type, data } => content.push(Content::File {
                 media_type,
@@ -228,7 +235,15 @@ where
                 source,
                 provider_metadata: Default::default(),
             }),
-            StreamPart::Usage { usage: reported } => usage = Some(reported),
+            StreamPart::Usage { usage: reported } => {
+                if !usage_unavailable {
+                    usage = Some(reported);
+                }
+            }
+            StreamPart::UsageUnavailable => {
+                usage_unavailable = true;
+                usage = None;
+            }
             StreamPart::ResponseStarted { id, .. } => response_id = Some(id),
             StreamPart::Finish { reason } => finish_reason = Some(reason),
             StreamPart::ResponseCompleted {
@@ -252,7 +267,7 @@ where
                     }
                 });
                 response_id = Some(id);
-                if reported.is_some() {
+                if reported.is_some() && !usage_unavailable {
                     usage = reported;
                 }
             }

@@ -59,6 +59,9 @@ fn cumulative_usage(
     had_completed: bool,
     current: &UsageAccumulator,
 ) -> Option<Usage> {
+    if current.final_unavailable() {
+        return None;
+    }
     let received = current.finalized();
     if !had_completed && received.is_none() {
         return None;
@@ -78,6 +81,12 @@ fn merge_error_usage(
     had_completed: bool,
     current: &mut UsageAccumulator,
 ) -> Option<Usage> {
+    if current.final_unavailable() {
+        if let BitrouterError::UpstreamInvalidResponse { usage, .. } = error {
+            *usage = None;
+        }
+        return None;
+    }
     let BitrouterError::UpstreamInvalidResponse {
         usage: Some(embedded),
         ..
@@ -118,6 +127,7 @@ impl ServerToolLoop {
             let mut first_upstream_stream = Some(first_upstream_stream);
             let mut total = Usage::default();
             let mut had_usage = false;
+            let mut usage_unavailable = false;
             let start = Instant::now();
             let mut rounds = 0u32;
             let mut consecutive_errors = 0u32;
@@ -129,9 +139,10 @@ impl ServerToolLoop {
                         Ok(stream) => stream,
                         Err(mut error) => {
                             let mut opening_usage = UsageAccumulator::default();
+                            if usage_unavailable {opening_usage.observe(&StreamPart::UsageUnavailable);}
                             if let Some(usage) = merge_error_usage(&mut error, &total, had_usage, &mut opening_usage) {
                                 yield Ok(StreamPart::Usage { usage });
-                            } else if had_usage {
+                            } else if had_usage && !usage_unavailable {
                                 yield Ok(StreamPart::Usage { usage: total });
                             }
                             yield Err(error);
@@ -145,6 +156,7 @@ impl ServerToolLoop {
                 let mut finish: Option<FinishReason> = None;
                 let mut response_completion = None;
                 let mut turn_usage = UsageAccumulator::default();
+                if usage_unavailable {turn_usage.observe(&StreamPart::UsageUnavailable);}
 
                 // Forward narration in real time; buffer tool-call deltas;
                 // select one cumulative usage snapshot for this upstream turn;
@@ -164,6 +176,11 @@ impl ServerToolLoop {
                         }
                     };
                     match part {
+                        StreamPart::UsageUnavailable => {
+                            usage_unavailable=true;
+                            turn_usage.observe(&StreamPart::UsageUnavailable);
+                            yield Ok(StreamPart::UsageUnavailable);
+                        },
                         StreamPart::Usage { usage } => {
                             turn_usage.observe(&StreamPart::Usage { usage });
                             if let Some(usage) = cumulative_usage(&total, had_usage, &turn_usage) {
@@ -283,7 +300,7 @@ impl ServerToolLoop {
                             }
                         }
                     }
-                    if had_usage {
+                    if had_usage && !usage_unavailable {
                         yield Ok(StreamPart::Usage { usage: total });
                     }
                     if let Some((id, source_protocol, status, response_output_commitment)) =
@@ -312,7 +329,7 @@ impl ServerToolLoop {
                 if rounds >= loop_.config().max_iterations
                     || start.elapsed() >= loop_.config().total_budget
                 {
-                    if had_usage {
+                    if had_usage && !usage_unavailable {
                         yield Ok(StreamPart::Usage { usage: total });
                     }
                     yield Ok(StreamPart::Finish {
@@ -332,6 +349,7 @@ impl ServerToolLoop {
                         arguments: call.arguments.clone(),
                         server_name,
                         dynamic: true,
+                        provider_metadata: Default::default(),
                     });
                     let (output, err) = loop_.call_one(call, &ctx).await;
                     round_error |= err;
@@ -340,6 +358,7 @@ impl ServerToolLoop {
                         tool_name: Some(call.name.clone()),
                         output: output.clone(),
                         dynamic: true,
+                        provider_metadata: Default::default(),
                     });
                     tool_results.push(Content::ToolResult {
                         call_id: call.id.clone(),
@@ -370,10 +389,12 @@ impl ServerToolLoop {
                     });
                 }
                 working.messages.push(Message {
+                    prefix: None,
                     role: Role::Assistant,
                     content: assistant_content,
                 });
                 working.messages.push(Message {
+                    prefix: None,
                     role: Role::Tool,
                     content: tool_results,
                 });
@@ -381,7 +402,7 @@ impl ServerToolLoop {
                 rounds += 1;
                 consecutive_errors = if round_error { consecutive_errors + 1 } else { 0 };
                 if consecutive_errors >= loop_.config().max_consecutive_errors {
-                    if had_usage {
+                    if had_usage && !usage_unavailable {
                         yield Ok(StreamPart::Usage { usage: total });
                     }
                     yield Ok(StreamPart::Finish {
@@ -562,6 +583,35 @@ mod tests {
             assert_eq!(calls.load(Ordering::SeqCst), 0);
         }
         Ok(())
+    }
+
+    #[test]
+    fn unavailable_turn_never_exposes_a_completed_subtotal_as_final_usage() {
+        let completed = Usage {
+            prompt_tokens: 100,
+            completion_tokens: 10,
+            ..Default::default()
+        };
+        let current = Usage {
+            prompt_tokens: 10,
+            completion_tokens: 5,
+            ..Default::default()
+        };
+        let mut accumulator = UsageAccumulator::default();
+        accumulator.observe(&StreamPart::Usage {
+            usage: current.clone(),
+        });
+        accumulator.observe(&StreamPart::UsageUnavailable);
+        assert!(cumulative_usage(&completed, true, &accumulator).is_none());
+        let mut error = BitrouterError::UpstreamInvalidResponse {
+            message: "unrelated content failure".into(),
+            usage: Some(Box::new(current)),
+        };
+        assert!(merge_error_usage(&mut error, &completed, true, &mut accumulator).is_none());
+        assert!(matches!(
+            error,
+            BitrouterError::UpstreamInvalidResponse { usage: None, .. }
+        ));
     }
 
     struct FailingUsageStream {

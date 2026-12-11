@@ -158,6 +158,153 @@ These validated redundant counters and metadata add no quantity, default
 zero or retained field. Preserve retained evidence, flags and digests exactly.
 An extractor revision does not qualify commercial usage.
 
+#### DeepSeek Chat cache counters (extractor 3)
+
+The original Chat usage fields
+[`prompt_cache_hit_tokens` and `prompt_cache_miss_tokens`](https://api-docs.deepseek.com/guides/kv_cache/)
+are qualified as `prompt_cache_hit_tokens` and `prompt_cache_miss_tokens`
+technical dimensions. They retain independent original facts, including
+explicit zeroes, even when standard `prompt_tokens_details.cached_tokens` is
+also present. The cache-hit field is an alias of cache read, not an additional
+quantity. Consistent duplicate aliases coalesce once in normalized receipt
+usage; contradictory aliases set `invalid` and cannot establish a normalized
+input/cache-read total.
+
+`prompt_tokens` is inclusive input. When hit/read and miss are both explicit,
+their sum MUST equal a present `prompt_tokens` and remain within the existing
+safe integer range. If the inclusive total is absent, that explicit split may
+establish the normalized total, but no original `input_tokens` quantity or
+`native_usage` input counter is synthesized. A missing hit or miss is not zero.
+Conversely, explicit inclusive `prompt_tokens` and an explicit miss uniquely
+determine normalized cache read as `prompt_tokens - prompt_cache_miss_tokens`.
+Subtraction is checked, miss greater than total is invalid, and any reported
+hit/standard alias must agree with that complement. An explicit miss of zero
+means all explicitly reported input was read. Without a total or independent
+hit/read observation, miss alone leaves input/read unknown. This is normalized
+arithmetic provenance only: no original
+`prompt_cache_hit_tokens`, `cache_read_tokens` quantity or native hit observation
+is invented when its source field was absent. Raw/native evidence keeps absence.
+Null, fractional, negative, overflowing and contradictory counters are invalid.
+**Cache miss is uncached input, never cache creation**; neither the codec,
+receipt projection nor metering invents a cache-write count from it.
+
+Original accepted JSON and streaming usage use the same mapping. Chat usage
+chunks are cumulative snapshots: repetitions are idempotent, monotonic updates
+replace counters rather than being added, and conflicting/decreasing counters
+cannot heal an invalid projection. A later snapshot's omitted `total_tokens`
+is not the previous snapshot's total asserting equality against newly reported
+output. Earlier explicit totals and observed primary counts still impose
+cumulative lower bounds; later complete counts cannot silently discard a larger
+pending total. These bounds are private consistency state, not synthesized
+original quantities. Only accepted Chat-chunk sources use cumulative rules:
+ordinary JSON observations retain their same-body pending-total and duplicate
+consistency constraints. Messages' final usage likewise replaces initial counters,
+never adds them; its `input_tokens` excludes both cache buckets, whereas
+[Responses input tokens](https://api-docs.deepseek.com/guides/responses_api)
+already include cache hits.
+
+Cache partitions follow the current snapshot, not equality against an omitted
+older miss count. A miss uniquely implied by current inclusive input and read
+is a cumulative consistency bound only; a decrease is invalid, and no original
+miss quantity is synthesized. A prior original miss remains in raw evidence but
+does not override a later qualified partition.
+
+For Chat pricing selection, a snapshot with unobserved cache split cannot
+compete as a fully qualified priced winner ahead of a later explicit or uniquely
+derived read count. Explicit zero qualifies; missing is not observed zero.
+Original missing-field presence remains unchanged. Other wires and legacy
+observations retain the existing conservative highest-cost policy. This adds
+no rate, charge field, price provider or commercial qualification.
+
+Native complete-body and streaming decoders reject malformed or contradictory
+recognized token counters as a typed `InvalidUsage`, rather than silently reusing an
+earlier valid snapshot. Every reported chunk is checked, including content-bearing
+chunks. A streaming usage failure clears any pending success terminal and latches
+the decoder closed; neither EOF nor `[DONE]` can release that earlier success.
+Absent/null usage and valid partial observations remain allowed without inventing
+missing counters. Original receipt evidence is captured before this validation.
+The gateway preserves the existing external `upstream_invalid_response` / HTTP
+502 presentation. Usage failures and explicit unavailable-final signals invalidate
+earlier canonical usage and its normalized final receipt projection; unrelated content errors retain independently
+valid usage custody. Invalid raw source frames remain in bounded evidence before
+the final projection is invalidated, including when no canonical `Usage` can be
+constructed. Such failures do not become zero usage or an estimator result.
+
+Public optional usage parsers apply the same checked rules: missing output is
+not explicit output zero, including on `response.failed`. Accepted partial
+source quantities remain evidence even when no complete canonical usage exists.
+Chat `[DONE]` ends source eligibility. Subsequent non-keepalive data fails the
+stream without becoming another accepted usage observation or overwriting
+earlier receipt quantities. Same-frame evidence validity uses the decoder's
+complete counter checker; a cross-frame regression does not relabel an otherwise
+valid original frame as malformed. Stored historical documents are not reinterpreted.
+
+`StreamPart::UsageUnavailable` is a distinct internal availability signal, with
+no provider quantities. A valid content terminal with genuinely incomplete
+reported-final usage clears earlier canonical/priced snapshots, embedded stale
+error totals and estimator fallback, while preserving content/lifecycle success
+and original numeric observations. It is not rendered as native usage or zeroes.
+`InvalidUsage` instead identifies malformed or contradictory/decreasing counters,
+fails the response, and invalidates final accounting. A stream that never
+reported usage retains its existing estimator policy; null containers and
+keepalives do not erase already-qualified final counts.
+
+Chat cumulative counters may repeat or increase, but may not decrease. A partial
+snapshot may be completed by a later full snapshot. For a stream that reported
+usage, only a complete snapshot on/after `finish_reason` (including a trailing
+usage chunk before `[DONE]`) can qualify its final totals and formerly reported
+billable subsets. An incomplete final is Unknown, not an older success.
+Messages has a different documented contract: partial nullable `message_delta`
+counters merge with explicitly observed initial/cumulative counters, with
+monotonic checks on each present field. The terminal `stop_reason` delta must
+itself report a non-null `output_tokens`; an initial zero or an interim count
+does not prove the final count. Explicit final zero remains valid, absent a
+contradiction. Its exclusive input plus cache buckets is normalized once, never
+summed across snapshots. Responses partial/missing final usage likewise cannot
+reuse earlier reports.
+
+Content success and client representation are separate. Chat and Responses may
+represent success without final usage. A successful Messages response requires
+integer usage counters: when final usage is unavailable, JSON encoding returns
+`InvalidResponse`, and SSE encoding emits an error with **no `message_stop`**,
+rather than a successful `usage: null` or synthetic zero. Existing integer zero
+framing in an initial `message_start` is only a provisional framing placeholder,
+not final provider evidence; it cannot qualify receipt or billing quantities.
+Actual final zero counts remain valid. Provider content/lifecycle observations
+can remain successful/unknown independently of this downstream delivery failure.
+
+Final availability affects normalized receipts and metering, not the original
+source facts: independently observed quantities remain in bounded native
+evidence. When an accepted terminal actually reports absence, its observation
+may retain an empty quantity list. No synthetic provider units or EOF-only
+provider event are created, and no historical receipt is recomputed.
+
+New evidence selects `extractor_version: 3` exactly when either DeepSeek source
+dimension is retained. Documents without those dimensions continue using
+version 1, or version 2 for native GenerateContent ingress/observations.
+Versions 1 and 2 retain their existing validation and bytes; no historical
+receipt/evidence recomputation or digest migration occurs. The current schema
+accepts all three supported versions with their exact mapping discriminators.
+The new dimensions are valid only for Chat observations.
+
+This is also a reader and rollback compatibility boundary. New DeepSeek captures
+can contain extractor version 3 and its new closed dimension values. Readers
+supporting only versions 1/2 must upgrade or refuse these documents recoverably;
+they must not silently drop the unfamiliar quantities or reinterpret misses as
+writes. Ordinary legacy stored documents are not rewritten. Rolling back to an
+older binary does not promise that it can read newly saved v3 evidence; retain
+an upgraded reader for those documents. The existing extractor discriminator,
+not a new API envelope, identifies this boundary.
+
+Native Chat clients receive the original validated DeepSeek hit/miss fields,
+including zero, alongside normalized standard counters where appropriate.
+Only these allowlisted numeric fields may be restored from canonical raw usage:
+unknown metadata, advisory provider cost and unrelated raw values are not copied
+into the client response. Raw provider usage remains available to its existing
+bounded audit path. Usage normalization uses inclusive input minus cache-read
+and explicit cache-write subsets; rates remain those of the admitted target.
+This change declares no new price and no positive cache-write evidence.
+
 Upstream usage field meanings remain defined by the
 [Chat API reference](https://developers.openai.com/api/reference/resources/chat),
 [Qwen Chat usage reference](https://help.aliyun.com/en/model-studio/qwen-api-via-openai-chat-completions)

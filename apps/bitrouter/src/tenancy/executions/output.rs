@@ -246,7 +246,9 @@ impl OutputChannel {
             | Error::UpstreamBadRequest { .. }
             | Error::UpstreamPolicyViolation { .. } => FailureClass::RequestRejected,
             Error::UpstreamTimeout => FailureClass::UpstreamTimeout,
-            Error::UpstreamInvalidResponse { .. } => FailureClass::UpstreamError,
+            Error::UpstreamInvalidResponse { .. } | Error::UpstreamInvalidUsage { .. } => {
+                FailureClass::UpstreamError
+            }
             _ => return,
         };
         self.record_cause(class, None);

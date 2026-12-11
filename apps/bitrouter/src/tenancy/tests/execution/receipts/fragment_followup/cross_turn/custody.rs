@@ -257,6 +257,27 @@ impl Campaign {
         output: u64,
         outcome: Outcome,
     ) -> Result<(Vec<u8>, Vec<u8>)> {
+        self.closed_with_frames(
+            attempt,
+            input,
+            output,
+            outcome,
+            if self.protocol == ApiProtocol::Messages {
+                2
+            } else {
+                1
+            },
+        )
+        .await
+    }
+    async fn closed_with_frames(
+        &self,
+        attempt: &mut Attempt,
+        input: u64,
+        output: u64,
+        outcome: Outcome,
+        expected_frames: usize,
+    ) -> Result<(Vec<u8>, Vec<u8>)> {
         drop(attempt.stream.take());
         // A copied request owns an external lifecycle ticket. Retain the
         // execution/pipeline and replay metadata, not a test-owned producer.
@@ -314,15 +335,7 @@ impl Campaign {
                 receipt.state == ReceiptState::Unknown && receipt.outcome != Outcome::Completed
             );
         }
-        ensure!(
-            evidence.attempts.len() == 1
-                && evidence.frames.len()
-                    == if self.protocol == ApiProtocol::Messages {
-                        2
-                    } else {
-                        1
-                    }
-        );
+        ensure!(evidence.attempts.len() == 1 && evidence.frames.len() == expected_frames);
         ensure!(!evidence.truncated && evidence.dropped_frames == 0);
         ensure!(
             evidence.attempts[0].attempt_id == receipt.attempts[0].attempt_id
@@ -611,7 +624,17 @@ async fn before_eof(protocol: ApiProtocol, fault: Fault) -> Result<()> {
             }
         };
         let facts = campaign
-            .closed(&mut a, 10, 3, Outcome::Unknown)
+            .closed_with_frames(
+                &mut a,
+                10,
+                3,
+                Outcome::Unknown,
+                if protocol == ApiProtocol::Messages {
+                    3
+                } else {
+                    1
+                },
+            )
             .await
             .context("held original closure")?;
         ensure!(a.calls.load(Ordering::SeqCst) == 0 && campaign.sends()? == 1);

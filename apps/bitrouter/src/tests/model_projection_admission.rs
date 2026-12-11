@@ -37,6 +37,7 @@ fn uploaded_file_references_are_rejected_where_omitted_and_retained_on_responses
 fn tool_result_media_is_rejected_only_on_the_current_lossy_targets() -> TestResult {
     let mut source = prompt()?;
     source.messages = vec![Message {
+        prefix: None,
         role: Role::Tool,
         content: vec![Content::ToolResult {
             call_id: "c".into(),
@@ -44,6 +45,8 @@ fn tool_result_media_is_rejected_only_on_the_current_lossy_targets() -> TestResu
             output: ToolResultOutput::Content {
                 value: vec![ToolResultContentPart::Media {
                     media_type: "application/pdf".into(),
+                    filename: None,
+                    provider_metadata: Default::default(),
                     data: bitrouter_ai::types::DataContent::Base64 {
                         data: "payload-secret".into(),
                     },
@@ -71,6 +74,7 @@ fn tool_result_media_is_rejected_only_on_the_current_lossy_targets() -> TestResu
 fn provider_executed_calls_cannot_become_client_calls_or_disappear() -> TestResult {
     let mut source = prompt()?;
     source.messages.push(Message {
+        prefix: None,
         role: Role::Assistant,
         content: vec![Content::ToolCall {
             id: "call-secret".into(),
@@ -97,6 +101,7 @@ fn provider_executed_calls_cannot_become_client_calls_or_disappear() -> TestResu
 fn approval_responses_need_a_native_slot_and_cannot_lose_the_reason() -> TestResult {
     let mut source = prompt()?;
     source.messages.push(Message {
+        prefix: None,
         role: Role::Tool,
         content: vec![Content::ToolApprovalResponse {
             approval_id: "approval-secret".into(),
@@ -156,6 +161,7 @@ fn native_dynamic_mcp_history_is_kept_and_foreign_or_unrepresentable_history_is_
     let source=MessagesAdapter.parse_response(json!({"id":"fixture","type":"message","role":"assistant","content":[{"type":"mcp_tool_use","id":"c","name":"f","server_name":"server-secret","input":{}},{"type":"mcp_tool_result","tool_use_id":"c","content":[{"type":"text","text":"result-secret"}]}]}))?;
     let mut request = prompt()?;
     request.messages = vec![Message {
+        prefix: None,
         role: Role::Assistant,
         content: source.content,
     }];
@@ -234,6 +240,7 @@ fn output_only_approval_requests_need_an_explicit_replay_representation() -> Tes
     let result=ResponsesAdapter.parse_response(json!({"output":[{"type":"mcp_approval_request","id":"approval-secret","server_label":"server-secret","name":"f","arguments":"{}"}]}))?;
     let mut source = prompt()?;
     source.messages = vec![Message {
+        prefix: None,
         role: Role::Assistant,
         content: result.content,
     }];

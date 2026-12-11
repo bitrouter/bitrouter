@@ -15,6 +15,8 @@ use serde_json::{Value, json};
 use wiremock::matchers::method;
 use wiremock::{Mock, MockServer, Request, Respond, ResponseTemplate};
 
+mod script;
+
 const CALL_ID: &str = "call_behavior_1";
 const SECOND_CALL: &str = "call_behavior_2";
 const SECOND_MARKER: &str = "BITROUTER_SECOND_TOOL_OK";
@@ -541,6 +543,11 @@ fn argument(args: &mut impl Iterator<Item = String>, name: &str) -> Result<Strin
 
 #[tokio::main]
 async fn main() -> Result<()> {
+    let arguments: Vec<String> = std::env::args().skip(1).collect();
+    if arguments.first().is_some_and(|arg| arg == "--script") {
+        let path = arguments.get(1).context("missing value for --script")?;
+        return script::run(path).await;
+    }
     let mut args = std::env::args().skip(1);
     let protocol = Protocol::parse(&argument(&mut args, "--protocol")?)?;
     let model = argument(&mut args, "--model")?;

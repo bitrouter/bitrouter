@@ -58,6 +58,7 @@ pub fn normalize_auth_extension_error(error: ModelError, operation: AuthOperatio
     let message = operation.diagnostic().to_owned();
     match error {
         ModelError::InvalidRequest { .. } => ModelError::InvalidRequest { message },
+        ModelError::InvalidUsage { .. } => ModelError::InvalidUsage { message },
         ModelError::InvalidResponse { .. } => ModelError::InvalidResponse {
             message,
             usage: None,

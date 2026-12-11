@@ -40,8 +40,7 @@ use bitrouter_ai::types::{
     ApiProtocol, Content, DataContent, FinishReason, GenerateResult, GenerationParams, Message,
     NativeReasoning, Prompt, ProviderMetadata, ReasoningTextKind, ResponseFormat,
     ResponseOutputCommitment, Role, Source, StreamPart, Tool, ToolCallBoundary, ToolChoice,
-    ToolResultContentPart, ToolResultOutput, Usage, UsageOrigin, provider_namespace,
-    set_provider_metadata,
+    ToolResultContentPart, ToolResultOutput, Usage, provider_namespace, set_provider_metadata,
 };
 
 const GATEWAY_CONTINUATION_PREFIX: &str = "brc_";
@@ -307,6 +306,9 @@ fn observe_tool_call(
 }
 
 fn observe_content(turn: &mut TurnAccumulator, content: &Content) {
+    if observe_server_search(turn, content) {
+        return;
+    }
     let mut fields = Vec::with_capacity(8);
     let (tag, meaningful) = match content {
         Content::Text { text, .. } => {
@@ -344,7 +346,8 @@ fn observe_content(turn: &mut TurnAccumulator, content: &Content) {
             }
             return;
         }
-        Content::File { .. }
+        Content::ToolAddition { .. }
+        | Content::File { .. }
         | Content::ToolResult { .. }
         | Content::Source { .. }
         | Content::ToolApprovalRequest { .. }
@@ -432,6 +435,9 @@ pub fn terminal_assistant_turn_commitment(
                     false,
                 )
             }
+            "tool_search_call" | "tool_search_output" if item["execution"] == "server" => {
+                observe_content(&mut turn, &search_content(item).ok()?);
+            }
             _ => return None,
         }
     }
@@ -439,7 +445,13 @@ pub fn terminal_assistant_turn_commitment(
 }
 
 fn causal_content_role(message_role: Role, content: &Content) -> Option<Role> {
+    if matches!(content, Content::ToolCall {provider_metadata,..}|Content::ToolResult {provider_metadata,..}
+        if server_search_metadata(provider_metadata))
+    {
+        return Some(Role::Assistant);
+    }
     match content {
+        Content::ToolAddition { .. } => None,
         Content::Text { .. } => Some(message_role),
         Content::Reasoning { .. } | Content::ToolCall { .. } => Some(Role::Assistant),
         Content::ToolResult { .. } => Some(Role::Tool),
@@ -451,8 +463,8 @@ fn causal_content_role(message_role: Role, content: &Content) -> Option<Role> {
 }
 
 fn causal_message_role(message: &Message) -> Option<Role> {
-    if message.role == Role::System {
-        return Some(Role::System);
+    if matches!(message.role, Role::System | Role::Developer) {
+        return Some(message.role);
     }
     let first = message.content.first()?;
     let role = causal_content_role(message.role, first)?;
@@ -467,6 +479,9 @@ fn causal_message_role(message: &Message) -> Option<Role> {
 }
 
 fn observe_causal_content(turn: &mut TurnAccumulator, content: &Content) {
+    if observe_server_search(turn, content) {
+        return;
+    }
     match content {
         Content::Text { .. } | Content::Reasoning { .. } | Content::ToolCall { .. } => {
             observe_content(turn, content);
@@ -514,7 +529,8 @@ fn observe_causal_content(turn: &mut TurnAccumulator, content: &Content) {
         Content::File { .. }
         | Content::Source { .. }
         | Content::ToolApprovalRequest { .. }
-        | Content::ToolApprovalResponse { .. } => turn.invalidate(),
+        | Content::ToolApprovalResponse { .. }
+        | Content::ToolAddition { .. } => turn.invalidate(),
     }
 }
 
@@ -535,6 +551,7 @@ fn extend_causal_step(
         Role::User => 1,
         Role::Assistant => 2,
         Role::Tool => 3,
+        Role::Developer => 4,
     }]);
     hasher.update(message.digest);
     CausalPrefixCommitment::from_digest(hasher.finalize().into())
@@ -846,23 +863,64 @@ impl StreamingAssistantTurnCommitment {
                 name,
                 arguments,
                 dynamic,
+                provider_metadata,
                 ..
             } => {
                 self.finish_active();
+                if server_search_metadata(provider_metadata) {
+                    observe_content(
+                        &mut self.turn,
+                        &Content::ToolCall {
+                            id: id.clone(),
+                            name: name.clone(),
+                            arguments: arguments.clone(),
+                            provider_executed: true,
+                            dynamic: *dynamic,
+                            provider_metadata: provider_metadata.clone(),
+                        },
+                    );
+                    return;
+                }
+                if !provider_metadata.is_empty() {
+                    self.turn.invalidate();
+                    return;
+                }
                 if self.tool_batch_started {
                     self.turn.invalidate();
                     return;
                 }
                 observe_tool_call(&mut self.turn, id, name, arguments, true, *dynamic);
             }
-            StreamPart::ServerToolResult { .. }
-            | StreamPart::File { .. }
-            | StreamPart::Source { .. } => {
+            StreamPart::ServerToolResult {
+                call_id,
+                tool_name,
+                output,
+                dynamic,
+                provider_metadata,
+            } => {
+                self.finish_active();
+                if server_search_metadata(provider_metadata) {
+                    observe_content(
+                        &mut self.turn,
+                        &Content::ToolResult {
+                            call_id: call_id.clone(),
+                            tool_name: tool_name.clone(),
+                            output: output.clone(),
+                            dynamic: *dynamic,
+                            provider_metadata: provider_metadata.clone(),
+                        },
+                    );
+                } else {
+                    self.turn.invalidate();
+                }
+            }
+            StreamPart::File { .. } | StreamPart::Source { .. } => {
                 self.finish_active();
                 self.turn.invalidate();
             }
             StreamPart::ToolCallEnd { .. }
             | StreamPart::Usage { .. }
+            | StreamPart::UsageUnavailable
             | StreamPart::ResponseStarted { .. }
             | StreamPart::Finish { .. }
             | StreamPart::ResponseCompleted { .. } => {}
@@ -1239,6 +1297,7 @@ mod assistant_turn_commitment_tests {
             opening,
             Message::text(Role::Assistant, "I will inspect it."),
             Message {
+                prefix: None,
                 role: Role::Assistant,
                 content: vec![client_tool_call("call-1", "inspect", r#"{"path":"src"}"#)],
             },
@@ -1504,7 +1563,8 @@ pub struct ResponsesAdapter;
 
 fn parse_role(role: &str) -> Result<Role> {
     match role {
-        "system" | "developer" => Ok(Role::System),
+        "system" => Ok(Role::System),
+        "developer" => Ok(Role::Developer),
         "user" => Ok(Role::User),
         "assistant" => Ok(Role::Assistant),
         "tool" => Ok(Role::Tool),
@@ -1517,6 +1577,7 @@ fn parse_role(role: &str) -> Result<Role> {
 fn role_str(role: Role) -> &'static str {
     match role {
         Role::System => "system",
+        Role::Developer => "developer",
         Role::User => "user",
         Role::Assistant => "assistant",
         Role::Tool => "tool",
@@ -1548,6 +1609,17 @@ fn parse_responses_part(part: &serde_json::Value) -> Option<Content> {
         }),
         "input_image" => {
             // An image URL or `data:` URL, or a provider `file_id`.
+            if !super::media::one_payload(part, &INPUT_IMAGE_PAYLOADS)
+                || !super::media::detail(part.get("detail"))
+                || part
+                    .get("image_url")
+                    .is_some_and(|url| !url.as_str().is_some_and(super::media::image_url))
+                || part
+                    .get("file_id")
+                    .is_some_and(|id| !id.as_str().is_some_and(|id| !id.is_empty()))
+            {
+                return None;
+            }
             let (media_type, data) = match part.get("image_url").and_then(|u| u.as_str()) {
                 Some(url) => data_from_url(url),
                 None => (
@@ -1584,6 +1656,9 @@ fn parse_responses_part(part: &serde_json::Value) -> Option<Content> {
                 .get("filename")
                 .and_then(|f| f.as_str())
                 .map(str::to_string);
+            if part.get("filename").is_some_and(|value| !value.is_string()) {
+                return None;
+            }
             let (media_type, data) = parse_input_file_payload(part, filename.as_deref())?;
             Some(Content::File {
                 media_type,
@@ -1605,11 +1680,22 @@ fn parse_input_file_payload(
     part: &serde_json::Value,
     filename: Option<&str>,
 ) -> Option<(String, DataContent)> {
+    if payload_count(part, &INPUT_FILE_PAYLOADS) != 1 {
+        return None;
+    }
     let (media_type, data) = match part.get("file_data").and_then(|d| d.as_str()) {
-        Some(file_data) => data_from_url(file_data),
+        Some(file_data) => {
+            if !file_data.starts_with("data:") || !file_data.contains(";base64,") {
+                return None;
+            }
+            data_from_url(file_data)
+        }
         None => {
             let Some(url) = part.get("file_url").and_then(|u| u.as_str()) else {
                 let id = part.get("file_id").and_then(|f| f.as_str())?;
+                if id.is_empty() {
+                    return None;
+                }
                 return Some((
                     "application/octet-stream".to_string(),
                     DataContent::ProviderFile { id: id.to_string() },
@@ -1642,9 +1728,7 @@ const INPUT_IMAGE_PAYLOADS: [&str; 2] = ["file_id", "image_url"];
 /// Count the payload fields an `input_file` / `input_image` part sets; a part
 /// carries exactly one.
 fn payload_count(part: &serde_json::Value, keys: &[&str]) -> usize {
-    keys.iter()
-        .filter(|key| part.get(**key).is_some_and(|value| !value.is_null()))
-        .count()
+    keys.iter().filter(|key| part.get(**key).is_some()).count()
 }
 
 /// Parse a Responses `output_text` part's `annotations[]` into canonical
@@ -1756,7 +1840,12 @@ fn client_tool_metadata(item: &serde_json::Value) -> ProviderMetadata {
             if key == "type"
                 && !matches!(
                     value.as_str(),
-                    Some("custom_tool_call" | "custom_tool_call_output")
+                    Some(
+                        "custom_tool_call"
+                            | "custom_tool_call_output"
+                            | "tool_search_call"
+                            | "tool_search_output"
+                    )
                 )
             {
                 continue;
@@ -1764,7 +1853,199 @@ fn client_tool_metadata(item: &serde_json::Value) -> ProviderMetadata {
             set_provider_metadata(&mut metadata, PROVIDER_ID_OPENAI, key, value.clone());
         }
     }
+    if matches!(
+        item["type"].as_str(),
+        Some(
+            "tool_search_call"
+                | "tool_search_output"
+                | "custom_tool_call"
+                | "custom_tool_call_output"
+        )
+    ) {
+        for (wire, key) in [("id", "itemId"), ("execution", "execution")] {
+            if let Some(value) = item.get(wire) {
+                set_provider_metadata(&mut metadata, PROVIDER_ID_OPENAI, key, value.clone());
+            }
+        }
+    }
     metadata
+}
+
+fn search_call(metadata: &ProviderMetadata) -> bool {
+    provider_namespace(metadata, PROVIDER_ID_OPENAI)
+        .and_then(|fields| fields.get("type"))
+        .and_then(serde_json::Value::as_str)
+        == Some("tool_search_call")
+}
+
+fn search_output(metadata: &ProviderMetadata) -> bool {
+    provider_namespace(metadata, PROVIDER_ID_OPENAI)
+        .and_then(|fields| fields.get("type"))
+        .and_then(serde_json::Value::as_str)
+        == Some("tool_search_output")
+}
+
+fn validate_item_lifecycle(item: &serde_json::Value) -> Result<()> {
+    if item
+        .get("id")
+        .is_some_and(|id| !id.as_str().is_some_and(|id| !id.is_empty()))
+        || item.get("status").is_some_and(|status| {
+            !matches!(
+                status.as_str(),
+                Some("in_progress" | "completed" | "incomplete")
+            )
+        })
+    {
+        return Err(ModelError::invalid_request(
+            "invalid tool item identity or lifecycle",
+        ));
+    }
+    Ok(())
+}
+
+fn tool_metadata_with_lifecycle(item: &serde_json::Value) -> Result<ProviderMetadata> {
+    let mut metadata = client_tool_metadata(item);
+    if matches!(
+        item["type"].as_str(),
+        Some(
+            "custom_tool_call"
+                | "custom_tool_call_output"
+                | "tool_search_call"
+                | "tool_search_output"
+        )
+    ) {
+        validate_item_lifecycle(item)?;
+        if matches!(
+            item["type"].as_str(),
+            Some("custom_tool_call" | "custom_tool_call_output")
+        ) && item["call_id"].as_str().is_none_or(str::is_empty)
+        {
+            return Err(ModelError::invalid_request(
+                "custom tool item requires call identity",
+            ));
+        }
+        let server_search = item["execution"] == "server"
+            && matches!(
+                item["type"].as_str(),
+                Some("tool_search_call" | "tool_search_output")
+            );
+        if item.get("call_id").is_some_and(|id| {
+            !(server_search && id.is_null()) && !id.as_str().is_some_and(|id| !id.is_empty())
+        }) {
+            return Err(ModelError::invalid_request(
+                "invalid client tool call identity",
+            ));
+        }
+        if server_search && let Some(call_id) = item.get("call_id") {
+            set_provider_metadata(&mut metadata, PROVIDER_ID_OPENAI, "callId", call_id.clone());
+        }
+        if let Some(status) = item.get("status") {
+            set_provider_metadata(&mut metadata, PROVIDER_ID_OPENAI, "status", status.clone());
+        }
+    }
+    Ok(metadata)
+}
+
+pub(crate) fn discovered_function(tool: &serde_json::Value) -> Result<Tool> {
+    validate_function_declaration(tool)?;
+    let wire: ResponsesTool = serde_json::from_value(tool.clone())
+        .map_err(|_| ModelError::invalid_request("invalid discovered function definition"))?;
+    let parsed = parse_responses_tool(wire);
+    match parsed {
+        Some(tool) if matches!(&tool, Tool::Function { name, .. } if !name.is_empty()) => Ok(tool),
+        _ => Err(ModelError::invalid_request(
+            "invalid discovered function definition",
+        )),
+    }
+}
+
+fn validate_function_declaration(tool: &serde_json::Value) -> Result<()> {
+    if (tool["type"] == "function" || (tool.get("type").is_none() && tool.get("name").is_some()))
+        && tool
+            .get("parameters")
+            .is_some_and(|parameters| !parameters.is_object())
+    {
+        return Err(ModelError::invalid_request(
+            "function parameters must be an object when supplied",
+        ));
+    }
+    if tool["type"] == "namespace"
+        && let Some(tools) = tool.get("tools").and_then(serde_json::Value::as_array)
+    {
+        for nested in tools {
+            validate_function_declaration(nested)?;
+        }
+    }
+    Ok(())
+}
+
+fn search_content(item: &serde_json::Value) -> Result<Content> {
+    if !item.as_object().is_some_and(|fields| {
+        fields.keys().all(|key| {
+            matches!(
+                key.as_str(),
+                "type" | "id" | "call_id" | "status" | "execution"
+            ) || (key == "arguments" && item["type"] == "tool_search_call")
+                || (key == "tools" && item["type"] == "tool_search_output")
+        })
+    }) {
+        return Err(ModelError::invalid_request(
+            "unknown tool search item field",
+        ));
+    }
+    let server = item["execution"] == "server";
+    let call_id = item["call_id"]
+        .as_str()
+        .filter(|id| !id.is_empty())
+        .or_else(|| {
+            server
+                .then(|| item["id"].as_str())
+                .flatten()
+                .filter(|id| !id.is_empty())
+        })
+        .ok_or_else(|| ModelError::invalid_request("tool search item requires call_id"))?;
+    if !server && item["execution"] != "client" {
+        return Err(ModelError::invalid_request("invalid tool search execution"));
+    }
+    let metadata = tool_metadata_with_lifecycle(item)?;
+    match item["type"].as_str() {
+        Some("tool_search_call") if item["arguments"].is_object() => Ok(Content::ToolCall {
+            id: call_id.to_owned(),
+            name: "tool_search".into(),
+            arguments: item["arguments"].to_string(),
+            provider_executed: server,
+            dynamic: false,
+            provider_metadata: metadata,
+        }),
+        Some("tool_search_output") if item["tools"].is_array() => {
+            for tool in item["tools"].as_array().into_iter().flatten() {
+                if server {
+                    validate_function_declaration(tool)?;
+                    let wire: ResponsesTool =
+                        serde_json::from_value(tool.clone()).map_err(|_| {
+                            ModelError::invalid_request("invalid discovered tool definition")
+                        })?;
+                    if parse_responses_tool(wire).is_none() {
+                        return Err(ModelError::invalid_request(
+                            "invalid discovered tool definition",
+                        ));
+                    }
+                } else {
+                    discovered_function(tool)?;
+                }
+            }
+            Ok(Content::ToolResult {
+                call_id: call_id.to_owned(),
+                tool_name: Some("tool_search".into()),
+                output: ToolResultOutput::Json {
+                    value: item["tools"].clone(),
+                },
+                dynamic: false,
+                provider_metadata: metadata,
+            })
+        }
+        _ => Err(ModelError::invalid_request("invalid tool search item")),
+    }
 }
 
 fn custom_call(metadata: &ProviderMetadata) -> bool {
@@ -1787,6 +2068,25 @@ fn client_call_item(
     metadata: &ProviderMetadata,
 ) -> serde_json::Value {
     let custom = custom_call(metadata);
+    if search_call(metadata) {
+        let mut item = serde_json::json!({
+            "type":"tool_search_call", "call_id":id, "execution":"client",
+            "arguments": serde_json::from_str::<serde_json::Value>(arguments)
+                .unwrap_or(serde_json::Value::Null),
+        });
+        apply_search_execution(&mut item, metadata);
+        if let Some(identity) =
+            provider_namespace(metadata, PROVIDER_ID_OPENAI).and_then(|fields| fields.get("itemId"))
+        {
+            item["id"] = identity.clone();
+        }
+        if let Some(status) =
+            provider_namespace(metadata, PROVIDER_ID_OPENAI).and_then(|fields| fields.get("status"))
+        {
+            item["status"] = status.clone();
+        }
+        return item;
+    }
     let mut item = serde_json::json!({
         "type": if custom { "custom_tool_call" } else { "function_call" },
         "call_id": id,
@@ -1798,7 +2098,196 @@ fn client_call_item(
     {
         item["namespace"] = namespace.clone();
     }
+    if custom
+        && let Some(identity) =
+            provider_namespace(metadata, PROVIDER_ID_OPENAI).and_then(|fields| fields.get("itemId"))
+    {
+        item["id"] = identity.clone();
+    }
+    if custom
+        && let Some(status) =
+            provider_namespace(metadata, PROVIDER_ID_OPENAI).and_then(|fields| fields.get("status"))
+    {
+        item["status"] = status.clone();
+    }
     item
+}
+
+fn validated_client_call_item(
+    id: &str,
+    name: &str,
+    arguments: &str,
+    metadata: &ProviderMetadata,
+) -> Result<serde_json::Value> {
+    if search_call(metadata) {
+        validate_search_identity(id, metadata)?;
+        if name != "tool_search" {
+            return Err(ModelError::invalid_request("invalid search call name"));
+        }
+    }
+    let item = client_call_item(id, name, arguments, metadata);
+    if search_call(metadata) {
+        search_content(&item)?;
+    } else if custom_call(metadata) {
+        tool_metadata_with_lifecycle(&item)?;
+    }
+    Ok(item)
+}
+
+fn render_search_output(
+    call_id: &str,
+    tools: &serde_json::Value,
+    metadata: &ProviderMetadata,
+) -> Result<serde_json::Value> {
+    validate_search_identity(call_id, metadata)?;
+    let mut item = serde_json::json!({
+        "type":"tool_search_output","execution":"client","call_id":call_id,"tools":tools,
+    });
+    apply_search_execution(&mut item, metadata);
+    if let Some(fields) = provider_namespace(metadata, PROVIDER_ID_OPENAI) {
+        for (key, wire) in [("itemId", "id"), ("status", "status")] {
+            if let Some(value) = fields.get(key) {
+                item[wire] = value.clone();
+            }
+        }
+    }
+    search_content(&item)?;
+    Ok(item)
+}
+
+fn apply_search_execution(item: &mut serde_json::Value, metadata: &ProviderMetadata) {
+    if let Some(fields) = provider_namespace(metadata, PROVIDER_ID_OPENAI)
+        && fields.get("execution").and_then(serde_json::Value::as_str) == Some("server")
+    {
+        item["execution"] = "server".into();
+        if fields.get("callId").is_some_and(serde_json::Value::is_null) {
+            item["call_id"] = serde_json::Value::Null;
+        } else if fields
+            .get("callId")
+            .is_some_and(serde_json::Value::is_string)
+        {
+            // Keep the validated canonical correlation key already in `item`.
+        } else if let Some(item) = item.as_object_mut() {
+            item.remove("call_id");
+        }
+    }
+}
+
+fn validate_search_identity(id: &str, metadata: &ProviderMetadata) -> Result<bool> {
+    let fields = provider_namespace(metadata, PROVIDER_ID_OPENAI)
+        .ok_or_else(|| ModelError::invalid_request("missing search identity"))?;
+    match fields.get("execution").and_then(serde_json::Value::as_str) {
+        Some("client") if !id.is_empty() => Ok(false),
+        Some("server") => {
+            let item_id = fields
+                .get("itemId")
+                .and_then(serde_json::Value::as_str)
+                .filter(|id| !id.is_empty())
+                .ok_or_else(|| {
+                    ModelError::invalid_request("missing server search item identity")
+                })?;
+            let expected = match fields.get("callId") {
+                Some(serde_json::Value::String(call_id)) if !call_id.is_empty() => call_id.as_str(),
+                None | Some(serde_json::Value::Null) => item_id,
+                _ => {
+                    return Err(ModelError::invalid_request(
+                        "invalid server search correlation",
+                    ));
+                }
+            };
+            if id != expected {
+                return Err(ModelError::invalid_request(
+                    "server search canonical identity changed",
+                ));
+            }
+            Ok(true)
+        }
+        _ => Err(ModelError::invalid_request("invalid search execution")),
+    }
+}
+
+fn render_search_projection(content: &Content) -> Result<Option<serde_json::Value>> {
+    let metadata = match content {
+        Content::ToolCall {
+            provider_metadata, ..
+        }
+        | Content::ToolResult {
+            provider_metadata, ..
+        } if search_call(provider_metadata) || search_output(provider_metadata) => {
+            provider_metadata
+        }
+        _ => return Ok(None),
+    };
+    let item = match content {
+        Content::ToolCall {
+            id,
+            name,
+            arguments,
+            provider_executed,
+            dynamic: false,
+            ..
+        } if search_call(metadata)
+            && name == "tool_search"
+            && *provider_executed == validate_search_identity(id, metadata)? =>
+        {
+            validated_client_call_item(id, name, arguments, metadata)?
+        }
+        Content::ToolResult {
+            call_id,
+            tool_name: Some(name),
+            output: ToolResultOutput::Json { value },
+            dynamic: false,
+            ..
+        } if search_output(metadata) && name == "tool_search" => {
+            render_search_output(call_id, value, metadata)?
+        }
+        _ => {
+            return Err(ModelError::invalid_request(
+                "search canonical semantics changed",
+            ));
+        }
+    };
+    Ok(Some(item))
+}
+
+pub(crate) fn server_search_metadata(metadata: &ProviderMetadata) -> bool {
+    (search_call(metadata) || search_output(metadata))
+        && provider_namespace(metadata, PROVIDER_ID_OPENAI)
+            .and_then(|fields| fields.get("execution"))
+            .and_then(serde_json::Value::as_str)
+            == Some("server")
+}
+
+fn observe_server_search(turn: &mut TurnAccumulator, content: &Content) -> bool {
+    let metadata = match content {
+        Content::ToolCall {
+            provider_metadata, ..
+        }
+        | Content::ToolResult {
+            provider_metadata, ..
+        } if server_search_metadata(provider_metadata) => provider_metadata,
+        _ => return false,
+    };
+    let tag = if search_call(metadata) { 6 } else { 7 };
+    let item = render_search_projection(content).and_then(|item| {
+        item.map(|item| (tag, item))
+            .ok_or_else(|| ModelError::invalid_request("invalid server search semantics"))
+    });
+    match item.and_then(|(tag, item)| {
+        serde_json::to_string(&item)
+            .map(|item| (tag, item))
+            .map_err(|_| ModelError::invalid_request("invalid server search commitment"))
+    }) {
+        Ok((tag, item)) => {
+            if let Some(value) = field(&item) {
+                turn.add_part(tag, std::slice::from_ref(&value), true);
+            } else {
+                turn.invalidate();
+            }
+        }
+        Err(_) => turn.invalidate(),
+    }
+    true
 }
 
 /// Parse the Responses `input` field — a string or a heterogeneous item array.
@@ -1827,11 +2316,16 @@ fn parse_input(value: &serde_json::Value) -> Result<Vec<Message>> {
                                     }
                                 }
                             }
-                            messages.push(Message { role, content });
+                            messages.push(Message {
+                                role,
+                                content,
+                                prefix: None,
+                            });
                         }
                     }
                     Some("function_call" | "custom_tool_call") => {
                         messages.push(Message {
+                            prefix: None,
                             role: Role::Assistant,
                             // tool calls are single-part assistant turns
                             content: vec![Content::ToolCall {
@@ -1863,7 +2357,7 @@ fn parse_input(value: &serde_json::Value) -> Result<Vec<Message>> {
                                 // …nor is it a provider-executed MCP (`dynamic`)
                                 // call (those arrive as `mcp_call` items).
                                 dynamic: false,
-                                provider_metadata: client_tool_metadata(item),
+                                provider_metadata: tool_metadata_with_lifecycle(item)?,
                             }],
                         });
                     }
@@ -1881,6 +2375,7 @@ fn parse_input(value: &serde_json::Value) -> Result<Vec<Message>> {
                                 value: String::new(),
                             });
                         messages.push(Message {
+                            prefix: None,
                             role: Role::Tool,
                             content: vec![Content::ToolResult {
                                 call_id: item
@@ -1893,8 +2388,21 @@ fn parse_input(value: &serde_json::Value) -> Result<Vec<Message>> {
                                 // A `function_call_output` is a plain client
                                 // tool-result item, never an inline MCP result.
                                 dynamic: false,
-                                provider_metadata: client_tool_metadata(item),
+                                provider_metadata: tool_metadata_with_lifecycle(item)?,
                             }],
+                        });
+                    }
+                    Some("tool_search_call" | "tool_search_output") => {
+                        messages.push(Message {
+                            prefix: None,
+                            role: if item_type == Some("tool_search_call")
+                                || item["execution"] == "server"
+                            {
+                                Role::Assistant
+                            } else {
+                                Role::Tool
+                            },
+                            content: vec![search_content(item)?],
                         });
                     }
                     // OpenAI Responses `mcp_approval_response {approval_request_id,
@@ -1943,6 +2451,7 @@ fn parse_input(value: &serde_json::Value) -> Result<Vec<Message>> {
                             });
                         }
                         messages.push(Message {
+                            prefix: None,
                             role: Role::Tool,
                             content,
                         });
@@ -1953,6 +2462,7 @@ fn parse_input(value: &serde_json::Value) -> Result<Vec<Message>> {
                             ModelError::invalid_request("invalid native Responses reasoning input")
                         })?;
                         messages.push(Message {
+                            prefix: None,
                             role: Role::Assistant,
                             content: vec![Content::Reasoning {
                                 text: native.visible_text(),
@@ -1972,6 +2482,7 @@ fn parse_input(value: &serde_json::Value) -> Result<Vec<Message>> {
                     // <https://github.com/vercel/ai/blob/8e650ab809ac47de5d16f26bf544a9a73b0d39a3/packages/openai/src/responses/convert-to-openai-responses-input.ts>
                     Some("mcp_call") => {
                         messages.push(Message {
+                            prefix: None,
                             role: Role::Assistant,
                             content: parse_mcp_call(item),
                         });
@@ -1996,6 +2507,7 @@ fn parse_input(value: &serde_json::Value) -> Result<Vec<Message>> {
                             );
                         }
                         messages.push(Message {
+                            prefix: None,
                             role: Role::Assistant,
                             content: vec![Content::ToolCall {
                                 id: call_id,
@@ -2077,7 +2589,10 @@ pub fn failed_terminal(body: &serde_json::Value) -> Option<(ModelError, Option<U
             message: message.to_owned(),
         }
     };
-    Some((failure, body.get("usage").and_then(parse_usage)))
+    match checked_usage(body.get("usage")) {
+        Ok(usage) => Some((failure, usage)),
+        Err(error) => Some((error, None)),
+    }
 }
 
 // Responses has no native finish-reason *string* to preserve: its terminal
@@ -2118,7 +2633,14 @@ fn ingress_admission(body: &serde_json::Value) -> crate::conversion_report::Conv
                 if let Some(content) = value.get("content").filter(|value| !value.is_null()) {
                     if let Some(parts) = content.as_array() {
                         for (block, part) in parts.iter().enumerate() {
-                            let refusal = if parse_responses_part(part).is_none() {
+                            let refusal = if value["role"] == "assistant"
+                                && part["type"] == "input_image"
+                            {
+                                Some((
+                                    ConversionReason::InputContentUnrepresentable,
+                                    ConversionEffect::TaskSemantics,
+                                ))
+                            } else if parse_responses_part(part).is_none() {
                                 Some((
                                     ConversionReason::UnclassifiedInputContent,
                                     ConversionEffect::Unknown,
@@ -2173,10 +2695,7 @@ fn ingress_admission(body: &serde_json::Value) -> crate::conversion_report::Conv
                                 ConversionReason::InputContentUnrepresentable,
                                 ConversionEffect::TaskSemantics,
                             ))
-                        } else if ["filename", "detail"]
-                            .iter()
-                            .any(|key| part.get(*key).is_some_and(|value| !value.is_null()))
-                        {
+                        } else if part.get("filename").is_some_and(|value| !value.is_null()) {
                             Some((
                                 ConversionReason::InputAttributeUnclassified,
                                 ConversionEffect::Unknown,
@@ -2212,6 +2731,16 @@ fn ingress_admission(body: &serde_json::Value) -> crate::conversion_report::Conv
                     );
                 }
             }
+            Some("tool_search_call" | "tool_search_output") => {
+                if search_content(value).is_err() {
+                    report.push_ingress(
+                        &ApiProtocol::Responses,
+                        ConversionLocation::InputItem { item },
+                        ConversionReason::UnclassifiedInputItem,
+                        ConversionEffect::TaskSemantics,
+                    );
+                }
+            }
             Some(
                 "mcp_approval_response"
                 | "reasoning"
@@ -2232,6 +2761,11 @@ fn ingress_admission(body: &serde_json::Value) -> crate::conversion_report::Conv
 
 impl InboundAdapter for ResponsesAdapter {
     fn parse_request(&self, body: serde_json::Value) -> Result<Prompt> {
+        if let Some(tools) = body.get("tools").and_then(serde_json::Value::as_array) {
+            for tool in tools {
+                validate_function_declaration(tool)?;
+            }
+        }
         // The envelope deserializes strictly; `input` stays `Value` and is
         // checked by ingress admission before parse_input can omit a shape.
         // Known Codex-style heterogeneous items remain supported.
@@ -2267,6 +2801,11 @@ impl InboundAdapter for ResponsesAdapter {
                     continue;
                 }
                 let definitions = item.get("tools").cloned().unwrap_or_default();
+                if let Some(tools) = definitions.as_array() {
+                    for tool in tools {
+                        validate_function_declaration(tool)?;
+                    }
+                }
                 let declarations: Vec<ResponsesTool> = serde_json::from_value(definitions.clone())
                     .map_err(|error| {
                         describe_deser_error("additional_tools.tools", &error, &definitions)
@@ -2338,7 +2877,7 @@ impl InboundAdapter for ResponsesAdapter {
         // `allowed_tools`, …) stay in `extra` and pass through.
         let tool_choice = parse_responses_tool_choice(&mut extra);
 
-        Ok(Prompt {
+        let prompt = Prompt {
             model: req.model,
             system,
             // Responses carries no system-level `cache_control` on its wire.
@@ -2350,6 +2889,7 @@ impl InboundAdapter for ResponsesAdapter {
                 top_p: req.top_p,
                 max_tokens: req.max_output_tokens,
                 chat_token_limit_field: None,
+                chat_thinking: None,
                 reasoning_effort,
                 reasoning_effort_source: Default::default(),
                 response_modalities: Vec::new(),
@@ -2378,7 +2918,9 @@ impl InboundAdapter for ResponsesAdapter {
             response_format,
             tool_choice,
             stream: req.stream,
-        })
+        };
+        crate::protocol::agent_tools::validate(&prompt)?;
+        Ok(prompt)
     }
 
     fn render_response(
@@ -2413,24 +2955,7 @@ impl InboundAdapter for ResponsesAdapter {
     }
 
     fn stream_encoder(&self, request_id: &str, model: &str) -> Box<dyn StreamEncoder> {
-        Box::new(ResponsesStreamEncoder {
-            response_id: encode_gateway_continuation_id(request_id),
-            model: model.to_string(),
-            created_at: created_at_unix_seconds(),
-            seq: 0,
-            created: false,
-            next_output_index: 0,
-            reasoning_item: None,
-            reasoning_source: None,
-            reasoning_native: None,
-            text_item: None,
-            tool_items: HashMap::new(),
-            tool_indexes: HashMap::new(),
-            output_items: BTreeMap::new(),
-            annotation_index: 0,
-            pending_mcp_call: None,
-            pending_usage: None,
-        })
+        self.stream_encoder_with_storage(request_id, model, false)
     }
 }
 
@@ -2441,7 +2966,7 @@ fn render_responses_request(
     let selection = crate::conversion::function_tool_selection(prompt, &ApiProtocol::Responses);
     let mut input = Vec::new();
     for m in &prompt.messages {
-        input.extend(render_message_items(m, replay));
+        input.extend(render_message_items(m, replay)?);
     }
     let mut req = serde_json::Map::new();
     req.insert("model".into(), prompt.model.clone().into());
@@ -2518,10 +3043,76 @@ fn render_responses_request(
         req.entry(k.clone()).or_insert_with(|| v.clone());
     }
     req.insert("stream".into(), prompt.stream.into());
+    if let Some(tools) = req.get("tools").and_then(serde_json::Value::as_array) {
+        for tool in tools {
+            validate_function_declaration(tool)?;
+        }
+    }
     Ok(serde_json::Value::Object(req))
 }
 
 impl ResponsesAdapter {
+    /// Render an explicitly stateless source with the same server-tool
+    /// restrictions as its streaming encoder.
+    pub fn stateless_render_response(
+        &self,
+        result: &GenerateResult,
+        prompt: &Prompt,
+        request_id: &str,
+    ) -> Result<serde_json::Value> {
+        for content in &result.content {
+            if let Some(item) = render_search_projection(content)?
+                && item["execution"] == "server"
+            {
+                return Err(invalid_responses_tool(
+                    "stateless target cannot emit server tool search",
+                ));
+            }
+        }
+        let mut body = self.render_response(result, prompt, request_id)?;
+        body["store"] = false.into();
+        body["previous_response_id"] = serde_json::Value::Null;
+        Ok(body)
+    }
+
+    /// Encode output from an explicitly stateless source without claiming that
+    /// response IDs can resume provider-side conversation state.
+    pub fn stateless_stream_encoder(
+        &self,
+        request_id: &str,
+        model: &str,
+    ) -> Box<dyn StreamEncoder> {
+        self.stream_encoder_with_storage(request_id, model, true)
+    }
+
+    fn stream_encoder_with_storage(
+        &self,
+        request_id: &str,
+        model: &str,
+        stateless: bool,
+    ) -> Box<dyn StreamEncoder> {
+        Box::new(ResponsesStreamEncoder {
+            response_id: encode_gateway_continuation_id(request_id),
+            model: model.to_string(),
+            created_at: created_at_unix_seconds(),
+            seq: 0,
+            created: false,
+            stateless,
+            next_output_index: 0,
+            reasoning_item: None,
+            reasoning_source: None,
+            reasoning_native: None,
+            text_item: None,
+            tool_items: HashMap::new(),
+            tool_indexes: HashMap::new(),
+            output_items: BTreeMap::new(),
+            annotation_index: 0,
+            pending_mcp_call: None,
+            pending_usage: None,
+            usage_unavailable: false,
+        })
+    }
+
     /// Render a Responses request using `replay` to authorize encrypted reasoning.
     pub fn render_request_with(
         &self,
@@ -2622,8 +3213,16 @@ impl OutboundAdapter for ResponsesAdapter {
                         // A `function_call` output item is a client tool call.
                         provider_executed: false,
                         dynamic: false,
-                        provider_metadata: client_tool_metadata(item),
+                        provider_metadata: tool_metadata_with_lifecycle(item)?,
                     });
+                }
+                Some("tool_search_call" | "tool_search_output") => {
+                    if item["type"] == "tool_search_output" && item["execution"] != "server" {
+                        return Err(invalid_responses_tool(
+                            "client discovery output is not provider output",
+                        ));
+                    }
+                    content.push(search_content(item)?);
                 }
                 // OpenAI Responses built-in (server-side) tools surface as their
                 // own output-item types rather than `function_call`. The SDK
@@ -2828,7 +3427,7 @@ impl OutboundAdapter for ResponsesAdapter {
             .get("status")
             .and_then(|s| s.as_str())
             .and_then(finish_from_status);
-        let usage = body.get("usage").and_then(parse_usage);
+        let usage = checked_usage(body.get("usage"))?;
         // Responses: top-level `id` (`resp_...`).
         // <https://platform.openai.com/docs/api-reference/responses/object>
         let response_id = body
@@ -3029,7 +3628,7 @@ fn render_responses_tool_choice(tc: &ToolChoice) -> serde_json::Value {
 }
 
 /// Render one canonical message into zero or more Responses `input` items.
-fn render_message_items(m: &Message, replay: &ReasoningReplay) -> Vec<serde_json::Value> {
+fn render_message_items(m: &Message, replay: &ReasoningReplay) -> Result<Vec<serde_json::Value>> {
     let mut items = Vec::new();
     let mut text_parts = Vec::new();
     for c in &m.content {
@@ -3043,6 +3642,14 @@ fn render_message_items(m: &Message, replay: &ReasoningReplay) -> Vec<serde_json
             continue;
         }
         let item_start = items.len();
+        if let Some(item) = render_search_projection(c)? {
+            if !text_parts.is_empty() {
+                items.push(serde_json::json!({"type":"message","role":role_str(m.role),
+                    "content":std::mem::take(&mut text_parts)}));
+            }
+            items.push(item);
+            continue;
+        }
         match c {
             Content::Text { text, .. } => {
                 let kind = if m.role == Role::Assistant {
@@ -3076,7 +3683,7 @@ fn render_message_items(m: &Message, replay: &ReasoningReplay) -> Vec<serde_json
                     "encrypted_content": item.get("encrypted_content").cloned(),
                 }));
             }
-            Content::Reasoning { .. } => {}
+            Content::Reasoning { .. } | Content::ToolAddition { .. } => {}
             Content::ToolCall {
                 id,
                 name,
@@ -3101,7 +3708,12 @@ fn render_message_items(m: &Message, replay: &ReasoningReplay) -> Vec<serde_json
                     {
                         items.push(item);
                     } else {
-                        items.push(client_call_item(id, name, arguments, provider_metadata));
+                        items.push(validated_client_call_item(
+                            id,
+                            name,
+                            arguments,
+                            provider_metadata,
+                        )?);
                     }
                 }
             }
@@ -3188,13 +3800,26 @@ fn render_message_items(m: &Message, replay: &ReasoningReplay) -> Vec<serde_json
                             .is_some_and(|o| o.contains_key("approvalId"));
                 if !*dynamic && !denial_paired_with_approval {
                     let output_value = render_responses_tool_output(output);
-                    items.push(serde_json::json!({
+                    let mut item = serde_json::json!({
                         "type": if provider_namespace(provider_metadata, PROVIDER_ID_OPENAI)
                             .and_then(|fields| fields.get("type")).and_then(serde_json::Value::as_str)
                             == Some("custom_tool_call_output") { "custom_tool_call_output" } else { "function_call_output" },
                         "call_id": call_id,
                         "output": output_value,
-                    }));
+                    });
+                    if item["type"] == "custom_tool_call_output" {
+                        if let Some(fields) =
+                            provider_namespace(provider_metadata, PROVIDER_ID_OPENAI)
+                        {
+                            for (key, wire) in [("itemId", "id"), ("status", "status")] {
+                                if let Some(value) = fields.get(key) {
+                                    item[wire] = value.clone();
+                                }
+                            }
+                        }
+                        tool_metadata_with_lifecycle(&item)?;
+                    }
+                    items.push(item);
                 }
             }
             // Responses `mcp_approval_response {approval_request_id, approve}` —
@@ -3243,7 +3868,7 @@ fn render_message_items(m: &Message, replay: &ReasoningReplay) -> Vec<serde_json
             "content": text_parts,
         }));
     }
-    items
+    Ok(items)
 }
 
 /// Render a [`ToolResultOutput`] into a Responses `function_call_output.output`
@@ -3282,10 +3907,17 @@ fn render_responses_tool_output(output: &ToolResultOutput) -> serde_json::Value 
 /// <https://github.com/vercel/ai/blob/8e650ab809ac47de5d16f26bf544a9a73b0d39a3/packages/openai/src/responses/convert-to-openai-responses-input.ts>
 fn render_responses_tool_output_part(part: &ToolResultContentPart) -> serde_json::Value {
     match part {
+        // Shared request admission refuses this non-equivalent loading operation.
+        ToolResultContentPart::ToolReference { .. } => serde_json::Value::Null,
         ToolResultContentPart::Text { text } => {
             serde_json::json!({ "type": "input_text", "text": text })
         }
-        ToolResultContentPart::Media { media_type, data } => {
+        ToolResultContentPart::Media {
+            media_type,
+            data,
+            provider_metadata,
+            ..
+        } => {
             let kind = if media_type.starts_with("image/") {
                 "input_image"
             } else {
@@ -3293,7 +3925,7 @@ fn render_responses_tool_output_part(part: &ToolResultContentPart) -> serde_json
             };
             // An image rides `image_url`; a file rides `file_url` for a URL and
             // `file_data` for inline bytes. A provider reference rides `file_id`.
-            match (data, kind) {
+            let mut part = match (data, kind) {
                 (DataContent::ProviderFile { id }, _) => {
                     serde_json::json!({ "type": kind, "file_id": id })
                 }
@@ -3306,7 +3938,14 @@ fn render_responses_tool_output_part(part: &ToolResultContentPart) -> serde_json
                 _ => {
                     serde_json::json!({ "type": kind, "image_url": data_to_url(data, media_type) })
                 }
+            };
+            if kind == "input_image"
+                && let Some(detail) = provider_namespace(provider_metadata, PROVIDER_ID_OPENAI)
+                    .and_then(|fields| fields.get("detail"))
+            {
+                part["detail"] = detail.clone();
             }
+            part
         }
         ToolResultContentPart::FileId { media_type, id } => {
             let kind = match media_type {
@@ -3346,17 +3985,29 @@ fn parse_responses_tool_output_part(part: &serde_json::Value) -> Option<ToolResu
             text: part.get("text").and_then(|t| t.as_str())?.to_string(),
         }),
         "input_image" => {
+            let content = parse_responses_part(part)?;
+            // File-id detail is ignored upstream. Keep historical references
+            // byte-stable rather than migrating them to a different IR variant.
             if let Some(id) = part.get("file_id").and_then(|f| f.as_str()) {
                 return Some(ToolResultContentPart::FileId {
                     media_type: Some("image/*".to_string()),
                     id: id.to_string(),
                 });
             }
-            let url = part.get("image_url").and_then(|u| u.as_str())?;
-            let (media_type, data) = data_from_url(url);
-            Some(ToolResultContentPart::Media {
-                media_type: media_type.unwrap_or_else(|| "image/*".to_string()),
+            let Content::File {
+                media_type,
                 data,
+                filename,
+                provider_metadata,
+            } = content
+            else {
+                return None;
+            };
+            Some(ToolResultContentPart::Media {
+                media_type,
+                data,
+                filename,
+                provider_metadata,
             })
         }
         "input_file" => {
@@ -3369,14 +4020,23 @@ fn parse_responses_tool_output_part(part: &serde_json::Value) -> Option<ToolResu
             // Tool output carries no filename (ingress refuses one), so a
             // `file_url` media type comes from the URL path alone.
             let (media_type, data) = parse_input_file_payload(part, None)?;
-            Some(ToolResultContentPart::Media { media_type, data })
+            Some(ToolResultContentPart::Media {
+                media_type,
+                data,
+                filename: None,
+                provider_metadata: ProviderMetadata::new(),
+            })
         }
         _ => None,
     }
 }
 
 fn native_reasoning_item(native: &NativeReasoning) -> Result<&serde_json::Value> {
-    let NativeReasoning::Responses(item) = native;
+    let NativeReasoning::Responses(item) = native else {
+        return Err(ModelError::invalid_request(
+            "foreign native reasoning is not Responses content",
+        ));
+    };
     check_native_reasoning_item(item)?;
     Ok(item)
 }
@@ -3445,6 +4105,16 @@ fn render_output_items(result: &GenerateResult) -> Result<Vec<serde_json::Value>
     let mut text = String::new();
     let mut annotations = Vec::new();
     for c in &result.content {
+        if let Some(item) = render_search_projection(c)? {
+            if item["type"] == "tool_search_output" && item["execution"] != "server" {
+                return Err(invalid_responses_tool(
+                    "client discovery output is not provider output",
+                ));
+            }
+            flush_output_text(&mut items, &mut text, &mut annotations);
+            items.push(item);
+            continue;
+        }
         if let Some(item) = phased_message(c) {
             flush_output_text(&mut items, &mut text, &mut annotations);
             items.push(item);
@@ -3558,7 +4228,12 @@ fn render_output_items(result: &GenerateResult) -> Result<Vec<serde_json::Value>
                         // result was not paired (handled above): both render as a valid
                         // `function_call` item. The MCP tool name keeps its `mcp.` prefix
                         // so a downstream consumer can still recover the bare tool name.
-                        items.push(client_call_item(id, name, arguments, provider_metadata));
+                        items.push(validated_client_call_item(
+                            id,
+                            name,
+                            arguments,
+                            provider_metadata,
+                        )?);
                     }
                 }
             }
@@ -3618,7 +4293,9 @@ fn render_output_items(result: &GenerateResult) -> Result<Vec<serde_json::Value>
                     }));
                 }
             }
-            Content::ToolResult { .. } | Content::ToolApprovalResponse { .. } => {}
+            Content::ToolResult { .. }
+            | Content::ToolApprovalResponse { .. }
+            | Content::ToolAddition { .. } => {}
         }
     }
     flush_output_text(&mut items, &mut text, &mut annotations);
@@ -3650,40 +4327,36 @@ fn render_responses_usage(usage: &Usage) -> serde_json::Value {
     obj
 }
 
+pub(crate) fn checked_usage(value: Option<&serde_json::Value>) -> Result<Option<Usage>> {
+    let Some(value) = value.filter(|value| !value.is_null()) else {
+        return Ok(None);
+    };
+    if !value.is_object() {
+        return Err(super::usage::invalid());
+    }
+    // Both wires report inclusive input/output totals. Reuse one counter rule,
+    // not defaults or a second contradictory validation policy.
+    let mut chat = serde_json::Map::new();
+    for (source, target) in [
+        ("input_tokens", "prompt_tokens"),
+        ("output_tokens", "completion_tokens"),
+        ("total_tokens", "total_tokens"),
+        ("input_tokens_details", "prompt_tokens_details"),
+        ("output_tokens_details", "completion_tokens_details"),
+    ] {
+        if let Some(value) = value.get(source) {
+            chat.insert(target.into(), value.clone());
+        }
+    }
+    let mut usage = super::chat_completions::checked_usage(Some(&serde_json::Value::Object(chat)))?;
+    if let Some(usage) = &mut usage {
+        usage.raw = Some(Box::new(value.clone()));
+    }
+    Ok(usage)
+}
+
 pub fn parse_usage(value: &serde_json::Value) -> Option<Usage> {
-    let input = value.get("input_tokens").and_then(|v| v.as_u64())?;
-    let output = value
-        .get("output_tokens")
-        .and_then(|v| v.as_u64())
-        .unwrap_or(0);
-    let reasoning = value
-        .get("output_tokens_details")
-        .and_then(|d| d.get("reasoning_tokens"))
-        .and_then(|v| v.as_u64())
-        .unwrap_or(0);
-    // Responses' usage block exposes cached prompt tokens under
-    // `input_tokens_details.cached_tokens`. Ref:
-    // <https://platform.openai.com/docs/api-reference/responses/object>.
-    let cache_read = value
-        .get("input_tokens_details")
-        .and_then(|d| d.get("cached_tokens"))
-        .and_then(|v| v.as_u64())
-        .unwrap_or(0);
-    let cache_write = value
-        .get("input_tokens_details")
-        .and_then(|d| d.get("cache_write_tokens"))
-        .and_then(|v| v.as_u64())
-        .unwrap_or(0);
-    Some(Usage {
-        prompt_tokens: input,
-        completion_tokens: output,
-        reasoning_tokens: reasoning,
-        cache_read_tokens: cache_read,
-        cache_write_tokens: cache_write,
-        web_search_count: 0,
-        origin: UsageOrigin::ProviderReported,
-        raw: Some(Box::new(value.clone())),
-    })
+    checked_usage(Some(value)).ok().flatten()
 }
 
 #[cfg(test)]
@@ -3711,6 +4384,8 @@ fn parse_usage_retains_provider_payload_and_origin() {
 #[derive(Default)]
 struct ResponsesStreamDecoder {
     tool_items: HashMap<String, NativeToolItem>,
+    server_search_items: HashMap<String, NativeServerSearch>,
+    open_text_items: HashSet<String>,
     tool_call_ids: HashSet<String>,
     tool_output_indexes: HashSet<u64>,
     terminal_tool_ends: Vec<StreamPart>,
@@ -3727,12 +4402,27 @@ struct ResponsesStreamDecoder {
     /// executor to consume and validate every later SSE event before exposing
     /// success to the pipeline, where a terminal otherwise stops polling.
     successful_terminal: Option<StreamPart>,
+    usage_reported: bool,
+    usage_failed: bool,
+}
+
+struct NativeServerSearch {
+    identity: ProviderMetadata,
+    index: Option<u64>,
+    completed: Option<[u8; 32]>,
+}
+
+fn search_digest(content: &Content) -> Result<[u8; 32]> {
+    serde_json::to_vec(content)
+        .map(|value| Sha256::digest(value).into())
+        .map_err(|_| invalid_responses_tool("invalid server search projection"))
 }
 
 struct NativeToolItem {
     call_id: String,
     name: String,
     custom: bool,
+    search: bool,
     metadata: ProviderMetadata,
     index: Option<u64>,
     arguments: Sha256,
@@ -3744,6 +4434,16 @@ fn invalid_responses_tool(message: &str) -> ModelError {
     ModelError::InvalidResponse {
         message: message.into(),
         usage: None,
+    }
+}
+
+fn continue_search_arguments(arguments: &str) -> Result<()> {
+    if serde_json::from_str::<serde_json::Value>(arguments).is_ok_and(|value| value.is_object()) {
+        Ok(())
+    } else {
+        Err(invalid_responses_tool(
+            "tool search arguments must be a JSON object",
+        ))
     }
 }
 
@@ -3790,10 +4490,21 @@ impl NativeToolItem {
     }
 
     fn check_arguments(&self, snapshot: &serde_json::Value) -> Result<()> {
-        let text = snapshot
+        let value = snapshot
             .get(self.argument_field())
-            .and_then(serde_json::Value::as_str)
             .ok_or_else(|| invalid_responses_tool("Responses tool snapshot has no arguments"))?;
+        let owned;
+        let text = if self.search {
+            if !value.is_object() {
+                return Err(invalid_responses_tool("invalid search arguments"));
+            }
+            owned = value.to_string();
+            owned.as_str()
+        } else {
+            value
+                .as_str()
+                .ok_or_else(|| invalid_responses_tool("Responses tool snapshot has no arguments"))?
+        };
         if self.arguments.clone().finalize() != Sha256::digest(text.as_bytes()) {
             return Err(invalid_responses_tool(
                 "Responses tool snapshot contradicts its arguments",
@@ -3804,14 +4515,19 @@ impl NativeToolItem {
 
     fn snapshot(&self, item: &serde_json::Value, index: Option<u64>) -> Result<Option<String>> {
         self.check_index(index)?;
-        let expected_type = if self.custom {
+        if self.custom || self.search {
+            validate_item_lifecycle(item)?;
+        }
+        let expected_type = if self.search {
+            "tool_search_call"
+        } else if self.custom {
             "custom_tool_call"
         } else {
             "function_call"
         };
         if item["type"].as_str() != Some(expected_type)
             || item["call_id"].as_str() != Some(self.call_id.as_str())
-            || item["name"].as_str() != Some(self.name.as_str())
+            || (!self.search && item["name"].as_str() != Some(self.name.as_str()))
             || client_tool_metadata(item) != self.metadata
         {
             return Err(invalid_responses_tool(
@@ -3842,8 +4558,107 @@ impl NativeToolItem {
 }
 
 impl ResponsesStreamDecoder {
+    fn server_search_event(
+        &mut self,
+        item: &serde_json::Value,
+        index: Option<u64>,
+        done: bool,
+    ) -> Result<Option<StreamPart>> {
+        let content = search_content(item)?;
+        let id = item["id"]
+            .as_str()
+            .filter(|id| !id.is_empty())
+            .ok_or_else(|| invalid_responses_tool("server search requires item identity"))?;
+        let mut identity = tool_metadata_with_lifecycle(item)?;
+        if let Some(fields) = identity
+            .get_mut(PROVIDER_ID_OPENAI)
+            .and_then(serde_json::Value::as_object_mut)
+        {
+            fields.remove("status");
+        }
+        if !done {
+            if !self.open_text_items.is_empty()
+                || !self.reasoning_deltas.is_empty()
+                || self
+                    .tool_items
+                    .values()
+                    .any(|item| item.item_done.is_none())
+                || self
+                    .server_search_items
+                    .values()
+                    .any(|item| item.completed.is_none())
+            {
+                return Err(invalid_responses_tool(
+                    "overlapping server discovery is not representable",
+                ));
+            }
+            if self.server_search_items.contains_key(id)
+                || self.tool_items.contains_key(id)
+                || index.is_some_and(|index| !self.tool_output_indexes.insert(index))
+            {
+                return Err(invalid_responses_tool("duplicate server search identity"));
+            }
+            self.server_search_items.insert(
+                id.to_owned(),
+                NativeServerSearch {
+                    identity,
+                    index,
+                    completed: None,
+                },
+            );
+            return Ok(None);
+        }
+        let state = self
+            .server_search_items
+            .get_mut(id)
+            .ok_or_else(|| invalid_responses_tool("unknown server search completion"))?;
+        if state.identity != identity
+            || state
+                .index
+                .zip(index)
+                .is_some_and(|(before, after)| before != after)
+            || state.completed.is_some()
+            || item["status"] == "in_progress"
+        {
+            return Err(invalid_responses_tool(
+                "contradictory server search completion",
+            ));
+        }
+        state.completed = Some(search_digest(&content)?);
+        Ok(Some(match content {
+            Content::ToolCall {
+                id,
+                name,
+                arguments,
+                provider_metadata,
+                ..
+            } => StreamPart::ServerToolCall {
+                id,
+                name,
+                arguments,
+                server_name: None,
+                dynamic: false,
+                provider_metadata,
+            },
+            Content::ToolResult {
+                call_id,
+                tool_name,
+                output,
+                provider_metadata,
+                ..
+            } => StreamPart::ServerToolResult {
+                call_id,
+                tool_name,
+                output,
+                dynamic: false,
+                provider_metadata,
+            },
+            _ => return Err(invalid_responses_tool("invalid server search content")),
+        }))
+    }
+
     fn terminal_tools(&self, output: Option<&serde_json::Value>) -> Result<Vec<StreamPart>> {
-        if self.tool_items.is_empty() {
+        if self.tool_items.is_empty() && self.server_search_items.is_empty() {
             return Ok(Vec::new());
         }
         let Some(output) = output.and_then(serde_json::Value::as_array) else {
@@ -3853,10 +4668,34 @@ impl ResponsesStreamDecoder {
         };
         let mut seen = HashSet::new();
         let mut parts = Vec::new();
+        let mut server_seen = HashSet::new();
         for (index, item) in output.iter().enumerate() {
+            if item["execution"] == "server"
+                && matches!(
+                    item["type"].as_str(),
+                    Some("tool_search_call" | "tool_search_output")
+                )
+            {
+                let id = item["id"]
+                    .as_str()
+                    .ok_or_else(|| invalid_responses_tool("server search has no item ID"))?;
+                let state = self
+                    .server_search_items
+                    .get(id)
+                    .ok_or_else(|| invalid_responses_tool("unknown terminal server search"))?;
+                if !server_seen.insert(id)
+                    || state.index.is_some_and(|opened| opened != index as u64)
+                    || state.completed != Some(search_digest(&search_content(item)?)?)
+                {
+                    return Err(invalid_responses_tool(
+                        "terminal server search contradicts emitted content",
+                    ));
+                }
+                continue;
+            }
             let is_tool = matches!(
                 item["type"].as_str(),
-                Some("function_call" | "custom_tool_call")
+                Some("function_call" | "custom_tool_call" | "tool_search_call")
             );
             let Some(id) = item["id"].as_str() else {
                 if is_tool {
@@ -3889,7 +4728,9 @@ impl ResponsesStreamDecoder {
             }
             parts.push(tool.item_end(status, true));
         }
-        if seen.len() != self.tool_items.len() {
+        if seen.len() != self.tool_items.len()
+            || server_seen.len() != self.server_search_items.len()
+        {
             return Err(invalid_responses_tool(
                 "Responses terminal omitted a streamed tool item",
             ));
@@ -3921,6 +4762,9 @@ impl StreamDecoder for ResponsesStreamDecoder {
     }
 
     fn decode(&mut self, event: &SseEvent) -> Result<Vec<StreamPart>> {
+        if self.usage_failed {
+            return Err(super::usage::invalid());
+        }
         let data = event.data.trim();
         if data.is_empty() {
             return Ok(Vec::new());
@@ -3951,6 +4795,29 @@ impl StreamDecoder for ResponsesStreamDecoder {
             });
         }
         let event_type = body_type.or(explicit_event).unwrap_or_default();
+        if let Some((pending, _)) = self
+            .server_search_items
+            .iter()
+            .find(|(_, item)| item.completed.is_none())
+        {
+            let overlaps = event_type == "response.output_item.added"
+                || (event_type == "response.output_item.done"
+                    && json["item"]["id"].as_str() != Some(pending.as_str()))
+                || [
+                    "response.output_text.",
+                    "response.reasoning",
+                    "response.content_part.",
+                    "response.function_call_arguments.",
+                    "response.custom_tool_call_input.",
+                ]
+                .iter()
+                .any(|prefix| event_type.starts_with(prefix));
+            if overlaps {
+                return Err(invalid_responses_tool(
+                    "overlapping server discovery is not representable",
+                ));
+            }
+        }
         let mut parts = Vec::new();
         match event_type {
             "response.created" => {
@@ -3971,6 +4838,10 @@ impl StreamDecoder for ResponsesStreamDecoder {
                     });
                 }
                 self.created_id = Some(id.to_owned());
+                self.usage_reported = json
+                    .get("response")
+                    .and_then(|response| response.get("usage"))
+                    .is_some_and(super::usage::responses_reported);
                 parts.push(StreamPart::ResponseStarted {
                     id: id.to_owned(),
                     source_protocol: ApiProtocol::Responses,
@@ -4004,7 +4875,21 @@ impl StreamDecoder for ResponsesStreamDecoder {
                         // re-encode as two blocks, not one). The block id is the
                         // upstream item id, falling back to `output_index` if the
                         // upstream omitted it (used only for marker correlation).
-                        "message" => parts.push(StreamPart::TextStart { id: item_id }),
+                        "tool_search_output" => {
+                            if item["execution"] != "server" {
+                                return Err(invalid_responses_tool(
+                                    "client discovery output is not provider output",
+                                ));
+                            }
+                            self.server_search_event(item, tool_index(&json)?, false)?;
+                        }
+                        "tool_search_call" if item["execution"] == "server" => {
+                            self.server_search_event(item, tool_index(&json)?, false)?;
+                        }
+                        "message" => {
+                            self.open_text_items.insert(item_id.clone());
+                            parts.push(StreamPart::TextStart { id: item_id });
+                        }
                         "reasoning" => {
                             self.reasoning_deltas
                                 .insert(item_id.clone(), Default::default());
@@ -4013,7 +4898,7 @@ impl StreamDecoder for ResponsesStreamDecoder {
                                 source_protocol: Some(ApiProtocol::Responses),
                             });
                         }
-                        "function_call" | "custom_tool_call" => {
+                        "function_call" | "custom_tool_call" | "tool_search_call" => {
                             let required = |key| {
                                 item[key]
                                     .as_str()
@@ -4024,24 +4909,45 @@ impl StreamDecoder for ResponsesStreamDecoder {
                                         )
                                     })
                             };
+                            if item_type != "function_call" {
+                                validate_item_lifecycle(item)?;
+                            }
                             let real_item_id = required("id")?;
                             let call_id = required("call_id")?;
-                            let name = required("name")?;
+                            let search = item_type == "tool_search_call";
+                            if search && item["execution"] != "client" {
+                                return Err(invalid_responses_tool(
+                                    "tool search must be client executed",
+                                ));
+                            }
+                            let name = if search {
+                                "tool_search"
+                            } else {
+                                required("name")?
+                            };
                             let index = tool_index(&json)?;
                             let custom = item_type == "custom_tool_call";
                             let metadata = client_tool_metadata(item);
                             let argument_field = if custom { "input" } else { "arguments" };
-                            let arguments = item
-                                .get(argument_field)
-                                .map(|value| {
-                                    value.as_str().ok_or_else(|| {
-                                        invalid_responses_tool(
-                                            "invalid initial Responses tool arguments",
-                                        )
+                            let search_arguments;
+                            let arguments = if search {
+                                if !item["arguments"].is_object() {
+                                    return Err(invalid_responses_tool("invalid search arguments"));
+                                }
+                                search_arguments = item["arguments"].to_string();
+                                search_arguments.as_str()
+                            } else {
+                                item.get(argument_field)
+                                    .map(|value| {
+                                        value.as_str().ok_or_else(|| {
+                                            invalid_responses_tool(
+                                                "invalid initial Responses tool arguments",
+                                            )
+                                        })
                                     })
-                                })
-                                .transpose()?
-                                .unwrap_or_default();
+                                    .transpose()?
+                                    .unwrap_or_default()
+                            };
                             if self.tool_items.contains_key(real_item_id)
                                 || !self.tool_call_ids.insert(call_id.to_owned())
                                 || index
@@ -4059,6 +4965,7 @@ impl StreamDecoder for ResponsesStreamDecoder {
                                     call_id: call_id.to_owned(),
                                     name: name.to_owned(),
                                     custom,
+                                    search,
                                     metadata: metadata.clone(),
                                     index,
                                     arguments: digest,
@@ -4160,7 +5067,8 @@ impl StreamDecoder for ResponsesStreamDecoder {
                         invalid_responses_tool("Responses tool event has no open item")
                     })?;
                 tool.bind_index(tool_index(&json)?, &mut self.tool_output_indexes)?;
-                if tool.custom != event_type.starts_with("response.custom_tool_call_input.")
+                if tool.search
+                    || tool.custom != event_type.starts_with("response.custom_tool_call_input.")
                     || tool.arguments_done
                     || tool.item_done.is_some()
                 {
@@ -4197,8 +5105,30 @@ impl StreamDecoder for ResponsesStreamDecoder {
                         .unwrap_or_default();
                     let item_id = block_marker_id(item, &json);
                     match item_type {
-                        "message" => parts.push(StreamPart::TextEnd { id: item_id }),
-                        "function_call" | "custom_tool_call" => {
+                        "tool_search_output" => {
+                            if item["execution"] != "server" {
+                                return Err(invalid_responses_tool(
+                                    "client discovery output is not provider output",
+                                ));
+                            }
+                            if let Some(part) =
+                                self.server_search_event(item, tool_index(&json)?, true)?
+                            {
+                                parts.push(part);
+                            }
+                        }
+                        "tool_search_call" if item["execution"] == "server" => {
+                            if let Some(part) =
+                                self.server_search_event(item, tool_index(&json)?, true)?
+                            {
+                                parts.push(part);
+                            }
+                        }
+                        "message" => {
+                            self.open_text_items.remove(&item_id);
+                            parts.push(StreamPart::TextEnd { id: item_id });
+                        }
+                        "function_call" | "custom_tool_call" | "tool_search_call" => {
                             let tool = item["id"]
                                 .as_str()
                                 .and_then(|id| self.tool_items.get_mut(id))
@@ -4294,7 +5224,6 @@ impl StreamDecoder for ResponsesStreamDecoder {
                         usage: None,
                     });
                 }
-                let usage = response.and_then(|r| r.get("usage")).and_then(parse_usage);
                 let response_output_commitment = response
                     .and_then(terminal_assistant_turn_commitment)
                     .map(|commitment| {
@@ -4321,8 +5250,35 @@ impl StreamDecoder for ResponsesStreamDecoder {
                         usage: None,
                     });
                 }
-                self.terminal_tool_ends =
-                    self.terminal_tools(response.and_then(|r| r.get("output")))?;
+                let usage = match checked_usage(response.and_then(|r| r.get("usage"))) {
+                    Ok(usage) => usage,
+                    Err(error) => {
+                        self.usage_failed = true;
+                        return Err(error);
+                    }
+                };
+                self.usage_reported |= response
+                    .and_then(|r| r.get("usage"))
+                    .is_some_and(super::usage::responses_reported);
+                if self.usage_reported && usage.is_none() {
+                    parts.push(StreamPart::UsageUnavailable);
+                }
+                self.terminal_tool_ends = self
+                    .terminal_tools(response.and_then(|r| r.get("output")))
+                    .map_err(|error| match error {
+                        ModelError::InvalidResponse {
+                            message,
+                            usage: observed,
+                        } => ModelError::InvalidResponse {
+                            message,
+                            usage: observed.or_else(|| usage.clone().map(Box::new)),
+                        },
+                        ModelError::InvalidUsage { .. } => error,
+                        error => ModelError::InvalidResponse {
+                            message: error.to_string(),
+                            usage: usage.clone().map(Box::new),
+                        },
+                    })?;
                 self.successful_terminal = Some(StreamPart::ResponseCompleted {
                     id,
                     source_protocol: ApiProtocol::Responses,
@@ -4343,6 +5299,9 @@ impl StreamDecoder for ResponsesStreamDecoder {
                         response.get("id").and_then(serde_json::Value::as_str) != Some(id)
                     }) {
                         return Err(invalid());
+                    }
+                    if matches!(failure, ModelError::InvalidUsage { .. }) {
+                        self.usage_failed = true;
                     }
                     return Err(failure);
                 }
@@ -4382,6 +5341,9 @@ impl StreamDecoder for ResponsesStreamDecoder {
     }
 
     fn finish(&mut self) -> Result<Vec<StreamPart>> {
+        if self.usage_failed {
+            return Err(super::usage::invalid());
+        }
         self.successful_terminal
             .take()
             .map(|terminal| {
@@ -4425,6 +5387,7 @@ struct ResponsesStreamEncoder {
     created_at: u64,
     seq: u64,
     created: bool,
+    stateless: bool,
     /// Next free `output_index` to hand to a newly-opened item.
     next_output_index: u64,
     /// State of the in-flight reasoning item, if any. Reasoning is
@@ -4455,6 +5418,7 @@ struct ResponsesStreamEncoder {
     /// output on a single item).
     pending_mcp_call: Option<PendingMcpCall>,
     pending_usage: Option<Usage>,
+    usage_unavailable: bool,
 }
 
 /// A buffered router tool call awaiting its [`StreamPart::ServerToolResult`].
@@ -4542,9 +5506,34 @@ impl ToolItemState {
 }
 
 impl ResponsesStreamEncoder {
+    fn emit_server_search_item(&mut self, frames: &mut Vec<SseFrame>, item: serde_json::Value) {
+        self.close_reasoning_item(frames);
+        self.close_text_item(frames);
+        let index = self.allocate_output_index();
+        let mut opening = item.clone();
+        opening["status"] = "in_progress".into();
+        frames.push(self.ev(
+            "response.output_item.added",
+            serde_json::json!({"output_index":index,"item":opening}),
+        ));
+        frames.push(self.ev(
+            "response.output_item.done",
+            serde_json::json!({"output_index":index,"item":item}),
+        ));
+        self.output_items.insert(index, item);
+    }
+
     fn ev(&mut self, type_name: &str, mut data: serde_json::Value) -> SseFrame {
         let seq = self.seq;
         self.seq += 1;
+        if self.stateless
+            && let Some(response) = data
+                .get_mut("response")
+                .and_then(serde_json::Value::as_object_mut)
+        {
+            response.insert("store".into(), false.into());
+            response.insert("previous_response_id".into(), serde_json::Value::Null);
+        }
         if let Some(obj) = data.as_object_mut() {
             obj.insert("type".into(), type_name.into());
             obj.insert("sequence_number".into(), seq.into());
@@ -4639,6 +5628,10 @@ impl ResponsesStreamEncoder {
     /// Close the open reasoning item, if any: `reasoning_text.done` +
     /// `content_part.done` + `output_item.done`.
     fn close_reasoning_item(&mut self, frames: &mut Vec<SseFrame>) {
+        self.finish_reasoning_item(frames, true);
+    }
+
+    fn finish_reasoning_item(&mut self, frames: &mut Vec<SseFrame>, complete: bool) {
         let Some(state) = self.reasoning_item.take() else {
             return;
         };
@@ -4646,26 +5639,30 @@ impl ResponsesStreamEncoder {
             (true, &state.summary_text, state.summary_opened),
             (false, &state.reasoning_text, state.text_opened),
         ] {
-            if !opened {
+            if !opened || !complete {
                 continue;
             }
             frames.push(self.ev(if summary {"response.reasoning_summary_text.done"} else {"response.reasoning_text.done"}, serde_json::json!({"item_id":state.item_id,"output_index":state.output_index,if summary {"summary_index"} else {"content_index"}:0,"text":text})));
             frames.push(self.ev(if summary {"response.reasoning_summary_part.done"} else {"response.content_part.done"}, serde_json::json!({"item_id":state.item_id,"output_index":state.output_index,if summary {"summary_index"} else {"content_index"}:0,"part":{"type":if summary {"summary_text"} else {"reasoning_text"},"text":text}})));
         }
         self.reasoning_source = None;
-        let item = match self.reasoning_native.take() {
+        let mut item = match self.reasoning_native.take() {
             Some(NativeReasoning::Responses(item)) => item,
-            None => {
+            None | Some(NativeReasoning::Messages(_)) => {
                 serde_json::json!({"type":"reasoning","id":state.item_id,"summary":if state.summary_opened {serde_json::json!([{"type":"summary_text","text":state.summary_text}])} else {serde_json::json!([])},"content":if state.text_opened {serde_json::json!([{"type":"reasoning_text","text":state.reasoning_text}])} else {serde_json::json!([])},"status":"completed"})
             }
         };
-        frames.push(self.ev(
-            "response.output_item.done",
-            serde_json::json!({
-                "output_index": state.output_index,
-                "item": item.clone(),
-            }),
-        ));
+        if complete {
+            frames.push(self.ev(
+                "response.output_item.done",
+                serde_json::json!({
+                    "output_index": state.output_index,
+                    "item": item.clone(),
+                }),
+            ));
+        } else {
+            item["status"] = "incomplete".into();
+        }
         self.output_items.insert(state.output_index, item);
     }
 
@@ -4737,42 +5734,50 @@ impl ResponsesStreamEncoder {
     /// Close the open message item, if any: `output_text.done` +
     /// `content_part.done` + `output_item.done`.
     fn close_text_item(&mut self, frames: &mut Vec<SseFrame>) {
+        self.finish_text_item(frames, true);
+    }
+
+    fn finish_text_item(&mut self, frames: &mut Vec<SseFrame>, complete: bool) {
         let Some(state) = self.text_item.take() else {
             return;
         };
         let final_text = state.accumulated_text;
-        frames.push(self.ev(
-            "response.output_text.done",
-            serde_json::json!({
-                "item_id": state.item_id,
-                "output_index": state.output_index,
-                "content_index": 0,
-                "text": final_text,
-            }),
-        ));
-        frames.push(self.ev(
-            "response.content_part.done",
-            serde_json::json!({
-                "item_id": state.item_id,
-                "output_index": state.output_index,
-                "content_index": 0,
-                "part": { "type": "output_text", "text": final_text },
-            }),
-        ));
+        if complete {
+            frames.push(self.ev(
+                "response.output_text.done",
+                serde_json::json!({
+                    "item_id": state.item_id,
+                    "output_index": state.output_index,
+                    "content_index": 0,
+                    "text": final_text,
+                }),
+            ));
+            frames.push(self.ev(
+                "response.content_part.done",
+                serde_json::json!({
+                    "item_id": state.item_id,
+                    "output_index": state.output_index,
+                    "content_index": 0,
+                    "part": { "type": "output_text", "text": final_text },
+                }),
+            ));
+        }
         let item = serde_json::json!({
             "type": "message",
             "id": state.item_id,
             "role": "assistant",
             "content": [{ "type": "output_text", "text": final_text }],
-            "status": "completed",
+            "status": if complete { "completed" } else { "incomplete" },
         });
-        frames.push(self.ev(
-            "response.output_item.done",
-            serde_json::json!({
-                "output_index": state.output_index,
-                "item": item.clone(),
-            }),
-        ));
+        if complete {
+            frames.push(self.ev(
+                "response.output_item.done",
+                serde_json::json!({
+                    "output_index": state.output_index,
+                    "item": item.clone(),
+                }),
+            ));
+        }
         self.output_items.insert(state.output_index, item);
     }
 
@@ -4794,13 +5799,24 @@ impl ResponsesStreamEncoder {
         frames: &mut Vec<SseFrame>,
         call_id: &str,
         name: &str,
+        arguments: &str,
         metadata: &ProviderMetadata,
-    ) {
+    ) -> Result<()> {
+        if search_call(metadata) && validate_search_identity(call_id, metadata)? {
+            return Err(invalid_responses_tool(
+                "server search cannot use a client call delta",
+            ));
+        }
+        let starting_arguments = if search_call(metadata) { arguments } else { "" };
+        let mut item = validated_client_call_item(call_id, name, starting_arguments, metadata)?;
         self.close_reasoning_item(frames);
         self.close_text_item(frames);
         let output_index = self.allocate_output_index();
-        let item_id = format!("fc_{}", uuid::Uuid::new_v4());
-        let mut item = client_call_item(call_id, name, "", metadata);
+        let item_id = provider_namespace(metadata, PROVIDER_ID_OPENAI)
+            .and_then(|fields| fields.get("itemId"))
+            .and_then(serde_json::Value::as_str)
+            .map(str::to_owned)
+            .unwrap_or_else(|| format!("fc_{}", uuid::Uuid::new_v4()));
         item["id"] = item_id.clone().into();
         item["status"] = "in_progress".into();
         frames.push(self.ev(
@@ -4821,6 +5837,7 @@ impl ResponsesStreamEncoder {
                 provider_metadata: metadata.clone(),
             },
         );
+        Ok(())
     }
 
     fn finish_tool_item(
@@ -4859,7 +5876,7 @@ impl ResponsesStreamEncoder {
         state: ToolItemState,
         complete: bool,
     ) {
-        if complete && !state.arguments_done {
+        if complete && !state.arguments_done && !search_call(&state.provider_metadata) {
             let (event, data) = state.arguments_end();
             frames.push(self.ev(event, data));
         }
@@ -4877,6 +5894,11 @@ impl ResponsesStreamEncoder {
         match boundary {
             ToolCallBoundary::Arguments => {
                 let state = self.tool_items.get_mut(id).ok_or_else(missing)?;
+                if search_call(&state.provider_metadata) {
+                    return Err(invalid_responses_tool(
+                        "tool search has no argument delta lane",
+                    ));
+                }
                 if state.arguments_done {
                     return Err(invalid_responses_tool(
                         "repeated Responses argument completion",
@@ -4928,8 +5950,19 @@ impl ResponsesStreamEncoder {
         response_id: &str,
         usage: Option<Usage>,
     ) {
-        self.close_reasoning_item(frames);
-        self.close_text_item(frames);
+        self.emit_terminal_with_error(frames, status, response_id, usage, None);
+    }
+
+    fn emit_terminal_with_error(
+        &mut self,
+        frames: &mut Vec<SseFrame>,
+        status: &str,
+        response_id: &str,
+        usage: Option<Usage>,
+        error: Option<serde_json::Value>,
+    ) {
+        self.finish_reasoning_item(frames, status == "completed");
+        self.finish_text_item(frames, status == "completed");
         let mut tools: Vec<_> = self.tool_items.drain().collect();
         tools.sort_unstable_by_key(|(_, state)| state.output_index);
         for (call_id, state) in tools {
@@ -4952,7 +5985,21 @@ impl ResponsesStreamEncoder {
             // #454-5: numeric, never null; absent stays absent.
             response["usage"] = render_responses_usage(&u);
         }
+        if let Some(error) = error {
+            response["error"] = error;
+        }
         frames.push(self.ev(event_name, serde_json::json!({ "response": response })));
+    }
+
+    fn failed_terminal(&mut self, error: serde_json::Value) -> Vec<SseFrame> {
+        let response_id = self
+            .response_id
+            .clone()
+            .unwrap_or_else(|_| "brc_aW52YWxpZC1yZXF1ZXN0LWlk".to_owned());
+        let usage = self.pending_usage.take();
+        let mut frames = Vec::new();
+        self.emit_terminal_with_error(&mut frames, "failed", &response_id, usage, Some(error));
+        frames
     }
 }
 
@@ -5076,7 +6123,7 @@ impl StreamEncoder for ResponsesStreamEncoder {
                             usage: None,
                         });
                     }
-                    self.open_tool_item(&mut frames, id, name, provider_metadata);
+                    self.open_tool_item(&mut frames, id, name, arguments, provider_metadata)?;
                 }
                 if !arguments.is_empty() {
                     let state =
@@ -5090,6 +6137,16 @@ impl StreamEncoder for ResponsesStreamEncoder {
                         return Err(invalid_responses_tool(
                             "Responses arguments followed their completion",
                         ));
+                    }
+                    if search_call(&state.provider_metadata) {
+                        if !state.accumulated_args.is_empty() {
+                            return Err(invalid_responses_tool(
+                                "tool search has no argument delta lane",
+                            ));
+                        }
+                        continue_search_arguments(arguments)?;
+                        state.accumulated_args.push_str(arguments);
+                        return Ok(frames);
                     }
                     state.accumulated_args.push_str(arguments);
                     let (item_id, output_index) = (state.item_id.clone(), state.output_index);
@@ -5116,8 +6173,28 @@ impl StreamEncoder for ResponsesStreamEncoder {
                 name,
                 arguments,
                 server_name,
-                ..
+                provider_metadata,
+                dynamic,
             } => {
+                if search_call(provider_metadata) || search_output(provider_metadata) {
+                    if self.stateless {
+                        return Err(invalid_responses_tool(
+                            "stateless target cannot emit server tool search",
+                        ));
+                    }
+                    let content = Content::ToolCall {
+                        id: id.clone(),
+                        name: name.clone(),
+                        arguments: arguments.clone(),
+                        provider_executed: true,
+                        dynamic: *dynamic,
+                        provider_metadata: provider_metadata.clone(),
+                    };
+                    let item = render_search_projection(&content)?
+                        .ok_or_else(|| invalid_responses_tool("invalid server search semantics"))?;
+                    self.emit_server_search_item(&mut frames, item);
+                    return Ok(frames);
+                }
                 self.pending_mcp_call = Some(PendingMcpCall {
                     id: id.clone(),
                     name: name.clone(),
@@ -5128,8 +6205,30 @@ impl StreamEncoder for ResponsesStreamEncoder {
             // Emit the complete `mcp_call` output item (arguments + output on one
             // item), pairing it with the buffered call.
             StreamPart::ServerToolResult {
-                call_id, output, ..
+                call_id,
+                output,
+                provider_metadata,
+                tool_name,
+                dynamic,
             } => {
+                if search_call(provider_metadata) || search_output(provider_metadata) {
+                    if self.stateless {
+                        return Err(invalid_responses_tool(
+                            "stateless target cannot emit server tool search",
+                        ));
+                    }
+                    let content = Content::ToolResult {
+                        call_id: call_id.clone(),
+                        tool_name: tool_name.clone(),
+                        output: output.clone(),
+                        dynamic: *dynamic,
+                        provider_metadata: provider_metadata.clone(),
+                    };
+                    let item = render_search_projection(&content)?
+                        .ok_or_else(|| invalid_responses_tool("invalid server search semantics"))?;
+                    self.emit_server_search_item(&mut frames, item);
+                    return Ok(frames);
+                }
                 self.close_reasoning_item(&mut frames);
                 self.close_text_item(&mut frames);
                 let pending = self.pending_mcp_call.take();
@@ -5193,7 +6292,15 @@ impl StreamEncoder for ResponsesStreamEncoder {
                     ));
                 }
             }
-            StreamPart::Usage { usage } => self.pending_usage = Some(usage.clone()),
+            StreamPart::Usage { usage } => {
+                if !self.usage_unavailable {
+                    self.pending_usage = Some(usage.clone());
+                }
+            }
+            StreamPart::UsageUnavailable => {
+                self.usage_unavailable = true;
+                self.pending_usage = None;
+            }
             StreamPart::ResponseStarted { .. } => {
                 // Provider response identity is request-local continuation
                 // metadata. The public lifecycle remains on the gateway id.
@@ -5213,7 +6320,11 @@ impl StreamEncoder for ResponsesStreamEncoder {
             }
             StreamPart::ResponseCompleted { status, usage, .. } => {
                 let response_id = self.response_id.clone()?;
-                let usage = usage.clone().or_else(|| self.pending_usage.take());
+                let usage = if self.usage_unavailable {
+                    None
+                } else {
+                    usage.clone().or_else(|| self.pending_usage.take())
+                };
                 self.emit_terminal(&mut frames, status, &response_id, usage);
             }
         }
@@ -5223,41 +6334,11 @@ impl StreamEncoder for ResponsesStreamEncoder {
     fn encode_error(&mut self, message: &str) -> Vec<SseFrame> {
         // Responses surfaces a mid-stream error as a `response.failed` event,
         // carrying the full response object with an `error` (#454-2 envelope).
-        let response_id = self
-            .response_id
-            .clone()
-            .unwrap_or_else(|_| "brc_aW52YWxpZC1yZXF1ZXN0LWlk".to_owned());
-        let response = serde_json::json!({
-            "id": response_id,
-            "object": "response",
-            "created_at": self.created_at,
-            "model": self.model,
-            "status": "failed",
-            "error": { "code": "upstream_error", "message": message },
-        });
-        vec![self.ev(
-            "response.failed",
-            serde_json::json!({ "response": response }),
-        )]
+        self.failed_terminal(serde_json::json!({"code":"upstream_error","message":message}))
     }
 
     fn encode_stream_error(&mut self, error: &StreamError) -> Vec<SseFrame> {
-        let response_id = self
-            .response_id
-            .clone()
-            .unwrap_or_else(|_| "brc_aW52YWxpZC1yZXF1ZXN0LWlk".to_owned());
-        let response = serde_json::json!({
-            "id": response_id,
-            "object": "response",
-            "created_at": self.created_at,
-            "model": self.model,
-            "status": "failed",
-            "error": { "code": error.code, "message": error.message },
-        });
-        vec![self.ev(
-            "response.failed",
-            serde_json::json!({ "response": response }),
-        )]
+        self.failed_terminal(serde_json::json!({"code":error.code,"message":error.message}))
     }
 
     fn finish(&mut self) -> Result<Vec<SseFrame>> {
@@ -5284,6 +6365,10 @@ pub fn validate_reasoning_projection(content: &Content) -> std::result::Result<(
         }
         (Some(NativeReasoning::Responses(item)), _) | (None, Some(item)) => item,
         (None, None) => return Ok(()),
+        (Some(NativeReasoning::Messages(_)), _) => {
+            return crate::protocol::messages::validate_native_reasoning(content)
+                .map_err(|_| "messages_reasoning_item_invalid");
+        }
     };
     let foreign_opaque = provider_namespace(provider_metadata, "anthropic").is_some_and(|fields| {
         fields.contains_key("redactedThinking") || fields.contains_key("redactedData")
@@ -5373,6 +6458,7 @@ pub(super) fn validate_reasoning_history(
     };
     let item = match native {
         Some(NativeReasoning::Responses(item)) => Some(item),
+        Some(NativeReasoning::Messages(_)) => return Err("reasoning_history_would_be_dropped"),
         None => provider_namespace(provider_metadata, "openai")
             .and_then(|fields| fields.get("reasoningItem")),
     }
@@ -5446,6 +6532,11 @@ pub fn output_replayable(response: &serde_json::Value) -> bool {
                                                     )
                                             })
                                     })
+                        }
+                        Some("tool_search_call" | "tool_search_output")
+                            if item["execution"] == "server" =>
+                        {
+                            search_content(item).is_ok()
                         }
                         Some("function_call" | "custom_tool_call") => {
                             fields(

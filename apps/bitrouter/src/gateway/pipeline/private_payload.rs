@@ -2,7 +2,7 @@
 
 use bitrouter_ai::types::{Content, ProviderMetadata};
 
-fn metadata(content: &Content) -> &ProviderMetadata {
+fn metadata(content: &Content) -> Option<&ProviderMetadata> {
     match content {
         Content::Text {
             provider_metadata, ..
@@ -27,7 +27,8 @@ fn metadata(content: &Content) -> &ProviderMetadata {
         }
         | Content::ToolApprovalResponse {
             provider_metadata, ..
-        } => provider_metadata,
+        } => Some(provider_metadata),
+        Content::ToolAddition { .. } => None,
     }
 }
 
@@ -35,7 +36,7 @@ fn metadata(content: &Content) -> &ProviderMetadata {
 pub fn is_opaque_reasoning(content: &Content) -> bool {
     matches!(content, Content::Reasoning { .. })
         && metadata(content)
-            .get("anthropic")
+            .and_then(|metadata| metadata.get("anthropic"))
             .is_some_and(|value| value.get("redactedThinking").is_some())
 }
 
@@ -45,7 +46,7 @@ pub(crate) fn has_opaque_payload(content: &Content) -> bool {
     matches!(content, Content::Reasoning { native: Some(bitrouter_ai::types::NativeReasoning::Responses(item)), .. } if item.get("encrypted_content").is_some_and(|value| !value.is_null()))
         || is_opaque_reasoning(content)
         || metadata(content)
-            .get("openai")
+            .and_then(|metadata| metadata.get("openai"))
             .and_then(|fields| fields.get("reasoningItem"))
             .and_then(|item| item.get("encrypted_content"))
             .is_some_and(|value| !value.is_null())

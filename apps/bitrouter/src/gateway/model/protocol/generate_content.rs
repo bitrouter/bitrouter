@@ -223,7 +223,7 @@ fn role_str(role: Role) -> &'static str {
     match role {
         Role::Assistant => "model",
         // Generate Content has only user/model; tool results ride in a user turn.
-        Role::User | Role::System | Role::Tool => "user",
+        Role::User | Role::System | Role::Developer | Role::Tool => "user",
     }
 }
 
@@ -724,12 +724,14 @@ impl InboundAdapter for GenerateContentAdapter {
             }
             if !tool_results.is_empty() {
                 messages.push(Message {
+                    prefix: None,
                     role: Role::Tool,
                     content: tool_results,
                 });
             }
             if !rest.is_empty() {
                 messages.push(Message {
+                    prefix: None,
                     role,
                     content: rest,
                 });
@@ -826,6 +828,7 @@ impl InboundAdapter for GenerateContentAdapter {
                         top_p,
                         max_tokens: max_output_tokens,
                         chat_token_limit_field: None,
+                        chat_thinking: None,
                         reasoning_effort,
                         reasoning_effort_source: Default::default(),
                         response_modalities,
@@ -1479,7 +1482,8 @@ fn render_part(c: &Content) -> Result<Option<Value>> {
             ..
         }
         | Content::ToolApprovalRequest { .. }
-        | Content::ToolApprovalResponse { .. } => {
+        | Content::ToolApprovalResponse { .. }
+        | Content::ToolAddition { .. } => {
             return Err(invalid_response(
                 "content has no GenerateContent projection",
             ));

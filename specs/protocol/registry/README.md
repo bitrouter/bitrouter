@@ -629,9 +629,44 @@ execution-affecting members also require an interface-level feature guard;
 purely descriptive additions belong under `extensions`.
 For `chat_completions`, the current flat members are `token_limit_field`
 (`max_tokens` or `max_completion_tokens`), `supports_store`,
-`supports_stream_options`, and `google_extensions` (booleans). These fields
-apply only to that selected interface. Unknown members or values cannot be
-silently discarded when deciding whether it is executable.
+`supports_stream_options`, `supports_prefix_completion`, and `google_extensions`
+(booleans), plus `file_format` (`openai_nested` or `deepseek_flat`). Prefix
+completion defaults to unsupported; enabling it authorizes the final assistant
+message's typed `prefix` marker, not an endpoint rewrite. `file_format` selects
+the target's file-block grammar, not its supported media or storage authority;
+the default remains `openai_nested`.
+
+For `messages`, `unsigned_thinking` and `deferred_tool_loading` are boolean flat
+members, both defaulting to false. The former selects a wire contract that
+accepts unsigned thinking history rather than requiring Anthropic signatures.
+The latter enables addition-only client tool loading through declared deferred
+tools, `tool_reference` and `tool_addition` history.
+
+For `responses`, `stateless` and `client_tool_search` are boolean flat members,
+both defaulting to false. `stateless: true` requires full-history `input`;
+`previous_response_id`, `conversation` and ID-only history reconstruction are
+not supported. The gateway MUST NOT supply a history store to emulate them.
+`client_tool_search` enables client-executed `tool_search` with paired
+`tool_search_call` / `tool_search_output` history, not server-side tool search.
+
+These fields apply only to the selected interface. Unknown members, unsupported
+enum values and malformed known values cannot be silently discarded when
+deciding whether an interface is executable. Non-default declarations of the
+following execution features carry these interface-level guards:
+
+| Declaration | Required feature |
+| --- | --- |
+| Chat `supports_prefix_completion: true` | `chat_completions.prefix_completion.v1` |
+| Chat `file_format: deepseek_flat` | `chat_completions.file_format.v1` |
+| Messages `unsigned_thinking: true` | `messages.unsigned_thinking.v1` |
+| Messages `deferred_tool_loading: true` | `messages.deferred_tool_loading.v1` |
+| Responses `stateless: true` | `responses.stateless.v1` |
+| Responses `client_tool_search: true` | `responses.client_tool_search.v1` |
+
+Earlier readers retain the records but skip interfaces with unfamiliar guards;
+they MUST NOT reinterpret them as their default dialect. Removing a declaration
+is a rollback only when the remaining interface accurately describes the
+endpoint. Disabling a route is preferable to silently losing required history.
 
 The source may declare `defaults.interfaces` once per provider. A model omitting
 `interfaces` in source inherits that whole ordered array; an explicit array
@@ -654,6 +689,63 @@ pricing. These example names do not establish execution support.
 Old clients retain the records and skip unsupported interfaces. An unfamiliar
 registry interface MUST NOT be treated as generation by default. A registered
 adapter must declare its supported operation and fidelity explicitly.
+
+### 5.4 DeepSeek native generation interfaces
+
+The maintained [DeepSeek source](../../../registry/providers/deepseek.yaml)
+declares same-name native Chat Completions, Messages and Responses interfaces
+only for the verified `deepseek-flash` and `deepseek-v4-pro` offers. These are
+manual interface declarations; the account-scoped inventory feed continues to
+import newly observed models with `interfaces: []`. Inventory membership and
+sync ownership do not prove execution support for a future model.
+
+| Interface | Explicit API base | Native suffix |
+| --- | --- | --- |
+| Chat Completions | `https://api.deepseek.com/beta` | `/chat/completions` |
+| Messages | `https://api.deepseek.com/anthropic` | `/messages` |
+| Responses | `https://api.deepseek.com` | `/responses` |
+
+The sole Chat base is the documented Beta Chat API: the
+[prefix guide](https://api-docs.deepseek.com/guides/chat_prefix_completion/)
+defines prefix completion as following the Chat Completion API, and the
+[tool guide](https://api-docs.deepseek.com/guides/tool_calls/) documents ordinary
+thinking and non-thinking tool calls with Beta strict mode. The
+[Chat reference](https://api-docs.deepseek.com/api/create-chat-completion)
+defines the shared request with optional Beta features for both named models.
+This is documentation-backed compatibility, not a claim of credentialed live
+verification. No prefix-triggered URL manipulation is permitted.
+
+Both offers support [thinking](https://api-docs.deepseek.com/guides/thinking_mode/),
+multi-turn client tools and automatic [context caching](https://api-docs.deepseek.com/guides/kv_cache/).
+Thinking defaults to high; documented qualitative effort aliases remain
+declared explicitly. Messages also accepts `output_config.effort: none` to
+disable thinking unless an explicit `thinking.type` enables it, per the
+[Messages reference](https://api-docs.deepseek.com/api/create-message).
+[Chat JSON mode](https://api-docs.deepseek.com/guides/json_mode/)
+supports `json_object`, not proof of JSON-schema-constrained output.
+`structured_outputs` is declared only for Responses, whose
+[reference](https://api-docs.deepseek.com/api/create-response) documents
+`text.format.type: json_schema`. Messages' `output_config.effort` is not
+structured-output evidence.
+
+Only Flash receives image-input modalities and deferred/client-tool-search
+declarations, as documented by [Vision](https://api-docs.deepseek.com/guides/vision/),
+[Messages compatibility](https://api-docs.deepseek.com/guides/anthropic_api/) and
+[Responses compatibility](https://api-docs.deepseek.com/guides/responses_api/).
+Pro's ignored image or loading fields are not positive capabilities.
+[Multi-round Chat](https://api-docs.deepseek.com/guides/multi_round_chat/) and
+Responses require clients to replay their full history, including the relevant
+thinking/tool/loading records. Responses is full-history-only; neither native
+response IDs nor tool-call IDs authorize gateway-side history reconstruction.
+No Files API endpoint or storage is added. Existing provider-uploaded file IDs
+remain subject to provider/account affinity. Flash's `file_input` capability and
+`file` input modality on all three interfaces cover these existing references,
+as explicitly documented by [File Parsing](https://api-docs.deepseek.com/guides/document_parsing/).
+They do not advertise file input for Pro or authorize the gateway to upload,
+parse or store documents. Documents needing parsing are referenced by `file_id`,
+not inline bytes or a file URL. A reference with unknown media type is not proof
+of an image; known images still require `image_input`. No document-type-specific
+capabilities or prices are inferred; omitted tariffs remain unknown.
 
 ## 6. Billing and pricing
 

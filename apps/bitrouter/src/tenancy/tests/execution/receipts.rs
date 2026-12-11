@@ -34,6 +34,7 @@ mod barrier;
 #[cfg(all(unix, any(feature = "otel-http", feature = "otel-grpc")))]
 mod calibration;
 mod conformance;
+mod delivery_finalization;
 mod fault_campaign;
 mod fragment_followup;
 mod ingress_overflow;
@@ -47,6 +48,7 @@ mod named;
 mod soft_stop;
 mod terminal;
 mod text_tokens;
+mod usage_validation;
 mod wire;
 
 /// Produce a fresh provider body per call, for streams that break or stall.

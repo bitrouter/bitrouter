@@ -1877,6 +1877,7 @@ async fn e2e_responses_id_encodes_bitrouter_request_id_header() {
             api_base: "http://unused.invalid".to_string(),
             api_key: "unused".to_string(),
             api_protocol: ApiProtocol::Responses,
+            compatibility: Default::default(),
             chat_token_limit_field: None,
             chat_supports_store: None,
             chat_supports_stream_options: None,
