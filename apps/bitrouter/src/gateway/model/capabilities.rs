@@ -23,7 +23,9 @@ pub(crate) fn required_capabilities(prompt: &Prompt) -> Vec<Capability> {
             .any(|content| {
                 matches!(
                     content,
-                    Content::ToolCall { .. } | Content::ToolResult { .. }
+                    Content::ToolCall { .. }
+                        | Content::ToolResult { .. }
+                        | Content::ToolAddition { .. }
                 )
             })
     {
@@ -53,7 +55,8 @@ pub(crate) fn required_capabilities(prompt: &Prompt) -> Vec<Capability> {
                         ToolResultContentPart::FileId { media_type, .. } => {
                             add_media(media_type.as_deref().unwrap_or("application/octet-stream"))
                         }
-                        ToolResultContentPart::Text { .. } => {}
+                        ToolResultContentPart::Text { .. }
+                        | ToolResultContentPart::ToolReference { .. } => {}
                     }
                 }
             }
@@ -176,6 +179,7 @@ mod tests {
     fn user_file_prompt(media_type: &str) -> Prompt {
         let mut p = bare_prompt();
         p.messages = vec![Message {
+            prefix: None,
             role: Role::User,
             content: vec![Content::File {
                 media_type: media_type.to_string(),
@@ -233,6 +237,7 @@ mod tests {
         };
         let mut p = bare_prompt();
         p.messages = vec![Message {
+            prefix: None,
             role: Role::User,
             content: vec![img(), img()],
         }];

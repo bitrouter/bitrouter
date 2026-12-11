@@ -289,10 +289,12 @@ fn tool_tail(name: &str) -> &str {
 /// prompt so the next upstream call sees the results.
 fn append_turn(working: &mut Prompt, assistant_content: Vec<Content>, tool_results: Vec<Content>) {
     working.messages.push(Message {
+        prefix: None,
         role: Role::Assistant,
         content: assistant_content,
     });
     working.messages.push(Message {
+        prefix: None,
         role: Role::Tool,
         content: tool_results,
     });

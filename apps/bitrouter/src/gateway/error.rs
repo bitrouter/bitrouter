@@ -124,6 +124,13 @@ pub enum BitrouterError {
         /// Available provider-reported usage from the failed successful response.
         usage: Option<Box<bitrouter_ai::types::Usage>>,
     },
+    /// Invalid reported usage; earlier canonical snapshots cannot settle it.
+    /// Public presentation remains the existing invalid-response error.
+    #[error("upstream returned invalid usage: {message}")]
+    UpstreamInvalidUsage {
+        /// Content-free usage diagnostic.
+        message: String,
+    },
 
     /// 401 / 403 — upstream MCP server demanded authorization. Distinct from
     /// [`Upstream`](Self::Upstream) (a generic 502) because the cloud needs the
@@ -196,7 +203,7 @@ impl BitrouterError {
             Self::UpstreamBadRequest { .. } => 400,
             Self::UpstreamPolicyViolation { .. } => 403,
             Self::Upstream { .. } => 502,
-            Self::UpstreamInvalidResponse { .. } => 502,
+            Self::UpstreamInvalidResponse { .. } | Self::UpstreamInvalidUsage { .. } => 502,
             Self::UpstreamAuth { status, .. } => *status,
             Self::UpstreamTimeout => 504,
             Self::UpstreamUnavailable => 503,
@@ -227,6 +234,7 @@ impl BitrouterError {
             Self::UpstreamPolicyViolation { .. } => "permission_error",
             Self::Upstream { .. }
             | Self::UpstreamInvalidResponse { .. }
+            | Self::UpstreamInvalidUsage { .. }
             | Self::UpstreamTimeout => "upstream_error",
             Self::UpstreamUnavailable => "upstream_error",
             Self::UpstreamAuth { status: 403, .. } => "permission_error",
@@ -251,7 +259,9 @@ impl BitrouterError {
             Self::UpstreamBadRequest { .. } => "invalid_request",
             Self::UpstreamPolicyViolation { .. } => "upstream_policy_violation",
             Self::Upstream { .. } => "upstream_bad_gateway",
-            Self::UpstreamInvalidResponse { .. } => "upstream_invalid_response",
+            Self::UpstreamInvalidResponse { .. } | Self::UpstreamInvalidUsage { .. } => {
+                "upstream_invalid_response"
+            }
             Self::UpstreamAuth { .. } => "upstream_auth_required",
             Self::UpstreamTimeout => "upstream_timeout",
             Self::UpstreamUnavailable => "upstream_unavailable",
@@ -281,7 +291,8 @@ impl BitrouterError {
             }
             Self::UpstreamPolicyViolation { message }
             | Self::Upstream { message, .. }
-            | Self::UpstreamInvalidResponse { message, .. } => Some(message),
+            | Self::UpstreamInvalidResponse { message, .. }
+            | Self::UpstreamInvalidUsage { message } => Some(message),
             _ => None,
         }
     }
@@ -301,7 +312,9 @@ impl BitrouterError {
             Self::UpstreamBadRequest { .. } => ErrorKind::BadRequest,
             Self::UpstreamPolicyViolation { .. } => ErrorKind::Forbidden,
             Self::Upstream { .. } => ErrorKind::Upstream,
-            Self::UpstreamInvalidResponse { .. } => ErrorKind::UpstreamInvalidResponse,
+            Self::UpstreamInvalidResponse { .. } | Self::UpstreamInvalidUsage { .. } => {
+                ErrorKind::UpstreamInvalidResponse
+            }
             Self::UpstreamAuth { .. } => ErrorKind::UpstreamAuth,
             Self::UpstreamTimeout => ErrorKind::UpstreamTimeout,
             Self::UpstreamUnavailable => ErrorKind::UpstreamUnavailable,
@@ -331,7 +344,8 @@ impl BitrouterError {
             Self::Upstream { status, message } => {
                 format!("upstream error ({status}): {message}")
             }
-            Self::UpstreamInvalidResponse { message, .. } => {
+            Self::UpstreamInvalidResponse { message, .. }
+            | Self::UpstreamInvalidUsage { message } => {
                 format!("upstream returned an invalid response: {message}")
             }
             Self::UpstreamAuth { status, .. } => {
@@ -362,7 +376,7 @@ impl BitrouterError {
             Self::UpstreamBadRequest { error } => upstream_payload_text(error),
             Self::UpstreamPolicyViolation { .. } => "upstream content policy violation".to_string(),
             Self::Upstream { .. } => "upstream request failed".to_string(),
-            Self::UpstreamInvalidResponse { .. } => {
+            Self::UpstreamInvalidResponse { .. } | Self::UpstreamInvalidUsage { .. } => {
                 "upstream returned an invalid response".to_string()
             }
             _ => self.to_string(),
@@ -447,6 +461,7 @@ impl From<crate::gateway::model::error::ModelError> for BitrouterError {
             ModelError::InvalidResponse { message, usage } => {
                 Self::UpstreamInvalidResponse { message, usage }
             }
+            ModelError::InvalidUsage { message } => Self::UpstreamInvalidUsage { message },
             ModelError::DecisionResponse { failure } => Self::UpstreamInvalidResponse {
                 message: failure.message,
                 usage: failure.usage,

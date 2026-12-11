@@ -208,6 +208,9 @@ impl DiagnosticRedactor {
             ModelError::InvalidRequest { message } => {
                 ModelError::invalid_request(self.scrub_text(&message))
             }
+            ModelError::InvalidUsage { message } => ModelError::InvalidUsage {
+                message: self.scrub_text(&message),
+            },
             ModelError::InvalidResponse { message, mut usage } => ModelError::InvalidResponse {
                 message: self.scrub_text(&message),
                 usage: {

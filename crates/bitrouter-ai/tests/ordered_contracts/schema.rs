@@ -107,7 +107,7 @@ fn schema_bounds_versions_and_required_nulls_are_explicit() -> TestResult {
     );
     assert_eq!(
         schemas["ExecutionUsageEvidence"]["properties"]["extractor_version"]["enum"],
-        json!([1, 2])
+        json!([1, 2, 3])
     );
     let descriptor = &schemas["CandidateDescriptor"]["properties"];
     assert_eq!(descriptor["candidate_index"]["maximum"], 255);

@@ -103,6 +103,7 @@ mod tests {
             chat_supports_store: None,
             chat_supports_stream_options: None,
             chat_google_extensions: false,
+            compatibility: Default::default(),
             reasoning_effort: None,
             model_constraints: Default::default(),
             account_label: account.map(str::to_string),
@@ -119,6 +120,7 @@ mod tests {
             system: None,
             system_provider_metadata: Default::default(),
             messages: vec![bitrouter_ai::types::Message {
+                prefix: None,
                 role: bitrouter_ai::types::Role::User,
                 content: vec![content],
             }],
@@ -160,6 +162,35 @@ mod tests {
             dynamic: false,
             provider_metadata: Default::default(),
         })));
+    }
+
+    #[test]
+    fn deepseek_system_and_tool_references_keep_existing_affinity() -> Result<()> {
+        use bitrouter_protocol::protocol::{
+            InboundAdapter, chat_completions::ChatCompletionsAdapter,
+        };
+        for role in ["system", "developer", "tool"] {
+            let prompt = ChatCompletionsAdapter.parse_request(serde_json::json!({
+                "model":"model",
+                "messages":[{"role":role,"tool_call_id":"call","content":[{"type":"file","file_id":"file-api-one"}]}]
+            })).map_err(|error| BitrouterError::bad_request(error.to_string()))?;
+            assert!(carries_provider_file(&prompt));
+            let mut mixed = vec![
+                target("deepseek", Some("primary"), ApiProtocol::ChatCompletions),
+                target("other", Some("backup"), ApiProtocol::ChatCompletions),
+            ];
+            assert!(
+                pin_provider_file_route(&mut mixed, Some(&ApiProtocol::ChatCompletions)).is_err()
+            );
+            let mut family = vec![
+                target("deepseek", Some("primary"), ApiProtocol::Messages),
+                target("deepseek", Some("primary"), ApiProtocol::ChatCompletions),
+            ];
+            pin_provider_file_route(&mut family, Some(&ApiProtocol::ChatCompletions))?;
+            assert_eq!(family.len(), 1);
+            assert_eq!(family[0].api_protocol, ApiProtocol::ChatCompletions);
+        }
+        Ok(())
     }
 
     #[test]

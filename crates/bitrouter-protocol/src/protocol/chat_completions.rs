@@ -21,10 +21,11 @@ use crate::protocol::{
 };
 use crate::stream::{SseFrame, StreamError};
 use bitrouter_ai::types::{
-    ApiProtocol, ChatTokenLimitField, Content, DataContent, FinishReason, GenerateResult,
-    GenerationParams, Message, Modality, Prompt, ProviderMetadata, ResponseFormat, Role, Source,
-    StreamPart, Tool, ToolCallBoundary, ToolChoice, ToolResultContentPart, ToolResultOutput, Usage,
-    UsageOrigin, provider_namespace, set_provider_metadata,
+    ApiProtocol, ChatCompletionsCompatibility, ChatFileFormat, ChatTokenLimitField, Content,
+    DataContent, FinishReason, GenerateResult, GenerationParams, Message, Modality, Prompt,
+    ProviderMetadata, ResponseFormat, Role, Source, StreamPart, Tool, ToolCallBoundary, ToolChoice,
+    ToolResultContentPart, ToolResultOutput, Usage, UsageOrigin, provider_namespace,
+    set_provider_metadata,
 };
 
 /// The Chat Completions inbound + outbound protocol adapter.
@@ -151,7 +152,8 @@ fn render_chat_tool_call(content: &Content) -> Option<Result<serde_json::Value>>
 /// role is a hard error, never a silent downgrade to `User`.
 fn parse_role(role: &str) -> Result<Role> {
     match role {
-        "system" | "developer" => Ok(Role::System),
+        "system" => Ok(Role::System),
+        "developer" => Ok(Role::Developer),
         "user" => Ok(Role::User),
         "assistant" => Ok(Role::Assistant),
         "tool" | "function" => Ok(Role::Tool),
@@ -164,6 +166,7 @@ fn parse_role(role: &str) -> Result<Role> {
 fn role_str(role: Role) -> &'static str {
     match role {
         Role::System => "system",
+        Role::Developer => "developer",
         Role::User => "user",
         Role::Assistant => "assistant",
         Role::Tool => "tool",
@@ -231,8 +234,16 @@ fn content_to_tool_result_part(c: Content) -> Option<ToolResultContentPart> {
     match c {
         Content::Text { text, .. } => Some(ToolResultContentPart::Text { text }),
         Content::File {
-            media_type, data, ..
-        } => Some(ToolResultContentPart::Media { media_type, data }),
+            media_type,
+            data,
+            filename,
+            provider_metadata,
+        } => Some(ToolResultContentPart::Media {
+            media_type,
+            data,
+            filename,
+            provider_metadata,
+        }),
         _ => None,
     }
 }
@@ -253,6 +264,38 @@ fn parse_chat_content(value: &serde_json::Value) -> Vec<Content> {
 }
 
 /// Parse one OpenAI content part into canonical content.
+/// One and only one Chat file envelope and payload. Even equal nested and flat
+/// envelopes are ambiguous, so neither the parser nor target chooses one.
+fn chat_file_payload(part: &serde_json::Value) -> Option<&serde_json::Value> {
+    let flat = ["file_id", "file_data", "filename"]
+        .iter()
+        .any(|key| part.get(*key).is_some());
+    let file = match (part.get("file"), flat) {
+        (Some(file), false) if file.is_object() => file,
+        (None, true) => part,
+        _ => return None,
+    };
+    if ["file_id", "file_data"]
+        .iter()
+        .filter(|key| file.get(**key).is_some())
+        .count()
+        != 1
+        || file.get("filename").is_some_and(|name| !name.is_string())
+    {
+        return None;
+    }
+    if let Some(id) = file.get("file_id") {
+        id.as_str().filter(|id| !id.is_empty())?;
+    }
+    if let Some(data) = file.get("file_data") {
+        let data = data.as_str()?;
+        if !data.starts_with("data:") || !data.contains(";base64,") {
+            return None;
+        }
+    }
+    Some(file)
+}
+
 fn parse_chat_part(part: &serde_json::Value) -> Option<Content> {
     match part.get("type").and_then(|t| t.as_str())? {
         "text" => {
@@ -266,6 +309,13 @@ fn parse_chat_part(part: &serde_json::Value) -> Option<Content> {
         "image_url" => {
             let image_url = part.get("image_url")?;
             let url = image_url.get("url").and_then(|u| u.as_str())?;
+            if !super::media::image_url(url)
+                || !super::media::detail(image_url.get("detail"))
+                || part.get("file_id").is_some()
+                || part.get("file_data").is_some()
+            {
+                return None;
+            }
             let (media_type, data) = data_from_url(url);
             // The OpenAI image `detail` hint (`auto` | `low` | `high`) is
             // provider metadata, not a payload field — preserve it under the
@@ -312,7 +362,7 @@ fn parse_chat_part(part: &serde_json::Value) -> Option<Content> {
             })
         }
         "file" => {
-            let file = part.get("file")?;
+            let file = chat_file_payload(part)?;
             // Inline `file_data`, or a provider `file_id`, which carries no
             // media type.
             // <https://developers.openai.com/api/docs/guides/file-inputs?api-mode=chat>
@@ -325,6 +375,13 @@ fn parse_chat_part(part: &serde_json::Value) -> Option<Content> {
                     },
                 ),
             };
+            let mut provider_metadata = ProviderMetadata::new();
+            set_provider_metadata(
+                &mut provider_metadata,
+                PROVIDER_ID_OPENAI,
+                "filePart",
+                true.into(),
+            );
             Some(Content::File {
                 media_type: media_type.unwrap_or_else(|| "application/octet-stream".to_string()),
                 data,
@@ -332,7 +389,7 @@ fn parse_chat_part(part: &serde_json::Value) -> Option<Content> {
                     .get("filename")
                     .and_then(|f| f.as_str())
                     .map(str::to_string),
-                provider_metadata: ProviderMetadata::new(),
+                provider_metadata,
             })
         }
         _ => None,
@@ -421,6 +478,17 @@ fn ingress_admission(body: &serde_json::Value) -> crate::conversion_report::Conv
         return report;
     };
     for (message, item) in messages.iter().enumerate() {
+        if item.get("prefix") == Some(&serde_json::Value::Bool(true))
+            && (item.get("role").and_then(serde_json::Value::as_str) != Some("assistant")
+                || message + 1 != messages.len())
+        {
+            report.push_ingress(
+                &ApiProtocol::ChatCompletions,
+                ConversionLocation::MessagePrefix { message },
+                ConversionReason::PrefixCompletionInvalidPosition,
+                ConversionEffect::TaskSemantics,
+            );
+        }
         if item
             .get("extra_content")
             .and_then(|extra| extra.get("google"))
@@ -450,40 +518,19 @@ fn ingress_admission(body: &serde_json::Value) -> crate::conversion_report::Conv
                         ConversionReason::UnclassifiedInputContent,
                         ConversionEffect::Unknown,
                     ))
-                } else if part.get("type").and_then(serde_json::Value::as_str) == Some("file")
-                    && part.get("file").is_some_and(|file| {
-                        ["file_id", "file_data"]
-                            .iter()
-                            .all(|key| file.get(*key).is_some_and(|value| !value.is_null()))
+                } else if (system
+                    && !parsed.as_ref().is_some_and(|content| {
+                        matches!(content, Content::Text { .. })
+                            || matches!(content, Content::File { media_type, .. } if media_type.starts_with("image/"))
+                            || matches!(content, Content::File { data: DataContent::ProviderFile { .. }, .. })
                     })
+                    && !empty_text)
+                    || (role == Some("assistant")
+                        && matches!(parsed.as_ref(), Some(Content::File { media_type, .. }) if media_type.starts_with("image/")))
                 {
-                    // The canonical part carries one payload; dropping the
-                    // reference would silently change which file is read.
                     Some((
                         ConversionReason::InputContentUnrepresentable,
                         ConversionEffect::TaskSemantics,
-                    ))
-                } else if system && !matches!(parsed, Some(Content::Text { .. })) && !empty_text {
-                    Some((
-                        ConversionReason::InputContentUnrepresentable,
-                        ConversionEffect::TaskSemantics,
-                    ))
-                } else if matches!(role, Some("tool" | "function"))
-                    && ((part.get("type").and_then(serde_json::Value::as_str) == Some("file")
-                        && part
-                            .get("file")
-                            .and_then(|file| file.get("filename"))
-                            .is_some_and(|value| !value.is_null()))
-                        || (part.get("type").and_then(serde_json::Value::as_str)
-                            == Some("image_url")
-                            && part
-                                .get("image_url")
-                                .and_then(|image| image.get("detail"))
-                                .is_some_and(|value| !value.is_null())))
-                {
-                    Some((
-                        ConversionReason::InputAttributeUnclassified,
-                        ConversionEffect::Unknown,
                     ))
                 } else {
                     None
@@ -518,10 +565,27 @@ impl InboundAdapter for ChatCompletionsAdapter {
 
         let mut system: Option<String> = None;
         let mut messages = Vec::new();
+        let structured_system = req.messages.iter().any(|message| {
+            matches!(message.role.as_str(), "system" | "developer")
+                && message.content.as_ref().is_some_and(|value| {
+                    parse_chat_content(value)
+                        .iter()
+                        .any(|part| matches!(part, Content::File { .. }))
+                })
+        });
 
         for m in req.messages {
             let role = parse_role(&m.role)?;
-            if role == Role::System {
+            // Only a leading system prefix can move into the top-level slot.
+            // Hoisting a later system turn across developer/user/history turns
+            // changes which instructions were in force at that position.
+            if messages.is_empty()
+                && role == Role::System
+                && m.prefix.is_none()
+                && !structured_system
+                && m.reasoning_content.is_none()
+                && m.tool_calls.is_empty()
+            {
                 let text = m.content.as_ref().map(content_text).unwrap_or_default();
                 system = Some(match system {
                     Some(prev) => format!("{prev}\n{text}"),
@@ -585,7 +649,11 @@ impl InboundAdapter for ChatCompletionsAdapter {
                     });
                 }
             }
-            messages.push(Message { role, content });
+            messages.push(Message {
+                role,
+                content,
+                prefix: m.prefix,
+            });
         }
 
         // Chat Completions is function-only on the wire — there is no
@@ -675,6 +743,7 @@ impl InboundAdapter for ChatCompletionsAdapter {
                 chat_token_limit_field,
                 reasoning_effort: req.reasoning_effort,
                 reasoning_effort_source: Default::default(),
+                chat_thinking: req.thinking,
                 response_modalities,
                 // Chat Completions carries no top-k.
                 top_k: None,
@@ -810,17 +879,29 @@ impl InboundAdapter for ChatCompletionsAdapter {
             role_sent: false,
             tool_calls: Vec::new(),
             pending_usage: None,
+            usage_unavailable: false,
         })
     }
 }
 
-impl OutboundAdapter for ChatCompletionsAdapter {
-    fn protocol(&self) -> ApiProtocol {
-        ApiProtocol::ChatCompletions
+impl ChatCompletionsAdapter {
+    /// Render using the selected target's explicit file grammar. Model capability
+    /// and account affinity remain with the caller, not this transport-free codec.
+    pub fn render_request_with_compatibility(
+        &self,
+        prompt: &Prompt,
+        compatibility: &ChatCompletionsCompatibility,
+    ) -> Result<serde_json::Value> {
+        crate::conversion::chat_target_admission(prompt, compatibility).require_admitted()?;
+        self.render_native_request(prompt, compatibility)
     }
 
-    fn render_request(&self, prompt: &Prompt) -> Result<serde_json::Value> {
-        crate::protocol::require_request_admission(prompt, &ApiProtocol::ChatCompletions)?;
+    fn render_native_request(
+        &self,
+        prompt: &Prompt,
+        compatibility: &ChatCompletionsCompatibility,
+    ) -> Result<serde_json::Value> {
+        crate::conversion::request_admission_for_chat(prompt, compatibility).require_admitted()?;
         let selection =
             crate::conversion::function_tool_selection(prompt, &ApiProtocol::ChatCompletions);
         let mut messages = Vec::new();
@@ -828,7 +909,7 @@ impl OutboundAdapter for ChatCompletionsAdapter {
             messages.push(serde_json::json!({ "role": "system", "content": system }));
         }
         for m in &prompt.messages {
-            messages.extend(render_message(m)?);
+            messages.extend(render_message_for_format(m, compatibility.file_format)?);
         }
 
         let mut req = serde_json::Map::new();
@@ -866,6 +947,14 @@ impl OutboundAdapter for ChatCompletionsAdapter {
         }
         if let Some(re) = &prompt.params.reasoning_effort {
             req.insert("reasoning_effort".into(), re.as_str().into());
+        }
+        if let Some(thinking) = &prompt.params.chat_thinking {
+            req.insert(
+                "thinking".into(),
+                serde_json::to_value(thinking).map_err(|error| {
+                    ModelError::invalid_request(format!("invalid Chat thinking: {error}"))
+                })?,
+            );
         }
         // Render the canonical response_format into Chat Completions' native shape.
         // Inserted before the extras splat so it wins over any legacy
@@ -950,6 +1039,16 @@ impl OutboundAdapter for ChatCompletionsAdapter {
             }
         }
         Ok(serde_json::Value::Object(req))
+    }
+}
+
+impl OutboundAdapter for ChatCompletionsAdapter {
+    fn protocol(&self) -> ApiProtocol {
+        ApiProtocol::ChatCompletions
+    }
+
+    fn render_request(&self, prompt: &Prompt) -> Result<serde_json::Value> {
+        self.render_native_request(prompt, &ChatCompletionsCompatibility::default())
     }
 
     fn parse_response(&self, body: serde_json::Value) -> Result<GenerateResult> {
@@ -1052,7 +1151,7 @@ impl OutboundAdapter for ChatCompletionsAdapter {
         let finish_reason = raw_finish
             .as_deref()
             .and_then(|raw| complete_choice_finish(raw, refusal_seen));
-        let usage = body.get("usage").and_then(parse_usage);
+        let usage = checked_usage(body.get("usage"))?;
         // Chat Completions: top-level `id` (`chatcmpl-...`).
         // <https://platform.openai.com/docs/api-reference/chat/object>
         let response_id = body
@@ -1266,6 +1365,10 @@ fn render_chat_tool_choice(tc: &ToolChoice) -> serde_json::Value {
 /// (text + media). Reasoning / tool calls ride sibling fields, not the content
 /// array, so they yield `None` here.
 fn render_input_part(c: &Content) -> Option<serde_json::Value> {
+    render_input_part_for_format(c, ChatFileFormat::OpenaiNested)
+}
+
+fn render_input_part_for_format(c: &Content, format: ChatFileFormat) -> Option<serde_json::Value> {
     match c {
         Content::Text { text, .. } => Some(serde_json::json!({ "type": "text", "text": text })),
         Content::File {
@@ -1273,51 +1376,75 @@ fn render_input_part(c: &Content) -> Option<serde_json::Value> {
             data,
             filename,
             provider_metadata,
-        } => Some(if media_type.starts_with("image/") {
-            // <https://platform.openai.com/docs/guides/vision>
-            // Chat images have no `file_id` form; admission refuses a
-            // provider file reference here.
-            let mut image_url = serde_json::Map::new();
-            image_url.insert("url".into(), data_to_url(data, media_type)?.into());
-            // Restore the OpenAI `detail` hint from the `openai` namespace when
-            // it round-tripped through `provider_metadata` (set by this
-            // protocol's `parse_chat_part`).
-            // <https://platform.openai.com/docs/guides/vision>
-            if let Some(detail) = provider_namespace(provider_metadata, PROVIDER_ID_OPENAI)
-                .and_then(|o| o.get("detail"))
+        } => Some(
+            if format == ChatFileFormat::DeepseekFlat
+                && (matches!(data, DataContent::ProviderFile { .. })
+                    || filename.is_some()
+                    || !media_type.starts_with("image/") && !media_type.starts_with("audio/")
+                    || provider_namespace(provider_metadata, PROVIDER_ID_OPENAI)
+                        .and_then(|fields| fields.get("filePart"))
+                        .and_then(serde_json::Value::as_bool)
+                        == Some(true))
             {
-                image_url.insert("detail".into(), detail.clone());
-            }
-            serde_json::json!({
-                "type": "image_url",
-                "image_url": serde_json::Value::Object(image_url),
-            })
-        } else if let Some(format) = media_type.strip_prefix("audio/") {
-            // <https://platform.openai.com/docs/guides/audio>
-            let audio = match data {
-                DataContent::Base64 { data } => {
-                    serde_json::json!({ "data": data, "format": format })
+                let mut file = match data {
+                    DataContent::ProviderFile { id } => {
+                        serde_json::json!({"type":"file","file_id":id})
+                    }
+                    DataContent::Base64 { .. } => {
+                        serde_json::json!({"type":"file","file_data":data_to_url(data,media_type)?})
+                    }
+                    DataContent::Url { .. } => return None,
+                };
+                if let Some(filename) = filename {
+                    file["filename"] = filename.clone().into();
                 }
-                DataContent::Url { url } => serde_json::json!({ "url": url, "format": format }),
-                // Chat audio has no `file_id` form; admission refuses it.
-                DataContent::ProviderFile { .. } => return None,
-            };
-            serde_json::json!({ "type": "input_audio", "input_audio": audio })
-        } else {
-            // Documents (PDF, …) — OpenAI `file` part: inline `file_data` or a
-            // provider `file_id`.
-            // <https://developers.openai.com/api/docs/guides/file-inputs?api-mode=chat>
-            let mut file = match data {
-                DataContent::ProviderFile { id } => serde_json::json!({ "file_id": id }),
-                DataContent::Base64 { .. } | DataContent::Url { .. } => {
-                    serde_json::json!({ "file_data": data_to_url(data, media_type)? })
+                file
+            } else if media_type.starts_with("image/") {
+                // <https://platform.openai.com/docs/guides/vision>
+                // Chat images have no `file_id` form; admission refuses a
+                // provider file reference here.
+                let mut image_url = serde_json::Map::new();
+                image_url.insert("url".into(), data_to_url(data, media_type)?.into());
+                // Restore the OpenAI `detail` hint from the `openai` namespace when
+                // it round-tripped through `provider_metadata` (set by this
+                // protocol's `parse_chat_part`).
+                // <https://platform.openai.com/docs/guides/vision>
+                if let Some(detail) = provider_namespace(provider_metadata, PROVIDER_ID_OPENAI)
+                    .and_then(|o| o.get("detail"))
+                {
+                    image_url.insert("detail".into(), detail.clone());
                 }
-            };
-            if let Some(name) = filename {
-                file["filename"] = serde_json::Value::String(name.clone());
-            }
-            serde_json::json!({ "type": "file", "file": file })
-        }),
+                serde_json::json!({
+                    "type": "image_url",
+                    "image_url": serde_json::Value::Object(image_url),
+                })
+            } else if let Some(format) = media_type.strip_prefix("audio/") {
+                // <https://platform.openai.com/docs/guides/audio>
+                let audio = match data {
+                    DataContent::Base64 { data } => {
+                        serde_json::json!({ "data": data, "format": format })
+                    }
+                    DataContent::Url { url } => serde_json::json!({ "url": url, "format": format }),
+                    // Chat audio has no `file_id` form; admission refuses it.
+                    DataContent::ProviderFile { .. } => return None,
+                };
+                serde_json::json!({ "type": "input_audio", "input_audio": audio })
+            } else {
+                // Documents (PDF, …) — OpenAI `file` part: inline `file_data` or a
+                // provider `file_id`.
+                // <https://developers.openai.com/api/docs/guides/file-inputs?api-mode=chat>
+                let mut file = match data {
+                    DataContent::ProviderFile { id } => serde_json::json!({ "file_id": id }),
+                    DataContent::Base64 { .. } | DataContent::Url { .. } => {
+                        serde_json::json!({ "file_data": data_to_url(data, media_type)? })
+                    }
+                };
+                if let Some(name) = filename {
+                    file["filename"] = serde_json::Value::String(name.clone());
+                }
+                serde_json::json!({ "type": "file", "file": file })
+            },
+        ),
         _ => None,
     }
 }
@@ -1328,13 +1455,16 @@ fn render_input_part(c: &Content) -> Option<serde_json::Value> {
 /// collapses to a plain string (the error variants lose their flag, which the
 /// OpenAI tool wire cannot represent).
 /// <https://platform.openai.com/docs/api-reference/chat/create#chat-create-messages>
-fn render_tool_result_content(output: &ToolResultOutput) -> serde_json::Value {
+fn render_tool_result_content(
+    output: &ToolResultOutput,
+    format: ChatFileFormat,
+) -> serde_json::Value {
     match output {
         ToolResultOutput::Content { value } => {
             let parts: Vec<serde_json::Value> = value
                 .iter()
                 .filter_map(tool_result_part_to_content)
-                .filter_map(|c| render_input_part(&c))
+                .filter_map(|c| render_input_part_for_format(&c, format))
                 .collect();
             parts.into()
         }
@@ -1355,17 +1485,33 @@ fn tool_result_part_to_content(part: &ToolResultContentPart) -> Option<Content> 
             text: text.clone(),
             provider_metadata: ProviderMetadata::new(),
         }),
-        ToolResultContentPart::Media { media_type, data } => Some(Content::File {
+        ToolResultContentPart::Media {
+            media_type,
+            data,
+            filename,
+            provider_metadata,
+        } => Some(Content::File {
             media_type: media_type.clone(),
             data: data.clone(),
+            filename: filename.clone(),
+            provider_metadata: provider_metadata.clone(),
+        }),
+        ToolResultContentPart::FileId { media_type, id } => Some(Content::File {
+            media_type: media_type
+                .clone()
+                .unwrap_or_else(|| "application/octet-stream".into()),
+            data: DataContent::ProviderFile { id: id.clone() },
             filename: None,
             provider_metadata: ProviderMetadata::new(),
         }),
-        ToolResultContentPart::FileId { .. } => None,
+        ToolResultContentPart::ToolReference { .. } => None,
     }
 }
 
-fn render_message(m: &Message) -> Result<Vec<serde_json::Value>> {
+fn render_message_for_format(
+    m: &Message,
+    format: ChatFileFormat,
+) -> Result<Vec<serde_json::Value>> {
     if m.role == Role::Tool {
         // OpenAI tool messages carry `{tool_call_id, content}`. `content` is a
         // string, or a content-part array when the result is multimodal. The
@@ -1381,11 +1527,17 @@ fn render_message(m: &Message) -> Result<Vec<serde_json::Value>> {
             .map(|content| match content {
                 Content::ToolResult {
                     call_id, output, ..
-                } => Ok(serde_json::json!({
-                    "role": "tool",
-                    "tool_call_id": call_id,
-                    "content": render_tool_result_content(output),
-                })),
+                } => {
+                    let mut message = serde_json::json!({
+                        "role": "tool",
+                        "tool_call_id": call_id,
+                        "content": render_tool_result_content(output, format),
+                    });
+                    if let Some(prefix) = m.prefix {
+                        message["prefix"] = prefix.into();
+                    }
+                    Ok(message)
+                }
                 _ => Err(ModelError::invalid_request(
                     "Chat tool messages can only contain tool results",
                 )),
@@ -1395,6 +1547,9 @@ fn render_message(m: &Message) -> Result<Vec<serde_json::Value>> {
 
     let mut obj = serde_json::Map::new();
     obj.insert("role".into(), role_str(m.role).into());
+    if let Some(prefix) = m.prefix {
+        obj.insert("prefix".into(), prefix.into());
+    }
 
     // A single text block keeps its string form. Media and multiple text blocks
     // use an ordered parts array, preserving the original text boundaries.
@@ -1405,8 +1560,11 @@ fn render_message(m: &Message) -> Result<Vec<serde_json::Value>> {
             .count()
             > 1
     {
-        let parts: Vec<serde_json::Value> =
-            m.content.iter().filter_map(render_input_part).collect();
+        let parts: Vec<serde_json::Value> = m
+            .content
+            .iter()
+            .filter_map(|content| render_input_part_for_format(content, format))
+            .collect();
         obj.insert("content".into(), parts.into());
     } else {
         let text: String = m
@@ -1487,41 +1645,91 @@ fn finish_reason_str(r: &FinishReason) -> String {
 
 /// Parse independently verifiable Chat usage, including on malformed content events.
 pub fn parse_usage(value: &serde_json::Value) -> Option<Usage> {
-    let prompt_tokens = value.get("prompt_tokens")?.as_u64()?;
-    let completion_tokens = value
-        .get("completion_tokens")
-        .and_then(|v| v.as_u64())
-        .unwrap_or(0);
-    let reasoning_tokens = value
-        .get("completion_tokens_details")
-        .and_then(|d| d.get("reasoning_tokens"))
-        .and_then(|v| v.as_u64())
-        .unwrap_or(0);
-    // Chat Completions surfaces cached prompt tokens under
-    // `prompt_tokens_details.cached_tokens` — subset of `prompt_tokens`. Ref:
-    // <https://platform.openai.com/docs/api-reference/chat/object> →
-    // `usage` object. Some OpenAI-compatible providers (e.g. DeepSeek)
-    // expose the same field name so we cover them too.
-    let cache_read = value
-        .get("prompt_tokens_details")
-        .and_then(|d| d.get("cached_tokens"))
-        .and_then(|v| v.as_u64())
-        .unwrap_or(0);
-    let cache_write = value
-        .get("prompt_tokens_details")
-        .and_then(|d| d.get("cache_write_tokens"))
-        .and_then(|v| v.as_u64())
-        .unwrap_or(0);
-    Some(Usage {
+    checked_usage(Some(value)).ok().flatten()
+}
+
+fn complete_usage(value: &serde_json::Value) -> Option<Usage> {
+    use crate::protocol::usage::{MAX_TOKENS, chat_input, optional_number};
+    let input = chat_input(value)?;
+    let prompt_tokens = input.input?;
+    let completion_tokens = optional_number(value.get("completion_tokens"))??;
+    let output_details = value.get("completion_tokens_details");
+    if output_details.is_some_and(|details| !details.is_object()) {
+        return None;
+    }
+    let reasoning_tokens =
+        optional_number(output_details.and_then(|details| details.get("reasoning_tokens")))?
+            .unwrap_or(0);
+    let cache_write = optional_number(
+        value
+            .get("prompt_tokens_details")
+            .and_then(|details| details.get("cache_write_tokens")),
+    )?
+    .unwrap_or(0);
+    let total = prompt_tokens
+        .checked_add(completion_tokens)
+        .filter(|n| *n <= MAX_TOKENS)?;
+    if optional_number(value.get("total_tokens"))?.is_some_and(|reported| reported != total) {
+        return None;
+    }
+    let usage = Usage {
         prompt_tokens,
         completion_tokens,
         reasoning_tokens,
-        cache_read_tokens: cache_read,
+        cache_read_tokens: input.cache_read.unwrap_or(0),
         cache_write_tokens: cache_write,
         web_search_count: 0,
         origin: UsageOrigin::ProviderReported,
         raw: Some(Box::new(value.clone())),
-    })
+    };
+    usage.normalized_buckets().ok()?;
+    Some(usage)
+}
+
+/// Reject malformed reported counters without treating legitimate partial
+/// observations as zero. In particular, a bad later snapshot must not leave an
+/// earlier valid usage object looking like the successful final observation.
+pub(crate) fn checked_usage(value: Option<&serde_json::Value>) -> Result<Option<Usage>> {
+    use crate::protocol::usage::{MAX_TOKENS, chat_input, optional_number};
+    let Some(value) = value.filter(|value| !value.is_null()) else {
+        return Ok(None);
+    };
+    let invalid = crate::protocol::usage::invalid;
+    let input = chat_input(value).ok_or_else(invalid)?;
+    let output = optional_number(value.get("completion_tokens")).ok_or_else(invalid)?;
+    let total = optional_number(value.get("total_tokens")).ok_or_else(invalid)?;
+    let detail = |container, field| {
+        let Some(details) = value.get(container) else {
+            return Ok(None);
+        };
+        if !details.is_object() {
+            return Err(invalid());
+        }
+        optional_number(details.get(field)).ok_or_else(invalid)
+    };
+    let write = detail("prompt_tokens_details", "cache_write_tokens")?;
+    let reasoning = detail("completion_tokens_details", "reasoning_tokens")?;
+    let cached = input
+        .cache_read
+        .unwrap_or(0)
+        .checked_add(write.unwrap_or(0))
+        .filter(|cached| *cached <= MAX_TOKENS)
+        .ok_or_else(invalid)?;
+    if input.input.is_some_and(|input| cached > input)
+        || matches!((output,reasoning),(Some(output),Some(reasoning)) if reasoning > output)
+        || total.is_some_and(|total| {
+            input.input.is_some_and(|input| input > total)
+                || output.is_some_and(|output| output > total)
+        })
+        || matches!((input.input,output),(Some(input),Some(output)) if input.checked_add(output).is_none_or(|sum|sum > MAX_TOKENS))
+        || matches!((input.input,output,total),(Some(input),Some(output),Some(total)) if input.checked_add(output)!=Some(total))
+    {
+        return Err(invalid());
+    }
+    if input.input.is_none() || output.is_none() {
+        return Ok(None);
+    }
+    complete_usage(value).map(Some).ok_or_else(invalid)
 }
 
 #[cfg(test)]
@@ -1564,6 +1772,22 @@ fn render_usage(usage: &Usage) -> serde_json::Value {
         }
         obj["prompt_tokens_details"] = serde_json::Value::Object(details);
     }
+    // Restore only qualified source-native counters, never arbitrary raw usage
+    // keys. A transformed or cross-wire Usage cannot borrow stale DeepSeek facts.
+    if let Some(raw) = usage.raw.as_deref()
+        && let Some(input) = crate::protocol::usage::chat_input(raw)
+        && input.input == Some(usage.prompt_tokens)
+        && input.cache_read.unwrap_or(0) == usage.cache_read_tokens
+    {
+        for name in ["prompt_cache_hit_tokens", "prompt_cache_miss_tokens"] {
+            if let Some(value) = raw.get(name) {
+                obj[name] = value.clone();
+            }
+        }
+        if input.cache_read == Some(0) {
+            obj["prompt_tokens_details"]["cached_tokens"] = 0.into();
+        }
+    }
     obj
 }
 
@@ -1586,6 +1810,8 @@ struct ChatStreamDecoder {
     /// Whether the one-shot [`StreamPart::ResponseStarted`] has been emitted.
     /// Every chunk repeats the top-level `id`; we surface it only once.
     response_started_emitted: bool,
+    usage_snapshots: crate::protocol::usage::Snapshots,
+    final_usage_available: bool,
 }
 
 impl ChatStreamDecoder {
@@ -1594,16 +1820,22 @@ impl ChatStreamDecoder {
             return Vec::new();
         };
         let complete = matches!(reason, FinishReason::Stop | FinishReason::ToolCalls);
-        let mut parts: Vec<_> = self
-            .tool_ids
-            .iter()
-            .zip(&self.tool_names)
-            .filter(|(id, name)| !id.is_empty() && name.is_some())
-            .map(|(id, _)| StreamPart::ToolCallEnd {
-                id: id.clone(),
-                boundary: ToolCallBoundary::Turn { complete },
-            })
-            .collect();
+        let mut parts = Vec::new();
+        if self.usage_snapshots.reported()
+            && !(self.final_usage_available && self.usage_snapshots.final_available())
+        {
+            parts.push(StreamPart::UsageUnavailable);
+        }
+        parts.extend(
+            self.tool_ids
+                .iter()
+                .zip(&self.tool_names)
+                .filter(|(id, name)| !id.is_empty() && name.is_some())
+                .map(|(id, _)| StreamPart::ToolCallEnd {
+                    id: id.clone(),
+                    boundary: ToolCallBoundary::Turn { complete },
+                }),
+        );
         parts.push(StreamPart::Finish { reason });
         parts
     }
@@ -1619,6 +1851,16 @@ impl StreamDecoder for ChatStreamDecoder {
     fn decode(&mut self, event: &SseEvent) -> Result<Vec<StreamPart>> {
         let data = event.data.trim();
         let named_error = event.event.as_deref() == Some("error");
+        if self.done {
+            return if !named_error && (data.is_empty() || data == "[DONE]") {
+                Ok(Vec::new())
+            } else {
+                Err(ModelError::InvalidResponse {
+                    message: "Chat stream continued after its terminal".into(),
+                    usage: None,
+                })
+            };
+        }
         if data.is_empty() && !named_error {
             return Ok(Vec::new());
         }
@@ -1638,11 +1880,57 @@ impl StreamDecoder for ChatStreamDecoder {
             Err(_) => return Ok(Vec::new()),
         };
 
-        // OpenAI-compatible servers can report a failure inside an HTTP 200
-        // SSE stream. Do not silently treat that frame as an empty chunk: a
-        // pre-content error must reach fallback, and a post-content error must
-        // fail the committed stream. A named `error` event may carry either an
-        // `error` object or the error fields directly.
+        let mut usage = match checked_usage(chunk.get("usage")) {
+            Ok(usage) => usage,
+            Err(error) => {
+                self.pending_finish = None;
+                self.done = true;
+                return Err(error);
+            }
+        };
+        let mut snapshot_complete = None;
+        if let Some(raw) = chunk.get("usage").filter(|value| !value.is_null()) {
+            let input = crate::protocol::usage::chat_input(raw)
+                .ok_or_else(crate::protocol::usage::invalid)?;
+            let number = |value| {
+                crate::protocol::usage::optional_number(value)
+                    .ok_or_else(crate::protocol::usage::invalid)
+            };
+            let values = [
+                input.input,
+                number(raw.get("completion_tokens"))?,
+                input.cache_read,
+                number(
+                    raw.get("prompt_tokens_details")
+                        .and_then(|value| value.get("cache_write_tokens")),
+                )?,
+                number(
+                    raw.get("completion_tokens_details")
+                        .and_then(|value| value.get("reasoning_tokens")),
+                )?,
+                input.miss_bound(),
+                number(raw.get("total_tokens"))?,
+            ];
+            // Chat snapshots do not have Messages' documented partial-merge
+            // contract. A final snapshot must cover formerly reported billable
+            // dimensions, not turn their absence into zero or reuse old totals.
+            let complete = usage.is_some()
+                && self.usage_snapshots.values[..5]
+                    .iter()
+                    .zip(&values[..5])
+                    .all(|(previous, current)| previous.is_none() || current.is_some());
+            if let Err(error) = self.usage_snapshots.observe_chat(values, complete) {
+                self.pending_finish = None;
+                self.done = true;
+                return Err(error);
+            }
+            if values.iter().any(Option::is_some) {
+                snapshot_complete = Some(complete);
+            }
+        }
+        // Error events can report independently paid usage too. Validate those
+        // same counters before their provider verdict; invalid usage must not
+        // bypass monotonicity and retain an older canonical settlement.
         let error = chunk.get("error").filter(|value| !value.is_null());
         if error.is_some() || named_error {
             let status = error
@@ -1651,144 +1939,175 @@ impl StreamDecoder for ChatStreamDecoder {
                 .and_then(serde_json::Value::as_u64)
                 .filter(|status| (400..=599).contains(status))
                 .map_or(502, |status| status as u16);
+            self.pending_finish = None;
+            self.done = true;
             return Err(ModelError::Provider {
                 status,
                 message: "chat completions stream error".to_string(),
             });
         }
-
-        let mut parts = Vec::new();
-        // Surface the upstream response id once, before any deltas. Every
-        // chunk repeats the top-level `id` (`chatcmpl-...`); we emit it a
-        // single time for observability. Not in the Chat Completions object's
-        // delta — purely the envelope id.
-        // <https://platform.openai.com/docs/api-reference/chat/streaming>
-        if !self.response_started_emitted
-            && let Some(id) = chunk
-                .get("id")
-                .and_then(|v| v.as_str())
-                .filter(|s| !s.is_empty())
-        {
-            self.response_started_emitted = true;
-            parts.push(StreamPart::ResponseStarted {
-                id: id.to_string(),
-                source_protocol: ApiProtocol::ChatCompletions,
-            });
-        }
-        if let Some(choice) = chunk
-            .get("choices")
-            .and_then(|c| c.as_array())
-            .and_then(|c| c.first())
-        {
-            if let Some(delta) = choice.get("delta") {
-                if delta
-                    .get("extra_content")
-                    .and_then(|extra| extra.get("google"))
-                    .is_some()
-                {
-                    return Err(ModelError::invalid_request(
-                        "message-level Google continuity is not supported",
-                    ));
-                }
-                if let Some(text) = delta.get("content").and_then(|c| c.as_str())
-                    && !text.is_empty()
-                {
-                    parts.push(StreamPart::TextDelta {
-                        text: text.to_string(),
-                    });
-                }
-                if let Some(reasoning) = reasoning_text(delta) {
-                    parts.push(StreamPart::ReasoningDelta {
-                        text: reasoning.to_string(),
-                        source_kind: None,
-                    });
-                }
-                if let Some(tool_calls) = delta.get("tool_calls").and_then(|t| t.as_array()) {
-                    for tc in tool_calls {
-                        let idx = tc.get("index").and_then(|i| i.as_u64()).unwrap_or(0) as usize;
-                        let id = tc.get("id").and_then(|i| i.as_str());
-                        let name = tc
-                            .get("function")
-                            .and_then(|f| f.get("name"))
-                            .and_then(|n| n.as_str())
-                            // Some OpenAI-compatible upstreams (e.g. Kimi / DeepSeek
-                            // serving stacks that emit `functions.<name>:<idx>` tool
-                            // ids) re-send `"name":""` on every argument-continuation
-                            // chunk. An empty string is not a name announcement, so
-                            // normalize it to `None` — otherwise a downstream encoder
-                            // reads it as the start of a *new* tool call.
-                            .filter(|n| !n.is_empty());
-                        let args = tc
-                            .get("function")
-                            .and_then(|f| f.get("arguments"))
-                            .and_then(|a| a.as_str())
-                            .unwrap_or("");
-                        while self.tool_ids.len() <= idx {
-                            self.tool_ids.push(String::new());
-                            self.tool_names.push(None);
-                        }
-                        if let Some(id) = id.filter(|id| !id.is_empty()) {
-                            if (!self.tool_ids[idx].is_empty() && self.tool_ids[idx] != id)
-                                || self
-                                    .tool_ids
-                                    .iter()
-                                    .enumerate()
-                                    .any(|(other, known)| other != idx && known == id)
-                            {
-                                return Err(ModelError::InvalidResponse {
-                                    message: "Chat tool call identity changed or was reused".into(),
-                                    usage: None,
-                                });
-                            }
-                            self.tool_ids[idx] = id.to_owned();
-                        }
-                        let name = match (name, &self.tool_names[idx]) {
-                            (Some(name), Some(known)) if known != name => {
-                                return Err(ModelError::InvalidResponse {
-                                    message: "Chat tool name changed within one call".into(),
-                                    usage: None,
-                                });
-                            }
-                            (Some(name), None) => {
-                                self.tool_names[idx] = Some(name.to_owned());
-                                Some(name.to_owned())
-                            }
-                            _ => None,
-                        };
-                        parts.push(StreamPart::ToolCallDelta {
-                            id: self.tool_ids[idx].clone(),
-                            name,
-                            arguments: args.to_string(),
-                            provider_metadata: parse_google_chat_metadata(tc.get("extra_content"))?,
+        let projected = (|| {
+            let mut parts = Vec::new();
+            // Surface the upstream response id once, before any deltas. Every
+            // chunk repeats the top-level `id` (`chatcmpl-...`); we emit it a
+            // single time for observability. Not in the Chat Completions object's
+            // delta — purely the envelope id.
+            // <https://platform.openai.com/docs/api-reference/chat/streaming>
+            if !self.response_started_emitted
+                && let Some(id) = chunk
+                    .get("id")
+                    .and_then(|v| v.as_str())
+                    .filter(|s| !s.is_empty())
+            {
+                self.response_started_emitted = true;
+                parts.push(StreamPart::ResponseStarted {
+                    id: id.to_string(),
+                    source_protocol: ApiProtocol::ChatCompletions,
+                });
+            }
+            if let Some(choice) = chunk
+                .get("choices")
+                .and_then(|c| c.as_array())
+                .and_then(|c| c.first())
+            {
+                if let Some(delta) = choice.get("delta") {
+                    if delta
+                        .get("extra_content")
+                        .and_then(|extra| extra.get("google"))
+                        .is_some()
+                    {
+                        return Err(ModelError::invalid_request(
+                            "message-level Google continuity is not supported",
+                        ));
+                    }
+                    if let Some(text) = delta.get("content").and_then(|c| c.as_str())
+                        && !text.is_empty()
+                    {
+                        parts.push(StreamPart::TextDelta {
+                            text: text.to_string(),
                         });
                     }
-                }
-                // Streamed web-search citations arrive on `delta.annotations`
-                // (same `url_citation` shape as the non-streaming response).
-                // Each becomes one whole `StreamPart::Source`; the id is
-                // synthesized from the url + this chunk's annotation index.
-                // <https://github.com/vercel/ai/blob/8e650ab809ac47de5d16f26bf544a9a73b0d39a3/packages/openai/src/chat/openai-chat-language-model.ts>
-                for content in parse_chat_annotations(delta.get("annotations")) {
-                    if let Content::Source { source, .. } = content {
-                        parts.push(StreamPart::Source { source });
+                    if let Some(reasoning) = reasoning_text(delta) {
+                        parts.push(StreamPart::ReasoningDelta {
+                            text: reasoning.to_string(),
+                            source_kind: None,
+                        });
+                    }
+                    if let Some(tool_calls) = delta.get("tool_calls").and_then(|t| t.as_array()) {
+                        for tc in tool_calls {
+                            let idx =
+                                tc.get("index").and_then(|i| i.as_u64()).unwrap_or(0) as usize;
+                            let id = tc.get("id").and_then(|i| i.as_str());
+                            let name = tc
+                                .get("function")
+                                .and_then(|f| f.get("name"))
+                                .and_then(|n| n.as_str())
+                                // Some OpenAI-compatible upstreams (e.g. Kimi / DeepSeek
+                                // serving stacks that emit `functions.<name>:<idx>` tool
+                                // ids) re-send `"name":""` on every argument-continuation
+                                // chunk. An empty string is not a name announcement, so
+                                // normalize it to `None` — otherwise a downstream encoder
+                                // reads it as the start of a *new* tool call.
+                                .filter(|n| !n.is_empty());
+                            let args = tc
+                                .get("function")
+                                .and_then(|f| f.get("arguments"))
+                                .and_then(|a| a.as_str())
+                                .unwrap_or("");
+                            while self.tool_ids.len() <= idx {
+                                self.tool_ids.push(String::new());
+                                self.tool_names.push(None);
+                            }
+                            if let Some(id) = id.filter(|id| !id.is_empty()) {
+                                if (!self.tool_ids[idx].is_empty() && self.tool_ids[idx] != id)
+                                    || self
+                                        .tool_ids
+                                        .iter()
+                                        .enumerate()
+                                        .any(|(other, known)| other != idx && known == id)
+                                {
+                                    return Err(ModelError::InvalidResponse {
+                                        message: "Chat tool call identity changed or was reused"
+                                            .into(),
+                                        usage: None,
+                                    });
+                                }
+                                self.tool_ids[idx] = id.to_owned();
+                            }
+                            let name = match (name, &self.tool_names[idx]) {
+                                (Some(name), Some(known)) if known != name => {
+                                    return Err(ModelError::InvalidResponse {
+                                        message: "Chat tool name changed within one call".into(),
+                                        usage: None,
+                                    });
+                                }
+                                (Some(name), None) => {
+                                    self.tool_names[idx] = Some(name.to_owned());
+                                    Some(name.to_owned())
+                                }
+                                _ => None,
+                            };
+                            parts.push(StreamPart::ToolCallDelta {
+                                id: self.tool_ids[idx].clone(),
+                                name,
+                                arguments: args.to_string(),
+                                provider_metadata: parse_google_chat_metadata(
+                                    tc.get("extra_content"),
+                                )?,
+                            });
+                        }
+                    }
+                    // Streamed web-search citations arrive on `delta.annotations`
+                    // (same `url_citation` shape as the non-streaming response).
+                    // Each becomes one whole `StreamPart::Source`; the id is
+                    // synthesized from the url + this chunk's annotation index.
+                    // <https://github.com/vercel/ai/blob/8e650ab809ac47de5d16f26bf544a9a73b0d39a3/packages/openai/src/chat/openai-chat-language-model.ts>
+                    for content in parse_chat_annotations(delta.get("annotations")) {
+                        if let Content::Source { source, .. } = content {
+                            parts.push(StreamPart::Source { source });
+                        }
                     }
                 }
-            }
-            if let Some(reason) = choice
-                .get("finish_reason")
-                .and_then(|f| f.as_str())
-                .and_then(parse_finish_reason)
-            {
-                if let Some(usage) = chunk.get("usage").and_then(parse_usage) {
-                    parts.push(StreamPart::Usage { usage });
+                if let Some(reason) = choice
+                    .get("finish_reason")
+                    .and_then(|f| f.as_str())
+                    .and_then(parse_finish_reason)
+                {
+                    self.pending_finish = Some(reason);
+                    self.final_usage_available = snapshot_complete.unwrap_or(false);
                 }
-                self.pending_finish = Some(reason);
             }
-        } else if let Some(usage) = chunk.get("usage").and_then(parse_usage) {
-            // Some providers send a trailing usage-only chunk.
-            parts.push(StreamPart::Usage { usage });
-        }
-        Ok(parts)
+            if let Some(usage) = usage.take() {
+                // A snapshot can accompany content, finish, or a usage-only chunk.
+                parts.push(StreamPart::Usage { usage });
+            }
+            if self.pending_finish.is_some()
+                && let Some(complete) = snapshot_complete
+            {
+                self.final_usage_available = complete;
+            }
+            Ok(parts)
+        })();
+        projected.map_err(|error| {
+            self.pending_finish = None;
+            self.done = true;
+            match error {
+                ModelError::InvalidUsage { .. }
+                | ModelError::Provider { .. }
+                | ModelError::PolicyViolation { .. } => error,
+                ModelError::InvalidResponse {
+                    message,
+                    usage: reported,
+                } => ModelError::InvalidResponse {
+                    message,
+                    usage: reported.or_else(|| usage.take().map(Box::new)),
+                },
+                other => ModelError::InvalidResponse {
+                    message: other.to_string(),
+                    usage: usage.take().map(Box::new),
+                },
+            }
+        })
     }
 
     fn finish(&mut self) -> Result<Vec<StreamPart>> {
@@ -1823,6 +2142,7 @@ struct ChatStreamEncoder {
     /// Per tool-call state, keyed by id and ordered by first sight.
     tool_calls: Vec<ChatToolCallState>,
     pending_usage: Option<Usage>,
+    usage_unavailable: bool,
 }
 
 impl ChatStreamEncoder {
@@ -1984,7 +2304,13 @@ impl StreamEncoder for ChatStreamEncoder {
                 }
             }
             StreamPart::Usage { usage } => {
-                self.pending_usage = Some(usage.clone());
+                if !self.usage_unavailable {
+                    self.pending_usage = Some(usage.clone());
+                }
+            }
+            StreamPart::UsageUnavailable => {
+                self.usage_unavailable = true;
+                self.pending_usage = None;
             }
             StreamPart::File { .. } => {
                 // Chat Completions streaming has no native file-output frame
@@ -2055,7 +2381,11 @@ impl StreamEncoder for ChatStreamEncoder {
                 let delta = self.open_delta();
                 let reason_str = finish_reason_str(&reason);
                 frames.push(self.chunk(serde_json::Value::Object(delta), Some(&reason_str)));
-                let usage = usage.clone().or_else(|| self.pending_usage.take());
+                let usage = if self.usage_unavailable {
+                    None
+                } else {
+                    usage.clone().or_else(|| self.pending_usage.take())
+                };
                 if let Some(usage) = usage {
                     frames.push(self.usage_chunk(&usage));
                 }

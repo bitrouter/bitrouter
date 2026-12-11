@@ -110,7 +110,9 @@ wire_enum! { /// Numeric units are encoded in each closed dimension name.
         InputImageTokens, /// Output image tokens.
         OutputImageTokens, /// Five-minute cache creation tokens.
         CacheWriteFiveMinuteTokens, /// One-hour cache creation tokens.
-        CacheWriteOneHourTokens }
+        CacheWriteOneHourTokens, /// Original DeepSeek Chat cache-hit alias.
+        PromptCacheHitTokens, /// Original DeepSeek Chat cache misses, not cache writes.
+        PromptCacheMissTokens }
 }
 wire_enum! { /// Evidence retention, independent of invocation outcome.
     Capture { /// Capture was installed for this execution.
@@ -255,7 +257,8 @@ pub struct ExecutionUsageEvidence {
     pub execution_id: ExecutionId,
     /// Distinguishes retained capture from observations lost at recovery.
     pub capture: Capture,
-    /// Qualified mapping discriminator: two for native ingress or observations, one otherwise.
+    /// Qualified mapping: three for DeepSeek Chat counters, two for native
+    /// GenerateContent ingress/observations, one otherwise.
     pub extractor_version: u8,
     /// Whether an estimator was actually observed; never reconstructed from totals.
     pub estimation: Estimation,
@@ -437,6 +440,16 @@ impl ExecutionUsageEvidence {
 
     /// Select the mapping discriminator from admitted ingress and observed protocols.
     pub fn extractor_version_for(dispatch: &Dispatch, frames: &[Frame]) -> u8 {
+        if frames.iter().any(|frame| {
+            frame.quantities.iter().any(|quantity| {
+                matches!(
+                    quantity.dimension,
+                    Dimension::PromptCacheHitTokens | Dimension::PromptCacheMissTokens
+                )
+            })
+        }) {
+            return 3;
+        }
         if matches!(dispatch, Dispatch::Ordered { accepted_selection, .. } if accepted_selection.inbound_protocol == super::ordered::GenerationProtocol::GenerateContent)
             || frames
                 .iter()
@@ -542,6 +555,56 @@ pub(super) fn validate_observations(
                 )
         );
         require(source_matches, "usage source protocol")?;
+        require(
+            frame.protocol == Protocol::ChatCompletions
+                || frame.quantities.iter().all(|quantity| {
+                    !matches!(
+                        quantity.dimension,
+                        Dimension::PromptCacheHitTokens | Dimension::PromptCacheMissTokens
+                    )
+                }),
+            "Chat cache quantity protocol",
+        )?;
+        if !frame.invalid
+            && frame.quantities.iter().any(|quantity| {
+                matches!(
+                    quantity.dimension,
+                    Dimension::PromptCacheHitTokens | Dimension::PromptCacheMissTokens
+                )
+            })
+        {
+            let value = |dimension| {
+                frame
+                    .quantities
+                    .iter()
+                    .find(|quantity| quantity.dimension == dimension)
+                    .and_then(|quantity| quantity.value)
+            };
+            let standard = value(Dimension::CacheReadTokens);
+            let hit = value(Dimension::PromptCacheHitTokens);
+            let miss = value(Dimension::PromptCacheMissTokens);
+            require(
+                !matches!((standard,hit),(Some(standard),Some(hit)) if standard != hit),
+                "Chat cache aliases",
+            )?;
+            let read = standard.or(hit);
+            let split = match (read, miss) {
+                (Some(read), Some(miss)) => Some(
+                    read.checked_add(miss)
+                        .filter(|sum| *sum <= AuthorityRevision::MAX)
+                        .ok_or(ValidationError("Chat cache split"))?,
+                ),
+                _ => None,
+            };
+            if let Some(input) = value(Dimension::InputTokens) {
+                require(
+                    split.is_none_or(|split| split == input)
+                        && read.is_none_or(|read| read <= input)
+                        && miss.is_none_or(|miss| miss <= input),
+                    "Chat cache input basis",
+                )?;
+            }
+        }
         require(
             frame.semantics
                 == if frame.protocol == Protocol::Decisions {

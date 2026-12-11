@@ -61,6 +61,12 @@ pub enum ConversionReason {
     UnclassifiedInputContent,
     /// The current canonical input slot cannot retain the recognized payload.
     InputContentUnrepresentable,
+    /// A true prefix is not on the final assistant message.
+    PrefixCompletionInvalidPosition,
+    /// The selected wire or target cannot honor explicit prefix completion.
+    PrefixCompletionUnsupported,
+    /// The selected wire cannot retain the native Chat thinking toggle.
+    ChatThinkingUnrepresentable,
     /// A reasoning input has no required continuity token.
     ReasoningContinuityMissing,
     /// Preserving a native item does not prove selected-target replay authority.
@@ -196,6 +202,11 @@ pub enum ConversionLocation {
     /// A message's complete content value on the other three wires.
     MessageContentValue {
         /// Zero-based original message/content-turn index.
+        message: usize,
+    },
+    /// Explicit Chat message prefix completion state.
+    MessagePrefix {
+        /// Zero-based message index.
         message: usize,
     },
     /// A tool-result content part: original Messages wire coordinates on ingress,

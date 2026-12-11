@@ -20,6 +20,44 @@ execution. The current set of accepted fields, extension handling and failure
 behavior is described by the relevant public DTO and adapter; callers should
 consult the corresponding vendor specification for the base protocol.
 
+### Explicit Chat prefix completion
+
+An ordinary `/v1/chat/completions` request may explicitly set `prefix: true`
+on its final `assistant` message. The gateway retains this typed message state,
+the prefix content, stop sequences and generation controls; it never infers or
+adds prefix completion from an assistant-ending history. A true prefix on another
+role or an earlier message is invalid. Absence and explicit false remain distinct
+on the native Chat wire.
+
+The selected Chat target must declare
+`compatibility.chat_completions.supports_prefix_completion: true` (default false).
+Unsupported explicit targets fail before dispatch; automatic routing and fallback
+exclude unsupported targets rather than stripping the prefix or approximating it
+through Messages or Responses. Hooks and transforms still run through the normal
+pipeline. The upstream base is server configuration, not a client-controlled
+endpoint override: DeepSeek documents `https://api.deepseek.com/beta` for
+[Chat Prefix Completion](https://api-docs.deepseek.com/guides/chat_prefix_completion/).
+
+Native Chat also retains `thinking: {"type":"enabled"|"disabled"}`,
+`reasoning_content` throughout ordinary multi-round tool history,
+`response_format: {"type":"json_object"}` and explicit function `strict` flags.
+The Chat-only `reasoning_effort: "ultra"` alias normalizes to `"max"`.
+Thinking controls have no implicit cross-wire approximation. Blank JSON output is
+returned as received: the gateway neither retries it automatically nor inserts
+prompt instructions. These deterministic compatibility checks do not establish
+live DeepSeek Beta acceptance; that requires credentials and upstream validation.
+
+Explicit native compatibility does not prove vision support. For manually
+configured targets opting into the new selected-wire native settings, known
+images in messages or tool results additionally require a positive `image_input`
+capability. A target lacking it is excluded before any provider send, including
+on streaming requests; a supported fallback may still serve the request.
+Unannotated generic providers keep their prior capability behavior. An opaque
+file reference is not inferred to be an image, and its account affinity remains
+required. On these native targets it needs positive `file_input`, not an invented
+image type or a vision grant. See [native configuration admission](../../protocol/configuration/README.md#explicit-native-compatibility)
+and [configured media admission checks](../../../apps/bitrouter/src/gateway/catalog/tests_native_media.rs).
+
 ## Executions upstream
 
 A normal `bitrouter serve` instance can route a generation hop to another Core.
@@ -82,6 +120,19 @@ unknown terminal event as success. The SDK does not automatically replay a reque
 the gateway may apply configured upstream retry or fallback policy. No
 provider-side exactly-once execution is promised, and a disconnect may leave
 the upstream outcome unknown.
+
+Native DeepSeek Messages thinking is retained without fabricating an Anthropic
+signature; only an explicitly selected compatible dialect renders it. Responses
+client tool search uses `response.output_item.added` / `done` with
+`tool_search_call` items and object-valued arguments. A client supplies discovered
+definitions later through full-history `tool_search_output` input, not as
+provider-executed work. Custom `apply_patch` input remains arbitrary text on its
+own `response.custom_tool_call_input.delta` / `done` lane. Search, custom and
+function calls retain call/item relationships and chronology in terminal output;
+an incomplete or failed terminal must not claim the call completed successfully.
+No `[DONE]` sentinel is added to Responses. The
+[offline agent fixtures](../../../crates/bitrouter-protocol/tests/deepseek_agents.rs)
+exercise these representations without live-provider claims.
 
 ## Owned tenant service
 
@@ -190,4 +241,6 @@ Project ID: `gateway`
 
 The [streaming tool loop](../streaming-tool-loop/README.md) exercises native extraction between two Core processes. Comparing saved and active state after a rejected remote reload still needs coverage.
 
-Coverage: [terminal delivery and attachment recovery](../../../apps/bitrouter/src/gateway/pipeline/executor/executions/tests.rs).
+Coverage: [terminal delivery and attachment recovery](../../../apps/bitrouter/src/gateway/pipeline/executor/executions/tests.rs),
+[explicit Chat prefix target admission and fallback](../../../apps/bitrouter/src/gateway/pipeline/tests_deepseek_prefix.rs)
+and [native Chat prefix/control fidelity](../../../crates/bitrouter-protocol/tests/deepseek_chat.rs).

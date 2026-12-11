@@ -7,6 +7,49 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **DeepSeek native agent interfaces.** The official Flash and Pro catalog offers
+  declare Chat Completions, Messages and Responses independently. Chat uses the
+  configured Beta endpoint for explicit prefix completion and strict tools;
+  Flash additionally declares image/file inputs and client tool loading.
+- **Explicit Chat prefix completion.** A final assistant message can carry
+  `prefix: true`. Routing requires positive selected-interface support, and
+  neither retries nor cross-protocol conversion silently remove the constraint.
+- **Native agent history.** Messages supports explicitly selected unsigned
+  thinking and ordered tool-loading history. Responses preserves client tool
+  search and arbitrary `apply_patch` input. Stateless targets require complete
+  history; this adds no conversation store, ID-only reconstruction or Files API.
+
+### Changed
+
+- **Native inference body limit.** Ordinary Chat Completions, Messages and
+  Responses endpoints accept bounded request bodies up to 48 MiB. MCP, Decisions
+  and tenant-service request limits remain unchanged.
+- **Rust protocol types.** Canonical messages gain optional `prefix`, generation
+  parameters gain typed Chat thinking controls, and native tool/history types
+  gain the fields needed for loading and media attributes. `Role::Developer`
+  remains distinct from `System` on native OpenAI-family wires; projections that
+  cannot retain that distinction fail before dispatch.
+- **Technical usage evidence readers.** New observations carrying DeepSeek's
+  original cache-hit/miss counters use extractor version 3. Upgrade evidence
+  readers before consuming those observations; readers supporting only versions
+  1 and 2 cannot interpret the new dimensions. Historical evidence is not
+  rewritten, and its byte stability does not imply that older binaries can read
+  newly stored version-3 records.
+
+### Fixed
+
+- Preserve DeepSeek flat file blocks, image detail and newly supported tool-media
+  attributes without weakening provider-file account affinity.
+- Normalize DeepSeek cache-hit/miss usage without treating misses as cache
+  writes. Malformed or contradictory reported counters cannot reuse an earlier
+  successful stream snapshot. New technical observations retain their source
+  counters without rewriting historical receipts.
+- Select downstream Messages thinking and Responses storage presentation from the
+  actual serving target, including fallback and tenant streaming. Stateless
+  Responses output does not publish a usable provider-continuation mapping.
+
 ## [1.0.0-beta.3](https://github.com/bitrouter/bitrouter/compare/v1.0.0-beta.2...v1.0.0-beta.3)
 
 

@@ -306,8 +306,10 @@ impl<'de> Deserialize<'de> for ProtocolList {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Role {
-    /// System / developer instruction.
+    /// System instruction.
     System,
+    /// Developer-authored instruction, retained distinctly on OpenAI-family wires.
+    Developer,
     /// End user.
     User,
     /// Model output.
@@ -335,13 +337,25 @@ pub enum NativeReasoning {
     /// The completed Responses reasoning item, including summary boundaries,
     /// optional reasoning text, opaque encrypted content, identity and status.
     Responses(serde_json::Value),
+    /// A source Messages thinking block. Unsigned text is representable only
+    /// in an explicitly selected dialect; this tag grants no replay authority.
+    Messages(serde_json::Value),
 }
 
 impl NativeReasoning {
     /// All visible text in the retained item, excluding encrypted content.
     /// Used to prevent terminal snapshots from undoing stream/result hooks.
     pub fn visible_text(&self) -> String {
-        let Self::Responses(item) = self;
+        let item = match self {
+            Self::Messages(block) => {
+                return block
+                    .get("thinking")
+                    .and_then(serde_json::Value::as_str)
+                    .unwrap_or_default()
+                    .to_owned();
+            }
+            Self::Responses(item) => item,
+        };
         ["summary", "content"]
             .into_iter()
             .flat_map(|field| {
@@ -357,7 +371,10 @@ impl NativeReasoning {
 
 impl std::fmt::Debug for NativeReasoning {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter.write_str("NativeReasoning::Responses(<redacted>)")
+        formatter.write_str(match self {
+            Self::Responses(_) => "NativeReasoning::Responses(<redacted>)",
+            Self::Messages(_) => "NativeReasoning::Messages(<redacted>)",
+        })
     }
 }
 
@@ -366,6 +383,12 @@ impl std::fmt::Debug for NativeReasoning {
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Content {
+    /// Load a previously declared deferred client tool at this exact position.
+    /// Currently represented by a Messages mid-history system tool_addition.
+    ToolAddition {
+        /// The name of the top-level deferred declaration to load.
+        tool_name: String,
+    },
     /// Plain text.
     Text {
         /// The text body.
@@ -716,6 +739,12 @@ impl ToolResultOutput {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum ToolResultContentPart {
+    /// Load a named, previously declared client tool at this result position.
+    /// This is a loading operation, not plain text or a provider tool result.
+    ToolReference {
+        /// The name of the top-level tool declaration.
+        tool_name: String,
+    },
     /// A text fragment.
     Text {
         /// The text body.
@@ -727,6 +756,12 @@ pub enum ToolResultContentPart {
         media_type: String,
         /// The payload — inline base64 bytes or a URL.
         data: DataContent,
+        /// Original filename, when the target's file grammar can retain it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        filename: Option<String>,
+        /// Image processing hints, filtered explicitly by the target codec.
+        #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+        provider_metadata: ProviderMetadata,
     },
     /// A provider-side uploaded-file reference (the V3 `file-id` /
     /// `image-file-id` content kinds): the bytes live with the provider and the
@@ -849,6 +884,10 @@ pub struct Message {
     pub role: Role,
     /// Ordered content blocks.
     pub content: Vec<Content>,
+    /// Explicit Chat Prefix Completion state. Only a final assistant message
+    /// may request `true`; no adapter infers this from an assistant-ending history.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prefix: Option<bool>,
 }
 
 impl Message {
@@ -860,6 +899,7 @@ impl Message {
                 text: text.into(),
                 provider_metadata: ProviderMetadata::new(),
             }],
+            prefix: None,
         }
     }
 }
@@ -1225,20 +1265,63 @@ pub enum ChatTokenLimitField {
     MaxCompletionTokens,
 }
 
+/// Native Chat file content grammar selected explicitly by the target.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum ChatFileFormat {
+    /// OpenAI's `{type:"file",file:{...}}` content block.
+    #[default]
+    OpenaiNested,
+    /// DeepSeek's `{type:"file",file_id:...}` or `file_data` content block.
+    DeepseekFlat,
+}
+
 /// Provider/model request-shape compatibility settings.
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(default)]
 pub struct ModelCompatibility {
     /// Chat Completions-specific request settings.
     pub chat_completions: ChatCompletionsCompatibility,
+    /// Messages representation and client loading capabilities.
+    pub messages: MessagesCompatibility,
+    /// Responses history and client loading capabilities.
+    pub responses: ResponsesCompatibility,
+}
+
+/// Explicit selected-target Messages capabilities; never replay proof.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(default)]
+pub struct MessagesCompatibility {
+    /// Accept unsigned plain-text full-history thinking.
+    pub unsigned_thinking: bool,
+    /// Honor deferred declarations and chronological loading records.
+    pub deferred_tool_loading: bool,
+}
+
+/// Explicit selected-target Responses capabilities.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(default)]
+pub struct ResponsesCompatibility {
+    /// Require full history; continuation IDs and storage are unsupported.
+    pub stateless: bool,
+    /// Honor client-executed tool_search calls and loaded definitions.
+    pub client_tool_search: bool,
 }
 
 /// Chat Completions request-shape compatibility settings.
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(default)]
 pub struct ChatCompletionsCompatibility {
+    /// Positive selected-target support for explicit Chat Prefix Completion.
+    /// This never selects or rewrites the configured interface base URL.
+    pub supports_prefix_completion: bool,
+    /// Native file-block grammar; never inferred from a provider name or URL.
+    pub file_format: ChatFileFormat,
     /// Enable the demonstrated Google Chat extensions for this selected model.
     /// Signed tool history additionally requires a credential-bound replay proof.
     pub google_extensions: bool,
@@ -1275,6 +1358,43 @@ pub struct ChatStreamOptions {
     pub extra: HashMap<String, serde_json::Value>,
 }
 
+/// Native Chat thinking toggle, distinct from qualitative reasoning effort.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
+pub enum ChatThinking {
+    /// Ask the selected Chat service to enable thinking.
+    Enabled,
+    /// Ask the selected Chat service to disable thinking.
+    Disabled,
+}
+
+impl<'de> Deserialize<'de> for ChatThinking {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        // Serde's internally tagged unit variants ignore trailing attributes,
+        // even with deny_unknown_fields. Validate the closed toggle object
+        // before selecting its state so unsupported controls cannot disappear.
+        #[derive(Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct Toggle {
+            #[serde(rename = "type")]
+            kind: String,
+        }
+        let toggle = Toggle::deserialize(deserializer)?;
+        match toggle.kind.as_str() {
+            "enabled" => Ok(Self::Enabled),
+            "disabled" => Ok(Self::Disabled),
+            other => Err(serde::de::Error::unknown_variant(
+                other,
+                &["enabled", "disabled"],
+            )),
+        }
+    }
+}
+
 /// Sampling / generation parameters, carried verbatim where possible.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct GenerationParams {
@@ -1300,6 +1420,9 @@ pub struct GenerationParams {
     /// Transient ownership metadata for pre-dispatch capability validation.
     #[serde(skip)]
     pub reasoning_effort_source: ReasoningEffortSource,
+    /// Native Chat thinking toggle. No implicit foreign-wire approximation.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chat_thinking: Option<ChatThinking>,
     /// Requested output modalities (OpenAI `modalities` / Gemini
     /// `responseModalities`). Empty means text-only (the default). Drives
     /// `image_output` / `audio_output` capability detection.
@@ -1932,6 +2055,10 @@ pub enum StreamPart {
         /// Whether this is a dynamic (MCP) tool call.
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         dynamic: bool,
+        /// Validated native server-tool identity and lifecycle fields.
+        /// Arguments remain the authoritative hook-visible semantic payload.
+        #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+        provider_metadata: ProviderMetadata,
     },
     /// The result of a [`Self::ServerToolCall`], emitted whole. Rendered as the
     /// protocol's native server-tool / MCP result block (Anthropic
@@ -1948,6 +2075,10 @@ pub enum StreamPart {
         /// Whether this answers a dynamic (MCP) tool call.
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         dynamic: bool,
+        /// Validated native server-tool identity and lifecycle fields.
+        /// The typed output remains authoritative, never a raw item overwrite.
+        #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+        provider_metadata: ProviderMetadata,
     },
     /// A complete generated file (e.g. an image), emitted whole — matching the
     /// Vercel AI SDK `LanguageModelV3` stream `file` part, where files arrive as
@@ -1974,6 +2105,10 @@ pub enum StreamPart {
         /// The usage counts.
         usage: Usage,
     },
+    /// A valid terminal did not qualify final usage. This is not a provider
+    /// quantity, zero count, content error or permission to estimate. Consumers
+    /// clear earlier canonical usage while retaining original evidence.
+    UsageUnavailable,
     /// The provider-assigned response id, surfaced once near the start of
     /// the stream — Chat Completions' top-level `id`, Anthropic's
     /// `message_start.message.id`, Generate Content's `responseId`, or

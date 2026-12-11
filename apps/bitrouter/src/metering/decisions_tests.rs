@@ -61,6 +61,7 @@ fn target() -> RoutingTarget {
         chat_supports_store: None,
         chat_supports_stream_options: None,
         chat_google_extensions: false,
+        compatibility: Default::default(),
         reasoning_effort: None,
         account_label: None,
         auth_scheme: Default::default(),

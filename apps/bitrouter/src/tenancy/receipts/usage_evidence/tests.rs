@@ -13,6 +13,7 @@ use sea_orm::{ConnectionTrait, DatabaseBackend, DatabaseConnection, Statement, T
 use serde_json::json;
 
 mod chat_metadata;
+mod deepseek;
 mod text_tokens;
 
 fn receipt() -> Result<ExecutionReceipt> {

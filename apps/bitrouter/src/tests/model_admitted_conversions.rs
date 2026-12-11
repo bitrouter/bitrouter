@@ -18,6 +18,7 @@ fn source() -> crate::gateway::model::error::Result<Prompt> {
     let mut prompt = ChatCompletionsAdapter
         .parse_request(json!({"model":"fixture","messages":[{"role":"user","content":"keep"}]}))?;
     prompt.messages = vec![Message {
+        prefix: None,
         role: Role::Tool,
         content: vec![Content::ToolResult {
             call_id: "call-secret".into(),
@@ -73,6 +74,7 @@ fn json_encoding_is_reported_without_becoming_a_refusal() -> TestResult {
 fn an_equivalent_effect_cannot_waive_native_replay_or_task_refusals() -> TestResult {
     let mut prompt = source()?;
     prompt.messages.push(Message {
+        prefix: None,
         role: Role::Assistant,
         content: vec![Content::Reasoning {
             text: "visible-secret".into(),

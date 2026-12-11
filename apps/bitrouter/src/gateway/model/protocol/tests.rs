@@ -146,6 +146,34 @@ fn sample_result() -> GenerateResult {
     }
 }
 
+/// Explicit synthetic provider observation for successful framing fixtures.
+/// Helpers that encode/decode streams never invent usage or terminal events.
+fn observed_fixture_usage() -> Usage {
+    Usage {
+        prompt_tokens: 5,
+        completion_tokens: 3,
+        origin: UsageOrigin::ProviderReported,
+        ..Default::default()
+    }
+}
+
+fn observed_fixture_usage_part() -> StreamPart {
+    StreamPart::Usage {
+        usage: observed_fixture_usage(),
+    }
+}
+
+fn complete_messages_tail() -> [(&'static str, serde_json::Value); 2] {
+    [
+        (
+            "message_delta",
+            serde_json::json!({"type":"message_delta","delta":{"stop_reason":"end_turn"},
+                "usage":{"input_tokens":5,"output_tokens":3}}),
+        ),
+        ("message_stop", serde_json::json!({"type":"message_stop"})),
+    ]
+}
+
 fn text_of(content: &[Content]) -> String {
     content
         .iter()
@@ -441,13 +469,46 @@ fn assert_official_usage_wire(protocol: ApiProtocol, wire: &serde_json::Value, u
 }
 
 fn usage_from_parts(parts: &[StreamPart]) -> Option<Usage> {
-    parts.iter().find_map(|part| match part {
-        StreamPart::Usage { usage } => Some(usage.clone()),
-        StreamPart::ResponseCompleted {
-            usage: Some(usage), ..
-        } => Some(usage.clone()),
-        _ => None,
-    })
+    let mut latest = None;
+    for part in parts {
+        match part {
+            StreamPart::UsageUnavailable => latest = None,
+            StreamPart::Usage { usage }
+            | StreamPart::ResponseCompleted {
+                usage: Some(usage), ..
+            } => latest = Some(usage.clone()),
+            _ => {}
+        }
+    }
+    latest
+}
+
+#[test]
+fn usage_fixture_reader_keeps_latest_observation_and_clears_unknown_final_usage() {
+    let first = observed_fixture_usage();
+    let mut final_usage = first.clone();
+    final_usage.completion_tokens = 7;
+    let mut parts = vec![
+        StreamPart::Usage { usage: first },
+        StreamPart::Usage {
+            usage: final_usage.clone(),
+        },
+    ];
+    assert_eq!(
+        usage_from_parts(&parts).map(|usage| usage.completion_tokens),
+        Some(7)
+    );
+    parts.push(StreamPart::UsageUnavailable);
+    parts.push(StreamPart::Finish {
+        reason: FinishReason::Stop,
+    });
+    assert!(usage_from_parts(&parts).is_none());
+    final_usage.completion_tokens = 0;
+    assert_eq!(
+        usage_from_parts(&[StreamPart::Usage { usage: final_usage }])
+            .map(|usage| usage.completion_tokens),
+        Some(0)
+    );
 }
 
 fn decode_usage_stream(protocol: ApiProtocol, events: &[SseEvent]) -> Option<Usage> {
@@ -471,7 +532,7 @@ fn decode_usage_stream(protocol: ApiProtocol, events: &[SseEvent]) -> Option<Usa
 }
 
 fn usage_wire_from_frames(protocol: ApiProtocol, frames: &[SseFrame]) -> Option<serde_json::Value> {
-    frames.iter().find_map(|frame| {
+    frames.iter().rev().find_map(|frame| {
         let SseFrame::Event { data, .. } = frame else {
             return None;
         };
@@ -1147,7 +1208,9 @@ fn target_token_limit_override_wins_over_inbound_spelling()
                     token_limit_field: Some(override_field),
                     supports_store: None,
                     supports_stream_options: None,
+                    ..Default::default()
                 },
+                ..Default::default()
             },
         };
         let rendered = adapter.render_request_for_target(&prompt, &target).unwrap();
@@ -1187,7 +1250,9 @@ fn chat_target_omits_explicitly_unsupported_optional_fields()
                 token_limit_field: None,
                 supports_store: Some(false),
                 supports_stream_options: Some(false),
+                ..Default::default()
             },
+            ..Default::default()
         },
     };
 
@@ -1224,7 +1289,9 @@ fn chat_target_does_not_silently_drop_store_true() -> crate::gateway::model::err
                 token_limit_field: None,
                 supports_store: Some(false),
                 supports_stream_options: None,
+                ..Default::default()
             },
+            ..Default::default()
         },
     };
 
@@ -1290,7 +1357,9 @@ fn chat_target_emits_one_token_alias_despite_cross_protocol_extra_pollution()
                         token_limit_field: Some(override_field),
                         supports_store: None,
                         supports_stream_options: None,
+                        ..Default::default()
                     },
+                    ..Default::default()
                 },
             };
             let rendered = adapter_for(ApiProtocol::ChatCompletions)?
@@ -1956,7 +2025,7 @@ fn messages_outbound_renders_refusal_stop_details() -> crate::gateway::model::er
     let adapter = adapter_for(ApiProtocol::Messages)?;
     let result = GenerateResult {
         content: vec![],
-        usage: None,
+        usage: Some(observed_fixture_usage()),
         finish_reason: Some(FinishReason::ContentFilter),
         response_id: None,
         stop_details: Some(StopDetails {
@@ -2119,7 +2188,9 @@ fn messages_no_beta_header_is_emitted() {
                 token_limit_field: None,
                 supports_store: None,
                 supports_stream_options: None,
+                ..Default::default()
             },
+            ..Default::default()
         },
     };
     let req = futures::executor::block_on(transport.authorise(req, &target)).unwrap();
@@ -2155,7 +2226,9 @@ fn messages_auth_scheme_selects_one_credential_header() {
                 token_limit_field: None,
                 supports_store: None,
                 supports_stream_options: None,
+                ..Default::default()
             },
+            ..Default::default()
         },
     };
 
@@ -2601,6 +2674,7 @@ fn messages_stream_encoder_drops_unsigned_reasoning() -> crate::gateway::model::
             StreamPart::TextDelta {
                 text: "visible answer".into(),
             },
+            observed_fixture_usage_part(),
             StreamPart::Finish {
                 reason: FinishReason::Stop,
             },
@@ -2693,6 +2767,7 @@ fn two_text_blocks() -> Vec<StreamPart> {
             text: "second".into(),
         },
         StreamPart::TextEnd { id: "1".into() },
+        observed_fixture_usage_part(),
         StreamPart::Finish {
             reason: FinishReason::Stop,
         },
@@ -2824,6 +2899,7 @@ fn text_reasoning_text_reencodes_with_three_distinct_blocks()
             text: "outro".into(),
         },
         StreamPart::TextEnd { id: "c".into() },
+        observed_fixture_usage_part(),
         StreamPart::Finish {
             reason: FinishReason::Stop,
         },
@@ -2911,6 +2987,10 @@ fn anthropic_thinking_signature_survives_stream_roundtrip()
             serde_json::json!({ "type": "content_block_stop", "index": 0 }),
         ),
     ];
+    let upstream: Vec<_> = upstream
+        .into_iter()
+        .chain(complete_messages_tail())
+        .collect();
     let parts = decode_stream(ApiProtocol::Messages, &upstream)?;
     let reencoded = encode_stream_events(ApiProtocol::Messages, &parts)?;
     let sig = reencoded.iter().find_map(|(name, data)| {
@@ -2965,6 +3045,7 @@ fn anthropic_stream_decoder_lifts_thinking_signature_onto_reasoning_end()
             serde_json::json!({ "type": "content_block_stop", "index": 0 }),
         ),
     ];
+    let events: Vec<_> = events.into_iter().chain(complete_messages_tail()).collect();
     let parts = decode_stream(ApiProtocol::Messages, &events)?;
     let sig = parts
         .iter()
@@ -3773,7 +3854,7 @@ fn messages_response_drops_unsigned_reasoning() -> crate::gateway::model::error:
                 provider_metadata: Default::default(),
             },
         ],
-        usage: None,
+        usage: Some(observed_fixture_usage()),
         finish_reason: Some(FinishReason::Stop),
         response_id: None,
         stop_details: None,
@@ -3989,24 +4070,18 @@ fn messages_parse_request_rejects_unsigned_thinking_without_erasing_history()
     Ok(())
 }
 
-/// Anthropic `text`, `content` and `file` sources have no canonical form; they
-/// are refused rather than misread as empty base64.
+/// Malformed or unrepresentable document/image sources are refused rather than
+/// misread as empty base64. Valid uploaded images inside tool results round-trip.
 /// <https://platform.claude.com/docs/en/build-with-claude/pdf-support>
 #[test]
 fn messages_parse_request_refuses_unrepresentable_sources()
 -> crate::gateway::model::error::Result<()> {
     let adapter = adapter_for(ApiProtocol::Messages)?;
     let text = serde_json::json!({"type":"text","media_type":"text/plain","data":"plain words"});
-    let file = serde_json::json!({"type":"file","file_id":"file_011"});
     let blocks = [
         serde_json::json!({"type":"document","source":{"type":"content","content":[{"type":"text","text":"chunk"}]}}),
         serde_json::json!({"type":"document","source":{"type":"file"}}),
         serde_json::json!({"type":"image","source":text}),
-        serde_json::json!({
-            "type":"tool_result",
-            "tool_use_id":"toolu_1",
-            "content":[{"type":"image","source":file}]
-        }),
     ];
     for block in blocks {
         let body = serde_json::json!({
@@ -4023,10 +4098,20 @@ fn messages_parse_request_refuses_unrepresentable_sources()
         };
         assert_eq!(
             report.issues[0].reason,
-            bitrouter_protocol::conversion_report::ConversionReason::UnclassifiedInputContent,
+            bitrouter_protocol::conversion_report::ConversionReason::InputContentUnrepresentable,
             "{block}"
         );
     }
+    let image = serde_json::json!({"type":"image","source":{"type":"file","file_id":"file_011"}});
+    let valid = adapter.parse_request(serde_json::json!({
+        "model":"claude","max_tokens":8,"messages":[{"role":"user","content":[{
+            "type":"tool_result","tool_use_id":"toolu_1","content":[image.clone()]
+        }]}]
+    }))?;
+    assert_eq!(
+        adapter.render_request(&valid)?["messages"][0]["content"][0]["content"][0],
+        image
+    );
     Ok(())
 }
 
@@ -5189,6 +5274,7 @@ fn image_file_prompt() -> Prompt {
         system: None,
         system_provider_metadata: Default::default(),
         messages: vec![Message {
+            prefix: None,
             role: Role::User,
             content: vec![Content::File {
                 media_type: "image/png".to_string(),
@@ -5346,6 +5432,7 @@ fn audio_round_trips_through_chat_completions() -> crate::gateway::model::error:
 fn pdf_file_renders_to_messages_document_block() -> crate::gateway::model::error::Result<()> {
     let mut prompt = image_file_prompt();
     prompt.messages = vec![Message {
+        prefix: None,
         role: Role::User,
         content: vec![Content::File {
             media_type: "application/pdf".to_string(),
@@ -5374,6 +5461,7 @@ fn pdf_file_renders_to_messages_document_block() -> crate::gateway::model::error
 fn file_prompt(media_type: &str, data: DataContent, filename: Option<&str>) -> Prompt {
     let mut prompt = image_file_prompt();
     prompt.messages = vec![Message {
+        prefix: None,
         role: Role::User,
         content: vec![Content::File {
             media_type: media_type.to_string(),
@@ -5463,7 +5551,7 @@ fn chat_file_with_id_and_data_is_refused() -> crate::gateway::model::error::Resu
     };
     assert_eq!(
         report.issues[0].reason,
-        bitrouter_protocol::conversion_report::ConversionReason::InputContentUnrepresentable
+        bitrouter_protocol::conversion_report::ConversionReason::UnclassifiedInputContent
     );
     Ok(())
 }
@@ -5574,7 +5662,7 @@ fn responses_file_with_two_payloads_is_refused() -> crate::gateway::model::error
     };
     assert_eq!(
         report.issues[0].reason,
-        bitrouter_protocol::conversion_report::ConversionReason::InputContentUnrepresentable
+        bitrouter_protocol::conversion_report::ConversionReason::UnclassifiedInputContent
     );
     Ok(())
 }
@@ -5719,7 +5807,7 @@ fn responses_image_with_two_payloads_is_refused() -> crate::gateway::model::erro
     };
     assert_eq!(
         report.issues[0].reason,
-        bitrouter_protocol::conversion_report::ConversionReason::InputContentUnrepresentable
+        bitrouter_protocol::conversion_report::ConversionReason::UnclassifiedInputContent
     );
     Ok(())
 }
@@ -5847,6 +5935,7 @@ fn tool_result_prompt(call_id: &str, tool_name: Option<&str>, output: ToolResult
         system: None,
         system_provider_metadata: Default::default(),
         messages: vec![Message {
+            prefix: None,
             role: Role::Tool,
             content: vec![Content::ToolResult {
                 call_id: call_id.to_string(),
@@ -6049,6 +6138,8 @@ fn tool_result_content_round_trips_through_anthropic() -> crate::gateway::model:
             },
             ToolResultContentPart::Media {
                 media_type: "image/png".to_string(),
+                filename: None,
+                provider_metadata: Default::default(),
                 data: DataContent::Base64 {
                     data: IMG_B64.to_string(),
                 },
@@ -6074,6 +6165,8 @@ fn tool_result_content_renders_anthropic_image_block() -> crate::gateway::model:
             },
             ToolResultContentPart::Media {
                 media_type: "image/png".to_string(),
+                filename: None,
+                provider_metadata: Default::default(),
                 data: DataContent::Base64 {
                     data: IMG_B64.to_string(),
                 },
@@ -6106,12 +6199,16 @@ fn tool_result_content_rejects_non_image_media_on_anthropic()
             },
             ToolResultContentPart::Media {
                 media_type: "application/pdf".to_string(),
+                filename: None,
+                provider_metadata: Default::default(),
                 data: DataContent::Base64 {
                     data: IMG_B64.to_string(),
                 },
             },
             ToolResultContentPart::Media {
                 media_type: "image/png".to_string(),
+                filename: None,
+                provider_metadata: Default::default(),
                 data: DataContent::Base64 {
                     data: IMG_B64.to_string(),
                 },
@@ -6280,6 +6377,8 @@ fn tool_result_content_round_trips_through_chat_completions()
             },
             ToolResultContentPart::Media {
                 media_type: "image/png".to_string(),
+                filename: None,
+                provider_metadata: Default::default(),
                 data: DataContent::Base64 {
                     data: IMG_B64.to_string(),
                 },
@@ -6331,12 +6430,16 @@ fn tool_result_content_round_trips_through_responses() -> crate::gateway::model:
             },
             ToolResultContentPart::Media {
                 media_type: "image/png".to_string(),
+                filename: None,
+                provider_metadata: Default::default(),
                 data: DataContent::Base64 {
                     data: IMG_B64.to_string(),
                 },
             },
             ToolResultContentPart::Media {
                 media_type: "application/pdf".to_string(),
+                filename: None,
+                provider_metadata: Default::default(),
                 data: DataContent::Base64 {
                     data: IMG_B64.to_string(),
                 },
@@ -6360,6 +6463,8 @@ fn tool_result_content_responses_file_url_round_trips_as_url()
     let output = ToolResultOutput::Content {
         value: vec![ToolResultContentPart::Media {
             media_type: "application/pdf".to_string(),
+            filename: None,
+            provider_metadata: Default::default(),
             data: DataContent::Url {
                 url: "https://example.invalid/report.pdf".to_string(),
             },
@@ -6371,6 +6476,8 @@ fn tool_result_content_responses_file_url_round_trips_as_url()
         ToolResultOutput::Content {
             value: vec![ToolResultContentPart::Media {
                 media_type: "application/pdf".to_string(),
+                filename: None,
+                provider_metadata: Default::default(),
                 data: DataContent::Url {
                     url: "https://example.invalid/report.pdf".to_string(),
                 },
@@ -6394,12 +6501,16 @@ fn tool_result_content_renders_responses_part_array() -> crate::gateway::model::
             },
             ToolResultContentPart::Media {
                 media_type: "image/png".to_string(),
+                filename: None,
+                provider_metadata: Default::default(),
                 data: DataContent::Base64 {
                     data: IMG_B64.to_string(),
                 },
             },
             ToolResultContentPart::Media {
                 media_type: "application/pdf".to_string(),
+                filename: None,
+                provider_metadata: Default::default(),
                 data: DataContent::Url {
                     url: "https://example.invalid/a.pdf".to_string(),
                 },
@@ -6505,6 +6616,8 @@ fn tool_result_output_serde_uses_snake_case_tags() {
     let content = serde_json::to_value(ToolResultOutput::Content {
         value: vec![ToolResultContentPart::Media {
             media_type: "image/png".to_string(),
+            filename: None,
+            provider_metadata: Default::default(),
             data: DataContent::Url {
                 url: "https://example.invalid/a.png".to_string(),
             },
@@ -6538,6 +6651,8 @@ fn tool_result_content_serde_round_trips() {
                 },
                 ToolResultContentPart::Media {
                     media_type: "image/png".to_string(),
+                    filename: None,
+                    provider_metadata: Default::default(),
                     data: DataContent::Base64 {
                         data: IMG_B64.to_string(),
                     },
@@ -6636,7 +6751,7 @@ fn messages_renders_provider_executed_as_server_tool_use()
                 provider_metadata: Default::default(),
             },
         ],
-        usage: None,
+        usage: Some(observed_fixture_usage()),
         finish_reason: Some(FinishReason::Stop),
         response_id: None,
         stop_details: None,
@@ -6661,7 +6776,8 @@ fn messages_server_tool_use_round_trips() -> crate::gateway::model::error::Resul
         "content": [
             { "type": "server_tool_use", "id": "srvtoolu_1", "name": "web_search", "input": {"query": "q"} }
         ],
-        "stop_reason": "end_turn"
+        "stop_reason": "end_turn",
+        "usage": {"input_tokens":5,"output_tokens":3}
     });
     let parsed = adapter.parse_response(body).unwrap();
     let rendered = adapter
@@ -6744,7 +6860,8 @@ fn messages_mcp_tool_use_and_result_round_trip() -> crate::gateway::model::error
                 "content": [ { "type": "text", "text": "found 3 docs" } ]
             }
         ],
-        "stop_reason": "end_turn"
+        "stop_reason": "end_turn",
+        "usage": {"input_tokens":5,"output_tokens":3}
     });
     let parsed = adapter.parse_response(body).unwrap();
     // Canonical IR: a dynamic call + a dynamic result.
@@ -6798,7 +6915,8 @@ fn messages_mcp_tool_result_error_round_trips() -> crate::gateway::model::error:
                 "content": "boom"
             }
         ],
-        "stop_reason": "end_turn"
+        "stop_reason": "end_turn",
+        "usage": {"input_tokens":5,"output_tokens":3}
     });
     let parsed = adapter.parse_response(body).unwrap();
     // The result is an error variant in the canonical IR.
@@ -7148,6 +7266,7 @@ fn responses_request_rejects_dynamic_mcp_without_mutating_client_pair()
         system: None,
         system_provider_metadata: Default::default(),
         messages: vec![Message {
+            prefix: None,
             role: Role::Assistant,
             content: vec![
                 // A regular client function call + its output.
@@ -7449,6 +7568,7 @@ fn responses_render_request_rejects_provider_executed_call_omission()
         system: None,
         system_provider_metadata: Default::default(),
         messages: vec![Message {
+            prefix: None,
             role: Role::Assistant,
             content: vec![
                 Content::ToolCall {
@@ -8598,7 +8718,7 @@ fn chat_completions_streams_and_reencodes_source() {
 /// `StreamPart::Source`, which the Messages encoder re-emits as the same block —
 /// a live streamed-citation round-trip on the Anthropic wire.
 #[test]
-fn messages_streams_and_reencodes_source() {
+fn messages_streams_and_reencodes_source() -> crate::gateway::model::error::Result<()> {
     let adapter = messages::MessagesAdapter;
     let mut decoder = adapter.stream_decoder();
     let event = SseEvent {
@@ -8648,6 +8768,10 @@ fn messages_streams_and_reencodes_source() {
         }),
         "the source is buffered, not emitted as its own block yet"
     );
+    let frames = encoder.encode(&observed_fixture_usage_part())?;
+    assert!(!frames.iter().any(|frame| matches!(frame,
+        SseFrame::Event { event: Some(name), .. } if name == "message_stop"
+    )));
     let frames = encoder
         .encode(&StreamPart::Finish {
             reason: FinishReason::Stop,
@@ -8685,6 +8809,7 @@ fn messages_streams_and_reencodes_source() {
         server_tool_id, result_tool_use_id,
         "the streamed pair shares one tool_use_id (valid wire)"
     );
+    Ok(())
 }
 
 /// A `response.output_text.annotation.added` event decodes to a
@@ -8949,12 +9074,11 @@ fn messages_tool_without_extras_is_unchanged() {
     );
 }
 
-/// Cross-protocol: `defer_loading` is an Anthropic-namespaced hint, so routing a
-/// Messages request to a Chat Completions upstream must NOT leak it onto the
-/// OpenAI tool shape — the field is meaningless there and OpenAI rejects
-/// unknown properties on some endpoints.
+/// Chat Completions has no equivalent deferred loading: reject the projection
+/// rather than leaking the flag or silently making the tool eager.
 #[test]
-fn messages_defer_loading_does_not_leak_cross_protocol() {
+fn messages_defer_loading_does_not_leak_cross_protocol() -> crate::gateway::model::error::Result<()>
+{
     let inbound = messages::MessagesAdapter;
     let body = serde_json::json!({
         "model": "claude-3-5-sonnet",
@@ -8967,14 +9091,13 @@ fn messages_defer_loading_does_not_leak_cross_protocol() {
             "defer_loading": true,
         }],
     });
-    let prompt = inbound.parse_request(body).unwrap();
-    let rendered = chat_completions::ChatCompletionsAdapter
-        .render_request(&prompt)
-        .unwrap();
-    let tool = &rendered["tools"][0];
-    assert_eq!(tool["function"]["name"], "get_weather");
-    assert!(tool.get("defer_loading").is_none());
-    assert!(tool["function"].get("defer_loading").is_none());
+    let prompt = inbound.parse_request(body)?;
+    let original = prompt.clone();
+    let report = request_projection_report(ApiProtocol::ChatCompletions, &prompt)?;
+    assert_eq!(report.issues[0].reason,
+        bitrouter_protocol::conversion_report::ConversionReason::ProviderToolDefinitionUnrepresentable);
+    assert_eq!(prompt, original);
+    Ok(())
 }
 
 /// Anthropic `cache_control` on a `tool_result` block round-trips: a long tool
@@ -9158,6 +9281,7 @@ fn render_content_block_via_request(
         system: None,
         system_provider_metadata: Default::default(),
         messages: vec![Message {
+            prefix: None,
             role: Role::Assistant,
             content: vec![content.clone()],
         }],
@@ -9252,13 +9376,11 @@ fn chat_image_detail_round_trips_via_provider_metadata() {
     );
 }
 
-/// The OpenAI image `detail` hint is preserved (namespaced) across protocols:
-/// routed to an Anthropic upstream, which has no `detail` field, it is not
-/// expressed but also not lost from the canonical IR.
+/// Image detail remains canonical and round-trips to a wire that represents it.
+/// A target without an equivalent slot must refuse rather than ignore it.
 #[test]
-fn openai_image_detail_preserved_across_protocols() {
+fn openai_image_detail_preserved_across_protocols() -> crate::gateway::model::error::Result<()> {
     let inbound = chat_completions::ChatCompletionsAdapter;
-    let outbound = messages::MessagesAdapter;
     let body = serde_json::json!({
         "model": "gpt-4o",
         "messages": [{
@@ -9269,12 +9391,14 @@ fn openai_image_detail_preserved_across_protocols() {
             }],
         }],
     });
-    let prompt = inbound.parse_request(body).unwrap();
-    // Render to Anthropic — the image block carries no `detail`.
-    let rendered = outbound.render_request(&prompt).unwrap();
-    let block = &rendered["messages"][0]["content"][0];
-    assert_eq!(block["type"], "image");
-    assert!(block.get("detail").is_none());
+    let prompt = inbound.parse_request(body)?;
+    let report = request_projection_report(ApiProtocol::Messages, &prompt)?;
+    assert_eq!(
+        report.issues[0].reason,
+        bitrouter_protocol::conversion_report::ConversionReason::InputContentUnrepresentable
+    );
+    let rendered = responses::ResponsesAdapter.render_request(&prompt)?;
+    assert_eq!(rendered["input"][0]["content"][0]["detail"], "low");
     // The canonical IR still carries it under the openai namespace.
     match &prompt.messages[0].content[0] {
         Content::File {
@@ -9285,8 +9409,9 @@ fn openai_image_detail_preserved_across_protocols() {
                 .and_then(|o| o.get("detail")),
             Some(&serde_json::Value::String("low".into()))
         ),
-        other => panic!("expected file content, got {other:?}"),
+        _ => return Err(ModelError::invalid_request("fixture lost image content")),
     }
+    Ok(())
 }
 
 /// The Anthropic Source ↔ ToolCall correlation is *exact*: the originating
@@ -10062,6 +10187,7 @@ fn approval_only_tool_message_has_explicit_chat_rejection()
             system: None,
             system_provider_metadata: Default::default(),
             messages: vec![Message {
+                prefix: None,
                 role: Role::Tool,
                 content: vec![Content::ToolApprovalResponse {
                     approval_id: "mcpr_abc".to_string(),
@@ -10553,6 +10679,10 @@ fn empty_continuation_name_chat_events() -> Vec<(&'static str, serde_json::Value
             "",
             serde_json::json!({"choices":[{"delta":{},"finish_reason":"tool_calls"}]}),
         ),
+        (
+            "",
+            serde_json::json!({"choices":[],"usage":{"prompt_tokens":5,"completion_tokens":3,"total_tokens":8}}),
+        ),
     ]
 }
 
@@ -10640,6 +10770,7 @@ fn messages_encoder_treats_empty_name_delta_as_continuation()
             arguments: "ls\"}".into(),
             provider_metadata: Default::default(),
         },
+        observed_fixture_usage_part(),
         StreamPart::Finish {
             reason: FinishReason::ToolCalls,
         },
@@ -10665,6 +10796,7 @@ fn server_tool_call_parts() -> [StreamPart; 2] {
             arguments: "{\"q\":\"rust\"}".into(),
             server_name: Some("docs".into()),
             dynamic: true,
+            provider_metadata: Default::default(),
         },
         StreamPart::ServerToolResult {
             call_id: "c1".into(),
@@ -10673,6 +10805,7 @@ fn server_tool_call_parts() -> [StreamPart; 2] {
                 value: "found it".into(),
             },
             dynamic: true,
+            provider_metadata: Default::default(),
         },
     ]
 }
@@ -10946,55 +11079,113 @@ fn history_projection_responses_preserves_interleaved_content_order()
 -> crate::gateway::model::error::Result<()> {
     let mut prompt = sample_prompt();
     prompt.system = None;
-    prompt.messages = vec![Message {
-        role: Role::Assistant,
-        content: vec![
-            Content::Text {
-                text: "before".into(),
-                provider_metadata: Default::default(),
-            },
-            Content::ToolCall {
-                id: "call_a".into(),
-                name: "a".into(),
-                arguments: "{}".into(),
-                provider_executed: false,
+    prompt.messages = vec![
+        Message {
+            prefix: None,
+            role: Role::Assistant,
+            content: vec![
+                Content::Text {
+                    text: "before".into(),
+                    provider_metadata: Default::default(),
+                },
+                Content::ToolCall {
+                    id: "call_a".into(),
+                    name: "a".into(),
+                    arguments: "{}".into(),
+                    provider_executed: false,
+                    dynamic: false,
+                    provider_metadata: Default::default(),
+                },
+            ],
+        },
+        Message {
+            prefix: None,
+            role: Role::Tool,
+            content: vec![Content::ToolResult {
+                call_id: "call_a".into(),
+                tool_name: None,
                 dynamic: false,
                 provider_metadata: Default::default(),
-            },
-            Content::Text {
-                text: "between".into(),
-                provider_metadata: Default::default(),
-            },
-            Content::File {
-                media_type: "image/png".into(),
-                data: DataContent::Url {
-                    url: "https://example.com/image.png".into(),
+                output: ToolResultOutput::Content {
+                    value: vec![
+                        ToolResultContentPart::Text {
+                            text: "between".into(),
+                        },
+                        ToolResultContentPart::Media {
+                            media_type: "image/png".into(),
+                            data: DataContent::Url {
+                                url: "https://example.com/image.png".into(),
+                            },
+                            filename: None,
+                            provider_metadata: Default::default(),
+                        },
+                    ],
                 },
-                filename: None,
-                provider_metadata: Default::default(),
-            },
-            Content::ToolCall {
+            }],
+        },
+        Message {
+            prefix: None,
+            role: Role::Assistant,
+            content: vec![Content::ToolCall {
                 id: "call_b".into(),
                 name: "b".into(),
                 arguments: "{}".into(),
                 provider_executed: false,
                 dynamic: false,
                 provider_metadata: Default::default(),
-            },
-            Content::Text {
-                text: "after".into(),
+            }],
+        },
+        Message {
+            prefix: None,
+            role: Role::Tool,
+            content: vec![Content::ToolResult {
+                call_id: "call_b".into(),
+                tool_name: None,
+                output: ToolResultOutput::Text {
+                    value: "done".into(),
+                },
+                dynamic: false,
                 provider_metadata: Default::default(),
-            },
-        ],
-    }];
+            }],
+        },
+        Message::text(Role::Assistant, "after"),
+    ];
     let responses = responses::ResponsesAdapter;
     let rendered = responses.render_request(&prompt)?;
     assert_eq!(rendered["input"][0]["content"][0]["text"], "before");
     assert_eq!(rendered["input"][1]["call_id"], "call_a");
-    assert_eq!(rendered["input"][2]["content"][0]["text"], "between");
-    assert_eq!(rendered["input"][2]["content"][1]["type"], "input_image");
+    assert_eq!(rendered["input"][2]["call_id"], "call_a");
+    assert_eq!(rendered["input"][2]["output"][0]["text"], "between");
+    assert_eq!(rendered["input"][2]["output"][1]["type"], "input_image");
     assert_eq!(rendered["input"][3]["call_id"], "call_b");
-    assert_eq!(rendered["input"][4]["content"][0]["text"], "after");
+    assert_eq!(rendered["input"][4]["call_id"], "call_b");
+    assert_eq!(rendered["input"][5]["content"][0]["text"], "after");
+    Ok(())
+}
+
+#[test]
+fn history_projection_responses_refuses_assistant_images_without_changing_history()
+-> crate::gateway::model::error::Result<()> {
+    let mut prompt = sample_prompt();
+    prompt.messages = vec![Message {
+        prefix: None,
+        role: Role::Assistant,
+        content: vec![Content::File {
+            media_type: "image/png".into(),
+            data: DataContent::Url {
+                url: "https://example.com/image.png".into(),
+            },
+            filename: None,
+            provider_metadata: Default::default(),
+        }],
+    }];
+    let original = prompt.clone();
+    let report = request_projection_report(ApiProtocol::Responses, &prompt)?;
+    assert_eq!(
+        report.issues[0].reason,
+        bitrouter_protocol::conversion_report::ConversionReason::InputContentUnrepresentable
+    );
+    assert_eq!(prompt, original);
     Ok(())
 }
 
@@ -11010,6 +11201,7 @@ fn history_projection_chat_rejects_unrepresentable_tool_message() {
         }],
     ] {
         prompt.messages = vec![Message {
+            prefix: None,
             role: Role::Tool,
             content,
         }];

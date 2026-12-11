@@ -59,6 +59,10 @@ impl StreamTurn {
     }
 
     pub(crate) fn observe(&mut self, part: &StreamPart) {
+        if matches!(part, StreamPart::UsageUnavailable) {
+            self.output_tokens = None;
+            return;
+        }
         if let StreamPart::Usage { usage }
         | StreamPart::ResponseCompleted {
             usage: Some(usage), ..
@@ -322,6 +326,14 @@ impl ObserveHook for Profile {
         StreamInterest::none().with_usage().with_finish()
     }
     async fn on_stream_part(&self, _ctx: &StreamContext, part: &StreamPart) {
+        if matches!(part, StreamPart::UsageUnavailable) {
+            if let Ok(mut active) = self.0.active.lock()
+                && let Some(active) = active.as_mut()
+            {
+                active.output_tokens = None;
+            }
+            return;
+        }
         if let StreamPart::Usage { usage }
         | StreamPart::ResponseCompleted {
             usage: Some(usage), ..

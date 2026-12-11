@@ -4,6 +4,9 @@
 //! values from bitrouter-ai. Parsing and rendering enforce conversion checks.
 //! Transport, credentials, routing and replay authorization stay with the caller.
 
+pub mod agent_tools;
+mod media;
+pub mod usage;
 pub mod values;
 
 use crate::conversion::ReportAdmission;
@@ -92,20 +95,32 @@ pub(crate) fn reject_unrepresentable_native_reasoning(
             .content
             .iter()
             .enumerate()
-            .filter(|(_, content)| {
-                matches!(
-                    content,
-                    bitrouter_ai::types::Content::Reasoning {
-                        native: Some(_),
-                        ..
-                    }
-                )
+            .filter(|(_, content)| match content {
+                bitrouter_ai::types::Content::Reasoning {
+                    native: Some(native),
+                    ..
+                } => {
+                    !(*protocol == ApiProtocol::Messages
+                        && matches!(native, bitrouter_ai::types::NativeReasoning::Messages(_)))
+                }
+                bitrouter_ai::types::Content::ToolCall {
+                    provider_metadata, ..
+                }
+                | bitrouter_ai::types::Content::ToolResult {
+                    provider_metadata, ..
+                } => foreign_agent_call(provider_metadata, protocol),
+                bitrouter_ai::types::Content::ToolAddition { .. } => true,
+                _ => false,
             })
-            .map(|(block, _)| ConversionIssue {
+            .map(|(block, content)| ConversionIssue {
                 stage: ConversionStage::ResponseEncoding,
                 protocol: protocol.into(),
                 location: ConversionLocation::OutputContent { block },
-                reason: ConversionReason::NativeReasoningUnrepresentable,
+                reason: if matches!(content, bitrouter_ai::types::Content::Reasoning { .. }) {
+                    ConversionReason::NativeReasoningUnrepresentable
+                } else {
+                    ConversionReason::ProviderToolHistoryUnrepresentable
+                },
                 effect: ConversionEffect::TaskSemantics,
                 disposition: ConversionDisposition::FailOutput,
             })
@@ -113,6 +128,22 @@ pub(crate) fn reject_unrepresentable_native_reasoning(
         ..Default::default()
     }
     .require_admitted()
+}
+
+fn foreign_agent_call(metadata: &ProviderMetadata, protocol: &ApiProtocol) -> bool {
+    *protocol != ApiProtocol::Responses
+        && provider_namespace(metadata, PROVIDER_ID_OPENAI)
+            .and_then(|fields| fields.get("type"))
+            .and_then(serde_json::Value::as_str)
+            .is_some_and(|kind| {
+                matches!(
+                    kind,
+                    "tool_search_call"
+                        | "tool_search_output"
+                        | "custom_tool_call"
+                        | "custom_tool_call_output"
+                )
+            })
 }
 
 pub(crate) fn reject_unrepresentable_native_reasoning_part(
@@ -124,6 +155,24 @@ pub(crate) fn reject_unrepresentable_native_reasoning_part(
         ConversionDisposition, ConversionEffect, ConversionIssue, ConversionLocation,
         ConversionReason, ConversionReport, ConversionStage,
     };
+    if matches!(part, StreamPart::ToolCallDelta { provider_metadata, .. }
+        | StreamPart::ServerToolCall { provider_metadata, .. }
+        | StreamPart::ServerToolResult { provider_metadata, .. }
+        if foreign_agent_call(provider_metadata, protocol))
+    {
+        return ConversionReport {
+            issues: vec![ConversionIssue {
+                stage: ConversionStage::StreamEncoding,
+                protocol: protocol.into(),
+                location: ConversionLocation::StreamToolCall,
+                reason: ConversionReason::ProviderToolHistoryUnrepresentable,
+                effect: ConversionEffect::TaskSemantics,
+                disposition: ConversionDisposition::FailOutput,
+            }],
+            ..Default::default()
+        }
+        .require_admitted();
+    }
     if matches!(
         part,
         StreamPart::ReasoningEnd {

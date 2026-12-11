@@ -31,7 +31,16 @@ struct RequestSnapshot {
     previous: Option<Arc<Payload>>,
     detach: bool,
 }
-struct Finalization {
+enum Finalization {
+    // Other inbound wires install this finalizer without reserving an HTTP
+    // continuation. Only an actual finalize invocation can prove that no work
+    // needed compensation; an absent finalization is not such proof.
+    NoWork {
+        receipt: RequiredFinalizationReceipt,
+    },
+    Reserved(Box<ReservedFinalization>),
+}
+struct ReservedFinalization {
     ticket: Ticket,
     receipt: RequiredFinalizationReceipt,
     compensation: Option<Box<Compensated>>,
@@ -438,24 +447,39 @@ impl Runtime {
     }
     pub(crate) fn confirmed_compensation(&self, receipt: &RequiredFinalizationReceipt) -> bool {
         self.finalization.lock().is_ok_and(|state| {
-            state.as_ref().is_some_and(|state| {
-                state.receipt.same_invocation(receipt)
-                    && state
-                        .compensation
-                        .as_ref()
-                        .is_some_and(|ack| ack.matches(self.port(), &state.ticket))
+            state.as_ref().is_some_and(|state| match state {
+                Finalization::NoWork { receipt: expected } => {
+                    expected.same_invocation(receipt) && self.has_no_continuation_work()
+                }
+                Finalization::Reserved(state) => {
+                    state.receipt.same_invocation(receipt)
+                        && state
+                            .compensation
+                            .as_ref()
+                            .is_some_and(|ack| ack.matches(self.port(), &state.ticket))
+                }
             })
         })
+    }
+    fn has_no_continuation_work(&self) -> bool {
+        self.request.lock().is_ok_and(|request| request.is_none())
+            && self
+                .proof
+                .lock()
+                .is_ok_and(|proof| matches!(&*proof, Ok(None)))
     }
     pub(in crate::continuation) async fn finalize(
         &self,
         ctx: &RequiredFinalizationContext,
         receipt: Option<&RequiredFinalizationReceipt>,
     ) -> PipelineResult<()> {
-        let Some(RequestSnapshot { ticket, .. }) = self.current()? else {
-            return Ok(());
-        };
-        if let Some(receipt) = receipt {
+        let current = self.current()?;
+        let continuation_expected = ctx.operation == ModelOperation::Generation
+            && ctx.inbound_protocol == Some(ApiProtocol::Responses);
+        if current.is_none() && (continuation_expected || !self.has_no_continuation_work()) {
+            return Err(self.error(ErrorCode::AuthorityUnavailable));
+        }
+        {
             let mut state = self
                 .finalization
                 .lock()
@@ -463,12 +487,24 @@ impl Runtime {
             if state.is_some() {
                 return Err(self.error(ErrorCode::AuthorityUnavailable));
             }
-            *state = Some(Finalization {
-                ticket: ticket.clone(),
-                receipt: receipt.clone(),
-                compensation: None,
-            });
+            if let Some(receipt) = receipt {
+                *state = Some(match &current {
+                    Some(RequestSnapshot { ticket, .. }) => {
+                        Finalization::Reserved(Box::new(ReservedFinalization {
+                            ticket: ticket.clone(),
+                            receipt: receipt.clone(),
+                            compensation: None,
+                        }))
+                    }
+                    None => Finalization::NoWork {
+                        receipt: receipt.clone(),
+                    },
+                });
+            }
         }
+        let Some(RequestSnapshot { ticket, .. }) = current else {
+            return Ok(());
+        };
         let proof = self
             .proof
             .lock()
@@ -522,7 +558,7 @@ impl Runtime {
                 .finalization
                 .lock()
                 .map_err(|_| self.error(ErrorCode::AuthorityUnavailable))?;
-            if let Some(state) = state.as_mut()
+            if let Some(Finalization::Reserved(state)) = state.as_mut()
                 && state.receipt.same_invocation(receipt)
                 && acknowledged.matches(self.port(), &state.ticket)
             {

@@ -59,10 +59,12 @@ fn followup(
 ) -> crate::gateway::model::error::Result<Prompt> {
     let mut source = prompt()?;
     source.messages.push(Message {
+        prefix: None,
         role: Role::Assistant,
         content: result.content,
     });
     source.messages.push(Message {
+        prefix: None,
         role: Role::Tool,
         content: vec![Content::ToolResult {
             call_id: "one".into(),

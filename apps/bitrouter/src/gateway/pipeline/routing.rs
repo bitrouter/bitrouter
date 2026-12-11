@@ -218,7 +218,8 @@ impl FallbackPolicy for DefaultFallbackPolicy {
             BitrouterError::PaymentRequired(_) | BitrouterError::UpstreamPaymentRequired { .. } => {
                 FallbackDecision::TryNext
             }
-            BitrouterError::UpstreamInvalidResponse { .. } => FallbackDecision::TryNext,
+            BitrouterError::UpstreamInvalidResponse { .. }
+            | BitrouterError::UpstreamInvalidUsage { .. } => FallbackDecision::TryNext,
             // Any other error is the request's own fault — do not retry; the
             // original error is preserved.
             other => FallbackDecision::Fail(other.clone()),

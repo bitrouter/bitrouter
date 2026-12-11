@@ -536,6 +536,9 @@ pub(super) fn target_value_scoped(target: &RoutingTarget, native_route: bool) ->
     if let Some(executions) = &target.executions {
         value["executions"] = serde_json::to_value(executions)?;
     }
+    if target.compatibility != Default::default() {
+        value["compatibility"] = serde_json::to_value(&target.compatibility)?;
+    }
     Ok(value)
 }
 

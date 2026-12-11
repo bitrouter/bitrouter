@@ -253,7 +253,7 @@ class Serving {
       server: {
         listen: "127.0.0.1:" + port,
         skip_auth: !chained,
-        control_socket: "control.sock",
+        control_socket: "s",
       },
       ...(chained
         ? {
@@ -276,7 +276,15 @@ class Serving {
                 api_base: providerUrl,
                 api_key: "${BEHAVIOR_PROVIDER_KEY}",
                 api_protocol: [{ "*": protocol }],
-                models: [{ id: model }],
+                models: [{
+                  id: model,
+                  ...(model === LIVE_MODEL ? {
+                    capabilities: ["tools", "reasoning", "image_input", "file_input"],
+                    compatibility: {
+                    messages: { unsigned_thinking: true, deferred_tool_loading: true },
+                    responses: { stateless: true, client_tool_search: true },
+                  } } : {}),
+                }],
               },
             },
           }),
@@ -397,7 +405,7 @@ export class BehaviorRun {
     outbound: Protocol,
     chained: Chain = false,
   ): Promise<BehaviorRun> {
-    const root = await mkdtemp(join(tmpdir(), "bitrouter-behavior-"));
+    const root = await mkdtemp(join(tmpdir(), "br-beh-"));
     const workspace = join(root, "workspace");
     const agentDir = join(root, "pi-agent");
     let upstream: BehaviorChild | undefined;
@@ -645,6 +653,139 @@ export class BehaviorRun {
   }
 }
 
+export type NativeProtocol = Protocol | "chat_completions";
+export type NativeScriptStep =
+  | { path: string; json: unknown; status?: number }
+  | { path: string; sse: string; status?: number };
+export type NativeRouting = {
+  providers: Record<string, unknown>;
+  models?: Record<string, unknown>;
+};
+export type NativeRequest = {
+  sequence: number;
+  method: string;
+  path: string;
+  body: Record<string, any>;
+};
+
+/**
+ * The same Rust upstream and real gateway as the client-loop suite, but with
+ * synthetic native replies. Tests assert the decoded/re-encoded public HTTP
+ * boundary instead of depending on in-flight Rust DTO additions.
+ */
+export class NativeHttpRun {
+  private constructor(
+    readonly root: string,
+    readonly endpoint: string,
+    readonly protocol: NativeProtocol,
+    private readonly core: BehaviorChild,
+    private readonly fixture: BehaviorChild,
+    private readonly lines: LineCollector,
+  ) {}
+
+  static async start(
+    protocol: NativeProtocol,
+    steps: NativeScriptStep[],
+    routing?: (uri: string) => NativeRouting,
+  ): Promise<NativeHttpRun> {
+    // macOS sun_path is only 104 bytes, including the terminal's TMPDIR prefix.
+    const root = await mkdtemp(join(tmpdir(), "br-http-"));
+    let core: BehaviorChild | undefined;
+    let fixture: BehaviorChild | undefined;
+    try {
+      const script = join(root, "script.json");
+      await writeFile(script, JSON.stringify(steps));
+      fixture = spawn(upstreamBinary(), ["--script", script], {
+        cwd: root,
+        env: cleanEnvironment(root),
+        stdio: ["ignore", "pipe", "pipe"],
+      });
+      const lines = forwardOutput(fixture, "native-upstream");
+      const ready = await waitForLine(lines, "READY ", fixture, 15_000);
+      const { uri } = ready.json as MockReady;
+      if (!uri) throw new Error("scripted fixture omitted its URI");
+      const port = await freePort();
+      const endpoint = `http://127.0.0.1:${port}`;
+      const config = {
+        inherit_defaults: false,
+        registry: { enabled: false },
+        database: { url: "sqlite://bitrouter.db?mode=rwc" },
+        server: {
+          listen: `127.0.0.1:${port}`,
+          skip_auth: true,
+          control_socket: "s",
+        },
+        ...(routing?.(uri) ?? {
+          providers: {
+            behavior: {
+              api_base: uri,
+              api_key: "synthetic-fixture",
+              api_protocol: [{ "*": protocol }],
+              models: [{ id: "test-model" }],
+            },
+          },
+        }),
+      };
+      const path = join(root, "core.json");
+      await writeFile(path, JSON.stringify(config));
+      core = spawn(bitrouterBinary(), ["serve", "--config", path], {
+        cwd: root,
+        env: cleanEnvironment(root),
+        stdio: ["ignore", "pipe", "pipe"],
+      });
+      forwardOutput(core, "native-core");
+      await waitHealthy(endpoint, core);
+      return new NativeHttpRun(root, endpoint, protocol, core, fixture, lines);
+    } catch (error) {
+      await Promise.all([
+        core && stopChild(core),
+        fixture && stopChild(fixture),
+      ]);
+      await rm(root, { recursive: true, force: true });
+      throw error;
+    }
+  }
+
+  async post(body: object): Promise<Response> {
+    const path =
+      this.protocol === "chat_completions"
+        ? "/v1/chat/completions"
+        : `/v1/${this.protocol}`;
+    return fetch(this.endpoint + path, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(30_000),
+    });
+  }
+
+  requests(): NativeRequest[] {
+    return this.lines.lines
+      .filter((line) => line.line.startsWith("REQUEST "))
+      .map((line) => line.json as NativeRequest);
+  }
+
+  async waitForRequests(count: number): Promise<NativeRequest[]> {
+    const deadline = Date.now() + 5_000;
+    while (Date.now() < deadline) {
+      if (this.requests().length >= count) return this.requests();
+      await delay(10);
+    }
+    throw new Error(`expected ${count} upstream requests, saw ${this.requests().length}`);
+  }
+
+  errors(): string[] {
+    return this.lines.lines
+      .filter((line) => line.line.startsWith("ERROR "))
+      .map((line) => line.line);
+  }
+
+  async dispose() {
+    await Promise.all([stopChild(this.core), stopChild(this.fixture)]);
+    await rm(this.root, { recursive: true, force: true });
+  }
+}
+
 function cleanEnvironment(home: string): NodeJS.ProcessEnv {
   const allowed = [
     "PATH",
@@ -689,7 +830,7 @@ export class LiveBehaviorRun {
     chained: Chain = false,
   ): Promise<LiveBehaviorRun> {
     const apiKey = requiredEnvironment("DEEPSEEK_BEHAVIOR_API_KEY");
-    const root = await mkdtemp(join(tmpdir(), "bitrouter-behavior-live-"));
+    const root = await mkdtemp(join(tmpdir(), "br-live-"));
     const workspace = join(root, "workspace");
     const agentDir = join(root, "pi-agent");
     let serving: Serving | undefined;
