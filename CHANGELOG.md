@@ -27,6 +27,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   explicit consent and command-wide request/tool/output reservations. Native
   three-protocol API comparisons, Chat tools and Prefix cases share a protected
   provider boundary and sanitized evidence; offline checks do not certify live use.
+- **Live smoke stability.** Basic native API and Prefix probes use short fresh
+  nonces and explicit zero temperature without relaxing exact matching. Offline
+  regressions retain long-string transport and incorrect-content rejection.
 - **Native inference body limit.** Ordinary Chat Completions, Messages and
   Responses endpoints accept bounded request bodies up to 48 MiB. MCP, Decisions
   and tenant-service request limits remain unchanged.
@@ -44,6 +47,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Refresh the independently resolved packaged SDK consumer lockfile and generate
+  fresh canonicalization test keys instead of embedding a cryptographic constant.
 - Preserve DeepSeek flat file blocks, image detail and newly supported tool-media
   attributes without weakening provider-file account affinity.
 - Normalize DeepSeek cache-hit/miss usage without treating misses as cache

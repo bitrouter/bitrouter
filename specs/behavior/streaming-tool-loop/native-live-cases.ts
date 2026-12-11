@@ -48,7 +48,7 @@ async function reply(run: NativeLiveRun, body: object, lane: "direct" | "gateway
 }
 
 function request(protocol: NativeProtocol, prompt: string, maximum: number, stream: boolean) {
-  const common = { model: "deepseek-flash", stream };
+  const common = { model: "deepseek-flash", stream, temperature: 0 };
   if (protocol === "responses") return {
     ...common, input: prompt, max_output_tokens: maximum, store: false,
     reasoning: { effort: "none" },
@@ -103,7 +103,9 @@ function observedCounts(protocol: NativeProtocol, usage: Record<string, number |
 
 /** Compare semantic obligations, not nondeterministic model text or cache hits. */
 export async function verifyNativeSmoke(run: NativeLiveRun, stream: boolean) {
-  const marker = randomBytes(16).toString("hex");
+  // A protocol smoke is not a long random-string copying benchmark.
+  // Exact equality remains required; long transport fidelity is tested offline.
+  const marker = randomBytes(4).toString("hex");
   for (const lane of ["direct", "gateway"] as const) {
     const wire = await reply(run, request(run.inbound,
       `Return only the JSON object {"marker":"${marker}"}. No explanation or code fence.`,
@@ -124,7 +126,7 @@ export async function verifyChatTools(run: NativeLiveRun, marker = randomBytes(2
   for (const lane of ["direct", "gateway"] as const) {
     const body = {
       model: "deepseek-flash", max_tokens: Math.min(512, run.limits.maxOutputTokens),
-      thinking: { type: "disabled" }, tool_choice: "auto",
+      thinking: { type: "disabled" }, temperature: 0, tool_choice: "auto",
       messages: [{
         role: "user",
         content: "First call read_marker, wait for its result, then call write_marker with that exact marker. After the write succeeds, return only JSON containing that marker. Execute tools in separate turns.",
@@ -179,13 +181,13 @@ export async function verifyChatTools(run: NativeLiveRun, marker = randomBytes(2
 }
 
 export async function verifyChatPrefix(run: NativeLiveRun) {
-  const marker = randomBytes(16).toString("hex");
+  const marker = randomBytes(4).toString("hex");
   const prefix = '{"marker":"';
   const modes: boolean[] = [];
   for (const lane of ["direct", "gateway"] as const) {
     const result = JSON.parse(await reply(run, {
       model: "deepseek-flash", max_tokens: Math.min(256, run.limits.maxOutputTokens),
-      thinking: { type: "disabled" }, stop: ["```"],
+      thinking: { type: "disabled" }, temperature: 0, stop: ["```"],
       messages: [
         { role: "user", content: `Complete the assistant's JSON object so marker is ${marker}. Output no explanation or code fence.` },
         { role: "assistant", content: prefix, prefix: true },

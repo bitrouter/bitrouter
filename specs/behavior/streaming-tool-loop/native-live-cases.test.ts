@@ -77,8 +77,10 @@ for (const protocol of ["chat_completions", "messages", "responses"] as NativePr
       await localCase(protocol, async (_url, init) => {
         calls++;
         const input = JSON.parse(String(init?.body));
+        expect(input.temperature).toBe(0);
         const prompt = strings(input).find((value) => value.startsWith("Return only the JSON object"))!;
         const marker = /\{"marker":"([a-f0-9]+)"\}/.exec(prompt)![1];
+        expect(marker).toHaveLength(8);
         const text = JSON.stringify({ marker });
         const reply = protocol === "chat_completions"
           ? chatReply(1, { role: "assistant", content: text })
@@ -143,6 +145,7 @@ test("offline live oracle: Chat replays two native tool results before completin
   await localCase("chat_completions", async (_url, init) => {
     calls++;
     const input = JSON.parse(String(init?.body));
+    expect(input.temperature).toBe(0);
     const results = input.messages.filter((message: any) => message.role === "tool");
     if (results.length === 2) {
       expect(JSON.parse(results[0].content)).toEqual({ marker });
@@ -165,8 +168,10 @@ for (const includesPrefix of [false, true]) {
   test(`offline live oracle: actual Prefix continuation, native includes prefix=${includesPrefix}`, async () => {
     await localCase("chat_completions", async (_url, init) => {
       const input = JSON.parse(String(init?.body));
+      expect(input.temperature).toBe(0);
       expect(input.messages.at(-1).prefix).toBe(true);
       const marker = /marker is ([a-f0-9]+)/.exec(input.messages[0].content)![1];
+      expect(marker).toHaveLength(8);
       const content = includesPrefix ? JSON.stringify({ marker }) : marker + '"}';
       return Response.json(chatReply(1, { role: "assistant", content }));
     }, verifyChatPrefix);
@@ -195,4 +200,31 @@ test("the live oracle rejects a lost Prefix flag even if the model happens to co
     reservations: () => run.reservations().map((request) => request.lane === "gateway"
       ? { ...request, prefix: false } : request),
   }))).rejects.toThrow("expected false to be true");
+});
+
+test("the stable smoke still rejects valid JSON containing the wrong exact marker", async () => {
+  await expect(localCase("chat_completions", async () => Response.json(
+    chatReply(1, { role: "assistant", content: '{"marker":"wrong"}' }),
+  ), (run) => verifyNativeSmoke(run, false))).rejects.toThrow("to deeply equal");
+});
+
+test("short live nonces do not remove long-string transport fidelity coverage", async () => {
+  const marker = "0123456789abcdef0123456789abcdef";
+  await localCase("chat_completions", async (_url, init) => {
+    const input = JSON.parse(String(init?.body));
+    expect(input.messages[0].content).toContain(marker);
+    return Response.json(chatReply(1, { role: "assistant", content: JSON.stringify({ marker }) }));
+  }, async (run) => {
+    for (const lane of ["direct", "gateway"] as const) {
+      const response = await run.post({
+        model: "deepseek-flash", temperature: 0, max_tokens: 256,
+        thinking: { type: "disabled" }, response_format: { type: "json_object" },
+        messages: [{ role: "user", content: `Return only the JSON object {"marker":"${marker}"}.` }],
+      }, lane);
+      expect(response.status).toBe(200);
+      const result = await response.json();
+      expect(JSON.parse(result.choices[0].message.content)).toEqual({ marker });
+    }
+    run.pass({ phases: 1 });
+  });
 });

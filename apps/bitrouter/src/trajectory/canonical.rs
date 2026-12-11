@@ -786,7 +786,7 @@ mod tests {
 
     #[test]
     fn tool_media_semantic_attributes_are_additive_and_bound() -> anyhow::Result<()> {
-        let canonicalizer = Canonicalizer::new(CorrelationKey::from_bytes([7; 32])?);
+        let canonicalizer = Canonicalizer::new(CorrelationKey::from_bytes(rand::random())?);
         let baseline = parse(
             ApiProtocol::ChatCompletions,
             serde_json::json!({

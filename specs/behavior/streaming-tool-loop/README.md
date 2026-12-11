@@ -76,6 +76,15 @@ cross the same [bounded provider boundary](live-provider.ts); "direct" means
 without gateway conversion, not without budget enforcement. The initial model
 is **`deepseek-flash`**, with thinking explicitly disabled:
 
+The API baseline uses `temperature: 0` and eight fresh hexadecimal characters
+for ordinary replies and Prefix continuation. Exact JSON equality is still
+required. A malformed, changed or missing marker fails; the fixture never
+accepts only a prefix. Long-string transport fidelity remains covered offline,
+and the tool workflow retains its longer, unprompted marker. Earlier live
+32-character echo failures remain failures, not retroactive passes. The
+`nonce8-t0` evidence case names distinguish the revised baseline; zero
+temperature reduces sampling variability but does not guarantee determinism.
+
 | Case | Obligation | Upstream requests without retries |
 | --- | --- | --- |
 | Each of Chat, Messages and Responses, JSON and SSE | A fresh marker arrives in valid JSON; streaming text and native completion agree; input/output usage is observed | 2 per case, one per lane |

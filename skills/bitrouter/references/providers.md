@@ -175,6 +175,9 @@ production `DEEPSEEK_API_KEY` or a personal client login. Live verification is
 explicitly opt-in and uses synthetic temporary projects; skipped checks remain
 unverified. Output-token reservations are not monetary spend controls, and
 client sandboxing must not be disabled to make a workflow pass.
+Basic live checks use short fresh nonces and fixed temperature while still
+requiring exact content. A successful basic API check does not certify arbitrary
+long-string copying, thinking-enabled replay or a complete coding-client session.
 
 ## Custom OpenAI-compatible providers
 
