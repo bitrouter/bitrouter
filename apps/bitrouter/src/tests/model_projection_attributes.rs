@@ -249,6 +249,7 @@ fn file_names_are_preserved_or_reported_as_unclassified_omissions() -> TestResul
 fn result_prompt(output: ToolResultOutput) -> crate::gateway::model::error::Result<Prompt> {
     let mut source = prompt()?;
     source.messages = vec![Message {
+        prefix: None,
         role: Role::Tool,
         content: vec![Content::ToolResult {
             call_id: "c".into(),

@@ -36,7 +36,7 @@ pub struct RequestCheckBinding {
 
 fn content_role(value: Role) -> ContentRole {
     match value {
-        Role::System => ContentRole::System,
+        Role::System | Role::Developer => ContentRole::System,
         Role::User => ContentRole::User,
         Role::Assistant => ContentRole::Assistant,
         Role::Tool => ContentRole::Tool,
@@ -287,6 +287,9 @@ pub(crate) fn content_fragments(
                 Content::Text { text, .. } => {
                     projection.push(role, ContentFragmentKind::Text, text)?
                 }
+                Content::ToolAddition { tool_name } => {
+                    projection.push(role, ContentFragmentKind::Text, tool_name)?
+                }
                 Content::Reasoning { text, .. } => {
                     projection.push(role, ContentFragmentKind::Reasoning, text)?
                 }
@@ -314,6 +317,8 @@ pub(crate) fn content_fragments(
                                 ToolResultContentPart::Text { text } => {
                                     projection.push(role, ContentFragmentKind::ToolResult, text)?
                                 }
+                                ToolResultContentPart::ToolReference { tool_name } => projection
+                                    .push(role, ContentFragmentKind::ToolResult, tool_name)?,
                                 ToolResultContentPart::Media { .. }
                                 | ToolResultContentPart::FileId { .. } => {}
                             }
@@ -392,6 +397,7 @@ fn count_excluded_media(prompt: &Prompt) -> u64 {
                     })
                     .count() as u64,
                 Content::Text { .. }
+                | Content::ToolAddition { .. }
                 | Content::Reasoning { .. }
                 | Content::ToolCall { .. }
                 | Content::ToolResult { .. }
@@ -418,6 +424,7 @@ mod tests {
             system: None,
             system_provider_metadata: ProviderMetadata::new(),
             messages: vec![Message {
+                prefix: None,
                 role: Role::User,
                 content,
             }],
@@ -450,6 +457,8 @@ mod tests {
                         },
                         ToolResultContentPart::Media {
                             media_type: "audio/mpeg".to_owned(),
+                            filename: None,
+                            provider_metadata: Default::default(),
                             data: DataContent::Url {
                                 url: "https://example.invalid/audio.mp3".to_owned(),
                             },

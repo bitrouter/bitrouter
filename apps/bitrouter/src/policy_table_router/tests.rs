@@ -319,6 +319,7 @@ fn user(text: &str) -> Message {
 
 fn assistant_calls(tool: &str) -> Message {
     Message {
+        prefix: None,
         role: Role::Assistant,
         content: vec![Content::ToolCall {
             id: format!("call_{tool}"),
@@ -371,6 +372,7 @@ fn completed_read_step() -> Vec<Message> {
         user("fix the bug"),
         assistant_calls("read_file"),
         Message {
+            prefix: None,
             role: Role::Tool,
             content: vec![Content::ToolResult {
                 call_id: "call_read_file".to_string(),

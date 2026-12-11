@@ -3,6 +3,7 @@
 
 use crate::config::{ProviderConfig, ProviderModel};
 use bitrouter_ai::types::{ApiProtocol, ModelOperation};
+use bitrouter_protocol::conversion::ReportAdmission;
 use bitrouter_registry::document::{ReaderPolicy, timestamp};
 use registry_json as serde_json;
 use serde_json::Value;
@@ -147,16 +148,28 @@ fn compatibility_supported(interface: &Value) -> bool {
         return true;
     };
     compat.as_object().is_some_and(|object| {
-        object.keys().all(|key| {
-            key == "extensions"
-                || (interface["protocol"] == "chat_completions"
-                    && matches!(
-                        key.as_str(),
-                        "token_limit_field"
-                            | "supports_store"
-                            | "supports_stream_options"
-                            | "google_extensions"
-                    ))
+        object.iter().all(|(key, value)| {
+            if key == "extensions" {
+                return value.is_object();
+            }
+            match (interface["protocol"].as_str(), key.as_str()) {
+                (Some("chat_completions"), "token_limit_field") => {
+                    matches!(value.as_str(), Some("max_tokens" | "max_completion_tokens"))
+                }
+                (Some("chat_completions"), "file_format") => {
+                    matches!(value.as_str(), Some("openai_nested" | "deepseek_flat"))
+                }
+                (
+                    Some("chat_completions"),
+                    "supports_store"
+                    | "supports_stream_options"
+                    | "supports_prefix_completion"
+                    | "google_extensions",
+                )
+                | (Some("messages"), "unsigned_thinking" | "deferred_tool_loading")
+                | (Some("responses"), "stateless" | "client_tool_search") => value.is_boolean(),
+                _ => false,
+            }
         })
     })
 }
@@ -299,9 +312,9 @@ pub(crate) fn select(
             if let Some(compat) = interface.get("compatibility") {
                 let mut known = compat.clone();
                 known.as_object_mut()?.remove("extensions");
-                let Ok(compatibility) =
-                    serde_json::from_value(serde_json::json!({"chat_completions":known}))
-                else {
+                let mut by_protocol = serde_json::Map::new();
+                by_protocol.insert(interface["protocol"].as_str()?.to_owned(), known);
+                let Ok(compatibility) = serde_json::from_value(Value::Object(by_protocol)) else {
                     continue;
                 };
                 model_config.compatibility = compatibility;
@@ -434,6 +447,104 @@ mod tests {
         let mut config = Config::default();
         crate::providers::registry::apply::apply_registry(&mut config, &data);
         Ok(config)
+    }
+
+    #[test]
+    fn compatibility_members_and_values_are_scoped_to_the_selected_wire() {
+        for (protocol, compatibility) in [
+            (
+                "chat_completions",
+                json!({"supports_prefix_completion":true,"file_format":"deepseek_flat"}),
+            ),
+            (
+                "messages",
+                json!({"unsigned_thinking":true,"deferred_tool_loading":true}),
+            ),
+            (
+                "responses",
+                json!({"stateless":true,"client_tool_search":true}),
+            ),
+        ] {
+            let mut interface =
+                json!({"protocol":protocol,"operation":"generation","compatibility":compatibility});
+            assert!(compatibility_supported(&interface));
+            interface["compatibility"]["future_execution_flag"] = json!(true);
+            assert!(!compatibility_supported(&interface));
+        }
+        for interface in [
+            json!({"protocol":"messages","compatibility":{"supports_prefix_completion":true}}),
+            json!({"protocol":"responses","compatibility":{"unsigned_thinking":true}}),
+            json!({"protocol":"chat_completions","compatibility":{"stateless":true}}),
+            json!({"protocol":"chat_completions","compatibility":{"file_format":"future"}}),
+            json!({"protocol":"responses","compatibility":{"client_tool_search":"true"}}),
+        ] {
+            assert!(!compatibility_supported(&interface));
+        }
+        assert!(compatibility_supported(
+            &json!({"protocol":"messages","compatibility":{"extensions":{"descriptive":true}}})
+        ));
+    }
+
+    #[test]
+    fn selected_interface_hydrates_only_its_native_compatibility_namespace() -> anyhow::Result<()> {
+        for (protocol, compatibility, features) in [
+            (
+                "chat_completions",
+                json!({"supports_prefix_completion":true,"file_format":"deepseek_flat"}),
+                vec![
+                    "chat_completions.prefix_completion.v1",
+                    "chat_completions.file_format.v1",
+                ],
+            ),
+            (
+                "messages",
+                json!({"unsigned_thinking":true,"deferred_tool_loading":true}),
+                vec![
+                    "messages.unsigned_thinking.v1",
+                    "messages.deferred_tool_loading.v1",
+                ],
+            ),
+            (
+                "responses",
+                json!({"stateless":true,"client_tool_search":true}),
+                vec!["responses.stateless.v1", "responses.client_tool_search.v1"],
+            ),
+        ] {
+            let mut raw = super::super::tests::document("native");
+            raw["data"]["providers"][0]["models"][0]["interfaces"] = json!([{"protocol":protocol,"operation":"generation","compatibility":compatibility,"requires":features}]);
+            let config = config(raw)?;
+            let provider = config
+                .providers
+                .values()
+                .next()
+                .ok_or_else(|| anyhow::anyhow!("missing fixture provider"))?;
+            let (projected, _) = select(provider, "native", true, &RoutingPrefs::default())
+                .ok_or_else(|| anyhow::anyhow!("native interface was not selected"))?;
+            let model = projected
+                .models
+                .first()
+                .ok_or_else(|| anyhow::anyhow!("missing selected model"))?;
+            let actual = serde_json::to_value(&model.compatibility)?;
+            for (field, expected) in compatibility
+                .as_object()
+                .ok_or_else(|| anyhow::anyhow!("missing fixture compatibility"))?
+            {
+                assert_eq!(actual[protocol][field], *expected);
+            }
+            for other in ["chat_completions", "messages", "responses"] {
+                if other != protocol {
+                    assert!(
+                        actual
+                            .get(other)
+                            .and_then(Value::as_object)
+                            .is_none_or(|fields| {
+                                !fields.values().any(|value| value == &json!(true))
+                            })
+                    );
+                }
+            }
+        }
+        Ok(())
     }
 
     #[test]
@@ -726,6 +837,10 @@ mod tests {
 }
 
 #[cfg(test)]
+#[path = "tests_native_media.rs"]
+mod native_media_tests;
+
+#[cfg(test)]
 mod auth_tests {
     use super::*;
     use registry_json as serde_json;
@@ -795,6 +910,51 @@ pub(crate) fn validate_generation(
 ) -> crate::gateway::error::Result<()> {
     validate_target(target)?;
     let Some(selected) = &target.registry else {
+        // Hand-written capability lists remain positive observations, not
+        // general denylists. Explicit native dialects still need positive media
+        // support: an opaque file ID proves file input, never image input.
+        let native_media_contract = match &target.api_protocol {
+            ApiProtocol::ChatCompletions => {
+                target.compatibility.chat_completions.file_format
+                    == bitrouter_ai::types::ChatFileFormat::DeepseekFlat
+                    || target
+                        .compatibility
+                        .chat_completions
+                        .supports_prefix_completion
+            }
+            ApiProtocol::Messages => {
+                target.compatibility.messages.unsigned_thinking
+                    || target.compatibility.messages.deferred_tool_loading
+            }
+            ApiProtocol::Responses => {
+                target.compatibility.responses.stateless
+                    || target.compatibility.responses.client_tool_search
+            }
+            _ => false,
+        };
+        if native_media_contract
+            && crate::gateway::model::capabilities::required_capabilities(prompt)
+                .iter()
+                .any(|capability| {
+                    matches!(
+                        capability,
+                        bitrouter_ai::types::Capability::ImageInput
+                            | bitrouter_ai::types::Capability::FileInput
+                    ) && !target.model_constraints.capabilities.contains(capability)
+                })
+        {
+            use bitrouter_protocol::conversion_report::{
+                ConversionEffect, ConversionLocation, ConversionReason, ConversionReport,
+            };
+            let mut report = ConversionReport::default();
+            report.push_projection(
+                &target.api_protocol,
+                ConversionLocation::GenerationOptions,
+                ConversionReason::InputContentUnrepresentable,
+                ConversionEffect::TaskSemantics,
+            );
+            return Err(crate::gateway::error::BitrouterError::Incompatible { report });
+        }
         return Ok(());
     };
     let invalid = || {

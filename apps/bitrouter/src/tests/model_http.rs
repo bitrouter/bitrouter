@@ -87,6 +87,7 @@ fn route(target: &ModelTarget) -> RoutingTarget {
         chat_supports_store: chat.supports_store,
         chat_supports_stream_options: chat.supports_stream_options,
         chat_google_extensions: chat.google_extensions,
+        compatibility: target.compatibility.clone(),
         reasoning_effort: None,
         model_constraints: Default::default(),
         account_label: target.account_label.clone(),

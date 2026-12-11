@@ -87,6 +87,7 @@ async fn retains_signed_reasoning_and_server_tool_pair_without_executing_it() ->
             arguments: "{}".into(),
             server_name: Some("fixture-server".into()),
             dynamic: true,
+            provider_metadata: Default::default(),
         },
         StreamPart::ServerToolResult {
             call_id: "mcp_call".into(),
@@ -95,6 +96,7 @@ async fn retains_signed_reasoning_and_server_tool_pair_without_executing_it() ->
                 value: "read result".into(),
             },
             dynamic: true,
+            provider_metadata: Default::default(),
         },
         StreamPart::Finish {
             reason: FinishReason::Stop,

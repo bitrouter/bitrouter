@@ -82,7 +82,7 @@ impl StreamInterest {
             StreamPart::TextDelta { .. } => Self::TEXT_DELTA,
             StreamPart::ReasoningDelta { .. } => Self::REASONING_DELTA,
             StreamPart::ToolCallDelta { .. } => Self::TOOL_CALL_DELTA,
-            StreamPart::Usage { .. } => Self::USAGE,
+            StreamPart::Usage { .. } | StreamPart::UsageUnavailable => Self::USAGE,
             // Block-lifecycle markers carry no text and gate no hook — a hook
             // interested in `TextDelta` / `ReasoningDelta` (e.g. the guardrail
             // matcher) acts on the deltas themselves; the start/end frames pass
@@ -374,8 +374,10 @@ fn optional_rate(rate: Option<f64>) -> Option<Option<f64>> {
 }
 
 /// Accumulates token usage seen across a stream. With complete route pricing,
-/// the highest-cost cumulative snapshot wins; without usable pricing, the last
-/// snapshot wins. Provider usage frames are cumulative totals, never deltas.
+/// the highest-cost eligible cumulative snapshot wins; without usable pricing,
+/// the last snapshot wins. Chat snapshots without an observed cache split cannot
+/// outrank a later qualified split by treating unknown cache usage as zero.
+/// Provider usage frames are cumulative totals, never deltas.
 ///
 /// Also tracks the character count of observed text and reasoning deltas.
 /// When a stream ends before an upstream usage frame arrives, these counts
@@ -389,6 +391,7 @@ fn optional_rate(rate: Option<f64>) -> Option<Option<f64>> {
 pub struct UsageAccumulator {
     usage: Usage,
     seen: bool,
+    unavailable: bool,
     pricing: Option<UsagePricing>,
     priced_winner: Option<(num_rational::BigRational, Usage)>,
     every_snapshot_priced: bool,
@@ -426,12 +429,24 @@ impl UsageAccumulator {
     /// are counted (chars) into the disconnect-time estimate.
     pub fn observe(&mut self, part: &StreamPart) {
         match part {
+            StreamPart::UsageUnavailable => {
+                self.unavailable = true;
+                self.usage = Usage::default();
+                self.seen = false;
+                self.priced_winner = None;
+            }
             StreamPart::Usage { usage }
             | StreamPart::ResponseCompleted {
                 usage: Some(usage), ..
             } => {
+                if self.unavailable {
+                    return;
+                }
                 self.usage = usage.clone();
                 self.seen = true;
+                if !Self::cache_pricing_eligible(usage) {
+                    return;
+                }
                 match self
                     .pricing
                     .as_ref()
@@ -456,18 +471,46 @@ impl UsageAccumulator {
         }
     }
 
+    /// Missing Chat cache counters are not an observed zero for comparing
+    /// cumulative prices. Explicit zero and uniquely derived read counts both
+    /// qualify. Other wire shapes and legacy observations keep their policy.
+    fn cache_pricing_eligible(usage: &Usage) -> bool {
+        let Some(raw) = usage.raw.as_deref() else {
+            return true;
+        };
+        if [
+            "prompt_tokens",
+            "completion_tokens",
+            "prompt_tokens_details",
+            "prompt_cache_hit_tokens",
+            "prompt_cache_miss_tokens",
+        ]
+        .iter()
+        .any(|key| raw.get(*key).is_some())
+        {
+            return bitrouter_protocol::protocol::usage::chat_input(raw)
+                .is_some_and(|input| input.cache_read.is_some());
+        }
+        true
+    }
+
     /// The accumulated usage, if any `Usage` part was seen.
     pub fn finalized(&self) -> Option<Usage> {
-        if !self.seen {
+        if !self.seen || self.unavailable {
             return None;
         }
         if self.pricing.is_some()
+            && Self::cache_pricing_eligible(&self.usage)
             && self.every_snapshot_priced
             && let Some((_, usage)) = &self.priced_winner
         {
             return Some(usage.clone());
         }
         Some(self.usage.clone())
+    }
+
+    pub(crate) fn final_unavailable(&self) -> bool {
+        self.unavailable
     }
 
     /// Estimated output-token count from accumulated delta text, for the
@@ -529,7 +572,7 @@ impl StreamProcessor {
         self.ctx.parts_emitted += 1;
 
         let current = match part {
-            StreamPart::Usage { .. } => Vec::new(),
+            StreamPart::Usage { .. } | StreamPart::UsageUnavailable => Vec::new(),
             StreamPart::Finish { reason } => {
                 let mut parts = Vec::new();
                 if let Some(usage) = self.ctx.accumulated_usage.finalized() {
@@ -639,7 +682,23 @@ impl StreamProcessor {
             }
         };
         let mut estimator_used = false;
-        if let Some(usage) = self.ctx.accumulated_usage.finalized() {
+        if self.ctx.accumulated_usage.unavailable
+            || matches!(
+                &outcome,
+                StreamOutcome::UpstreamError(
+                    crate::gateway::error::BitrouterError::UpstreamInvalidUsage { .. }
+                ) | StreamOutcome::Aborted(
+                    crate::gateway::error::BitrouterError::UpstreamInvalidUsage { .. }
+                )
+            )
+        {
+            // Invalid usage is not an unrelated content failure. No earlier
+            // snapshot or estimator can become the final accounting truth.
+            self.ctx.final_usage = None;
+            self.ctx
+                .accumulated_usage
+                .observe(&StreamPart::UsageUnavailable);
+        } else if let Some(usage) = self.ctx.accumulated_usage.finalized() {
             if usage == Usage::default()
                 && matches!(
                     outcome,
@@ -778,6 +837,177 @@ mod tests {
             },
             context_tiers: Vec::new(),
         }
+    }
+
+    fn reported_chat_usage(raw: serde_json::Value) -> Result<Usage> {
+        bitrouter_protocol::protocol::chat_completions::parse_usage(&raw).ok_or_else(|| {
+            BitrouterError::UpstreamInvalidResponse {
+                message: "invalid synthetic Chat usage fixture".into(),
+                usage: None,
+            }
+        })
+    }
+
+    fn cache_discount_pricing() -> UsagePricing {
+        let mut pricing = asymmetric_pricing();
+        pricing.base.input_micro_usd_per_token = Some(10.0);
+        pricing.base.output_micro_usd_per_token = Some(1.0);
+        pricing.base.cache_read_micro_usd_per_token = Some(0.1);
+        pricing
+    }
+
+    #[tokio::test]
+    async fn late_chat_cache_split_supersedes_an_unqualified_priced_snapshot() -> Result<()> {
+        let initial = reported_chat_usage(serde_json::json!({
+            "prompt_tokens":10,"completion_tokens":1
+        }))?;
+        let final_usage = reported_chat_usage(serde_json::json!({
+            "prompt_tokens":10,"completion_tokens":2,
+            "prompt_cache_hit_tokens":9,"prompt_cache_miss_tokens":1
+        }))?;
+        let pricing = cache_discount_pricing();
+        assert!(pricing.nominal_cost(&initial) > pricing.nominal_cost(&final_usage));
+        let mut context = timed_stream_context();
+        context.accumulated_usage.set_pricing(Some(pricing));
+        let mut processor = StreamProcessor::new(Vec::new(), Vec::new(), context);
+        for usage in [initial, final_usage.clone()] {
+            assert!(
+                processor
+                    .process_part(StreamPart::Usage { usage })
+                    .await?
+                    .is_empty()
+            );
+        }
+        assert_eq!(
+            processor
+                .process_part(StreamPart::Finish {
+                    reason: FinishReason::Stop,
+                })
+                .await?,
+            vec![
+                StreamPart::Usage {
+                    usage: final_usage.clone(),
+                },
+                StreamPart::Finish {
+                    reason: FinishReason::Stop,
+                },
+            ]
+        );
+        assert_eq!(
+            processor.finish(StreamOutcome::Completed).await.final_usage,
+            Some(final_usage)
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn chat_priced_candidates_distinguish_missing_zero_and_derived_cache_read() -> Result<()> {
+        for (raw, eligible) in [
+            (
+                serde_json::json!({"prompt_tokens":10,"completion_tokens":2}),
+                false,
+            ),
+            (
+                serde_json::json!({"prompt_tokens":10,"completion_tokens":2,
+                    "prompt_tokens_details":{"cached_tokens":0}}),
+                true,
+            ),
+            (
+                serde_json::json!({"prompt_tokens":10,"completion_tokens":2,
+                    "prompt_cache_miss_tokens":2}),
+                true,
+            ),
+        ] {
+            let usage = reported_chat_usage(raw)?;
+            let mut accumulator = UsageAccumulator::default();
+            accumulator.set_pricing(Some(cache_discount_pricing()));
+            accumulator.observe(&StreamPart::Usage {
+                usage: usage.clone(),
+            });
+            assert_eq!(accumulator.priced_winner.is_some(), eligible);
+            assert_eq!(accumulator.finalized(), Some(usage));
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn an_unknown_final_chat_split_cannot_publish_an_older_priced_snapshot() -> Result<()> {
+        let first = reported_chat_usage(serde_json::json!({
+            "prompt_tokens":10,"completion_tokens":1,
+            "prompt_tokens_details":{"cached_tokens":0}
+        }))?;
+        let last = reported_chat_usage(serde_json::json!({
+            "prompt_tokens":12,"completion_tokens":2
+        }))?;
+        let mut pricing = cache_discount_pricing();
+        pricing.context_tiers.push(UsagePricingTier {
+            above_input_tokens: 10,
+            bracket: UsagePricingBracket {
+                input_micro_usd_per_token: Some(0.1),
+                output_micro_usd_per_token: Some(0.1),
+                ..Default::default()
+            },
+        });
+        assert!(pricing.nominal_cost(&first) > pricing.nominal_cost(&last));
+        let mut accumulator = UsageAccumulator::default();
+        accumulator.set_pricing(Some(pricing));
+        for usage in [first, last.clone()] {
+            accumulator.observe(&StreamPart::Usage { usage });
+        }
+        assert_eq!(accumulator.finalized(), Some(last));
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn unavailable_final_usage_clears_priced_winner_and_disables_only_its_estimate()
+    -> Result<()> {
+        let mut ctx = timed_stream_context();
+        ctx.accumulated_usage
+            .set_pricing(Some(asymmetric_pricing()));
+        let mut processor = StreamProcessor::new(Vec::new(), Vec::new(), ctx);
+        processor
+            .process_part(StreamPart::Usage {
+                usage: usage(1000, 5),
+            })
+            .await?;
+        ensure_no_parts(processor.process_part(StreamPart::UsageUnavailable).await?);
+        processor
+            .process_part(StreamPart::Usage {
+                usage: usage(2000, 9),
+            })
+            .await?;
+        processor
+            .process_part(StreamPart::TextDelta {
+                text: "more output".into(),
+            })
+            .await?;
+        let final_ctx = processor.finish(StreamOutcome::Completed).await;
+        assert!(final_ctx.final_usage.is_none());
+        assert!(final_ctx.accumulated_usage.finalized().is_none());
+        assert!(final_ctx.accumulated_usage.priced_winner.is_none());
+
+        let mut legacy = StreamProcessor::new(Vec::new(), Vec::new(), timed_stream_context());
+        legacy
+            .process_part(StreamPart::TextDelta {
+                text: "more output".into(),
+            })
+            .await?;
+        assert!(
+            legacy
+                .finish(StreamOutcome::Completed)
+                .await
+                .final_usage
+                .as_ref()
+                .is_some_and(|usage| usage.origin == bitrouter_ai::types::UsageOrigin::Estimated)
+        );
+        Ok(())
+    }
+
+    fn ensure_no_parts(parts: Vec<StreamPart>) {
+        assert!(
+            parts.is_empty(),
+            "availability is not a provider quantity or client event"
+        );
     }
 
     #[test]

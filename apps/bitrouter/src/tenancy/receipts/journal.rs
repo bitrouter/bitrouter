@@ -752,7 +752,7 @@ impl AttemptPermit {
         original: &serde_json::Value,
     ) -> Result<(), Error> {
         self.edit(|entry| {
-            entry.evidence.observe(protocol, original);
+            entry.evidence.observe_frame(protocol, source, original);
             Ok(())
         })?;
         let mut state = self.journal.lock()?;
@@ -773,6 +773,15 @@ impl AttemptPermit {
             .usage_evidence
             .observe(&id, protocol, source, original);
         Ok(())
+    }
+
+    /// Retain original facts but invalidate final normalized usage after an
+    /// explicit usage validation failure (not an unrelated content failure).
+    pub(crate) fn invalidate_usage(&mut self) -> Result<(), Error> {
+        self.edit(|entry| {
+            entry.evidence.invalidate_usage();
+            Ok(())
+        })
     }
 
     /// Record a finish read from an original provider payload. A validated

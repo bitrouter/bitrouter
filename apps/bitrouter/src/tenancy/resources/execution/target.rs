@@ -3,7 +3,7 @@
 use crate::config::model::ReasoningEffortConfig;
 use crate::inference_contract::evidence::NativeRouteConstraints;
 use anyhow::{Result, ensure};
-use bitrouter_ai::types::{ApiProtocol, ChatTokenLimitField};
+use bitrouter_ai::types::{ApiProtocol, ChatTokenLimitField, ModelCompatibility};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -27,6 +27,8 @@ struct Target {
     model: String,
     api_base: String,
     protocol: ApiProtocol,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    compatibility: Option<ModelCompatibility>,
     account: Option<String>,
     auth_scheme: AuthScheme,
     chat_token_limit_field: Option<ChatTokenLimitField>,
@@ -54,6 +56,8 @@ struct Projection<'a> {
     model: &'a str,
     api_base: &'a str,
     protocol: &'a ApiProtocol,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    compatibility: Option<&'a ModelCompatibility>,
     account: &'a Option<String>,
     auth_scheme: &'a AuthScheme,
     chat_token_limit_field: &'a Option<ChatTokenLimitField>,
@@ -84,6 +88,7 @@ pub(super) fn project(target: &RoutingTarget) -> Result<Vec<u8>> {
         api_base,
         api_key,
         api_protocol,
+        compatibility,
         chat_token_limit_field,
         chat_supports_store,
         chat_supports_stream_options,
@@ -126,6 +131,8 @@ pub(super) fn project(target: &RoutingTarget) -> Result<Vec<u8>> {
             model: service_id,
             api_base,
             protocol: api_protocol,
+            compatibility: (compatibility != &ModelCompatibility::default())
+                .then_some(compatibility),
             account: account_label,
             auth_scheme,
             chat_token_limit_field,
@@ -197,6 +204,7 @@ pub(super) fn decode(value: Value) -> Result<(RoutingTarget, Vec<u8>)> {
         api_base: decoded.api_base,
         api_key: String::new(),
         api_protocol: decoded.protocol,
+        compatibility: decoded.compatibility.unwrap_or_default(),
         chat_token_limit_field: decoded.chat_token_limit_field,
         chat_supports_store: decoded.chat_supports_store,
         chat_supports_stream_options: decoded.chat_supports_stream_options,

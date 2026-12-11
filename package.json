@@ -13,7 +13,7 @@
     "release:guard-installers": "bun helpers/dist-helper/packaging/guard-installers.mjs",
     "test:repository": "bun specs/repository/check.ts",
     "test:behavior": "vitest run --config specs/behavior/vitest.config.ts",
-    "test:behavior:live": "vitest run --config specs/behavior/vitest.live.config.ts",
+    "test:behavior:live": "bun specs/behavior/streaming-tool-loop/run-live.ts",
     "install:claude-native": "bun node_modules/@anthropic-ai/claude-code/install.cjs"
   },
   "devDependencies": {

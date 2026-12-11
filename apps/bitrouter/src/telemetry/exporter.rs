@@ -1663,6 +1663,7 @@ pub(crate) mod hop_tests {
             chat_supports_store: None,
             chat_supports_stream_options: None,
             chat_google_extensions: false,
+            compatibility: Default::default(),
             reasoning_effort: None,
             model_constraints: Default::default(),
             account_label: Some("primary".to_string()),
@@ -3609,6 +3610,7 @@ pub(crate) mod hop_tests {
             .ok_or("expected generation fixture")?
             .messages
             .push(Message {
+                prefix: None,
                 role: Role::Assistant,
                 content: vec![signed.clone()],
             });

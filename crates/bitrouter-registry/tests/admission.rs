@@ -264,11 +264,84 @@ fn known_compatibility_types_are_validated_but_future_profiles_remain_open()
 -> Result<(), RegistryError> {
     let mut value = minimal();
     let mut p = provider();
-    p["models"] = json!([{"provider_model_id":"native","status":"active","interfaces":[{"protocol":"chat_completions","operation":"generation","compatibility":{"supports_store":"invalid"}}]}]);
+    p["models"] = json!([{"provider_model_id":"native","status":"active","interfaces":[{"protocol":"chat_completions","operation":"generation"}]}]);
     value["data"]["providers"] = json!([p]);
-    assert!(Document::from_value(value.clone(), &ReaderPolicy::default()).is_err());
+    for (protocol, field) in [
+        ("chat_completions", "supports_store"),
+        ("chat_completions", "supports_prefix_completion"),
+        ("messages", "unsigned_thinking"),
+        ("messages", "deferred_tool_loading"),
+        ("responses", "stateless"),
+        ("responses", "client_tool_search"),
+    ] {
+        value["data"]["providers"][0]["models"][0]["interfaces"][0]["protocol"] = json!(protocol);
+        value["data"]["providers"][0]["models"][0]["interfaces"][0]["compatibility"] =
+            json!({field: "invalid"});
+        assert!(Document::from_value(value.clone(), &ReaderPolicy::default()).is_err());
+        value["data"]["providers"][0]["models"][0]["interfaces"][0]["compatibility"] =
+            json!({field: false});
+        Document::from_value(value.clone(), &ReaderPolicy::default())?;
+    }
+    value["data"]["providers"][0]["models"][0]["interfaces"][0]["compatibility"] =
+        json!({"supports_prefix_completion": "invalid"});
     value["data"]["providers"][0]["models"][0]["interfaces"][0]["protocol_profile"] =
         json!("future");
     Document::from_value(value, &ReaderPolicy::default())?;
+    Ok(())
+}
+
+#[test]
+fn execution_compatibility_features_require_scoped_guards() -> Result<(), RegistryError> {
+    for (protocol, field, enabled, feature) in [
+        (
+            "chat_completions",
+            "supports_prefix_completion",
+            json!(true),
+            "chat_completions.prefix_completion.v1",
+        ),
+        (
+            "chat_completions",
+            "file_format",
+            json!("deepseek_flat"),
+            "chat_completions.file_format.v1",
+        ),
+        (
+            "messages",
+            "unsigned_thinking",
+            json!(true),
+            "messages.unsigned_thinking.v1",
+        ),
+        (
+            "messages",
+            "deferred_tool_loading",
+            json!(true),
+            "messages.deferred_tool_loading.v1",
+        ),
+        (
+            "responses",
+            "stateless",
+            json!(true),
+            "responses.stateless.v1",
+        ),
+        (
+            "responses",
+            "client_tool_search",
+            json!(true),
+            "responses.client_tool_search.v1",
+        ),
+    ] {
+        let mut value = minimal();
+        let mut p = provider();
+        p["models"] = json!([{"provider_model_id":"native","status":"active","interfaces":[{"protocol":protocol,"operation":"generation","compatibility":{field:enabled}}]}]);
+        value["data"]["providers"] = json!([p]);
+        assert!(Document::from_value(value.clone(), &ReaderPolicy::default()).is_err());
+        let interface = &mut value["data"]["providers"][0]["models"][0]["interfaces"][0];
+        interface["requires"] = json!([feature]);
+        let mut earlier = ReaderPolicy::default();
+        earlier.features.remove(feature);
+        assert!(!earlier.supports(interface));
+        assert!(ReaderPolicy::default().supports(interface));
+        Document::from_value(value, &ReaderPolicy::default())?;
+    }
     Ok(())
 }

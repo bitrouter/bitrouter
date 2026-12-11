@@ -13,6 +13,10 @@ Vendor references: [Responses and Chat file inputs](https://developers.openai.co
 [Messages PDF support](https://platform.claude.com/docs/en/build-with-claude/pdf-support),
 [Messages Files API](https://platform.claude.com/docs/en/build-with-claude/files)
 and [Messages citations](https://platform.claude.com/docs/en/build-with-claude/citations).
+DeepSeek-specific grammar and image positions follow
+[Vision](https://api-docs.deepseek.com/guides/vision/),
+[Responses](https://api-docs.deepseek.com/guides/responses_api) and
+[file parsing](https://api-docs.deepseek.com/guides/document_parsing/).
 
 ## Canonical file part
 
@@ -32,9 +36,72 @@ when a route is chosen ([capability projection](../../../apps/bitrouter/src/gate
 | Plain-text document | — | — | `document` `source.type: text` |
 | Document name | `file.filename` | `input_file.filename` | `document` `title` |
 | Provider file reference in message content | `file.file_id` | `input_file.file_id`, `input_image.file_id` | `document`/`image` `source.type: file` |
-| Provider file reference in tool output | — | `function_call_output` `input_file`/`input_image` `file_id` | — |
+| Provider file reference in tool output | DeepSeek flat `file_id` | `function_call_output`/`custom_tool_call_output` `input_file`/`input_image` `file_id` | image `source.type: file` |
 
 A Messages `source.type: content` document is refused.
+
+Chat also accepts DeepSeek's **flat** file block,
+`{"type":"file","file_id":"..."}` or
+`{"type":"file","file_data":"data:...;base64,...","filename":"..."}`.
+OpenAI's existing nested `{"type":"file","file":{...}}` remains accepted.
+Exactly one envelope and one payload are required. Mixed flat/nested envelopes
+are refused even when they agree, as are multiple payload keys (including an
+explicit null alternate), missing/empty IDs, non-string filenames, and
+non-data-URL `file_data`. A parser never selects one conflicting form.
+
+### Image content and positions
+
+- Chat `image_url.url` and Responses `input_image.image_url` carry an
+  HTTP(S) URL or inline base64 image data URL. Chat's actual block is
+  `{"type":"image_url","image_url":{"url":"..."}}`.
+- Chat `image_url.detail` and Responses `input_image.detail` retain `auto`, `low`,
+  `high` or `original`. The latter is DeepSeek's original-resolution hint.
+  Invalid detail values are refused. Detail survives URL/inline tool-result
+  conversion between Chat and Responses. A target with no detail slot is
+  excluded rather than silently dropping it. DeepSeek ignores detail on
+  Responses `file_id` images; existing tool-output reference serialization stays
+  unchanged.
+- Known Chat images are accepted in user, system/developer and tool content;
+  Responses images in user/system/developer messages and
+  `function_call_output` / `custom_tool_call_output`; Messages images in user
+  messages and `tool_result` content. Assistant image inputs are refused.
+  Messages user/tool-result image sources support `base64`, `url` and `file`.
+  Conflicting source payload keys are refused.
+- `Prompt.system` remains text-only. A Chat request with multimodal
+  system/developer content retains its system messages as ordered
+  instruction-role `Message` entries, visible to request checks, capability
+  projection and file-reference detection. Chat/Responses retain developer
+  separately from system; no caller metadata can alter roles.
+- An opaque Chat `file_id` gives no image/document type proof. It remains
+  `application/octet-stream`, requires `file_input`, and may be represented in
+  system/developer content only for explicit `deepseek_flat` targets. The
+  selected provider resolves the bytes and their actual semantics. The gateway
+  never claims to validate the referenced image's contents.
+
+The selected target explicitly declares
+`compatibility.chat_completions.file_format` as `openai_nested` (default) or
+`deepseek_flat`. The pure codec exposes
+`ChatCompletionsAdapter::render_request_with_compatibility`; its corresponding
+admission uses the same grammar. No provider hostname or provider-name guess
+selects a file shape. The DeepSeek grammar retains flat files, named inline
+images and image file references, including supported tool-result positions.
+The default OpenAI grammar retains its nested files and still refuses
+unrepresentable system images/image references/tool-result references.
+
+These codec rules do not prove model capability: known image parts still require
+`image_input`. Models such as DeepSeek Pro that do not truly process images are
+not promoted to image-capable because an API accepts a placeholder.
+
+### Request bounds
+
+Ordinary `/v1/chat/completions`, `/v1/responses` and `/v1/messages` requests have a
+bounded **48 MiB** body limit, including encoded base64. Other routes, including
+MCP, Decisions and tenant operations, retain their existing **16 MiB** ceiling.
+There is no global unbounded body limit and no new size tunable. Provider-specific
+image count, decoded-byte, pixel and download limits remain provider-enforced;
+the gateway does not download remote images, inspect their formats or resolve
+file IDs. File-backed input is an alternative for requests larger than the
+inline ingress ceiling, not a gateway upload endpoint.
 
 Media types the wire does not carry are recorded as follows:
 
@@ -54,12 +121,12 @@ The following are refused before any upstream attempt with HTTP 400
   - an image source other than `base64` with `data`, `url` with `url`, or
     `file` with `file_id`
   - a document source other than those or `text` with `data`
-  - an image other than `base64` or `url` inside `tool_result`
+  - an image source other than `base64`, `url` or `file` inside `tool_result`
   - a document inside `tool_result`
   - a document carrying `context`, `citations` or a non-string `title`
   - a file in system content
 - **Chat ingress:**
-  - a file in system or developer content
+  - a known non-image inline file in system or developer content
   - a `file` part with neither `file_data` nor `file_id`
   - a `file` part carrying both `file_id` and `file_data`
 - **Responses ingress:**
@@ -98,10 +165,15 @@ types its file or document form.
   file from Generate Content refuses projection to another protocol.
 - **Provider file references:** a reference renders as `file_id` on Chat and
   Responses targets and as a `file` source on Messages targets. It is refused:
-  - on Chat targets for an image or audio reference, since Chat images and audio
-    have no `file_id` form
-  - in Chat and Messages tool results
+  - on default OpenAI Chat targets for an image or audio reference, since their
+    image/audio forms have no `file_id`
+  - in default OpenAI Chat tool results
+  - in Messages tool results for a non-image reference
   - on Generate Content targets
+
+DeepSeek flat Chat targets accept provider references as flat `file` parts.
+Messages image references in tool results render as `image.source.type: file`.
+Every such position participates in the same account-affinity/no-fallback rule.
 
 ## Provider file references
 
@@ -185,6 +257,14 @@ rules 1 and 4. That needs its own admission review.
 - **Rollback** restores each earlier outcome.
 - No persisted state changes. A canonical reference payload is a new serialized
   form and leaves existing trajectory digests unchanged.
+- Optional filename/image-hint metadata on canonical tool media omit empty
+  values when serialized. Existing Responses tool-output `FileId` references
+  keep their representation; no historical trajectory or receipt is rewritten.
+  Trajectory tool-media commitments add only optional filename/detail fields:
+  old admitted media with neither attribute retains its exact prior encoding;
+  newly accepted semantic attributes change the commitment when present.
+  Responses causal continuation proofs remain unqualified for multimodal tool
+  results and file content rather than authorizing a replay with missing media.
 
 ## Verification
 
@@ -206,3 +286,9 @@ rules 1 and 4. That needs its own admission review.
   cover `failover` order and `balance` refusal.
 - The [pipeline tests](../../../apps/bitrouter/src/gateway/pipeline/tests.rs)
   cover cross-provider refusal and the absence of fallback.
+- [DeepSeek media and usage codec tests](../../../crates/bitrouter-protocol/tests/deepseek_media_usage.rs)
+  cover both Chat file envelopes, target-native rendering, system visibility,
+  URL/inline image detail, all three Messages image sources, Responses message
+  and tool-output positions, malformed/conflicting payloads and assistant-image
+  rejection. These are deterministic local tests, not live provider acceptance
+  claims.

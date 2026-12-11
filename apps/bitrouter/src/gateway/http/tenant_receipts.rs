@@ -2,7 +2,7 @@
 use crate::{
     gateway::{
         error::{BitrouterError, Result},
-        model::protocol::{StreamEncoder, tenant_adapter_for},
+        model::protocol::StreamEncoder,
         pipeline::execution::{DeliveryPermit, Pipeline, PreparedPipelineStream},
     },
     tenancy::{
@@ -101,8 +101,15 @@ pub(super) fn stream(
     inbound: ApiProtocol,
     request_id: String,
 ) -> Result<Response> {
-    let adapter = tenant_adapter_for(&inbound).ok_or(BitrouterError::UpstreamUnavailable)?;
+    let adapter = super::response_adapter(
+        &inbound,
+        prepared.messages_dialect,
+        prepared.responses_stateless,
+    )
+    .ok_or(BitrouterError::UpstreamUnavailable)?;
     let mut encoder = adapter.stream_encoder(&request_id, &prepared.model_id);
+    let messages_dialect = prepared.messages_dialect;
+    let responses_stateless = prepared.responses_stateless;
     let model_id = prepared.model_id;
     let mut parts = prepared.parts;
     let receipt = execution.receipt_owner()?.clone();
@@ -148,7 +155,7 @@ pub(super) fn stream(
         while let Some(wire)=receiver.recv().await {
             if let Some(delivery)=wire.delivery && let Err(error)=delivery.deliver().await {
                 // A fresh error encoder retains no accumulated provider output.
-                if let Some(adapter)=tenant_adapter_for(&inbound) {
+                if let Some(adapter)=super::response_adapter(&inbound,messages_dialect,responses_stateless) {
                     let mut encoder=adapter.stream_encoder(&request_id,&model_id);
                     for frame in encoder.encode_stream_error(&error.stream_error()) {
                         let bytes=match frame.to_wire() { Ok(bytes)=>bytes, Err(_)=>{yield Err(std::io::Error::other("terminal error encoding failed"));return;} };

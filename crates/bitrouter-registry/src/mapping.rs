@@ -278,6 +278,12 @@ fn known_metadata_path(path: &[String]) -> bool {
                         | "token_limit_field"
                         | "supports_store"
                         | "supports_stream_options"
+                        | "supports_prefix_completion"
+                        | "file_format"
+                        | "unsigned_thinking"
+                        | "deferred_tool_loading"
+                        | "stateless"
+                        | "client_tool_search"
                 )
         }
         "reasoning_effort" => {
@@ -838,6 +844,26 @@ pub(crate) fn nodes(value: &Value) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn compatibility_mapping_accepts_only_known_execution_fields() -> Result<(), RegistryError> {
+        for field in [
+            "supports_prefix_completion",
+            "file_format",
+            "unsigned_thinking",
+            "deferred_tool_loading",
+            "stateless",
+            "client_tool_search",
+        ] {
+            assert_eq!(
+                domain(&format!("/interfaces/0/compatibility/{field}"))?,
+                "metadata"
+            );
+        }
+        assert!(domain("/interfaces/0/compatibility/arbitrary").is_err());
+        assert!(domain("/interfaces/0/compatibility/stateless/nested").is_err());
+        Ok(())
+    }
 
     #[test]
     fn authority_containers_lifecycle_and_expanded_output_are_fail_closed()

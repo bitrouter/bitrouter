@@ -1,11 +1,12 @@
 //! Ingress must refuse unclassified data before a lossy canonical Prompt exists.
 use crate::gateway::model::error::ModelError;
 use crate::gateway::model::protocol::inbound_adapter_for;
-use bitrouter_ai::types::ApiProtocol;
+use bitrouter_ai::types::{ApiProtocol, ChatCompletionsCompatibility, ChatFileFormat};
 use bitrouter_protocol::conversion_report::{
     ConversionDisposition, ConversionEffect, ConversionLocation, ConversionReason,
     ConversionReport, ConversionStage,
 };
+use bitrouter_protocol::protocol::chat_completions::ChatCompletionsAdapter;
 use serde_json::{Value, json};
 type TestResult = Result<(), Box<dyn std::error::Error + Send + Sync>>;
 fn refused(
@@ -131,22 +132,24 @@ fn nested_tool_result_arrays_cannot_drop_unknown_or_error_media_members() -> Tes
     Ok(())
 }
 #[test]
-fn system_text_slots_cannot_silently_flatten_media() -> TestResult {
-    let cases = [
-        (
-            ApiProtocol::ChatCompletions,
-            json!({"model":"fixture","messages":[{"role":"system","content":[{"type":"text","text":"rules"},{"type":"image_url","image_url":{"url":"https://example.test/image"}}]}]}),
-            ConversionLocation::MessageContent {
-                message: 0,
-                block: 1,
-            },
-        ),
-        (
-            ApiProtocol::Messages,
-            json!({"model":"fixture","max_tokens":8,"system":[{"type":"text","text":"rules"},{"type":"image","source":{"type":"url","url":"https://example.test/image"}}],"messages":[{"role":"user","content":"hi"}]}),
-            ConversionLocation::SystemContent { block: 1 },
-        ),
-    ];
+fn instruction_media_is_preserved_or_refused_without_flattening() -> TestResult {
+    let body = json!({"model":"fixture","messages":[{"role":"system","content":[{"type":"text","text":"rules"},{"type":"image_url","image_url":{"url":"https://example.test/image"}}]}]});
+    let adapter = inbound_adapter_for(&ApiProtocol::ChatCompletions).ok_or("missing adapter")?;
+    let prompt = adapter.parse_request(body.clone())?;
+    let rendered = ChatCompletionsAdapter.render_request_with_compatibility(
+        &prompt,
+        &ChatCompletionsCompatibility {
+            file_format: ChatFileFormat::DeepseekFlat,
+            ..Default::default()
+        },
+    )?;
+    assert_eq!(rendered["messages"], body["messages"]);
+
+    let cases = [(
+        ApiProtocol::Messages,
+        json!({"model":"fixture","max_tokens":8,"system":[{"type":"text","text":"rules"},{"type":"image","source":{"type":"url","url":"https://example.test/image"}}],"messages":[{"role":"user","content":"hi"}]}),
+        ConversionLocation::SystemContent { block: 1 },
+    )];
     for (protocol, body, location) in cases {
         let report = refused(protocol, body)?;
         assert_eq!(report.issues[0].location, location);
