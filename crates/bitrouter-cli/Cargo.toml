@@ -1,0 +1,27 @@
+[package]
+name = "bitrouter-cli"
+description = "Composable native gateway API commands for Rust CLI hosts"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[features]
+default = ["http2"]
+http2 = ["bitrouter-sdk/http2"]
+
+[dependencies]
+bitrouter-ai.workspace = true
+bitrouter-sdk.workspace = true
+clap.workspace = true
+futures.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+axum.workspace = true
+tempfile.workspace = true
+tokio = { workspace = true, features = ["macros", "rt-multi-thread", "net"] }
