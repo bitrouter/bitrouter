@@ -11,7 +11,9 @@ for (const client of ["claude-code", "codex"] as NativeClient[]) {
   const skip = liveClientSkipReason(client);
   test.skipIf(Boolean(skip))(`${client}: live native repair and session followup${skip ? ` [SKIP: ${skip}]` : ""}`, async () => {
     const node = process.env.BITROUTER_TEST_NODE!;
-    const run = await LiveBehaviorRun.start(client === "claude-code" ? "messages" : "responses");
+    const run = await LiveBehaviorRun.start(
+      client === "claude-code" ? "messages" : "responses", false, client,
+    );
     const observer = await observeHttp(Number(new URL(run.endpoint).port));
     try {
       const project = await createRepairProject(run.workspace);
@@ -53,6 +55,9 @@ for (const client of ["claude-code", "codex"] as NativeClient[]) {
       for (const id of evidence.calls.keys())
         expect(evidence.results.has(id), `missing matching native tool result for ${id}`).toBe(true);
       expect(observer.exchanges.every((exchange) => exchange.status === 200)).toBe(true);
+      run.pass({
+        toolCalls: evidence.calls.size, toolResults: evidence.results.size, phases: 2, resumed: true,
+      });
     } finally {
       await closeObserver(observer.server);
       await run.dispose();

@@ -11,6 +11,8 @@ import { readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { liveLedgerFromEnvironment } from "./live-budget";
+import { startLiveProvider } from "./live-provider";
 
 export const CALL_ID = "call_behavior_1";
 export const TOOL_MARKER = "BITROUTER_BEHAVIOR_TOOL_OK";
@@ -122,7 +124,7 @@ function nodeBinary(): string {
   return requiredEnvironment("BITROUTER_TEST_NODE");
 }
 
-function bitrouterBinary(): string {
+export function bitrouterBinary(): string {
   return resolve(
     process.env.BITROUTER_TEST_GATEWAY_BINARY ?? "target/debug/bitrouter",
   );
@@ -221,7 +223,7 @@ class Serving {
 
   static async start(
     root: string,
-    protocol: Protocol,
+    protocol: NativeProtocol,
     model: string,
     providerUrl: string,
     secret: string,
@@ -281,9 +283,15 @@ class Serving {
                   ...(model === LIVE_MODEL ? {
                     capabilities: ["tools", "reasoning", "image_input", "file_input"],
                     compatibility: {
-                    messages: { unsigned_thinking: true, deferred_tool_loading: true },
-                    responses: { stateless: true, client_tool_search: true },
-                  } } : {}),
+                      chat_completions: {
+                        supports_prefix_completion: true, file_format: "deepseek_flat",
+                        supports_store: false, supports_stream_options: true,
+                        token_limit_field: "max_tokens",
+                      },
+                      messages: { unsigned_thinking: true, deferred_tool_loading: true },
+                      responses: { stateless: true, client_tool_search: true },
+                    },
+                  } : {}),
                 }],
               },
             },
@@ -302,6 +310,8 @@ class Serving {
       await waitHealthy(endpoint, core);
       if (!chained)
         return new Serving(endpoint, "local-placeholder", children, endpoint);
+      if (protocol === "chat_completions")
+        throw new Error("two-Core live clients currently require Messages or Responses");
       const { token, deployment } = await provision(
         "http://127.0.0.1:" + control,
         admin,
@@ -821,19 +831,22 @@ export class LiveBehaviorRun {
     readonly endpoint: string,
     readonly agentDir: string,
     readonly workspace: string,
-    readonly inbound: Protocol,
+    readonly inbound: NativeProtocol,
     readonly serving: Serving,
+    private readonly provider: Awaited<ReturnType<typeof startLiveProvider>>,
   ) {}
 
   static async start(
-    inbound: Protocol,
+    inbound: NativeProtocol,
     chained: Chain = false,
+    caseName = `${inbound.replaceAll("_", "-")}-live`,
   ): Promise<LiveBehaviorRun> {
     const apiKey = requiredEnvironment("DEEPSEEK_BEHAVIOR_API_KEY");
     const root = await mkdtemp(join(tmpdir(), "br-live-"));
     const workspace = join(root, "workspace");
     const agentDir = join(root, "pi-agent");
     let serving: Serving | undefined;
+    let provider: Awaited<ReturnType<typeof startLiveProvider>> | undefined;
     try {
       await mkdir(workspace, { recursive: true });
       await mkdir(agentDir, { recursive: true });
@@ -842,20 +855,19 @@ export class LiveBehaviorRun {
         join(workspace, LIVE_INPUT),
         randomBytes(16).toString("hex"),
       );
-      const baseUrl =
-        inbound === "responses"
-          ? "https://api.deepseek.com"
-          : "https://api.deepseek.com/anthropic/v1";
+      provider = await startLiveProvider(
+        inbound, apiKey, liveLedgerFromEnvironment().startCase(caseName, inbound),
+      );
       serving = await Serving.start(
         root,
         inbound,
         LIVE_MODEL,
-        baseUrl,
-        apiKey,
+        provider.url,
+        provider.key,
         chained,
       );
       const endpoint = serving.endpoint;
-      await writeFile(
+      if (inbound !== "chat_completions") await writeFile(
         join(agentDir, "models.json"),
         `${JSON.stringify(
           {
@@ -882,8 +894,10 @@ export class LiveBehaviorRun {
         workspace,
         inbound,
         serving,
+        provider,
       );
     } catch (error) {
+      await provider?.close();
       await serving?.dispose();
       await rm(root, { recursive: true, force: true });
       throw error;
@@ -896,6 +910,8 @@ export class LiveBehaviorRun {
     tools: Array<Record<string, unknown>>;
     stderr: string;
   }> {
+    if (this.inbound === "chat_completions")
+      throw new Error("raw Chat live cases use post(), not the Messages/Responses Pi client");
     const child = spawn(
       nodeBinary(),
       [
@@ -975,6 +991,8 @@ export class LiveBehaviorRun {
   }
 
   async runAiSdk() {
+    if (this.inbound === "chat_completions")
+      throw new Error("raw Chat live cases use post(), not the Messages/Responses SDK client");
     const { streamText, tool, jsonSchema, isStepCount } = await import("ai");
     const { createOpenAI } = await import("@ai-sdk/openai");
     const { createAnthropic } = await import("@ai-sdk/anthropic");
@@ -1051,9 +1069,37 @@ export class LiveBehaviorRun {
     return readFileSync(join(this.workspace, "live-result.txt"), "utf8");
   }
 
+  get limits() { return this.provider.limits; }
+  reservations() { return this.provider.reservations(); }
+
+  /** Both lanes cross the same command-wide paid-provider reservation boundary. */
+  async post(body: object, lane: "direct" | "gateway") {
+    const path = this.inbound === "chat_completions" ? "chat/completions" : this.inbound;
+    return fetch(lane === "direct" ? this.provider.url + this.provider.path : `${this.endpoint}/v1/${path}`, {
+      method: "POST",
+      headers: {
+        authorization: `Bearer ${lane === "direct" ? this.provider.key : this.serving.key}`,
+        "content-type": "application/json",
+        ...(lane === "direct" ? { "x-bitrouter-live-lane": "direct" } : {}),
+        ...(this.inbound === "messages" ? { "anthropic-version": "2023-06-01" } : {}),
+      },
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(60_000),
+    });
+  }
+
+  pass(proof?: Parameters<Awaited<ReturnType<typeof startLiveProvider>>["pass"]>[0]) {
+    this.provider.pass(proof);
+  }
+
   async dispose(): Promise<void> {
-    await this.serving.dispose();
-    await rm(this.root, { recursive: true, force: true });
+    try {
+      // Close/abort the paid boundary before stopping clients or gateway processes.
+      await this.provider.close();
+    } finally {
+      await this.serving.dispose();
+      await rm(this.root, { recursive: true, force: true });
+    }
   }
 }
 

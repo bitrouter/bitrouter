@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import type { Exchange } from "./executions-fixture";
 import { clientSessionId } from "./real-client-evidence";
+import { liveTestSkipReason } from "./live-budget";
 
 export type NativeClient = "claude-code" | "codex";
 const REPOSITORY = fileURLToPath(new URL("../../../", import.meta.url));
@@ -28,6 +29,8 @@ export function clientEntrypoint(client: NativeClient): string {
 }
 
 export function liveClientSkipReason(client: NativeClient): string | undefined {
+  const skip = liveTestSkipReason();
+  if (skip) return skip;
   if (process.env.BITROUTER_BEHAVIOR_REAL_CLIENTS !== "1")
     return "requires explicit BITROUTER_BEHAVIOR_REAL_CLIENTS=1 opt-in";
   if (!("DEEPSEEK_BEHAVIOR_API_KEY" in process.env))

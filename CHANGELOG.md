@@ -23,6 +23,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Bounded DeepSeek live verification.** Optional behavior checks require
+  explicit consent and command-wide request/tool/output reservations. Native
+  three-protocol API comparisons, Chat tools and Prefix cases share a protected
+  provider boundary and sanitized evidence; offline checks do not certify live use.
 - **Native inference body limit.** Ordinary Chat Completions, Messages and
   Responses endpoints accept bounded request bodies up to 48 MiB. MCP, Decisions
   and tenant-service request limits remain unchanged.

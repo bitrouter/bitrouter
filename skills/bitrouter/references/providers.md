@@ -168,6 +168,14 @@ For custom providers, declare compatibility only for verified interfaces.
 An OpenAI-compatible wire alone does not establish prefix, unsigned thinking
 or client tool-search support.
 
+Offline protocol checks are not real-client certification. Before a billable
+acceptance run, obtain approval for the model and a finite, command-wide
+request/output allowance, and use a dedicated test credential rather than the
+production `DEEPSEEK_API_KEY` or a personal client login. Live verification is
+explicitly opt-in and uses synthetic temporary projects; skipped checks remain
+unverified. Output-token reservations are not monetary spend controls, and
+client sandboxing must not be disabled to make a workflow pass.
+
 ## Custom OpenAI-compatible providers
 
 Anything that speaks OpenAI Chat Completions on a known base URL fits here. No registry entry needed.
