@@ -26,7 +26,13 @@ CI checks the candidate tree and summarizes changes from the base, including rem
 
 Workspace release versions are independent from contract versions. When preparing a release, update the workspace requirements, plugin manifests, SDK consumer lockfiles, version-pinned examples and changelog together. Regenerate the configuration schema with `cargo run --locked -p dist-helper -- generate-schema`.
 
+Release PR generation synchronizes the configuration schema and the independent SDK consumer's lockfile on the release branch. Either output changing must be committed, even if the other is unchanged. Refresh path dependency versions with `cargo update --workspace --manifest-path apps/bitrouter/tests/fixtures/sdk_consumer/Cargo.toml`, retaining unrelated registry dependency versions.
+
+Release-plz creates the GitHub release as a draft and derives its prerelease status from SemVer. Only the tag-triggered release workflow publishes that draft, after verifying and uploading the planned public assets; a failed build must not expose an empty published release. This gate does not defer crates.io publication, which remains owned by release-plz.
+
 Use [the product CI workflow](../../.github/workflows/ci.yml) for deterministic checks. The [release PR suite](../../.github/workflows/behavior-live.yml) owns packaging and live upstream tests. Keep the repository check independent of product builds and credentials.
+
+The required release packaging job first tests the independent SDK consumer with `--locked`. An out-of-date nested lockfile fails the release PR before merge, even when ordinary product build jobs are skipped; checks must not regenerate that lockfile to hide a mismatch.
 
 PRs into `main` must be up to date and pass the checks selected for the candidate. The branch rules require repository hygiene, the product CI aggregate, the release package, build and live jobs, CodeQL, and PR metadata checks. Release jobs run on the automation app's release PRs. The Actions event policy permits `pull_request_target` only for the [title and label workflow](../../.github/workflows/pr.yml), which runs trusted code from the default branch.
 
@@ -36,4 +42,4 @@ Release packaging and standalone source archive checks must fail if Cargo exits 
 
 Project ID: `repository`
 
-Coverage: [layout rules](layout.test.ts), [change classification](admission.test.ts) and [documentation independence](publication.test.ts).
+Coverage: [layout rules](layout.test.ts), [change classification](admission.test.ts), [documentation independence](publication.test.ts) and [release gates](release.test.ts).

@@ -58,6 +58,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Select downstream Messages thinking and Responses storage presentation from the
   actual serving target, including fallback and tenant streaming. Stateless
   Responses output does not publish a usable provider-continuation mapping.
+- Keep GitHub releases in draft until verified distribution assets are uploaded,
+  and classify prereleases from their SemVer version.
+- Synchronize the independent SDK consumer lockfile alongside the generated
+  configuration schema when preparing a release PR, including lockfile-only changes.
+- Test the independent SDK consumer with its committed lockfile in the required
+  release PR packaging job, before any release tag or publication.
 
 ## [1.0.0-beta.3](https://github.com/bitrouter/bitrouter/compare/v1.0.0-beta.2...v1.0.0-beta.3)
 
