@@ -69,9 +69,9 @@ async function build() {
       "--profile",
       "ci-service",
       ...(mac
-        ? ["--lib", "--test", "mcp_config_pty"]
+        ? ["--lib", "--test", "mcp_config_pty", "--test", "native_cli"]
         : windows
-          ? ["--lib", "--test", "invocation"]
+          ? ["--lib", "--test", "invocation", "--test", "native_cli"]
           : []),
     ];
   } else if (suite === "bro") {

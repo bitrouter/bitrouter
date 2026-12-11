@@ -2,9 +2,13 @@
 
 `bitrouter-cli` supplies a native API command tree and its complete execution
 path to Rust CLI hosts. It is not an executable, gateway or agent harness.
-Existing `bro` and `bitrouter cloud` commands are unchanged by this crate.
+The `bitrouter` executable uses the shared generation definitions and executor
+for `responses create`, `messages create` and `chat completions create`.
+Existing `bro` and `bitrouter cloud` commands remain unchanged.
 Future `bro` and separately maintained CLI products can compose this library
-without copying command parsing, request construction, SSE rendering or errors.
+without copying request construction, SSE rendering or errors. Hosts may mount
+individual `GenerationCommand` / `ChatCommand` definitions when the complete
+`ApiCommand` tree would collide with an existing host-owned command.
 
 ## Compose a host
 

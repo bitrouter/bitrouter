@@ -15,6 +15,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and I/O, JSON/JSONL/text output and explicit terminal failure handling.
   Existing `bro` harness and Cloud CLI behavior are unchanged; no server loops
   are introduced.
+- `bitrouter responses create`, `bitrouter messages create` and
+  `bitrouter chat completions create`: native gateway calls through the shared
+  CLI library, with endpoint/bearer environment defaults, file/stdin bodies,
+  JSON/JSONL/text output and safe stderr failures. Calls neither load service
+  configuration nor start a local daemon. Existing `models`, Control contexts,
+  BRO, Cloud commands and installation behavior remain unchanged.
 
 ## [1.0.0-beta.3](https://github.com/bitrouter/bitrouter/compare/v1.0.0-beta.2...v1.0.0-beta.3)
 
