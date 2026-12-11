@@ -114,7 +114,7 @@ jobs:
             --repo-url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" --output json)"
           echo "pr=$(jq -c '.prs[0] // empty' <<< "$result")" >> "$GITHUB_OUTPUT"
 
-      - name: Bump schema $id to match release version
+      - name: Refresh schema and consumer lockfiles for release
         if: steps.release-plz.outputs.pr != '' && steps.release-plz.outputs.pr != 'null'
         env:
           GH_TOKEN: ${{ steps.generate-token.outputs.token }}
@@ -125,10 +125,19 @@ jobs:
           git fetch origin "$branch"
           git checkout "$branch"
           cargo run -p dist-helper -- generate-schema
-          git diff --quiet dist/schema/ && exit 0
+          for manifest in \
+            apps/bitrouter/tests/fixtures/sdk_consumer/Cargo.toml \
+            crates/bitrouter-cli/tests/consumer/Cargo.toml; do
+            cargo update --manifest-path "$manifest" --workspace
+          done
+          git diff --quiet -- dist/schema/ \
+            apps/bitrouter/tests/fixtures/sdk_consumer/Cargo.lock \
+            crates/bitrouter-cli/tests/consumer/Cargo.lock && exit 0
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add dist/schema/bitrouter.config.schema.json
-          git commit -m "chore: update config schema \$id for release"
+          git add dist/schema/bitrouter.config.schema.json \
+            apps/bitrouter/tests/fixtures/sdk_consumer/Cargo.lock \
+            crates/bitrouter-cli/tests/consumer/Cargo.lock
+          GIT_EDITOR=true git commit -m "chore: refresh release schema and consumer locks"
           git remote set-url origin "https://x-access-token:${GH_TOKEN}@github.com/${{ github.repository }}.git"
           git push origin "$branch"
