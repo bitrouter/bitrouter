@@ -70,7 +70,18 @@ pub struct ReaderPolicy {
 impl Default for ReaderPolicy {
     fn default() -> Self {
         Self {
-            features: ["pricing.metered.v1".into()].into(),
+            features: [
+                "pricing.metered.v1",
+                "chat_completions.prefix_completion.v1",
+                "chat_completions.file_format.v1",
+                "messages.unsigned_thinking.v1",
+                "messages.deferred_tool_loading.v1",
+                "responses.stateless.v1",
+                "responses.client_tool_search.v1",
+            ]
+            .into_iter()
+            .map(str::to_owned)
+            .collect(),
         }
     }
 }
@@ -523,6 +534,7 @@ fn validate_semantics(value: &Value) -> Result<(), RegistryError> {
                     &format!("{at}/rate_limits"),
                 )?;
                 check_https(interface, "base_url", &at)?;
+                validate_interface_features(interface, &at)?;
                 if !interfaces.insert(interface_key(interface)) {
                     return Err(RegistryError::invalid(
                         &at,
@@ -566,6 +578,67 @@ fn validate_semantics(value: &Value) -> Result<(), RegistryError> {
                     validate_price(price, &at)?;
                 }
             }
+        }
+    }
+    Ok(())
+}
+
+fn validate_interface_features(interface: &Value, path: &str) -> Result<(), RegistryError> {
+    if !matches!(
+        interface["protocol_profile"].as_str(),
+        None | Some("default")
+    ) {
+        return Ok(());
+    }
+    let protocol = interface["protocol"].as_str().unwrap_or_default();
+    for (wire, field, enabled, feature) in [
+        (
+            "chat_completions",
+            "supports_prefix_completion",
+            Value::Bool(true),
+            "chat_completions.prefix_completion.v1",
+        ),
+        (
+            "chat_completions",
+            "file_format",
+            Value::String("deepseek_flat".into()),
+            "chat_completions.file_format.v1",
+        ),
+        (
+            "messages",
+            "unsigned_thinking",
+            Value::Bool(true),
+            "messages.unsigned_thinking.v1",
+        ),
+        (
+            "messages",
+            "deferred_tool_loading",
+            Value::Bool(true),
+            "messages.deferred_tool_loading.v1",
+        ),
+        (
+            "responses",
+            "stateless",
+            Value::Bool(true),
+            "responses.stateless.v1",
+        ),
+        (
+            "responses",
+            "client_tool_search",
+            Value::Bool(true),
+            "responses.client_tool_search.v1",
+        ),
+    ] {
+        if protocol == wire
+            && interface["compatibility"][field] == enabled
+            && !array(&interface["requires"])
+                .iter()
+                .any(|value| value == feature)
+        {
+            return Err(RegistryError::invalid(
+                format!("{path}/requires"),
+                format!("Interface compatibility requires feature {feature}"),
+            ));
         }
     }
     Ok(())

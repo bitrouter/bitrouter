@@ -53,7 +53,7 @@ impl Input {
         remaining = remaining.saturating_sub(instruction_budget);
         for message in prompt.messages.iter().rev() {
             let role = match message.role {
-                Role::System => "instruction",
+                Role::System | Role::Developer => "instruction",
                 Role::User => "user",
                 Role::Assistant => "assistant",
                 Role::Tool => "tool",

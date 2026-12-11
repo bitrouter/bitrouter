@@ -9,8 +9,8 @@ use bitrouter_ai::decisions::{DecisionRequest, DecisionResult};
 #[cfg(feature = "server-tools")]
 use bitrouter_ai::types::ServerToolCall;
 use bitrouter_ai::types::{
-    ApiProtocol, ChatCompletionsCompatibility, ChatTokenLimitField, GenerateResult,
-    ModelCompatibility, ModelOperation, Prompt, Usage,
+    ApiProtocol, ChatTokenLimitField, GenerateResult, ModelCompatibility, ModelOperation, Prompt,
+    Usage,
 };
 
 /// Typed model-call input inside the shared gateway lifecycle.
@@ -308,6 +308,10 @@ pub struct RoutingTarget {
     pub api_key: String,
     /// The wire protocol this target speaks.
     pub api_protocol: ApiProtocol,
+    /// Native compatibility settings from the selected model. The legacy
+    /// flattened Chat controls below remain authoritative for those fields;
+    /// `model_target()` is the single place that combines them.
+    pub compatibility: ModelCompatibility,
     /// Provider/model override for the Chat Completions token-limit field.
     /// `None` preserves the inbound spelling, then falls back to legacy
     /// `max_tokens` when the request originated on another protocol.
@@ -354,6 +358,7 @@ impl std::fmt::Debug for RoutingTarget {
             .field("api_base", &self.api_base)
             .field("api_key", &redacted(&self.api_key))
             .field("api_protocol", &self.api_protocol)
+            .field("compatibility", &self.compatibility)
             .field("chat_token_limit_field", &self.chat_token_limit_field)
             .field("chat_supports_store", &self.chat_supports_store)
             .field("chat_google_extensions", &self.chat_google_extensions)
@@ -386,6 +391,11 @@ impl RoutingTarget {
     /// Snapshot the effective connection for a codec/transport operation.
     /// Account selection, overrides and header policy remain owned by the SDK.
     pub fn model_target(&self) -> ModelTarget {
+        let mut compatibility = self.compatibility.clone();
+        compatibility.chat_completions.token_limit_field = self.chat_token_limit_field;
+        compatibility.chat_completions.supports_store = self.chat_supports_store;
+        compatibility.chat_completions.supports_stream_options = self.chat_supports_stream_options;
+        compatibility.chat_completions.google_extensions = self.chat_google_extensions;
         ModelTarget {
             provider_name: self.provider_name.clone(),
             service_id: self.service_id.clone(),
@@ -403,14 +413,7 @@ impl RoutingTarget {
             },
             account_label: self.account_label.clone(),
             auth_scheme: self.auth_scheme,
-            compatibility: ModelCompatibility {
-                chat_completions: ChatCompletionsCompatibility {
-                    token_limit_field: self.chat_token_limit_field,
-                    supports_store: self.chat_supports_store,
-                    supports_stream_options: self.chat_supports_stream_options,
-                    google_extensions: self.chat_google_extensions,
-                },
-            },
+            compatibility,
         }
     }
 

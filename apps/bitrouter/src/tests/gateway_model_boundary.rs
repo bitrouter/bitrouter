@@ -125,6 +125,7 @@ fn selected_model_target_uses_overrides_and_redacts_credentials()
         chat_supports_store: Some(false),
         chat_supports_stream_options: Some(true),
         chat_google_extensions: false,
+        compatibility: Default::default(),
         model_constraints: Default::default(),
         reasoning_effort: None,
         account_label: Some("selected-account".into()),
@@ -137,6 +138,13 @@ fn selected_model_target_uses_overrides_and_redacts_credentials()
             false,
         )?],
     };
+    target
+        .compatibility
+        .chat_completions
+        .supports_prefix_completion = true;
+    // Existing flattened controls stay authoritative even if the retained
+    // compatibility object has an older value for one of those fields.
+    target.compatibility.chat_completions.supports_store = Some(true);
     let selected = target.model_target();
     assert_eq!(selected.credential_priority, CredentialPriority::Explicit);
     assert_eq!(selected.api_key, "override-secret");
@@ -151,6 +159,7 @@ fn selected_model_target_uses_overrides_and_redacts_credentials()
     );
     assert_eq!(compatibility.supports_store, Some(false));
     assert_eq!(compatibility.supports_stream_options, Some(true));
+    assert!(compatibility.supports_prefix_completion);
     let diagnostic = format!("{selected:?}");
     assert!(!diagnostic.contains("secret"));
     assert!(!diagnostic.contains("selected-account"));
@@ -185,6 +194,7 @@ fn invocation_failures_retain_sdk_policy_and_cancellation_does_not_fallback() {
         chat_supports_store: None,
         chat_supports_stream_options: None,
         chat_google_extensions: false,
+        compatibility: Default::default(),
         model_constraints: Default::default(),
         reasoning_effort: None,
         account_label: None,

@@ -56,7 +56,27 @@
     "reasoning_effort": {
       "anyOf": [
         {
-          "$ref": "#/$defs/ReasoningEffort"
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ReasoningEffort"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        {
+          "type": "string",
+          "const": "ultra"
+        }
+      ]
+    },
+    "thinking": {
+      "description": "Native Chat thinking toggle, independent of reasoning effort.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ChatThinking"
         },
         {
           "type": "null"
@@ -151,6 +171,14 @@
       "properties": {
         "role": {
           "type": "string"
+        },
+        "prefix": {
+          "description": "Explicit prefix completion; `true` is valid only on the final assistant\nmessage. Never inferred from the role or from nonempty content.",
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "default": null
         },
         "content": {
           "description": "`content` may be a plain string or an array of content parts, or absent\n(an assistant turn that is purely `tool_calls`).",
@@ -291,6 +319,39 @@
           "description": "Use the provider's maximum reasoning setting.",
           "type": "string",
           "const": "max"
+        }
+      ]
+    },
+    "ChatThinking": {
+      "description": "Native Chat thinking toggle, distinct from qualitative reasoning effort.",
+      "oneOf": [
+        {
+          "description": "Ask the selected Chat service to enable thinking.",
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "enabled"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "description": "Ask the selected Chat service to disable thinking.",
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "disabled"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "additionalProperties": false
         }
       ]
     },

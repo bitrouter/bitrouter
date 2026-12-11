@@ -148,6 +148,9 @@ enum CanonicalContent {
     Text {
         text: String,
     },
+    ToolAddition {
+        tool_name: String,
+    },
     Reasoning {
         text: String,
     },
@@ -206,9 +209,16 @@ enum CanonicalToolResultPart {
     Text {
         text: String,
     },
+    ToolReference {
+        tool_name: String,
+    },
     Media {
         media_type: String,
         data: serde_json::Value,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        filename: Option<String>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        detail: Option<serde_json::Value>,
     },
     FileId {
         media_type: Option<String>,
@@ -432,6 +442,9 @@ fn canonical_role(message_role: Role, content: &Content) -> Role {
 fn canonical_content(content: &Content) -> Result<CanonicalContent> {
     Ok(match content {
         Content::Text { text, .. } => CanonicalContent::Text { text: text.clone() },
+        Content::ToolAddition { tool_name } => CanonicalContent::ToolAddition {
+            tool_name: tool_name.clone(),
+        },
         Content::Reasoning { text, .. } => CanonicalContent::Reasoning { text: text.clone() },
         Content::File {
             media_type,
@@ -519,13 +532,28 @@ fn canonical_tool_result(output: &ToolResultOutput) -> Result<CanonicalToolResul
                     ToolResultContentPart::Text { text } => {
                         Ok(CanonicalToolResultPart::Text { text: text.clone() })
                     }
-                    ToolResultContentPart::Media { media_type, data } => {
-                        Ok(CanonicalToolResultPart::Media {
-                            media_type: media_type.clone(),
-                            data: serde_json::to_value(data)
-                                .context("canonicalizing tool result media")?,
+                    ToolResultContentPart::ToolReference { tool_name } => {
+                        Ok(CanonicalToolResultPart::ToolReference {
+                            tool_name: tool_name.clone(),
                         })
                     }
+                    ToolResultContentPart::Media {
+                        media_type,
+                        data,
+                        filename,
+                        provider_metadata,
+                    } => Ok(CanonicalToolResultPart::Media {
+                        media_type: media_type.clone(),
+                        data: serde_json::to_value(data)
+                            .context("canonicalizing tool result media")?,
+                        filename: filename.clone(),
+                        detail: bitrouter_ai::types::provider_namespace(
+                            provider_metadata,
+                            "openai",
+                        )
+                        .and_then(|fields| fields.get("detail"))
+                        .cloned(),
+                    }),
                     ToolResultContentPart::FileId { media_type, id } => {
                         Ok(CanonicalToolResultPart::FileId {
                             media_type: media_type.clone(),
@@ -564,11 +592,14 @@ impl From<serde_json::Value> for CanonicalJson {
 #[cfg(test)]
 mod tests {
     use crate::gateway::model::protocol::inbound_adapter_for;
-    use bitrouter_ai::types::{ApiProtocol, Content, Prompt, ToolResultOutput};
+    use bitrouter_ai::types::{
+        ApiProtocol, Content, Prompt, ToolResultContentPart, ToolResultOutput,
+    };
 
     use super::{
         CANONICAL_PROMPT_VERSION, CanonicalPrefix, Canonicalizer, CorrelationKey,
-        MAX_ANCESTOR_PREFIX_DIGESTS, canonical_turns, canonical_work, reset_canonical_work,
+        MAX_ANCESTOR_PREFIX_DIGESTS, canonical_tool_result, canonical_turns, canonical_work,
+        reset_canonical_work,
     };
 
     fn parse(protocol: ApiProtocol, body: serde_json::Value) -> anyhow::Result<Prompt> {
@@ -750,6 +781,66 @@ mod tests {
             responses.ancestor_prefix_digests
         );
         assert_eq!(chat.ancestor_prefix_digests.len(), 2);
+        Ok(())
+    }
+
+    #[test]
+    fn tool_media_semantic_attributes_are_additive_and_bound() -> anyhow::Result<()> {
+        let canonicalizer = Canonicalizer::new(CorrelationKey::from_bytes(rand::random())?);
+        let baseline = parse(
+            ApiProtocol::ChatCompletions,
+            serde_json::json!({
+                "model":"fixture","messages":[{"role":"tool","tool_call_id":"c","content":[
+                    {"type":"image_url","image_url":{"url":"https://example.invalid/a.png"}}
+                ]}]
+            }),
+        )?;
+        let Content::ToolResult { output, .. } = &baseline.messages[0].content[0] else {
+            anyhow::bail!("tool result");
+        };
+        // Exact old admitted media encoding: no new fields, not explicit nulls.
+        assert_eq!(
+            serde_json::to_string(&canonical_tool_result(output)?)?,
+            r#"{"kind":"content","value":[{"kind":"media","media_type":"image/*","data":{"kind":"url","url":"https://example.invalid/a.png"}}]}"#
+        );
+        let old_digest = canonicalizer.canonicalize(&baseline)?.full_input_digest;
+        let mut new_digests = Vec::new();
+        for (filename, detail) in [
+            (Some("one.png"), None),
+            (Some("two.png"), None),
+            (None, Some("low")),
+            (None, Some("high")),
+        ] {
+            let mut changed = baseline.clone();
+            let Content::ToolResult {
+                output: ToolResultOutput::Content { value },
+                ..
+            } = &mut changed.messages[0].content[0]
+            else {
+                anyhow::bail!("tool content");
+            };
+            let ToolResultContentPart::Media {
+                filename: stored,
+                provider_metadata,
+                ..
+            } = &mut value[0]
+            else {
+                anyhow::bail!("media");
+            };
+            *stored = filename.map(str::to_owned);
+            if let Some(detail) = detail {
+                bitrouter_ai::types::set_provider_metadata(
+                    provider_metadata,
+                    "openai",
+                    "detail",
+                    detail.into(),
+                );
+            }
+            let digest = canonicalizer.canonicalize(&changed)?.full_input_digest;
+            assert_ne!(digest, old_digest);
+            assert!(!new_digests.contains(&digest));
+            new_digests.push(digest);
+        }
         Ok(())
     }
 

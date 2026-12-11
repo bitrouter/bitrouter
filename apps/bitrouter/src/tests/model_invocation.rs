@@ -1052,6 +1052,7 @@ async fn three_http_protocols_keep_source_prompt() -> TestResult {
                 assert!(parts.iter().any(StreamPart::is_terminal), "{protocol}");
                 let usage = parts
                     .iter()
+                    .rev()
                     .find_map(|part| match part {
                         StreamPart::Usage { usage }
                         | StreamPart::ResponseCompleted {

@@ -141,10 +141,12 @@ impl ModelClient {
                 ),
             }
         })?;
-        let mut report = adapter.admission(prompt);
-        report
-            .issues
-            .extend(crate::gateway::providers::google_chat::admission(prompt, target).issues);
+        let report = crate::gateway::model::protocol::target_admission(
+            adapter.as_ref(),
+            prompt,
+            target,
+            &bitrouter_protocol::conversion::ReasoningReplay::default(),
+        );
         report.require_admitted()?;
         let mut projection = prompt.clone();
         projection.model = target.service_id.clone();
@@ -322,6 +324,7 @@ fn response_error(error: ModelError) -> bitrouter_protocol::error::ModelError {
         ModelError::InvalidResponse { message, usage } => {
             CodecError::InvalidResponse { message, usage }
         }
+        ModelError::InvalidUsage { message } => CodecError::InvalidUsage { message },
         error => CodecError::InvalidResponse {
             message: error.to_string(),
             usage: None,

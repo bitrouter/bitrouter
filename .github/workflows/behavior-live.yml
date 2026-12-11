@@ -99,4 +99,16 @@ jobs:
       - name: Run live agent behavior against DeepSeek
         env:
           DEEPSEEK_BEHAVIOR_API_KEY: ${{ secrets.DEEPSEEK_BEHAVIOR_API_KEY }}
+          BITROUTER_BEHAVIOR_LIVE: ${{ vars.BITROUTER_BEHAVIOR_LIVE }}
+          BITROUTER_BEHAVIOR_MAX_REQUESTS: ${{ vars.BITROUTER_BEHAVIOR_MAX_REQUESTS }}
+          BITROUTER_BEHAVIOR_MAX_TOOL_TURNS: ${{ vars.BITROUTER_BEHAVIOR_MAX_TOOL_TURNS }}
+          BITROUTER_BEHAVIOR_MAX_OUTPUT_TOKENS: ${{ vars.BITROUTER_BEHAVIOR_MAX_OUTPUT_TOKENS }}
+          BITROUTER_BEHAVIOR_MAX_RESERVED_OUTPUT_TOKENS: ${{ vars.BITROUTER_BEHAVIOR_MAX_RESERVED_OUTPUT_TOKENS }}
         run: bun .github/scripts/ci/behavior.ts live
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: deepseek-live-evidence-${{ github.run_id }}-${{ github.run_attempt }}
+          path: target/live-evidence/*.json
+          if-no-files-found: ignore
+          retention-days: 7

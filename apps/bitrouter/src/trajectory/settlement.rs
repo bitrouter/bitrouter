@@ -1982,6 +1982,7 @@ mod tests {
                 serde_json::json!({"private": sentinels[5]}),
             )]),
             messages: vec![Message {
+                prefix: None,
                 role: Role::User,
                 content: vec![
                     Content::Text {

@@ -1,6 +1,6 @@
 //! Public chat completions request contracts.
 
-use crate::types::{ChatStreamOptions, ReasoningEffort};
+use crate::types::{ChatStreamOptions, ChatThinking, ReasoningEffort};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
@@ -35,8 +35,14 @@ pub struct ChatRequest {
     pub max_completion_tokens: Option<u32>,
     #[serde(default)]
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(deserialize_with = "deserialize_chat_effort")]
     #[cfg_attr(feature = "schema", schemars(!skip_serializing_if))]
+    #[cfg_attr(feature = "schema", schemars(transform = chat_effort_alias))]
     pub reasoning_effort: Option<ReasoningEffort>,
+    /// Native Chat thinking toggle, independent of reasoning effort.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "schema", schemars(!skip_serializing_if))]
+    pub thinking: Option<ChatThinking>,
     /// Output-format constraint. The `json_schema` variant is the
     /// structured-output contract; `json_object` is the legacy JSON mode and
     /// `text` is the default. Promoted to the canonical `response_format` slot
@@ -147,6 +153,11 @@ pub struct ChatJsonSchema {
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct ChatMessage {
     pub role: String,
+    /// Explicit prefix completion; `true` is valid only on the final assistant
+    /// message. Never inferred from the role or from nonempty content.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "schema", schemars(!skip_serializing_if))]
+    pub prefix: Option<bool>,
     /// `content` may be a plain string or an array of content parts, or absent
     /// (an assistant turn that is purely `tool_calls`).
     #[serde(default)]
@@ -262,6 +273,7 @@ impl std::fmt::Debug for ChatMessage {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("ChatMessage")
             .field("role", &self.role)
+            .field("prefix", &self.prefix)
             .field("content", &self.content)
             .field("tool_calls", &self.tool_calls)
             .field("tool_call_id", &self.tool_call_id)
@@ -269,6 +281,34 @@ impl std::fmt::Debug for ChatMessage {
             .field("extra", &"<redacted>")
             .finish()
     }
+}
+
+// DeepSeek documents `ultra` as an alias for `max` on Chat. Keep this local
+// to the Chat DTO rather than broadening other protocols' effort contracts.
+fn deserialize_chat_effort<'de, D>(deserializer: D) -> Result<Option<ReasoningEffort>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let value = Option::<String>::deserialize(deserializer)?;
+    value
+        .map(|value| {
+            if value == "ultra" {
+                Ok(ReasoningEffort::Max)
+            } else {
+                serde_json::from_value(serde_json::Value::String(value))
+                    .map_err(serde::de::Error::custom)
+            }
+        })
+        .transpose()
+}
+
+#[cfg(feature = "schema")]
+fn chat_effort_alias(schema: &mut schemars::Schema) {
+    let canonical = std::mem::replace(schema, schemars::json_schema!({}));
+    schema.insert(
+        "anyOf".into(),
+        serde_json::json!([canonical, {"type":"string","const":"ultra"}]),
+    );
 }
 
 // Service response shapes follow the Chat Completions wire contract.

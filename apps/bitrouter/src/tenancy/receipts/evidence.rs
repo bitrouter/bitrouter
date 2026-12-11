@@ -66,8 +66,15 @@ pub(crate) struct Evidence {
     counters: [Counter; 5],
     // Redundant provider consistency constraint, never a sixth usage dimension.
     total: Counter,
+    // Original DeepSeek misses constrain input totals, never cache creation.
+    chat_miss: Counter,
+    chat_input_invalid: bool,
     observations: u16,
     incomplete: bool,
+    invalid_usage: bool,
+    chat_snapshot: bool,
+    // Derived cumulative input/read/miss bounds, never original native fields.
+    chat_normalized: [Counter; 3],
 }
 
 pub(crate) struct Projection {
@@ -87,8 +94,13 @@ impl Evidence {
                 None => Counter::Absent,
             }),
             total: Counter::Absent,
+            chat_miss: Counter::Absent,
+            chat_input_invalid: false,
             observations: 0,
             incomplete: true,
+            invalid_usage: false,
+            chat_snapshot: false,
+            chat_normalized: [Counter::Absent; 3],
         }
     }
 
@@ -97,10 +109,41 @@ impl Evidence {
         self.incomplete = true;
     }
 
+    /// Invalid final usage cannot reuse earlier normalized counters. Original
+    /// independently observed facts remain available in native/technical evidence.
+    pub(crate) fn invalidate_usage(&mut self) {
+        self.invalid_usage = true;
+        self.mark_incomplete();
+    }
+
     /// Observe one raw usage object; missing fields stay missing. Repeated snapshots
     /// are idempotent. Messages and GenerateContent accept monotonic cumulative updates;
     /// no protocol's snapshots are summed.
+    #[cfg(test)]
     pub(crate) fn observe(&mut self, protocol: Protocol, raw: &Value) {
+        self.observe_frame(
+            protocol,
+            bitrouter_ai::tenancy::usage_evidence::Source::Json,
+            raw,
+        );
+    }
+
+    pub(crate) fn observe_frame(
+        &mut self,
+        protocol: Protocol,
+        source: bitrouter_ai::tenancy::usage_evidence::Source,
+        raw: &Value,
+    ) {
+        self.chat_snapshot = protocol == Protocol::ChatCompletions
+            && source == bitrouter_ai::tenancy::usage_evidence::Source::ChatChunk;
+        if raw.is_null()
+            && matches!(
+                protocol,
+                Protocol::ChatCompletions | Protocol::Responses | Protocol::Messages
+            )
+        {
+            return;
+        }
         if self.observations >= MAX_OBSERVATIONS {
             self.mark_incomplete();
             return;
@@ -153,6 +196,55 @@ impl Evidence {
             );
         } else {
             let chat = protocol == Protocol::ChatCompletions;
+            if chat {
+                if self.chat_snapshot
+                    && let Some(input) = bitrouter_protocol::protocol::usage::chat_input(raw)
+                {
+                    for (counter, current) in self.chat_normalized.iter_mut().zip([
+                        input.input,
+                        input.cache_read,
+                        input.miss_bound(),
+                    ]) {
+                        if let Some(current) = current {
+                            *counter = match *counter {
+                                Counter::Absent => Counter::Known(current),
+                                Counter::Known(previous) if current >= previous => {
+                                    Counter::Known(current)
+                                }
+                                _ => Counter::Invalid,
+                            };
+                        }
+                    }
+                    if self
+                        .chat_normalized
+                        .iter()
+                        .any(|counter| matches!(counter, Counter::Invalid))
+                    {
+                        self.chat_input_invalid = true;
+                        self.mark_incomplete();
+                    }
+                }
+                self.field(2, object.get("prompt_cache_hit_tokens"), protocol);
+                if let Some(miss) = object.get("prompt_cache_miss_tokens") {
+                    self.chat_miss = match (number(miss), self.chat_miss) {
+                        (Some(value), Counter::Absent) => Counter::Known(value),
+                        (Some(value), Counter::Known(previous))
+                            if value == previous || self.chat_snapshot && value >= previous =>
+                        {
+                            Counter::Known(value)
+                        }
+                        _ => Counter::Invalid,
+                    };
+                    if matches!(self.chat_miss, Counter::Invalid) {
+                        self.chat_input_invalid = true;
+                        self.mark_incomplete();
+                    }
+                }
+                if bitrouter_protocol::protocol::usage::chat_input(raw).is_none() {
+                    self.chat_input_invalid = true;
+                    self.mark_incomplete();
+                }
+            }
             if chat
                 && (!valid_chat_text_tokens(raw)
                     || !valid_chat_advisory_cost(raw)
@@ -183,9 +275,15 @@ impl Evidence {
                 input_details,
                 output_details,
                 "cost",
+                "prompt_cache_hit_tokens",
+                "prompt_cache_miss_tokens",
             ];
-            self.known_keys(raw, &known[..if chat { 6 } else { 5 }]);
-            self.observe_total(object.get("total_tokens"));
+            self.known_keys(raw, &known[..if chat { 8 } else { 5 }]);
+            if self.chat_snapshot {
+                self.observe_chat_total(raw);
+            } else {
+                self.observe_total(object.get("total_tokens"));
+            }
         }
     }
 
@@ -214,6 +312,39 @@ impl Evidence {
         }
     }
 
+    fn observe_chat_total(&mut self, raw: &Value) {
+        let input = bitrouter_protocol::protocol::usage::chat_input(raw);
+        let current_sum = input
+            .and_then(|input| input.input)
+            .zip(raw.get("completion_tokens").and_then(number))
+            .and_then(|(input, output)| input.checked_add(output));
+        let candidate = raw.get("total_tokens").and_then(number).or(current_sum);
+        let lower = self.counters[0]
+            .value()
+            .zip(self.counters[1].value())
+            .and_then(|(input, output)| input.checked_add(output));
+        if !bitrouter_protocol::protocol::usage::chat_snapshot_consistent(raw)
+            || lower.is_some_and(|value| value > AuthorityRevision::MAX)
+            || candidate.is_some_and(|value| {
+                value > AuthorityRevision::MAX
+                    || self.total.value().is_some_and(|previous| value < previous)
+                    || lower.is_some_and(|minimum| value < minimum)
+            })
+            || matches!(self.total, Counter::Invalid)
+        {
+            self.total = Counter::Invalid;
+            self.mark_incomplete();
+        } else if let Some(value) = candidate
+            .into_iter()
+            .chain(self.total.value())
+            .chain(lower)
+            .max()
+        {
+            // A private cumulative consistency bound, not an original quantity.
+            self.total = Counter::Known(value);
+        }
+    }
+
     fn field(&mut self, index: usize, value: Option<&Value>, protocol: Protocol) {
         // Messages update types declare their counters nullable: an explicit
         // null is a counter this frame does not report, never an invalid one.
@@ -236,7 +367,8 @@ impl Evidence {
             Counter::Absent => Counter::Known(value),
             Counter::Known(previous) if previous == value => Counter::Known(value),
             Counter::Known(previous)
-                if matches!(protocol, Protocol::Messages | Protocol::GenerateContent)
+                if (matches!(protocol, Protocol::Messages | Protocol::GenerateContent)
+                    || self.chat_snapshot)
                     && value >= previous =>
             {
                 Counter::Known(value)
@@ -310,6 +442,30 @@ impl Evidence {
             _ => Provenance::Unknown,
         };
         let mut complete = !self.incomplete;
+        if matches!(self.source, Source::Provider(Protocol::ChatCompletions)) {
+            if self.chat_snapshot {
+                values[0] = self.chat_normalized[0].value();
+                values[2] = self.chat_normalized[1].value();
+            } else if matches!(self.counters[0], Counter::Absent) {
+                values[0] = values[2]
+                    .and_then(|read| read.checked_add(self.chat_miss.value()?))
+                    .filter(|input| *input <= AuthorityRevision::MAX);
+            }
+            if !self.chat_snapshot && matches!(self.counters[2], Counter::Absent) {
+                values[2] = values[0]
+                    .zip(self.chat_miss.value())
+                    .and_then(|(input, miss)| input.checked_sub(miss));
+            }
+            let split_invalid = match (values[0], values[2], self.chat_miss.value()) {
+                (Some(input), Some(read), Some(miss)) => read.checked_add(miss) != Some(input),
+                _ => false,
+            };
+            if self.chat_input_invalid || !self.chat_snapshot && split_invalid {
+                values[0] = None;
+                values[2] = None;
+                complete = false;
+            }
+        }
         if matches!(self.source, Source::Provider(Protocol::Messages)) {
             // Anthropic input_tokens is exclusive of both cache buckets, so the
             // total is their sum. A provider that reports neither bucket gives
@@ -363,8 +519,21 @@ impl Evidence {
             values[1] = None;
             complete = false;
         }
+        if !self.chat_snapshot
+            && let (Some(total), Some(input), Some(output)) =
+                (self.total.value(), values[0], values[1])
+            && input.checked_add(output) != Some(total)
+        {
+            values[0] = None;
+            values[1] = None;
+            complete = false;
+        }
         if provenance == Provenance::Unknown {
             values = [None; 5];
+        }
+        if self.invalid_usage {
+            values = [None; 5];
+            complete = false;
         }
         Projection {
             usage: usage(values, provenance, complete),

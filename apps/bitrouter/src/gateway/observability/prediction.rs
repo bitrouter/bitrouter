@@ -2246,6 +2246,7 @@ mod tests {
             chat_supports_store: None,
             chat_supports_stream_options: None,
             chat_google_extensions: false,
+            compatibility: Default::default(),
             reasoning_effort: None,
             model_constraints: Default::default(),
             account_label: None,

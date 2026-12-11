@@ -390,6 +390,9 @@ impl Weight {
             api_base,
             api_key,
             api_protocol,
+            // Native compatibility currently contains only fixed-size controls,
+            // already included in size_of::<RoutingTarget>(); no retained heap.
+            compatibility: _,
             chat_token_limit_field: _,
             chat_supports_store: _,
             chat_supports_stream_options: _,

@@ -48,6 +48,7 @@ fn target(key: &str) -> RoutingTarget {
         api_key: key.into(),
         api_protocol: ApiProtocol::Messages,
         chat_google_extensions: false,
+        compatibility: Default::default(),
         chat_token_limit_field: None,
         chat_supports_store: None,
         chat_supports_stream_options: None,

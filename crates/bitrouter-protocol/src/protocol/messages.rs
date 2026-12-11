@@ -28,9 +28,9 @@ use crate::protocol::{
 use crate::stream::{SseFrame, StreamError};
 use bitrouter_ai::types::{
     ApiProtocol, Content, DataContent, FinishReason, GenerateResult, GenerationParams, Message,
-    Prompt, ProviderMetadata, ResponseFormat, Role, Source, StopDetails, StreamPart, Tool,
-    ToolCallBoundary, ToolChoice, ToolResultContentPart, ToolResultOutput, Usage, UsageOrigin,
-    provider_namespace, set_provider_metadata,
+    NativeReasoning, Prompt, ProviderMetadata, ResponseFormat, Role, Source, StopDetails,
+    StreamPart, Tool, ToolCallBoundary, ToolChoice, ToolResultContentPart, ToolResultOutput, Usage,
+    UsageOrigin, provider_namespace, set_provider_metadata,
 };
 
 /// The metadata key, within the `anthropic` namespace, under which a block /
@@ -83,6 +83,63 @@ const ANTHROPIC_MCP_TOOL_USE: &str = "mcp-tool-use";
 /// namespace and restored on render.
 /// <https://platform.claude.com/docs/en/agents-and-tools/mcp-connector>
 const ANTHROPIC_MCP_SERVER_NAME: &str = "serverName";
+
+/// Messages representation selected explicitly by the embedding owner.
+/// This controls unsigned thinking syntax, never credential replay authority.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum MessagesDialect {
+    /// Anthropic requires a genuine continuity signature.
+    #[default]
+    Anthropic,
+    /// DeepSeek represents full-history thinking as unsigned plain text.
+    Deepseek,
+}
+
+/// Check that retained native thinking still matches the hook-visible text.
+/// This lane cannot contain signatures or encrypted reasoning.
+pub fn validate_native_reasoning(content: &Content) -> Result<()> {
+    let Content::Reasoning {
+        text,
+        native: Some(NativeReasoning::Messages(block)),
+        ..
+    } = content
+    else {
+        return Ok(());
+    };
+    if block["type"] != "thinking"
+        || block["thinking"].as_str() != Some(text.as_str())
+        || !block.as_object().is_some_and(|fields| {
+            fields
+                .keys()
+                .all(|key| matches!(key.as_str(), "type" | "thinking" | "signature"))
+        })
+        || block
+            .get("signature")
+            .is_some_and(|value| !value.is_null() && value != "")
+    {
+        return Err(ModelError::invalid_request(
+            "invalid native Messages thinking projection",
+        ));
+    }
+    if let Content::Reasoning {
+        provider_metadata, ..
+    } = content
+        && (provider_namespace(provider_metadata, PROVIDER_ID_ANTHROPIC).is_some_and(|fields| {
+            fields.contains_key(ANTHROPIC_SIGNATURE)
+                || fields.contains_key(ANTHROPIC_REDACTED_DATA)
+                || fields
+                    .get(ANTHROPIC_REDACTED)
+                    .and_then(serde_json::Value::as_bool)
+                    == Some(true)
+        }) || provider_namespace(provider_metadata, "openai")
+            .is_some_and(|fields| fields.contains_key("reasoningItem")))
+    {
+        return Err(ModelError::invalid_request(
+            "conflicting native Messages continuity",
+        ));
+    }
+    Ok(())
+}
 
 /// Lift an Anthropic block/tool's `cache_control` object into a fresh
 /// [`ProviderMetadata`] under `anthropic.cacheControl`. Anthropic's prompt
@@ -595,6 +652,13 @@ fn parse_tool_result_blocks(blocks: &[serde_json::Value]) -> Vec<ToolResultConte
     blocks
         .iter()
         .filter_map(|b| match b.get("type").and_then(|t| t.as_str()) {
+            Some("tool_reference") => {
+                b.get("tool_name")
+                    .and_then(serde_json::Value::as_str)
+                    .map(|name| ToolResultContentPart::ToolReference {
+                        tool_name: name.to_owned(),
+                    })
+            }
             Some("text") => Some(ToolResultContentPart::Text {
                 text: b
                     .get("text")
@@ -603,7 +667,13 @@ fn parse_tool_result_blocks(blocks: &[serde_json::Value]) -> Vec<ToolResultConte
                     .to_string(),
             }),
             Some("image") => parse_anthropic_source(b.get("source"), "image/")
-                .map(|(media_type, data)| ToolResultContentPart::Media { media_type, data }),
+                .or_else(|| parse_anthropic_file_source(b.get("source"), false))
+                .map(|(media_type, data)| ToolResultContentPart::Media {
+                    media_type,
+                    data,
+                    filename: None,
+                    provider_metadata: ProviderMetadata::new(),
+                }),
             _ => None,
         })
         .collect()
@@ -628,6 +698,10 @@ fn tool_result_text(value: &serde_json::Value) -> String {
 /// Parse one Anthropic message's content (string or block array) into ordered
 /// canonical [`Content`]. Block order is preserved (#416).
 fn parse_content(value: &serde_json::Value) -> Result<Vec<Content>> {
+    parse_content_with(value, MessagesDialect::Anthropic)
+}
+
+fn parse_content_with(value: &serde_json::Value, dialect: MessagesDialect) -> Result<Vec<Content>> {
     match value {
         serde_json::Value::String(s) => Ok(vec![Content::Text {
             text: s.clone(),
@@ -640,6 +714,25 @@ fn parse_content(value: &serde_json::Value) -> Result<Vec<Content>> {
                     ModelError::invalid_request("anthropic content block missing 'type'")
                 })?;
                 match block_type {
+                    "tool_addition" => {
+                        let tool = &block["tool"];
+                        if tool["type"] != "tool_reference" {
+                            return Err(ModelError::invalid_request(
+                                "tool_addition requires a named tool_reference",
+                            ));
+                        }
+                        let name = tool["name"]
+                            .as_str()
+                            .filter(|name| !name.is_empty())
+                            .ok_or_else(|| {
+                                ModelError::invalid_request(
+                                    "tool_addition requires a nonempty tool name",
+                                )
+                            })?;
+                        out.push(Content::ToolAddition {
+                            tool_name: name.to_owned(),
+                        });
+                    }
                     "text" => out.push(Content::Text {
                         text: block
                             .get("text")
@@ -661,7 +754,12 @@ fn parse_content(value: &serde_json::Value) -> Result<Vec<Content>> {
                         // model streams reasoning through a Claude-compatible
                         // harness and the harness sends it back in context; keep
                         // only blocks with real continuity tokens.
-                        if is_replayable_reasoning_block(block, block_type) {
+                        let unsigned = dialect == MessagesDialect::Deepseek
+                            && block_type == "thinking"
+                            && block
+                                .get("signature")
+                                .is_none_or(|value| value.is_null() || value == "");
+                        if is_replayable_reasoning_block(block, block_type) || unsigned {
                             out.push(Content::Reasoning {
                                 text: block
                                     .get("thinking")
@@ -670,7 +768,7 @@ fn parse_content(value: &serde_json::Value) -> Result<Vec<Content>> {
                                     .unwrap_or_default()
                                     .to_string(),
                                 provider_metadata: parse_reasoning_metadata(block, block_type),
-                                native: None,
+                                native: unsigned.then(|| NativeReasoning::Messages(block.clone())),
                             });
                         }
                     }
@@ -926,7 +1024,10 @@ fn render_stop_details(details: &StopDetails) -> serde_json::Value {
 /// Detect content that is omitted or flattened on request ingestion. Output
 /// parsing retains its separate contract; in particular these rules do not
 /// reinterpret provider SSE control events as request content.
-fn ingress_admission(body: &serde_json::Value) -> crate::conversion_report::ConversionReport {
+fn ingress_admission(
+    body: &serde_json::Value,
+    dialect: MessagesDialect,
+) -> crate::conversion_report::ConversionReport {
     use crate::conversion_report::{
         ConversionEffect, ConversionLocation, ConversionReason, ConversionReport,
     };
@@ -986,6 +1087,29 @@ fn ingress_admission(body: &serde_json::Value) -> crate::conversion_report::Conv
             let mut non_tool_seen = false;
             for (block, value) in blocks.iter().enumerate() {
                 let kind = value.get("type").and_then(serde_json::Value::as_str);
+                if kind == Some("image")
+                    && (item["role"] == "assistant"
+                        || !value.get("source").is_some_and(super::media::image_source))
+                {
+                    report.push_ingress(
+                        &ApiProtocol::Messages,
+                        ConversionLocation::MessageContent { message, block },
+                        ConversionReason::InputContentUnrepresentable,
+                        ConversionEffect::TaskSemantics,
+                    );
+                }
+                if kind == Some("document")
+                    && !value
+                        .get("source")
+                        .is_some_and(super::media::document_source)
+                {
+                    report.push_ingress(
+                        &ApiProtocol::Messages,
+                        ConversionLocation::MessageContent { message, block },
+                        ConversionReason::InputContentUnrepresentable,
+                        ConversionEffect::TaskSemantics,
+                    );
+                }
                 if kind == Some("tool_result") && non_tool_seen {
                     report.push_ingress(
                         &ApiProtocol::Messages,
@@ -1016,6 +1140,14 @@ fn ingress_admission(body: &serde_json::Value) -> crate::conversion_report::Conv
                 }
                 if matches!(kind, Some("thinking" | "redacted_thinking"))
                     && !kind.is_some_and(|kind| is_replayable_reasoning_block(value, kind))
+                    && !(dialect == MessagesDialect::Deepseek
+                        && kind == Some("thinking")
+                        && value
+                            .get("thinking")
+                            .is_some_and(serde_json::Value::is_string)
+                        && value
+                            .get("signature")
+                            .is_none_or(|value| value.is_null() || value == ""))
                 {
                     report.push_ingress(
                         &ApiProtocol::Messages,
@@ -1025,7 +1157,7 @@ fn ingress_admission(body: &serde_json::Value) -> crate::conversion_report::Conv
                     );
                     continue;
                 }
-                match parse_content(&serde_json::Value::Array(vec![value.clone()])) {
+                match parse_content_with(&serde_json::Value::Array(vec![value.clone()]), dialect) {
                     Ok(parts) if !parts.is_empty() => {}
                     _ => {
                         report.push_ingress(
@@ -1084,12 +1216,20 @@ fn ingress_admission(body: &serde_json::Value) -> crate::conversion_report::Conv
                     let refused = match result.get("type").and_then(serde_json::Value::as_str) {
                         Some("text") => None,
                         Some("image")
-                            if parse_anthropic_source(result.get("source"), "image/").is_none() =>
+                            if !result.get("source").is_some_and(super::media::image_source) =>
                         {
                             Some((
                                 ConversionReason::UnclassifiedInputContent,
                                 ConversionEffect::Unknown,
                             ))
+                        }
+                        Some("tool_reference")
+                            if !is_error
+                                && result["tool_name"]
+                                    .as_str()
+                                    .is_some_and(|name| !name.is_empty()) =>
+                        {
+                            None
                         }
                         Some("image") if !is_error => None,
                         Some("image") => Some((
@@ -1127,11 +1267,11 @@ fn ingress_admission(body: &serde_json::Value) -> crate::conversion_report::Conv
     report
 }
 
-impl InboundAdapter for MessagesAdapter {
+impl InboundAdapter for MessagesDialect {
     fn parse_request(&self, body: serde_json::Value) -> Result<Prompt> {
         let req: MessagesRequest = serde_json::from_value(body.clone())
             .map_err(|e| describe_deser_error("MessagesRequest", &e, &body))?;
-        ingress_admission(&body).require_admitted()?;
+        ingress_admission(&body, *self).require_admitted()?;
 
         let system = req
             .system
@@ -1157,18 +1297,20 @@ impl InboundAdapter for MessagesAdapter {
             // kept in place (NOT partitioned out), and re-renders as an
             // `mcp_tool_result` block rather than a request-side `tool_result`.
             // <https://github.com/vercel/ai/blob/8e650ab809ac47de5d16f26bf544a9a73b0d39a3/packages/anthropic/src/convert-to-anthropic-messages-prompt.ts>
-            let parsed = parse_content(&m.content)?;
+            let parsed = parse_content_with(&m.content, *self)?;
             let (tool_results, rest): (Vec<_>, Vec<_>) = parsed
                 .into_iter()
                 .partition(|c| matches!(c, Content::ToolResult { dynamic: false, .. }));
             if !tool_results.is_empty() {
                 messages.push(Message {
+                    prefix: None,
                     role: Role::Tool,
                     content: tool_results,
                 });
             }
             if !rest.is_empty() {
                 messages.push(Message {
+                    prefix: None,
                     role,
                     content: rest,
                 });
@@ -1238,7 +1380,7 @@ impl InboundAdapter for MessagesAdapter {
         // parallel-tool slot so it can translate across protocols.
         let (tool_choice, parallel_tool_calls) = parse_messages_tool_choice(&mut extra);
 
-        Ok(Prompt {
+        let prompt = Prompt {
             model: req.model,
             system,
             system_provider_metadata,
@@ -1249,6 +1391,7 @@ impl InboundAdapter for MessagesAdapter {
                 top_p: req.top_p,
                 max_tokens: req.max_tokens,
                 chat_token_limit_field: None,
+                chat_thinking: None,
                 reasoning_effort,
                 reasoning_effort_source: Default::default(),
                 response_modalities: Vec::new(),
@@ -1268,7 +1411,9 @@ impl InboundAdapter for MessagesAdapter {
             response_format,
             tool_choice,
             stream: req.stream,
-        })
+        };
+        crate::protocol::agent_tools::validate(&prompt)?;
+        Ok(prompt)
     }
 
     fn render_response(
@@ -1277,12 +1422,13 @@ impl InboundAdapter for MessagesAdapter {
         prompt: &Prompt,
         request_id: &str,
     ) -> Result<serde_json::Value> {
+        self.validate_result_native(result)?;
         crate::protocol::reject_unrepresentable_native_reasoning(result, &ApiProtocol::Messages)?;
         // Content blocks keep their canonical order (#416).
         let mut content: Vec<serde_json::Value> = result
             .content
             .iter()
-            .filter_map(render_content_block)
+            .filter_map(|content| render_content_block_with(content, *self))
             .collect();
         // Re-attach web-search citations as a valid `server_tool_use` ↔
         // `web_search_tool_result` pair (the faithful Anthropic citation
@@ -1292,7 +1438,6 @@ impl InboundAdapter for MessagesAdapter {
         // among the answer blocks, only the result block is appended and it
         // reuses that call's id; otherwise a synthetic call block is prepended.
         content.extend(render_web_search_result_blocks(result));
-        let usage = result.usage.clone().unwrap_or_default();
         // Prefer the stashed raw `stop_reason` (e.g. `stop_sequence`) over the
         // unified-enum mapping so a same-protocol round-trip is byte-faithful.
         let stop_reason =
@@ -1305,7 +1450,8 @@ impl InboundAdapter for MessagesAdapter {
         body.insert("model".into(), prompt.model.clone().into());
         body.insert("content".into(), serde_json::Value::Array(content));
         body.insert("stop_reason".into(), stop_reason);
-        body.insert("usage".into(), render_usage(&usage));
+        let usage = result.usage.as_ref().ok_or_else(unavailable_usage_output)?;
+        body.insert("usage".into(), render_usage(usage));
         // Echo a refusal's structured detail back in Anthropic's shape so a
         // Messages client sees the same `stop_details` the upstream produced.
         // <https://platform.claude.com/docs/en/build-with-claude/handling-stop-reasons#refusal-categories>
@@ -1317,6 +1463,7 @@ impl InboundAdapter for MessagesAdapter {
 
     fn stream_encoder(&self, request_id: &str, model: &str) -> Box<dyn StreamEncoder> {
         Box::new(MessagesStreamEncoder {
+            dialect: *self,
             request_id: request_id.to_string(),
             model: model.to_string(),
             started: false,
@@ -1326,18 +1473,38 @@ impl InboundAdapter for MessagesAdapter {
             pending_sources: Vec::new(),
             pending_reasoning: None,
             pending_usage: None,
+            usage_unavailable: false,
             tool_tail: DeferredToolTail::default(),
         })
     }
 }
 
-impl OutboundAdapter for MessagesAdapter {
+impl OutboundAdapter for MessagesDialect {
     fn protocol(&self) -> ApiProtocol {
         ApiProtocol::Messages
     }
 
     fn render_request(&self, prompt: &Prompt) -> Result<serde_json::Value> {
         crate::protocol::require_request_admission(prompt, &ApiProtocol::Messages)?;
+        if *self == Self::Deepseek && crate::protocol::agent_tools::messages_loading(prompt) {
+            crate::protocol::agent_tools::validate_messages(prompt)?;
+        }
+        for content in prompt.messages.iter().flat_map(|message| &message.content) {
+            validate_native_reasoning(content)?;
+            if *self == Self::Anthropic
+                && matches!(
+                    content,
+                    Content::Reasoning {
+                        native: Some(NativeReasoning::Messages(_)),
+                        ..
+                    }
+                )
+            {
+                return Err(ModelError::invalid_request(
+                    "unsigned thinking requires an explicitly selected Messages dialect",
+                ));
+            }
+        }
         let selection = crate::conversion::function_tool_selection(prompt, &ApiProtocol::Messages);
         if prompt.params.store == Some(true) {
             return Err(ModelError::invalid_request(
@@ -1346,7 +1513,7 @@ impl OutboundAdapter for MessagesAdapter {
         }
         let mut messages = Vec::new();
         for m in &prompt.messages {
-            messages.push(render_message(m));
+            messages.push(render_message_with(m, *self));
         }
         let mut req = serde_json::Map::new();
         req.insert("model".into(), prompt.model.clone().into());
@@ -1505,7 +1672,9 @@ impl OutboundAdapter for MessagesAdapter {
                         // Carry the thinking `signature` / redacted `data` so the
                         // reasoning block can be replayed on a follow-up turn.
                         provider_metadata: parse_reasoning_metadata(block, thinking),
-                        native: None,
+                        native: (thinking == "thinking"
+                            && !is_replayable_reasoning_block(block, thinking))
+                        .then(|| NativeReasoning::Messages(block.clone())),
                     });
                 }
                 // A client `tool_use` block, or a provider-executed
@@ -1592,7 +1761,7 @@ impl OutboundAdapter for MessagesAdapter {
             .and_then(|s| s.as_str())
             .map(str::to_string);
         let finish_reason = raw_stop.as_deref().and_then(stop_reason_to_finish);
-        let usage = body.get("usage").and_then(parse_usage);
+        let usage = checked_usage(body.get("usage"))?;
         // Messages: top-level `id` (`msg_...`).
         // <https://docs.anthropic.com/en/api/messages>
         let response_id = body
@@ -1635,6 +1804,63 @@ impl OutboundAdapter for MessagesAdapter {
         Box::new(MessagesStreamDecoder::default())
     }
 
+    fn supports_response_format(&self) -> bool {
+        true
+    }
+}
+
+impl MessagesDialect {
+    fn validate_result_native(&self, result: &GenerateResult) -> Result<()> {
+        for content in &result.content {
+            validate_native_reasoning(content)?;
+            if *self != Self::Deepseek
+                && matches!(
+                    content,
+                    Content::Reasoning {
+                        native: Some(NativeReasoning::Messages(_)),
+                        ..
+                    }
+                )
+            {
+                return Err(ModelError::invalid_request(
+                    "unsigned thinking requires an explicitly selected Messages dialect",
+                ));
+            }
+        }
+        Ok(())
+    }
+}
+
+impl InboundAdapter for MessagesAdapter {
+    fn parse_request(&self, body: serde_json::Value) -> Result<Prompt> {
+        MessagesDialect::Anthropic.parse_request(body)
+    }
+    fn render_response(
+        &self,
+        result: &GenerateResult,
+        prompt: &Prompt,
+        request_id: &str,
+    ) -> Result<serde_json::Value> {
+        MessagesDialect::Anthropic.render_response(result, prompt, request_id)
+    }
+    fn stream_encoder(&self, request_id: &str, model: &str) -> Box<dyn StreamEncoder> {
+        MessagesDialect::Anthropic.stream_encoder(request_id, model)
+    }
+}
+
+impl OutboundAdapter for MessagesAdapter {
+    fn protocol(&self) -> ApiProtocol {
+        ApiProtocol::Messages
+    }
+    fn render_request(&self, prompt: &Prompt) -> Result<serde_json::Value> {
+        MessagesDialect::Anthropic.render_request(prompt)
+    }
+    fn parse_response(&self, body: serde_json::Value) -> Result<GenerateResult> {
+        MessagesDialect::Anthropic.parse_response(body)
+    }
+    fn stream_decoder(&self) -> Box<dyn StreamDecoder> {
+        MessagesDialect::Anthropic.stream_decoder()
+    }
     fn supports_response_format(&self) -> bool {
         true
     }
@@ -1857,7 +2083,7 @@ fn is_web_search_call(c: &Content) -> bool {
 /// order:
 /// 1. **Real call present** — the upstream `server_tool_use` parsed to a
 ///    `ToolCall{provider_executed:true, name:"web_search"}` and is re-rendered as
-///    a real `server_tool_use` by [`render_content_block`]. Reuse its id as
+///    a real `server_tool_use` by [`render_content_block_with`]. Reuse its id as
 ///    `tool_use_id` (real pairing; no second `server_tool_use` is emitted).
 /// 2. **Exact id preserved** — no originating call survived (e.g. a cross-protocol
 ///    route, or a result that carried only the citations), but the `Source`'s
@@ -1939,8 +2165,12 @@ fn render_web_search_result_blocks(result: &GenerateResult) -> Vec<serde_json::V
     ]
 }
 
-fn render_content_block(c: &Content) -> Option<serde_json::Value> {
+fn render_content_block_with(c: &Content, dialect: MessagesDialect) -> Option<serde_json::Value> {
     match c {
+        Content::ToolAddition { tool_name } => Some(serde_json::json!({
+            "type": "tool_addition",
+            "tool": {"type": "tool_reference", "name": tool_name},
+        })),
         Content::Text {
             text,
             provider_metadata,
@@ -1953,7 +2183,10 @@ fn render_content_block(c: &Content) -> Option<serde_json::Value> {
             text,
             provider_metadata,
             ..
-        } => render_reasoning_block(text, provider_metadata),
+        } => render_reasoning_block(text, provider_metadata).or_else(|| {
+            (dialect == MessagesDialect::Deepseek)
+                .then(|| serde_json::json!({"type":"thinking", "thinking":text}))
+        }),
         Content::ToolCall {
             id,
             name,
@@ -2120,6 +2353,9 @@ fn render_tool_result_content(output: &ToolResultOutput) -> (serde_json::Value, 
             let blocks: Vec<serde_json::Value> = value
                 .iter()
                 .filter_map(|p| match p {
+                    ToolResultContentPart::ToolReference { tool_name } => {
+                        Some(serde_json::json!({"type":"tool_reference","tool_name":tool_name}))
+                    }
                     ToolResultContentPart::Text { text } => {
                         Some(serde_json::json!({ "type": "text", "text": text }))
                     }
@@ -2130,9 +2366,9 @@ fn render_tool_result_content(output: &ToolResultOutput) -> (serde_json::Value, 
                     // PDF or audio clip as an image (which the API would reject or
                     // misinterpret).
                     // <https://docs.anthropic.com/en/docs/build-with-claude/tool-use#tool-result>
-                    ToolResultContentPart::Media { media_type, data }
-                        if media_type.starts_with("image/") =>
-                    {
+                    ToolResultContentPart::Media {
+                        media_type, data, ..
+                    } if media_type.starts_with("image/") => {
                         let source = match data {
                             DataContent::Base64 { data } => serde_json::json!({
                                 "type": "base64", "media_type": media_type, "data": data
@@ -2140,14 +2376,20 @@ fn render_tool_result_content(output: &ToolResultOutput) -> (serde_json::Value, 
                             DataContent::Url { url } => {
                                 serde_json::json!({ "type": "url", "url": url })
                             }
-                            // Admission refuses a provider reference in a Messages
-                            // tool result.
-                            DataContent::ProviderFile { .. } => return None,
+                            DataContent::ProviderFile { id } => {
+                                serde_json::json!({"type":"file","file_id":id})
+                            }
                         };
                         Some(serde_json::json!({ "type": "image", "source": source }))
                     }
                     // Non-image media and provider file references have no
                     // tool_result block on the Anthropic wire; drop them.
+                    ToolResultContentPart::FileId {
+                        media_type: Some(media_type),
+                        id,
+                    } if media_type.starts_with("image/") => Some(
+                        serde_json::json!({"type":"image","source":{"type":"file","file_id":id}}),
+                    ),
                     ToolResultContentPart::Media { .. } | ToolResultContentPart::FileId { .. } => {
                         None
                     }
@@ -2160,7 +2402,7 @@ fn render_tool_result_content(output: &ToolResultOutput) -> (serde_json::Value, 
     (content, is_error)
 }
 
-fn render_message(m: &Message) -> serde_json::Value {
+fn render_message_with(m: &Message, dialect: MessagesDialect) -> serde_json::Value {
     // Canonical Tool-role messages become Anthropic user messages carrying
     // tool_result blocks.
     // <https://docs.anthropic.com/en/docs/build-with-claude/tool-use#tool-result>
@@ -2203,12 +2445,15 @@ fn render_message(m: &Message) -> serde_json::Value {
         // decides whether to honor them. Top-level system still rides the
         // out-of-band `system` field set in `render_request`.
         // <https://platform.claude.com/docs/en/build-with-claude/mid-conversation-system-messages>
-        Role::System => "system",
+        Role::System | Role::Developer => "system",
         Role::User => "user",
         Role::Tool => unreachable!("handled above"),
     };
-    let blocks: Vec<serde_json::Value> =
-        m.content.iter().filter_map(render_content_block).collect();
+    let blocks: Vec<serde_json::Value> = m
+        .content
+        .iter()
+        .filter_map(|content| render_content_block_with(content, dialect))
+        .collect();
     // No message-level `cache_control` is emitted: Anthropic rejects
     // `cache_control` as a sibling of `role`/`content`. A turn-level cache
     // breakpoint belongs on a content block, and the Vercel reference folds a
@@ -2218,18 +2463,52 @@ fn render_message(m: &Message) -> serde_json::Value {
     serde_json::json!({ "role": role, "content": blocks })
 }
 
-fn parse_usage(value: &serde_json::Value) -> Option<Usage> {
-    if value.get("input_tokens").is_none() && value.get("output_tokens").is_none() {
-        return None;
+fn checked_fields(value: &serde_json::Value) -> Result<[Option<u64>; 7]> {
+    use super::usage::{MAX_TOKENS, invalid, optional_number};
+    if value.is_null() {
+        return Ok([None; 7]);
     }
-    let input = value
-        .get("input_tokens")
-        .and_then(|v| v.as_u64())
-        .unwrap_or(0);
-    let output = value
-        .get("output_tokens")
-        .and_then(|v| v.as_u64())
-        .unwrap_or(0);
+    if !value.is_object() {
+        return Err(invalid());
+    }
+    if value
+        .get("server_tool_use")
+        .is_some_and(|value| !value.is_null() && !value.is_object())
+    {
+        return Err(invalid());
+    }
+    let counter = |name| {
+        optional_number(value.get(name).filter(|value| !value.is_null())).ok_or_else(invalid)
+    };
+    let input = counter("input_tokens")?;
+    let output = counter("output_tokens")?;
+    let read = counter("cache_read_input_tokens")?;
+    let write = counter("cache_creation_input_tokens")?;
+    let search = optional_number(
+        value
+            .get("server_tool_use")
+            .and_then(|s| s.get("web_search_requests"))
+            .filter(|value| !value.is_null()),
+    )
+    .ok_or_else(invalid)?;
+    let minimum_input = input
+        .unwrap_or(0)
+        .checked_add(read.unwrap_or(0))
+        .and_then(|input| input.checked_add(write.unwrap_or(0)))
+        .filter(|input| *input <= MAX_TOKENS)
+        .ok_or_else(invalid)?;
+    minimum_input
+        .checked_add(output.unwrap_or(0))
+        .filter(|total| *total <= MAX_TOKENS)
+        .ok_or_else(invalid)?;
+    Ok([input, output, read, write, search, None, None])
+}
+
+fn usage_from_fields(values: [Option<u64>; 7], raw: serde_json::Value) -> Result<Option<Usage>> {
+    use super::usage::{MAX_TOKENS, invalid};
+    let [Some(input), Some(output), read, write, search, _, _] = values else {
+        return Ok(None);
+    };
     // Cache fields are Anthropic-specific; absent on providers that don't
     // implement prompt caching. Refs:
     // - <https://docs.anthropic.com/en/api/messages> → `usage` object
@@ -2257,32 +2536,44 @@ fn parse_usage(value: &serde_json::Value) -> Option<Usage> {
     // request and silently undercharge the uncached portion. Fold them
     // (saturating against `u64::MAX` so a malicious upstream can't
     // overflow the sum) so the canonical IR matches its own contract.
-    let cache_read = value
-        .get("cache_read_input_tokens")
-        .and_then(|v| v.as_u64())
-        .unwrap_or(0);
-    let cache_write = value
-        .get("cache_creation_input_tokens")
-        .and_then(|v| v.as_u64())
-        .unwrap_or(0);
+    let cache_read = read.unwrap_or(0);
+    let cache_write = write.unwrap_or(0);
     // Anthropic reports provider-executed server-tool counts under
     // `usage.server_tool_use`. Web search is the only count today.
     // <https://docs.anthropic.com/en/api/messages> → `usage` object.
-    let web_search_count = value
-        .get("server_tool_use")
-        .and_then(|s| s.get("web_search_requests"))
-        .and_then(|v| v.as_u64())
-        .unwrap_or(0);
-    Some(Usage {
-        prompt_tokens: input.saturating_add(cache_read).saturating_add(cache_write),
+    let web_search_count = search.unwrap_or(0);
+    let input = input
+        .checked_add(cache_read)
+        .ok_or_else(invalid)?
+        .checked_add(cache_write)
+        .filter(|input| *input <= MAX_TOKENS)
+        .ok_or_else(invalid)?;
+    input
+        .checked_add(output)
+        .filter(|total| *total <= MAX_TOKENS)
+        .ok_or_else(invalid)?;
+    Ok(Some(Usage {
+        prompt_tokens: input,
         completion_tokens: output,
         reasoning_tokens: 0,
         cache_read_tokens: cache_read,
         cache_write_tokens: cache_write,
         web_search_count,
         origin: UsageOrigin::ProviderReported,
-        raw: Some(Box::new(value.clone())),
-    })
+        raw: Some(Box::new(raw)),
+    }))
+}
+
+pub(crate) fn checked_usage(value: Option<&serde_json::Value>) -> Result<Option<Usage>> {
+    let Some(value) = value.filter(|value| !value.is_null()) else {
+        return Ok(None);
+    };
+    usage_from_fields(checked_fields(value)?, value.clone())
+}
+
+#[cfg(test)]
+fn parse_usage(value: &serde_json::Value) -> Option<Usage> {
+    checked_usage(Some(value)).ok().flatten()
 }
 
 #[cfg(test)]
@@ -2311,6 +2602,7 @@ fn parse_usage_retains_provider_payload_and_origin() {
 /// event set.
 #[derive(Default)]
 struct MessagesStreamDecoder {
+    block_thinking: HashMap<usize, String>,
     /// Open native client-tool blocks, by their wire index.
     block_tool_ids: HashMap<usize, String>,
     seen_tool_ids: HashSet<String>,
@@ -2331,6 +2623,9 @@ struct MessagesStreamDecoder {
     /// so the final raw evidence can include both lifecycle fragments.
     initial_usage_raw: Option<Box<serde_json::Value>>,
     usage: Usage,
+    usage_available: bool,
+    usage_failed: bool,
+    usage_snapshots: super::usage::Snapshots,
 }
 
 enum ToolMessageEnd {
@@ -2347,8 +2642,47 @@ enum BlockKind {
     ServerToolUse,
 }
 
+impl MessagesStreamDecoder {
+    fn reported_usage(&self) -> Option<Usage> {
+        self.usage_available.then(|| self.usage.clone())
+    }
+
+    fn observe_usage(&mut self, value: &serde_json::Value, start: bool) -> Result<()> {
+        let result = (|| {
+            let fields = checked_fields(value)?;
+            self.usage_snapshots.observe(fields, false)?;
+            let raw = if start {
+                self.initial_usage_raw = Some(Box::new(value.clone()));
+                value.clone()
+            } else {
+                let mut raw = serde_json::Map::new();
+                if let Some(initial) = self.initial_usage_raw.as_deref() {
+                    raw.insert("message_start".into(), initial.clone());
+                }
+                raw.insert("message_delta".into(), value.clone());
+                serde_json::Value::Object(raw)
+            };
+            self.usage_available = false;
+            if let Some(usage) = usage_from_fields(self.usage_snapshots.values, raw)? {
+                self.usage = usage;
+                self.usage_available = true;
+            }
+            Ok(())
+        })();
+        if result.is_err() {
+            self.usage_failed = true;
+            self.usage_available = false;
+            self.tool_terminal = None;
+        }
+        result
+    }
+}
+
 impl StreamDecoder for MessagesStreamDecoder {
     fn decode(&mut self, event: &SseEvent) -> Result<Vec<StreamPart>> {
+        if self.usage_failed {
+            return Err(super::usage::invalid());
+        }
         let event_name = event.event.as_deref().unwrap_or_default();
         // ping / unknown events are intentionally ignored — never errors (#422).
         if event_name == "ping" || event.data.trim().is_empty() {
@@ -2408,11 +2742,11 @@ impl StreamDecoder for MessagesStreamDecoder {
                 // Messages emits the prompt-cache stats on the start frame,
                 // so capture them now and propagate via the terminal Usage
                 // part.
-                if let Some(usage) = json.get("message").and_then(|m| m.get("usage"))
-                    && let Some(parsed) = parse_usage(usage)
-                {
-                    self.initial_usage_raw = parsed.raw.clone();
-                    self.usage = parsed;
+                if let Some(usage) = json.get("message").and_then(|m| m.get("usage")) {
+                    self.observe_usage(usage, true)?;
+                    if let Some(usage) = self.reported_usage() {
+                        parts.push(StreamPart::Usage { usage });
+                    }
                 }
             }
             "content_block_start" => {
@@ -2476,10 +2810,22 @@ impl StreamDecoder for MessagesStreamDecoder {
                     BlockKind::Text => parts.push(StreamPart::TextStart {
                         id: index.to_string(),
                     }),
-                    BlockKind::Thinking => parts.push(StreamPart::ReasoningStart {
-                        id: index.to_string(),
-                        source_protocol: Some(ApiProtocol::Messages),
-                    }),
+                    BlockKind::Thinking => {
+                        parts.push(StreamPart::ReasoningStart {
+                            id: index.to_string(),
+                            source_protocol: Some(ApiProtocol::Messages),
+                        });
+                        if let Some(block) = block.filter(|block| block["type"] == "thinking") {
+                            let text = block["thinking"].as_str().unwrap_or_default();
+                            self.block_thinking.insert(index, text.to_owned());
+                            if !text.is_empty() {
+                                parts.push(StreamPart::ReasoningDelta {
+                                    text: text.to_owned(),
+                                    source_kind: None,
+                                });
+                            }
+                        }
+                    }
                     BlockKind::ServerToolUse => {}
                     BlockKind::ToolUse => {
                         let tool_id = block
@@ -2514,10 +2860,8 @@ impl StreamDecoder for MessagesStreamDecoder {
                         self.block_tool_ids.insert(index, tool_id.to_owned());
                         if self.tool_terminal.is_none() {
                             self.tool_terminal = Some(ToolMessageEnd::Open);
-                            if self.initial_usage_raw.is_some() {
-                                parts.push(StreamPart::Usage {
-                                    usage: self.usage.clone(),
-                                });
+                            if let Some(usage) = self.reported_usage() {
+                                parts.push(StreamPart::Usage { usage });
                             }
                         }
                         parts.push(StreamPart::ToolCallDelta {
@@ -2547,6 +2891,9 @@ impl StreamDecoder for MessagesStreamDecoder {
                             .and_then(|d| d.get("thinking"))
                             .and_then(|t| t.as_str())
                         {
+                            if let Some(accumulated) = self.block_thinking.get_mut(&index) {
+                                accumulated.push_str(text);
+                            }
                             parts.push(StreamPart::ReasoningDelta {
                                 text: text.to_string(),
                                 source_kind: None,
@@ -2602,11 +2949,22 @@ impl StreamDecoder for MessagesStreamDecoder {
                     Some(BlockKind::Text) => parts.push(StreamPart::TextEnd {
                         id: index.to_string(),
                     }),
-                    Some(BlockKind::Thinking) => parts.push(StreamPart::ReasoningEnd {
-                        id: index.to_string(),
-                        signature: self.block_signatures.remove(&index),
-                        native: None,
-                    }),
+                    Some(BlockKind::Thinking) => {
+                        let signature = self.block_signatures.remove(&index);
+                        let text = self.block_thinking.remove(&index);
+                        let native = text
+                            .filter(|_| signature.as_ref().is_none_or(String::is_empty))
+                            .map(|text| {
+                                NativeReasoning::Messages(
+                                    serde_json::json!({"type":"thinking","thinking":text}),
+                                )
+                            });
+                        parts.push(StreamPart::ReasoningEnd {
+                            id: index.to_string(),
+                            signature,
+                            native,
+                        });
+                    }
                     Some(BlockKind::ToolUse) => {
                         let id = messages_block_index(&json)
                             .and_then(|index| self.block_tool_ids.remove(&index))
@@ -2635,52 +2993,19 @@ impl StreamDecoder for MessagesStreamDecoder {
                 // refreshes a subset of fields still recomputes
                 // `prompt_tokens` consistently.
                 if let Some(u) = json.get("usage") {
-                    let prior_excl_input = self
-                        .usage
-                        .prompt_tokens
-                        .saturating_sub(self.usage.cache_read_tokens)
-                        .saturating_sub(self.usage.cache_write_tokens);
-                    let new_excl_input = u
-                        .get("input_tokens")
-                        .and_then(|v| v.as_u64())
-                        .unwrap_or(prior_excl_input);
-                    if let Some(cache_read) =
-                        u.get("cache_read_input_tokens").and_then(|v| v.as_u64())
+                    self.observe_usage(u, false)?;
+                    let final_delta = json
+                        .get("delta")
+                        .and_then(|delta| delta.get("stop_reason"))
+                        .is_some_and(|value| !value.is_null());
+                    let final_output = u
+                        .get("output_tokens")
+                        .and_then(super::usage::number)
+                        .is_some();
+                    if (!final_delta || final_output)
+                        && let Some(usage) = self.reported_usage()
                     {
-                        self.usage.cache_read_tokens = cache_read;
-                    }
-                    if let Some(cache_write) = u
-                        .get("cache_creation_input_tokens")
-                        .and_then(|v| v.as_u64())
-                    {
-                        self.usage.cache_write_tokens = cache_write;
-                    }
-                    if let Some(output) = u.get("output_tokens").and_then(|v| v.as_u64()) {
-                        self.usage.completion_tokens = output;
-                    }
-                    // Cumulative final count — assign, do not accumulate
-                    // (same pattern as the sibling token fields above).
-                    if let Some(wsc) = u
-                        .get("server_tool_use")
-                        .and_then(|s| s.get("web_search_requests"))
-                        .and_then(|v| v.as_u64())
-                    {
-                        self.usage.web_search_count = wsc;
-                    }
-                    self.usage.prompt_tokens = new_excl_input
-                        .saturating_add(self.usage.cache_read_tokens)
-                        .saturating_add(self.usage.cache_write_tokens);
-                    let mut raw = serde_json::Map::new();
-                    if let Some(initial) = self.initial_usage_raw.as_deref() {
-                        raw.insert("message_start".to_string(), initial.clone());
-                    }
-                    raw.insert("message_delta".to_string(), u.clone());
-                    self.usage.raw = Some(Box::new(serde_json::Value::Object(raw)));
-                    self.usage.origin = UsageOrigin::ProviderReported;
-                    if self.tool_terminal.is_some() {
-                        parts.push(StreamPart::Usage {
-                            usage: self.usage.clone(),
-                        });
+                        parts.push(StreamPart::Usage { usage });
                     }
                 }
                 if let Some(reason) = json
@@ -2689,36 +3014,44 @@ impl StreamDecoder for MessagesStreamDecoder {
                     .and_then(|s| s.as_str())
                     .and_then(stop_reason_to_finish)
                 {
+                    let final_output = json
+                        .get("usage")
+                        .and_then(|usage| usage.get("output_tokens"))
+                        .and_then(super::usage::number)
+                        .is_some();
+                    if self.usage_snapshots.reported() && (!final_output || !self.usage_available) {
+                        self.usage_available = false;
+                        parts.push(StreamPart::UsageUnavailable);
+                    }
                     match self.tool_terminal {
                         None => {
-                            parts.push(StreamPart::Usage {
-                                usage: self.usage.clone(),
-                            });
-                            parts.push(StreamPart::Finish { reason });
+                            self.tool_terminal = Some(ToolMessageEnd::Reason(reason));
                         }
                         Some(ToolMessageEnd::Open) if self.block_tool_ids.is_empty() => {
                             self.tool_terminal = Some(ToolMessageEnd::Reason(reason));
                         }
                         _ => {
                             return Err(invalid_tool_stream(
-                                "Messages tool stream has a premature or repeated stop reason",
+                                "Messages stream has a premature or repeated stop reason",
                             ));
                         }
                     }
                 }
             }
             "message_stop" => match self.tool_terminal.take() {
-                None => {}
                 Some(ToolMessageEnd::Reason(reason)) => {
                     self.tool_terminal = Some(ToolMessageEnd::Stopped(reason));
                 }
                 _ => {
                     return Err(invalid_tool_stream(
-                        "Messages tool stream stopped without its stop reason",
+                        "Messages stream stopped without its stop reason",
                     ));
                 }
             },
             "error" => {
+                // A later error revokes any held completion, including one
+                // observed before EOF after message_stop.
+                self.tool_terminal = None;
                 // Mid-stream error — derive the HTTP status from Anthropic's
                 // `error.type` so 4xx upstream errors pass through to the
                 // caller (instead of always 502'ing and triggering fallback
@@ -2744,8 +3077,10 @@ impl StreamDecoder for MessagesStreamDecoder {
     }
 
     fn finish(&mut self) -> Result<Vec<StreamPart>> {
+        if self.usage_failed {
+            return Err(super::usage::invalid());
+        }
         match self.tool_terminal.take() {
-            None => Ok(Vec::new()),
             Some(ToolMessageEnd::Stopped(reason)) => {
                 let mut parts = Vec::new();
                 if let Some(id) = self.last_tool_stop.take() {
@@ -2755,7 +3090,7 @@ impl StreamDecoder for MessagesStreamDecoder {
                 Ok(parts)
             }
             _ => Err(invalid_tool_stream(
-                "Messages tool stream ended without message_stop",
+                "Messages stream ended without message_stop",
             )),
         }
     }
@@ -2840,6 +3175,7 @@ fn server_tool_result_content(output: &ToolResultOutput) -> (serde_json::Value, 
 }
 
 struct MessagesStreamEncoder {
+    dialect: MessagesDialect,
     request_id: String,
     model: String,
     started: bool,
@@ -2861,6 +3197,7 @@ struct MessagesStreamEncoder {
     /// `thinking` block on this wire.
     pending_reasoning: Option<String>,
     pending_usage: Option<Usage>,
+    usage_unavailable: bool,
     tool_tail: DeferredToolTail,
 }
 
@@ -3133,9 +3470,9 @@ impl MessagesStreamEncoder {
         let Some(text) = self.pending_reasoning.take() else {
             return;
         };
-        let Some(signature) = signature else {
+        if signature.is_none() && self.dialect != MessagesDialect::Deepseek {
             return;
-        };
+        }
         frames.push(Self::ev(
             "content_block_start",
             serde_json::json!({
@@ -3154,14 +3491,16 @@ impl MessagesStreamEncoder {
                 }),
             ));
         }
-        frames.push(Self::ev(
-            "content_block_delta",
-            serde_json::json!({
-                "type": "content_block_delta",
-                "index": self.block_index,
-                "delta": { "type": "signature_delta", "signature": signature },
-            }),
-        ));
+        if let Some(signature) = signature {
+            frames.push(Self::ev(
+                "content_block_delta",
+                serde_json::json!({
+                    "type": "content_block_delta",
+                    "index": self.block_index,
+                    "delta": { "type": "signature_delta", "signature": signature },
+                }),
+            ));
+        }
         frames.push(Self::ev(
             "content_block_stop",
             serde_json::json!({ "type": "content_block_stop", "index": self.block_index }),
@@ -3228,16 +3567,19 @@ impl MessagesStreamEncoder {
     ) {
         // Collapse all buffered citations into one pair just before the
         // terminal frames, matching the non-streaming render's tail placement.
-        self.pending_reasoning = None;
+        if self.dialect == MessagesDialect::Deepseek {
+            self.flush_reasoning_buffer(frames, None);
+        } else {
+            self.pending_reasoning = None;
+        }
         self.flush_pending_sources(frames);
         self.close_block(frames);
-        let u = usage.unwrap_or_default();
         frames.push(Self::ev(
             "message_delta",
             serde_json::json!({
                 "type": "message_delta",
                 "delta": { "stop_reason": stop_reason },
-                "usage": render_usage(&u),
+                "usage": usage.as_ref().map(render_usage),
             }),
         ));
         frames.push(Self::ev(
@@ -3262,6 +3604,13 @@ impl MessagesStreamEncoder {
 /// constructing a `Usage` whose cache totals exceed `prompt_tokens` —
 /// shouldn't happen in practice, but a malformed canonical IR shouldn't
 /// underflow the wire payload either.
+fn unavailable_usage_output() -> ModelError {
+    ModelError::InvalidResponse {
+        message: "Messages output requires qualified final usage counters".into(),
+        usage: None,
+    }
+}
+
 fn render_usage(u: &Usage) -> serde_json::Value {
     let mut map = serde_json::Map::new();
     let excl_input = u
@@ -3386,6 +3735,7 @@ impl MessagesStreamEncoder {
                 arguments,
                 server_name,
                 dynamic,
+                ..
             } => {
                 self.close_block(frames);
                 // Open with an empty input; the arguments stream as an
@@ -3470,7 +3820,15 @@ impl MessagesStreamEncoder {
                 }
             }
             StreamPart::ToolCallEnd { .. } => {}
-            StreamPart::Usage { usage } => self.pending_usage = Some(usage.clone()),
+            StreamPart::Usage { usage } => {
+                if !self.usage_unavailable {
+                    self.pending_usage = Some(usage.clone());
+                }
+            }
+            StreamPart::UsageUnavailable => {
+                self.usage_unavailable = true;
+                self.pending_usage = None;
+            }
             StreamPart::ResponseStarted { .. } => {
                 // Observability-only metadata (upstream response id); the
                 // Messages-protocol client gets its id from the
@@ -3488,7 +3846,11 @@ impl MessagesStreamEncoder {
                 } else {
                     "end_turn"
                 };
-                let usage = usage.clone().or_else(|| self.pending_usage.take());
+                let usage = if self.usage_unavailable {
+                    None
+                } else {
+                    usage.clone().or_else(|| self.pending_usage.take())
+                };
                 self.emit_terminal(frames, stop_reason, usage);
             }
         }
@@ -3497,10 +3859,44 @@ impl MessagesStreamEncoder {
 
 impl StreamEncoder for MessagesStreamEncoder {
     fn encode(&mut self, part: &StreamPart) -> Result<Vec<SseFrame>> {
-        crate::protocol::reject_unrepresentable_native_reasoning_part(
-            part,
-            &ApiProtocol::Messages,
-        )?;
+        let successful_terminal = matches!(part,StreamPart::Finish {reason}
+            if !matches!(reason,FinishReason::Error(_)))
+            || matches!(part,StreamPart::ResponseCompleted {status,..} if matches!(status.as_str(),"completed"|"incomplete"));
+        if successful_terminal {
+            let available = match part {
+                StreamPart::ResponseCompleted { usage, .. } => {
+                    usage.as_ref().or(self.pending_usage.as_ref())
+                }
+                _ => self.pending_usage.as_ref(),
+            };
+            if self.usage_unavailable || available.is_none() {
+                return Err(unavailable_usage_output());
+            }
+        }
+        if let StreamPart::ReasoningEnd {
+            native: Some(NativeReasoning::Messages(_)),
+            ..
+        } = part
+            && self.dialect == MessagesDialect::Deepseek
+        {
+            if let StreamPart::ReasoningEnd {
+                native: Some(native),
+                ..
+            } = part
+            {
+                let content = Content::Reasoning {
+                    text: self.pending_reasoning.clone().unwrap_or_default(),
+                    provider_metadata: Default::default(),
+                    native: Some(native.clone()),
+                };
+                validate_native_reasoning(&content)?;
+            }
+        } else {
+            crate::protocol::reject_unrepresentable_native_reasoning_part(
+                part,
+                &ApiProtocol::Messages,
+            )?;
+        }
         let mut frames = Vec::new();
         let terminal = match part {
             StreamPart::Finish {
@@ -3518,7 +3914,7 @@ impl StreamEncoder for MessagesStreamEncoder {
                 self.tool_tail.end(id, boundary)?;
                 None
             }
-            StreamPart::Usage { .. } => {
+            StreamPart::Usage { .. } | StreamPart::UsageUnavailable => {
                 self.encode_part(part, &mut frames);
                 return Ok(frames);
             }
@@ -3549,17 +3945,26 @@ impl StreamEncoder for MessagesStreamEncoder {
 
     fn encode_error(&mut self, message: &str) -> Vec<SseFrame> {
         // Messages surfaces a mid-stream error as a named `error` event.
-        vec![Self::ev(
+        let mut frames = Vec::new();
+        if self.dialect == MessagesDialect::Deepseek {
+            self.flush_reasoning_buffer(&mut frames, None);
+        }
+        frames.push(Self::ev(
             "error",
             serde_json::json!({
                 "type": "error",
                 "error": { "type": "api_error", "message": message },
             }),
-        )]
+        ));
+        frames
     }
 
     fn encode_stream_error(&mut self, error: &StreamError) -> Vec<SseFrame> {
-        vec![Self::ev(
+        let mut frames = Vec::new();
+        if self.dialect == MessagesDialect::Deepseek {
+            self.flush_reasoning_buffer(&mut frames, None);
+        }
+        frames.push(Self::ev(
             "error",
             serde_json::json!({
                 "type": "error",
@@ -3569,7 +3974,8 @@ impl StreamEncoder for MessagesStreamEncoder {
                     "code": error.code,
                 },
             }),
-        )]
+        ));
+        frames
     }
 }
 

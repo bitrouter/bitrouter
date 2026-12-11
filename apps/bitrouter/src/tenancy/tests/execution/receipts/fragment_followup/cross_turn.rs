@@ -159,7 +159,10 @@ fn turns(protocol: &ApiProtocol) -> Result<(String, String)> {
                     )
             };
             let first = tool("first", 10, 3)
-                + &message("message_delta", json!({"delta":{"stop_reason":"tool_use"}}))
+                + &message(
+                    "message_delta",
+                    json!({"delta":{"stop_reason":"tool_use"},"usage":{"output_tokens":3}}),
+                )
                 + &message("message_stop", json!({}));
             let second = tool("second", 40, 7)
                 + &message(
@@ -428,7 +431,7 @@ async fn multi_round(
         ensure!(
             frames.len()
                 == if matches!(protocol, ApiProtocol::Messages) {
-                    2
+                    if index == 0 { 3 } else { 2 }
                 } else {
                     1
                 },

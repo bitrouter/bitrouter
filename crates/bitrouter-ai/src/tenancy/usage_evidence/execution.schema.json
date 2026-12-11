@@ -46,7 +46,8 @@
       "type": "integer",
       "enum": [
         1,
-        2
+        2,
+        3
       ]
     },
     "estimation": {
@@ -240,7 +241,9 @@
                     "input_image_tokens",
                     "output_image_tokens",
                     "cache_write_five_minute_tokens",
-                    "cache_write_one_hour_tokens"
+                    "cache_write_one_hour_tokens",
+                    "prompt_cache_hit_tokens",
+                    "prompt_cache_miss_tokens"
                   ]
                 },
                 "value": {
@@ -266,6 +269,24 @@
           }
         },
         "allOf": [
+          {
+            "if": {
+              "properties": {
+                "quantities": {
+                  "contains": {
+                    "properties": {
+                      "dimension": { "enum": ["prompt_cache_hit_tokens", "prompt_cache_miss_tokens"] }
+                    }
+                  }
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "protocol": { "const": "chat_completions" }
+              }
+            }
+          },
           {
             "if": {
               "properties": {
@@ -1050,20 +1071,41 @@
       "then": {
         "properties": {
           "extractor_version": {
-            "const": 2
+            "enum": [2, 3]
           }
         }
       },
       "else": {
         "properties": {
           "extractor_version": {
-            "const": 1
+            "enum": [1, 3]
           }
         }
       }
+    },
+    {
+      "if": {
+        "properties": {
+          "frames": {
+            "contains": {
+              "properties": {
+                "quantities": {
+                  "contains": {
+                    "properties": {
+                      "dimension": { "enum": ["prompt_cache_hit_tokens", "prompt_cache_miss_tokens"] }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "then": { "properties": { "extractor_version": { "const": 3 } } },
+      "else": { "properties": { "extractor_version": { "enum": [1, 2] } } }
     }
   ],
-  "$comment": "Dispatch-specific bounds and exact numeric observations; ordered dispatch prohibits auxiliary linkage. Runtime validation additionally binds identities, dispatch, actual attempt order, targets and outcomes to the immutable receipt and checks encoded byte limits.",
+  "$comment": "Dispatch-specific bounds and exact numeric observations; ordered dispatch prohibits auxiliary linkage. Runtime validation additionally binds identities, dispatch, actual attempt order, targets and outcomes to the immutable receipt and checks encoded byte limits. Extractor 3 is selected exactly when a DeepSeek Chat hit/miss source dimension is retained.",
   "title": "ExecutionUsageEvidence",
   "$schema": "https://json-schema.org/draft/2020-12/schema"
 }

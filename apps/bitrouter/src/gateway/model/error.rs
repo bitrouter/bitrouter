@@ -26,6 +26,12 @@ pub enum ModelError {
         /// Provider-reported usage retained even when continuity validation fails.
         usage: Option<Box<bitrouter_ai::types::Usage>>,
     },
+    /// A usage validation failure invalidates earlier canonical snapshots.
+    #[error("invalid model usage: {message}")]
+    InvalidUsage {
+        /// Content-free diagnostic.
+        message: String,
+    },
     /// Completed Decisions response: fail delivery without retrying model work.
     #[error("invalid decision response: {failure}")]
     DecisionResponse {
@@ -140,6 +146,7 @@ impl From<bitrouter_protocol::error::ModelError> for ModelError {
             CodecError::InvalidResponse { message, usage } => {
                 Self::InvalidResponse { message, usage }
             }
+            CodecError::InvalidUsage { message } => Self::InvalidUsage { message },
             CodecError::Provider { status, message } => Self::Provider { status, message },
             CodecError::PolicyViolation { message } => Self::PolicyViolation { message },
         }

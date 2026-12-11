@@ -28,7 +28,9 @@ pub fn render_tool_result_output(output: &ToolResultOutput) -> String {
                 ToolResultContentPart::Text { text } => Some(text.as_str()),
                 // Media bytes and provider file references have no string form
                 // on a string-only tool wire; both drop out of the collapse.
-                ToolResultContentPart::Media { .. } | ToolResultContentPart::FileId { .. } => None,
+                ToolResultContentPart::Media { .. }
+                | ToolResultContentPart::FileId { .. }
+                | ToolResultContentPart::ToolReference { .. } => None,
             })
             .collect(),
         // A denied execution collapses to its reason, or the AI SDK's default
