@@ -591,6 +591,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "bitrouter-cli"
+version = "1.0.0-beta.3"
+dependencies = [
+ "axum",
+ "bitrouter-ai",
+ "bitrouter-sdk",
+ "clap",
+ "futures",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.18",
+ "tokio",
+]
+
+[[package]]
 name = "bitrouter-guardrails"
 version = "1.0.0-beta.3"
 dependencies = [

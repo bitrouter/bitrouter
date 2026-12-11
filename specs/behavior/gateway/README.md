@@ -179,6 +179,7 @@ confer native consent or workspace authority. Keep those boundaries with
 
 ## Related behavior
 
+- [Composable native API commands](native-cli.md)
 - [Embedded protocol codecs](protocol-codecs.md)
 - [File inputs](file-inputs.md)
 - [Configuration-state comparison](configuration-state.md)
@@ -190,4 +191,4 @@ Project ID: `gateway`
 
 The [streaming tool loop](../streaming-tool-loop/README.md) exercises native extraction between two Core processes. Comparing saved and active state after a rejected remote reload still needs coverage.
 
-Coverage: [terminal delivery and attachment recovery](../../../apps/bitrouter/src/gateway/pipeline/executor/executions/tests.rs).
+Coverage: [terminal delivery and attachment recovery](../../../apps/bitrouter/src/gateway/pipeline/executor/executions/tests.rs) and [native CLI composition and execution](../../../crates/bitrouter-cli/tests/commands.rs).

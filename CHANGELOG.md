@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `bitrouter-cli`: host-composable Responses, Messages and Chat Completions
+  commands plus model discovery, reusing the public SDK for native JSON/SSE
+  transport. Includes bounded file/stdin bodies, injected target/authorization
+  and I/O, JSON/JSONL/text output and explicit terminal failure handling.
+  Existing `bro` harness and Cloud CLI behavior are unchanged; no server loops
+  are introduced.
+
 ## [1.0.0-beta.3](https://github.com/bitrouter/bitrouter/compare/v1.0.0-beta.2...v1.0.0-beta.3)
 
 
