@@ -138,6 +138,24 @@ Client/library retry attempts cannot obtain another paid upstream attempt.
 The live runner also stops test execution after its first failure; remaining
 cases are unverified, not implicitly successful.
 
+The Pi live fixture explicitly sets its model's `maxTokens` to the approved
+per-request output allowance, instead of inheriting Pi's larger default. This
+is fixture configuration, not a provider-side rewrite of an excessive client
+request. The provider boundary still rejects every explicit cap above the
+allowance. [Offline cap regressions](live-provider.test.ts) cover both
+Messages and Responses without paid calls.
+
+The Pi Responses model also sets `samplingParams.reasoning.effort` to `none`.
+Pi's model capability flag `reasoning: false` alone does not serialize that wire
+policy. The [pinned Pi serializer checks](live-pi-config.test.ts) capture initial
+and tool-followup payloads before transport and block all network calls.
+If an upstream nevertheless returns unproven summary-only reasoning, its
+third-turn replay still fails before another upstream send; complete inline
+reasoning remains replayable. The [three-turn gateway regressions](responses-live-history.test.ts)
+verify both outcomes with synthetic local replies. No client or gateway silently
+discards reasoning to make a tool loop pass. Thinking-enabled Pi workflows are
+outside this thinking-disabled fixture's certification.
+
 **These are resource limits, not a hard monetary cap.** Input, reasoning,
 provider tariffs and potentially continued work after disconnect still matter.
 Use a dedicated low-balance account or provider-enforced spend controls where
