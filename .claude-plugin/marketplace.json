@@ -6,7 +6,7 @@
     {
       "name": "bitrouter",
       "source": "./",
-      "description": "Configure the BitRouter gateway and the separate BRO local harness, including provider setup, model routing policies and compiled request checks."
+      "description": "Configure the OSS BitRouter gateway and separate BRO local harness, including provider setup, model routing policies, compiled request checks and endpoint/key native inference calls. Cloud sign-in and account management are not shipped."
     }
   ]
 }

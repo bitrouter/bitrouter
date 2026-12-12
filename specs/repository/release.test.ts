@@ -7,6 +7,7 @@ const root = new URL("../../", import.meta.url);
 const read = (path: string) => readFileSync(new URL(path, root), "utf8");
 const workflow = (name: string) => Bun.YAML.parse(read(`.github/workflows/${name}.yml`));
 const consumerLock = "apps/bitrouter/tests/fixtures/sdk_consumer/Cargo.lock";
+const cliLock = "crates/bitrouter-cli/tests/consumer/Cargo.lock";
 const schema = "dist/schema/bitrouter.config.schema.json";
 
 test("release-plz leaves a draft with SemVer prerelease classification for the asset publisher", () => {
@@ -33,37 +34,63 @@ test("the independent SDK lockfile follows workspace path dependency versions", 
   }
 });
 
-test("the required release packaging job checks the independent consumer without updating its lock", () => {
+test("independent consumers use path-only dependencies and lock their current workspace versions", () => {
+  const version = Bun.TOML.parse(read("Cargo.toml")).workspace.package.version;
+  for (const path of [consumerLock, cliLock]) {
+    const manifest = Bun.TOML.parse(read(path.replace(/Cargo.lock$/, "Cargo.toml")));
+    for (const dependency of Object.values(manifest.dependencies) as { path?: string; version?: string }[]) {
+      if (dependency.path) expect(dependency.version).toBeUndefined();
+    }
+    const lock = Bun.TOML.parse(read(path));
+    for (const entry of lock.package) {
+      if (!entry.source && ["bitrouter-ai", "bitrouter-sdk", "bitrouter-cli"].includes(entry.name)) {
+        expect(entry.version).toBe(version);
+      }
+    }
+  }
+});
+
+test("the required release packaging job checks independent consumers without updating their locks", () => {
   const steps = workflow("behavior-live").jobs.package.steps;
-  const check = steps.findIndex(
-    (step: { run?: string }) => step.run?.includes("--manifest-path apps/bitrouter/tests/fixtures/sdk_consumer/Cargo.toml"),
-  );
-  expect(check).toBeGreaterThan(-1);
-  expect(steps[check].run).toContain("cargo test --locked");
-  expect(steps[check].if).toBeUndefined();
-  expect(steps[check]["continue-on-error"]).toBeUndefined();
-  expect(check).toBeLessThan(steps.findIndex(
-    (step: { run?: string }) => step.run?.includes("package.sh --workspace --locked"),
-  ));
+  for (const path of [consumerLock, cliLock]) {
+    const check = steps.findIndex(
+      (step: { run?: string }) => step.run?.includes(`--manifest-path ${path.replace(/Cargo.lock$/, "Cargo.toml")}`),
+    );
+    expect(check).toBeGreaterThan(-1);
+    expect(steps[check].run).toContain("cargo test --locked");
+    expect(steps[check].if).toBeUndefined();
+    expect(steps[check]["continue-on-error"]).toBeUndefined();
+    expect(check).toBeLessThan(steps.findIndex(
+      (step: { run?: string }) => step.run?.includes("package.sh --workspace --locked"),
+    ));
+  }
 });
 
 test("release metadata refresh preserves unrelated dependencies and uses the locked workspace", () => {
   const steps = workflow("release-plz").jobs["release-plz-pr"].steps;
   const sync = steps.find((step: { run?: string }) => step.run?.includes("generate-schema"));
   expect(sync.run).toContain("cargo run --locked -p dist-helper -- generate-schema");
-  expect(sync.run).toContain("cargo update --workspace --manifest-path apps/bitrouter/tests/fixtures/sdk_consumer/Cargo.toml");
+  expect(sync.run).toContain('cargo update --manifest-path "$manifest" --workspace');
+  for (const path of [consumerLock, cliLock]) {
+    expect(sync.run).toContain(path.replace(/Cargo.lock$/, "Cargo.toml"));
+    expect(sync.run).toContain(path);
+  }
 });
 
 // Run the real post-processing step with local Git history. Cargo is replaced
 // with deterministic generators; only Git remote mutation and push are mocked.
 // This exercises lock-only releases even when the schema generator is a no-op.
-for (const changed of [[], [schema], [consumerLock], [schema, consumerLock]]) {
+for (const changed of [
+  [], [schema], [consumerLock], [cliLock],
+  [schema, consumerLock], [schema, cliLock], [consumerLock, cliLock],
+  [schema, consumerLock, cliLock],
+]) {
   test(`release PR metadata commits exactly the generated changes: ${changed.join(", ") || "none"}`, () => {
     const result = prepareMetadata(changed);
     expect(result.status).toBe(0);
     expect(result.changed).toEqual([...changed].sort());
     expect(result.pushed).toBe(changed.length > 0);
-  });
+  }, 30_000);
 }
 
 test("failed lockfile synchronization stops release PR post-processing before commit or push", () => {
@@ -71,7 +98,7 @@ test("failed lockfile synchronization stops release PR post-processing before co
   expect(result.status).not.toBe(0);
   expect(result.changed).toEqual([]);
   expect(result.pushed).toBe(false);
-});
+}, 30_000);
 
 function prepareMetadata(changed: string[], failUpdate = false) {
   const step = workflow("release-plz").jobs["release-plz-pr"].steps.find(
@@ -97,7 +124,7 @@ function prepareMetadata(changed: string[], failUpdate = false) {
     if (!realGit) throw new Error("git is required for release workflow tests");
     git(["init", "--quiet"]);
     git(["checkout", "-b", "release-candidate"]);
-    for (const path of [schema, consumerLock]) {
+    for (const path of [schema, consumerLock, cliLock]) {
       mkdirSync(join(dir, path, ".."), { recursive: true });
       writeFileSync(join(dir, path), "before\n");
     }
@@ -120,7 +147,15 @@ case "$1" in
   run) ${changed.includes(schema) ? `printf 'after\\n' > "${schema}"` : ":"} ;;
   update)
     ${failUpdate ? "exit 101" : ":"}
-    ${changed.includes(consumerLock) ? `printf 'after\\n' > "${consumerLock}"` : ":"} ;;
+    shift
+    test "$1" = "--manifest-path"
+    lock="\${2%Cargo.toml}Cargo.lock"
+    case "$lock" in
+      ${[consumerLock, cliLock].map(path =>
+        `"${path}") ${changed.includes(path) ? `printf 'after\\n' > "$lock"` : ":"} ;;`,
+      ).join("\n      ")}
+      *) exit 2 ;;
+    esac ;;
   *) exit 2 ;;
 esac
 `, { mode: 0o755 });

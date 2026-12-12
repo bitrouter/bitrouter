@@ -261,7 +261,15 @@ async fn unavailable_ingress_commands_reject_before_configuration_or_logs() -> R
         ),
         (
             &["chat", "--config", "missing.yaml"][..],
-            "unrecognized subcommand",
+            "unexpected argument '--config'",
+        ),
+        (
+            &["responses", "--config", "missing.yaml"][..],
+            "unexpected argument '--config'",
+        ),
+        (
+            &["messages", "--config", "missing.yaml"][..],
+            "unexpected argument '--config'",
         ),
         (
             &["agents", "attach", "fixture", "--config", "missing.yaml"][..],

@@ -1,0 +1,20 @@
+[package]
+name = "native-cli-consumer-fixture"
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.93"
+publish = false
+
+# A separate Rust CLI consumer, not an OSS product/workspace application.
+[workspace]
+
+[[bin]]
+name = "consumer-fixture"
+path = "src/main.rs"
+
+[dependencies]
+# The committed lockfile pins this checkout's version; a second version pin
+# would reject the next release before its lockfile can be synchronized.
+bitrouter-cli = { path = "../..", default-features = false }
+clap = { version = "4", features = ["derive"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }

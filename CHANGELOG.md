@@ -9,6 +9,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `bitrouter-cli`: host-composable Responses, Messages and Chat Completions
+  commands plus model discovery, reusing the public SDK for native JSON/SSE
+  transport. Includes bounded file/stdin bodies, injected target/authorization
+  and I/O, JSON/JSONL/text output and explicit terminal failure handling.
+  Existing `bro` harness behavior is unchanged; no server loops
+  are introduced.
+- `bitrouter responses create`, `bitrouter messages create` and
+  `bitrouter chat completions create`: native gateway calls through the shared
+  CLI library, with endpoint/bearer environment defaults, file/stdin bodies,
+  JSON/JSONL/text output and safe stderr failures. Calls neither load service
+  configuration nor start a local daemon. Existing `models`, Control contexts,
+  BRO and installation behavior remain unchanged.
 - **DeepSeek native agent interfaces.** The official Flash and Pro catalog offers
   declare Chat Completions, Messages and Responses independently. Chat uses the
   configured Beta endpoint for explicit prefix completion and strict tools;
@@ -60,10 +72,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Responses output does not publish a usable provider-continuation mapping.
 - Keep GitHub releases in draft until verified distribution assets are uploaded,
   and classify prereleases from their SemVer version.
-- Synchronize the independent SDK consumer lockfile alongside the generated
-  configuration schema when preparing a release PR, including lockfile-only changes.
-- Test the independent SDK consumer with its committed lockfile in the required
+- Synchronize the independent SDK and CLI consumer lockfiles alongside the
+  generated configuration schema when preparing a release PR, including
+  lockfile-only changes. Local fixture dependencies use path-only requirements
+  so a stale manifest version cannot block the next release.
+- Test both independent consumers with their committed lockfiles in the required
   release PR packaging job, before any release tag or publication.
+
+### Removed
+
+- **Standalone OSS Cloud CLI.** Removed the `bitrouter cloud` login/logout,
+  identity, raw API and namespace/key/usage/request/billing/policy/budget/preset/
+  BYOK management commands, hosted `providers login/logout bitrouter` aliases,
+  and `init --cloud-login`/`init --api-key` and its interactive
+  Cloud sign-in step. No replacement Cloud executable is shipped or integrated
+  here; Git history is the downstream migration source. Obtain new API keys in
+  the Console and supply `BITROUTER_API_KEY` or env-interpolated
+  `providers.bitrouter.api_key`. Existing saved gateway account credentials,
+  OAuth refresh, origin confinement, zero-config hosted-provider support and
+  telemetry attribution remain. Native `responses create`, `messages create`
+  and `chat completions create` keep their endpoint/key flags and environment
+  defaults, independently of local configuration, account state or a daemon.
+  General upstream-provider commands and gateway-local policy, requests, keys
+  and tenancy administration remain.
 
 ## [1.0.0-beta.3](https://github.com/bitrouter/bitrouter/compare/v1.0.0-beta.2...v1.0.0-beta.3)
 

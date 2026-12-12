@@ -2,7 +2,7 @@
   "name": "bitrouter",
   "displayName": "BitRouter",
   "version": "1.0.0-beta.1",
-  "description": "Configure the BitRouter gateway and operate the separate BRO local harness, including tenant routing policies, provider setup, native workspace tasks and ACP prompts.",
+  "description": "Configure the OSS BitRouter gateway, call native inference APIs with an endpoint and key, and operate the separate BRO local harness. Includes provider setup and tenant routing policies, not Cloud sign-in or account management.",
   "author": {
     "name": "BitRouterAI"
   },

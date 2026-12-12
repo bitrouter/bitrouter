@@ -4,6 +4,8 @@ use std::path::{Path, PathBuf};
 #[cfg(test)]
 use std::sync::Arc;
 
+#[path = "inference.rs"]
+mod inference;
 #[path = "../commands/tenancy.rs"]
 mod tenancy;
 use crate::tracing_filter::resolve_env_filter;
@@ -98,6 +100,12 @@ impl From<AfterSetup> for crate::onboarding::AfterAction {
 
 #[derive(Subcommand)]
 enum Command {
+    /// Call the selected gateway's native Responses API (no local daemon start).
+    Responses(inference::GenerationArgs),
+    /// Call the selected gateway's native Messages API (no local daemon start).
+    Messages(inference::GenerationArgs),
+    /// Call the selected gateway's native Chat API (no local daemon start).
+    Chat(inference::ChatArgs),
     /// Report this executable's compiled features, profile and source identity.
     BuildInfo,
     /// Manage tenant configuration over explicit HTTP or inspect local DB evidence.
@@ -247,19 +255,10 @@ enum Command {
         /// Allow overwriting an existing `bitrouter.yaml` when scaffolding.
         #[arg(long)]
         force: bool,
-        /// Clear stored onboarding credentials (cloud session always; provider
-        /// credentials after a confirm, or unconditionally under `--yes`) before
-        /// running.
+        /// Clear upstream provider credentials after confirmation, or
+        /// unconditionally under `--yes`. Hosted account credentials are untouched.
         #[arg(long)]
         reset: bool,
-        /// (Step 1) Sign in to BitRouter Cloud via device-flow OAuth. Skipped
-        /// and reported under `--yes` (a machine can't complete the device flow).
-        #[arg(long)]
-        cloud_login: bool,
-        /// (Step 1) Seed the cloud credential from a `brk_` API key
-        /// (non-interactive).
-        #[arg(long, value_name = "BRK_KEY")]
-        api_key: Option<String>,
         /// (Step 1) Log in to an upstream provider by id (repeatable). A paired
         /// `--provider-api-key` seeds it non-interactively; otherwise it is
         /// reported-and-skipped under `--yes`.
@@ -352,13 +351,6 @@ enum Command {
     Agents {
         #[command(subcommand)]
         action: AgentsAction,
-    },
-    /// Manage your BitRouter Cloud account — sign in/out, namespaces, keys,
-    /// usage, requests, billing, policies, budgets, presets, and BYOK. Start
-    /// with `cloud login`.
-    Cloud {
-        #[command(subcommand)]
-        action: crate::cloud::cli::CloudAction,
     },
     /// Manage upstream MCP configuration and explicitly check connections.
     Mcp {
@@ -792,14 +784,12 @@ enum ProviderAction {
     /// Per-provider methods are auto-derived from the catalog: `claude-code`
     /// adopts the live Claude Code session; `anthropic` accepts an API-key
     /// paste; `openai-codex` runs the ChatGPT PKCE flow; `github-copilot` the
-    /// GitHub device flow; everything else accepts a pasted API key. Logging
-    /// in to the built-in `bitrouter` provider runs the same cloud sign-in as
-    /// `bitrouter cloud login`.
+    /// GitHub device flow; other upstream providers accept a pasted API key.
+    /// Hosted `bitrouter` credentials use environment or config, not provider login.
     Login {
-        /// Provider id (e.g. `claude-code`, `openai-codex`, `bitrouter`).
+        /// Upstream provider id (e.g. `claude-code`, `openai-codex`, `openai`).
         provider: String,
         /// Account label this credential is stored under (default `default`).
-        /// Ignored for the `bitrouter` provider (it uses the cloud credential).
         #[arg(short, long, default_value = "default")]
         label: String,
         /// Import an existing vendor CLI session without prompting for a
@@ -820,8 +810,7 @@ enum ProviderAction {
         #[arg(long, conflicts_with_all = ["import_existing", "no_browser"])]
         key_stdin: bool,
     },
-    /// Log out of an upstream provider — clears every stored credential for
-    /// it. For the built-in `bitrouter` provider this is `cloud logout`.
+    /// Log out of an upstream provider — clears every stored credential for it.
     Logout {
         /// Provider id whose stored credentials should be removed.
         provider: String,
@@ -869,38 +858,30 @@ pub(crate) fn entry() {
 
 #[tokio::main]
 async fn async_main() {
-    // Parse once here so the global `--json` / `--human` flags are available to
-    // render the *result* — a success report or the error envelope — through the
-    // single `Output` driver. Diagnostics during execution go to stderr; the
-    // result (this match) goes to stdout in the selected format, so
-    // `bitrouter <cmd> 2>/dev/null | jq` always sees one clean JSON value.
+    // Administration reports use the global output driver. Native inference
+    // instead owns stdout through the shared CLI executor (JSON, JSONL or text)
+    // and routes runtime errors to safe stderr without appending an envelope.
     let invoked = crate::commands::invocation::record_argv0();
     let cli = parse_cli(invoked);
-    let raw_cloud_api = matches!(
-        &cli.command,
-        Some(Command::Cloud {
-            action: crate::cloud::cli::CloudAction::Api(_)
-        })
-    );
     let output = crate::output::Output::from_flags(cli.json, cli.human || cli.human_short);
     // Keep the large dispatch future on the heap, reserving the dedicated
-    // stack for synchronous call chains such as TLS on the cloud path.
+    // stack for synchronous call chains such as TLS.
     match Box::pin(run(cli, &output)).await {
         Ok(()) => {}
         Err(e) => {
-            // The raw cloud API reserves stdout for the response body. Its
-            // errors go to stderr; other commands emit the selected envelope.
-            if raw_cloud_api {
-                eprintln!("error: {e:#}");
-            } else {
-                emit_command_error(&e, &output);
-            }
+            emit_command_error(&e, &output);
             std::process::exit(1);
         }
     }
 }
 
 fn emit_command_error(error: &anyhow::Error, output: &Output) {
+    if let Some(inference_error) = error.downcast_ref::<bitrouter_cli::error::Error>() {
+        // Native stdout may already contain response data or partial streaming
+        // output. Never append an administration envelope or private source chain.
+        let _ = inference_error.write_json(&mut std::io::stderr().lock());
+        return;
+    }
     if let Some(incomplete) = error.downcast_ref::<crate::onboarding::resources::Incomplete>() {
         let _ = output.emit(&incomplete.report);
         eprintln!("error: {incomplete}");
@@ -923,7 +904,7 @@ async fn run(cli: Cli, output: &crate::output::Output) -> Result<()> {
     ) {
         anyhow::bail!("MCP diagnostics require the mcp feature");
     }
-    if !defers_tracing_to_host(cli.command.as_ref()) {
+    if needs_basic_tracing(cli.command.as_ref()) {
         init_basic_tracing_subscriber();
     }
 
@@ -947,7 +928,10 @@ async fn run(cli: Cli, output: &crate::output::Output) -> Result<()> {
         )
         .into());
     }
-    let remote_context = if matches!(&command, Command::Tenancy { .. }) {
+    let remote_context = if matches!(
+        &command,
+        Command::Tenancy { .. } | Command::Responses(_) | Command::Messages(_) | Command::Chat(_)
+    ) {
         None
     } else if matches!(&command, Command::Context { .. }) {
         if cli.context.as_deref().is_some_and(|name| name != "local") {
@@ -968,6 +952,42 @@ async fn run(cli: Cli, output: &crate::output::Output) -> Result<()> {
     validate_remote_invocation(&command, remote_context.is_some())?;
 
     match command {
+        Command::Responses(args) => {
+            inference::run(
+                args.target,
+                bitrouter_cli::command::ApiCommand::Responses {
+                    command: args.command,
+                },
+                cli.context.as_deref(),
+                cli.json || cli.human || cli.human_short,
+            )
+            .await?;
+            Ok(())
+        }
+        Command::Messages(args) => {
+            inference::run(
+                args.target,
+                bitrouter_cli::command::ApiCommand::Messages {
+                    command: args.command,
+                },
+                cli.context.as_deref(),
+                cli.json || cli.human || cli.human_short,
+            )
+            .await?;
+            Ok(())
+        }
+        Command::Chat(args) => {
+            inference::run(
+                args.target,
+                bitrouter_cli::command::ApiCommand::Chat {
+                    command: args.command,
+                },
+                cli.context.as_deref(),
+                cli.json || cli.human || cli.human_short,
+            )
+            .await?;
+            Ok(())
+        }
         Command::Tenancy { action } => tenancy::run(&action, cli.context.as_deref(), output).await,
         Command::BuildInfo => {
             output.emit(&crate::output::reports::artifact::BuildInfo {
@@ -1118,8 +1138,6 @@ async fn run(cli: Cli, output: &crate::output::Output) -> Result<()> {
             yes,
             force,
             reset,
-            cloud_login,
-            api_key,
             providers,
             provider_api_keys,
             use_detected,
@@ -1131,8 +1149,6 @@ async fn run(cli: Cli, output: &crate::output::Output) -> Result<()> {
                 yes,
                 force,
                 reset,
-                cloud_login,
-                api_key,
                 providers,
                 provider_api_keys,
                 use_detected,
@@ -1225,7 +1241,6 @@ async fn run(cli: Cli, output: &crate::output::Output) -> Result<()> {
             output.emit(&target.agents().await?)?;
             Ok(())
         }
-        Command::Cloud { action } => crate::cloud::cli::run(action, output.format()).await,
         Command::Mcp { action } => mcp_cmd(action, output).await,
         Command::Update {
             check,
@@ -1484,12 +1499,18 @@ async fn resolve_client_socket(config: Option<&Path>, socket: Option<&Path>) -> 
 
 // ===== tracing subscriber init =====
 
-fn defers_tracing_to_host(command: Option<&Command>) -> bool {
-    matches!(command, Some(Command::Serve { .. }))
+fn needs_basic_tracing(command: Option<&Command>) -> bool {
+    !matches!(
+        command,
+        Some(
+            Command::Serve { .. } | Command::Responses(_) | Command::Messages(_) | Command::Chat(_)
+        )
+    )
 }
 
 /// Install a basic fmt-only tracing subscriber. Used for every command
-/// except `serve`, which installs its exporter through `crate::host`.
+/// except native inference and `serve`. Native inference uses only shared safe
+/// diagnostics; `serve` installs its exporter through `crate::host`.
 ///
 /// Runs before any config is read, so `RUST_LOG` is the only input.
 fn init_basic_tracing_subscriber() {
@@ -2571,6 +2592,7 @@ async fn providers(action: ProviderAction, output: &Output) -> Result<()> {
         } => {
             // `--key-stdin` reads the key from stdin (one line); it funnels into
             // the same non-interactive API-key path as `--api-key`.
+            crate::commands::require_upstream_provider(&provider)?;
             if let Some(message) = crate::gateway::providers::retired::provider_message(&provider) {
                 anyhow::bail!("{message}");
             }
@@ -2579,65 +2601,29 @@ async fn providers(action: ProviderAction, output: &Output) -> Result<()> {
             } else {
                 api_key
             };
-            // The built-in `bitrouter` provider authenticates with the cloud
-            // OAuth credential, so logging into it IS the cloud sign-in
-            // (`cloud login`); other providers use the per-provider store.
-            if provider == "bitrouter" {
-                if import_existing || no_browser {
-                    anyhow::bail!(
-                        "`{cli} providers login bitrouter` uses BitRouter Cloud OAuth; \
-                         --import-existing/--no-browser apply to upstream provider logins",
-                        cli = crate::commands::invocation::name()
-                    );
-                }
-                // A supplied key seeds the cloud credential the same way
-                // `cloud login --api-key` does.
-                crate::cloud::cli::run(
-                    crate::cloud::cli::CloudAction::Login {
-                        authorization_server: None,
-                        client_id: None,
-                        scope: None,
-                        api_key,
-                    },
-                    output.format(),
-                )
-                .await
-            } else {
-                let outcome = crate::commands::login_provider_with_options(
-                    &provider,
-                    &label,
-                    crate::commands::ProviderLoginOptions {
-                        import_existing,
-                        no_browser,
-                        api_key,
-                    },
-                )
-                .await?;
-                output.emit(&ProviderLoginReport {
-                    provider: outcome.provider,
-                    label: outcome.label,
-                    method: outcome.method,
-                    credential: "saved",
-                    path: outcome.path,
-                })?;
-                Ok(())
-            }
+            let outcome = crate::commands::login_provider_with_options(
+                &provider,
+                &label,
+                crate::commands::ProviderLoginOptions {
+                    import_existing,
+                    no_browser,
+                    api_key,
+                },
+            )
+            .await?;
+            output.emit(&ProviderLoginReport {
+                provider: outcome.provider,
+                label: outcome.label,
+                method: outcome.method,
+                credential: "saved",
+                path: outcome.path,
+            })?;
+            Ok(())
         }
         ProviderAction::Logout { provider } => {
-            if provider == "bitrouter" {
-                crate::cloud::cli::run(
-                    crate::cloud::cli::CloudAction::Logout {
-                        authorization_server: None,
-                        client_id: None,
-                    },
-                    output.format(),
-                )
-                .await
-            } else {
-                let removed = crate::commands::logout_provider(&provider).await?;
-                output.emit(&ProviderLogoutReport { provider, removed })?;
-                Ok(())
-            }
+            let removed = crate::commands::logout_provider(&provider).await?;
+            output.emit(&ProviderLogoutReport { provider, removed })?;
+            Ok(())
         }
     }
 }
@@ -2792,6 +2778,41 @@ mod tests {
         }
         Cli::try_parse_from(["bitrouter", "serve", "--config", "service.yaml"])?;
         Cli::try_parse_from(["bitrouter", "start", "--config", "service.yaml"])?;
+        Ok(())
+    }
+
+    #[test]
+    fn native_generation_reuses_shared_actions_without_changing_models_or_root_targets()
+    -> anyhow::Result<()> {
+        for mut args in [
+            vec!["bitrouter", "responses", "create"],
+            vec!["bitrouter", "messages", "create"],
+            vec!["bitrouter", "chat", "completions", "create"],
+        ] {
+            args.extend([
+                "--endpoint",
+                "http://127.0.0.1:4356",
+                "--anonymous",
+                "--model",
+                "route",
+                "--input",
+                "hello",
+                "--max-tokens",
+                "12",
+            ]);
+            Cli::try_parse_from(args)?;
+        }
+        assert!(Cli::try_parse_from(["bitrouter", "models", "--config", "service.yaml"]).is_ok());
+        assert!(Cli::try_parse_from(["bitrouter", "models", "list"]).is_err());
+        assert!(
+            Cli::try_parse_from([
+                "bitrouter",
+                "--endpoint",
+                "https://gateway.example",
+                "status"
+            ])
+            .is_err()
+        );
         Ok(())
     }
 
@@ -3640,7 +3661,7 @@ mod tests {
     }
 
     #[test]
-    fn init_wizard_flags_parse() {
+    fn init_wizard_flags_parse() -> Result<()> {
         use clap::Parser;
         let cli = Cli::try_parse_from([
             "bitrouter",
@@ -3648,35 +3669,31 @@ mod tests {
             "--yes",
             "--force",
             "--reset",
-            "--api-key",
-            "brk_abc.secret",
             "--provider",
             "openai",
             "--provider-api-key",
             "sk-openai",
             "--after",
             "exit",
-        ])
-        .expect("parse");
+        ])?;
         match cli.command {
             Some(Command::Init {
                 yes,
                 force,
                 reset,
-                api_key,
                 providers,
                 provider_api_keys,
                 after,
                 ..
             }) => {
                 assert!(yes && force && reset);
-                assert_eq!(api_key.as_deref(), Some("brk_abc.secret"));
                 assert_eq!(providers, vec!["openai"]);
                 assert_eq!(provider_api_keys, vec!["sk-openai"]);
                 assert_eq!(after, Some(AfterSetup::Exit));
             }
-            _ => panic!("expected Init"),
+            _ => anyhow::bail!("expected Init"),
         }
+        Ok(())
     }
 
     #[test]
@@ -3789,26 +3806,14 @@ mod tests {
     }
 
     #[test]
-    fn cloud_api_owns_header_short_flag_in_full_command_tree() -> Result<()> {
-        let cli = Cli::try_parse_from([
-            "bitrouter",
-            "cloud",
-            "api",
-            "/v1/models",
-            "-H",
-            "X-Test: value",
-        ])?;
-
-        match cli.command {
-            Some(Command::Cloud {
-                action: crate::cloud::cli::CloudAction::Api(args),
-            }) => assert_eq!(args.headers, ["X-Test: value"]),
-            _ => anyhow::bail!("expected cloud API command"),
+    fn cloud_root_and_onboarding_flags_are_not_exposed() {
+        for args in [
+            vec!["bitrouter", "cloud", "--help"],
+            vec!["bitrouter", "init", "--cloud-login"],
+            vec!["bitrouter", "init", "--api-key", "brk_fixture.secret"],
+        ] {
+            assert!(Cli::try_parse_from(args).is_err());
         }
-
-        let human = Cli::try_parse_from(["bitrouter", "-H", "cloud", "whoami"])?;
-        assert!(human.human_short);
-        Ok(())
     }
 
     #[test]

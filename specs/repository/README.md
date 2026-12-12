@@ -2,17 +2,27 @@
 
 Before **every commit**, read these rules, review the staged diff and run `bun run test:repository`. The command checks the Git index, so stage new files and fixes before running it.
 
-The same rules run in the independent `repository-hygiene` job. Tracked files must respect the repository's versioned `.gitignore` patterns. Executable sources and fixtures use the project's supported runtimes and exclude standalone Python files. CI reruns the base revision's rules when a PR edits the rules themselves.
+The same rules run in the independent `repository-hygiene` job. Tracked files must respect the repository's versioned `.gitignore` patterns. Executable sources and fixtures use the project's supported runtimes and exclude standalone Python files. When a PR edits these rules, CI runs the base revision's regression tests against the candidate implementation before checking the full candidate tree. This preserves existing invariants while allowing explicitly reviewed changes to documentation ownership.
 
 ## Documentation roles
 
-Keep the project introduction, contributor and agent instructions, changelog and short [architecture map](../../DEVELOPMENT.md) at the root. Tool-specific instruction aliases must point to the agent instructions. Cargo package readmes and distributed Agent Skills with their reference material belong with their consumers. Public API dependency lists are machine inputs. Put development plans, logs and historical UX proposals in their issue or PR. Downstream publishers own long-form operator manuals and research reports.
+Keep the project introduction, contributor and agent instructions, changelog and short [architecture map](../../DEVELOPMENT.md) at the root. Tool-specific instruction aliases must point to the agent instructions. Cargo package readmes and distributed Agent Skills with their reference material belong with their consumers. Public API dependency lists are machine inputs. Put development plans, logs and historical UX proposals in their issue or PR.
+
+[`docs/`](../../docs/README.md) owns user-facing OSS guides, written in plain
+Markdown for reading on GitHub. Every guide must be reachable from its README
+and its local links must resolve. It does not replace normative specifications
+or distributed Agent Skills. `website/` owns the static BitRouter Labs site;
+authored research articles belong in `website/src/content/notes/` and static
+machine-readable text may live in `website/public/`. Do not use either directory
+to store development plans or logs. The website links to GitHub guides instead
+of rendering or copying them. Commercial product documentation belongs to
+SpareInference, not the Labs site.
 
 ## Documentation authority
 
-This repository is the source of truth for OSS protocols, behavior, configuration, CLI and releases. A contributor must be able to understand a contract, reproduce its checks, build and release from this checkout using its declared tools and upstream dependencies. Change the owning spec, schema, CLI help, implementation, tests or shipped skill here as appropriate. The documentation site reads published OSS revisions and prepares its own updates. An OSS change can land independently of a site PR, deployment, secret or notification.
+This repository is the source of truth for OSS protocols, behavior, configuration, CLI and releases. A contributor must be able to understand a contract, reproduce its checks, build and release from this checkout using its declared tools and upstream dependencies. Change the owning spec, schema, CLI help, implementation, tests, user guide or shipped skill here as appropriate. User guides on `main` describe that revision; use a release tag's guides when operating a released binary. OSS builds and releases must not depend on website builds, deployments, secrets or notifications.
 
-Use local evidence for OSS requirements and primary sources for third-party standards or research. The [downstream publication](publication.json) is a reader of those sources. Keep its checkout, raw files, web pages and credentials out of instructions, dependencies, automation and build inputs. The project README may link to its public homepage for discovery. Provider catalogs may record a display URL, legal URL or historical source as passive metadata. A feed, schema, fixture or asset fetched from the site is an input and must use an upstream source instead.
+Use local evidence for OSS requirements and primary sources for third-party standards or research. The [former publication identifiers](publication.json) remain guarded against dependencies on a separate checkout or its credentials. The Labs website may publish its own origin in metadata and output links, but must not fetch itself as a source. The project README may link to its public homepage for discovery. Provider catalogs may record a display URL, legal URL or historical source as passive metadata. A feed, schema, fixture or asset fetched from the site is an input and must use an upstream source instead.
 
 The [specification index](../README.md) has three collections. Give each independently maintained protocol or behavior one project directory and README. Treat repository governance as one project. Keep supporting Markdown, schemas, examples, images and TS tests inside the owning project. Link supporting material from the project entry, directly or through other project pages. Keep test-only fixtures with their tests. Display assets at the root need an actual root README reference.
 
@@ -26,13 +36,13 @@ CI checks the candidate tree and summarizes changes from the base, including rem
 
 Workspace release versions are independent from contract versions. When preparing a release, update the workspace requirements, plugin manifests, SDK consumer lockfiles, version-pinned examples and changelog together. Regenerate the configuration schema with `cargo run --locked -p dist-helper -- generate-schema`.
 
-Release PR generation synchronizes the configuration schema and the independent SDK consumer's lockfile on the release branch. Either output changing must be committed, even if the other is unchanged. Refresh path dependency versions with `cargo update --workspace --manifest-path apps/bitrouter/tests/fixtures/sdk_consumer/Cargo.toml`, retaining unrelated registry dependency versions.
+Release PR generation synchronizes the configuration schema and the independent SDK and CLI consumer lockfiles on the release branch. Any output changing must be committed, even if the others are unchanged. These unpublished fixtures use path-only dependencies on workspace crates; their committed lockfiles pin the resolved versions, without a second manifest constraint that would reject a version bump. Refresh path dependency versions with `cargo update --manifest-path <consumer>/Cargo.toml --workspace`, retaining unrelated registry dependency versions.
 
 Release-plz creates the GitHub release as a draft and derives its prerelease status from SemVer. Only the tag-triggered release workflow publishes that draft, after verifying and uploading the planned public assets; a failed build must not expose an empty published release. This gate does not defer crates.io publication, which remains owned by release-plz.
 
 Use [the product CI workflow](../../.github/workflows/ci.yml) for deterministic checks. The [release PR suite](../../.github/workflows/behavior-live.yml) owns packaging and live upstream tests. Keep the repository check independent of product builds and credentials.
 
-The required release packaging job first tests the independent SDK consumer with `--locked`. An out-of-date nested lockfile fails the release PR before merge, even when ordinary product build jobs are skipped; checks must not regenerate that lockfile to hide a mismatch.
+The required release packaging job first tests both independent consumers with `--locked`. An out-of-date nested lockfile fails the release PR before merge, even when ordinary product build jobs are skipped; checks must not regenerate that lockfile to hide a mismatch.
 
 PRs into `main` must be up to date and pass the checks selected for the candidate. The branch rules require repository hygiene, the product CI aggregate, the release package, build and live jobs, CodeQL, and PR metadata checks. Release jobs run on the automation app's release PRs. The Actions event policy permits `pull_request_target` only for the [title and label workflow](../../.github/workflows/pr.yml), which runs trusted code from the default branch.
 

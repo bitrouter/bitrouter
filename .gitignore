@@ -41,3 +41,7 @@ skills/bitrouter-e2e-test/
 node_modules/
 .vitest/
 coverage/
+
+# Astro's generated site and local type metadata
+/website/dist/
+/website/.astro/

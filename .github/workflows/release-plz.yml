@@ -114,7 +114,7 @@ jobs:
             --repo-url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" --output json)"
           echo "pr=$(jq -c '.prs[0] // empty' <<< "$result")" >> "$GITHUB_OUTPUT"
 
-      - name: Synchronize release schema and SDK consumer lockfile
+      - name: Refresh schema and consumer lockfiles for release
         if: steps.release-plz.outputs.pr != '' && steps.release-plz.outputs.pr != 'null'
         env:
           GH_TOKEN: ${{ steps.generate-token.outputs.token }}
@@ -126,11 +126,17 @@ jobs:
           git checkout "$branch"
           cargo run --locked -p dist-helper -- generate-schema
           # Refresh path dependency versions without upgrading unrelated registry dependencies.
-          cargo update --workspace --manifest-path apps/bitrouter/tests/fixtures/sdk_consumer/Cargo.toml
-          git add -- dist/schema/bitrouter.config.schema.json apps/bitrouter/tests/fixtures/sdk_consumer/Cargo.lock
+          for manifest in \
+            apps/bitrouter/tests/fixtures/sdk_consumer/Cargo.toml \
+            crates/bitrouter-cli/tests/consumer/Cargo.toml; do
+            cargo update --manifest-path "$manifest" --workspace
+          done
+          git add -- dist/schema/bitrouter.config.schema.json \
+            apps/bitrouter/tests/fixtures/sdk_consumer/Cargo.lock \
+            crates/bitrouter-cli/tests/consumer/Cargo.lock
           git diff --cached --quiet && exit 0
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          git commit -m "chore(release): synchronize schema and SDK lockfile"
+          GIT_EDITOR=true git commit -m "chore(release): synchronize schema and consumer locks"
           git remote set-url origin "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
           git push origin "$branch"

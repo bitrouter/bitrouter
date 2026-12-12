@@ -38,6 +38,8 @@ jobs:
       # not verify its lockfile or compile it against the candidate SDK.
       - name: Test the independent packaged SDK consumer
         run: cargo test --locked --manifest-path apps/bitrouter/tests/fixtures/sdk_consumer/Cargo.toml --target-dir target/sdk-consumer
+      - name: Test the independent CLI consumer
+        run: cargo test --locked --manifest-path crates/bitrouter-cli/tests/consumer/Cargo.toml --target-dir target/cli-consumer
       # Stage workspace packages locally so new versions of their dependencies
       # can resolve during verification without coming from crates.io.
       - name: Validate packaging and reject Cargo warnings

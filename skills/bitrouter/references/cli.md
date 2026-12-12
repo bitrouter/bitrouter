@@ -1,12 +1,14 @@
 # Gateway and BRO command reference
 
-Run `bitrouter --help` on the service host and `bro --help` on the client. Each
+Run `bitrouter --help` for gateway administration and native API calls, and
+`bro --help` for the existing local harness. Each
 product has its own installation receipt, data directory and update operation.
 Use `bitrouter build-info` or `bro build-info` to identify the installed build.
 
 | Operation | Entry point |
 | --- | --- |
 | Configure and start a gateway | `bitrouter init`, `bitrouter serve` |
+| Call native inference without starting a local gateway | `bitrouter responses create`, `bitrouter messages create`, `bitrouter chat completions create` |
 | Inspect providers, routes, requests and service status | `bitrouter providers`, `bitrouter route`, `bitrouter requests`, `bitrouter status` |
 | Manage model Policy, Eval and tenant configuration | `bitrouter policy`, `bitrouter eval`, `bitrouter tenancy` |
 | Inspect or install BRO's local gateway companion | `bro core status`, `bro core install`, `bro core update` |
@@ -28,6 +30,44 @@ Set the provider's `api_base.executions` to the remote Core URL and bind a
 remote tenant key to that provider. Set `api_base.deployment` to pin a
 published deployment. Read the remote receipt using the native response's
 `bitrouter-execution-id` and an authorized credential. [Provider example](../../../specs/behavior/gateway/README.md#executions-upstream)
+
+## Native inference client
+
+These commands call a selected, already running gateway; they do not load
+local YAML, provider credentials, databases, Control contexts or saved account credentials.
+`--endpoint` overrides `BITROUTER_ENDPOINT`, otherwise the origin defaults to
+`http://127.0.0.1:4356`. `--api-key` overrides `BITROUTER_API_KEY`; prefer the
+environment so a bearer does not enter shell history/process arguments.
+`--anonymous` suppresses both credential sources. Target flags belong to each
+native command family, not the executable's root.
+
+```sh
+bitrouter responses create --model provider/model --input 'Hello'
+bitrouter messages create --model provider/model --input 'Hello' --max-tokens 128
+bitrouter chat completions create --model provider/model --input 'Hello' --stream
+bitrouter responses --endpoint https://gateway.example/v1 create --body request.json
+printf '%s\n' '{"model":"provider/model","input":"Hello","stream":true}' |
+  bitrouter responses create --body -
+```
+
+Flags `--model` and `--input` build a simple user request. Optional `--system`,
+`--temperature`, `--max-tokens` and `--stream` use the native protocol.
+Messages requires `--max-tokens`. Use one complete JSON body for tools,
+multimodal or multi-turn input; `--body FILE|-` is bounded to 16 MiB and conflicts
+with request-building flags. Set `stream` inside the body. There is no merge,
+environment substitution or implicit `@file` expansion.
+
+JSON is the non-streaming default. Streaming defaults to JSONL event envelopes
+and an explicit end record; `--output raw` prints text deltas only, not raw SSE,
+and omits tools, usage and terminal metadata. Check exit status even after text
+appears: truncated streams and failed/incomplete Responses exit nonzero.
+Runtime diagnostics are safe JSON on stderr, never an appended stdout envelope.
+There are no automatic inference retries or local daemon starts/fallbacks.
+
+Do not use administration `--context`, `--json`, `--human`, `-H`, `--config` or
+`--socket` with native inference; use `--endpoint` and `--output`.
+`bitrouter models` remains the existing operational selector listing, not a
+new `models list` API command. BRO task/ACP commands are unchanged.
 
 ## Tenant configuration
 
@@ -136,57 +176,33 @@ virtual key's owning user. Snapshot roots commit both subject and result content
 
 | Command | Effect |
 |---|---|
-| `bitrouter providers login <provider>` | Per-provider OAuth. Supported providers include **`claude-code`**, **`github-copilot`**, and **`openai-codex`** — runs or adopts the provider's login flow and stores the refreshing token under `$XDG_DATA_HOME/bitrouter/oauth-tokens.json`. |
-| `bitrouter providers login <provider> --api-key <KEY>` / `--key-stdin` | Seed a BYOK provider (any that accepts a pasted key — `openai`, `anthropic`, `google`, `openrouter`, `opencode-*`) non-interactively: skips the method menu and the stdin paste. `--key-stdin` reads one line from stdin instead. Both conflict with the OAuth-only `--import-existing` / `--no-browser`, and error if the provider has no API-key method. For `bitrouter`, the key seeds the cloud credential (same as `cloud login --api-key`). |
+| `bitrouter providers login <provider>` | Per-provider OAuth. Supported providers include **`claude-code`**, **`github-copilot`**, and **`openai-codex`** — runs or adopts the provider's login flow and stores the refreshing token in `oauth-tokens.json` under the [platform data directory](diagnose.md#where-everything-lives). |
+| `bitrouter providers login <provider> --api-key <KEY>` / `--key-stdin` | Seed an upstream provider (any that accepts a pasted key — `openai`, `anthropic`, `google`, `openrouter`, `opencode-*`) non-interactively: skips the method menu and the stdin paste. `--key-stdin` reads one line from stdin instead. Both conflict with the OAuth-only `--import-existing` / `--no-browser`, and error if the provider has no API-key method. The hosted `bitrouter` account is not supported by this command. |
 | `bitrouter providers logout <provider>` | Remove the stored OAuth token or credential for `<provider>`. |
 
-## BitRouter Cloud sign-in (`bitrouter cloud …`)
+## Hosted credentials, not a Cloud CLI
 
-OAuth 2.0 device-flow or non-interactive API-key sign-in against BitRouter Cloud. The persisted credential drives the raw API client, the `bitrouter` provider in the local daemon, telemetry attribution, and the management subcommands below.
+Standalone OSS `bitrouter` does not ship a `cloud` command tree or root
+`login`/`logout`/`whoami`/`api` commands. Cloud namespace, keys, usage, requests,
+billing, policy, budget, preset and BYOK management are outside this executable.
+There is no shipped or integrated replacement Cloud CLI here.
 
-| Command | Effect |
-|---|---|
-| `bitrouter cloud login [--oauth-as URL] [--client-id ID] [--scope SCOPE]` | RFC 8628 device-flow login. Prints an approval URL, polls the token endpoint, and persists access + refresh tokens to `$XDG_DATA_HOME/bitrouter/account-credentials.json` (mode 0600 on Unix). Auto-refreshes within 60 s of access-token expiry on every subsequent call. Defaults: AS `https://api.bitrouter.ai`, client id `bitrouter-cli`, scope set covering `inference:invoke usage:read keys:* billing:read policy:* byok:* namespace:read`. |
-| `bitrouter cloud login --api-key <BRK_API_KEY> [--oauth-as URL]` | Non-interactive CI login. Validates `brk_<token_id>.<secret>` and stores it without a network request. Conflicts with OAuth-only `--client-id` and `--scope`; never prints the key. |
-| `bitrouter cloud logout` | OAuth: best-effort RFC 7009 revoke, then delete the local file. API key: local deletion only. |
-| `bitrouter cloud whoami` | Print auth type (`oauth` or `api_key`) and non-secret local metadata. Reads the on-disk file only — no network. |
+`providers login bitrouter` and `providers logout bitrouter` are not aliases for
+account acquisition/removal. `init` has no `--cloud-login`, `--api-key` or
+interactive Cloud sign-in step; its general provider setup remains. These
+removals do not affect the native inference `--api-key` flag, other provider
+login/logout commands, or gateway-local `policy`, `requests`, `key` and `tenancy`.
 
-## BitRouter Cloud raw API (`bitrouter cloud api`)
+Obtain new credentials outside the OSS executable through Console API keys.
+For direct native inference set `BITROUTER_ENDPOINT=https://api.bitrouter.ai/v1`
+and `BITROUTER_API_KEY` to that key. For gateway upstream authentication use
+`BITROUTER_API_KEY` in the gateway environment or an env-interpolated
+`providers.bitrouter.api_key`.
 
-`bitrouter cloud api <relative-endpoint>` mirrors the core `gh api` workflow and reuses either stored credential. It accepts arbitrary relative paths but never follows redirects or sends credentials off the login origin.
-
-| Flag | Effect |
-|---|---|
-| `-X, --method METHOD` | Explicit method; implicit `GET`, or `POST` when fields/input are supplied. |
-| `-H, --header KEY:VALUE` | Repeatable request header. User `Authorization` overrides the stored bearer. |
-| `-f, --raw-field KEY=VALUE` | String JSON/query field with nested `key[sub]` / `key[]` grammar; bare `key[]` creates an empty array. |
-| `-F, --field KEY=VALUE` | Typed bool/null/integer field, or `@file` / `@-` string content. |
-| `--input FILE|-` | Exact request body; fields move to the query string. |
-| `-i, --include` | Status line + response headers before body. |
-| `--silent` | Drain without printing the body. |
-| `--verbose` | Redacted method/URL/header/status diagnostics on stderr. |
-
-Non-TTY JSON, binary bodies, and SSE stream byte-for-byte to stdout. HTTP 4xx/5xx preserves the body on stdout, writes the error to stderr, and exits non-zero. Tested endpoints include models, providers, public usage stats, Chat Completions, Messages, Responses, settlement receipts, routing presets, OAuth clients, billing ledger/status routes, and namespace/account management routes.
-
-Side effect: when the credentials file exists, the local daemon auto-adds the `bitrouter` provider to the zero-config providers map, so every model your account is entitled to is routable as `bitrouter:<model-id>` against `localhost:4356` without further configuration.
-
-## BitRouter Cloud management (`bitrouter cloud …`)
-
-Typed wrappers over the common Cloud management workflows. Requires either login form first. OAuth credentials use their baked namespace; API keys use `/v1/namespaces/me/*`. Every typed leaf accepts `--json` for raw response output; default is a `systemctl`-style key:value block (single resource) or a small table (lists). Use `bitrouter cloud api <relative-endpoint>` for Cloud APIs that do not yet have typed CLI wrappers. On a 403 with `missing required scope: <s>`, OAuth users receive a copy-pasteable `--scope` re-login hint; API-key users are directed to a key with that scope.
-
-| Command | Effect |
-|---|---|
-| `bitrouter cloud whoami` | Cloud base URL + local subject/scope from the credentials file. Offline. |
-| `bitrouter cloud namespace list/current` | Inspect available workspaces and the one this CLI session is baked to. Lifecycle operations require the Console or raw `cloud api` with the right control-plane scope. |
-| `bitrouter cloud keys list / mint / revoke` | List `brk_…` API keys, mint a new one (plaintext shown once), revoke by id. Scopes: `keys:read` / `keys:write`. |
-| `bitrouter cloud usage [--from RFC3339] [--to RFC3339]` | Aggregate spend (micro-USD) + token counts over a window (default last 30 days). Scope: `usage:read`. |
-| `bitrouter cloud requests [--limit N] [--offset N]` | Paged request history. Scope: `usage:read`. |
-| `bitrouter cloud billing balance` | Credit balance + pending debits + available (`max(balance - pending, 0)`). Scope: `billing:read`. |
-| `bitrouter cloud billing checkout --amount-cents N` | Start a Stripe checkout session for a credit top-up. Returns a hosted URL. Scope: `billing:write` (opt-in via `--scope` at login). |
-| `bitrouter cloud policy list/get/create/update/delete/bind/unbind/disable/enable/bindings/effective/for-principal` | Generic CRUD over policy registry. `create` and `update --spec` accept a JSON file path or `-` for stdin. `effective` and `for-principal` answer "what would happen for this principal" without making an actual inference call. Scope: `policy:read` / `policy:write`. |
-| `bitrouter cloud budget list/get/create/update/delete` | Typed sugar over budget-kind policies. |
-| `bitrouter cloud preset list/get/create/update/delete` | Typed sugar over preset-kind policies. |
-| `bitrouter cloud byok list/set/delete` | BYOK provider keys. `set` takes already-sealed ciphertext (`--ciphertext-b64` + `--kek-id` matching the cloud's current X25519 public key). Scope: `byok:read` / `byok:write`. |
+The gateway retains existing `account-credentials.json` reads, OAuth refresh,
+saved-credential origin confinement, zero-config hosted-provider activation and
+account-attributed telemetry. Native inference commands do not use that store.
+See [hosted setup and exact credential paths](cloud-setup.md).
 
 ## MCP configuration
 

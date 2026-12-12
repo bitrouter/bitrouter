@@ -237,7 +237,7 @@ impl HostedSession {
                     || !credential.token_type.eq_ignore_ascii_case("Bearer")
                 {
                     return Err(CredentialError::Refresh(
-                        "stored OAuth bearer is unusable; log in again".into(),
+                        "stored OAuth bearer is unusable; set BITROUTER_API_KEY or providers.bitrouter.api_key in gateway config".into(),
                     ));
                 }
                 Ok(ResolvedCredential {
@@ -261,11 +261,11 @@ impl HostedSession {
             .as_deref()
             .filter(|token| !token.is_empty())
             .ok_or_else(|| {
-                CredentialError::Refresh("no refresh token is stored; log in again".into())
+                CredentialError::Refresh("no refresh token is stored; set BITROUTER_API_KEY or providers.bitrouter.api_key in gateway config".into())
             })?;
         if !credential.refresh_token_usable() {
             return Err(CredentialError::Refresh(
-                "refresh token has expired; log in again".into(),
+                "refresh token has expired; set BITROUTER_API_KEY or providers.bitrouter.api_key in gateway config".into(),
             ));
         }
         let metadata = self.metadata_for(&credential.authorization_server).await?;
@@ -281,7 +281,7 @@ impl HostedSession {
         )
         .await
         .map_err(|_| CredentialError::Refresh("token exchange timed out".into()))?
-        .map_err(|_| CredentialError::Refresh("token exchange failed; log in again".into()))?;
+        .map_err(|_| CredentialError::Refresh("token exchange failed; set BITROUTER_API_KEY or providers.bitrouter.api_key in gateway config".into()))?;
         // Keep the full hosted envelope. A generic OAuthToken cannot represent
         // namespace, issuer, granted scope or independent refresh-token expiry.
         let identity_changed = credential
@@ -316,7 +316,7 @@ impl HostedSession {
         };
         Ok((
             refreshed,
-            identity_changed.then_some("refresh changed OAuth identity; log in again"),
+            identity_changed.then_some("refresh changed OAuth identity; set BITROUTER_API_KEY or providers.bitrouter.api_key in gateway config"),
         ))
     }
 

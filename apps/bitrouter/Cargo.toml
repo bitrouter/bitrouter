@@ -56,6 +56,7 @@ otel-grpc = [
 ]
 
 [dependencies]
+bitrouter-cli.workspace = true
 bitrouter-skills.workspace = true
 bitrouter-update.workspace = true
 registry-json.workspace = true

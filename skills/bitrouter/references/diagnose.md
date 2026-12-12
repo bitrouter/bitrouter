@@ -201,11 +201,32 @@ Compare to a direct upstream call. If `/health` is fast but completions are slow
 └── bitrouter.log          # stdout+stderr of the detached daemon
 ```
 
-Per-provider OAuth tokens (github-copilot today) live under `$XDG_DATA_HOME/bitrouter/oauth-tokens.json`. The BitRouter Cloud session created by `bitrouter cloud login` lives at `$XDG_DATA_HOME/bitrouter/account-credentials.json` (mode 0600 on Unix). On macOS both default to `~/Library/Application Support/bitrouter/`.
+Per-provider credentials live in `oauth-tokens.json`; existing hosted account
+credentials live alongside them in `account-credentials.json` (refresh writes
+use mode 0600 on Unix). Both use `$XDG_DATA_HOME/bitrouter/` when nonempty;
+otherwise Windows uses `%LOCALAPPDATA%\bitrouter\data\` when available, then
+the fallback is `$HOME/.local/share/bitrouter/`. On macOS the fallback is also
+`~/.local/share/bitrouter/`, not `~/Library/Application Support/bitrouter/`.
+These files are separate from `~/.bitrouter/` runtime/configuration state.
 
-If `bitrouter cloud whoami` shows an expired token and the refresh exchange fails (network outage, server-side revocation), the fix is to re-run `bitrouter cloud login`. Re-login is idempotent — it overwrites the existing credentials file in place.
+If a saved hosted OAuth credential cannot refresh, inspect connectivity and
+origin mismatch errors without exposing tokens. Acquire a new Console API key
+outside the OSS executable and supply `BITROUTER_API_KEY` or env-interpolated
+`providers.bitrouter.api_key`. Do not suggest Cloud login/whoami or
+`providers login/logout bitrouter`: those commands are not shipped.
 
-If provider inference attempts OAuth refresh even though `BITROUTER_API_KEY` is set, first verify the daemon process inherited the variable and is running a build where explicit target keys take precedence. Restart after changing the variable. A correctly inherited explicit key bypasses `account-credentials.json` entirely; `bitrouter cloud whoami` still reports the separate management-login identity and is not an inference-auth check.
+If hosted provider inference attempts OAuth refresh even though
+`BITROUTER_API_KEY` is set, first verify the daemon process inherited the variable
+and the selected provider target actually has that key. A nonempty explicit
+target key bypasses the saved account file and refresh for inference. Saved
+account credentials can still be used separately for telemetry attribution;
+telemetry refresh alone is not evidence that inference ignored the key.
+See [hosted setup](cloud-setup.md).
+
+Direct `responses create`, `messages create` and `chat completions create`
+commands do not read either credential file. Diagnose them with their
+`--endpoint`/`--api-key` or `BITROUTER_ENDPOINT`/`BITROUTER_API_KEY`, not local
+daemon status, YAML or account login. A failed target is not retried locally.
 
 ## Clean reset
 

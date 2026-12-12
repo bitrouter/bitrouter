@@ -21,6 +21,7 @@ bitrouter-protocol = { path = "crates/bitrouter-protocol", version = "1.0.0-beta
 bitrouter-ai = { path = "crates/bitrouter-ai", version = "1.0.0-beta.3" }
 bitrouter-registry = { path = "crates/bitrouter-registry", version = "1.0.0-beta.3" }
 bitrouter-sdk = { path = "crates/bitrouter-sdk", version = "1.0.0-beta.3", default-features = false }
+bitrouter-cli = { path = "crates/bitrouter-cli", version = "1.0.0-beta.3", default-features = false }
 bitrouter-guardrails = { path = "extensions/regex-checker/matcher", version = "1.0.0-beta.3" }
 
 # Safe syscall wrappers. Used by the app's ACP runtime for `killpg(2)` and

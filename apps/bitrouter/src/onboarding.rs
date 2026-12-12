@@ -5,10 +5,8 @@ pub mod resources;
 use std::collections::BTreeSet;
 
 use std::path::PathBuf;
-use std::sync::Arc;
 
 use crate::cloud::account::credentials::default_credentials_path;
-use crate::cloud::account::manager::CredentialManager;
 use crate::commands::invocation;
 use crate::gateway::providers::auth::file::snapshot::CredentialStore;
 use crate::gateway::providers::hosted::PROVIDER_ID;
@@ -16,7 +14,6 @@ use anyhow::{Context, Result};
 use clap::ValueEnum;
 use serde::Serialize;
 
-use crate::cloud::auth::{LoginInputs, login as cloud_login};
 use crate::commands::{ProviderLoginOptions, login_provider_with_options};
 use crate::output::CliReport;
 use crate::output::Output;
@@ -151,12 +148,8 @@ pub struct OnboardingFlags {
     pub yes: bool,
     /// Allow overwriting an existing `bitrouter.yaml` when scaffolding.
     pub force: bool,
-    /// Clear stored onboarding credentials before running.
+    /// Clear stored provider credentials after confirmation (or with `--yes`).
     pub reset: bool,
-    /// (Step 1) Sign in to BitRouter Cloud via device-flow OAuth.
-    pub cloud_login: bool,
-    /// (Step 1) Seed the cloud credential from a `brk_` API key (headless).
-    pub api_key: Option<String>,
     /// (Step 1) Log in to these upstream providers by id (repeatable).
     pub providers: Vec<String>,
     /// (Step 1) API keys paired by position with `providers` (repeatable).
@@ -376,7 +369,6 @@ async fn entry_inner(output: &Output) -> Result<()> {
         return emit(output, &crate::daemon::ensure_started(&source).await?);
     }
     if crate::prompt::terminal() {
-        let manager = crate::cloud::default_manager()?;
         run_interactive(
             OnboardingFlags {
                 config: Some(path),
@@ -385,7 +377,6 @@ async fn entry_inner(output: &Output) -> Result<()> {
             },
             &signals,
             output,
-            manager,
         )
         .await
     } else {
@@ -482,7 +473,8 @@ fn save_config(flags: &OnboardingFlags, providers: &BTreeSet<String>) -> Result<
 }
 
 /// `bitrouter init [flags]`. Runs the wizard interactively, or headlessly when
-/// `--yes` is set (or no TTY is attached). `--reset` clears credentials first.
+/// `--yes` is set (or no TTY is attached). `--reset` can clear provider
+/// credentials first, but never changes the Cloud account store.
 pub async fn run(flags: OnboardingFlags, output: &Output) -> Result<()> {
     crate::prompt::interruptible(run_inner(flags, output)).await
 }
@@ -502,22 +494,28 @@ async fn run_inner(mut flags: OnboardingFlags, output: &Output) -> Result<()> {
         flags.provider_api_keys.len() <= flags.providers.len(),
         "each --provider-api-key needs a paired --provider"
     );
+    anyhow::ensure!(
+        !flags
+            .providers
+            .iter()
+            .any(|provider| provider == PROVIDER_ID),
+        "provider '{PROVIDER_ID}' is not available for onboarding; Cloud account login is not supported by this CLI"
+    );
     if let Some(home) = config.parent() {
         crate::paths::claim_gateway_home(home)?;
     }
     flags.config = Some(config);
-    let manager = crate::cloud::default_manager()?;
     if flags.reset {
         reset_credentials(flags.yes, crate::prompt::terminal()).await?;
     }
     if flags.yes {
-        return run_headless(flags, output, manager).await;
+        return run_headless(flags, output).await;
     }
     if crate::prompt::terminal() {
         let signals = probe();
-        run_interactive(flags, &signals, output, manager).await
+        run_interactive(flags, &signals, output).await
     } else {
-        run_headless(flags, output, manager).await
+        run_headless(flags, output).await
     }
 }
 
@@ -525,11 +523,7 @@ async fn run_inner(mut flags: OnboardingFlags, output: &Output) -> Result<()> {
 // §4 — headless runner
 // =====================================================================
 
-async fn run_headless(
-    flags: OnboardingFlags,
-    output: &Output,
-    manager: Arc<CredentialManager>,
-) -> Result<()> {
+async fn run_headless(flags: OnboardingFlags, output: &Output) -> Result<()> {
     let signals = probe();
     // Already-present credentials always count (spec §4: "consume
     // already-present credentials + flag-supplied keys").
@@ -537,7 +531,7 @@ async fn run_headless(
     let mut skipped: Vec<String> = Vec::new();
 
     // --- Step 1: credentials (flag-driven; interactive OAuth reported-and-skipped) ---
-    apply_flag_credentials(&flags, &mut configured, &mut skipped, true, manager).await?;
+    apply_flag_credentials(&flags, &mut configured, &mut skipped, true).await?;
 
     let path = save_config(&flags, &configured)?;
     let resources = resources::run(&flags.resources, &path, false).await?;
@@ -566,36 +560,14 @@ async fn run_headless(
 
 /// Apply the flag-supplied credentials shared by both the headless runner and
 /// the interactive wizard's step-1 pre-pass. `headless` controls the parts a
-/// machine can't do: a bare `--cloud-login` (device flow) and a `--provider`
-/// with no key are reported-and-skipped headlessly, but drive the real
-/// interactive flows when a human is present.
+/// machine can't do: a `--provider` with no key is reported-and-skipped
+/// headlessly, but drives the real interactive flow when a human is present.
 async fn apply_flag_credentials(
     flags: &OnboardingFlags,
     configured: &mut BTreeSet<String>,
     skipped: &mut Vec<String>,
     headless: bool,
-    manager: Arc<CredentialManager>,
 ) -> Result<()> {
-    let cloud = PROVIDER_ID;
-    // Cloud: a brk_ key is non-interactive; a bare --cloud-login needs the
-    // device flow (headless skips, interactive runs it).
-    if let Some(key) = flags.api_key.as_deref() {
-        seed_cloud_api_key(key, Arc::clone(&manager)).await?;
-        configured.insert(cloud.to_string());
-    } else if flags.cloud_login {
-        if headless {
-            skipped.push(cloud.to_string());
-        } else {
-            match seed_cloud_interactive(Arc::clone(&manager)).await {
-                Ok(()) => {
-                    configured.insert(cloud.to_string());
-                }
-                Err(e) if crate::prompt::cancelled(&e) => return Err(e),
-                Err(e) => note(&format!("cloud sign-in did not complete: {e:#}")),
-            }
-        }
-    }
-
     // Per-provider: a paired key seeds it non-interactively; without one it
     // needs an interactive OAuth/PKCE/session flow (headless skips; interactive
     // runs the provider's login menu).
@@ -639,25 +611,6 @@ async fn apply_flag_credentials(
     Ok(())
 }
 
-/// Seed the cloud credential from a `brk_` key. Calls the Cloud login flow
-/// directly (not `cloud::cli::run`) so onboarding emits a single result
-/// envelope on stdout — `login` writes only progress to stderr and persists
-/// the credential to the store.
-async fn seed_cloud_api_key(key: &str, manager: Arc<CredentialManager>) -> Result<()> {
-    cloud_login(
-        manager,
-        LoginInputs {
-            authorization_server: None,
-            client_id: None,
-            scope: None,
-            api_key: Some(key.to_string()),
-        },
-    )
-    .await
-    .map(|_| ())
-    .context("seeding the cloud credential from --api-key")
-}
-
 /// Seed one upstream provider non-interactively from a pasted key, via the
 /// same `providers login --api-key` path.
 async fn seed_provider_api_key(provider: &str, key: &str) -> Result<()> {
@@ -682,7 +635,6 @@ async fn run_interactive(
     flags: OnboardingFlags,
     signals: &ProbeSignals,
     output: &Output,
-    manager: Arc<CredentialManager>,
 ) -> Result<()> {
     eprintln!();
     eprintln!("Welcome to BitRouter — let's get you to first value.");
@@ -699,24 +651,15 @@ async fn run_interactive(
     // --- Step 1: credentials ---
     let mut configured = signals.already_configured();
     let mut skipped: Vec<String> = Vec::new();
-    // Apply any flag-supplied credentials first (so `bro init --api-key …`
-    // / `--provider …` seed before we prompt), then either accept the detected
-    // set (`--use-detected`) or open the interactive credential menu.
-    apply_flag_credentials(
-        &flags,
-        &mut configured,
-        &mut skipped,
-        false,
-        Arc::clone(&manager),
-    )
-    .await?;
-    let seeded_from_flags =
-        flags.api_key.is_some() || flags.cloud_login || !flags.providers.is_empty();
+    // Apply any flag-supplied provider credentials before we prompt, then
+    // either accept the detected set (`--use-detected`) or open the menu.
+    apply_flag_credentials(&flags, &mut configured, &mut skipped, false).await?;
+    let seeded_from_flags = !flags.providers.is_empty();
     if flags.use_detected && signals.is_configured() {
         eprintln!("Step 1/3 — Credentials");
         note("using the detected credential(s)");
     } else if !seeded_from_flags {
-        interactive_credentials(&flags, &mut configured, &mut skipped, manager).await?;
+        interactive_credentials(&flags, &mut configured, &mut skipped).await?;
     }
 
     // Persist Router progress before optional operations; never rewrite it
@@ -745,14 +688,17 @@ async fn run_interactive(
     }
 }
 
-/// Providers offered by the OSS registry, with no special placement for Cloud.
+/// Public active upstream providers offered by the OSS registry.
+/// Cloud account authentication is not part of provider onboarding.
 fn provider_choices(
     data: &crate::gateway::catalog::RegistryData,
 ) -> Vec<&crate::gateway::catalog::types::RegistryProvider> {
     let mut providers: Vec<_> = data
         .providers
         .iter()
-        .filter(|provider| provider.is_active() && provider.is_public())
+        .filter(|provider| {
+            provider.name != PROVIDER_ID && provider.is_active() && provider.is_public()
+        })
         .collect();
     providers.sort_by_key(|provider| {
         (
@@ -771,7 +717,6 @@ async fn interactive_credentials(
     flags: &OnboardingFlags,
     configured: &mut BTreeSet<String>,
     skipped: &mut Vec<String>,
-    manager: Arc<CredentialManager>,
 ) -> Result<()> {
     use crate::prompt::Item;
 
@@ -833,31 +778,9 @@ async fn interactive_credentials(
             return Ok(());
         };
         let id = &provider.name;
-        let result = if id == PROVIDER_ID {
-            let method = crate::prompt::select(
-                &format!(
-                    "Log in to {}",
-                    provider.display_name.as_deref().unwrap_or(id)
-                ),
-                "Choose an authentication method",
-                vec![
-                    Item::new("Browser sign-in", "device-code OAuth"),
-                    Item::new("API key", "paste a static credential"),
-                ],
-                0,
-            )
-            .await?;
-            if method == 0 {
-                seed_cloud_interactive(Arc::clone(&manager)).await
-            } else {
-                let key = crate::commands::read_api_key(id).await?;
-                seed_cloud_api_key(&key, Arc::clone(&manager)).await
-            }
-        } else {
-            crate::commands::login_registry_provider(provider)
-                .await
-                .map(|_| ())
-        };
+        let result = crate::commands::login_registry_provider(provider)
+            .await
+            .map(|_| ());
         match result {
             Ok(()) => {
                 configured.insert(id.clone());
@@ -879,24 +802,6 @@ async fn interactive_credentials(
             }
         }
     }
-}
-
-/// The cloud device-flow sign-in. Calls the Cloud login flow directly (not
-/// `cloud::cli::run`) so onboarding emits a single result envelope on stdout;
-/// `login` drives the device-flow prompts on stderr and persists the token.
-async fn seed_cloud_interactive(manager: Arc<CredentialManager>) -> Result<()> {
-    cloud_login(
-        manager,
-        LoginInputs {
-            authorization_server: None,
-            client_id: None,
-            scope: None,
-            api_key: None,
-        },
-    )
-    .await
-    .map(|_| ())
-    .context("BitRouter Cloud sign-in")
 }
 
 async fn interactive_after(flags: &OnboardingFlags) -> Result<AfterAction> {
@@ -973,10 +878,9 @@ fn build_snippet(listen: &str) -> Snippet {
 // --reset (§13 Q3)
 // =====================================================================
 
-/// Clears the cloud session (always) and — after a confirm, unless `--yes` —
-/// the stored provider credentials.
+/// Clears stored provider credentials after confirmation (or with `--yes`).
+/// Existing Cloud account credentials remain available to the gateway.
 async fn reset_credentials(assume_yes: bool, interactive: bool) -> Result<()> {
-    let cloud_path = default_credentials_path().ok();
     let mut store = crate::provider_credentials::load_default().ok();
 
     let provider_ids: Vec<String> = store
@@ -984,8 +888,7 @@ async fn reset_credentials(assume_yes: bool, interactive: bool) -> Result<()> {
         .map(|s| s.providers().into_iter().map(String::from).collect())
         .unwrap_or_default();
 
-    // Cloud session is cleared unconditionally; provider credentials only after
-    // an explicit confirm (or under --yes).
+    // Provider credentials require explicit consent, including on non-TTY runs.
     let remove_providers = if provider_ids.is_empty() {
         false
     } else if assume_yes {
@@ -993,7 +896,7 @@ async fn reset_credentials(assume_yes: bool, interactive: bool) -> Result<()> {
     } else if interactive {
         prompt_yes_no(
             &format!(
-                "  --reset: also remove {} stored provider credential(s) ({})?",
+                "  --reset: remove {} stored provider credential(s) ({})?",
                 provider_ids.len(),
                 provider_ids.join(", ")
             ),
@@ -1004,14 +907,11 @@ async fn reset_credentials(assume_yes: bool, interactive: bool) -> Result<()> {
         false
     };
 
-    let outcome = reset_with(cloud_path.as_deref(), store.as_mut(), remove_providers)?;
-    if outcome.cloud_cleared {
-        note("cleared the cloud session");
-    }
-    if outcome.providers_removed > 0 {
+    let providers_removed = reset_with(store.as_mut(), remove_providers)?;
+    if providers_removed > 0 {
         note(&format!(
             "removed {} provider credential(s)",
-            outcome.providers_removed
+            providers_removed
         ));
     } else if !provider_ids.is_empty() && !remove_providers {
         note("kept provider credentials");
@@ -1019,38 +919,19 @@ async fn reset_credentials(assume_yes: bool, interactive: bool) -> Result<()> {
     Ok(())
 }
 
-/// Outcome of [`reset_with`].
-#[derive(Debug, Default, PartialEq, Eq)]
-struct ResetOutcome {
-    cloud_cleared: bool,
-    providers_removed: usize,
-}
-
-/// The testable core of [`reset_credentials`]: delete the cloud credentials
-/// file if present, and (when asked) remove every provider credential from the
-/// store. Purely local — no network.
-fn reset_with(
-    cloud_path: Option<&std::path::Path>,
-    store: Option<&mut CredentialStore>,
-    remove_providers: bool,
-) -> Result<ResetOutcome> {
-    let mut outcome = ResetOutcome::default();
-    if let Some(path) = cloud_path
-        && path.exists()
-    {
-        std::fs::remove_file(path)
-            .with_context(|| format!("removing cloud credentials {}", path.display()))?;
-        outcome.cloud_cleared = true;
-    }
+/// The testable core of [`reset_credentials`]: when asked, remove every
+/// provider credential from the store. Purely local — no network.
+fn reset_with(store: Option<&mut CredentialStore>, remove_providers: bool) -> Result<usize> {
+    let mut providers_removed = 0;
     if remove_providers && let Some(store) = store {
         let ids: Vec<String> = store.providers().into_iter().map(String::from).collect();
         for id in ids {
-            outcome.providers_removed += store
+            providers_removed += store
                 .remove_all_for(&id)
                 .with_context(|| format!("removing credentials for {id}"))?;
         }
     }
-    Ok(outcome)
+    Ok(providers_removed)
 }
 
 // =====================================================================
@@ -1091,10 +972,6 @@ fn print_hint() {
         cli = invocation::name()
     );
     eprintln!(
-        "  {cli} cloud login          # one BitRouter Cloud account, every model",
-        cli = invocation::name()
-    );
-    eprintln!(
         "  {cli} providers login claude-code   # a subscription you already pay for",
         cli = invocation::name()
     );
@@ -1107,7 +984,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn provider_menu_contains_every_public_active_entry_in_display_order() -> Result<()> {
+    fn provider_menu_excludes_cloud_and_sorts_public_active_upstreams() -> Result<()> {
         let data: crate::gateway::catalog::RegistryData =
             serde_json::from_value(serde_json::json!({
                 "providers": [
@@ -1123,7 +1000,7 @@ mod tests {
             .iter()
             .map(|provider| provider.name.as_str())
             .collect();
-        assert_eq!(ids, ["alpha", "bitrouter", "zulu"]);
+        assert_eq!(ids, ["alpha", "zulu"]);
         Ok(())
     }
 
@@ -1256,10 +1133,6 @@ mod tests {
                 ..OnboardingFlags::default()
             },
             &Output::new(crate::output::Format::Json),
-            Arc::new(CredentialManager::with_client(
-                directory.path().join("account-credentials.json"),
-                reqwest::Client::new(),
-            )),
         )
         .await?;
 
@@ -1274,6 +1147,55 @@ mod tests {
                 "removed onboarding artifact {removed} was written"
             );
         }
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn cloud_provider_flags_are_rejected_before_setup_mutates_state() -> Result<()> {
+        let directory = tempfile::tempdir()?;
+        let config = directory.path().join("new-home/bitrouter.yaml");
+        for key in [None, Some("fixture-secret")] {
+            let error = run_inner(
+                OnboardingFlags {
+                    config: Some(config.clone()),
+                    yes: true,
+                    reset: true,
+                    providers: vec![PROVIDER_ID.to_string()],
+                    provider_api_keys: key.into_iter().map(String::from).collect(),
+                    ..Default::default()
+                },
+                &Output::new(crate::output::Format::Json),
+            )
+            .await
+            .err()
+            .context("Cloud provider onboarding unexpectedly succeeded")?;
+            let message = error.to_string();
+            assert!(
+                message.contains("not available for onboarding"),
+                "{message}"
+            );
+            assert!(!message.contains("fixture-secret"));
+            assert!(!config.parent().context("config parent")?.exists());
+        }
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn headless_provider_oauth_is_still_reported_and_skipped() -> Result<()> {
+        let mut configured = BTreeSet::from(["openai".to_string()]);
+        let mut skipped = Vec::new();
+        apply_flag_credentials(
+            &OnboardingFlags {
+                providers: vec!["claude-code".to_string()],
+                ..Default::default()
+            },
+            &mut configured,
+            &mut skipped,
+            true,
+        )
+        .await?;
+        assert_eq!(configured, BTreeSet::from(["openai".to_string()]));
+        assert_eq!(skipped, ["claude-code"]);
         Ok(())
     }
 
@@ -1313,39 +1235,33 @@ mod tests {
     }
 
     #[test]
-    fn reset_clears_cloud_session_and_optionally_providers() -> Result<()> {
+    fn reset_preserves_cloud_account_and_optionally_removes_providers() -> Result<()> {
         let temp = tempfile::tempdir()?;
         let dir = temp.path();
         let cloud = dir.join("account-credentials.json");
-        std::fs::write(&cloud, "{}").unwrap();
-        let mut store = CredentialStore::load(dir.join("oauth-tokens.json")).unwrap();
-        store
-            .set(
-                "claude-code",
-                "default",
-                crate::gateway::providers::auth::credentials::Credential::ClaudeCodeCli,
-            )
-            .unwrap();
-        store
-            .set(
-                "openai",
-                "default",
-                crate::gateway::providers::auth::credentials::Credential::api_key("sk-x"),
-            )
-            .unwrap();
+        let cloud_bytes = b"{\"kind\":\"api_key\",\"api_key\":\"brk_existing.fixture\"}";
+        std::fs::write(&cloud, cloud_bytes)?;
+        let mut store = CredentialStore::load(dir.join("oauth-tokens.json"))?;
+        store.set(
+            "claude-code",
+            "default",
+            crate::gateway::providers::auth::credentials::Credential::ClaudeCodeCli,
+        )?;
+        store.set(
+            "openai",
+            "default",
+            crate::gateway::providers::auth::credentials::Credential::api_key("sk-x"),
+        )?;
 
-        // remove_providers = false: cloud cleared, provider creds kept (Q3).
-        let outcome = reset_with(Some(&cloud), Some(&mut store), false).unwrap();
-        assert!(outcome.cloud_cleared);
-        assert_eq!(outcome.providers_removed, 0);
-        assert!(!cloud.exists());
+        // Without consent neither credential store is changed.
+        assert_eq!(reset_with(Some(&mut store), false)?, 0);
+        assert_eq!(std::fs::read(&cloud)?, cloud_bytes);
         assert_eq!(store.providers().len(), 2, "provider creds must survive");
 
-        // remove_providers = true: every provider credential is dropped.
-        let outcome = reset_with(None, Some(&mut store), true).unwrap();
-        assert!(!outcome.cloud_cleared); // no cloud file this call
-        assert_eq!(outcome.providers_removed, 2);
+        // With consent every provider credential is dropped, not Cloud state.
+        assert_eq!(reset_with(Some(&mut store), true)?, 2);
         assert!(store.providers().is_empty());
+        assert_eq!(std::fs::read(&cloud)?, cloud_bytes);
         Ok(())
     }
 
@@ -1353,10 +1269,9 @@ mod tests {
     fn reset_is_a_noop_when_nothing_stored() -> Result<()> {
         let temp = tempfile::tempdir()?;
         let dir = temp.path();
-        let missing_cloud = dir.join("account-credentials.json");
-        let mut store = CredentialStore::load(dir.join("oauth-tokens.json")).unwrap();
-        let outcome = reset_with(Some(&missing_cloud), Some(&mut store), true).unwrap();
-        assert_eq!(outcome, ResetOutcome::default());
+        let mut store = CredentialStore::load(dir.join("oauth-tokens.json"))?;
+        assert_eq!(reset_with(Some(&mut store), true)?, 0);
+        assert_eq!(reset_with(None, true)?, 0);
         Ok(())
     }
 
