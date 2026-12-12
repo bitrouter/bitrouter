@@ -1713,6 +1713,19 @@
     "bindings": [
       {
         "provider": "openrouter",
+        "provider_model_id": "cloudflare/clef-2",
+        "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
+        "verified_at": "2026-12-12T11:47:37.765663127Z"
+      }
+    ],
+    "canonical_id": "cloudflare/clef-2",
+    "observed_at": "2026-12-12T11:47:37.765663127Z",
+    "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
+  },
+  {
+    "bindings": [
+      {
+        "provider": "openrouter",
         "provider_model_id": "cloudflare/clef-flash",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
         "verified_at": "2026-10-31T18:49:26.697912Z"
@@ -6207,6 +6220,19 @@
     "bindings": [
       {
         "provider": "openrouter",
+        "provider_model_id": "nvidia/nemotron-3.5-embed-1b",
+        "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
+        "verified_at": "2026-12-12T11:47:37.765663127Z"
+      }
+    ],
+    "canonical_id": "nvidia/nemotron-3.5-embed-1b",
+    "observed_at": "2026-12-12T11:47:37.765663127Z",
+    "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
+  },
+  {
+    "bindings": [
+      {
+        "provider": "openrouter",
         "provider_model_id": "nvidia/nemotron-3.5-embed-1b:free",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
         "verified_at": "2026-10-31T18:49:26.697912Z"
@@ -6253,6 +6279,19 @@
     ],
     "canonical_id": "nvidia/nemotron-3.5-lightning:free",
     "observed_at": "2026-10-31T18:49:26.697912Z",
+    "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
+  },
+  {
+    "bindings": [
+      {
+        "provider": "openrouter",
+        "provider_model_id": "nvidia/nemotron-3.5-rerank-8b",
+        "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
+        "verified_at": "2026-12-12T11:47:37.765663127Z"
+      }
+    ],
+    "canonical_id": "nvidia/nemotron-3.5-rerank-8b",
+    "observed_at": "2026-12-12T11:47:37.765663127Z",
     "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
   },
   {
@@ -7417,6 +7456,19 @@
     ],
     "canonical_id": "openai/gpt-6.2-sol-pro",
     "observed_at": "2026-11-18T03:32:21.661001453Z",
+    "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
+  },
+  {
+    "bindings": [
+      {
+        "provider": "openrouter",
+        "provider_model_id": "openai/gpt-6.3-astra",
+        "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
+        "verified_at": "2026-12-12T11:47:37.765663127Z"
+      }
+    ],
+    "canonical_id": "openai/gpt-6.3-astra",
+    "observed_at": "2026-12-12T11:47:37.765663127Z",
     "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
   },
   {

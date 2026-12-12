@@ -1286,6 +1286,26 @@
     },
     {
       "availability": {
+        "checked_at": "2026-12-12T11:47:37.114387874Z",
+        "scope": "public",
+        "source_url": "https://models.dev/api.json?type=all"
+      },
+      "description": "OpenAI's flagship reasoning model for complex coding, visual design, research and professional work, with native audio understanding.",
+      "interfaces": [],
+      "name": "GPT-6.3 Astra",
+      "provider_model_id": "gpt-6.3-astra",
+      "status": "staging",
+      "sync": {
+        "field_owners": {
+          "/description": "directory",
+          "/name": "directory",
+          "/status": "directory"
+        },
+        "owner": "directory"
+      }
+    },
+    {
+      "availability": {
         "checked_at": "2026-11-14T05:57:18.657958334Z",
         "scope": "public",
         "source_url": "https://models.dev/api.json?type=all"

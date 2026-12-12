@@ -135,7 +135,8 @@
   },
   {
     "curation": {
-      "checked_at": "2026-10-22T17:30:00Z",
+      "checked_at": "2026-12-12T11:47:54.118424585Z",
+      "expires_at": "2027-01-11T11:47:54.118424585Z",
       "reason": "Migrated reviewed recommendation; current identity and active offer verified",
       "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
     },
@@ -155,7 +156,8 @@
   },
   {
     "curation": {
-      "checked_at": "2026-10-28T19:35:49Z",
+      "checked_at": "2026-12-12T11:47:54.118424585Z",
+      "expires_at": "2027-01-11T11:47:54.118424585Z",
       "reason": "Reviewed main catalog addition; current canonical identity and active offer verified",
       "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
     },
@@ -245,6 +247,26 @@
       "text"
     ],
     "name": "OpenAI: GPT-6.2 Sol Pro",
+    "output_modalities": [
+      "text"
+    ]
+  },
+  {
+    "context_window": 1050000,
+    "curation": {
+      "checked_at": "2026-12-12T11:47:54.118424585Z",
+      "reason": "Eligible release in approved family retention window",
+      "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
+    },
+    "description": "GPT-6.3 Astra is the flagship model in the GPT-6.3 series from OpenAI, built for the hardest work. It is suited for agentic coding, frontend and physical engineering, and professional work,...",
+    "id": "openai/gpt-6.3-astra",
+    "input_modalities": [
+      "file",
+      "image",
+      "text",
+      "audio"
+    ],
+    "name": "OpenAI: GPT-6.3 Astra",
     "output_modalities": [
       "text"
     ]

@@ -1864,6 +1864,26 @@
     },
     {
       "availability": {
+        "checked_at": "2026-12-12T11:47:37.271323545Z",
+        "scope": "public",
+        "source_url": "https://opencode.ai/zen/v1/models"
+      },
+      "description": "OpenAI's flagship reasoning model for complex coding, visual design, research and professional work, with native audio understanding.",
+      "interfaces": [],
+      "name": "GPT-6.3 Astra",
+      "provider_model_id": "gpt-6.3-astra",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/description": "catalog",
+          "/name": "catalog",
+          "/status": "catalog"
+        },
+        "owner": "catalog"
+      }
+    },
+    {
+      "availability": {
         "checked_at": "2026-11-20T02:56:13.070242426Z",
         "scope": "public",
         "source_url": "https://opencode.ai/zen/v1/models"
@@ -2131,6 +2151,26 @@
       "interfaces": [],
       "name": "Grok Voice Transcribe 2.0",
       "provider_model_id": "grok-voice-transcribe-2.0",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/description": "catalog",
+          "/name": "catalog",
+          "/status": "catalog"
+        },
+        "owner": "catalog"
+      }
+    },
+    {
+      "availability": {
+        "checked_at": "2026-12-12T11:47:37.271323545Z",
+        "scope": "public",
+        "source_url": "https://opencode.ai/zen/v1/models"
+      },
+      "description": "Convert text into spoken audio with a single API call. The API supports a rich set of expressive voices, inline speech tags for fine-grained delivery control, and output formats from high-fidelity MP3 to telephony-optimized μ-law.",
+      "interfaces": [],
+      "name": "Grok Voice TTS 1.0",
+      "provider_model_id": "grok-voice-tts-1.0",
       "status": "active",
       "sync": {
         "field_owners": {
@@ -2903,6 +2943,26 @@
       "interfaces": [],
       "name": "Seedance 2.5 Flash",
       "provider_model_id": "seedance-2.5-flash",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/description": "catalog",
+          "/name": "catalog",
+          "/status": "catalog"
+        },
+        "owner": "catalog"
+      }
+    },
+    {
+      "availability": {
+        "checked_at": "2026-12-11T11:29:13.820315080Z",
+        "scope": "public",
+        "source_url": "https://opencode.ai/zen/v1/models"
+      },
+      "description": "Image generation and multi-turn editing model with native RGBA output and layer decomposition",
+      "interfaces": [],
+      "name": "Seedream 5.5",
+      "provider_model_id": "seedream-5.5",
       "status": "active",
       "sync": {
         "field_owners": {

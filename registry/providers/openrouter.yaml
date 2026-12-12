@@ -4310,6 +4310,29 @@
     },
     {
       "availability": {
+        "checked_at": "2026-12-12T11:47:37.765663127Z",
+        "scope": "public",
+        "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
+      },
+      "canonical_id": "cloudflare/clef-2",
+      "description": "Clef 2 is Cloudflare's multimodal decision model, served on Workers AI. It turns a state plus a schema of typed questions into decisions, returning a probability for every allowed option...",
+      "interfaces": [],
+      "model_types": [],
+      "name": "Cloudflare: Clef 2",
+      "provider_model_id": "cloudflare/clef-2",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/description": "catalog",
+          "/model_types": "catalog",
+          "/name": "catalog",
+          "/status": "catalog"
+        },
+        "owner": "catalog"
+      }
+    },
+    {
+      "availability": {
         "checked_at": "2026-11-14T05:57:19.269024984Z",
         "scope": "public",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
@@ -10081,7 +10104,7 @@
     },
     {
       "availability": {
-        "checked_at": "2026-12-10T10:16:40.277428986Z",
+        "checked_at": "2026-12-12T11:47:37.765663127Z",
         "scope": "public",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
       },
@@ -10092,15 +10115,14 @@
           "capabilities": [
             "tools",
             "reasoning",
-            "structured_outputs",
-            "logprobs"
+            "structured_outputs"
           ],
           "input_modalities": [
             "text",
             "image"
           ],
           "limits": {
-            "context_window": 1048576
+            "context_window": 262144
           },
           "operation": "generation",
           "output_modalities": [
@@ -10779,7 +10801,6 @@
         "scope": "public",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
       },
-      "canonical_id": "liquid/d1.2-ultra",
       "description": "d1.2-ultra is Liquid AI's most capable omnimodal decision model. Designed for complex classification, multimodal understanding, information extraction, and high-stakes automated decision-making.",
       "interfaces": [],
       "model_types": [],
@@ -17184,6 +17205,29 @@
     },
     {
       "availability": {
+        "checked_at": "2026-12-12T11:47:37.765663127Z",
+        "scope": "public",
+        "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
+      },
+      "canonical_id": "nvidia/nemotron-3.5-embed-1b",
+      "description": "Nemotron 3.5 Embed 1B is a multimodal embedding model from NVIDIA for multilingual retrieval over text and document page images (tables, charts, infographics). Queries are text and documents can be...",
+      "interfaces": [],
+      "model_types": [],
+      "name": "NVIDIA: Nemotron 3.5 Embed 1B",
+      "provider_model_id": "nvidia/nemotron-3.5-embed-1b",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/description": "catalog",
+          "/model_types": "catalog",
+          "/name": "catalog",
+          "/status": "catalog"
+        },
+        "owner": "catalog"
+      }
+    },
+    {
+      "availability": {
         "checked_at": "2026-11-14T05:57:19.269024984Z",
         "scope": "public",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
@@ -17343,6 +17387,29 @@
             "protocol_profile": "default"
           }
         ],
+        "owner": "catalog"
+      }
+    },
+    {
+      "availability": {
+        "checked_at": "2026-12-12T11:47:37.765663127Z",
+        "scope": "public",
+        "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
+      },
+      "canonical_id": "nvidia/nemotron-3.5-rerank-8b",
+      "description": "",
+      "interfaces": [],
+      "model_types": [],
+      "name": "NVIDIA: Nemotron 3.5 Rerank 8B",
+      "provider_model_id": "nvidia/nemotron-3.5-rerank-8b",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/description": "catalog",
+          "/model_types": "catalog",
+          "/name": "catalog",
+          "/status": "catalog"
+        },
         "owner": "catalog"
       }
     },
@@ -18425,7 +18492,6 @@
         "scope": "public",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
       },
-      "canonical_id": "openai/gpt-5-image",
       "description": "[GPT-5](https://openrouter.ai/openai/gpt-5) Image combines OpenAI's GPT-5 model with state-of-the-art image generation capabilities. It offers major improvements in reasoning, code quality, and user experience while incorporating GPT Image 1's superior instruction following,...",
       "interfaces": [],
       "model_types": [],
@@ -18592,7 +18658,6 @@
         "scope": "public",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
       },
-      "canonical_id": "openai/gpt-5-pro",
       "description": "GPT-5 Pro is OpenAI’s most advanced model, offering major improvements in reasoning, code quality, and user experience. It is optimized for complex tasks that require step-by-step reasoning, instruction following, and...",
       "interfaces": [
         {
@@ -21637,6 +21702,68 @@
     },
     {
       "availability": {
+        "checked_at": "2026-12-12T11:47:37.765663127Z",
+        "scope": "public",
+        "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
+      },
+      "canonical_id": "openai/gpt-6.3-astra",
+      "description": "GPT-6.3 Astra is the flagship model in the GPT-6.3 series from OpenAI, built for the hardest work. It is suited for agentic coding, frontend and physical engineering, and professional work,...",
+      "interfaces": [
+        {
+          "capabilities": [
+            "tools",
+            "reasoning",
+            "structured_outputs"
+          ],
+          "input_modalities": [
+            "file",
+            "image",
+            "text",
+            "audio"
+          ],
+          "limits": {
+            "context_window": 1050000
+          },
+          "operation": "generation",
+          "output_modalities": [
+            "text"
+          ],
+          "protocol": "chat_completions"
+        }
+      ],
+      "model_types": [
+        "language"
+      ],
+      "name": "OpenAI: GPT-6.3 Astra",
+      "provider_model_id": "openai/gpt-6.3-astra",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/description": "catalog",
+          "/model_types": "catalog",
+          "/name": "catalog",
+          "/status": "catalog"
+        },
+        "interface_owners": [
+          {
+            "field_owners": {
+              "/capabilities": "catalog",
+              "/input_modalities": "catalog",
+              "/limits": "catalog",
+              "/operation": "catalog",
+              "/output_modalities": "catalog",
+              "/protocol": "catalog"
+            },
+            "operation": "generation",
+            "protocol": "chat_completions",
+            "protocol_profile": "default"
+          }
+        ],
+        "owner": "catalog"
+      }
+    },
+    {
+      "availability": {
         "checked_at": "2026-11-14T05:57:19.269024984Z",
         "scope": "public",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
@@ -22145,7 +22272,6 @@
         "scope": "public",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
       },
-      "canonical_id": "openai/o3",
       "description": "o3 is a well-rounded and powerful model across domains. It sets a new standard for math, science, coding, and visual reasoning tasks. It also excels at technical writing and instruction-following....",
       "interfaces": [
         {
@@ -22206,7 +22332,6 @@
         "scope": "public",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
       },
-      "canonical_id": "openai/o3-pro",
       "description": "The o-series of models are trained with reinforcement learning to think before they answer and perform complex reasoning. The o3-pro model uses more compute to think harder and provide consistently...",
       "interfaces": [
         {
@@ -29827,7 +29952,6 @@
         "scope": "public",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
       },
-      "canonical_id": "tencent/hy3",
       "description": "Hy3 is a 295B-parameter Mixture-of-Experts model from Tencent (21B active, 192 experts with top-8 routing) built for reasoning, agentic workflows, and real-world production use. It supports a configurable reasoning effort:...",
       "interfaces": [
         {
@@ -35728,7 +35852,7 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-14T05:57:19.269024984Z",
+        "checked_at": "2026-12-12T11:47:37.765663127Z",
         "scope": "public",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
       },
@@ -35744,7 +35868,8 @@
           "input_modalities": [
             "file",
             "image",
-            "text"
+            "text",
+            "audio"
           ],
           "limits": {
             "context_window": 1050000
