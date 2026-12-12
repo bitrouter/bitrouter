@@ -5,7 +5,7 @@
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
 [![Docs](https://img.shields.io/badge/Docs-GitHub-green)](docs/README.md)
 
-**OpenAI- and Anthropic-compatible inference gateway & router.**
+**An open-source inference and sandbox router for cheaper, faster agent compute.**
 
 Run one gateway for your models and providers. Connect existing clients through
 OpenAI Chat Completions, Responses, or Anthropic Messages, with cross-protocol
