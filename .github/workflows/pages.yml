@@ -1,0 +1,84 @@
+name: Deploy Labs website
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'website/**'
+      - 'package.json'
+      - 'bun.lock'
+      - '.github/workflows/pages.yml'
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+# Finish an in-flight deployment before publishing a newer build.
+concurrency:
+  group: github-pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    env:
+      ASTRO_TELEMETRY_DISABLED: '1'
+      SITE_INDEXABLE: 'true'
+    outputs:
+      host: ${{ steps.site.outputs.host }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: package.json
+      - run: bun install --frozen-lockfile --ignore-scripts
+      - run: bun run test:website
+      - name: Read the canonical deployment host
+        id: site
+        run: |
+          node --input-type=module <<'NODE'
+          import config from "./website/astro.config.mjs";
+          import { appendFileSync } from "node:fs";
+          appendFileSync(process.env.GITHUB_OUTPUT, `host=${new URL(config.site).hostname}\n`);
+          NODE
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: website/dist
+
+  deploy:
+    # First publication is a separate operator decision. Once enabled, main's
+    # website changes publish automatically; manual runs cannot bypass this gate.
+    if: github.ref == 'refs/heads/main' && vars.PAGES_DEPLOY_ENABLED == 'true'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/configure-pages@v5
+        id: pages
+        with:
+          enablement: false
+      - name: Verify the Pages custom domain
+        id: domain
+        env:
+          EXPECTED_PAGES_HOST: ${{ needs.build.outputs.host }}
+          PAGES_HOST: ${{ steps.pages.outputs.host }}
+          PAGES_BASE_PATH: ${{ steps.pages.outputs.base_path }}
+        run: |
+          if [ -z "$EXPECTED_PAGES_HOST" ] || [ "$PAGES_HOST" != "$EXPECTED_PAGES_HOST" ] || [ -n "$PAGES_BASE_PATH" ]; then
+            echo "::error::Configure Pages with the canonical Labs custom domain at the root before deploying."
+            exit 1
+          fi
+      - uses: actions/deploy-pages@v4
+        id: deployment

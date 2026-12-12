@@ -50,11 +50,16 @@ This repository is the source of truth for OSS behavior. Update the owning [spec
 `website/` owns the BitRouter Labs website, not a commercial product portal.
 Keep it static, text-first and English-only, using Astro and CSS without React,
 Fumadocs, analytics, account flows, inference calls or documentation MCP.
-SpareInference is the separate commercial product. Preserve `llms.txt` and
-explicit legacy documentation redirects. Do not republish commercial pricing or
+SpareInference is the separate commercial product. Preserve `llms.txt`.
+GitHub Pages hosts the site; legacy URL redirects are intentionally retired.
+Do not add `_redirects`, `_headers` or client-side redirect shims. Do not republish commercial pricing or
 legal terms as Labs policies. Run `bun run test:website` after website changes;
 inspect desktop/mobile rendering for layout changes. Builds default to noindex.
-Deployment, domain changes and retiring the former site require separate approval.
+The Pages workflow builds website changes on `main`, but deployment stays off
+until an operator explicitly approves first publication and sets
+`PAGES_DEPLOY_ENABLED=true`. Manual workflow runs do not bypass that gate.
+Enabling Pages, the first deployment and domain/DNS changes require separate
+approval; never enable them as a side effect of editing deployment code.
 
 For registry changes, edit the inputs in `registry/`, run `cargo run -p dist-helper -- registry build`, commit the generated catalog, and verify it with `cargo run -p dist-helper -- check`. Record release-facing changes in the changelog.
 

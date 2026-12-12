@@ -35,30 +35,16 @@ test("discovery describes Labs and points to GitHub-only documentation", () => {
   expect(readdirSync(fileURLToPath(output))).not.toContain("mcp");
 });
 
-test("builds default to noindex and emit static host policies", () => {
+test("builds default to noindex and publish only the Labs sitemap", () => {
   const indexable = process.env.SITE_INDEXABLE === "true";
   expect(read("index.html")).toContain(indexable ? "index, follow" : "noindex, nofollow");
   expect(read("robots.txt")).toContain(indexable ? "Allow: /" : "Disallow: /");
-  const headers = read("_headers");
-  expect(headers).toContain("X-Content-Type-Options: nosniff");
-  if (!indexable) expect(headers).toContain("X-Robots-Tag: noindex");
   expect(read("sitemap.xml")).not.toContain("/docs/");
 });
 
-test("legacy OSS guide redirects have real GitHub destinations, including Markdown URLs", () => {
-  const redirects = read("_redirects").trim().split("\n");
-  const sources = new Set<string>();
-  for (const line of redirects) {
-    const [source, destination, status] = line.split(/\s+/);
-    expect(sources.has(source)).toBe(false);
-    sources.add(source);
-    expect(status).toBe("301");
-    expect(destination).toMatch(/^https:\/\/github\.com\/bitrouter\/bitrouter\//);
-    const url = new URL(destination);
-    const relative = url.pathname.replace(/^\/bitrouter\/bitrouter\/blob\/main\//, "");
-    const target = new URL("../" + relative, import.meta.url);
-    expect(readFileSync(target, "utf8").length).toBeGreaterThan(0);
-  }
-  expect(sources.has("/docs/overview/quickstart")).toBe(true);
-  expect(sources.has("/docs/overview/quickstart.md")).toBe(true);
+test("the Pages artifact has no host-specific policies or legacy route shims", () => {
+  const files = readdirSync(fileURLToPath(output));
+  for (const name of ["_headers", "_redirects", "docs", "pricing", "models", "mcp"])
+    expect(files).not.toContain(name);
+  expect(read("404.html")).toContain("https://github.com/bitrouter/bitrouter/tree/main/docs");
 });

@@ -34,7 +34,7 @@ bun run test:website
 ```
 
 `test:website` type-checks and builds the site, then checks its initial HTML,
-Markdown, discovery, indexing policy and redirect targets. Static output is in
+Markdown, discovery, indexing policy and Pages workflow safeguards. Static output is in
 `website/dist/` (ignored). The site has no React components, client scripts,
 Cloud requests, accounts, documentation renderer or MCP endpoint. Add research
 articles only when actual publishable content exists; do not restore the old
@@ -45,19 +45,52 @@ a preview so canonical/discovery links stay on that origin. An explicitly
 authorized production build uses the default Labs origin and
 `SITE_INDEXABLE=true`. These flags do not deploy anything.
 
-The output includes `_redirects` and `_headers` for static hosts supporting
-those formats. Other hosts must translate the same policies into actual HTTP
-responses; Astro's preview server does not apply these files. Check real 301
-responses, MIME types, 404s, noindex and security headers on the selected staging
-host before switching the domain.
+### GitHub Pages
 
-Only legacy OSS guide URLs with an exact GitHub replacement are mapped so far.
-Before cutover, audit the remaining URL history, verify commercial destinations
-on SpareInference, preserve applicable legal commitments and explicitly retire
-the old docs MCP/discovery endpoints. Do not redirect API clients to HTML or send
-every old commercial page to an unrelated homepage. The existing site remains
-untouched until an authorized deployment; this change neither archives its
-repository nor changes production routing.
+[The Pages workflow](.github/workflows/pages.yml) independently builds and tests
+the website when website files, the root dependency manifest/lockfile or the
+workflow change on `main`. It can also be run manually on `main`. It publishes
+`website/dist/` through GitHub's Pages artifact/deployment actions; no generated
+branch, committed build output, PAT or Rust build is needed.
+
+The build opts into production indexing and uses the canonical origin from
+`website/astro.config.mjs`. Its hostname is passed to the deployment job so
+domain configuration has one source of truth. Deployment refuses a different
+host or a project-site path prefix. This site is intended for its custom domain
+at `/`, not the default GitHub project URL.
+
+**First publication is disabled by default.** The workflow builds an artifact
+without enabling Pages or deploying while the repository Actions variable
+`PAGES_DEPLOY_ENABLED` is absent or not exactly `true`. This also applies to
+manual runs. Build jobs have read-only repository access; only the deployment
+job receives Pages/OIDC write permissions. Runs are serialized without cancelling
+an in-flight publication.
+
+After explicit approval for the first release, an operator must:
+
+1. Verify domain ownership with GitHub, then enable Pages with **GitHub Actions**
+   as its publishing source and configure the canonical Labs custom domain.
+   Do not select the repository's `/docs` folder. Actions-based publishing does
+   not require a `CNAME` file.
+2. Set `PAGES_DEPLOY_ENABLED=true`, then manually run **Deploy Labs website** on
+   `main`. Future relevant main-branch changes deploy automatically.
+3. Separately approve and perform the DNS cutover, preserving the existing DNS
+   configuration for rollback. Confirm HTTPS provisioning and enforce HTTPS.
+4. Verify the deployed commit, HTTPS, CSS/favicon, initial HTML, `/index.md`,
+   `/llms.txt`, robots/sitemap and genuine 404s. Check actual Pages MIME types
+   rather than assuming endpoint source headers are preserved by static hosting.
+
+Legacy documentation/commercial URLs are intentionally not retained. There are
+no old-route redirect pages, `_redirects` or `_headers`; GitHub Pages does not
+interpret those host-specific files. The authored 404 page points readers to
+GitHub documentation and SpareInference without pretending to be a successful
+API or MCP response. Custom CSP, response headers and cache policy are not
+implemented by these files or promised by this deployment.
+
+The former standalone website repository is archived. That did not deploy the
+Labs website, change DNS or stop the old hosting service. Retire old hosting
+only after the new domain is verified; commercial/legal content remains owned
+by its service, not republished as Labs policy.
 
 ## Follow a BRO turn
 
