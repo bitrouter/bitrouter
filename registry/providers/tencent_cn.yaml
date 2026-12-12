@@ -127,6 +127,26 @@
     },
     {
       "availability": {
+        "checked_at": "2026-12-11T11:29:20.486932906Z",
+        "scope": "public",
+        "source_url": "https://models.dev/api.json?type=all"
+      },
+      "description": "DeepSeek V4.1 Flash model for reasoning and agentic coding",
+      "interfaces": [],
+      "name": "DeepSeek V4.1 Flash Economy",
+      "provider_model_id": "deepseek-v4.1-flash-economy",
+      "status": "staging",
+      "sync": {
+        "field_owners": {
+          "/description": "directory",
+          "/name": "directory",
+          "/status": "directory"
+        },
+        "owner": "directory"
+      }
+    },
+    {
+      "availability": {
         "checked_at": "2026-11-25T04:51:20.407133439Z",
         "scope": "public",
         "source_url": "https://models.dev/api.json?type=all"

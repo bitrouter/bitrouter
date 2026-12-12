@@ -321,6 +321,26 @@
     },
     {
       "availability": {
+        "checked_at": "2026-12-11T11:29:00.677348272Z",
+        "scope": "public",
+        "source_url": "https://models.dev/api.json?type=all"
+      },
+      "description": "Open-weight native multimodal MoE model with 124B total and 5.5B active parameters for coding, agent workflows, and document reasoning",
+      "interfaces": [],
+      "name": "Ling 3.2 Air",
+      "provider_model_id": "antdigital/ling-3.2-air",
+      "status": "staging",
+      "sync": {
+        "field_owners": {
+          "/description": "directory",
+          "/name": "directory",
+          "/status": "directory"
+        },
+        "owner": "directory"
+      }
+    },
+    {
+      "availability": {
         "checked_at": "2026-11-14T05:57:03.959409748Z",
         "scope": "public",
         "source_url": "https://models.dev/api.json?type=all"

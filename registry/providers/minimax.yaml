@@ -317,6 +317,22 @@
         },
         "owner": "catalog"
       }
+    },
+    {
+      "availability": {
+        "checked_at": "2026-12-11T11:29:09.771503850Z",
+        "scope": "account",
+        "source_url": "https://api.minimax.io/v1/models"
+      },
+      "interfaces": [],
+      "provider_model_id": "MiniMax-M4-Highspeed",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/status": "catalog"
+        },
+        "owner": "catalog"
+      }
     }
   ],
   "name": "minimax",

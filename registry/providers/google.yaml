@@ -1299,11 +1299,11 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-14T05:57:13.333157667Z",
+        "checked_at": "2026-12-11T11:29:09.502647861Z",
         "scope": "account",
         "source_url": "https://generativelanguage.googleapis.com/v1beta/models"
       },
-      "description": "Gemini Omni 1.1 Flash ",
+      "description": "Gemini Omni 1.1 Flash",
       "interfaces": [],
       "name": "Gemini Omni 1.1 Flash",
       "provider_model_id": "gemini-omni-1.1-flash",
@@ -1407,6 +1407,46 @@
       "interfaces": [],
       "name": "Gemini Robotics-ER 2 Streaming Preview",
       "provider_model_id": "gemini-robotics-er-2-streaming-preview",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/description": "catalog",
+          "/name": "catalog",
+          "/status": "catalog"
+        },
+        "owner": "catalog"
+      }
+    },
+    {
+      "availability": {
+        "checked_at": "2026-12-11T11:29:09.502647861Z",
+        "scope": "account",
+        "source_url": "https://generativelanguage.googleapis.com/v1beta/models"
+      },
+      "description": "Gemini Transcribe 1",
+      "interfaces": [],
+      "name": "Gemini Transcribe 1",
+      "provider_model_id": "gemini-transcribe-1",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/description": "catalog",
+          "/name": "catalog",
+          "/status": "catalog"
+        },
+        "owner": "catalog"
+      }
+    },
+    {
+      "availability": {
+        "checked_at": "2026-12-11T11:29:09.502647861Z",
+        "scope": "account",
+        "source_url": "https://generativelanguage.googleapis.com/v1beta/models"
+      },
+      "description": "Gemini Transcribe Live 1",
+      "interfaces": [],
+      "name": "Gemini Transcribe Live 1",
+      "provider_model_id": "gemini-transcribe-live-1",
       "status": "active",
       "sync": {
         "field_owners": {
