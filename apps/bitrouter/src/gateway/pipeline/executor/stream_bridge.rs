@@ -430,6 +430,11 @@ impl HttpExecutor {
                                     output.native_frame(&sse.data, native_event, native_id).await;
                                 }
                                 for p in parts {
+                                    if matches!(p,StreamPart::UsageUnavailable)
+                                        && let Err(error)=receipt::usage_unavailable(&mut tenant_attempt,&protocol,Some(&sse))
+                                    {
+                                        drop(tenant_attempt.take()); yield Err(error); return;
+                                    }
                                     #[cfg(feature = "server-tools")]
                                     if let Some(turn) = &mut tool_turn { turn.observe(&p); }
                                     if let Some(source) = &mut http_source { source.delivered.observe(&p); }
@@ -448,8 +453,9 @@ impl HttpExecutor {
                             Err(e) => {
                                 // Retain valid counts from this same event before
                                 // persisting its failure or yielding to a caller.
-                                let reported = error_event_usage(&protocol, &sse, &e);
-                                if reported.is_some() {
+                                let invalid_usage = matches!(&e, crate::gateway::model::error::ModelError::InvalidUsage { .. });
+                                let reported = if invalid_usage { None } else { error_event_usage(&protocol, &sse, &e) };
+                                if reported.is_some() || invalid_usage {
                                     // The same qualified source observation must
                                     // reach tenant evidence before its canonical
                                     // projection. Invalid content still leaves
@@ -458,6 +464,14 @@ impl HttpExecutor {
                                         drop(tenant_attempt.take()); yield Err(error);
                                         return;
                                     }
+                                }
+                                if invalid_usage
+                                    && let Some(permit) = &mut tenant_attempt
+                                    && permit.invalidate_usage().is_err()
+                                {
+                                    drop(tenant_attempt.take());
+                                    yield Err(BitrouterError::Forbidden("tenant receipt evidence is unavailable".into()));
+                                    return;
                                 }
                                 if matches!(&e, crate::gateway::model::error::ModelError::Provider { .. } | crate::gateway::model::error::ModelError::PolicyViolation { .. })
                                     && let Err(error) = (if reported.is_none() { receipt::event(&mut tenant_attempt, &protocol, &sse) } else { Ok(()) }).and_then(|()| receipt::complete(&mut tenant_attempt, false))
@@ -513,6 +527,37 @@ impl HttpExecutor {
             if let Some(output) = named.as_ref().and_then(|execution| execution.named_output())
                 && !output.observed_native_terminal()
             {
+                // Give usage validation priority over a missing native terminal:
+                // a partial final snapshot must not retain an older paid total
+                // merely because this native path refuses EOF first.
+                match decoder.finish() {
+                    Err(error @ crate::gateway::model::error::ModelError::InvalidUsage { .. }) => {
+                        if let Err(error)=receipt::invalid_usage(&mut tenant_attempt) {
+                            drop(tenant_attempt.take()); yield Err(error); return;
+                        }
+                        output.record_native_error(&error);
+                        receipt::interrupted(&mut tenant_attempt);
+                        drop(tenant_attempt.take());
+                        yield Err(error_scrubber.scrub_error(classify_stream_decoder_error(error)));
+                        return;
+                    }
+                    Ok(parts) => {
+                        for part in parts {
+                            if matches!(part,StreamPart::UsageUnavailable) {
+                                if let Err(error)=receipt::usage_unavailable(&mut tenant_attempt,&protocol,None) {
+                                    drop(tenant_attempt.take()); yield Err(error); return;
+                                }
+                                #[cfg(feature="server-tools")]
+                                if let Some(turn)=&mut tool_turn {turn.observe(&part);}
+                                if let Some(source)=&mut http_source {source.delivered.observe(&part);}
+                                yield Ok(part);
+                            }
+                        }
+                    }
+                    // Missing native terminal is EOF attribution, not a new
+                    // provider verdict. Earlier independently valid usage stays.
+                    Err(_) => {}
+                }
                 output.record_upstream(bitrouter_ai::executions::FailureClass::UpstreamDisconnect);
                 receipt::interrupted(&mut tenant_attempt);
                 drop(tenant_attempt.take());
@@ -523,6 +568,11 @@ impl HttpExecutor {
                 Ok(parts) => {
                     if let Err(error) = receipt::batch(&tenant_attempt, &parts, held_terminal.is_some()) { drop(tenant_attempt.take()); yield Err(error); return; }
                     for p in parts {
+                        if matches!(p,StreamPart::UsageUnavailable)
+                            && let Err(error)=receipt::usage_unavailable(&mut tenant_attempt,&protocol,None)
+                        {
+                            drop(tenant_attempt.take()); yield Err(error); return;
+                        }
                         #[cfg(feature = "server-tools")]
                         if let Some(turn) = &mut tool_turn { turn.observe(&p); }
                         if let Some(source) = &mut http_source { source.delivered.observe(&p); }
@@ -539,6 +589,14 @@ impl HttpExecutor {
                     }
                 }
                 Err(e) => {
+                    if matches!(&e, crate::gateway::model::error::ModelError::InvalidUsage { .. })
+                        && let Some(permit) = &mut tenant_attempt
+                        && permit.invalidate_usage().is_err()
+                    {
+                        drop(tenant_attempt.take());
+                        yield Err(BitrouterError::Forbidden("tenant receipt evidence is unavailable".into()));
+                        return;
+                    }
                     if let Some(output) = named.as_ref().and_then(|execution| execution.named_output()) {
                         output.record_native_error(&e);
                         receipt::interrupted(&mut tenant_attempt);
@@ -701,9 +759,27 @@ fn error_event_usage(
 ) -> Option<bitrouter_ai::types::Usage> {
     use crate::gateway::model::error::ModelError;
     use bitrouter_protocol::protocol::{chat_completions, responses};
+    if let ModelError::InvalidResponse {
+        usage: Some(usage), ..
+    } = error
+    {
+        // The decoder qualified this terminal's identity and independently
+        // checked its usage before projecting content. No arbitrary event parse.
+        return Some(usage.as_ref().clone());
+    }
     let body: serde_json::Value = serde_json::from_str(&event.data).ok()?;
     match protocol {
-        ApiProtocol::ChatCompletions => body.get("usage").and_then(chat_completions::parse_usage),
+        ApiProtocol::ChatCompletions
+            if matches!(
+                error,
+                ModelError::Provider { .. } | ModelError::PolicyViolation { .. }
+            ) =>
+        {
+            let raw = body.get("usage")?;
+            // A valid partial error observation must not become default output0.
+            bitrouter_protocol::protocol::usage::number(raw.get("completion_tokens")?)?;
+            chat_completions::parse_usage(raw)
+        }
         ApiProtocol::Responses
             if matches!(
                 error,

@@ -133,22 +133,28 @@ fn native_schemas_accept_exact_new_versions_and_keep_v1_closed() -> TestResult {
     let mut old = strict_evidence(&document)?;
     old.extractor_version = 1;
     cases.push(json!({"valid":false,"schema":"legacy","document":old}));
-    let native_rule = ordered["allOf"]
-        .as_array()
-        .ok_or("ordered constraints")?
-        .last()
-        .ok_or("native version rule")?;
+    let native_rule =
+        ordered["allOf"]
+            .as_array()
+            .ok_or("ordered constraints")?
+            .iter()
+            .find(|rule| {
+                rule["if"]["anyOf"][1]["properties"]["frames"]["contains"]["properties"]["protocol"]
+                    ["const"]
+                    == "generate_content"
+            })
+            .ok_or("native version rule")?;
     assert_eq!(
-        native_rule["then"]["properties"]["extractor_version"]["const"],
-        2
+        native_rule["then"]["properties"]["extractor_version"]["enum"],
+        json!([2, 3])
     );
     assert_eq!(
-        native_rule["else"]["properties"]["extractor_version"]["const"],
-        1
+        native_rule["else"]["properties"]["extractor_version"]["enum"],
+        json!([1, 3])
     );
     assert_eq!(
         legacy["properties"]["extractor_version"]["enum"],
-        json!([1, 2])
+        json!([1, 2, 3])
     );
     if let Ok(path) = std::env::var("BITROUTER_NATIVE_EVIDENCE_SCHEMA_FIXTURES") {
         std::fs::write(

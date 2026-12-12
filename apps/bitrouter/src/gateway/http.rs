@@ -38,6 +38,7 @@ use crate::gateway::model::protocol::{inbound_adapter_for, sanitize_model_name};
 use crate::gateway::observability::metrics::MetricsRenderer;
 use crate::gateway::pipeline::types::{PipelineInput, PipelineRequest};
 use bitrouter_ai::types::ApiProtocol;
+use bitrouter_protocol::protocol::messages::MessagesDialect;
 use bitrouter_protocol::protocol::responses::encode_gateway_continuation_id;
 use bitrouter_protocol::stream::SseFrame;
 
@@ -264,6 +265,10 @@ async fn shutdown_signal() {
 /// never be an unbounded allocation.
 pub(super) const MAX_BODY_BYTES: usize = 16 * 1024 * 1024;
 
+/// Native generation requests can include inline images. Keep their bounded
+/// allowance separate from MCP, Decisions and tenant-service request limits.
+const MAX_INFERENCE_BODY_BYTES: usize = 48 * 1024 * 1024;
+
 /// A router-wrapper closure. The wrapper runs after the application has mounted
 /// every route and applied every built-in layer, so a host can wrap the
 /// whole router in additional middleware (e.g. the layer that creates the
@@ -292,9 +297,24 @@ pub struct RouterOptions {
 /// Build the router with explicit host route and middleware options.
 pub fn build_router_with_options(state: AppState, options: RouterOptions) -> Router {
     let mut router = Router::new()
-        .route("/v1/messages", post(messages))
-        .route("/v1/chat/completions", post(chat_completions))
-        .route("/v1/responses", post(responses))
+        .route(
+            "/v1/messages",
+            post(messages).layer(axum::extract::DefaultBodyLimit::max(
+                MAX_INFERENCE_BODY_BYTES,
+            )),
+        )
+        .route(
+            "/v1/chat/completions",
+            post(chat_completions).layer(axum::extract::DefaultBodyLimit::max(
+                MAX_INFERENCE_BODY_BYTES,
+            )),
+        )
+        .route(
+            "/v1/responses",
+            post(responses).layer(axum::extract::DefaultBodyLimit::max(
+                MAX_INFERENCE_BODY_BYTES,
+            )),
+        )
         .route("/v1/decisions", post(decisions));
     if !options.omit_v1_models {
         router = router.route("/v1/models", get(list_models));
@@ -1374,7 +1394,18 @@ pub(crate) fn parse_input(inbound: &ApiProtocol, body: serde_json::Value) -> Res
             .map(PipelineInput::Decisions)
             .map_err(BitrouterError::from)
     } else {
-        inbound_adapter_for(inbound)
+        // Preserve source-native Messages data before routing. This does not
+        // authorize replay: the selected target must still admit its dialect.
+        let adapter = if *inbound == ApiProtocol::Messages {
+            Some(
+                crate::gateway::model::protocol::messages::inbound_for_dialect(
+                    MessagesDialect::Deepseek,
+                ),
+            )
+        } else {
+            inbound_adapter_for(inbound)
+        };
+        adapter
             .ok_or_else(|| BitrouterError::bad_request("unsupported inbound model protocol"))?
             .parse_request(body)
             .map(|prompt| PipelineInput::Generation(Box::new(prompt)))
@@ -1787,6 +1818,21 @@ async fn render_execution(
         .finish()
         .await
 }
+
+fn response_adapter(
+    inbound: &ApiProtocol,
+    messages_dialect: MessagesDialect,
+    responses_stateless: bool,
+) -> Option<Box<dyn crate::gateway::model::protocol::InboundAdapter>> {
+    if *inbound == ApiProtocol::Messages {
+        Some(crate::gateway::model::protocol::messages::inbound_for_dialect(messages_dialect))
+    } else if *inbound == ApiProtocol::Responses && responses_stateless {
+        Some(crate::gateway::model::protocol::responses::inbound_stateless())
+    } else {
+        crate::gateway::model::protocol::tenant_adapter_for(inbound)
+    }
+}
+
 async fn prepare_http_response(
     pipeline: Arc<Pipeline>,
     mut req: PipelineRequest,
@@ -1797,7 +1843,7 @@ async fn prepare_http_response(
     let adapter = if inbound == ApiProtocol::Decisions {
         None
     } else {
-        match crate::gateway::model::protocol::tenant_adapter_for(&inbound) {
+        match response_adapter(&inbound, MessagesDialect::Anthropic, false) {
             Some(adapter) => Some(adapter),
             None => {
                 return PreparedHttpResponse {
@@ -1826,6 +1872,17 @@ async fn prepare_http_response(
         // request regardless, so the customer must be billed too.
         match pipeline.execute_detached_prepared(req).await {
             Ok(prepared) => {
+                let adapter = if inbound == ApiProtocol::Messages
+                    || (inbound == ApiProtocol::Responses && prepared.responses_stateless)
+                {
+                    response_adapter(
+                        &inbound,
+                        prepared.messages_dialect,
+                        prepared.responses_stateless,
+                    )
+                } else {
+                    adapter
+                };
                 let rendered = match &input {
                     PipelineInput::Generation(prompt) => {
                         let mut response_prompt = prompt.clone();
@@ -1974,6 +2031,20 @@ async fn stream_response(
         )
         .unwrap_or_else(IntoResponse::into_response);
     }
+    let adapter = if inbound == ApiProtocol::Messages
+        || (inbound == ApiProtocol::Responses && prepared.responses_stateless)
+    {
+        match response_adapter(
+            &inbound,
+            prepared.messages_dialect,
+            prepared.responses_stateless,
+        ) {
+            Some(adapter) => adapter,
+            None => return BitrouterError::UpstreamUnavailable.into_response(),
+        }
+    } else {
+        adapter
+    };
     let mut encoder = adapter.stream_encoder(&request_id, &prepared.model_id);
     let mut parts = prepared.parts;
 
@@ -2111,14 +2182,24 @@ async fn stream_response(
                             }
                         }
                         Err(error) => {
-                            if let Some(permit) = delivery.take()
-                                && let Err(authorization_error) =
-                                    permit.fail(error.clone()).await
-                            {
-                                for frame in encoder.encode_stream_error(&authorization_error.stream_error()) {
-                                    yield frame.to_wire()?.into_bytes();
+                            if let Some(permit) = delivery.take() {
+                                // Consume prepared EOF on both terminal encoding
+                                // paths before joining delivery. This releases
+                                // upstream custody; the permit still owns failure
+                                // attribution and finalizer compensation.
+                                let failure = match parts.next().await {
+                                    None => error.clone(),
+                                    Some(Err(failure)) => failure,
+                                    Some(Ok(_)) => BitrouterError::internal(
+                                        "prepared stream continued after success terminal",
+                                    ),
+                                };
+                                if let Err(authorization_error) = permit.fail(failure).await {
+                                    for frame in encoder.encode_stream_error(&authorization_error.stream_error()) {
+                                        yield frame.to_wire()?.into_bytes();
+                                    }
+                                    return;
                                 }
-                                return;
                             }
                             for f in encoder.encode_stream_error(&error.stream_error()) {
                                 yield f.to_wire()?.into_bytes();
@@ -2614,6 +2695,7 @@ pub(crate) mod tests {
                 chat_supports_store: None,
                 chat_supports_stream_options: None,
                 chat_google_extensions: false,
+                compatibility: Default::default(),
                 reasoning_effort: None,
                 model_constraints: Default::default(),
                 account_label: None,
@@ -2664,6 +2746,7 @@ pub(crate) mod tests {
                 chat_supports_store: None,
                 chat_supports_stream_options: None,
                 chat_google_extensions: false,
+                compatibility: Default::default(),
                 reasoning_effort: None,
                 model_constraints: Default::default(),
                 account_label: None,
@@ -2731,6 +2814,7 @@ pub(crate) mod tests {
                 chat_supports_store: None,
                 chat_supports_stream_options: None,
                 chat_google_extensions: false,
+                compatibility: Default::default(),
                 reasoning_effort: None,
                 model_constraints: Default::default(),
                 account_label: None,

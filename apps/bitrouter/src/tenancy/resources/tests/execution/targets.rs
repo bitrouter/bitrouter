@@ -73,6 +73,9 @@ async fn every_target_field_and_optional_or_header_distinction_is_bound() -> Res
     reject!(chat_supports_stream_options, Some(true));
     reject!(chat_supports_stream_options, Some(false));
     reject!(chat_google_extensions, !target.chat_google_extensions);
+    let mut compatibility = target.compatibility.clone();
+    compatibility.chat_completions.supports_prefix_completion = true;
+    reject!(compatibility, compatibility);
     let reasoning: ReasoningEffortConfig = serde_json::from_value(json!({"levels":["low"]}))?;
     reject!(reasoning_effort, Some(reasoning));
     let mut constraints = target.model_constraints.clone();
@@ -177,7 +180,30 @@ async fn authenticated_but_corrupt_typed_target_fields_fail_before_execution() -
             .get("registry")
             .is_none()
     );
+    // Default compatibility must not change retained pre-extension bytes/digests.
+    assert!(
+        original["routes"][0]["chains"][0]["targets"][0]["target"]
+            .get("compatibility")
+            .is_none()
+    );
     let cases = [
+        (
+            "compatibility",
+            serde_json::to_value(bitrouter_ai::types::ModelCompatibility::default())?,
+        ),
+        // A fully canonical, nondefault compatibility object is now a valid
+        // authenticated target field, not corrupt merely because it is new.
+        // The native roundtrip test below separately checks MAC tampering and
+        // runtime mutation; malformed/noncanonical forms still fail here.
+        (
+            "compatibility",
+            json!({"chat_completions":{"supports_prefix_completion":"true"}}),
+        ),
+        (
+            "compatibility",
+            json!({"chat_completions":{"unknown":true}}),
+        ),
+        ("compatibility", json!(null)),
         ("registry", json!(null)),
         ("registry", json!({"auth": {"kind": "none"}})),
         ("auth_scheme", json!("unknown")),
@@ -246,6 +272,146 @@ async fn authenticated_but_corrupt_typed_target_fields_fail_before_execution() -
         resources.open_execution(&changed),
         Err(ErrorCode::AuthorityUnavailable)
     ));
+    Ok(())
+}
+
+#[tokio::test]
+async fn legacy_chat_controls_do_not_add_a_redundant_retained_compatibility_object() -> Result<()> {
+    let (db, resources) = fixture().await?;
+    let mut input = route("tenant", "visible", "model")?;
+    input["definition"]["routing"]["providers"]["fixture"]["models"][0]["compatibility"] = json!({"chat_completions":{
+        "token_limit_field":"max_completion_tokens",
+        "supports_store":false,"supports_stream_options":false,"google_extensions":true
+    }});
+    import(&resources, &db, vec![credential("tenant")?, input]).await?;
+    let row = retained(
+        &resources,
+        &db,
+        "tenant",
+        "config-legacy-chat",
+        document(
+            vec![reference("tenant", ResourceKind::Route, "visible")?],
+            None,
+        )?,
+    )
+    .await?;
+    let original = plaintext(&resources, &row)?;
+    let retained = &original["routes"][0]["chains"][0]["targets"][0]["target"];
+    assert!(retained.get("compatibility").is_none());
+    assert_eq!(retained["chat_token_limit_field"], "max_completion_tokens");
+    assert_eq!(retained["chat_supports_store"], false);
+    assert_eq!(retained["chat_supports_stream_options"], false);
+    assert_eq!(retained["chat_google_extensions"], true);
+    Ok(())
+}
+
+#[tokio::test]
+async fn retained_native_compatibility_roundtrips_and_is_bound() -> Result<()> {
+    for (protocol, settings) in [
+        (
+            ApiProtocol::ChatCompletions,
+            json!({"chat_completions":{"supports_prefix_completion":true}}),
+        ),
+        (
+            ApiProtocol::ChatCompletions,
+            json!({"chat_completions":{"file_format":"deepseek_flat"}}),
+        ),
+        (
+            ApiProtocol::Messages,
+            json!({"messages":{"unsigned_thinking":true,"deferred_tool_loading":true}}),
+        ),
+        (
+            ApiProtocol::Responses,
+            json!({"responses":{"stateless":true,"client_tool_search":true}}),
+        ),
+    ] {
+        for executions in [false, true] {
+            let (db, resources) = fixture().await?;
+            let mut input = route("tenant", "visible", "model")?;
+            let provider = &mut input["definition"]["routing"]["providers"]["fixture"];
+            provider["models"] = json!([{
+                "id":"model","api_protocol":protocol,"compatibility":settings
+            }]);
+            if executions {
+                provider["api_base"] = json!({"executions":"https://example.com/v1"});
+            }
+            import(&resources, &db, vec![credential("tenant")?, input]).await?;
+            let row = retained(
+                &resources,
+                &db,
+                "tenant",
+                "config-native",
+                document(
+                    vec![reference("tenant", ResourceKind::Route, "visible")?],
+                    None,
+                )?,
+            )
+            .await?;
+            let original = plaintext(&resources, &row)?;
+            let expected: bitrouter_ai::types::ModelCompatibility =
+                serde_json::from_value(settings.clone())?;
+            let retained = &original["routes"][0]["chains"][0]["targets"][0]["target"];
+            assert_eq!(retained["compatibility"], serde_json::to_value(&expected)?);
+            assert_eq!(retained.get("executions").is_some(), executions);
+            // Keep the actual structural diagnostic if the public API fences
+            // this authenticated, canonical compiler output as unavailable.
+            crate::tenancy::resources::validation::compiled(&resources, &row)
+                .with_context(|| format!("native target {protocol:?}, executions={executions}"))?;
+            let view = checked(resources.open_execution(&row))?;
+            let route = selected(&view, "visible", protocol.clone())?;
+            let target = first(&route, "visible", protocol.clone()).await?;
+            assert_eq!(target.compatibility, expected);
+            assert_eq!(target.model_target().compatibility, expected);
+            assert!(route.match_candidate(&target).is_ok());
+            let mut changed = target.clone();
+            changed.compatibility = Default::default();
+            assert!(matches!(
+                route.match_candidate(&changed),
+                Err(ErrorCode::Forbidden)
+            ));
+
+            for corrupt in 0..4 {
+                let mut envelope = original.clone();
+                mutate_targets(&mut envelope, |target| match corrupt {
+                    0 => target["unknown_authority"] = json!(true),
+                    1 => {
+                        if let Some(fields) = target.as_object_mut() {
+                            fields.remove("headers");
+                        }
+                        target["replacement_headers"] = json!([]);
+                    }
+                    2 => target["compatibility"]["chat_completions"]["unknown"] = json!(true),
+                    _ => target["compatibility"]["responses"]["stateless"] = json!("true"),
+                })?;
+                let mut changed = row.clone();
+                validation::reseal(&resources, &mut changed, &envelope)?;
+                assert!(matches!(
+                    resources.open_execution(&changed),
+                    Err(ErrorCode::AuthorityUnavailable)
+                ));
+            }
+
+            // The retained envelope, not a re-resolution of source routing, is
+            // the authority. A target extension without fresh authentication
+            // must still fail even though its canonical field is now known.
+            let mut changed = row.clone();
+            let ciphertext = changed.compiled["sealed"]["ciphertext"]
+                .as_str()
+                .context("missing sealed ciphertext")?;
+            let mut bytes = ciphertext.as_bytes().to_vec();
+            let first = bytes.first_mut().context("empty sealed ciphertext")?;
+            *first = if *first == b'A' { b'B' } else { b'A' };
+            changed.compiled["sealed"]["ciphertext"] = json!(String::from_utf8(bytes)?);
+            assert!(matches!(
+                resources.validate_compiled(&changed),
+                Err(ErrorCode::AuthorityUnavailable)
+            ));
+            assert!(matches!(
+                resources.open_execution(&changed),
+                Err(ErrorCode::AuthorityUnavailable)
+            ));
+        }
+    }
     Ok(())
 }
 

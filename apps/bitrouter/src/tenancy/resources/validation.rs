@@ -367,7 +367,10 @@ fn route_shape(
                 "headers",
             ];
             ensure!(
-                fields.len() == names.len() + usize::from(fields.contains_key("executions"))
+                fields.len()
+                    == names.len()
+                        + usize::from(fields.contains_key("executions"))
+                        + usize::from(fields.contains_key("compatibility"))
                     && names.iter().all(|name| fields.contains_key(*name)),
                 "invalid retained target fields"
             );

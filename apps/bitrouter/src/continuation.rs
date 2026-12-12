@@ -2511,8 +2511,20 @@ impl ContinuationRuntime {
         ctx: &RequiredFinalizationContext,
         receipt: Option<&RequiredFinalizationReceipt>,
     ) -> PipelineResult<()> {
+        let stateless = ctx.target.as_ref().is_some_and(|target| {
+            target.api_protocol == ApiProtocol::Responses
+                && target.model_target().compatibility.responses.stateless
+        });
         if let Some(runtime) = &self.tenant {
+            if stateless {
+                // A native response ID identifies output, not stored context.
+                // Release tenant reservation through its normal finalization.
+                runtime.record(Ok(None));
+            }
             return runtime.finalize(ctx, receipt).await;
+        }
+        if stateless {
+            return Ok(());
         }
         if !ctx.successful_terminal || ctx.inbound_protocol != Some(ApiProtocol::Responses) {
             return Ok(());
@@ -3017,6 +3029,7 @@ mod tests {
             chat_supports_store: None,
             chat_supports_stream_options: None,
             chat_google_extensions: false,
+            compatibility: Default::default(),
             reasoning_effort: None,
             model_constraints: Default::default(),
             account_label: Some("primary".into()),

@@ -7,6 +7,7 @@ use bitrouter_ai::tenancy::{
 use serde_json::json;
 
 mod chat_metadata;
+mod deepseek;
 mod text_tokens;
 
 fn full() -> Value {

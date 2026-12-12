@@ -32,6 +32,7 @@ committed offline baseline without waiting for HTTP, then refreshes in the backg
 |---|---|---|---|
 | `openai` | `OPENAI_API_KEY` | Bearer | Chat Completions default; Responses API also live |
 | `anthropic` | `ANTHROPIC_API_KEY` | Header `x-api-key` | Messages API |
+| `deepseek` | `DEEPSEEK_API_KEY` | Bearer | Native Chat, Messages and Responses interfaces; Flash supports image/file inputs and client tool loading |
 | `google` | `GEMINI_API_KEY` | Bearer | Gemini OpenAI-compatible Chat endpoint; `GEMINI_API_KEY` remains the env var |
 | `aws-bedrock` | `AWS_BEARER_TOKEN_BEDROCK` | Bearer | Bedrock `bedrock-mantle` OpenAI-compatible endpoints; the catalog endpoint is `us-east-1`; configure a concrete `api_base` for another region. Native Converse features (cross-region profiles, Guardrails) not served |
 | `azure` | `AZURE_OPENAI_API_KEY` | Bearer | Azure OpenAI `/openai/v1` surface; configure your resource’s concrete `api_base` ending in `/openai/v1`. Entra ID tokens also work as the bearer |
@@ -148,6 +149,43 @@ inherit_defaults: true
 ```
 
 `inherit_defaults: true` (the workspace default) is what makes `openai: {}` work — it fills `api_base`, `api_protocol`, the model catalog, and the env-resolved `api_key` from the registry entry. Set it to `false` only when you want to override everything explicitly.
+
+## DeepSeek native routes
+
+Use the official provider-qualified model selector printed by `bitrouter models`
+when an upstream-specific feature or uploaded file reference requires the
+DeepSeek account. A third-party provider serving a similarly named model does
+not inherit the official endpoint's capabilities.
+
+- Clients keep using the gateway's `/v1/chat/completions`, `/v1/messages` or
+  `/v1/responses` entrypoint. The catalog supplies separate native upstream
+  interfaces; Chat uses the configured `/beta` base, not client URL rewriting.
+- Prefix completion is explicit: set `prefix: true` on the final assistant
+  message. Only targets declaring `supports_prefix_completion` are eligible;
+  ordinary requests do not acquire a prefix automatically.
+- For DeepSeek Responses, send the complete `input` history on every request.
+  `previous_response_id`, `conversation` and `store: true` are unsupported; the
+  gateway does not reconstruct a saved conversation.
+- Keep complete thinking/tool history. Flash supports client tool discovery;
+  Pro must not be selected for workflows requiring images or deferred loading.
+- URL/Base64 images and already-uploaded DeepSeek file references are supported
+  where the selected interface permits them. Upload directly to the issuing
+  account; the gateway adds no Files API and does not move IDs across accounts.
+
+For custom providers, declare compatibility only for verified interfaces.
+An OpenAI-compatible wire alone does not establish prefix, unsigned thinking
+or client tool-search support.
+
+Offline protocol checks are not real-client certification. Before a billable
+acceptance run, obtain approval for the model and a finite, command-wide
+request/output allowance, and use a dedicated test credential rather than the
+production `DEEPSEEK_API_KEY` or a personal client login. Live verification is
+explicitly opt-in and uses synthetic temporary projects; skipped checks remain
+unverified. Output-token reservations are not monetary spend controls, and
+client sandboxing must not be disabled to make a workflow pass.
+Basic live checks use short fresh nonces and fixed temperature while still
+requiring exact content. A successful basic API check does not certify arbitrary
+long-string copying, thinking-enabled replay or a complete coding-client session.
 
 ## Custom OpenAI-compatible providers
 

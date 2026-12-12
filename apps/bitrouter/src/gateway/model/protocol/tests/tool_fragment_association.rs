@@ -349,6 +349,7 @@ async fn mounted_output(
             chat_supports_store: None,
             chat_supports_stream_options: None,
             chat_google_extensions: false,
+            compatibility: Default::default(),
             reasoning_effort: None,
             model_constraints: Default::default(),
             account_label: None,
@@ -925,7 +926,7 @@ fn messages_statusless_terminal_snapshot_waits_for_response_outcome() -> Result<
             id: "resp-statusless".into(),
             source_protocol: ApiProtocol::Responses,
             status: status.into(),
-            usage: None,
+            usage: Some(super::observed_fixture_usage()),
             response_output_commitment: None,
         })?);
         let tool_starts = frames

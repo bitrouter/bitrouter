@@ -18,6 +18,7 @@ mod defaults;
 mod eval_loop;
 #[cfg(feature = "eval-publication")]
 mod evaluation;
+mod google_chat;
 mod http_continuation;
 mod ingress;
 mod lifecycle_http;

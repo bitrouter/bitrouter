@@ -88,6 +88,63 @@ registry:
 This example only illustrates fields; it does not supply provider credentials
 or guarantee a runnable inference route.
 
+### Explicit native compatibility
+
+A configured model's `compatibility` object is namespaced by wire protocol:
+`chat_completions`, `messages` and `responses`. Registry interfaces instead carry
+the flat compatibility members for their own `protocol`; selection projects
+only that interface into the matching model namespace. Neither a provider name
+nor an API hostname grants a dialect, prefix completion, media capability or
+tool-loading support. The [registry interface contract](../registry/README.md#53-interface-defaults-and-expansion)
+defines these fields and their feature guards.
+
+Chat `supports_prefix_completion` defaults to false. Set it only on an explicit
+prefix-capable API base; the gateway never appends `/beta` or rewrites an
+operator's URL because a request carries a prefix. Chat `file_format` defaults
+to `openai_nested`; `deepseek_flat` selects DeepSeek's flat file grammar without
+granting image or document processing.
+
+Messages `unsigned_thinking` and `deferred_tool_loading`, and Responses
+`stateless` and `client_tool_search`, all default to false. These opt-ins preserve
+existing configured providers' behavior when omitted. A stateless Responses
+target accepts full-history input only: ID-based continuation is rejected, not
+implemented by storing or reconstructing conversations in the gateway.
+Deferred tool loading and client tool search must be enabled only where the
+selected model supports them, not merely where the service accepts and ignores
+their fields.
+
+An explicitly annotated native target must also positively declare
+`capabilities: [image_input]` before receiving known image content, including
+images inside tool results. This applies to the selected wire's new native
+settings: Chat `file_format: deepseek_flat` or prefix support, Messages unsigned
+thinking or deferred loading, and Responses statelessness or client tool search.
+Missing `image_input` excludes that candidate before send; an eligible fallback
+may still serve it. An unrelated wire's settings do not opt the selected wire
+into this rule. Legacy unannotated configured providers retain their existing
+non-exhaustive capability behavior. Opaque file IDs with unknown media type are
+not image evidence; they retain their separate file capability and affinity
+requirements. The same native opt-ins require positive `file_input` for those
+unknown-media references; an `image_input` declaration alone cannot authorize
+them.
+
+The registry's [DeepSeek declarations](../registry/README.md#54-deepseek-native-generation-interfaces)
+provide the three native bases and the Flash/Pro distinctions. Local endpoint
+overrides remain authoritative and must preserve the declared wire contract.
+Existing file-reference affinity is unchanged; these settings expose no Files
+API endpoints or upload storage. Earlier configuration readers may ignore
+unrecognized nested compatibility settings; successful parsing does not prove
+that they preserve the required target semantics. To downgrade to a reader
+without these settings, first remove or disable the affected routes rather than
+dropping a required compatibility restriction.
+
+Retained execution targets omit default compatibility to preserve existing
+encodings and identities. Nondefault native compatibility is part of the
+authenticated retained target and survives materialization; runtime candidate
+changes cannot reuse that target's authority. Unknown fields, malformed or
+noncanonical encodings, and ciphertext changed without fresh authentication
+remain rejected. Acceptance uses the authenticated retained projection, not
+re-resolution of a newer routing graph.
+
 ## Tenancy and routing
 
 The `TenancyConfig` and `ProviderModel` definitions in the

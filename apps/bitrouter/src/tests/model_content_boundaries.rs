@@ -127,6 +127,7 @@ fn ingress(
 fn tool_result(output: ToolResultOutput) -> crate::gateway::model::error::Result<Prompt> {
     let mut source = prompt()?;
     source.messages = vec![Message {
+        prefix: None,
         role: Role::Tool,
         content: vec![Content::ToolResult {
             call_id: "c".into(),
@@ -180,6 +181,7 @@ fn json_encoding_preserves_values_on_remaining_wires() -> TestResult {
 fn invalid_argument_strings_cannot_be_replaced_by_an_empty_object() -> TestResult {
     let mut source = prompt()?;
     source.messages = vec![Message {
+        prefix: None,
         role: Role::Assistant,
         content: vec![call("argument-secret")],
     }];
@@ -207,6 +209,7 @@ fn invalid_argument_strings_cannot_be_replaced_by_an_empty_object() -> TestResul
 fn chat_text_parts_remain_separate_and_reasoning_parts_cannot_be_concatenated() -> TestResult {
     let mut source = prompt()?;
     source.messages = vec![Message {
+        prefix: None,
         role: Role::Assistant,
         content: vec![text("before"), text("after")],
     }];
@@ -239,6 +242,7 @@ fn chat_text_parts_remain_separate_and_reasoning_parts_cannot_be_concatenated() 
 fn chat_cannot_move_post_call_text_or_late_reasoning_into_an_earlier_slot() -> TestResult {
     let mut source = prompt()?;
     source.messages = vec![Message {
+        prefix: None,
         role: Role::Assistant,
         content: vec![text("before"), call("{}"), text("after")],
     }];
@@ -269,11 +273,11 @@ fn chat_cannot_move_post_call_text_or_late_reasoning_into_an_earlier_slot() -> T
 }
 
 #[test]
-fn ignored_tool_result_attributes_are_refused_at_original_wire_positions() -> TestResult {
+fn malformed_tool_result_attributes_are_refused_at_original_wire_positions() -> TestResult {
     for (protocol, body, location) in [
         (
             ApiProtocol::ChatCompletions,
-            json!({"model":"fixture","messages":[{"role":"tool","tool_call_id":"c","content":[{"type":"file","file":{"file_data":"data:application/pdf;base64,payload-secret","filename":"name-secret"}}]}]}),
+            json!({"model":"fixture","messages":[{"role":"tool","tool_call_id":"c","content":[{"type":"file","file":{"file_data":"data:application/pdf;base64,payload-secret","filename":{"name":"name-secret"}}}]}]}),
             ConversionLocation::MessageContent {
                 message: 0,
                 block: 0,
@@ -281,7 +285,7 @@ fn ignored_tool_result_attributes_are_refused_at_original_wire_positions() -> Te
         ),
         (
             ApiProtocol::ChatCompletions,
-            json!({"model":"fixture","messages":[{"role":"tool","tool_call_id":"c","content":[{"type":"image_url","image_url":{"url":"https://example.invalid/secret.png","detail":"high"}}]}]}),
+            json!({"model":"fixture","messages":[{"role":"tool","tool_call_id":"c","content":[{"type":"image_url","image_url":{"url":"https://example.invalid/secret.png","detail":"unsupported-secret"}}]}]}),
             ConversionLocation::MessageContent {
                 message: 0,
                 block: 0,
@@ -289,12 +293,12 @@ fn ignored_tool_result_attributes_are_refused_at_original_wire_positions() -> Te
         ),
         (
             ApiProtocol::Responses,
-            json!({"model":"fixture","input":[{"type":"function_call_output","call_id":"c","output":[{"type":"input_file","file_data":"data:application/pdf;base64,payload-secret","filename":"name-secret"}]}]}),
+            json!({"model":"fixture","input":[{"type":"function_call_output","call_id":"c","output":[{"type":"input_file","file_data":"data:application/pdf;base64,payload-secret","filename":{"name":"name-secret"}}]}]}),
             ConversionLocation::InputToolResultContent { item: 0, block: 0 },
         ),
         (
             ApiProtocol::Responses,
-            json!({"model":"fixture","input":[{"type":"function_call_output","call_id":"c","output":[{"type":"input_image","file_id":"file-secret","detail":"high"}]}]}),
+            json!({"model":"fixture","input":[{"type":"function_call_output","call_id":"c","output":[{"type":"input_image","file_id":"file-secret","detail":"unsupported-secret"}]}]}),
             ConversionLocation::InputToolResultContent { item: 0, block: 0 },
         ),
     ] {

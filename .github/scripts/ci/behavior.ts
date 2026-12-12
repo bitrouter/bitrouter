@@ -14,7 +14,11 @@ tasks({
     run(process.execPath, ["install", "--frozen-lockfile", "--ignore-scripts"]);
     runClients("test:behavior");
   },
-  live: () => runClients("test:behavior:live"),
+  live: () => {
+    if (process.env.BITROUTER_BEHAVIOR_LIVE !== "1")
+      throw new Error("Release live checks require operator-approved BITROUTER_BEHAVIOR_LIVE=1 and finite budget variables");
+    runClients("test:behavior:live");
+  },
   candidate: () => {
     const rev = (ref: string) => output("git", ["rev-parse", ref]).trim();
     const head = env("PR_HEAD");

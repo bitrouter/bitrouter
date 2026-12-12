@@ -1,6 +1,7 @@
 //! The `language_model` flight pipeline plus its interleaved StreamHook stage.
 
 use bitrouter_protocol::conversion::ReportAdmission;
+use bitrouter_protocol::protocol::messages::MessagesDialect;
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
@@ -381,6 +382,8 @@ pub(crate) struct PreparedPipelineResponse {
     pub(crate) delivery: DeliveryPermit,
 
     pub(crate) model_id: String,
+    pub(crate) messages_dialect: MessagesDialect,
+    pub(crate) responses_stateless: bool,
 }
 
 struct ControlledExecution {
@@ -392,6 +395,27 @@ pub(crate) struct PreparedPipelineStream {
     pub(crate) parts: Pin<Box<dyn Stream<Item = Result<PreparedStreamPart>> + Send>>,
 
     pub(crate) model_id: String,
+    pub(crate) messages_dialect: MessagesDialect,
+    pub(crate) responses_stateless: bool,
+}
+
+fn response_messages_dialect(target: &RoutingTarget) -> MessagesDialect {
+    if target.api_protocol == bitrouter_ai::types::ApiProtocol::Messages
+        && target
+            .model_target()
+            .compatibility
+            .messages
+            .unsigned_thinking
+    {
+        MessagesDialect::Deepseek
+    } else {
+        MessagesDialect::Anthropic
+    }
+}
+
+fn response_is_stateless(target: &RoutingTarget) -> bool {
+    target.api_protocol == bitrouter_ai::types::ApiProtocol::Responses
+        && target.model_target().compatibility.responses.stateless
 }
 
 enum DeliveryAuthorizationOutcome {
@@ -1085,6 +1109,15 @@ impl Pipeline {
             .successful_target()
             .and_then(|target| self.routing_table.canonical_model_id(ctx.model(), &target))
             .unwrap_or_else(|| ctx.model().to_owned());
+        let messages_dialect = ctx
+            .successful_target()
+            .as_ref()
+            .map(response_messages_dialect)
+            .unwrap_or(MessagesDialect::Anthropic);
+        let responses_stateless = ctx
+            .successful_target()
+            .as_ref()
+            .is_some_and(response_is_stateless);
         let (delivery, authorization) = finalization.begin_delivery();
         let observe_hooks = applicable(&self.observe_hooks, ctx.operation());
         self.spawn_stream_finalization(async move {
@@ -1108,6 +1141,8 @@ impl Pipeline {
             delivery,
 
             model_id,
+            messages_dialect,
+            responses_stateless,
         })
     }
 
@@ -1274,6 +1309,8 @@ impl Pipeline {
         let PreparedPipelineStream {
             mut parts,
             model_id,
+            messages_dialect,
+            responses_stateless,
         } = prepared;
         tasks.spawn_execution(async move {
             loop {
@@ -1295,7 +1332,12 @@ impl Pipeline {
         let parts = Box::pin(
             async_stream::stream! {while let Some(item)=receiver.recv().await {yield item;}},
         );
-        Ok(PreparedPipelineStream { parts, model_id })
+        Ok(PreparedPipelineStream {
+            parts,
+            model_id,
+            messages_dialect,
+            responses_stateless,
+        })
     }
 
     async fn prepare_stream(
@@ -1425,6 +1467,8 @@ impl Pipeline {
             .routing_table
             .canonical_model_id(ctx.model(), &upstream.target)
             .unwrap_or_else(|| ctx.model().to_owned());
+        let messages_dialect = response_messages_dialect(&upstream.target);
+        let responses_stateless = response_is_stateless(&upstream.target);
         let guard = StreamSettlementGuard {
             pipeline: self.clone(),
             latest_attempt,
@@ -1441,6 +1485,8 @@ impl Pipeline {
             parts: Box::pin(self.drive_stream(upstream.stream, guard)),
 
             model_id,
+            messages_dialect,
+            responses_stateless,
         })
     }
 
@@ -2635,6 +2681,7 @@ impl Pipeline {
         if let Some(BitrouterError::UpstreamInvalidResponse {
             usage: Some(usage), ..
         }) = &error
+            && !ctx.stream_usage_unavailable()
         {
             settle.prompt_tokens = usage.prompt_tokens;
             settle.completion_tokens = usage.completion_tokens;
@@ -2914,6 +2961,7 @@ mod policy_effort_target_tests {
             chat_supports_store: None,
             chat_supports_stream_options: None,
             chat_google_extensions: false,
+            compatibility: Default::default(),
             reasoning_effort: levels.map(|levels| ReasoningEffortConfig {
                 levels,
                 default: None,

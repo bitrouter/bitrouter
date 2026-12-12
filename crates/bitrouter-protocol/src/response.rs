@@ -29,13 +29,15 @@ pub fn parse_successful_body(
     if *protocol == ApiProtocol::Responses {
         validate_responses_terminal(&json)?;
     }
-    let usage = if *protocol == ApiProtocol::ChatCompletions {
-        json.get("usage")
-            .and_then(crate::protocol::chat_completions::parse_usage)
-            .map(Box::new)
-    } else {
-        None
-    };
+    let usage = match protocol {
+        ApiProtocol::ChatCompletions => {
+            crate::protocol::chat_completions::checked_usage(json.get("usage"))?
+        }
+        ApiProtocol::Responses => crate::protocol::responses::checked_usage(json.get("usage"))?,
+        ApiProtocol::Messages => crate::protocol::messages::checked_usage(json.get("usage"))?,
+        _ => None,
+    }
+    .map(Box::new);
     project(json).map_err(|error| match response_error(error) {
         ModelError::InvalidResponse {
             message,
@@ -52,6 +54,7 @@ fn response_error(error: ModelError) -> ModelError {
     match error {
         error @ (ModelError::Provider { .. }
         | ModelError::PolicyViolation { .. }
+        | ModelError::InvalidUsage { .. }
         | ModelError::InvalidResponse { .. }) => error,
         error => ModelError::InvalidResponse {
             message: error.to_string(),

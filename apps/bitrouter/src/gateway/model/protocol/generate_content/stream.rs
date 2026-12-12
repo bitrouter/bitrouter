@@ -610,6 +610,7 @@ impl Encoder {
                 }
             }
             StreamPart::Usage { usage } => Ok(vec![json!({"usageMetadata":render_usage(usage)?})]),
+            StreamPart::UsageUnavailable => Ok(Vec::new()),
             StreamPart::Finish { reason } => {
                 self.ordered()?;
                 if matches!(reason, FinishReason::Error(_)) {
