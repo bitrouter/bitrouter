@@ -7,6 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.0.0-beta.4](https://github.com/bitrouter/bitrouter/compare/v1.0.0-beta.3...v1.0.0-beta.4)
+
+
+### ⛰️ Features
+
+- *(cli)* Expose native inference in bitrouter ([#1122](https://github.com/bitrouter/bitrouter/pull/1122)) - ([8e2d707](https://github.com/bitrouter/bitrouter/commit/8e2d707e304b08ade9bfd8a09a2cad3d177c0059))
+- *(cli)* Add composable gateway API commands ([#1121](https://github.com/bitrouter/bitrouter/pull/1121)) - ([0f6d199](https://github.com/bitrouter/bitrouter/commit/0f6d19995133e38af5c20f52c7ded974d5df6ca1))
+- *(protocol)* Add DeepSeek native agent APIs ([#1124](https://github.com/bitrouter/bitrouter/pull/1124)) - ([a884cb7](https://github.com/bitrouter/bitrouter/commit/a884cb72e98fb1b50b8ae271f456ca544e9f9bf9))
+
+### 🐛 Bug Fixes
+
+- *(release)* Gate publication and sync SDK lockfile ([#1128](https://github.com/bitrouter/bitrouter/pull/1128)) - ([f645b45](https://github.com/bitrouter/bitrouter/commit/f645b45c313d7d993856284bf6099decc2cfc63e))
+
+### 🚜 Refactor
+
+- *(cli)* [**breaking**] Remove Cloud commands from OSS ([#1123](https://github.com/bitrouter/bitrouter/pull/1123)) - ([a1c7445](https://github.com/bitrouter/bitrouter/commit/a1c7445c52695b4f09b8fa96baab9418f76b80ff))
+
+
 ### Added
 
 - `bitrouter-cli`: host-composable Responses, Messages and Chat Completions
