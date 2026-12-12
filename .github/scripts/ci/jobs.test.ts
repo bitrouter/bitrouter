@@ -148,3 +148,35 @@ test("the release-only strict matrix covers every distribution acceptance featur
     expect(profiles).toContain(features);
   }
 });
+
+test("release preparation keeps independent consumer path packages on the workspace version", async () => {
+  const root = new URL("../../../", import.meta.url);
+  const manifest = Bun.TOML.parse(await Bun.file(new URL("Cargo.toml", root)).text());
+  const version = manifest.workspace.package.version;
+  const consumers = [
+    "apps/bitrouter/tests/fixtures/sdk_consumer",
+    "crates/bitrouter-cli/tests/consumer",
+  ];
+  const release = Bun.YAML.parse(
+    await Bun.file(new URL("../../workflows/release-plz.yml", import.meta.url)).text(),
+  );
+  const refresh = release.jobs["release-plz-pr"].steps.find(
+    (step: { name?: string }) => step.name === "Refresh schema and consumer lockfiles for release",
+  );
+  expect(refresh).toBeDefined();
+  expect(refresh.run).toContain('cargo update --manifest-path "$manifest" --workspace');
+  for (const consumer of consumers) {
+    expect(refresh.run).toContain(`${consumer}/Cargo.toml`);
+    expect(refresh.run).toContain(`${consumer}/Cargo.lock`);
+    const lock = Bun.TOML.parse(
+      await Bun.file(new URL(`${consumer}/Cargo.lock`, root)).text(),
+    );
+    for (const name of ["bitrouter-ai", "bitrouter-sdk"]) {
+      const packages = lock.package.filter(
+        (pkg: { name: string; source?: string }) => pkg.name === name && !pkg.source,
+      );
+      expect(packages).toHaveLength(1);
+      expect(packages[0].version).toBe(version);
+    }
+  }
+});

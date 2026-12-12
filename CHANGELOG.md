@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `bitrouter-cli`: host-composable Responses, Messages and Chat Completions
+  commands plus model discovery, reusing the public SDK for native JSON/SSE
+  transport. Includes bounded file/stdin bodies, injected target/authorization
+  and I/O, JSON/JSONL/text output and explicit terminal failure handling.
+  Existing `bro` harness and Cloud CLI behavior are unchanged; no server loops
+  are introduced.
 - **DeepSeek native agent interfaces.** The official Flash and Pro catalog offers
   declare Chat Completions, Messages and Responses independently. Chat uses the
   configured Beta endpoint for explicit prefix completion and strict tools;
