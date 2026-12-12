@@ -175,6 +175,17 @@ export function checkLayout(tree: Tree): string[] {
         errors.push(`Invalid documentation alias: ${file}`);
       continue;
     }
+    if (file.startsWith("docs/")) {
+      if (!file.endsWith(".md"))
+        errors.push(`User guides must be plain Markdown: ${file}`);
+      else pages.set(file, links(tree.read(file)));
+      continue;
+    }
+    if (
+      /^website\/src\/content\/notes\/.+\.md$/.test(file) ||
+      /^website\/public\/[^/]+\.txt$/.test(file)
+    )
+      continue;
     const skill =
       /^skills\/([^/]+)\/(?:SKILL\.md|references\/(?!.*\bSKILL\.md$).+\.md)$/.exec(
         file,
@@ -249,6 +260,10 @@ export function checkLayout(tree: Tree): string[] {
     return seen;
   };
   const indexed = reachable("specs/README.md", "specs/");
+  const guides = reachable("docs/README.md", "docs/");
+  for (const file of pages.keys())
+    if (file.startsWith("docs/") && !guides.has(file))
+      errors.push(`Unindexed user guide: ${file}`);
   const rootImages = new Set(
     tree.files.has("README.md")
       ? links(tree.read("README.md")).targets.map(

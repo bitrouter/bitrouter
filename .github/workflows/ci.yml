@@ -28,6 +28,7 @@ jobs:
       gateway: ${{ steps.paths.outputs.gateway }}
       shared: ${{ steps.paths.outputs.shared }}
       registry: ${{ steps.paths.outputs.registry }}
+      website: ${{ steps.paths.outputs.website }}
       cargo-args: ${{ steps.paths.outputs.cargo-args }}
       check-crates: ${{ steps.paths.outputs.check-crates }}
       gateway-build: ${{ steps.paths.outputs.gateway-build }}
@@ -56,6 +57,28 @@ jobs:
       env:
         BASE_SHA: ${{ github.event.pull_request.base.sha }}
       run: bun specs/repository/ci.ts
+  website:
+    name: Labs website
+    needs: changes
+    if: needs.changes.outputs.website == 'true'
+    runs-on: ubuntu-latest
+    env:
+      ASTRO_TELEMETRY_DISABLED: '1'
+    steps:
+    - uses: actions/checkout@v6
+      with:
+        persist-credentials: false
+    - uses: actions/setup-node@v6
+      with:
+        node-version: '22'
+    - uses: oven-sh/setup-bun@v2
+    - run: bun install --frozen-lockfile --ignore-scripts
+    - run: bun run test:website
+    - uses: actions/upload-artifact@v4
+      with:
+        name: labs-website-${{ github.sha }}
+        path: website/dist/
+        include-hidden-files: true
   fmt:
     name: fmt
     if: *ordinary-pr
@@ -519,6 +542,7 @@ jobs:
     needs:
     - changes
     - repository-hygiene
+    - website
     - fmt
     - agent-plugin
     - clippy
