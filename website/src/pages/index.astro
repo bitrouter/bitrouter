@@ -1,22 +1,18 @@
 ---
 import Page from "../layouts/Page.astro";
-import { mission, projects } from "../site";
+import { labs, mission, offer } from "../site";
 ---
 <Page markdownPath="/index.md">
-  <section class="mission" aria-labelledby="mission-title">
-    <div class="register" aria-hidden="true"><i></i></div>
-    <h1 id="mission-title">Decentralize <span>intelligence.</span></h1>
-    {mission.map(paragraph => <p>{paragraph}</p>)}
+  <section class="hero" aria-labelledby="mission-title">
+    <canvas aria-hidden="true"></canvas>
+    <h1 id="mission-title">Decentralize <span>intelligence<span class="period">.</span></span></h1>
+    <p>{mission}</p>
   </section>
-  <div class="projects">
-    {projects.map(project => (
-      <article>
-        <h2>{project.name}</h2>
-        <div>
-          <p>{project.description}</p>
-          <ul>{project.links.map(link => <li><a href={link.href}>{link.label}</a></li>)}</ul>
-        </div>
-      </article>
-    ))}
-  </div>
+  <article>
+    <span class="origin">A BitRouter Labs product</span>
+    <h2>SpareInference</h2>
+    <p>{offer}</p>
+    <a href={labs.commercial}>Visit SpareInference</a>
+  </article>
 </Page>
+<script src="../network.js"></script>

@@ -28,20 +28,20 @@ const canonical = new URL(Astro.url.pathname, Astro.site);
   <body>
     <a class="skip-link" href="#main">Skip to content</a>
     <div class="page">
-      <header class="masthead">
-        <a class="wordmark" href="/" aria-label="BitRouter Labs home">
-          <span>{labs.name}</span>
+      <header>
+        <a class="brand" href="/">
+          <svg width="32" height="30" viewBox="0 0 32 30" aria-hidden="true"><path d="M0 0h10v6h12v6H10v6h12v6H10v6H0zm22 0h10v6H22zm0 12h10v6H22zm0 12h10v6H22z"/></svg>
+          BitRouter
         </a>
         <nav aria-label="Main navigation">
-          <a href={labs.repository}>GitHub <span aria-hidden="true">↗</span></a>
-          <a href={`mailto:${labs.email}`}>Contact</a>
+          <a href={labs.repository}>GitHub</a>
+          <a href={labs.research}>Hugging Face</a>
+          <a href="/llms.txt">llms.txt</a>
+          <a id="founders" href={labs.founder}>Talk to founder</a>
         </nav>
       </header>
       <main id="main" tabindex="-1"><slot /></main>
-      <footer>
-        <span>BitRouter Labs</span>
-        <div><a href="/index.md">Markdown</a><a href="/llms.txt">llms.txt</a></div>
-      </footer>
     </div>
+    <script src="../booking.js"></script>
   </body>
 </html>

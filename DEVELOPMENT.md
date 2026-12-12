@@ -35,8 +35,9 @@ bun run test:website
 
 `test:website` type-checks and builds the site, then checks its initial HTML,
 Markdown, discovery, indexing policy and Pages workflow safeguards. Static output is in
-`website/dist/` (ignored). The site has no React components, client scripts,
-Cloud requests, accounts, documentation renderer or MCP endpoint. Add research
+`website/dist/` (ignored). The site has no React components, analytics,
+Cloud requests, accounts, documentation renderer or MCP endpoint. A local canvas animates the homepage.
+Cal.com loads when a visitor clicks the booking link. Add research
 articles only when actual publishable content exists; do not restore the old
 commercial portal to populate an empty section.
 
