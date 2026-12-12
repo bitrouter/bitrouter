@@ -1,12 +1,14 @@
 # Gateway and BRO command reference
 
-Run `bitrouter --help` on the service host and `bro --help` on the client. Each
+Run `bitrouter --help` for gateway administration and native API calls, and
+`bro --help` for the existing local harness. Each
 product has its own installation receipt, data directory and update operation.
 Use `bitrouter build-info` or `bro build-info` to identify the installed build.
 
 | Operation | Entry point |
 | --- | --- |
 | Configure and start a gateway | `bitrouter init`, `bitrouter serve` |
+| Call native inference without starting a local gateway | `bitrouter responses create`, `bitrouter messages create`, `bitrouter chat completions create` |
 | Inspect providers, routes, requests and service status | `bitrouter providers`, `bitrouter route`, `bitrouter requests`, `bitrouter status` |
 | Manage model Policy, Eval and tenant configuration | `bitrouter policy`, `bitrouter eval`, `bitrouter tenancy` |
 | Inspect or install BRO's local gateway companion | `bro core status`, `bro core install`, `bro core update` |
@@ -28,6 +30,44 @@ Set the provider's `api_base.executions` to the remote Core URL and bind a
 remote tenant key to that provider. Set `api_base.deployment` to pin a
 published deployment. Read the remote receipt using the native response's
 `bitrouter-execution-id` and an authorized credential. [Provider example](../../../specs/behavior/gateway/README.md#executions-upstream)
+
+## Native inference client
+
+These commands call a selected, already running gateway; they do not load
+local YAML, provider credentials, databases, Control contexts or Cloud login.
+`--endpoint` overrides `BITROUTER_ENDPOINT`, otherwise the origin defaults to
+`http://127.0.0.1:4356`. `--api-key` overrides `BITROUTER_API_KEY`; prefer the
+environment so a bearer does not enter shell history/process arguments.
+`--anonymous` suppresses both credential sources. Target flags belong to each
+native command family, not the executable's root.
+
+```sh
+bitrouter responses create --model provider/model --input 'Hello'
+bitrouter messages create --model provider/model --input 'Hello' --max-tokens 128
+bitrouter chat completions create --model provider/model --input 'Hello' --stream
+bitrouter responses --endpoint https://gateway.example/v1 create --body request.json
+printf '%s\n' '{"model":"provider/model","input":"Hello","stream":true}' |
+  bitrouter responses create --body -
+```
+
+Flags `--model` and `--input` build a simple user request. Optional `--system`,
+`--temperature`, `--max-tokens` and `--stream` use the native protocol.
+Messages requires `--max-tokens`. Use one complete JSON body for tools,
+multimodal or multi-turn input; `--body FILE|-` is bounded to 16 MiB and conflicts
+with request-building flags. Set `stream` inside the body. There is no merge,
+environment substitution or implicit `@file` expansion.
+
+JSON is the non-streaming default. Streaming defaults to JSONL event envelopes
+and an explicit end record; `--output raw` prints text deltas only, not raw SSE,
+and omits tools, usage and terminal metadata. Check exit status even after text
+appears: truncated streams and failed/incomplete Responses exit nonzero.
+Runtime diagnostics are safe JSON on stderr, never an appended stdout envelope.
+There are no automatic inference retries or local daemon starts/fallbacks.
+
+Do not use administration `--context`, `--json`, `--human`, `-H`, `--config` or
+`--socket` with native inference; use `--endpoint` and `--output`.
+`bitrouter models` remains the existing operational selector listing, not a
+new `models list` API command. BRO task/ACP commands are unchanged.
 
 ## Tenant configuration
 

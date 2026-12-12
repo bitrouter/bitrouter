@@ -8,12 +8,12 @@ credential for local and hosted gateways.
 
 | Component | Responsibility |
 | --- | --- |
-| `apps/bitrouter` | `bitrouter` executable, service configuration, gateway, server-side MCP, tenant storage, telemetry and operator CLI |
+| `apps/bitrouter` | `bitrouter` executable, native API client commands, service configuration, gateway, server-side MCP, tenant storage, telemetry and operator CLI |
 | `apps/bro` | `bro` executable, local harness, external ACP adapters and local data |
 | `crates/bitrouter-ai` | Shared public model, routing, Policy, Eval, control and tenancy DTOs |
 | `crates/bitrouter-protocol` | Embeddable Chat Completions, Responses and Messages codecs, conversion checks and stream state machines shared with the gateway |
 | `crates/bitrouter-sdk` | HTTP/SSE clients for inference, control, tenancy and Eval |
-| `crates/bitrouter-cli` | Composable native API command definitions and execution for Rust CLI hosts; not yet connected to the `bro` executable |
+| `crates/bitrouter-cli` | Composable native API commands and execution used by `bitrouter`; independently reusable without the gateway host, not yet connected to `bro` |
 | `crates/bitrouter-registry` | Registry types and source-bound catalog handling |
 | `extensions/regex-checker` | Separately selectable request-check implementation |
 | `crates/bitrouter-update` | Product-owned release updates |

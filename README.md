@@ -128,6 +128,25 @@ upstream provider key.
 See [client setup](docs/clients.md) for request examples and links to
 client-specific migration references.
 
+### Native CLI requests
+
+Call an already running gateway using the same executable. Replace the model
+placeholder with a selector from `bitrouter models`:
+
+```sh
+export BITROUTER_ENDPOINT=http://127.0.0.1:4356
+# Set BITROUTER_API_KEY to the gateway client credential when required.
+MODEL='REPLACE_WITH_A_MODEL_SELECTOR'
+bitrouter responses create --model "$MODEL" --input 'Hello'
+bitrouter messages create --model "$MODEL" --input 'Hello' --max-tokens 128
+bitrouter chat completions create --model "$MODEL" --input 'Hello' --stream
+```
+
+These commands use the shared `bitrouter-cli` library. They do not load local
+gateway configuration, use a Cloud login, or start a daemon. JSON is the default;
+streaming emits JSONL. See [native inference inputs and output](skills/bitrouter/references/cli.md#native-inference-client)
+for full JSON bodies, text output and explicit endpoint selection.
+
 ## Models & providers
 
 Select a model from the catalog and let BitRouter resolve its eligible providers,

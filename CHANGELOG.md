@@ -15,6 +15,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and I/O, JSON/JSONL/text output and explicit terminal failure handling.
   Existing `bro` harness and Cloud CLI behavior are unchanged; no server loops
   are introduced.
+- `bitrouter responses create`, `bitrouter messages create` and
+  `bitrouter chat completions create`: native gateway calls through the shared
+  CLI library, with endpoint/bearer environment defaults, file/stdin bodies,
+  JSON/JSONL/text output and safe stderr failures. Calls neither load service
+  configuration nor start a local daemon. Existing `models`, Control contexts,
+  BRO, Cloud commands and installation behavior remain unchanged.
 - **DeepSeek native agent interfaces.** The official Flash and Pro catalog offers
   declare Chat Completions, Messages and Responses independently. Chat uses the
   configured Beta endpoint for explicit prefix completion and strict tools;

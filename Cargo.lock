@@ -455,6 +455,7 @@ dependencies = [
  "axum-test",
  "base64 0.22.1",
  "bitrouter-ai",
+ "bitrouter-cli",
  "bitrouter-guardrails",
  "bitrouter-protocol",
  "bitrouter-registry",

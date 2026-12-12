@@ -4,6 +4,8 @@ use std::path::{Path, PathBuf};
 #[cfg(test)]
 use std::sync::Arc;
 
+#[path = "inference.rs"]
+mod inference;
 #[path = "../commands/tenancy.rs"]
 mod tenancy;
 use crate::tracing_filter::resolve_env_filter;
@@ -98,6 +100,12 @@ impl From<AfterSetup> for crate::onboarding::AfterAction {
 
 #[derive(Subcommand)]
 enum Command {
+    /// Call the selected gateway's native Responses API (no local daemon start).
+    Responses(inference::GenerationArgs),
+    /// Call the selected gateway's native Messages API (no local daemon start).
+    Messages(inference::GenerationArgs),
+    /// Call the selected gateway's native Chat API (no local daemon start).
+    Chat(inference::ChatArgs),
     /// Report this executable's compiled features, profile and source identity.
     BuildInfo,
     /// Manage tenant configuration over explicit HTTP or inspect local DB evidence.
@@ -869,11 +877,9 @@ pub(crate) fn entry() {
 
 #[tokio::main]
 async fn async_main() {
-    // Parse once here so the global `--json` / `--human` flags are available to
-    // render the *result* — a success report or the error envelope — through the
-    // single `Output` driver. Diagnostics during execution go to stderr; the
-    // result (this match) goes to stdout in the selected format, so
-    // `bitrouter <cmd> 2>/dev/null | jq` always sees one clean JSON value.
+    // Administration reports use the global output driver. Native inference
+    // instead owns stdout through the shared CLI executor (JSON, JSONL or text)
+    // and routes runtime errors to safe stderr without appending an envelope.
     let invoked = crate::commands::invocation::record_argv0();
     let cli = parse_cli(invoked);
     let raw_cloud_api = matches!(
@@ -901,6 +907,12 @@ async fn async_main() {
 }
 
 fn emit_command_error(error: &anyhow::Error, output: &Output) {
+    if let Some(inference_error) = error.downcast_ref::<bitrouter_cli::error::Error>() {
+        // Native stdout may already contain response data or partial streaming
+        // output. Never append an administration envelope or private source chain.
+        let _ = inference_error.write_json(&mut std::io::stderr().lock());
+        return;
+    }
     if let Some(incomplete) = error.downcast_ref::<crate::onboarding::resources::Incomplete>() {
         let _ = output.emit(&incomplete.report);
         eprintln!("error: {incomplete}");
@@ -923,7 +935,7 @@ async fn run(cli: Cli, output: &crate::output::Output) -> Result<()> {
     ) {
         anyhow::bail!("MCP diagnostics require the mcp feature");
     }
-    if !defers_tracing_to_host(cli.command.as_ref()) {
+    if needs_basic_tracing(cli.command.as_ref()) {
         init_basic_tracing_subscriber();
     }
 
@@ -947,7 +959,10 @@ async fn run(cli: Cli, output: &crate::output::Output) -> Result<()> {
         )
         .into());
     }
-    let remote_context = if matches!(&command, Command::Tenancy { .. }) {
+    let remote_context = if matches!(
+        &command,
+        Command::Tenancy { .. } | Command::Responses(_) | Command::Messages(_) | Command::Chat(_)
+    ) {
         None
     } else if matches!(&command, Command::Context { .. }) {
         if cli.context.as_deref().is_some_and(|name| name != "local") {
@@ -968,6 +983,42 @@ async fn run(cli: Cli, output: &crate::output::Output) -> Result<()> {
     validate_remote_invocation(&command, remote_context.is_some())?;
 
     match command {
+        Command::Responses(args) => {
+            inference::run(
+                args.target,
+                bitrouter_cli::command::ApiCommand::Responses {
+                    command: args.command,
+                },
+                cli.context.as_deref(),
+                cli.json || cli.human || cli.human_short,
+            )
+            .await?;
+            Ok(())
+        }
+        Command::Messages(args) => {
+            inference::run(
+                args.target,
+                bitrouter_cli::command::ApiCommand::Messages {
+                    command: args.command,
+                },
+                cli.context.as_deref(),
+                cli.json || cli.human || cli.human_short,
+            )
+            .await?;
+            Ok(())
+        }
+        Command::Chat(args) => {
+            inference::run(
+                args.target,
+                bitrouter_cli::command::ApiCommand::Chat {
+                    command: args.command,
+                },
+                cli.context.as_deref(),
+                cli.json || cli.human || cli.human_short,
+            )
+            .await?;
+            Ok(())
+        }
         Command::Tenancy { action } => tenancy::run(&action, cli.context.as_deref(), output).await,
         Command::BuildInfo => {
             output.emit(&crate::output::reports::artifact::BuildInfo {
@@ -1484,12 +1535,18 @@ async fn resolve_client_socket(config: Option<&Path>, socket: Option<&Path>) -> 
 
 // ===== tracing subscriber init =====
 
-fn defers_tracing_to_host(command: Option<&Command>) -> bool {
-    matches!(command, Some(Command::Serve { .. }))
+fn needs_basic_tracing(command: Option<&Command>) -> bool {
+    !matches!(
+        command,
+        Some(
+            Command::Serve { .. } | Command::Responses(_) | Command::Messages(_) | Command::Chat(_)
+        )
+    )
 }
 
 /// Install a basic fmt-only tracing subscriber. Used for every command
-/// except `serve`, which installs its exporter through `crate::host`.
+/// except native inference and `serve`. Native inference uses only shared safe
+/// diagnostics; `serve` installs its exporter through `crate::host`.
 ///
 /// Runs before any config is read, so `RUST_LOG` is the only input.
 fn init_basic_tracing_subscriber() {
@@ -2792,6 +2849,41 @@ mod tests {
         }
         Cli::try_parse_from(["bitrouter", "serve", "--config", "service.yaml"])?;
         Cli::try_parse_from(["bitrouter", "start", "--config", "service.yaml"])?;
+        Ok(())
+    }
+
+    #[test]
+    fn native_generation_reuses_shared_actions_without_changing_models_or_root_targets()
+    -> anyhow::Result<()> {
+        for mut args in [
+            vec!["bitrouter", "responses", "create"],
+            vec!["bitrouter", "messages", "create"],
+            vec!["bitrouter", "chat", "completions", "create"],
+        ] {
+            args.extend([
+                "--endpoint",
+                "http://127.0.0.1:4356",
+                "--anonymous",
+                "--model",
+                "route",
+                "--input",
+                "hello",
+                "--max-tokens",
+                "12",
+            ]);
+            Cli::try_parse_from(args)?;
+        }
+        assert!(Cli::try_parse_from(["bitrouter", "models", "--config", "service.yaml"]).is_ok());
+        assert!(Cli::try_parse_from(["bitrouter", "models", "list"]).is_err());
+        assert!(
+            Cli::try_parse_from([
+                "bitrouter",
+                "--endpoint",
+                "https://gateway.example",
+                "status"
+            ])
+            .is_err()
+        );
         Ok(())
     }
 

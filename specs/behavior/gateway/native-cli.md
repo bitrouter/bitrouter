@@ -11,10 +11,10 @@ They may add unrelated commands or inject an already configured SDK client.
 The library has no dependencies on gateway host, database, harness or Cloud.
 It reads no process environment or credential/configuration files.
 
-This is an additive library contract. Existing `bro` harness and
-`bitrouter cloud` commands, binaries, skills and release behavior are unchanged.
-Connecting the library to a product executable is a separate product migration;
-the consumer fixture is not a released application.
+The `bitrouter` executable hosts the three generation command families through
+the shared definitions and executor. Existing `bro` harness, `bitrouter cloud`,
+gateway lifecycle/administration commands and installation behavior remain
+unchanged. The independent consumer fixture is not a released application.
 
 ## Native commands and inputs
 
@@ -51,6 +51,38 @@ authorization. Inference target selection does not use Control contexts.
 The independent fixture chooses `BITROUTER_ENDPOINT` / `BITROUTER_API_KEY`
 as its host defaults and has no implicit endpoint. A host can instead inject
 a `GatewayClient` with its own explicit transport options.
+
+## BitRouter executable host
+
+`bitrouter responses create`, `bitrouter messages create` and
+`bitrouter chat completions create` are native API client commands even though
+the same executable can separately serve a gateway. Each family accepts the
+shared target flags before or after its nested action; target flags are not
+root-global administration options.
+
+Endpoint precedence is explicit `--endpoint`, then `BITROUTER_ENDPOINT`, then
+`http://127.0.0.1:4356`. Bearer precedence is explicit `--api-key`, then
+`BITROUTER_API_KEY`, with no account-store fallback. Prefer the environment to
+a secret command-line argument. `--anonymous` suppresses both sources. An
+explicit empty value is invalid rather than falling back. Environment values
+are read only when needed; an overridden environment value cannot replace
+the selected target or credential.
+
+These commands do not read gateway YAML, provider credentials, Control contexts,
+Cloud account state, local databases or a daemon locator. A remote error is not
+retried against the default local endpoint. An unavailable local endpoint fails
+without starting a daemon. Existing bare-invocation onboarding is unchanged.
+
+`--context` (including `local`) is rejected before context resolution.
+Administration `--json`, `--human` and `-H` are rejected; native output is
+selected with `--output` and defaults as described below. Runtime failures
+write exactly the shared safe diagnostic to stderr and exit nonzero; stdout
+contains only a native response or stream output, including any partial output
+emitted before failure. Clap usage errors likewise exit nonzero on stderr.
+
+The executable does not mount shared `models list`: existing `bitrouter models`
+retains its operational selector listing and live/config fallback semantics.
+No existing operation is silently reinterpreted as inference.
 
 ## Output and failure
 
@@ -100,3 +132,8 @@ The independent consumer's [process tests](../../../crates/bitrouter-cli/tests/c
 also launch the actual executable, checking host-owned help and commands,
 environment credential injection, stdin and nonzero exit after partial raw
 text followed by an unterminated stream.
+The executable's [native CLI process tests](../../../apps/bitrouter/tests/native_cli.rs)
+exercise all three JSON/SSE generation families, explicit target/bearer precedence,
+file/stdin bodies, anonymous calls, failed/incomplete Responses, safe failures,
+and rejection of Control/administration flags. Invalid local gateway/account
+files do not prevent a selected HTTP call; no daemon or harness is started.

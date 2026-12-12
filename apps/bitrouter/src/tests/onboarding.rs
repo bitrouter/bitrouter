@@ -579,11 +579,21 @@ fn public_help_exposes_gateway_operator_commands() -> anyhow::Result<()> {
     let out = run_cli(home.path(), data.path(), &["--help"], &[])?;
     assert!(out.status.success());
     let help = String::from_utf8_lossy(&out.stdout);
-    for command in ["serve", "key", "route", "policy", "eval", "tenancy"] {
+    for command in [
+        "serve",
+        "key",
+        "route",
+        "policy",
+        "eval",
+        "tenancy",
+        "responses",
+        "messages",
+        "chat",
+    ] {
         assert!(help.contains(&format!("  {command}")), "{command}: {help}");
     }
     for hidden in [
-        "spawn", "chat", "tui", "launch", "claude", "codex", "run", "code", "acp", "task", "thread",
+        "spawn", "tui", "launch", "claude", "codex", "run", "code", "acp", "task", "thread",
     ] {
         assert!(
             !help.contains(&format!("  {hidden}")),

@@ -5,7 +5,8 @@ description: >
   its CLI — a self-hosted LLM proxy on 127.0.0.1:4356 routing OpenAI- or
   Anthropic-shaped traffic to any provider, via a coding-agent subscription,
   hosted BitRouter, or your own keys. Covers gateway setup, provider
-  credentials, MCP configuration, local BRO tasks, ACP prompts, routing, and spend.
+  credentials, native API calls, MCP configuration, local BRO tasks, ACP prompts,
+  routing, and spend.
   Trigger on bitrouter.yaml, port 4356, brk_ keys, "replace litellm", or
   pointing a coding agent at a proxy.
 license: Apache-2.0
@@ -16,7 +17,7 @@ metadata:
 
 # BitRouter and BRO
 
-Use `bitrouter` on the gateway host to manage providers, tenants, policy revisions and Eval. Use `bro` on a developer machine for native tasks, ACP and local thread history. Run each executable's `build-info` to identify an installation. Use `bitrouter update` for the installed service and `bro update` for BRO. Restart the gateway manually after an update. See [release channels and updates](references/updating.md).
+Use `bitrouter` to manage the gateway or call its native APIs from any client machine. Use `bro` for the existing local harness, ACP and thread history. Run each executable's `build-info` to identify an installation. Use `bitrouter update` for the installed service and `bro update` for BRO. Restart the gateway manually after an update. See [release channels and updates](references/updating.md).
 
 ## Configure the gateway
 
@@ -27,6 +28,18 @@ Use `bitrouter` on the gateway host to manage providers, tenants, policy revisio
 5. Point a compatible model client at `http://127.0.0.1:4356/v1`. Use `bitrouter/auto` after configuring an `auto` router and Policy, or select a permitted model from `bitrouter models`.
 
 Use `bitrouter policy` for routing-policy source and publication. Use `bitrouter access-policy` for access control. An evaluator may submit outcomes and freeze evidence through the SDK. Activation of a new tenant revision requires an authorized, explicit operation. See [remote administration](references/remote-administration.md) and [provider setup](references/providers.md).
+
+## Call a gateway API
+
+Set `BITROUTER_ENDPOINT` and `BITROUTER_API_KEY` for the selected gateway. The endpoint defaults to `http://127.0.0.1:4356`; an unavailable target fails without starting a daemon or falling back. Calls do not read local gateway config or Cloud login.
+
+```sh
+bitrouter responses create --model provider/model --input 'Hello'
+bitrouter messages create --model provider/model --input 'Hello' --max-tokens 128
+bitrouter chat completions create --model provider/model --input 'Hello' --stream
+```
+
+Use `--body FILE|-` for a complete native JSON request, without construction flags. Streaming defaults to JSONL; `--output raw` emits text only. Always check exit status: partial text is not success. Use `--endpoint`, not Control `--context`; use `--output`, not administration `--json`/`--human`. See [native inference](references/cli.md#native-inference-client).
 
 ## Run a local task
 
