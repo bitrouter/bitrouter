@@ -43,6 +43,8 @@ use {
     bitrouter_ai::routing::RouterRequestIdentity,
 };
 
+#[path = "tests_deepseek_prefix.rs"]
+mod deepseek_prefix;
 #[path = "tests_unified_routing.rs"]
 mod unified_routing;
 
@@ -61,6 +63,7 @@ fn target(provider: &str) -> RoutingTarget {
         chat_supports_store: None,
         chat_supports_stream_options: None,
         chat_google_extensions: false,
+        compatibility: Default::default(),
         reasoning_effort: None,
         model_constraints: Default::default(),
         account_label: None,
@@ -3538,6 +3541,7 @@ async fn executor_rejects_response_format_on_unsupported_outbound() -> Result<()
         chat_supports_store: None,
         chat_supports_stream_options: None,
         chat_google_extensions: false,
+        compatibility: Default::default(),
         reasoning_effort: None,
         model_constraints: Default::default(),
         account_label: None,
@@ -3957,6 +3961,7 @@ fn auth_retry_target(api_base: String) -> RoutingTarget {
         chat_supports_store: None,
         chat_supports_stream_options: None,
         chat_google_extensions: false,
+        compatibility: Default::default(),
         reasoning_effort: None,
         model_constraints: Default::default(),
         account_label: None,
@@ -5709,6 +5714,7 @@ fn json_observation_request(streamed: bool) -> Result<PipelineRequest> {
     });
     prompt.stream = streamed;
     prompt.messages = vec![Message {
+        prefix: None,
         role: Role::Tool,
         content: vec![Content::ToolResult {
             call_id: "c".into(),
@@ -6077,6 +6083,7 @@ async fn upstream_errors_redact_admitted_continuity() -> Result<()> {
             prompt.messages.insert(
                 0,
                 Message {
+                    prefix: None,
                     role: Role::Assistant,
                     content: vec![Content::Reasoning {
                         text: "prior reasoning".into(),
@@ -6122,6 +6129,7 @@ async fn upstream_errors_redact_admitted_continuity() -> Result<()> {
             prompt.messages.insert(
                 0,
                 Message {
+                    prefix: None,
                     role: Role::Assistant,
                     content: bound.content,
                 },
@@ -6439,6 +6447,7 @@ fn provider_file_request() -> PipelineRequest {
     request.inbound_protocol = Some(ApiProtocol::ChatCompletions);
     if let crate::gateway::pipeline::types::PipelineInput::Generation(prompt) = &mut request.input {
         prompt.messages = vec![Message {
+            prefix: None,
             role: Role::User,
             content: vec![Content::File {
                 media_type: "application/pdf".into(),

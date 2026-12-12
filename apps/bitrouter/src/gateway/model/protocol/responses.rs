@@ -11,15 +11,59 @@ pub struct ResponsesAdapter;
 /// Provider HTTP transport, owned by Core.
 pub struct ResponsesTransport;
 
+struct StatelessResponsesAdapter;
+
+pub(crate) fn inbound_stateless() -> Box<dyn super::InboundAdapter> {
+    Box::new(StatelessResponsesAdapter)
+}
+
+impl super::InboundAdapter for StatelessResponsesAdapter {
+    fn parse_request(&self, body: serde_json::Value) -> Result<bitrouter_ai::types::Prompt> {
+        super::InboundAdapter::parse_request(&ResponsesAdapter, body)
+    }
+
+    fn render_response(
+        &self,
+        result: &bitrouter_ai::types::GenerateResult,
+        prompt: &bitrouter_ai::types::Prompt,
+        request_id: &str,
+    ) -> Result<serde_json::Value> {
+        bitrouter_protocol::protocol::responses::ResponsesAdapter
+            .stateless_render_response(result, prompt, request_id)
+            .map_err(Into::into)
+    }
+
+    fn stream_encoder(&self, request_id: &str, model: &str) -> Box<dyn super::StreamEncoder> {
+        Box::new(super::Encoder(
+            bitrouter_protocol::protocol::responses::ResponsesAdapter
+                .stateless_stream_encoder(request_id, model),
+        ))
+    }
+}
+
 shared_adapter!(
     ResponsesAdapter,
     bitrouter_protocol::protocol::responses::ResponsesAdapter,
+    fn render_request_for_target(
+        &self,
+        prompt: &bitrouter_ai::types::Prompt,
+        target: &ModelTarget,
+    ) -> Result<serde_json::Value> {
+        use bitrouter_protocol::conversion::ReportAdmission;
+        use bitrouter_protocol::protocol::OutboundAdapter;
+        crate::gateway::providers::native_agents::admission(prompt, target).require_admitted()?;
+        bitrouter_protocol::protocol::responses::ResponsesAdapter
+            .render_request(prompt)
+            .map_err(Into::into)
+    },
     fn render_request_with(
         &self,
         prompt: &bitrouter_ai::types::Prompt,
-        _target: &ModelTarget,
+        target: &ModelTarget,
         replay: &bitrouter_protocol::conversion::ReasoningReplay,
     ) -> Result<serde_json::Value> {
+        use bitrouter_protocol::conversion::ReportAdmission;
+        crate::gateway::providers::native_agents::admission(prompt, target).require_admitted()?;
         bitrouter_protocol::protocol::responses::ResponsesAdapter
             .render_request_with(prompt, replay)
             .map_err(Into::into)

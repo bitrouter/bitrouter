@@ -255,6 +255,7 @@ fn stream_part_type(part: &StreamPart) -> &'static str {
         StreamPart::File { .. } => "file",
         StreamPart::Source { .. } => "source",
         StreamPart::Usage { .. } => "usage",
+        StreamPart::UsageUnavailable => "usage_unavailable",
         StreamPart::ResponseStarted { .. } => "response_started",
         StreamPart::Finish { .. } => "finish",
         StreamPart::ResponseCompleted { .. } => "response_completed",

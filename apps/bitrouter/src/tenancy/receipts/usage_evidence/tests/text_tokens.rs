@@ -64,14 +64,35 @@ fn text_tokens_json_and_sse_keep_original_quantities_without_double_counting() -
             ) == 1
         );
     }
-    for value in [0, AuthorityRevision::MAX] {
-        let raw = json!({"prompt_tokens":value,"completion_tokens":value,
-            "prompt_tokens_details":{"text_tokens":value,"cached_tokens":value},
-            "completion_tokens_details":{"text_tokens":value,"reasoning_tokens":value}});
+    // Exercise each exact-integer boundary without making their derived total
+    // exceed it. MAX input plus MAX output is not a valid complete snapshot.
+    for (input, output) in [
+        (0, 0),
+        (AuthorityRevision::MAX, 0),
+        (0, AuthorityRevision::MAX),
+    ] {
+        let raw = json!({"prompt_tokens":input,"completion_tokens":output,
+            "prompt_tokens_details":{"text_tokens":input,"cached_tokens":input},
+            "completion_tokens_details":{"text_tokens":output,"reasoning_tokens":output}});
         let frame = capture(&raw, Source::Json)?;
         ensure!(!frame.invalid && !frame.unsupported);
-        ensure!(frame.quantities[0].value == Some(value));
+        ensure!(frame.quantities[0].value == Some(input));
+        ensure!(frame.quantities[1].value == Some(output));
     }
+    let maximum = AuthorityRevision::MAX;
+    let frame = capture(
+        &json!({"prompt_tokens":maximum,"completion_tokens":maximum,
+        "prompt_tokens_details":{"text_tokens":maximum,"cached_tokens":maximum},
+        "completion_tokens_details":{"text_tokens":maximum,"reasoning_tokens":maximum}}),
+        Source::Json,
+    )?;
+    ensure!(frame.invalid && !frame.unsupported);
+    ensure!(
+        frame
+            .quantities
+            .iter()
+            .all(|quantity| quantity.value == Some(maximum))
+    );
     Ok(())
 }
 

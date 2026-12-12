@@ -45,9 +45,10 @@ impl Snapshot {
     ) {
         // Chat's nonfinal chunks legitimately carry usage:null. These are
         // absence markers, not malformed usage frames or retention pressure.
-        if protocol == Protocol::ChatCompletions
-            && source == Source::ChatChunk
-            && original.is_null()
+        if matches!(
+            protocol,
+            Protocol::ChatCompletions | Protocol::Responses | Protocol::Messages
+        ) && original.is_null()
         {
             return;
         }
@@ -84,8 +85,17 @@ impl Snapshot {
         };
         if protocol == Protocol::ChatCompletions {
             frame.invalid = !super::evidence::valid_chat_text_tokens(original)
-                || !super::evidence::valid_chat_advisory_cost(original);
+                || !super::evidence::valid_chat_advisory_cost(original)
+                || !bitrouter_protocol::protocol::usage::chat_snapshot_consistent(original);
             frame.unsupported = !super::evidence::supported_chat_prompt_metadata(original);
+        }
+        if protocol == Protocol::Responses {
+            frame.invalid =
+                !bitrouter_protocol::protocol::usage::responses_snapshot_consistent(original);
+        }
+        if protocol == Protocol::Messages {
+            frame.invalid =
+                !bitrouter_protocol::protocol::usage::messages_snapshot_consistent(original);
         }
         extract(original, mapping(protocol), "", &mut frame);
         let size = match serde_json::to_vec(&frame) {
@@ -174,6 +184,8 @@ fn mapping(protocol: Protocol) -> &'static [(&'static str, Dimension)] {
             ("completion_tokens", OutputTokens),
             ("total_tokens", TotalTokens),
             ("prompt_tokens_details.cached_tokens", CacheReadTokens),
+            ("prompt_cache_hit_tokens", PromptCacheHitTokens),
+            ("prompt_cache_miss_tokens", PromptCacheMissTokens),
             ("prompt_tokens_details.audio_tokens", InputAudioTokens),
             ("prompt_tokens_details.image_tokens", InputImageTokens),
             (

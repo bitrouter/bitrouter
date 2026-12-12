@@ -8,8 +8,9 @@ use crate::conversion_report::{
 };
 use crate::error::{ModelError, Result};
 use bitrouter_ai::types::{
-    ApiProtocol, Content, NativeReasoning, Prompt, ResponseFormat, Role, Tool, ToolChoice,
-    ToolResultContentPart, ToolResultOutput, provider_namespace,
+    ApiProtocol, ChatCompletionsCompatibility, ChatFileFormat, Content, NativeReasoning, Prompt,
+    ResponseFormat, Role, Tool, ToolChoice, ToolResultContentPart, ToolResultOutput,
+    provider_namespace,
 };
 
 /// Responses reasoning items whose replay to one selected target the caller
@@ -29,7 +30,9 @@ impl ReasoningReplay {
 
     /// Whether this retained Responses item carries proven encrypted content.
     pub fn covers(&self, native: &NativeReasoning) -> bool {
-        let NativeReasoning::Responses(item) = native;
+        let NativeReasoning::Responses(item) = native else {
+            return false;
+        };
         item.get("type").and_then(serde_json::Value::as_str) == Some("reasoning")
             && encrypted_content(item).is_some_and(|content| self.proven.contains(content))
     }
@@ -263,6 +266,28 @@ pub fn request_admission(prompt: &Prompt, protocol: &ApiProtocol) -> ConversionR
     request_admission_with(prompt, protocol, &ReasoningReplay::default())
 }
 
+/// Selected Chat target admission. A shared wire is not positive evidence that
+/// the concrete service accepts explicit prefix completion.
+pub fn chat_target_admission(
+    prompt: &Prompt,
+    compatibility: &ChatCompletionsCompatibility,
+) -> ConversionReport {
+    let mut report = request_admission_for_chat(prompt, compatibility);
+    if !compatibility.supports_prefix_completion {
+        for (message, entry) in prompt.messages.iter().enumerate() {
+            if entry.prefix == Some(true) {
+                report.push_projection(
+                    &ApiProtocol::ChatCompletions,
+                    ConversionLocation::MessagePrefix { message },
+                    ConversionReason::PrefixCompletionUnsupported,
+                    ConversionEffect::TaskSemantics,
+                );
+            }
+        }
+    }
+    report
+}
+
 /// [`request_admission`] for a target to which `replay` proves the listed
 /// Responses reasoning items may be sent.
 pub fn request_admission_with(
@@ -270,7 +295,37 @@ pub fn request_admission_with(
     protocol: &ApiProtocol,
     replay: &ReasoningReplay,
 ) -> ConversionReport {
+    request_admission_inner(prompt, protocol, replay, ChatFileFormat::OpenaiNested)
+}
+
+/// Check Chat media against the target's declared native file grammar.
+pub fn request_admission_for_chat(
+    prompt: &Prompt,
+    compatibility: &ChatCompletionsCompatibility,
+) -> ConversionReport {
+    request_admission_inner(
+        prompt,
+        &ApiProtocol::ChatCompletions,
+        &ReasoningReplay::default(),
+        compatibility.file_format,
+    )
+}
+
+fn request_admission_inner(
+    prompt: &Prompt,
+    protocol: &ApiProtocol,
+    replay: &ReasoningReplay,
+    chat_file_format: ChatFileFormat,
+) -> ConversionReport {
     let mut report = ConversionReport::default();
+    if crate::protocol::agent_tools::validate(prompt).is_err() {
+        report.push_projection(
+            protocol,
+            ConversionLocation::GenerationOptions,
+            ConversionReason::HistoryContentUnrepresentable,
+            ConversionEffect::TaskSemantics,
+        );
+    }
     if *protocol == ApiProtocol::Decisions {
         report.push_projection(
             protocol,
@@ -285,6 +340,14 @@ pub fn request_admission_with(
             protocol,
             ConversionLocation::GenerationOptions,
             ConversionReason::HistoryCompatibilityUnknown,
+            ConversionEffect::TaskSemantics,
+        );
+    }
+    if prompt.params.chat_thinking.is_some() && *protocol != ApiProtocol::ChatCompletions {
+        report.push_projection(
+            protocol,
+            ConversionLocation::GenerationOptions,
+            ConversionReason::ChatThinkingUnrepresentable,
             ConversionEffect::TaskSemantics,
         );
     }
@@ -304,6 +367,20 @@ pub fn request_admission_with(
         );
     }
     for (tool, definition) in prompt.tools.iter().enumerate() {
+        if *protocol != ApiProtocol::Messages
+            && matches!(definition, Tool::Function { provider_metadata, .. }
+                if provider_namespace(provider_metadata, "anthropic")
+                    .and_then(|fields| fields.get("toolExtra"))
+                    .and_then(|fields| fields.get("defer_loading"))
+                    .and_then(serde_json::Value::as_bool) == Some(true))
+        {
+            report.push_projection(
+                protocol,
+                ConversionLocation::ToolDefinition { tool },
+                ConversionReason::ProviderToolDefinitionUnrepresentable,
+                ConversionEffect::TaskSemantics,
+            );
+        }
         if selected_tools
             .as_ref()
             .is_some_and(|selection| !selection.includes(definition))
@@ -408,6 +485,36 @@ pub fn request_admission_with(
         }
     }
     for (message, entry) in prompt.messages.iter().enumerate() {
+        if entry.role == Role::Developer
+            && !matches!(
+                protocol,
+                ApiProtocol::ChatCompletions | ApiProtocol::Responses
+            )
+        {
+            report.push_projection(
+                protocol,
+                ConversionLocation::MessageContentValue { message },
+                ConversionReason::HistoryContentUnrepresentable,
+                ConversionEffect::TaskSemantics,
+            );
+        }
+        if entry.prefix == Some(true) {
+            let reason = if entry.role != Role::Assistant || message + 1 != prompt.messages.len() {
+                Some(ConversionReason::PrefixCompletionInvalidPosition)
+            } else if *protocol != ApiProtocol::ChatCompletions {
+                Some(ConversionReason::PrefixCompletionUnsupported)
+            } else {
+                None
+            };
+            if let Some(reason) = reason {
+                report.push_projection(
+                    protocol,
+                    ConversionLocation::MessagePrefix { message },
+                    reason,
+                    ConversionEffect::TaskSemantics,
+                );
+            }
+        }
         let mut chat_call_seen = false;
         let mut chat_non_reasoning_seen = false;
         let mut chat_reasoning_seen = false;
@@ -454,6 +561,13 @@ pub fn request_admission_with(
                 ..
             } = content
             {
+                if *protocol == ApiProtocol::Messages
+                    && entry.role == Role::Assistant
+                    && matches!(native, NativeReasoning::Messages(_))
+                    && crate::protocol::messages::validate_native_reasoning(content).is_ok()
+                {
+                    continue;
+                }
                 if *protocol == ApiProtocol::Responses
                     && entry.role == Role::Assistant
                     && (replay.covers(native)
@@ -583,9 +697,30 @@ pub fn request_admission_with(
                 }
             }
             if let Content::File {
-                media_type, data, ..
+                media_type,
+                data,
+                provider_metadata,
+                ..
             } = content
-                && file_payload_unrepresentable(protocol, media_type, data)
+                && (file_payload_unrepresentable(protocol, media_type, data, chat_file_format)
+                    || media_type.starts_with("image/") && entry.role == Role::Assistant
+                    || media_type.starts_with("image/")
+                        && matches!(entry.role, Role::System | Role::Developer)
+                        && (*protocol == ApiProtocol::Messages
+                            || *protocol == ApiProtocol::ChatCompletions
+                                && chat_file_format != ChatFileFormat::DeepseekFlat)
+                    || matches!(entry.role, Role::System | Role::Developer)
+                        && !media_type.starts_with("image/")
+                        && matches!(data, bitrouter_ai::types::DataContent::ProviderFile { .. })
+                        && !(*protocol == ApiProtocol::ChatCompletions
+                            && chat_file_format == ChatFileFormat::DeepseekFlat)
+                    || provider_namespace(provider_metadata, "openai")
+                        .and_then(|fields| fields.get("detail"))
+                        .is_some()
+                        && !matches!(
+                            protocol,
+                            ApiProtocol::ChatCompletions | ApiProtocol::Responses
+                        ))
             {
                 report.push_projection(
                     protocol,
@@ -602,7 +737,9 @@ pub fn request_admission_with(
             {
                 let retains_name = match protocol {
                     ApiProtocol::ChatCompletions => {
-                        !media_type.starts_with("image/") && !media_type.starts_with("audio/")
+                        chat_file_format == ChatFileFormat::DeepseekFlat
+                            || !media_type.starts_with("image/")
+                                && !media_type.starts_with("audio/")
                     }
                     ApiProtocol::Responses => !media_type.starts_with("image/"),
                     // A Messages document carries the filename as its `title`.
@@ -628,32 +765,51 @@ pub fn request_admission_with(
                 for (part, value) in value.iter().enumerate() {
                     let refused = match protocol {
                         ApiProtocol::Decisions => true,
-                        ApiProtocol::Responses => false,
+                        ApiProtocol::Responses => {
+                            matches!(value, ToolResultContentPart::ToolReference { .. })
+                        }
                         ApiProtocol::ChatCompletions => match value {
-                            ToolResultContentPart::FileId { .. } => true,
-                            ToolResultContentPart::Media { media_type, data } => {
-                                matches!(
-                                    data,
-                                    bitrouter_ai::types::DataContent::ProviderFile { .. }
-                                ) || chat_file_lacks_url_form(media_type, data)
+                            ToolResultContentPart::ToolReference { .. } => true,
+                            ToolResultContentPart::FileId { .. } => {
+                                chat_file_format != ChatFileFormat::DeepseekFlat
+                            }
+                            ToolResultContentPart::Media {
+                                media_type, data, ..
+                            } => {
+                                (chat_file_format != ChatFileFormat::DeepseekFlat
+                                    && matches!(
+                                        data,
+                                        bitrouter_ai::types::DataContent::ProviderFile { .. }
+                                    ))
+                                    || chat_file_lacks_url_form(media_type, data)
                             }
                             ToolResultContentPart::Text { .. } => false,
                         },
                         ApiProtocol::Messages => match value {
+                            ToolResultContentPart::ToolReference { .. } => false,
                             ToolResultContentPart::Text { .. } => false,
-                            ToolResultContentPart::Media { media_type, data } => {
+                            ToolResultContentPart::Media {
+                                media_type,
+                                filename,
+                                provider_metadata,
+                                ..
+                            } => {
                                 !media_type.starts_with("image/")
-                                    || matches!(
-                                        data,
-                                        bitrouter_ai::types::DataContent::ProviderFile { .. }
-                                    )
+                                    || filename.is_some()
+                                    || provider_namespace(provider_metadata, "openai")
+                                        .and_then(|fields| fields.get("detail"))
+                                        .is_some()
                             }
-                            ToolResultContentPart::FileId { .. } => true,
+                            ToolResultContentPart::FileId { media_type, .. } => !media_type
+                                .as_ref()
+                                .is_some_and(|media_type| media_type.starts_with("image/")),
                         },
                         ApiProtocol::Custom(_) => {
                             !matches!(value, ToolResultContentPart::Text { .. })
                         }
                     };
+                    let refused = refused
+                        || matches!(value, ToolResultContentPart::Media {filename:Some(_),..} if *protocol != ApiProtocol::ChatCompletions || chat_file_format != ChatFileFormat::DeepseekFlat);
                     if refused {
                         let (reason, effect) = if matches!(protocol, ApiProtocol::Custom(_)) {
                             (
@@ -696,13 +852,15 @@ fn file_payload_unrepresentable(
     protocol: &ApiProtocol,
     media_type: &str,
     data: &bitrouter_ai::types::DataContent,
+    chat_file_format: ChatFileFormat,
 ) -> bool {
     use bitrouter_ai::types::DataContent;
     match (protocol, data) {
         (ApiProtocol::Responses, _) => false,
         // Chat images and audio have no `file_id` form.
         (ApiProtocol::ChatCompletions, DataContent::ProviderFile { .. }) => {
-            media_type.starts_with("image/") || media_type.starts_with("audio/")
+            chat_file_format != ChatFileFormat::DeepseekFlat
+                && (media_type.starts_with("image/") || media_type.starts_with("audio/"))
         }
         (ApiProtocol::ChatCompletions, _) => chat_file_lacks_url_form(media_type, data),
         (ApiProtocol::Messages, DataContent::ProviderFile { .. }) => false,
@@ -736,6 +894,42 @@ fn history_refusal(
 ) -> Option<(ConversionReason, ConversionEffect)> {
     use ConversionEffect::{ReplayAuthority, TaskSemantics, Unknown};
     use ConversionReason as Reason;
+    if *protocol == ApiProtocol::Responses
+        && matches!(content, Content::ToolCall { provider_metadata, .. } | Content::ToolResult { provider_metadata, .. }
+            if crate::protocol::responses::server_search_metadata(provider_metadata))
+    {
+        return None;
+    }
+    if matches!(content, Content::ToolAddition { .. }) {
+        return if *protocol == ApiProtocol::Messages && role == Role::System {
+            None
+        } else {
+            Some((Reason::HistoryContentUnrepresentable, TaskSemantics))
+        };
+    }
+    let special_client = match content {
+        Content::ToolCall {
+            provider_metadata, ..
+        }
+        | Content::ToolResult {
+            provider_metadata, ..
+        } => provider_namespace(provider_metadata, "openai")
+            .and_then(|fields| fields.get("type"))
+            .and_then(serde_json::Value::as_str)
+            .is_some_and(|kind| {
+                matches!(
+                    kind,
+                    "tool_search_call"
+                        | "tool_search_output"
+                        | "custom_tool_call"
+                        | "custom_tool_call_output"
+                )
+            }),
+        _ => false,
+    };
+    if special_client && *protocol != ApiProtocol::Responses {
+        return Some((Reason::HistoryContentUnrepresentable, TaskSemantics));
+    }
     if let Content::ToolCall { arguments, .. } = content
         && matches!(protocol, ApiProtocol::Messages)
         && serde_json::from_str::<serde_json::Value>(arguments).is_err()

@@ -33,6 +33,14 @@ pub enum ModelError {
         /// Independently reported usage retained even on invalid output.
         usage: Option<Box<bitrouter_ai::types::Usage>>,
     },
+    /// Reported usage is malformed, contradictory or decreasing. Unlike an
+    /// unrelated content error, this invalidates earlier canonical usage.
+    /// Valid but incomplete final reporting uses `StreamPart::UsageUnavailable`.
+    #[error("invalid model usage: {message}")]
+    InvalidUsage {
+        /// Content-free diagnostic, never the original provider object.
+        message: String,
+    },
     /// A native provider error.
     #[error("model provider error ({status}): {message}")]
     Provider {

@@ -153,6 +153,17 @@ pub trait OutboundAdapter: Send + Sync {
         self.admission(prompt)
     }
 
+    /// Selected-interface representation checks, including wire dialect
+    /// constraints that generic protocol admission cannot know.
+    fn admission_for_target(
+        &self,
+        prompt: &Prompt,
+        _target: &ModelTarget,
+        replay: &ReasoningReplay,
+    ) -> bitrouter_protocol::conversion_report::ConversionReport {
+        self.admission_with(prompt, replay)
+    }
+
     /// Content-free admission shared by direct calls and router preflight.
     /// Custom adapters can add rules for effects their request renderer detects.
     fn admission(
@@ -193,6 +204,22 @@ pub trait OutboundAdapter: Send + Sync {
     fn supports_response_format(&self) -> bool {
         false
     }
+}
+
+pub(crate) fn target_admission(
+    adapter: &dyn OutboundAdapter,
+    prompt: &Prompt,
+    target: &ModelTarget,
+    replay: &ReasoningReplay,
+) -> bitrouter_protocol::conversion_report::ConversionReport {
+    let mut report = adapter.admission_for_target(prompt, target, replay);
+    report
+        .issues
+        .extend(crate::gateway::providers::google_chat::admission(prompt, target).issues);
+    report
+        .issues
+        .extend(crate::gateway::providers::native_agents::admission(prompt, target).issues);
+    report
 }
 
 /// Dispatch policy for one outbound provider — endpoint URL shape and

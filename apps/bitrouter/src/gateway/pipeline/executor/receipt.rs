@@ -13,6 +13,51 @@ fn unavailable() -> BitrouterError {
     BitrouterError::Forbidden("tenant receipt evidence is unavailable".into())
 }
 
+pub(super) fn invalid_usage(permit: &mut Option<AttemptPermit>) -> Result<()> {
+    if let Some(permit) = permit {
+        permit.invalidate_usage().map_err(|_| unavailable())?;
+    }
+    Ok(())
+}
+
+/// An absent final counter is not a provider quantity. Capture absence only
+/// when it belongs to a real accepted terminal, never manufacture an EOF frame.
+pub(super) fn usage_unavailable(
+    permit: &mut Option<AttemptPermit>,
+    wire: &ApiProtocol,
+    event: Option<&SseEvent>,
+) -> Result<()> {
+    invalid_usage(permit)?;
+    let (Some(permit), Some(event)) = (permit, event) else {
+        return Ok(());
+    };
+    let source = if *wire == ApiProtocol::ChatCompletions && event.data.trim() == "[DONE]" {
+        Some(Source::ChatChunk)
+    } else if let Ok(body) = serde_json::from_str::<Value>(&event.data) {
+        let label = event.event.as_deref();
+        if event_finish(wire, label, &body).is_none() {
+            None
+        } else if let Some((source, value)) = event_usage(wire, label, &body) {
+            value.is_null().then_some(source)
+        } else {
+            match wire {
+                ApiProtocol::Messages => Some(Source::MessageDelta),
+                ApiProtocol::Responses => Some(Source::ResponseTerminal),
+                ApiProtocol::ChatCompletions => Some(Source::ChatChunk),
+                _ => None,
+            }
+        }
+    } else {
+        None
+    };
+    if let Some(source) = source {
+        permit
+            .observe_usage_frame(protocol(wire)?, source, &serde_json::json!({}))
+            .map_err(|_| unavailable())?;
+    }
+    Ok(())
+}
+
 fn protocol(protocol: &ApiProtocol) -> Result<Protocol> {
     match protocol {
         ApiProtocol::ChatCompletions => Ok(Protocol::ChatCompletions),
@@ -265,7 +310,8 @@ pub(super) fn body_error(
     let class = match error {
         BitrouterError::UpstreamTimeout => FailureClass::UpstreamTimeout,
         BitrouterError::Upstream { .. } => FailureClass::UpstreamDisconnect,
-        BitrouterError::UpstreamInvalidResponse { .. } => FailureClass::UpstreamError,
+        BitrouterError::UpstreamInvalidResponse { .. }
+        | BitrouterError::UpstreamInvalidUsage { .. } => FailureClass::UpstreamError,
         _ => return,
     };
     output.record_upstream(class);
@@ -281,7 +327,12 @@ pub(super) fn batch(
         return Ok(());
     }
     for part in parts {
-        if terminal && !matches!(part, StreamPart::Usage { .. }) {
+        if terminal
+            && !matches!(
+                part,
+                StreamPart::Usage { .. } | StreamPart::UsageUnavailable
+            )
+        {
             return Err(BitrouterError::UpstreamInvalidResponse {
                 message: "upstream sent content after its terminal".into(),
                 usage: None,

@@ -186,12 +186,14 @@ fn ut_provider_executed_json_and_stream_refused() -> Result<()> {
             arguments: "{}".into(),
             server_name: None,
             dynamic: false,
+            provider_metadata: Default::default(),
         },
         StreamPart::ServerToolResult {
             call_id: "s".into(),
             tool_name: Some("web_search".into()),
             output: ToolResultOutput::Json { value: json!({}) },
             dynamic: false,
+            provider_metadata: Default::default(),
         },
     ] {
         let mut encoder = GenerateContentAdapter.stream_encoder("r", "m");

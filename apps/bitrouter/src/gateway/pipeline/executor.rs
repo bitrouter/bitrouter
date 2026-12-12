@@ -80,8 +80,20 @@ pub trait Executor: Send + Sync {
         prompt: &Prompt,
         _stream: bool,
     ) -> Result<bitrouter_protocol::conversion_report::ConversionReport> {
-        let report =
-            bitrouter_protocol::conversion::request_admission(prompt, &target.api_protocol);
+        let model_target = target.model_target();
+        let mut report = if target.api_protocol == bitrouter_ai::types::ApiProtocol::ChatCompletions
+        {
+            bitrouter_protocol::conversion::chat_target_admission(
+                prompt,
+                &model_target.compatibility.chat_completions,
+            )
+        } else {
+            bitrouter_protocol::conversion::request_admission(prompt, &target.api_protocol)
+        };
+        report.issues.extend(
+            crate::gateway::providers::native_agents::admission(prompt, &target.model_target())
+                .issues,
+        );
         report.require_admitted()?;
         Ok(report)
     }
@@ -477,6 +489,11 @@ impl UpstreamErrorScrubber {
                         }
                         usage
                     },
+                }
+            }
+            BitrouterError::UpstreamInvalidUsage { message } => {
+                BitrouterError::UpstreamInvalidUsage {
+                    message: self.scrub_text(&message),
                 }
             }
             BitrouterError::UpstreamAuth {
@@ -999,13 +1016,19 @@ impl HttpExecutor {
         upstream.model = target.service_id.clone();
         upstream.stream = stream;
         let replay = tenancy::reasoning_replay(target, ctx, &mut upstream)?;
-        let report = adapter.admission_with(&upstream, &replay);
-        report.require_admitted()?;
-        let body = adapter.render_request_with(
+        // Managed Google replay uses the credential already prepared for this
+        // invocation, not the credential-free retained routing target. Reuse
+        // one snapshot for admission and rendering; actual-send authentication
+        // still revalidates the original resource slot.
+        let invocation_target = tenancy::model_target(target, ctx)?;
+        let report = crate::gateway::model::protocol::target_admission(
+            adapter,
             &upstream,
-            &tenancy::model_target(target, ctx)?,
+            &invocation_target,
             &replay,
-        )?;
+        );
+        report.require_admitted()?;
+        let body = adapter.render_request_with(&upstream, &invocation_target, &replay)?;
         Ok((body, report))
     }
 
@@ -1444,6 +1467,7 @@ impl Executor for HttpExecutor {
         prompt: &Prompt,
         stream: bool,
     ) -> Result<bitrouter_protocol::conversion_report::ConversionReport> {
+        crate::gateway::catalog::execution::validate_generation(target, prompt)?;
         let (client, _) = self.client_for(target, false);
         client
             .render_request_with_report(&target.model_target(), prompt, stream)
@@ -1647,6 +1671,15 @@ impl Executor for HttpExecutor {
                     bitrouter_protocol::protocol::responses::failed_terminal(&json)
             {
                 let failure = crate::gateway::model::error::ModelError::from(failure);
+                if matches!(
+                    &failure,
+                    crate::gateway::model::error::ModelError::InvalidUsage { .. }
+                ) && let Some(permit) = &mut tenant_attempt
+                {
+                    permit.invalidate_usage().map_err(|_| {
+                        BitrouterError::Forbidden("tenant receipt evidence is unavailable".into())
+                    })?;
+                }
                 receipt::complete(&mut tenant_attempt, false)?;
                 if let Some(execution) = &named {
                     let public = error_scrubber.scrub_body(&text);
@@ -1663,8 +1696,24 @@ impl Executor for HttpExecutor {
             && storage_allowed
             && json.get("store") == Some(&serde_json::Value::Bool(true));
         let replayable = bitrouter_protocol::protocol::responses::output_replayable(&json);
-        let result = ModelClient::parse_response(adapter.as_ref(), &target.api_protocol, &text)
-            .map_err(|error| error_scrubber.scrub_error(error.into()))?;
+        let result =
+            match ModelClient::parse_response(adapter.as_ref(), &target.api_protocol, &text) {
+                Ok(result) => result,
+                Err(error) => {
+                    if matches!(
+                        &error,
+                        crate::gateway::model::error::ModelError::InvalidUsage { .. }
+                    ) && let Some(permit) = &mut tenant_attempt
+                    {
+                        permit.invalidate_usage().map_err(|_| {
+                            BitrouterError::Forbidden(
+                                "tenant receipt evidence is unavailable".into(),
+                            )
+                        })?;
+                    }
+                    return Err(error_scrubber.scrub_error(error.into()));
+                }
+            };
         let result = crate::gateway::providers::google_chat::bind_result(
             result,
             &tenancy::model_target(target, ctx)?,
@@ -2006,6 +2055,7 @@ mod beta_forward_tests {
             system: None,
             system_provider_metadata: Default::default(),
             messages: vec![Message {
+                prefix: None,
                 role: Role::User,
                 content: vec![],
             }],
@@ -2050,6 +2100,7 @@ mod beta_forward_tests {
             chat_supports_store: None,
             chat_supports_stream_options: None,
             chat_google_extensions: false,
+            compatibility: Default::default(),
             reasoning_effort: None,
             model_constraints: Default::default(),
             account_label: None,
@@ -2407,6 +2458,7 @@ mod provider_continuation_tests {
             chat_supports_store: None,
             chat_supports_stream_options: None,
             chat_google_extensions: false,
+            compatibility: Default::default(),
             reasoning_effort: None,
             model_constraints: Default::default(),
             account_label: Some("primary".into()),
@@ -2647,6 +2699,7 @@ mod client_selection_tests {
             chat_supports_store: None,
             chat_supports_stream_options: None,
             chat_google_extensions: false,
+            compatibility: Default::default(),
             reasoning_effort: None,
             model_constraints: Default::default(),
             account_label: None,
@@ -2774,6 +2827,7 @@ mod client_selection_tests {
             chat_supports_store: None,
             chat_supports_stream_options: None,
             chat_google_extensions: false,
+            compatibility: Default::default(),
             reasoning_effort: None,
             model_constraints: Default::default(),
             account_label: None,
@@ -2906,6 +2960,7 @@ mod openai_codex_stream_bridge_tests {
             chat_supports_store: None,
             chat_supports_stream_options: None,
             chat_google_extensions: false,
+            compatibility: Default::default(),
             reasoning_effort: None,
             model_constraints: Default::default(),
             account_label: None,
@@ -3041,6 +3096,7 @@ fn classify_stream_decoder_error(
     match BitrouterError::from(error) {
         error @ (BitrouterError::UpstreamPolicyViolation { .. }
         | BitrouterError::Upstream { .. }
+        | BitrouterError::UpstreamInvalidUsage { .. }
         | BitrouterError::UpstreamInvalidResponse { .. }) => error,
         error => BitrouterError::UpstreamInvalidResponse {
             message: error.to_string(),

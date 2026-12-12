@@ -209,17 +209,22 @@ fn build_targets(
         .model_config(model_id)
         .and_then(|m| m.provider_model_id.as_deref())
         .unwrap_or(model_id);
-    let chat_compatibility = provider
+    let mut compatibility = provider
         .model_config(model_id)
-        .map(|m| &m.compatibility.chat_completions);
-    let chat_token_limit_field =
-        chat_compatibility.and_then(|compatibility| compatibility.token_limit_field);
-    let chat_supports_store =
-        chat_compatibility.and_then(|compatibility| compatibility.supports_store);
-    let chat_supports_stream_options =
-        chat_compatibility.and_then(|compatibility| compatibility.supports_stream_options);
-    let chat_google_extensions =
-        chat_compatibility.is_some_and(|compatibility| compatibility.google_extensions);
+        .map(|m| m.compatibility.clone())
+        .unwrap_or_default();
+    let chat_compatibility = &mut compatibility.chat_completions;
+    let chat_token_limit_field = chat_compatibility.token_limit_field;
+    let chat_supports_store = chat_compatibility.supports_store;
+    let chat_supports_stream_options = chat_compatibility.supports_stream_options;
+    let chat_google_extensions = chat_compatibility.google_extensions;
+    // Keep the legacy controls in their existing authoritative fields. Leaving
+    // duplicate values in the new object would change retained old-route bytes
+    // even when no new compatibility setting was requested.
+    chat_compatibility.token_limit_field = None;
+    chat_compatibility.supports_store = None;
+    chat_compatibility.supports_stream_options = None;
+    chat_compatibility.google_extensions = false;
     let reasoning_effort = provider
         .model_config(model_id)
         .and_then(|model| model.reasoning_effort.clone());
@@ -248,6 +253,7 @@ fn build_targets(
             api_base,
             api_key: provider.api_key.clone(),
             api_protocol: protocol,
+            compatibility,
             chat_token_limit_field,
             chat_supports_store,
             chat_supports_stream_options,
@@ -294,6 +300,7 @@ fn build_targets(
                 api_base,
                 api_key: account.api_key.clone(),
                 api_protocol: protocol.clone(),
+                compatibility: compatibility.clone(),
                 chat_token_limit_field,
                 chat_supports_store,
                 chat_supports_stream_options,
@@ -2248,6 +2255,51 @@ providers:
         );
         assert_eq!(chain[0].chat_supports_store, Some(false));
         assert_eq!(chain[0].chat_supports_stream_options, Some(false));
+    }
+
+    #[tokio::test]
+    async fn explicit_prefix_target_compatibility_reaches_each_account() -> Result<()> {
+        let yaml = r#"
+providers:
+  fixture:
+    api_base: https://example.invalid/beta
+    api_key: k
+    accounts:
+      - label: first
+        api_key: first-key
+      - label: second
+        api_key: second-key
+    models:
+      - id: fixture/model
+        compatibility:
+          chat_completions:
+            supports_prefix_completion: true
+"#;
+        let chain = table(yaml)
+            .route_chain(
+                "fixture/model",
+                &RoutingPrefs::default(),
+                &CallerContext::local(),
+            )
+            .await?;
+        assert_eq!(chain.len(), 2);
+        for target in chain {
+            assert!(
+                target
+                    .compatibility
+                    .chat_completions
+                    .supports_prefix_completion
+            );
+            assert!(
+                target
+                    .model_target()
+                    .compatibility
+                    .chat_completions
+                    .supports_prefix_completion
+            );
+            assert_eq!(target.api_base, "https://example.invalid/beta");
+        }
+        Ok(())
     }
 
     #[tokio::test]

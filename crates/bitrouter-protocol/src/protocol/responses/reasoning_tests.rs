@@ -26,6 +26,7 @@ fn responses_output_preserves_empty_encrypted_and_stored_items_in_order() -> any
     assert!(terminal_assistant_turn_commitment(&json!({"output":output})).is_none());
     let mut prompt = adapter.parse_request(json!({"model":"served", "input":"task"}))?;
     prompt.messages.push(Message {
+        prefix: None,
         role: Role::Assistant,
         content: result.content.clone(),
     });
@@ -100,6 +101,7 @@ fn responses_input_keeps_messages_between_tool_calls() -> Result<()> {
         {"type":"message", "role":"assistant", "content":[{"type":"output_text", "text":"last"}]}
     ]}))?;
     prompt.messages = vec![Message {
+        prefix: None,
         role: Role::Assistant,
         content: result.content,
     }];
@@ -127,6 +129,7 @@ fn codex_message_phase_survives_stateless_replay() -> Result<()> {
     assert!(assistant_turn_commitment(&result.content).is_none());
     let mut prompt = adapter.parse_request(json!({"model":"served","input":"task"}))?;
     prompt.messages.push(Message {
+        prefix: None,
         role: Role::Assistant,
         content: result.content.clone(),
     });
@@ -169,6 +172,7 @@ fn empty_reasoning_output_is_preserved_without_granting_replay_authority() -> Re
         let mut prompt =
             ResponsesAdapter.parse_request(json!({"model":"served", "input":"task"}))?;
         prompt.messages.push(Message {
+            prefix: None,
             role: Role::Assistant,
             content: result.content.clone(),
         });
@@ -193,6 +197,7 @@ fn retained_reasoning_never_grants_plain_projection_authority() -> Result<()> {
             set_provider_metadata(&mut metadata, "openai", "reasoningItem", item.clone());
         }
         prompt.messages.push(Message {
+            prefix: None,
             role: Role::Assistant,
             content: vec![Content::Reasoning {
                 text: retained.visible_text(),

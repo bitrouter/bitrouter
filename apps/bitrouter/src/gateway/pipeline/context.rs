@@ -237,6 +237,7 @@ pub struct PipelineContext {
     generation_duration_ms: Option<u64>,
     finalized_request_duration_ms: Option<u64>,
     stream_terminal_succeeded: bool,
+    stream_usage_unavailable: bool,
     stream_native_response_completed: bool,
     nonstream_native_response_completed: bool,
     stream_assistant_turn_commitment: Option<AssistantTurnCommitment>,
@@ -305,6 +306,7 @@ impl PipelineContext {
             generation_duration_ms: None,
             finalized_request_duration_ms: None,
             stream_terminal_succeeded: false,
+            stream_usage_unavailable: false,
             stream_native_response_completed: false,
             nonstream_native_response_completed: false,
             stream_assistant_turn_commitment: None,
@@ -349,6 +351,7 @@ impl PipelineContext {
             generation_duration_ms: None,
             finalized_request_duration_ms: None,
             stream_terminal_succeeded: false,
+            stream_usage_unavailable: false,
             stream_native_response_completed: false,
             nonstream_native_response_completed: false,
             stream_assistant_turn_commitment: None,
@@ -478,6 +481,10 @@ impl PipelineContext {
 
     pub(crate) fn stream_terminal_succeeded(&self) -> bool {
         self.stream_terminal_succeeded
+    }
+
+    pub(crate) fn stream_usage_unavailable(&self) -> bool {
+        self.stream_usage_unavailable
     }
 
     /// Store W3C trace-context headers for the next upstream request. The
@@ -802,10 +809,13 @@ impl PipelineContext {
     /// Fold a finished `StreamContext` back in: usage lands in the execution
     /// result, stream-stage events are merged.
     pub fn absorb_stream(&mut self, stream: StreamContext) {
+        self.stream_usage_unavailable = stream.accumulated_usage.final_unavailable();
         if let Some(exec) = self.execution_result.as_mut()
             && let Some(result) = exec.result.generation_mut()
         {
-            if let Some(usage) = stream.final_usage {
+            if self.stream_usage_unavailable {
+                result.usage = None;
+            } else if let Some(usage) = stream.final_usage {
                 result.usage = Some(usage);
             }
             result.finish_reason = stream.finish_reason.clone();
@@ -1149,6 +1159,7 @@ mod tests {
             system: None,
             system_provider_metadata: Default::default(),
             messages: vec![Message {
+                prefix: None,
                 role: Role::User,
                 content: vec![],
             }],
@@ -1348,6 +1359,7 @@ mod tests {
             system: system.map(str::to_string),
             system_provider_metadata: Default::default(),
             messages: vec![Message {
+                prefix: None,
                 role: Role::User,
                 content: vec![Content::Text {
                     text: user_text.to_string(),
@@ -1393,6 +1405,7 @@ mod tests {
             system: Some(system.into()),
             system_provider_metadata: Default::default(),
             messages: vec![Message {
+                prefix: None,
                 role: Role::Assistant,
                 content: vec![Content::ToolCall {
                     id: "call_1".into(),
@@ -1428,6 +1441,7 @@ mod tests {
             system: None,
             system_provider_metadata: Default::default(),
             messages: vec![Message {
+                prefix: None,
                 role: Role::Tool,
                 content: vec![Content::ToolResult {
                     call_id: "call_1".into(),

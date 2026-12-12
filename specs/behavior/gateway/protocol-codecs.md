@@ -19,10 +19,89 @@ prompt content. Output and stream encoding retain their output checks.
 Same-protocol full-response rendering retains the codec's raw finish-reason
 stash when canonical mapping loses its original spelling.
 
+Chat message `prefix` is typed optional state on both `ChatMessage` and canonical
+`Message`. Native Chat parse/render retains absence, false and true. True requires
+the final assistant message and cannot project to Messages or Responses.
+Selected-target admission additionally requires the target's default-false
+`chat_completions.supports_prefix_completion` declaration; native wire support
+alone does not establish provider support. Chat `thinking` enabled/disabled is
+also typed and refused on foreign wires rather than silently omitted. The Chat
+effort alias `ultra` maps to `max` without changing other protocols' effort
+parsing or Anthropic reasoning-signature requirements.
+
+Native Chat retains interleaved `system` and `developer` instruction positions.
+Only an equivalent leading, text-only system prefix without message-level
+prefix state is folded into the canonical system slot. Explicit `prefix: false`
+also survives native tool-result turns.
+
+Core performs selected-target admission and rendering against the same
+invocation-scoped target snapshot. Credential-bound Google replay checks use
+the prepared invocation credential, never the credential-free retained target.
+This does not bypass credential preparation or actual-send revalidation.
+
 On a Responses-to-Responses tool turn, an assistant reasoning item with full
 inline `reasoning_text` content can accompany the call and its result. Core sends
 the ordered text parts and summary without the provider item ID. Encrypted items
 still require proof of origin, and a summary alone cannot supply the full text.
+
+Messages has an explicit `MessagesDialect` representation selector. The default
+`MessagesAdapter` and `Anthropic` dialect still require genuine signatures at
+request ingress and do not render unsigned native thinking. The `Deepseek`
+dialect retains unsigned thinking as `NativeReasoning::Messages`; its text must
+match the canonical, hook-visible reasoning before request or response encoding.
+No signature is invented. A native representation tag is not replay authority:
+Core separately requires the selected Messages target's `unsigned_thinking`
+compatibility setting. Gateway ingress can retain that plain-text representation
+before selection without authorizing its dispatch to an Anthropic target.
+
+Client loading history is semantic, ordered content. Messages preserves
+`defer_loading` declarations, `ToolReference` parts inside tool results, and
+`ToolAddition` parts in mid-history system messages. References must name declared
+tools, a deferred tool cannot be called before loading, and system updates cannot
+split a call from its results. Responses retains client `tool_search_call` and
+`tool_search_output` input items, their item/call IDs, and the discovered function
+definitions at the point where the client supplied them. They remain client tools,
+not provider-executed work. A loading request has no faithful Chat Completions
+projection; cross-wire loading conversion is refused rather than flattened.
+
+Core requires `messages.deferred_tool_loading` for new Messages loading history,
+and also for deferred declarations when the selected dialect is explicitly
+DeepSeek. Existing strict Messages declaration-only passthrough is unchanged;
+lossless ingress does not impose DeepSeek's eager-client-tool rule before target
+selection. The selected DeepSeek renderer validates that rule before send.
+Responses client loading requires `responses.client_tool_search`. Existing
+stateful-provider server/default `tool_search` declarations retain their native
+execution: server `tool_search_call` / `tool_search_output` JSON and SSE items
+use the provider-executed canonical lanes, with validated known identity and
+lifecycle metadata. Arguments and discovered definitions stay hook-visible;
+terminal snapshots must agree with the canonical server items already emitted.
+Known server discovery fields share the terminal, full-result, post-hook stream
+and causal-history commitments used for stateful continuation binding. An item
+ID or representation tag alone still supplies no credential or replay authority.
+This codec commitment support does not make provider-executed work portable:
+Core still treats such full histories as ineligible for visible-history detach.
+Same-route, authority-bound ID continuation remains supported.
+A stateless DeepSeek target explicitly refuses non-client search
+declarations. An upstream that accepts but ignores loading is not equivalent.
+For a target with `responses.stateless`, clients must send full history:
+`previous_response_id`, `conversation`, and `store: true` are refused before send.
+That target cannot accept encrypted reasoning even when another target's replay
+proof exists. This adds no conversation-history persistence or ID-only replay
+emulation; other providers retain their continuation contract.
+
+Responses custom `apply_patch` calls preserve their arbitrary `input` string;
+it is not parsed as JSON function arguments. Ordinary function arguments keep
+their existing string representation.
+Custom-call and discovery-result IDs must be nonempty strings when present,
+and known item statuses are preserved and constrained to their native lifecycle
+values, including custom-result history items. Canonical search names, execution
+flags, result shapes and correlation IDs must agree with their represented
+operation; metadata cannot restore a stale ID after a hook edit. Each search-item
+kind has its own field allowlist. Client discovery outputs are history inputs,
+not provider outputs, on both JSON and SSE; explicitly stateless output forbids
+server discovery on both encodings. Discovered function declarations use the same
+grammar as top-level functions: omitted zero-argument parameters are valid, but
+supplied parameters must be objects.
 
 The successful complete-body parser shares Core's existing Responses
 terminal/ID validation and response-error classification, including observed
@@ -35,6 +114,14 @@ fragments, content ordering, trailing usage and native termination follow the
 same implementation as ordinary gateway calls. EOF without a validated
 terminal does not establish successful delivery. Applications must inspect the
 terminal outcome and retain their existing delivery/error lifecycle.
+Messages holds every successful finish until `message_stop`, even on turns
+without tools. A Responses client search item starts with its complete object
+arguments; it has no function-argument delta lane. Interrupted reasoning and
+tool items remain incomplete in error/truncation snapshots instead of acquiring
+synthetic successful item-completion markers.
+Server discovery is emitted atomically from its completed semantic item with an
+in-progress opening event. Unsupported overlap with another open output item is
+rejected before releasing success rather than reordering downstream content.
 
 The library starts no network operation and owns no runtime, credential
 selection, tenancy, routing, pricing or billing. Selected-target compatibility
@@ -45,12 +132,32 @@ success remain separate facts.
 
 ## Compatibility
 
-The extraction preserves existing supported conversions and refusals in both
-directions. It adds a standalone Rust consumer surface; it does not add native
-same-protocol passthrough, expand cross-protocol representability or change
-provider feature support. Existing stored data and HTTP clients require no
-migration, and reverting the extraction changes no wire contract or storage.
+The original library extraction preserved supported conversions and refusals.
+The native agent additions described above expand explicitly supported shapes;
+they do not introduce unrestricted JSON passthrough or make provider-specific
+semantics portable. Older stored message roles and absent/default compatibility
+fields retain their representation. New Rust enum variants and optional fields
+require downstream exhaustive matches and struct literals to be updated.
+
+Developer instructions retain their native `developer` role on Chat Completions
+and Responses. This is distinct from `system`: a provider may interpret the two
+differently. Their causal-history commitments are distinct; existing role tags
+remain unchanged. Other protocol projections refuse that role rather than
+silently upgrade it to system or downgrade it to user.
+
+HTTP Messages ingress preserves unsigned source reasoning before target
+selection, but only an explicitly compatible selected target can replay it.
+Downstream dialect and stateless storage presentation follow the actual serving
+target, not the requested model name or first route candidate. Stateless targets
+do not publish continuation mappings, and their response envelopes report
+`store: false`. This adds no saved full-history reconstruction.
 
 Coverage: [standalone public codecs](../../../crates/bitrouter-protocol/tests/public_codecs.rs),
+[explicit prefix and native Chat controls](../../../crates/bitrouter-protocol/tests/deepseek_chat.rs),
+[offline DeepSeek agent fixtures](../../../crates/bitrouter-protocol/tests/deepseek_agents.rs),
+[native agent review regressions](../../../crates/bitrouter-protocol/tests/deepseek_agents_review.rs),
+[direction and canonical-authority regressions](../../../crates/bitrouter-protocol/tests/deepseek_agents_residuals.rs),
+[native developer roles](../../../crates/bitrouter-protocol/tests/developer_roles.rs),
+[stateless Responses presentation](../../../crates/bitrouter-protocol/tests/stateless_responses.rs),
 [native codec regressions](../../../crates/bitrouter-protocol/src/protocol/),
 and [Core conversion matrix](../../../apps/bitrouter/src/gateway/model/protocol/tests.rs).

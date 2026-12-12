@@ -288,6 +288,7 @@ impl Accumulator {
             finish_reason,
             calls,
             message: ChatMessage {
+                prefix: None,
                 role: "assistant".into(),
                 content: (!self.text.is_empty()).then(|| Value::String(self.text)),
                 reasoning_content: (!self.reasoning.is_empty()).then_some(self.reasoning),

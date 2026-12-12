@@ -518,7 +518,49 @@
                   "token_limit_field": {"type": "string"},
                   "supports_store": {"type": "boolean"},
                   "supports_stream_options": {"type": "boolean"},
+                  "supports_prefix_completion": {"type": "boolean"},
+                  "file_format": {"type": "string"},
                   "google_extensions": {"type": "boolean"},
+                  "extensions": {"type": "object"}
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "protocol": {"const": "messages"},
+              "protocol_profile": {"const": "default"}
+            },
+            "required": ["protocol"]
+          },
+          "then": {
+            "properties": {
+              "compatibility": {
+                "properties": {
+                  "unsigned_thinking": {"type": "boolean"},
+                  "deferred_tool_loading": {"type": "boolean"},
+                  "extensions": {"type": "object"}
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "protocol": {"const": "responses"},
+              "protocol_profile": {"const": "default"}
+            },
+            "required": ["protocol"]
+          },
+          "then": {
+            "properties": {
+              "compatibility": {
+                "properties": {
+                  "stateless": {"type": "boolean"},
+                  "client_tool_search": {"type": "boolean"},
                   "extensions": {"type": "object"}
                 }
               }

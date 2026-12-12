@@ -38,7 +38,7 @@ fn has_complete_visible_causal_history(prompt: &Prompt) -> bool {
     prompt
         .messages
         .iter()
-        .find(|message| message.role != Role::System)
+        .find(|message| !matches!(message.role, Role::System | Role::Developer))
         .map(|message| message.role)
         == Some(Role::User)
         && !invalid_result
@@ -75,6 +75,7 @@ mod tests {
         let assistant = Message::text(Role::Assistant, "Here is the answer");
         let followup = Message::text(Role::User, "Continue");
         let call = Message {
+            prefix: None,
             role: Role::Assistant,
             content: vec![Content::ToolCall {
                 id: "read".into(),
@@ -86,6 +87,7 @@ mod tests {
             }],
         };
         let result = Message {
+            prefix: None,
             role: Role::Tool,
             content: vec![Content::ToolResult {
                 call_id: "read".into(),
