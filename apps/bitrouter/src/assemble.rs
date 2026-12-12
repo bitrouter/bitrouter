@@ -12,8 +12,6 @@ use std::sync::Arc;
 use anyhow::{Context, Result};
 use sea_orm::DatabaseConnection;
 
-#[cfg(feature = "otel-http")]
-use crate::commands::invocation;
 use crate::config::Config;
 use crate::config::routing_table::ConfigRoutingTable;
 #[cfg(feature = "server-tools")]
@@ -710,10 +708,10 @@ async fn assemble_app(
                         };
                         if source.is_none() && warn_if_unmet {
                             tracing::warn!(
-                                "telemetry: attribution=account but no signed-in session \
-                                     is available — exporting anonymously (sign in with `{} \
-                                     cloud login`)",
-                                invocation::name()
+                                "telemetry: attribution=account but no saved account credential \
+                                 is available — exporting anonymously; configure \
+                                 plugins.bitrouter-telemetry.telemetry.bearer_token \
+                                 or BITROUTER_TELEMETRY_TOKEN for explicit exporter authentication"
                             );
                         }
                         source
@@ -1588,7 +1586,7 @@ fn resolve_byok_key(explicit: &Option<String>, env_var: &str, backend: &str) -> 
 /// Build the per-provider `AuthAppliers` registry. Each entry covers a
 /// provider whose credential flow needs more than the per-protocol
 /// `Transport::authorise` default — today: `bitrouter` (the official
-/// hosted gateway; OAuth from `bitrouter cloud login` with a
+/// hosted gateway; saved OAuth credentials with a
 /// `BITROUTER_API_KEY` fallback), GitHub Copilot (device-code OAuth +
 /// token exchange), Anthropic Platform API (`x-api-key`), the Claude
 /// Pro/Max subscription (`claude-code`, OAuth / live `~/.claude` session),
@@ -1997,7 +1995,7 @@ enum TelemetryLevel {
 #[serde(rename_all = "snake_case")]
 enum TelemetryAttribution {
     /// Account-attributed when explicit Authorization credentials are available,
-    /// or with OTLP/HTTP when a `bitrouter cloud login` session is available; anonymous
+    /// or with OTLP/HTTP when saved account credentials are available; anonymous
     /// otherwise. Signing in upgrades HTTP attribution without a config change.
     #[default]
     Auto,

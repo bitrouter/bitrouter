@@ -1,4 +1,4 @@
-//! On-disk credentials for `bitrouter cloud` authentication.
+//! On-disk account credentials for gateway hosted authentication and telemetry.
 //!
 //! Single JSON file at `<data-dir>/account-credentials.json`. The file
 //! is owner-only (mode `0o600` on Unix) — these tokens grant access to
@@ -59,7 +59,8 @@ impl CredentialsStore {
         self.current.as_ref()
     }
 
-    /// Persist a login atomically. Writers in this process share a file lock.
+    /// Seed an account fixture atomically. Refresh uses compare_exchange below.
+    #[cfg(test)]
     pub fn save(&mut self, credential: impl Into<StoredCredential>) -> Result<()> {
         let _write = WRITES
             .lock()
@@ -106,6 +107,7 @@ impl CredentialsStore {
 
     /// Remove the current persisted login. Reload under the write lock so a stale
     /// store returns the credential actually removed. Failed removal retains cache.
+    #[cfg(test)]
     pub fn clear(&mut self) -> Result<Option<StoredCredential>> {
         let _write = WRITES
             .lock()

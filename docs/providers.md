@@ -20,6 +20,26 @@ enables an API-key provider when its endpoint is usable. Subscriptions use
 provider-specific login and account handling, not interchangeable API keys.
 See the [provider reference](../skills/bitrouter/references/providers.md).
 
+## Hosted BitRouter credentials
+
+The hosted `bitrouter` provider remains supported. Obtain new API keys outside
+the OSS executable and supply `BITROUTER_API_KEY`, or use
+`api_key: "${BITROUTER_API_KEY}"` in the provider configuration. A nonempty
+configured key takes precedence over saved account credentials.
+
+Existing saved hosted credentials remain readable, with origin-confined OAuth
+refresh and zero-config activation. `init --reset` leaves that account file
+untouched. The OSS executable does not ship `bitrouter cloud`,
+`providers login/logout bitrouter`, or Cloud credential-acquisition flags in
+`init`; general upstream-provider and local gateway administration remain.
+See the [hosted credential reference](../skills/bitrouter/references/cloud-setup.md)
+for paths, precedence and telemetry behavior.
+
+Native client commands separately accept `--endpoint` / `BITROUTER_ENDPOINT`
+and `--api-key` / `BITROUTER_API_KEY`; they do not use the saved account as a
+credential fallback or start a daemon. For hosted inference, select
+`https://api.bitrouter.ai/v1` and a model ID from its catalog.
+
 ## Configuration file
 
 A minimal loopback-only configuration can enable catalog providers:

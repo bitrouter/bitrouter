@@ -142,8 +142,11 @@ bitrouter messages create --model "$MODEL" --input 'Hello' --max-tokens 128
 bitrouter chat completions create --model "$MODEL" --input 'Hello' --stream
 ```
 
-These commands use the shared `bitrouter-cli` library. They do not load local
-gateway configuration, use a Cloud login, or start a daemon. JSON is the default;
+These commands use the shared `bitrouter-cli` library. They need no local
+gateway configuration, saved account credentials or daemon. For hosted inference,
+set `BITROUTER_ENDPOINT=https://api.bitrouter.ai/v1` and supply a Console API key
+through `BITROUTER_API_KEY`. Explicit `--endpoint` and `--api-key` flags remain
+available. JSON is the default;
 streaming emits JSONL. See [native inference inputs and output](skills/bitrouter/references/cli.md#native-inference-client)
 for full JSON bodies, text output and explicit endpoint selection.
 
@@ -168,6 +171,11 @@ priority order, not live price or latency scoring.
 Bring your own provider keys or use supported subscription sign-ins. See
 [provider setup](skills/bitrouter/references/providers.md) for credential options.
 Metered Gemini uses Google's OpenAI-compatible Chat endpoint.
+
+The hosted `bitrouter` provider retains existing saved credentials, OAuth refresh
+and zero-config discovery. New keys are acquired outside the OSS executable;
+Cloud sign-in and account management are not shipped. See
+[hosted credentials](docs/providers.md#hosted-bitrouter-credentials).
 
 The chart is generated from [`dist/registry/`](dist/registry) on catalog changes;
 bar length is the number of providers serving a model. Full catalog source is

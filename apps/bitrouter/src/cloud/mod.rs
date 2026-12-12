@@ -1,27 +1,20 @@
-//! Cloud authentication glue and the `bitrouter cloud …` CLI entry points.
+//! Gateway hosted authentication and account-attributed telemetry glue.
 //!
 //! Two daemon-side responsibilities, both keyed on the `"bitrouter"`
 //! provider id:
 //!
 //! - [`enable_in_zero_config`] — auto-add the `bitrouter` provider to the in-memory
-//!   zero-config `providers:` map when the user has signed in via
-//!   `bitrouter cloud login` (an `account-credentials.json` file is present
+//!   zero-config `providers:` map when saved account credentials exist
+//!   (an `account-credentials.json` file is present
 //!   at the default path). The env-var path (`$BITROUTER_API_KEY`) is
 //!   already covered by [`crate::providers::apply::zero_config`].
 //! - [`register_if_configured`] — register the hosted provider applier.
 //!
-//! The account module owns product persistence/settings and assembles the AI
-//! hosted session shared by model, Cloud management and telemetry consumers.
-//!
-//! The [`cli`] sub-module owns the `bitrouter cloud` subcommand surface
-//! — typed wrappers around the application-owned management client.
+//! The account module owns persistence and assembles the hosted session shared
+//! by model and telemetry consumers. Account acquisition and management are not
+//! part of this executable's CLI.
 
 pub mod account;
-pub mod api;
-pub mod api_client;
-pub mod auth;
-pub mod cli;
-pub mod management;
 
 use std::sync::Arc;
 
@@ -41,7 +34,7 @@ const FIRST_PARTY_TELEMETRY_ORIGIN: &str = "https://telemetry.bitrouter.ai";
 const DEFAULT_ACCOUNT_ORIGIN: &str = "https://api.bitrouter.ai";
 
 /// Insert the `bitrouter` provider into `config.providers` when the user
-/// has run `bitrouter cloud login` (i.e. the credentials file exists at the
+/// has saved account credentials (i.e. the credentials file exists at the
 /// default path) and the entry is not already present.
 ///
 /// No-op when the credentials file is absent — `crate::providers::apply::zero_config`
@@ -179,10 +172,8 @@ fn credential_origin_for_exporter(exporter: &str) -> String {
 }
 
 fn onboarding_hint() -> String {
-    format!(
-        "no BitRouter Cloud credential — run `{} cloud login` or set BITROUTER_API_KEY=brk_…",
-        crate::commands::invocation::name()
-    )
+    "no hosted credential — set BITROUTER_API_KEY or providers.bitrouter.api_key in gateway config"
+        .to_owned()
 }
 
 #[cfg(test)]
@@ -294,8 +285,7 @@ mod tests {
 
     #[cfg(feature = "otel-http")]
     #[tokio::test]
-    async fn shared_manager_single_flights_refresh_for_model_management_and_telemetry()
-    -> anyhow::Result<()> {
+    async fn shared_manager_single_flights_refresh_for_model_and_telemetry() -> anyhow::Result<()> {
         let server = MockServer::start().await;
         let origin = server.uri();
         Mock::given(method("GET"))
@@ -344,17 +334,6 @@ mod tests {
             )
             .await?;
 
-        Mock::given(method("GET"))
-            .and(wm_path("/v1/namespaces/ns-test/keys"))
-            .and(wiremock::matchers::header(
-                "authorization",
-                "Bearer rotated-access",
-            ))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": [] })))
-            .expect(1)
-            .mount(&server)
-            .await;
-        let management = management::ManagementClient::from_manager(Arc::clone(&manager)).await?;
         let applier = BitrouterAuthApplier::new(manager.session().clone(), onboarding_hint());
         let telemetry = CloudBearer {
             manager: Arc::clone(&manager),
@@ -363,17 +342,13 @@ mod tests {
         let request = reqwest::Client::new().post(&origin).build()?;
         let target = target_for_origin(&origin);
         let auth_target = target.model_target();
-        let (applied, bearer, keys) = tokio::join!(
-            applier.apply(request, &auth_target),
-            telemetry.bearer(),
-            management.list_keys(),
-        );
+        let (applied, bearer) =
+            tokio::join!(applier.apply(request, &auth_target), telemetry.bearer(),);
         assert_eq!(
             applied?.headers()[reqwest::header::AUTHORIZATION],
             "Bearer rotated-access"
         );
         assert_eq!(bearer.as_deref(), Some("rotated-access"));
-        assert!(keys?.data.is_empty());
         let current = manager
             .current()
             .await?

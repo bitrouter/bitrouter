@@ -4,8 +4,9 @@
 path to Rust CLI hosts. It is not an executable, gateway or agent harness.
 The `bitrouter` executable uses the shared generation definitions and executor
 for `responses create`, `messages create` and `chat completions create`.
-Existing `bro` and `bitrouter cloud` commands remain unchanged.
-Future `bro` and separately maintained CLI products can compose this library
+Existing `bro` commands remain unchanged. The standalone OSS executable does
+not ship Cloud sign-in, a raw Cloud API client or account-management commands.
+Future hosts can compose this library
 without copying request construction, SSE rendering or errors. Hosts may mount
 individual `GenerationCommand` / `ChatCommand` definitions when the complete
 `ApiCommand` tree would collide with an existing host-owned command.
@@ -87,6 +88,14 @@ target/debug/consumer-fixture --endpoint http://127.0.0.1:4356 models list
 These are fixture commands, not newly shipped `bro` commands. There is no
 Cloud CLI product or stub here.
 
+The actual `bitrouter` generation commands accept the same `--endpoint`,
+`--api-key` and `--anonymous` target flags. Its endpoint defaults to
+`BITROUTER_ENDPOINT`, then `http://127.0.0.1:4356`; its bearer defaults to
+`BITROUTER_API_KEY`. Explicit flags take precedence. They require no local
+gateway config, saved account credential or daemon, and never use the account
+store as a bearer fallback. A hosted API key is acquired outside the OSS
+executable, such as through Console API keys, and supplied to the client.
+
 ## Input and output
 
 - `responses create`, `messages create`, `chat completions create` use their
@@ -143,3 +152,8 @@ cargo clippy -p bitrouter-cli --all-features --all-targets -- -D warnings
 cargo test --locked --manifest-path crates/bitrouter-cli/tests/consumer/Cargo.toml \
   --target-dir target
 ```
+
+The executable's [native CLI process tests](../../apps/bitrouter/tests/native_cli.rs)
+verify all three executable generation command families without local service/account state
+and reject removed Cloud commands without touching credentials;
+library composition is covered by [commands.rs](tests/commands.rs).

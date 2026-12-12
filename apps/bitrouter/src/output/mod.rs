@@ -68,11 +68,6 @@ impl Output {
         })
     }
 
-    /// The active output format.
-    pub fn format(&self) -> Format {
-        self.fmt
-    }
-
     /// Emit a report to stdout in the active format.
     pub fn emit(&self, r: &dyn CliReport) -> std::io::Result<()> {
         let mut out = std::io::stdout().lock();
