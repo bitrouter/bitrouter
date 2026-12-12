@@ -92,6 +92,34 @@ Labs website, change DNS or stop the old hosting service. Retire old hosting
 only after the new domain is verified; commercial/legal content remains owned
 by its service, not republished as Labs policy.
 
+## Hosted inference and account boundary
+
+Standalone OSS `bitrouter` owns gateway operation and the native inference
+commands, not a Cloud management CLI. It has no `cloud` command tree or root
+`login`/`logout`/`whoami`/`api` commands. Provider login/logout remain for upstream
+providers, but not as aliases for the hosted `bitrouter` account. `init` has no
+Cloud sign-in step or `--cloud-login`/`--api-key` acquisition flags.
+
+The gateway still reads existing hosted account credentials and refreshes OAuth
+tokens through [account storage and assembly](apps/bitrouter/src/cloud/account).
+[Hosted provider authentication](apps/bitrouter/src/gateway/providers/hosted)
+retains explicit-key precedence and saved-credential origin confinement;
+[gateway integration](apps/bitrouter/src/cloud/mod.rs) retains zero-config hosted
+provider activation and account-attributed telemetry. New keys come from outside
+the OSS executable (Console API keys) and enter through `BITROUTER_API_KEY` or
+env-interpolated `providers.bitrouter.api_key`. See the
+[gateway contract](specs/behavior/gateway/README.md#hosted-provider-credentials)
+for exact credential locations.
+
+The three native inference command families use `bitrouter-cli` and only their
+endpoint/key flags or `BITROUTER_ENDPOINT`/`BITROUTER_API_KEY` defaults; no local
+daemon, configuration or account state is required. Their
+[process tests](apps/bitrouter/tests/native_cli.rs) exercise the executable.
+There is no separately shipped or integrated Cloud CLI replacement in this
+checkout. Removed management implementation is available only in Git history
+as a downstream migration source; no downstream checkout or command is an OSS
+dependency.
+
 ## Follow a BRO turn
 
 | Follow a request | Source |

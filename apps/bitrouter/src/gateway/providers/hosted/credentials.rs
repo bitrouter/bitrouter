@@ -14,8 +14,7 @@ pub struct Credentials {
     /// `Authorization: Bearer <access_token>` (RFC 6750 §2.1).
     pub access_token: String,
     /// RFC 6749 §1.5 refresh token. Optional — the AS may decline to
-    /// issue one, or `bitrouter cloud login` may have been run with a
-    /// scope the AS refuses to refresh.
+    /// issue one, or the credential may carry a scope the AS refuses to refresh.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub refresh_token: Option<String>,
     /// Wall-clock UTC at which `access_token` becomes invalid.
@@ -101,6 +100,7 @@ impl Credentials {
 }
 
 /// Authentication mechanism represented by a stored credential.
+#[cfg(test)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CredentialKind {
     /// OAuth 2.0 access and refresh tokens.
@@ -109,7 +109,7 @@ pub enum CredentialKind {
     ApiKey,
 }
 
-/// A credential persisted by `bitrouter cloud login`.
+/// A persisted hosted account credential, including legacy OAuth envelopes.
 ///
 /// New files use a tagged representation. Deserialization also accepts the
 /// original untagged OAuth object so existing logins continue to work.
@@ -189,12 +189,14 @@ impl From<Credentials> for StoredCredential {
 }
 
 impl StoredCredential {
-    /// Construct a static API-key credential for `base_url`.
+    /// Construct an origin-bound API-key fixture.
+    #[cfg(test)]
     pub fn api_key(api_key: String, base_url: String) -> Self {
         Self::ApiKey { api_key, base_url }
     }
 
     /// Return the authentication mechanism used by this credential.
+    #[cfg(test)]
     pub fn kind(&self) -> CredentialKind {
         match self {
             Self::Oauth { .. } => CredentialKind::Oauth,
@@ -211,28 +213,12 @@ impl StoredCredential {
     }
 
     /// Return the OAuth payload, or `None` for a static API key.
+    #[cfg(test)]
     pub fn oauth(&self) -> Option<&Credentials> {
         match self {
             Self::Oauth { credential } => Some(credential),
             Self::ApiKey { .. } => None,
         }
-    }
-
-    /// Return the namespace bound to an OAuth credential.
-    pub fn namespace_id(&self) -> Option<&str> {
-        self.oauth()
-            .and_then(|credential| credential.namespace_id.as_deref())
-    }
-
-    /// Return the OAuth scope, or `None` for a static API key.
-    pub fn scope(&self) -> Option<&str> {
-        self.oauth().map(|credential| credential.scope.as_str())
-    }
-
-    /// Return the OAuth subject, or `None` for a static API key.
-    pub fn subject(&self) -> Option<&str> {
-        self.oauth()
-            .and_then(|credential| credential.subject.as_deref())
     }
 }
 

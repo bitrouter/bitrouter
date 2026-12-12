@@ -766,15 +766,6 @@ fn announce_zero_config(source: &crate::paths::ConfigSource, cfg: &crate::config
     }
 }
 
-/// Multi-line guidance shown when zero-config detects no credential of any
-/// kind. The recommendation chain is intentional:
-///
-///   1. `bitrouter cloud login` — one OAuth account, every supported model.
-///   2. `BITROUTER_API_KEY` — long-lived `brk_…` key, same coverage.
-///   3. Any upstream provider the user already pays for, locally.
-///
-/// Rendered directly (not through `error_report::info`) because that helper
-/// is single-line by design.
 /// First-run telemetry notice, shown exactly once per install (guarded by a
 /// sentinel in the home). BitRouter ships telemetry **off by default**; this
 /// notice exists so opting in is an informed, one-time choice. Failure to write
@@ -824,16 +815,13 @@ fn print_onboarding_hint() {
         reset = p.reset,
     );
     eprintln!();
-    eprintln!("  1. Sign in to BitRouter Cloud — one account covers every model:");
-    eprintln!();
-    eprintln!("       {cli} cloud login");
-    eprintln!("       {cli} cloud --help        # manage keys, usage, policies, billing");
-    eprintln!();
-    eprintln!("  2. Or paste a BitRouter API key:");
+    eprintln!("  1. Supply a hosted API key acquired outside this executable:");
     eprintln!();
     eprintln!("       export BITROUTER_API_KEY=brk_…");
     eprintln!();
-    eprintln!("  3. Or use a provider you already pay for, locally:");
+    eprintln!("     Or set providers.bitrouter.api_key in gateway config.");
+    eprintln!();
+    eprintln!("  2. Or use a provider you already pay for, locally:");
     eprintln!();
     eprintln!("       {cli} providers login claude-code     # Claude Pro/Max subscription");
     eprintln!("       {cli} providers login github-copilot  # GitHub Copilot subscription");

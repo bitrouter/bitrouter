@@ -1,201 +1,99 @@
-# Cloud setup
+# Hosted inference and credentials
 
-The user chose **BitRouter Cloud** (managed proxy at `api.bitrouter.ai`, one bill, no per-provider keys). This file covers the three entry points and the operational details for each: web playground (A), dashboard-minted API key in code (B), and headless CLI sign-in (C — recommended for terminal-first users).
+BitRouter Cloud is a hosted inference endpoint at `https://api.bitrouter.ai/v1`.
+Standalone OSS `bitrouter` can call it with the native API commands or use it as
+an upstream provider for a local gateway. It does not ship Cloud sign-in,
+identity, raw API or account-management commands, nor an integrated replacement
+Cloud executable. Obtain new credentials outside the OSS executable through
+Console API keys. Do not suggest a downstream CLI command.
 
-## A. Web playground (no install, no code)
+## Acquire and supply a key
 
-Fastest demo path. Send the user here:
+Use the Console's API Keys interface to acquire a key. Keep it in a private
+environment or secret manager, not a committed YAML file, shell history or
+process argument. Rotate/revoke it outside the OSS executable and update each
+client or gateway that uses it.
 
-1. Open the [Cloud console](https://cloud.bitrouter.ai).
-2. Sign up or sign in to the console.
-3. Top up credits via Stripe checkout on the console's billing page.
-4. Open the workspace playground and choose an available model. Playground
-   availability and model selection depend on the hosted configuration; a
-   public catalog entry does not guarantee playground access.
+For direct native inference, supply the hosted endpoint and key in the client
+environment:
 
-No SDK, no local daemon, no API key. Stop here if the user just wants to evaluate or run one-off prompts.
-
-## B. API key (`brk_*`) for SDK use — the production path
-
-This is the path agents should default to for any "I want to call BitRouter from my code" question.
-
-### Mint a key
-
-1. Open the [Cloud console](https://cloud.bitrouter.ai) → Workspace → API Keys.
-2. Click "Create key", give it a device name (e.g. `laptop`, `prod-worker`).
-3. Copy the `brk_…` string immediately — it is shown once and only a server-side verifier is retained.
-
-### Use it in code
-
-```python
-from openai import OpenAI
-
-client = OpenAI(
-    base_url="https://api.bitrouter.ai/v1",
-    api_key="brk_...",
-)
-client.chat.completions.create(
-    model="openai/gpt-4o",
-    messages=[{"role": "user", "content": "hi"}],
-)
+```sh
+export BITROUTER_ENDPOINT=https://api.bitrouter.ai/v1
+# Supply BITROUTER_API_KEY securely in this environment.
+bitrouter responses create --model openai/gpt-5.6-sol --input 'Hello'
+bitrouter messages create --model anthropic/claude-sonnet-4.5 \
+  --input 'Hello' --max-tokens 128
+bitrouter chat completions create --model openai/gpt-5.6-sol --input 'Hello' --stream
 ```
 
-Anthropic SDK:
+Choose model IDs supported by the selected endpoint and account; example IDs
+are not an availability guarantee. These three commands use shared
+`bitrouter-cli` execution, not the gateway's saved account store. They need no
+local daemon, YAML configuration or account state. Explicit `--endpoint` and
+`--api-key` flags still take precedence over `BITROUTER_ENDPOINT` and
+`BITROUTER_API_KEY`; prefer the environment for the key. See
+[native inference](cli.md#native-inference-client) for body and output flags.
 
-```python
-from anthropic import Anthropic
+Compatible SDKs can use the same external API key: an OpenAI client uses
+`https://api.bitrouter.ai/v1`, while an Anthropic client uses
+`https://api.bitrouter.ai` (the SDK adds `/v1/messages`). A local router name or
+provider pin is not a hosted catalog model ID.
 
-client = Anthropic(
-    base_url="https://api.bitrouter.ai",   # no /v1
-    api_key="brk_...",
-)
-client.messages.create(
-    model="anthropic/claude-sonnet-4.5",
-    max_tokens=256,
-    messages=[{"role": "user", "content": "hi"}],
-)
+## Use hosted inference through a local gateway
+
+Supply `BITROUTER_API_KEY` in the **gateway process** environment to enable
+the built-in hosted `bitrouter` provider in zero-config mode. Alternatively,
+configure an env-interpolated credential:
+
+```yaml
+providers:
+  bitrouter:
+    api_key: ${HOSTED_BITROUTER_KEY}
+    auto_discover: true
 ```
 
-Choose a model ID returned by `GET /v1/models` for the selected account and
-deployment. The examples illustrate the two SDK request shapes.
+The built-in provider supplies the hosted endpoint defaults. Model discovery
+determines the usable catalog; a registry entry alone is not proof of hosted
+availability. Inspect `bitrouter providers list` and `bitrouter models`.
+`bitrouter:<catalog-model-id>` pins a **local** request to the hosted provider;
+an unpinned catalog ID lets normal local route selection choose among configured
+providers. Direct-provider keys and subscription providers can coexist with it.
+Gateway-local `policy`, `requests`, `key` and `tenancy` commands remain available.
 
-### Operate the key
+## Existing saved account credentials
 
-- **Rotation / revocation:** Dashboard → API Keys → revoke the relevant key, then update every client that used it.
-- **Billing:** usage is settled against the account's prepaid credit balance. Top up through Stripe checkout in the console.
-- **Capacity:** top up before running large batches so available credit does not block a request.
+The gateway still reads `account-credentials.json` from its platform data
+directory. The resolution order is:
 
-## C. Headless CLI (`bitrouter cloud login`) — recommended for terminal-first users
+1. Nonempty `XDG_DATA_HOME`: `$XDG_DATA_HOME/bitrouter/account-credentials.json`.
+2. On Windows, nonempty `LOCALAPPDATA`:
+   `%LOCALAPPDATA%\bitrouter\data\account-credentials.json`.
+3. Otherwise, nonempty `HOME`:
+   `$HOME/.local/share/bitrouter/account-credentials.json`.
 
-This is the seam between Local and Cloud, closed by `bitrouter cloud login` (see also `references/cli.md`).
+This includes macOS: without `XDG_DATA_HOME` it uses `~/.local/share/bitrouter`,
+not `~/Library/Application Support/bitrouter`. This is separate from gateway
+configuration and runtime state under `~/.bitrouter`. Refresh writes preserve
+owner-only credential-file permissions (mode 0600 on Unix).
 
-### Sign in
+Existing saved API-key and OAuth credentials, including legacy OAuth files,
+remain readable. A saved account file can still activate the hosted provider
+in zero-config mode without a new login step. For hosted inference, an explicit
+nonempty provider target key (from environment or configuration) wins and
+bypasses the saved account read and refresh. Without that key, the gateway uses
+the saved credential only for its bound origin. OAuth access tokens refresh
+near expiry (within 60 seconds); rotated credentials are durably retained before
+use, and identity/origin mismatches do not silently fall back to another account.
 
-```bash
-bitrouter cloud login
-# Open this URL in your browser:
-#   https://cloud.bitrouter.ai/oauth/device?user_code=ABCD-EFGH
-# Waiting for authorization (the code expires in 600s)…
-```
+Account-attributed telemetry remains separate from the inference key. When
+enabled, it can resolve and refresh the saved account bearer for an allowed
+exporter origin; an inference key does not replace the saved telemetry identity.
+The first-party telemetry origin has an explicit mapping to the hosted account
+origin. A custom exporter does not gain that credential automatically. Anonymous
+attribution does not read the account store; best-effort credential failures
+degrade telemetry attribution to anonymous.
 
-For CI or another non-interactive environment, store an existing BitRouter key without discovery or browser approval:
-
-```bash
-bitrouter cloud login --api-key "$BITROUTER_API_KEY"
-bitrouter cloud whoami
-```
-
-`--api-key` conflicts with `--client-id` and `--scope`. It accepts `--oauth-as` for a self-hosted origin. Both OAuth and API-key credentials use the same mode-0600 file; API keys are never printed. API-key logout removes only the local file.
-
-Mechanism: RFC 8628 device-authorization grant against the AS advertised at `https://api.bitrouter.ai/.well-known/oauth-authorization-server`. The CLI polls the token endpoint, exchanges the device code for an access + refresh token pair, and persists both to `$XDG_DATA_HOME/bitrouter/account-credentials.json` (mode 0600 on Unix). Every subsequent call auto-refreshes within 60 s of access-token expiry — sign in once per machine.
-
-Override the AS for a self-hosted deployment: `bitrouter cloud login --oauth-as https://my-self-hosted.example.com`.
-
-Sensitive scopes are off the default grant set — opt in at login time:
-
-```bash
-# To use `bitrouter cloud billing checkout`:
-bitrouter cloud login --scope "inference:invoke usage:read keys:read keys:write \
-                              billing:read billing:write \
-                              policy:read policy:write byok:read byok:write \
-                              namespace:read"
-```
-
-### Auto-enable for the local daemon
-
-When the credentials file is present, the local `bitrouter` daemon auto-adds the `bitrouter` provider to the in-memory zero-config providers map (see `apps/bitrouter/src/cloud/mod.rs::enable_in_zero_config`). Every model the account is entitled to becomes routable as `bitrouter:<model-id>` against `http://localhost:4356` — no `bitrouter.yaml` changes, no `BITROUTER_API_KEY` env var.
-
-Inference credential precedence is explicit: when a target carries a key populated from `BITROUTER_API_KEY` (or an explicit config/override), that key is authoritative and the daemon does not read, refresh, or send requests for the stored OAuth credential. The stored login is the inference fallback only when the target has no key. Management commands under `bitrouter cloud …` continue to use the stored account login independently; their identity does not override provider inference auth.
-
-```python
-client = OpenAI(base_url="http://localhost:4356/v1", api_key="unused")
-client.chat.completions.create(
-    model="bitrouter:openai/gpt-5.6-sol",  # pin the signed-in hosted provider
-    messages=[{"role": "user", "content": "hi"}],
-)
-```
-
-`bitrouter:<catalog-model-id>` pins a local request to the signed-in hosted
-provider. Use the unpinned catalog ID, such as `openai/gpt-5.6-sol`, when the
-normal local route-selection order should choose among all configured providers.
-
-Cloud and BYOK coexist — providers with `${PROVIDER_API_KEY}` in the environment stay configured alongside the cloud provider.
-
-### Manage the account from the terminal
-
-After sign-in, typed `bitrouter cloud …` subcommands cover common management operations:
-
-```bash
-bitrouter cloud whoami                 # cloud base URL + local subject/scope
-bitrouter cloud usage                  # last 30 days of spend (micro-USD)
-bitrouter cloud keys list              # provisioned brk_… API keys
-bitrouter cloud keys mint --name laptop --scope "policy:read"
-bitrouter cloud billing balance        # credit balance
-bitrouter cloud policy list            # account-bound policies
-bitrouter cloud byok list              # BYOK provider keys
-```
-
-Every typed leaf accepts `--json` for raw response output. Use `bitrouter cloud api <relative-endpoint>` for the rest of the Cloud `/v1/*` API surface, including public provider and usage discovery, settlement receipts, routing presets, OAuth clients, billing ledgers, checkout status, namespace lifecycle, and other account endpoints. See `references/cli.md` for the full subcommand index.
-
-### Call Cloud APIs directly
-
-The same stored credential drives a `gh api`-style raw client; the local daemon is not involved:
-
-```bash
-bitrouter cloud api /v1/models
-bitrouter cloud api /v1/chat/completions --input request.json
-bitrouter cloud api /v1/responses -f model=openai/gpt-5 -F stream=true
-```
-
-Use `-X` for the method, repeated `-H` headers, `-f` string fields, `-F` typed/nested fields, and `--input FILE|-` for exact body bytes. `--include`, `--silent`, and `--verbose` control output. Non-TTY/SSE bytes stream unchanged. Endpoints must be relative to the login origin and redirects are never followed.
-
-### Sign out
-
-```bash
-bitrouter cloud logout
-```
-
-Runs an RFC 7009 best-effort revoke at the AS, then deletes the local credentials file. Idempotent — re-running with no credentials present is a no-op.
-
-## What Cloud does for the user that Local doesn't
-
-- **No provider keys to manage.** One `brk_*` instead of `OPENAI_API_KEY` + `ANTHROPIC_API_KEY` + `GEMINI_API_KEY` + …
-- **One bill.** A prepaid account balance with centralized billing instead of reconciling upstream invoices.
-- **Managed catalog.** Discover the hosted model catalog with `GET /v1/models`
-  and provider metadata with `GET /v1/providers`. Availability and permissions
-  are checked for each request.
-- **No daemon to keep alive.** No `bitrouter status`, no `~/.bitrouter/`, no log rotation.
-
-## What Local does for the user that Cloud doesn't
-
-- **Gateway ownership.** Run the gateway and keep its configuration and usage
-  history on your own host. Remote model providers still receive requests
-  routed to them.
-- **Custom providers.** Configure Ollama, Azure OpenAI deployments or internal
-  endpoints on a self-managed gateway. Hosted BYOK operates within its supported
-  provider catalog; it does not accept arbitrary local endpoints.
-- **MCP and local agents.** Configure upstream `mcp_servers:` on your gateway.
-  BRO runs ACP adapters and workspace tools separately; the gateway does not
-  load an `agents:` block from `bitrouter.yaml`.
-- **Direct upstream billing.** A self-managed gateway uses your provider accounts.
-  Hosted usage and BYOK follow the service's pricing and billing terms.
-
-## Switching between Local and Cloud
-
-Set the base URL and credential for the selected gateway, then choose a model
-from that gateway's catalog. A local named router or provider pin is not a
-hosted model ID:
-
-```python
-# Local
-client = OpenAI(base_url="http://localhost:4356/v1", api_key="unused")
-
-# Cloud
-client = OpenAI(base_url="https://api.bitrouter.ai/v1", api_key="brk_...")
-
-# both:
-client.chat.completions.create(model="openai/gpt-4o", messages=[...])
-```
-
-A user can run both side-by-side with different base URLs in different environments.
-Self-managed development still needs network access when using remote providers.
+If refresh fails, inspect connectivity and the selected origin without printing
+tokens. Acquire a new API key outside OSS and supply it through the supported
+environment/config path. There is no `providers login/logout bitrouter` alias,
+`init --cloud-login`/`init --api-key`, or interactive Cloud sign-in step.

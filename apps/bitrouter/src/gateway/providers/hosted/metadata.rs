@@ -4,10 +4,9 @@
 //!
 //! Given an AS base URL `<issuer>`, the metadata document is fetched
 //! from `<issuer>/.well-known/oauth-authorization-server` and JSON-decoded
-//! into [`crate::gateway::providers::hosted::metadata::AsMetadata`]. Only the fields the device-flow client actually
-//! needs (`device_authorization_endpoint`, `token_endpoint`,
-//! `revocation_endpoint`) are extracted; everything else is silently
-//! ignored so an AS adding new fields doesn't break this client.
+//! into [`AsMetadata`]. The gateway uses `token_endpoint` for refresh and
+//! retains validation of advertised device and revocation endpoints for
+//! compatibility with existing hosted metadata. Unknown fields are ignored.
 
 use crate::gateway::model::error::{ModelError, Result};
 use crate::gateway::providers::auth::oauth::require_secure_endpoint;
@@ -15,11 +14,8 @@ use serde::Deserialize;
 
 /// The slice of RFC 8414 metadata bitrouter consumes.
 ///
-/// `device_authorization_endpoint` (RFC 8628 §4) is the only endpoint
-/// the device flow strictly requires alongside `token_endpoint` (RFC
-/// 6749 §3.2). `revocation_endpoint` (RFC 7009 §3) is best-effort — when
-/// the AS doesn't advertise one, `bitrouter cloud logout` skips the
-/// network call and just deletes the local file.
+/// This retains the existing metadata validation contract. Account login and
+/// revocation are not gateway CLI operations; refresh uses `token_endpoint`.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct AsMetadata {
     /// REQUIRED by RFC 8414 §2 — the authorization server's issuer

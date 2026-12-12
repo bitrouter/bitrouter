@@ -326,6 +326,111 @@ async fn native_help_exposes_shared_inputs_and_scoped_target_flags() -> Result<(
 }
 
 #[tokio::test]
+async fn oss_cli_rejects_cloud_root_and_exclusive_aliases_without_touching_credentials()
+-> Result<()> {
+    let home = home()?;
+    let account_path = home.path().join("bitrouter/account-credentials.json");
+    let account = std::fs::read(&account_path)?;
+    let config = std::fs::read(home.path().join("bitrouter.yaml"))?;
+    let server = MockServer::start().await;
+    for leaf in [
+        "login",
+        "logout",
+        "whoami",
+        "api",
+        "namespace",
+        "keys",
+        "usage",
+        "requests",
+        "billing",
+        "policy",
+        "budget",
+        "preset",
+        "byok",
+    ] {
+        let output = run(home.path(), &["cloud", leaf], &server.uri(), None).await?;
+        ensure!(!output.status.success(), "cloud {leaf}: {output:?}");
+        ensure!(output.stdout.is_empty(), "{output:?}");
+        ensure!(
+            std::str::from_utf8(&output.stderr)?.contains("unrecognized subcommand 'cloud'"),
+            "{output:?}"
+        );
+    }
+    for args in [
+        vec!["login"],
+        vec!["logout"],
+        vec!["whoami"],
+        vec!["api", "/v1/models"],
+        vec!["namespace", "list"],
+        vec!["keys", "list"],
+        vec!["usage"],
+        vec!["billing"],
+        vec!["budget", "list"],
+        vec!["preset", "list"],
+        vec!["byok", "list"],
+        vec!["providers", "login", "bitrouter"],
+        vec!["providers", "login", "bitrouter", "--key-stdin"],
+        vec![
+            "providers",
+            "login",
+            "bitrouter",
+            "--api-key",
+            "brk_private.fixture",
+        ],
+        vec!["providers", "logout", "bitrouter"],
+        vec!["init", "--yes", "--cloud-login"],
+        vec!["init", "--yes", "--api-key", "brk_private.fixture"],
+        vec![
+            "init",
+            "--yes",
+            "--reset",
+            "--provider",
+            "bitrouter",
+            "--provider-api-key",
+            "brk_private.fixture",
+        ],
+    ] {
+        let output = run(home.path(), &args, &server.uri(), None).await?;
+        ensure!(!output.status.success(), "{args:?}: {output:?}");
+        let diagnostic = format!(
+            "{}{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+        ensure!(
+            !diagnostic.contains("brk_private.fixture"),
+            "{args:?}: {output:?}"
+        );
+        ensure!(std::fs::read(&account_path)? == account);
+        ensure!(std::fs::read(home.path().join("bitrouter.yaml"))? == config);
+    }
+    for args in [
+        vec!["--help"],
+        vec!["init", "--help"],
+        vec!["providers", "login", "--help"],
+    ] {
+        let output = run(home.path(), &args, &server.uri(), None).await?;
+        ensure!(output.status.success(), "{output:?}");
+        let help = std::str::from_utf8(&output.stdout)?;
+        ensure!(!help.contains("cloud login") && !help.contains("--cloud-login"));
+        ensure!(
+            !help
+                .lines()
+                .any(|line| line.trim_start().starts_with("cloud "))
+        );
+    }
+    ensure!(
+        server
+            .received_requests()
+            .await
+            .context("requests")?
+            .is_empty(),
+        "rejected CLI workflows must not discover, authenticate or contact an API"
+    );
+    Ok(())
+}
+
+#[tokio::test]
 async fn native_bodies_use_stdin_or_files_without_merging_or_file_expansion() -> Result<()> {
     let home = home()?;
     for protocol in ["responses", "messages", "chat"] {
