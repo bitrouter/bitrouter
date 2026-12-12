@@ -58,7 +58,7 @@ and activates a policy revision explicitly.
 
 ## Integrates with your agent stack
 
-- **Model APIs** — OpenAI Chat Completions and Responses, and Anthropic Messages, with cross-protocol routing. Metered Gemini uses Google's OpenAI-compatible Chat endpoint.
+- **Model APIs** — OpenAI Chat Completions and Responses, and Anthropic Messages, with cross-protocol routing. Call them directly with `bitrouter responses create`, `bitrouter messages create` or `bitrouter chat completions create`. Metered Gemini uses Google's OpenAI-compatible Chat endpoint.
 - **Tools** — configure upstream MCP servers through `bitrouter mcp`. Server tools run only on routes configured to expose them.
 - **Local agents** — install BRO to run a headless native task or prompt a supported external ACP adapter. BRO uses a gateway endpoint and a client credential. It owns workspace tool approvals and local thread history.
 
@@ -105,6 +105,23 @@ bitrouter serve
 
 The gateway listens on `127.0.0.1:4356` by default. A client on another machine
 needs a reachable gateway endpoint and an authorized client credential.
+
+Call an already running gateway using the same executable:
+
+```sh
+export BITROUTER_ENDPOINT=http://127.0.0.1:4356
+# Set BITROUTER_API_KEY to the gateway client credential when required.
+bitrouter responses create --model provider/model --input 'Hello'
+bitrouter messages create --model provider/model --input 'Hello' --max-tokens 128
+bitrouter chat completions create --model provider/model --input 'Hello' --stream
+```
+
+These commands use the shared `bitrouter-cli` library. They do not load local
+gateway configuration, use a Cloud login, or start a daemon. JSON is the default;
+streaming emits JSONL. See [native inference inputs and output](skills/bitrouter/references/cli.md#native-inference-client)
+for full JSON bodies, text output and explicit endpoint selection.
+
+The existing BRO local harness remains separate:
 
 ```sh
 export BITROUTER_ENDPOINT=http://127.0.0.1:4356

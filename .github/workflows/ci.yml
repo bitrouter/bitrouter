@@ -295,6 +295,7 @@ jobs:
         - os: macos-latest
           filter: test(=tests::daemon::status_route_and_stop_roundtrip_over_the_control_socket) | test(=tests::daemon::concurrent_clients_are_all_served) | test(=tests::daemon::socket_file_has_owner_only_permissions)
             | test(=tests::host_lifecycle::sigterm_control_error_drains_inflight_inference_before_nonzero_exit) | binary(=mcp_config_pty) | test(/^tests::onboarding_pty::/)
+            | binary(=native_cli)
         - os: windows-latest
           filter: test(=tenancy::ownership::unsupported_claim_tests::native_recovery_connector_refuses_before_creating_non_unix_authority)
             | test(=providers::cli_install::tests::install_command_is_the_official_native_installer) | test(=paths::tests::replacing_private_file_overwrites_existing_destination_on_windows)
@@ -305,6 +306,7 @@ jobs:
             | test(=policy_source::files_tests::current_source_history_cas_and_exact_rollback)
             | test(=db::tests::relative_sqlite_urls_anchor_to_config_home_and_preserve_queries)
             | (binary(=invocation) & test(=gateway_help_and_status_use_the_service_identity))
+            | binary(=native_cli)
     env:
       BITROUTER_BUILD_REVISION: ${{ github.sha }}
     steps:

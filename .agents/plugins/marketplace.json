@@ -4,7 +4,7 @@
   "plugins": [
     {
       "name": "bitrouter",
-      "description": "Configure the BitRouter gateway for providers, model routing, daemon operations and upstream MCP. Use the separate BRO CLI for local skills, workspace approvals and native or ACP tasks. Read the bundled skill for commands and permissions.",
+      "description": "Configure the BitRouter gateway for providers, model routing, daemon operations and upstream MCP, or call its native inference APIs. Use the separate BRO CLI for local skills, workspace approvals and native or ACP tasks. Read the bundled skill for commands and permissions.",
       "source": "."
     }
   ]
