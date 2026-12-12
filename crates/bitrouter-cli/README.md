@@ -65,6 +65,8 @@ root and an extra `fixture-info` command. It explicitly adopts
 `BITROUTER_ENDPOINT` and `BITROUTER_API_KEY` as injected defaults, with no
 endpoint fallback. These variables are the fixture's host policy, not library
 global state. Its manifest depends only on this crate, Clap and Tokio.
+The local crate dependency is path-only; the fixture's separate committed
+lockfile pins its resolved version and is refreshed when preparing a release.
 
 ```sh
 cargo run --locked --manifest-path crates/bitrouter-cli/tests/consumer/Cargo.toml \

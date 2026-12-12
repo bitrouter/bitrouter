@@ -13,6 +13,8 @@ name = "consumer-fixture"
 path = "src/main.rs"
 
 [dependencies]
-bitrouter-cli = { path = "../..", version = "=1.0.0-beta.3", default-features = false }
+# The committed lockfile pins this checkout's version; a second version pin
+# would reject the next release before its lockfile can be synchronized.
+bitrouter-cli = { path = "../..", default-features = false }
 clap = { version = "4", features = ["derive"] }
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }

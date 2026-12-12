@@ -27,6 +27,10 @@ git_tag_name = "v{{ version }}"     # Customize the git tag name (e.g. v1.0.0 in
 git_release_name = "v{{ version }}" # Match the tag name for the GitHub release title
 git_tag_enable = true                # Enable git tags for this package
 git_release_enable = true            # Enable git releases for this package
+# Release uploads verified assets before publishing the draft.
+# https://release-plz.dev/docs/config#the-git_release_draft-field
+git_release_draft = true
+git_release_type = "auto"             # Derive prerelease status from SemVer
 
 [changelog]
 header = """# Changelog

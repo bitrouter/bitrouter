@@ -70,6 +70,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Select downstream Messages thinking and Responses storage presentation from the
   actual serving target, including fallback and tenant streaming. Stateless
   Responses output does not publish a usable provider-continuation mapping.
+- Keep GitHub releases in draft until verified distribution assets are uploaded,
+  and classify prereleases from their SemVer version.
+- Synchronize the independent SDK and CLI consumer lockfiles alongside the
+  generated configuration schema when preparing a release PR, including
+  lockfile-only changes. Local fixture dependencies use path-only requirements
+  so a stale manifest version cannot block the next release.
+- Test both independent consumers with their committed lockfiles in the required
+  release PR packaging job, before any release tag or publication.
 
 ### Removed
 
