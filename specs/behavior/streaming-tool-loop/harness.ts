@@ -825,6 +825,10 @@ function cleanEnvironment(home: string): NodeJS.ProcessEnv {
 const LIVE_MODEL = "deepseek-flash";
 const LIVE_INPUT = "live-input.txt";
 
+export function livePiModel(maxTokens: number) {
+  return { id: LIVE_MODEL, name: "DeepSeek Flash", maxTokens };
+}
+
 export class LiveBehaviorRun {
   private constructor(
     readonly root: string,
@@ -879,7 +883,7 @@ export class LiveBehaviorRun {
                     ? "openai-responses"
                     : "anthropic-messages",
                 apiKey: serving.key,
-                models: [{ id: LIVE_MODEL, name: "DeepSeek Flash" }],
+                models: [livePiModel(provider.limits.maxOutputTokens)],
               },
             },
           },

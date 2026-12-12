@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { LiveLedger, readLiveLimits, type LiveLimits } from "./live-budget";
 import { prepareLiveRequest, startLiveProvider, summarizeResponse } from "./live-provider";
+import { livePiModel } from "./harness";
 
 const roots: string[] = [];
 const providers: Awaited<ReturnType<typeof startLiveProvider>>[] = [];
@@ -31,6 +32,25 @@ async function setup(
   providers.push(provider);
   return { provider, ledger, limits };
 }
+
+test.each([256, 4096])("Pi explicitly requests the approved %i-token output cap", async (maxOutputTokens) => {
+  const { limits } = await setup("messages", async () => new Response(), { maxOutputTokens });
+  const model = JSON.parse(JSON.stringify(livePiModel(limits.maxOutputTokens)));
+  expect(model).toEqual({ id: "deepseek-flash", name: "DeepSeek Flash", maxTokens: maxOutputTokens });
+  for (const [protocol, field, body] of [
+    ["messages", "max_tokens", { messages: [] }],
+    ["responses", "max_output_tokens", { input: [], store: false }],
+  ] as const) {
+    const prepared = prepareLiveRequest(protocol, {
+      model: model.id, ...body, [field]: model.maxTokens,
+    }, limits);
+    expect(prepared.reservation.outputTokens).toBe(maxOutputTokens);
+    expect(prepared.reservation.capApplied).toBe(false);
+    expect(() => prepareLiveRequest(protocol, {
+      model: model.id, ...body, [field]: maxOutputTokens + 1,
+    }, limits)).toThrow("output_cap");
+  }
+});
 
 test("protocol caps are explicit, bounded and recorded; an omitted cap is a visible test policy", async () => {
   const { limits } = await setup("chat_completions", async () => new Response());

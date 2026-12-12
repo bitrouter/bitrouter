@@ -77,6 +77,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Set the Pi live-test model's output cap from the approved per-request budget,
+  without relaxing provider-boundary rejection of excessive client requests.
 - Refresh the independently resolved packaged SDK consumer lockfile and generate
   fresh canonicalization test keys instead of embedding a cryptographic constant.
 - Preserve DeepSeek flat file blocks, image detail and newly supported tool-media

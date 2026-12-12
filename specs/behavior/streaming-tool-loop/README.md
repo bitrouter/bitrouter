@@ -138,6 +138,13 @@ Client/library retry attempts cannot obtain another paid upstream attempt.
 The live runner also stops test execution after its first failure; remaining
 cases are unverified, not implicitly successful.
 
+The Pi live fixture explicitly sets its model's `maxTokens` to the approved
+per-request output allowance, instead of inheriting Pi's larger default. This
+is fixture configuration, not a provider-side rewrite of an excessive client
+request. The provider boundary still rejects every explicit cap above the
+allowance. [Offline cap regressions](live-provider.test.ts) cover both
+Messages and Responses without paid calls.
+
 **These are resource limits, not a hard monetary cap.** Input, reasoning,
 provider tariffs and potentially continued work after disconnect still matter.
 Use a dedicated low-balance account or provider-enforced spend controls where
