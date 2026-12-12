@@ -36,7 +36,7 @@ test("CI selection covers both sides of product moves and falls back on an unkno
   });
 });
 test("website and GitHub guides select the site check without selecting Rust products", () => {
-  const paths = ["website/src/pages/index.astro", "docs/quickstart.md"];
+  const paths = ["website/src/pages/index.astro", "docs/quickstart.md", ".github/workflows/pages.yml"];
   expect(selection(paths)).toEqual({
     bro: false, gateway: false, shared: false, registry: false,
     website: true, "cargo-args": "",

@@ -26,7 +26,7 @@ export function selection(paths: string[] | null) {
     registry = paths === null,
     website = paths === null;
   for (const path of paths ?? []) {
-    if (/^(?:website|docs)\//.test(path)) {
+    if (/^(?:website|docs)\//.test(path) || path === ".github/workflows/pages.yml") {
       website = true;
       continue;
     }
