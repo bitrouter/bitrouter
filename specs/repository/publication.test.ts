@@ -76,3 +76,16 @@ test("a symlink into a sibling documentation checkout fails even when Git skips 
   tree.matchingText = () => [];
   expect(checkPublication(tree, site)).toHaveLength(1);
 });
+
+test("the in-repository website can publish its own URLs without becoming a product input", () => {
+  expect(check({
+    "website/astro.config.mjs": 'site: "https://product.example"',
+    "website/src/pages/index.astro": '<a href="https://product.example">Labs</a>',
+  })).toEqual([]);
+  expect(check({
+    "website/src/data.ts": 'fetch("https://product.example/catalog")',
+  })).toHaveLength(1);
+  expect(check({
+    "website/package.json": '{"dependencies":{"old":"github:example/product-handbook"}}',
+  })).toHaveLength(1);
+});

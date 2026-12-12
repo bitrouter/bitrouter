@@ -45,7 +45,16 @@ the listen port (`127.0.0.1:4356`), env var names (`GEMINI_API_KEY`, not
 
 ## Documentation
 
-This repository is the source of truth for OSS behavior. Update the owning [specification](specs/README.md), implementation, verification and shipped skill in the same change when their contracts change. Follow the [admission rules](specs/repository/README.md). The public documentation site derives its guides from released revisions.
+This repository is the source of truth for OSS behavior. Update the owning [specification](specs/README.md), implementation, verification, user guides in `docs/` and shipped skill in the same change when their contracts change. Follow the [admission rules](specs/repository/README.md). User guides are plain Markdown read on GitHub; do not introduce MDX or a hosted documentation renderer.
+
+`website/` owns the BitRouter Labs website, not a commercial product portal.
+Keep it static, text-first and English-only, using Astro and CSS without React,
+Fumadocs, analytics, account flows, inference calls or documentation MCP.
+SpareInference is the separate commercial product. Preserve `llms.txt` and
+explicit legacy documentation redirects. Do not republish commercial pricing or
+legal terms as Labs policies. Run `bun run test:website` after website changes;
+inspect desktop/mobile rendering for layout changes. Builds default to noindex.
+Deployment, domain changes and retiring the former site require separate approval.
 
 For registry changes, edit the inputs in `registry/`, run `cargo run -p dist-helper -- registry build`, commit the generated catalog, and verify it with `cargo run -p dist-helper -- check`. Record release-facing changes in the changelog.
 

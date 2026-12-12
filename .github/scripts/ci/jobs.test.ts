@@ -31,8 +31,19 @@ test("CI selection covers both sides of product moves and falls back on an unkno
     gateway: true,
     shared: true,
     registry: true,
+    website: true,
     "cargo-args": "--workspace",
   });
+});
+test("website and GitHub guides select the site check without selecting Rust products", () => {
+  const paths = ["website/src/pages/index.astro", "docs/quickstart.md"];
+  expect(selection(paths)).toEqual({
+    bro: false, gateway: false, shared: false, registry: false,
+    website: true, "cargo-args": "",
+  });
+  expect(rustChecks(paths, () => {
+    throw new Error("Website-only changes must not need Cargo metadata");
+  })).toEqual({ crates: [], gatewayBuild: false });
 });
 test("a skip is allowed only for unselected jobs and a cancelled job fails the aggregate", () => {
   const success = { result: "success" },
@@ -42,6 +53,7 @@ test("a skip is allowed only for unselected jobs and a cancelled job fails the a
     bro: "false",
     shared: "false",
     registry: "false",
+    website: "false",
     "check-crates": "[]",
     "gateway-build": "false",
   };
@@ -60,6 +72,10 @@ test("a skip is allowed only for unselected jobs and a cancelled job fails the a
   ).toThrow("dist");
   outputs.registry = "true";
   expect(() => checkResults(needs)).toThrow("dist");
+  outputs.registry = "false";
+  outputs.website = "true";
+  expect(() => checkResults(needs)).toThrow("website");
+  expect(() => checkResults({ ...needs, website: success })).not.toThrow();
 });
 
 test("Cargo selects owners, including renamed files and shared workspace inputs", () => {
@@ -92,7 +108,7 @@ test("Cargo selects owners, including renamed files and shared workspace inputs"
 test("only selected Cargo gates may skip on ordinary and release PRs", () => {
   const success = { result: "success" }, skipped = { result: "skipped" };
   const docs = {
-    bro: "false", gateway: "false", shared: "false", registry: "false",
+    bro: "false", gateway: "false", shared: "false", registry: "false", website: "false",
     "check-crates": "[]", "gateway-build": "false",
   };
   const needs = {

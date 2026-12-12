@@ -23,8 +23,15 @@ export function selection(paths: string[] | null) {
   let bro = false,
     gateway = false,
     shared = paths === null,
-    registry = paths === null;
+    registry = paths === null,
+    website = paths === null;
   for (const path of paths ?? []) {
+    if (/^(?:website|docs)\//.test(path)) {
+      website = true;
+      continue;
+    }
+    if (["package.json", "bun.lock", ".github/workflows/ci.yml"].includes(path))
+      website = true;
     if (path.startsWith("apps/bro/registry-dist/")) {
       bro = registry = true;
     } else if (path.startsWith("apps/bitrouter/registry-dist/")) {
@@ -53,7 +60,7 @@ export function selection(paths: string[] | null) {
         ...(bro ? ["-p", "bitrouter-bro"] : []),
         ...(gateway ? ["-p", "bitrouter"] : []),
       ];
-  return { bro, gateway, shared, registry, "cargo-args": packages.join(" ") };
+  return { bro, gateway, shared, registry, website, "cargo-args": packages.join(" ") };
 }
 
 function select() {
@@ -83,7 +90,7 @@ function selectedJobs(changes?: Result) {
   const paths = changes?.outputs;
   if (
     !paths ||
-    !["bro", "gateway", "shared", "registry", "gateway-build"].every((k) =>
+    !["bro", "gateway", "shared", "registry", "website", "gateway-build"].every((k) =>
       ["true", "false"].includes(paths[k]),
     )
   )
@@ -91,6 +98,7 @@ function selectedJobs(changes?: Result) {
   const crates = JSON.parse(paths["check-crates"]);
   if (!Array.isArray(crates)) throw new Error("Invalid Cargo check selection");
   const required = ["changes", "fmt", "agent-plugin"];
+  if (paths.website === "true") required.push("website");
   if (crates.length) required.push("check-crates");
   if (paths["gateway-build"] === "true") required.push("build-gateway-features");
   if (paths.bro === "true" || paths.gateway === "true")

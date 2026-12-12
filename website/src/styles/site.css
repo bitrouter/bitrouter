@@ -1,0 +1,65 @@
+:root {
+  color-scheme: light dark;
+  --panel: light-dark(#dedfdc, #242625);
+  --ink: light-dark(#222522, #e1e3df);
+  --secondary: light-dark(#515650, #afb4ae);
+  --signal: light-dark(#e34b15, #ff7842);
+  font: 100%/1.45 "Helvetica Neue", Helvetica, Arial, sans-serif;
+  color: var(--ink);
+  background: var(--panel);
+}
+* { box-sizing: border-box; }
+body, h1, h2, p, ul { margin: 0; }
+.page { --indent: 24%; max-width: 90rem; margin: auto; padding-inline: clamp(1rem, 4vw, 4rem); }
+a { color: inherit; text-underline-offset: .22em; }
+a:hover { text-decoration-thickness: 2px; }
+a:focus-visible { outline: 2px solid currentColor; outline-offset: 4px; }
+.masthead, footer, nav, footer div, article ul { display: flex; align-items: baseline; gap: 1rem; flex-wrap: wrap; }
+.masthead, footer { justify-content: space-between; padding-block: 1.5rem; font-size: .875rem; }
+.wordmark { font-weight: 600; letter-spacing: -.035em; text-decoration: none; }
+.mission { margin-block: clamp(3rem, 7vw, 7rem) clamp(2.5rem, 5vw, 5rem); }
+.mission h1 {
+  margin: 0 0 clamp(2rem, 4vw, 4rem);
+  font-size: clamp(2rem, 13vw, 12rem);
+  font-weight: 500;
+  letter-spacing: -.061em;
+  line-height: .91;
+}
+.mission h1 span { display: block; margin-inline-start: var(--indent); }
+.mission p { margin: .75em 0 0 var(--indent); max-width: 47ch; font-size: clamp(1.1rem, 2vw, 1.55rem); }
+.projects { display: grid; gap: 1.5rem; }
+article h2 { margin-bottom: .4rem; }
+h2 { font-size: 1.12rem; font-weight: 700; letter-spacing: -.035em; }
+article p { max-width: 53ch; }
+article ul { list-style: none; padding: 0; margin-top: .75rem; font-size: .875rem; }
+nav, footer, article ul { color: var(--secondary); font: .78rem/1.45 ui-monospace, Menlo, Consolas, monospace; }
+footer { margin-top: 2rem; }
+.skip-link { position: absolute; top: -5rem; background: var(--panel); }
+.skip-link:focus { top: .5rem; }
+.not-found { padding-block: 4rem; }
+.not-found p { margin-block: 1rem; }
+@media (max-width: 38rem) { .page { --indent: 8%; } article div { margin-inline-start: var(--indent); } }
+
+/* A registration strip connects the wordmark's axis to the body-copy axis. */
+
+.register { width: var(--indent); height: .65rem; position: relative; margin-bottom: 1rem;
+  background: repeating-linear-gradient(to right, var(--secondary) 0 1px, transparent 1px .55rem) left bottom / 100% .25rem no-repeat; }
+.register i { position: absolute; inset: 0 0 0 auto; width: .32rem; background: var(--signal); }
+article li a { display: inline-block; padding: .23rem .55rem; border: 1px solid currentColor; border-radius: 2px; text-decoration: none; font-size: inherit; font-weight: 500; }
+article ul { gap: .45rem; }
+article li a:is(:hover, :focus-visible) { color: var(--panel); background: var(--ink); border-color: var(--ink); }
+@media (prefers-reduced-motion: no-preference) {
+  .register i { animation: register-align 450ms cubic-bezier(.2,.75,.25,1) both; }
+  article li a:active { transform: translateY(1px); }
+}
+@keyframes register-align { from { transform: translateX(-1.1rem); } to { transform: translateX(0); } }
+
+/* Scale the poster to laptop height without clipping text at higher zoom. */
+@media (min-width: 48rem) {
+  .projects { grid-template-columns: 1.2fr 1fr; column-gap: clamp(2rem, 6vw, 6rem); }
+  .masthead, footer { padding-block: .85rem; }
+  .mission { margin-block: clamp(.75rem, 2vh, 2rem) clamp(1rem, 3vh, 2.5rem); }
+  .mission h1 { font-size: min(12vw, 14vh, 10rem); margin-bottom: clamp(.8rem, 2vh, 2rem); }
+  .mission p { font-size: clamp(1rem, 2.4vh, 1.3rem); max-width: 65ch; margin-top: .45em; }
+  footer { margin-top: 1rem; }
+}

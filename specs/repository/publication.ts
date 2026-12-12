@@ -66,6 +66,14 @@ export function checkPublication(tree: Tree, site = publication): string[] {
       continue;
     }
     if (!content.match(locator)) continue;
+    // The local static publisher can name its own output origin. Network reads
+    // remain inputs, and the old checkout/credential prohibition above still applies.
+    if (
+      path.startsWith("website/") &&
+      !tree.symlinks.has(path) &&
+      !/\bfetch\s*\(|\b(?:curl|wget)\s/.test(content)
+    )
+      continue;
     const catalog = isCatalog(path);
     const manifest =
       /^(?:\.claude-plugin|\.codex-plugin|\.agents\/plugins)\/[^/]+\.json$/.test(

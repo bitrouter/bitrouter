@@ -1,0 +1,14 @@
+---
+import Page from "../layouts/Page.astro";
+import { labs } from "../site";
+---
+<Page noindex title="Page not found — BitRouter Labs" description="Find BitRouter Labs and the BitRouter user guides.">
+  <section class="not-found">
+    <p class="eyebrow">404</p>
+    <h1>Page not found.</h1>
+    <p>This is the BitRouter Labs website. BitRouter documentation is read on GitHub.</p>
+    <p><a href={labs.documentation}>Read the BitRouter documentation ↗</a></p>
+    <p><a href={labs.commercial}>Looking for our commercial product? Visit SpareInference ↗</a></p>
+    <a href="/">Back to BitRouter Labs</a>
+  </section>
+</Page>
