@@ -825,8 +825,13 @@ function cleanEnvironment(home: string): NodeJS.ProcessEnv {
 const LIVE_MODEL = "deepseek-flash";
 const LIVE_INPUT = "live-input.txt";
 
-export function livePiModel(maxTokens: number) {
-  return { id: LIVE_MODEL, name: "DeepSeek Flash", maxTokens };
+export function livePiModel(maxTokens: number, protocol: Protocol) {
+  return {
+    id: LIVE_MODEL, name: "DeepSeek Flash", maxTokens,
+    // Pi's reasoning:false only marks model capabilities; it does not send a
+    // Responses reasoning policy. This fixture explicitly tests thinking off.
+    ...(protocol === "responses" ? { samplingParams: { reasoning: { effort: "none" } } } : {}),
+  };
 }
 
 export class LiveBehaviorRun {
@@ -883,7 +888,7 @@ export class LiveBehaviorRun {
                     ? "openai-responses"
                     : "anthropic-messages",
                 apiKey: serving.key,
-                models: [livePiModel(provider.limits.maxOutputTokens)],
+                models: [livePiModel(provider.limits.maxOutputTokens, inbound)],
               },
             },
           },

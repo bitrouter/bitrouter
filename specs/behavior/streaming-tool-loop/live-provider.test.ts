@@ -35,12 +35,14 @@ async function setup(
 
 test.each([256, 4096])("Pi explicitly requests the approved %i-token output cap", async (maxOutputTokens) => {
   const { limits } = await setup("messages", async () => new Response(), { maxOutputTokens });
-  const model = JSON.parse(JSON.stringify(livePiModel(limits.maxOutputTokens)));
-  expect(model).toEqual({ id: "deepseek-flash", name: "DeepSeek Flash", maxTokens: maxOutputTokens });
   for (const [protocol, field, body] of [
     ["messages", "max_tokens", { messages: [] }],
     ["responses", "max_output_tokens", { input: [], store: false }],
   ] as const) {
+    const model = JSON.parse(JSON.stringify(livePiModel(limits.maxOutputTokens, protocol)));
+    expect(model).toMatchObject({ id: "deepseek-flash", name: "DeepSeek Flash", maxTokens: maxOutputTokens });
+    if (protocol === "messages") expect(model.samplingParams).toBeUndefined();
+    else expect(model.samplingParams).toEqual({ reasoning: { effort: "none" } });
     const prepared = prepareLiveRequest(protocol, {
       model: model.id, ...body, [field]: model.maxTokens,
     }, limits);

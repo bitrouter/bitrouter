@@ -79,6 +79,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Set the Pi live-test model's output cap from the approved per-request budget,
   without relaxing provider-boundary rejection of excessive client requests.
+- Explicitly disable thinking in Pi Responses live-test requests, including
+  tool followups; the client capability flag alone did not send that policy.
+  Unproven reasoning replay remains rejected rather than silently discarded.
 - Refresh the independently resolved packaged SDK consumer lockfile and generate
   fresh canonicalization test keys instead of embedding a cryptographic constant.
 - Preserve DeepSeek flat file blocks, image detail and newly supported tool-media
