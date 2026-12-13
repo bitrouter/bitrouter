@@ -2328,7 +2328,9 @@ fn render_content_block_with(c: &Content, dialect: MessagesDialect) -> Option<se
         // whole reply and re-attached as a `server_tool_use` ↔
         // `web_search_tool_result` pair by `render_response` (see
         // `render_web_search_result_blocks`). Skip here.
-        Content::Source { .. } => None,
+        // Native video is refused by request/output admission before this
+        // private block renderer can run; it has no Messages approximation.
+        Content::ResponsesVideo { .. } | Content::Source { .. } => None,
         // The Anthropic Messages wire has no tool-approval handshake: it carries
         // no `mcp_approval_request` / `mcp_approval_response` block. The AI SDK's
         // Anthropic converter likewise drops a `tool-approval-response` part
@@ -3635,6 +3637,9 @@ impl MessagesStreamEncoder {
     fn encode_part(&mut self, part: &StreamPart, frames: &mut Vec<SseFrame>) {
         self.ensure_started(frames);
         match part {
+            StreamPart::ResponsesOutputItemStart { .. } => {}
+            // The public encode boundary rejects semantic video, not framing.
+            StreamPart::ResponsesVideo { .. } => {}
             StreamPart::File { .. } => {
                 // Anthropic Messages streaming has no file-output content block;
                 // a generated file is surfaced only on the non-streaming path.

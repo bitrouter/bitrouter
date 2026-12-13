@@ -22,6 +22,7 @@ pub(crate) fn carries_provider_file(prompt: &Prompt) -> bool {
         .iter()
         .flat_map(|message| &message.content)
         .any(|content| match content {
+            Content::ResponsesVideo { video } => video.file_id().is_some(),
             Content::File {
                 data: DataContent::ProviderFile { .. },
                 ..
@@ -201,6 +202,92 @@ mod tests {
         ];
         pin_provider_file_route(&mut chain, Some(&ApiProtocol::ChatCompletions))?;
         assert_eq!(chain[0].account_label.as_deref(), Some("primary"));
+        Ok(())
+    }
+
+    #[test]
+    fn native_audio_references_use_the_existing_provider_affinity_boundary() -> Result<()> {
+        use bitrouter_protocol::protocol::{
+            InboundAdapter, OutboundAdapter, responses::ResponsesAdapter,
+        };
+        let prompt = ResponsesAdapter
+            .parse_request(serde_json::json!({
+                "model":"fixture","input":[{"role":"user","content":[
+                    {"type":"input_audio","file_id":"file-recording"}
+                ]}]
+            }))
+            .map_err(|error| BitrouterError::bad_request(error.to_string()))?;
+        assert!(carries_provider_file(&prompt));
+        let mut mixed = vec![
+            target("issuer", Some("primary"), ApiProtocol::Responses),
+            target("other", Some("primary"), ApiProtocol::Responses),
+        ];
+        assert!(pin_provider_file_route(&mut mixed, Some(&ApiProtocol::Responses)).is_err());
+        let mut chain = vec![
+            target("issuer", Some("primary"), ApiProtocol::Responses),
+            target("issuer", Some("backup"), ApiProtocol::Responses),
+        ];
+        pin_provider_file_route(&mut chain, Some(&ApiProtocol::Responses))?;
+        assert_eq!(chain[0].account_label.as_deref(), Some("primary"));
+        assert!(
+            bitrouter_protocol::protocol::chat_completions::ChatCompletionsAdapter
+                .render_request(&prompt)
+                .is_err()
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn hosted_video_sources_keep_provider_and_account_affinity() -> Result<()> {
+        use bitrouter_protocol::protocol::{InboundAdapter, responses::ResponsesAdapter};
+        let prompt = ResponsesAdapter
+            .parse_request(serde_json::json!({"model":"fixture",
+            "tools":[{"type":"video_read","execution":"server"}],"input":[{"role":"user","content":[
+                {"type":"input_video_reference","execution":"server","file_id":"file-video"}
+            ]}]}))
+            .map_err(|error| BitrouterError::bad_request(error.to_string()))?;
+        assert!(carries_provider_file(&prompt));
+        let video = serde_json::from_value(serde_json::json!({
+            "type":"video_read_call","id":"item","call_id":"call","file_id":"file-video",
+            "execution":"server","status":"completed"
+        }))
+        .map_err(|_| BitrouterError::internal("invalid video fixture"))?;
+        assert!(carries_provider_file(&prompt_with(
+            Content::ResponsesVideo {
+                video: Box::new(video)
+            }
+        )));
+        let mut chain = vec![
+            target("issuer", Some("primary"), ApiProtocol::Responses),
+            target("other", Some("backup"), ApiProtocol::Responses),
+        ];
+        assert!(pin_provider_file_route(&mut chain, Some(&ApiProtocol::Responses)).is_err());
+        let mut chain = vec![
+            target("issuer", Some("primary"), ApiProtocol::Responses),
+            target("issuer", Some("backup"), ApiProtocol::Responses),
+        ];
+        pin_provider_file_route(&mut chain, Some(&ApiProtocol::Responses))?;
+        assert_eq!(chain[0].account_label.as_deref(), Some("primary"));
+        Ok(())
+    }
+
+    #[test]
+    fn client_video_ids_are_not_provider_file_references() -> Result<()> {
+        use bitrouter_protocol::protocol::{InboundAdapter, responses::ResponsesAdapter};
+        let prompt=ResponsesAdapter.parse_request(serde_json::json!({"model":"fixture",
+            "tools":[{"type":"video_read","execution":"client"}],"input":[{"role":"user","content":[
+                {"type":"input_video_reference","execution":"client","video_id":"file-application-handle"}
+            ]}]})).map_err(|error|BitrouterError::bad_request(error.to_string()))?;
+        assert!(!carries_provider_file(&prompt));
+        let video=serde_json::from_value(serde_json::json!({
+            "type":"video_read_call","id":"item","call_id":"call","video_id":"file-application-handle",
+            "execution":"client","status":"completed"
+        })).map_err(|_|BitrouterError::internal("invalid video fixture"))?;
+        assert!(!carries_provider_file(&prompt_with(
+            Content::ResponsesVideo {
+                video: Box::new(video)
+            }
+        )));
         Ok(())
     }
 

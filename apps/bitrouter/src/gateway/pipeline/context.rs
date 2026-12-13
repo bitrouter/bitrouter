@@ -796,6 +796,7 @@ impl PipelineContext {
             finish_reason: None,
             terminal_succeeded: false,
             native_response_completed: false,
+            pending_client_video: false,
             assistant_turn_commitment: StreamingAssistantTurnCommitment::default(),
             terminal_assistant_turn_commitment: None,
             response_id: None,
@@ -1015,6 +1016,7 @@ pub struct StreamContext {
     /// True only after a successful terminal emitted by a native Responses
     /// provider. Router-synthetic `Finish` parts deliberately cannot set it.
     native_response_completed: bool,
+    pending_client_video: bool,
     assistant_turn_commitment: StreamingAssistantTurnCommitment,
     terminal_assistant_turn_commitment: Option<AssistantTurnCommitment>,
     /// Native Responses continuation id observed on `response.created`.
@@ -1070,6 +1072,11 @@ impl StreamContext {
         }
         self.assistant_turn_commitment.observe(part);
         match part {
+            StreamPart::ResponsesVideo { video, stage, .. }
+                if *stage != bitrouter_ai::protocol::responses::video::VideoStreamStage::Added =>
+            {
+                self.pending_client_video |= video.is_client_call();
+            }
             StreamPart::Finish { reason } => {
                 self.finish_reason = Some(reason.clone());
                 self.terminal_succeeded = !matches!(reason, FinishReason::Error(_));
@@ -1094,6 +1101,7 @@ impl StreamContext {
                     .map(bitrouter_ai::types::ResponseOutputCommitment::as_str)
                     .and_then(AssistantTurnCommitment::parse);
                 self.finish_reason = Some(match status.as_str() {
+                    "completed" if self.pending_client_video => FinishReason::ToolCalls,
                     "completed" => FinishReason::Stop,
                     "incomplete" => FinishReason::Length,
                     other => FinishReason::Other(other.to_string()),

@@ -320,6 +320,7 @@ fn response_error(error: ModelError) -> bitrouter_protocol::error::ModelError {
     use bitrouter_protocol::error::ModelError as CodecError;
     match error {
         ModelError::Provider { status, message } => CodecError::Provider { status, message },
+        ModelError::ProviderBadRequest { error } => CodecError::ProviderBadRequest { error },
         ModelError::PolicyViolation { message } => CodecError::PolicyViolation { message },
         ModelError::InvalidResponse { message, usage } => {
             CodecError::InvalidResponse { message, usage }
@@ -341,5 +342,21 @@ pub fn parse_retry_after(value: Option<&reqwest::header::HeaderValue>) -> Option
     match deadline.duration_since(std::time::SystemTime::now()) {
         Ok(delay) => Some(delay.as_secs() + u64::from(delay.subsec_nanos() > 0)),
         Err(_) => Some(0),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn native_bad_request_survives_callback_error_projection() -> anyhow::Result<()> {
+        let payload = serde_json::json!({"code":"audio_too_large","message":"Invalid recording."});
+        let error = super::response_error(super::ModelError::ProviderBadRequest {
+            error: payload.clone(),
+        });
+        let bitrouter_protocol::error::ModelError::ProviderBadRequest { error } = error else {
+            anyhow::bail!("callback projection lost native rejection");
+        };
+        assert_eq!(error, payload);
+        Ok(())
     }
 }

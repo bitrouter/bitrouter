@@ -7,6 +7,35 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Native caller-driven Responses video reads with application IDs, typed
+  client metadata/media results, explicit one-generation turns, pinned stored
+  continuation and existing managed encrypted-reasoning provenance. Selected
+  interfaces require the separate default-false `client_video` compatibility
+  flag and positive video/tool capabilities. No gateway tool execution or
+  decoder is added; hosted and public replay authority boundaries remain.
+
+- Native Responses audio understanding for exclusive provider-file or inline
+  WAV/MP3/M4A/WebM/Ogg/PCM input, including typed public contracts, PCM sample
+  rates and explicit cache metadata. Routes require positive audio capability;
+  unsupported conversions fail before dispatch. Existing file affinity and the
+  bounded 48 MiB inference request ceiling remain unchanged.
+- Native hosted Responses video references and server `video_read`, with typed
+  metadata/read observations and stricter replay contracts, JSON/SSE ordering,
+  hook-visible payloads and authority-pinned stored continuation. Selected
+  interfaces require positive video capability plus the default-false
+  `compatibility.responses.hosted_video` opt-in. Client mode, background and
+  compaction remain unsupported; no decoder, upload proxy or tool loop is added.
+
+### Fixed
+
+- Retain native code-only `audio_too_large` parameter errors in JSON/SSE instead
+  of classifying them as retryable server failures. Preserve native failed-response
+  attribution, usage evidence, privacy scrubbing and callback error identity.
+- Omit the absent/null `ResponsesTool.parameters` sentinel during serialization,
+  so typed native tools do not acquire an unsupported `parameters: null` field.
+
 ## [1.0.0-beta.4](https://github.com/bitrouter/bitrouter/compare/v1.0.0-beta.3...v1.0.0-beta.4)
 
 

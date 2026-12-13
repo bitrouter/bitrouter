@@ -561,6 +561,8 @@
                 "properties": {
                   "stateless": {"type": "boolean"},
                   "client_tool_search": {"type": "boolean"},
+                  "hosted_video": {"type": "boolean"},
+                  "client_video": {"type": "boolean"},
                   "extensions": {"type": "object"}
                 }
               }

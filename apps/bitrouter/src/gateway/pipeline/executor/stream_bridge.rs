@@ -473,7 +473,7 @@ impl HttpExecutor {
                                     yield Err(BitrouterError::Forbidden("tenant receipt evidence is unavailable".into()));
                                     return;
                                 }
-                                if matches!(&e, crate::gateway::model::error::ModelError::Provider { .. } | crate::gateway::model::error::ModelError::PolicyViolation { .. })
+                                if matches!(&e, crate::gateway::model::error::ModelError::Provider { .. } | crate::gateway::model::error::ModelError::ProviderBadRequest { .. } | crate::gateway::model::error::ModelError::PolicyViolation { .. })
                                     && let Err(error) = (if reported.is_none() { receipt::event(&mut tenant_attempt, &protocol, &sse) } else { Ok(()) }).and_then(|()| receipt::complete(&mut tenant_attempt, false))
                                 {
                                     drop(tenant_attempt.take());
@@ -481,7 +481,7 @@ impl HttpExecutor {
                                     return;
                                 }
                                 if let Some(execution) = &named
-                                    && matches!(&e, crate::gateway::model::error::ModelError::Provider { .. } | crate::gateway::model::error::ModelError::PolicyViolation { .. })
+                                    && matches!(&e, crate::gateway::model::error::ModelError::Provider { .. } | crate::gateway::model::error::ModelError::ProviderBadRequest { .. } | crate::gateway::model::error::ModelError::PolicyViolation { .. })
                                     && matches!(protocol, bitrouter_ai::types::ApiProtocol::Responses | bitrouter_ai::types::ApiProtocol::Messages)
                                 {
                                     let output = match execution.check_named_delivery() {
@@ -783,7 +783,9 @@ fn error_event_usage(
         ApiProtocol::Responses
             if matches!(
                 error,
-                ModelError::Provider { .. } | ModelError::PolicyViolation { .. }
+                ModelError::Provider { .. }
+                    | ModelError::ProviderBadRequest { .. }
+                    | ModelError::PolicyViolation { .. }
             ) && body
                 .get("type")
                 .and_then(serde_json::Value::as_str)

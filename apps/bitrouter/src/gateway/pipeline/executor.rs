@@ -1666,9 +1666,8 @@ impl Executor for HttpExecutor {
         })?;
         receipt::json(&mut tenant_attempt, &target.api_protocol, &json)?;
         if target.api_protocol == ApiProtocol::Responses {
-            if tenant_attempt.is_some()
-                && let Some((failure, _)) =
-                    bitrouter_protocol::protocol::responses::failed_terminal(&json)
+            if let Some((failure, _)) =
+                bitrouter_protocol::protocol::responses::failed_terminal(&json)
             {
                 let failure = crate::gateway::model::error::ModelError::from(failure);
                 if matches!(
@@ -3095,6 +3094,7 @@ fn classify_stream_decoder_error(
 ) -> BitrouterError {
     match BitrouterError::from(error) {
         error @ (BitrouterError::UpstreamPolicyViolation { .. }
+        | BitrouterError::UpstreamBadRequest { .. }
         | BitrouterError::Upstream { .. }
         | BitrouterError::UpstreamInvalidUsage { .. }
         | BitrouterError::UpstreamInvalidResponse { .. }) => error,

@@ -123,6 +123,74 @@ client = OpenAI(base_url="http://localhost:4356/v1", api_key="unused")
 
 The Anthropic SDK works too if you happen to call Claude models — point it at `http://localhost:4356` (no `/v1`) and BitRouter cross-protocol-routes for you.
 
+### Native Responses audio
+
+Responses user messages can carry `{"type":"input_audio","file_id":"file-recording"}`
+or an exclusive inline `"audio_url":"data:audio/mpeg;base64,..."`.
+Use a genuinely audio-capable Responses interface with positive `audio_input`;
+manually configured models must declare that capability explicitly. Neither a
+model name nor a Responses-shaped endpoint grants it. Keep provider file IDs
+on the issuing provider/account, uploading directly through its Files API.
+
+WAV, MP3, M4A, WebM, Ogg and raw PCM are supported native forms. PCM requires
+mono signed s16le plus `format: {type:"audio/pcm", sample_rate:16000}` with the
+actual integer rate in 8,000–48,000 Hz. Remote audio URLs are refused. The
+gateway's 48 MiB total request limit includes base64 and JSON; provider limits
+still apply. Explicit `prompt_cache_options` and per-part
+`prompt_cache_breakpoint` survive native requests. Do not substitute
+`input_file`, Chat audio or another model's transcript as an approximation.
+No audio decoder, ASR fallback or Files proxy is implied. Audio capability alone
+does not grant hosted video support.
+See the [client guide](../../../docs/clients.md#native-audio-understanding).
+
+### Native hosted Responses video
+
+Use a user-message
+`{"type":"input_video_reference","execution":"server","file_id":"file-video"}`
+with exactly one `{"type":"video_read","execution":"server"}` tool. Select a
+genuinely supported Responses target with both positive `video_input` and
+`compatibility.responses.hosted_video: true` (default false). Generic tools/video
+capabilities are insufficient; do not hardcode model-name assumptions.
+
+Upload directly to the provider under the route's issuing account. Keep file
+affinity; no upload proxy or account fallback is added. Native JSON/SSE preserves
+metadata/read items rather than returning file/image approximations. A returned
+item is not automatically replayable: missing details or media URLs must not be
+invented. Use pinned stored continuation when supported, or complete paired
+native replay under the existing reasoning-provenance requirements.
+
+Hosted mode adds no gateway tool loop, decoder, ASR or multi-model composition.
+Its tool declarations are limited to `video_read` and server `tool_search`;
+other built-in combinations are rejected rather than silently omitted.
+Client handoffs, background, compaction, Conversations and multi-agent video are
+not supported. Existing managed Executions hosted-file/tool refusals remain.
+The 48 MiB request bound remains; gateway/SDK output defaults can be lower than
+upstream inline-media limits (16 MiB JSON, 8 MiB SSE frame/event).
+Preserve `audio_too_large` parameter errors rather than automatically retrying or
+summarizing away their cause.
+See the [hosted video client guide](../../../docs/clients.md#native-hosted-video-understanding).
+
+### Client-owned video protocol
+
+Enable `compatibility.responses.client_video: true` and positive `tools` plus
+`video_input` on a supported Responses target. Send one explicit
+`video_read` client tool and user `input_video_reference` with client execution
+and a 1–64-byte application `video_id`, never a provider file ID.
+
+The caller handles metadata/read calls and sends matching results in new HTTP
+requests. Each submission invokes one generation; a completed response may be
+a pending client handoff. For stored public Responses, use the returned public
+`previous_response_id` and new results only. Public unstored encrypted history
+remains unproven/refused. Managed Executions can reuse existing producing-model/
+credential encrypted-reasoning provenance with full ordered history, new IDs
+and consumed receipts, without granting hosted file/tool or conversation access.
+
+Client metadata needs source FPS; frame/audio results use inline JPEG/PNG and
+WAV/M4A, or brief diagnostics. No decoder, subprocess, download, tool loop or
+automatic continuation is added. Preserve request/event bounds and native
+errors; never rewrite to image/file approximations or strip opaque reasoning.
+See [client-owned video](../../../docs/clients.md#client-owned-video-reads).
+
 ## Verify
 
 ```bash

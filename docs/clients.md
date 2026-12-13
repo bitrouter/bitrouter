@@ -48,6 +48,165 @@ JSON
 Responses uses its native `input` and `output` shapes, not the Chat Completions
 `messages` and `choices` response shape.
 
+### Native audio understanding
+
+Use a Responses model/interface with verified `audio_input` capability. An API
+accepting Responses requests does not by itself prove native audio support.
+For a manually configured supported model, select `api_protocol: responses`
+and declare `capabilities: [audio_input]`; do not add that capability to models
+that cannot actually process native audio.
+
+The user message can contain a recording and a question:
+
+```json
+{
+  "model": "REPLACE_WITH_A_SUPPORTED_PROVIDER_MODEL_SELECTOR",
+  "input": [{
+    "role": "user",
+    "content": [
+      {"type": "input_audio", "file_id": "file-recording"},
+      {"type": "input_text", "text": "What interrupted the speaker?"}
+    ]
+  }]
+}
+```
+
+Upload through the provider's Files API with the issuing account's credential,
+not through BitRouter. Use a single-provider route; file IDs do not move across
+providers/accounts, and an upstream failure is not retried on another account.
+Alternatively replace `file_id` with
+`"audio_url": "data:audio/mpeg;base64,COMPLETE_BASE64_RECORDING"`.
+Supply only one source. Remote audio URLs are not supported.
+
+Supported types are WAV (`audio/wav`), MP3 (`audio/mpeg`), M4A (`audio/mp4`),
+WebM (`audio/webm`), Ogg (`audio/ogg`) and PCM (`audio/pcm`). Raw PCM must be mono
+signed s16le and requires `"format":{"type":"audio/pcm","sample_rate":16000}`
+with the actual integer sample rate in 8,000–48,000 Hz. Other formats may omit
+`format`; their container carries the sample rate.
+
+For explicit caching, set request
+`"prompt_cache_options":{"mode":"explicit"}` and add
+`"prompt_cache_breakpoint":{"mode":"explicit"}` to the audio part. Put changing
+questions after the recording. Existing `store`, continuation and JSON/SSE
+response/error handling still apply; responses normally contain text.
+
+The total gateway request remains limited to **48 MiB including base64 and
+JSON**, below the provider's 50 MiB inline-data-URL ceiling. Upstream recording,
+decoded-size and retained-context limits still apply. See
+[audio understanding](https://developers.openai.com/api/docs/guides/audio-understanding.md)
+and the [gateway audio contract](../specs/behavior/gateway/file-inputs.md#native-responses-audio-understanding).
+There is no decoder, ASR fallback, Files API proxy or cross-protocol audio
+approximation. Existing `input_file` never becomes `input_audio` just because it
+contains an audio MIME type.
+
+## Native hosted video understanding
+
+Use a native Responses interface that genuinely supports hosted video, declares
+positive `video_input`, and has `compatibility.responses.hosted_video: true`.
+The flag defaults to false; a Responses endpoint or generic tool/video support
+does not enable it. For a manually configured model, keep the opt-in and
+capabilities on the actual selected target:
+
+```yaml
+compatibility:
+  responses:
+    hosted_video: true
+capabilities: [tools, video_input]
+```
+
+Upload the video directly through the provider's Files API using the same
+account/credential the route will use. Then send this body to
+`http://127.0.0.1:4356/v1/responses`, replacing the model selector and file ID:
+
+```json
+{
+  "model": "REPLACE_WITH_A_SUPPORTED_MODEL_SELECTOR",
+  "tools": [{"type": "video_read", "execution": "server"}],
+  "input": [{
+    "role": "user",
+    "content": [
+      {"type": "input_video_reference", "execution": "server", "file_id": "file-video"},
+      {"type": "input_text", "text": "Describe the rally and any audible reactions."}
+    ]
+  }]
+}
+```
+
+Use one explicit server-mode tool declaration and a user-message reference.
+Do not substitute `input_file`, image frames, remote URLs or client-mode
+`video_id`. File affinity and single-dispatch/no-account-fallback rules apply.
+There is no BitRouter upload proxy, decoder, ASR fallback or server tool loop.
+
+JSON/SSE normally returns text plus native metadata/read call/result items.
+Their IDs, parameters, statuses and media remain distinct, including missing
+fields. Source output is **not automatically valid replay input**: hosted
+results may omit details or media URLs. Prefer existing authority-pinned
+`previous_response_id` continuation where available; do not invent missing
+parameters, frames or audio. Full replay requires the original reference and
+complete paired items. The Rust `ResponsesVideoContent::replay` helper and
+`ResponsesVideoReplay` contract validate supported normalization/suitability.
+Opaque reasoning still needs the existing replay proof.
+
+Client handoffs, background requests, compaction, Conversations and multi-agent
+mode are refused in this hosted profile. Tool declarations are limited to
+native `video_read` and server `tool_search`; other built-in combinations are
+refused before dispatch until their work can be retained faithfully.
+Managed caller-addressed Executions
+retains its hosted tool/file refusals.
+
+The gateway request limit remains **48 MiB total**. Gateway output and SDK
+defaults are **16 MiB JSON / 8 MiB per SSE frame/event**; extracted inline media
+can exceed those bounds even when the input is a small file reference. Upstream
+decoded-audio/context budgets are not validated by a local decoder.
+`audio_too_large` remains a structured parameter error; start a new conversation
+or change the upstream workload rather than expecting automatic trimming,
+summarization or retry.
+See [video understanding](https://developers.openai.com/api/docs/guides/tools-video-understanding.md)
+and the [exact hosted contract](../specs/behavior/gateway/file-inputs.md#native-hosted-responses-video).
+
+## Client-owned video reads
+
+To keep video in your application, opt the selected native Responses model into
+`compatibility.responses.client_video: true` and declare
+`capabilities: [tools, video_input]`. This is separate from hosted support.
+Send one client tool and a user reference:
+
+```json
+{
+  "model": "REPLACE_WITH_A_SUPPORTED_MODEL_SELECTOR",
+  "store": true,
+  "tools": [{"type": "video_read", "execution": "client"}],
+  "input": [{"role": "user", "content": [
+    {"type": "input_video_reference", "execution": "client", "video_id": "checkout"},
+    {"type": "input_text", "text": "Explain the rally."}
+  ]}]
+}
+```
+
+The application supplies metadata or media when requested. Copy `call_id`, not
+the item's `id`. Metadata must include duration, width, height, source FPS and
+whether audio exists. Read results use inline JPEG/PNG frames and WAV/M4A audio,
+or a short diagnostic if unavailable. Your application performs all reading,
+sampling/cropping/resizing and duration checks.
+
+With stored public Responses, set the next request's `previous_response_id` to
+the returned public ID and send only new matching results, with the same model
+and client tool. With unstored requests, send full ordered history. Public
+requests cannot replay unproven encrypted reasoning; do not strip ciphertext
+and claim equivalent reasoning support. Caller-addressed Executions can use
+their existing producing-credential/model provenance for full-history encrypted
+replay, with a new execution ID and receipt each turn.
+
+Each request causes exactly one generation. A native completed response can
+contain pending client calls, so repeat explicitly until an answer arrives.
+BitRouter does not execute video tools, continue automatically or decode media.
+Background, compaction, Conversations, hosted files in managed execution and
+cross-protocol approximations remain unsupported.
+Replay accumulation still counts toward the 48 MiB gateway body limit and the
+JSON/SSE transport bounds. See the
+[client video contract](../specs/behavior/gateway/file-inputs.md#native-client-responses-video)
+for authority and media obligations.
+
 ## Messages
 
 ```sh

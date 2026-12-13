@@ -2044,6 +2044,14 @@
           "description": "Honor client-executed tool_search calls and loaded definitions.",
           "type": "boolean"
         },
+        "client_video": {
+          "description": "Accept client-executed Responses video; does not grant video capability.",
+          "type": "boolean"
+        },
+        "hosted_video": {
+          "description": "Accept hosted Responses video input; does not grant video capability.",
+          "type": "boolean"
+        },
         "stateless": {
           "default": false,
           "description": "Require full history; continuation IDs and storage are unsupported.",

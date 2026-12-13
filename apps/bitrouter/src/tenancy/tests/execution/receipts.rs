@@ -57,6 +57,7 @@ type Script = Arc<dyn Fn() -> axum::body::Body + Send + Sync>;
 struct Scripted {
     body: Script,
     progress_floor_secs: Option<u64>,
+    model: Option<Value>,
 }
 /// Receipt observer, optional owned storage and initial fixture, and script.
 type Storage<'a> = (
@@ -167,6 +168,7 @@ impl Harness {
                 Some(Scripted {
                     body,
                     progress_floor_secs,
+                    model: None,
                 }),
             ),
         )
@@ -324,52 +326,64 @@ impl Harness {
         let owner = storage_path
             .map(|path| crate::tenancy::ownership::acquire_path(path, true))
             .transpose()?;
-        let (mut fixture, route, slot) = if let Some((fixture, owner)) = initial {
-            let (mut fixture, route, slot) =
-                super::provision_protocol_with_fixture(fixture, &base, protocol, &mut |_| {})
-                    .await?;
-            fixture.service.shutdown().await?;
-            fixture.service = crate::tenancy::Service::start_prepared(
-                fixture.db.clone(),
-                Some(owner),
-                crate::tenancy::store::load(&fixture.db, chrono::Utc::now()).await?,
-                Arc::new(crate::tenancy::resources::Resources::with_key(
-                    fixture.installation.clone(),
-                    fixture.wrapping_key,
-                )?),
-            )
-            .await?;
-            (fixture, route, slot)
-        } else if observer.enabled() || owner.is_some() {
-            let fixture = if let Some(owner) = &owner {
-                let db = crate::db::connect_tenancy(
-                    &format!("sqlite://{}", owner.path.display()),
-                    owner,
+        let (mut fixture, route, slot) =
+            if let Some(model) = scripted.as_ref().and_then(|script| script.model.clone()) {
+                super::provision_protocol_model_observed(
+                    Fixture::new().await?,
+                    &base,
+                    protocol,
+                    &mut |_| {},
+                    None,
+                    (observer.clone(), owner.clone()),
+                    model,
+                )
+                .await?
+            } else if let Some((fixture, owner)) = initial {
+                let (mut fixture, route, slot) =
+                    super::provision_protocol_with_fixture(fixture, &base, protocol, &mut |_| {})
+                        .await?;
+                fixture.service.shutdown().await?;
+                fixture.service = crate::tenancy::Service::start_prepared(
+                    fixture.db.clone(),
+                    Some(owner),
+                    crate::tenancy::store::load(&fixture.db, chrono::Utc::now()).await?,
+                    Arc::new(crate::tenancy::resources::Resources::with_key(
+                        fixture.installation.clone(),
+                        fixture.wrapping_key,
+                    )?),
                 )
                 .await?;
-                Fixture::with_database(db, &mut |_| {}).await?
+                (fixture, route, slot)
+            } else if observer.enabled() || owner.is_some() {
+                let fixture = if let Some(owner) = &owner {
+                    let db = crate::db::connect_tenancy(
+                        &format!("sqlite://{}", owner.path.display()),
+                        owner,
+                    )
+                    .await?;
+                    Fixture::with_database(db, &mut |_| {}).await?
+                } else {
+                    Fixture::new().await?
+                };
+                super::provision_protocol_observed(
+                    fixture,
+                    &base,
+                    protocol,
+                    &mut |_| {},
+                    None,
+                    (
+                        if additional_resources {
+                            crate::telemetry::receipt_latency::Sink::default()
+                        } else {
+                            observer.clone()
+                        },
+                        owner.clone(),
+                    ),
+                )
+                .await?
             } else {
-                Fixture::new().await?
+                provision_protocol(&base, protocol).await?
             };
-            super::provision_protocol_observed(
-                fixture,
-                &base,
-                protocol,
-                &mut |_| {},
-                None,
-                (
-                    if additional_resources {
-                        crate::telemetry::receipt_latency::Sink::default()
-                    } else {
-                        observer.clone()
-                    },
-                    owner.clone(),
-                ),
-            )
-            .await?
-        } else {
-            provision_protocol(&base, protocol).await?
-        };
         if additional_resources {
             authority::provision_resources(&mut fixture, &route, &slot, &base).await?;
             if observer.enabled() {

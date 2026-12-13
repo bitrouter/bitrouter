@@ -9,6 +9,7 @@ use futures::StreamExt;
 
 mod attribution;
 mod cancel;
+mod client_video;
 mod delegated;
 mod reasoning;
 mod timing;

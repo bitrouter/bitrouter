@@ -174,10 +174,17 @@ fn upstream_payload_text(error: &serde_json::Value) -> String {
 impl BitrouterError {
     /// Select the safe public presentation before a model codec encodes SSE.
     pub(crate) fn stream_error(&self) -> bitrouter_protocol::stream::StreamError {
+        let code = match self {
+            Self::UpstreamBadRequest { error } => error
+                .get("code")
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or_else(|| self.error_code()),
+            _ => self.error_code(),
+        };
         bitrouter_protocol::stream::StreamError {
             message: self.public_message(),
             error_type: self.error_type().to_owned(),
-            code: self.error_code().to_owned(),
+            code: code.to_owned(),
             status: self.status(),
         }
     }
@@ -467,6 +474,7 @@ impl From<crate::gateway::model::error::ModelError> for BitrouterError {
                 usage: failure.usage,
             },
             ModelError::Provider { status, message } => Self::Upstream { status, message },
+            ModelError::ProviderBadRequest { error } => Self::UpstreamBadRequest { error },
             ModelError::PolicyViolation { message } => Self::UpstreamPolicyViolation { message },
             ModelError::InvalidCredential { message } | ModelError::Configuration { message } => {
                 Self::internal(message)
@@ -494,6 +502,42 @@ impl From<crate::gateway::model::error::ModelError> for BitrouterError {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn native_bad_request_keeps_payload_and_stream_code() -> anyhow::Result<()> {
+        let payload = serde_json::json!({
+            "code": "audio_too_large",
+            "message": "Decoded audio exceeds the limit.",
+            "param": "input"
+        });
+        let error =
+            BitrouterError::from(bitrouter_protocol::error::ModelError::ProviderBadRequest {
+                error: payload.clone(),
+            });
+        assert_eq!(error.status(), 400);
+        assert_eq!(error.kind(), ErrorKind::BadRequest);
+        assert_eq!(error.error_code(), "invalid_request");
+        assert_eq!(error.stream_error().code, "audio_too_large");
+        let BitrouterError::UpstreamBadRequest { error } = error else {
+            anyhow::bail!("native parameter failure lost its payload");
+        };
+        assert_eq!(error, payload);
+        Ok(())
+    }
+
+    #[test]
+    fn native_bad_request_stream_uses_stable_code_without_a_string_code() {
+        for payload in [
+            serde_json::json!("Invalid recording."),
+            serde_json::json!({"message":"Invalid recording."}),
+            serde_json::json!({"message":"Invalid recording.","code":null}),
+            serde_json::json!({"message":"Invalid recording.","code":42}),
+        ] {
+            let error = BitrouterError::UpstreamBadRequest { error: payload };
+            assert_eq!(error.stream_error().code, "invalid_request");
+            assert_eq!(error.stream_error().status, 400);
+        }
+    }
 
     #[test]
     fn upstream_bad_request_error_contract() {

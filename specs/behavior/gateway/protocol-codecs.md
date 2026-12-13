@@ -109,6 +109,45 @@ Chat usage on malformed output. A raw object projection is not evidence of a
 successful response. Failed, pending or unidentified Responses bodies cannot
 enter the documented successful conversion path.
 
+Responses user messages also retain native `input_audio` file IDs or inline
+data URLs, their exact input kind, optional container/PCM format and explicit
+cache boundaries. Raw PCM requires an integer source rate in 8,000–48,000 Hz.
+This is native understanding, not Chat audio conversion or transcription.
+Audio on other roles or in tool output, remote URLs, ambiguous sources and
+unsupported cross-wire projections fail closed. Core additionally requires
+positive audio capability and preserves file-account affinity. See the
+[audio contract](file-inputs.md#native-responses-audio-understanding) for formats,
+HTTP/provider limits, caching and compatibility. Existing output, continuation
+and encrypted-reasoning authority are unchanged.
+
+Hosted video uses the closed `Content::ResponsesVideo` family and typed
+`StreamPart::ResponsesVideo` snapshots. Native structural item-start markers
+carry retained output positions in source order, not output or replay authority.
+Ordinary omitted built-ins are excluded from dense positions; video with
+unrepresented work or unresolvable index gaps fails closed. Markers create no extra
+wire event and do not make foreign nonvideo conversion fail. JSON/SSE retains
+all four metadata/read call/result kinds, partial openings and terminal-only
+snapshots. The stricter replay grammar requires completed paired hosted work,
+usable inline media and the original reference; missing source details/URLs
+remain non-replayable observations rather than fabricated input.
+The [hosted video contract](file-inputs.md#native-hosted-responses-video) owns
+capability/compatibility, affinity, bounds and lifecycle exclusions. Indexed
+video-turn commitments preserve original output order and detect post-hook
+changes, while historical nonvideo commitments remain unchanged. Native
+code-only `audio_too_large` failures retain HTTP 400 and their structured code
+on JSON and SSE paths; a native failed response is not successful output.
+
+Client execution extends that same closed family with exclusive application
+IDs, required client metadata FPS and inline WAV/M4A results. Client metadata
+result execution may be omitted; read observations normalize only replay copies
+when their source proves the mode. Stored result-only input is representable,
+not independently authorized: runtime must resolve the existing pinned parent.
+Unstored public opaque reasoning remains unproven, while managed full history
+uses existing producing-target provenance. Every submission invokes one
+generation; pending client video calls classify as tool handoffs without
+rewriting native `completed` status. See
+[client video](file-inputs.md#native-client-responses-video).
+
 Decoders and encoders are stateful per generation. Tool identities, argument
 fragments, content ordering, trailing usage and native termination follow the
 same implementation as ordinary gateway calls. EOF without a validated
@@ -158,6 +197,9 @@ Coverage: [standalone public codecs](../../../crates/bitrouter-protocol/tests/pu
 [native agent review regressions](../../../crates/bitrouter-protocol/tests/deepseek_agents_review.rs),
 [direction and canonical-authority regressions](../../../crates/bitrouter-protocol/tests/deepseek_agents_residuals.rs),
 [native developer roles](../../../crates/bitrouter-protocol/tests/developer_roles.rs),
+[native Responses audio](../../../crates/bitrouter-protocol/tests/responses_audio.rs),
+[hosted video JSON/SSE and replay](../../../crates/bitrouter-protocol/tests/responses_video.rs),
+[client video handoffs and replay](../../../crates/bitrouter-protocol/tests/responses_video/client.rs),
 [stateless Responses presentation](../../../crates/bitrouter-protocol/tests/stateless_responses.rs),
 [native codec regressions](../../../crates/bitrouter-protocol/src/protocol/),
 and [Core conversion matrix](../../../apps/bitrouter/src/gateway/model/protocol/tests.rs).

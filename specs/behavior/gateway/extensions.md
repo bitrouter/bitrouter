@@ -74,6 +74,12 @@ Media is reported as uncovered. Generated output, later harness turns, file
 bytes and nested calls are outside this contract. Oversized inputs are rejected,
 never truncated. JSON tool results are serialized within the projection budget.
 
+Native video references and media bundles are uncovered media. Structured
+metadata/read parameters are not decoded into text. Diagnostic strings in native
+video results remain readable tool-result fragments and are checked within the
+same projection budget; tagging text as a video diagnostic does not bypass
+textual checks.
+
 At most 16 ordered bindings are allowed per router and 32 concurrent callbacks
 per instance. Input defaults to 256 KiB, capped at 4 MiB and 4,096 fragments.
 Per-binding deadlines default to 500 ms and cap at 30 seconds, including

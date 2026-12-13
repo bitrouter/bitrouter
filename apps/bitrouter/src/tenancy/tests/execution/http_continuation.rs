@@ -22,8 +22,10 @@ use tokio::sync::mpsc;
 use tokio_util::{sync::CancellationToken, task::AbortOnDropHandle};
 use tower::ServiceExt;
 
+mod client_video;
 mod custody;
 mod evidence;
+mod hosted_video;
 mod isolation;
 mod maintenance;
 mod output_mutation;
@@ -46,6 +48,8 @@ struct Options {
     trailing_error: bool,
     incomplete: bool,
     extra_output: Option<Value>,
+    native_output: Option<Vec<Value>>,
+    client_video: bool,
 }
 #[derive(Clone)]
 struct Endpoint {
@@ -87,9 +91,55 @@ async fn respond(
     {
         output.insert(0, extra);
     }
+    if let Some(output) = &options.native_output {
+        response["output"] = json!(output);
+    }
+    if options.client_video {
+        response["output"] = json!(super::video_client::output(number));
+        let encoded = super::video_client::encode(&response, stream);
+        return (
+            [(
+                "content-type",
+                if stream {
+                    "text/event-stream"
+                } else {
+                    "application/json"
+                },
+            )],
+            encoded,
+        )
+            .into_response();
+    }
     if stream {
         let created =
             json!({"type":"response.created","response":{"id":id,"status":"in_progress"}});
+        if let Some(output) = &options.native_output {
+            let mut events = format!("data: {created}\n\n");
+            for (index, item) in output.iter().enumerate() {
+                events.push_str(&format!(
+                    "data: {}\n\n",
+                    json!({"type":"response.output_item.added","output_index":index,"item":item})
+                ));
+                if item["type"] == "message" {
+                    for part in item["content"].as_array().into_iter().flatten() {
+                        events.push_str(&format!(
+                            "data: {}\n\n",
+                            json!({"type":"response.output_text.delta",
+                            "output_index":index,"item_id":item["id"],"delta":part["text"]})
+                        ));
+                    }
+                }
+                events.push_str(&format!(
+                    "data: {}\n\n",
+                    json!({"type":"response.output_item.done","output_index":index,"item":item})
+                ));
+            }
+            events.push_str(&format!(
+                "data: {}\n\n",
+                json!({"type":"response.completed","response":response})
+            ));
+            return ([("content-type", "text/event-stream")], events).into_response();
+        }
         let delta = json!({"type":"response.output_text.delta","delta":"owned reply"});
         let terminal = json!({"type":if options.incomplete { "response.incomplete" } else { "response.completed" },"response":response});
         let tail = if options.trailing_error {

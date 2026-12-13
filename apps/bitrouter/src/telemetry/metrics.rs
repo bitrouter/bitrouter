@@ -253,6 +253,8 @@ fn stream_part_type(part: &StreamPart) -> &'static str {
         StreamPart::ServerToolCall { .. } => "server_tool_call",
         StreamPart::ServerToolResult { .. } => "server_tool_result",
         StreamPart::File { .. } => "file",
+        StreamPart::ResponsesVideo { .. } => "responses_video",
+        StreamPart::ResponsesOutputItemStart { .. } => "responses_output_item_start",
         StreamPart::Source { .. } => "source",
         StreamPart::Usage { .. } => "usage",
         StreamPart::UsageUnavailable => "usage_unavailable",

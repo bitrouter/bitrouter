@@ -538,6 +538,10 @@ impl Encoder {
             return Err(invalid_response("GenerateContent stream already terminal"));
         }
         match part {
+            StreamPart::ResponsesOutputItemStart { .. } => Ok(Vec::new()),
+            StreamPart::ResponsesVideo { .. } => Err(invalid_response(
+                "native Responses video has no GenerateContent stream projection",
+            )),
             StreamPart::ToolCallDelta {
                 id,
                 name,

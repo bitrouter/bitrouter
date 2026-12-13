@@ -284,6 +284,8 @@ fn known_metadata_path(path: &[String]) -> bool {
                         | "deferred_tool_loading"
                         | "stateless"
                         | "client_tool_search"
+                        | "hosted_video"
+                        | "client_video"
                 )
         }
         "reasoning_effort" => {
@@ -854,6 +856,8 @@ mod tests {
             "deferred_tool_loading",
             "stateless",
             "client_tool_search",
+            "hosted_video",
+            "client_video",
         ] {
             assert_eq!(
                 domain(&format!("/interfaces/0/compatibility/{field}"))?,
@@ -862,6 +866,61 @@ mod tests {
         }
         assert!(domain("/interfaces/0/compatibility/arbitrary").is_err());
         assert!(domain("/interfaces/0/compatibility/stateless/nested").is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn video_mapping_does_not_invent_modalities_or_feature_guards() -> Result<(), RegistryError> {
+        for field in ["hosted_video", "client_video"] {
+            let path = format!("/interfaces/0/compatibility/{field}");
+            let feed = json!({
+                "kind":"v1_models",
+                "writes":["models","metadata"],
+                "inventory":{"complete":true},
+                "response":{
+                    "items_path":"/data",
+                    "mapping":{
+                        "/id":"/provider_model_id",
+                        "/video":path
+                    },
+                    "defaults":{
+                        "status":"active",
+                        "interfaces":[{
+                            "protocol":"responses",
+                            "operation":"generation"
+                        }]
+                    }
+                }
+            });
+            let result = normalize(&feed, &[json!({"data":[{"id":"native","video":false}]})])?;
+            let model = result
+                .models
+                .first()
+                .ok_or_else(|| invalid("Missing model"))?;
+            let interface = &model.value["interfaces"][0];
+            assert_eq!(interface["compatibility"][field], false);
+            assert!(interface.get("requires").is_none());
+            assert!(interface.get("capabilities").is_none());
+            assert!(interface.get("input_modalities").is_none());
+            assert!(model.observed.contains(&path));
+            // Feed mappings cannot manufacture the authority needed by an opt-in.
+            let error = normalize(&feed, &[json!({"data":[{"id":"native","video":true}]})])
+                .err()
+                .ok_or_else(|| invalid("Unguarded video was admitted"))?;
+            assert!(error.path.ends_with("/requires"));
+            let cleared = normalize(&feed, &[json!({"data":[{"id":"native","video":null}]})])?;
+            let cleared = cleared
+                .models
+                .first()
+                .ok_or_else(|| invalid("Missing cleared model"))?;
+            // Source observations retain an explicit clear; published booleans do
+            // not accept null (checked by document admission).
+            assert_eq!(
+                cleared.value["interfaces"][0]["compatibility"][field],
+                Value::Null
+            );
+            assert!(cleared.observed.contains(&path));
+        }
         Ok(())
     }
 

@@ -347,6 +347,7 @@ fn observe_content(turn: &mut TurnAccumulator, content: &Content) {
             return;
         }
         Content::ToolAddition { .. }
+        | Content::ResponsesVideo { .. }
         | Content::File { .. }
         | Content::ToolResult { .. }
         | Content::Source { .. }
@@ -362,6 +363,12 @@ fn observe_content(turn: &mut TurnAccumulator, content: &Content) {
 /// Compute the same commitment used by streaming finalization without cloning
 /// or retaining the canonical response content.
 pub fn assistant_turn_commitment(content: &[Content]) -> Option<AssistantTurnCommitment> {
+    if content
+        .iter()
+        .any(|part| matches!(part, Content::ResponsesVideo { .. }))
+    {
+        return video::content_commitment(content);
+    }
     let mut turn = TurnAccumulator::default();
     for part in content {
         observe_content(&mut turn, part);
@@ -376,6 +383,9 @@ pub fn terminal_assistant_turn_commitment(
     response: &serde_json::Value,
 ) -> Option<AssistantTurnCommitment> {
     let output = response.get("output")?.as_array()?;
+    if output.iter().any(video::is_item) {
+        return video::terminal_commitment(output);
+    }
     if output.is_empty() {
         return None;
     }
@@ -455,7 +465,8 @@ fn causal_content_role(message_role: Role, content: &Content) -> Option<Role> {
         Content::Text { .. } => Some(message_role),
         Content::Reasoning { .. } | Content::ToolCall { .. } => Some(Role::Assistant),
         Content::ToolResult { .. } => Some(Role::Tool),
-        Content::File { .. }
+        Content::ResponsesVideo { .. }
+        | Content::File { .. }
         | Content::Source { .. }
         | Content::ToolApprovalRequest { .. }
         | Content::ToolApprovalResponse { .. } => None,
@@ -526,7 +537,8 @@ fn observe_causal_content(turn: &mut TurnAccumulator, content: &Content) {
                 true,
             );
         }
-        Content::File { .. }
+        Content::ResponsesVideo { .. }
+        | Content::File { .. }
         | Content::Source { .. }
         | Content::ToolApprovalRequest { .. }
         | Content::ToolApprovalResponse { .. }
@@ -700,6 +712,7 @@ struct StreamingToolCall {
 /// Fixed-size incremental commitment builder for streamed assistant output.
 /// It never retains text, reasoning, arguments, files, or tool results.
 pub struct StreamingAssistantTurnCommitment {
+    video_turn: video::VideoTurnCommitment,
     turn: TurnAccumulator,
     active: Option<ActiveStreamingField>,
     tools: [Option<StreamingToolCall>; MAX_STREAMING_COMMITMENT_TOOL_CALLS],
@@ -710,6 +723,7 @@ pub struct StreamingAssistantTurnCommitment {
 impl Default for StreamingAssistantTurnCommitment {
     fn default() -> Self {
         Self {
+            video_turn: video::VideoTurnCommitment::default(),
             turn: TurnAccumulator::default(),
             active: None,
             tools: std::array::from_fn(|_| None),
@@ -829,7 +843,13 @@ impl StreamingAssistantTurnCommitment {
 
     /// Observe one post-hook downstream part.
     pub fn observe(&mut self, part: &StreamPart) {
+        self.video_turn.observe(part);
         match part {
+            StreamPart::ResponsesOutputItemStart { .. } => {}
+            StreamPart::ResponsesVideo { .. } => {
+                self.finish_active();
+                self.turn.invalidate();
+            }
             StreamPart::TextStart { id } => {
                 self.begin_field(StreamingFieldKind::Text, Some(id));
             }
@@ -930,6 +950,9 @@ impl StreamingAssistantTurnCommitment {
     /// Finalize the bounded commitment. Unsupported or ambiguous stream shapes
     /// return `None`, forcing continuation pinning rather than detach.
     pub fn finish(mut self) -> Option<AssistantTurnCommitment> {
+        if self.video_turn.has_video() {
+            return self.video_turn.finish();
+        }
         self.finish_active();
         for index in 0..self.tool_count {
             let Some(tool) = self.tools[index].take() else {
@@ -1559,6 +1582,43 @@ fn render_local_shell_call_item(c: &Content) -> Option<serde_json::Value> {
 /// The Responses protocol adapter.
 pub struct ResponsesAdapter;
 
+mod video;
+
+/// Native hosted video intent, independent of model/provider naming.
+pub fn has_hosted_video(prompt: &Prompt) -> bool {
+    video::has_mode(
+        prompt,
+        bitrouter_ai::protocol::responses::video::VideoExecution::Server,
+    )
+}
+
+pub fn has_client_video(prompt: &Prompt) -> bool {
+    video::has_mode(
+        prompt,
+        bitrouter_ai::protocol::responses::video::VideoExecution::Client,
+    )
+}
+
+pub fn has_native_video(prompt: &Prompt) -> bool {
+    video::has_video(prompt)
+}
+
+/// A completed provider response can hand video work to the caller without
+/// completing the application's workflow. This never changes wire status.
+pub fn is_client_video_call(item: &serde_json::Value) -> bool {
+    matches!(
+        item["type"].as_str(),
+        Some("video_metadata_call" | "video_read_call")
+    ) && video::output(item, false).is_ok_and(|item| item.is_client_call())
+}
+
+pub(crate) fn validate_hosted_video_request(
+    prompt: &Prompt,
+    protocol: &ApiProtocol,
+) -> std::result::Result<(), &'static str> {
+    video::validate_request(prompt, protocol)
+}
+
 // ===== wire request types =====
 
 fn parse_role(role: &str) -> Result<Role> {
@@ -1605,8 +1665,10 @@ fn parse_responses_part(part: &serde_json::Value) -> Option<Content> {
     match part.get("type").and_then(|t| t.as_str())? {
         "input_text" | "output_text" | "text" => Some(Content::Text {
             text: part.get("text").and_then(|t| t.as_str())?.to_string(),
-            provider_metadata: ProviderMetadata::new(),
+            provider_metadata: part_cache_metadata(part)?,
         }),
+        "input_audio" => parse_input_audio(part),
+        "input_video_reference" => video::reference(part),
         "input_image" => {
             // An image URL or `data:` URL, or a provider `file_id`.
             if !super::media::one_payload(part, &INPUT_IMAGE_PAYLOADS)
@@ -1635,7 +1697,7 @@ fn parse_responses_part(part: &serde_json::Value) -> Option<Content> {
             // `openai` namespace so it round-trips on a Responses request and
             // survives a hop from a Chat Completions client (same namespace).
             // <https://platform.openai.com/docs/api-reference/responses/create>
-            let mut provider_metadata = ProviderMetadata::new();
+            let mut provider_metadata = part_cache_metadata(part)?;
             if let Some(detail) = part.get("detail").filter(|v| !v.is_null()) {
                 set_provider_metadata(
                     &mut provider_metadata,
@@ -1664,11 +1726,106 @@ fn parse_responses_part(part: &serde_json::Value) -> Option<Content> {
                 media_type,
                 data,
                 filename,
-                provider_metadata: ProviderMetadata::new(),
+                provider_metadata: part_cache_metadata(part)?,
             })
         }
         _ => None,
     }
+}
+
+fn part_cache_metadata(part: &serde_json::Value) -> Option<ProviderMetadata> {
+    let mut metadata = ProviderMetadata::new();
+    if let Some(value) = part.get("prompt_cache_breakpoint") {
+        if !value.is_null() {
+            use bitrouter_ai::protocol::responses::audio::ResponsesPromptCacheBreakpoint;
+            serde_json::from_value::<ResponsesPromptCacheBreakpoint>(value.clone()).ok()?;
+        }
+        set_provider_metadata(
+            &mut metadata,
+            PROVIDER_ID_OPENAI,
+            "promptCacheBreakpoint",
+            value.clone(),
+        );
+    }
+    Some(metadata)
+}
+
+fn parse_input_audio(part: &serde_json::Value) -> Option<Content> {
+    use bitrouter_ai::protocol::responses::audio::ResponsesInputAudio;
+    let audio: ResponsesInputAudio = serde_json::from_value(part.clone()).ok()?;
+    let (media_type, data) = match audio {
+        ResponsesInputAudio::File {
+            file_id, format, ..
+        } => (
+            format
+                .as_ref()
+                .map_or("audio/*", |format| format.media_type())
+                .to_string(),
+            DataContent::ProviderFile { id: file_id },
+        ),
+        ResponsesInputAudio::Inline { audio_url, .. } => {
+            // The typed source has already validated the data URL and base64.
+            let (media_type, data) = data_from_url(&audio_url);
+            (media_type?, data)
+        }
+    };
+    let mut provider_metadata = part_cache_metadata(part)?;
+    set_provider_metadata(
+        &mut provider_metadata,
+        PROVIDER_ID_OPENAI,
+        "inputKind",
+        "input_audio".into(),
+    );
+    if let Some(format) = part.get("format") {
+        set_provider_metadata(
+            &mut provider_metadata,
+            PROVIDER_ID_OPENAI,
+            "audioFormat",
+            format.clone(),
+        );
+    }
+    Some(Content::File {
+        media_type,
+        data,
+        filename: None,
+        provider_metadata,
+    })
+}
+
+/// Revalidate hook-visible canonical data before dispatch; metadata never
+/// restores a stale payload or overrides the content's role/media type.
+pub(crate) fn input_audio_part(content: &Content) -> Option<serde_json::Value> {
+    let Content::File {
+        media_type,
+        data,
+        filename: None,
+        provider_metadata,
+    } = content
+    else {
+        return None;
+    };
+    let mut part = match data {
+        DataContent::ProviderFile { id } => serde_json::json!({"type":"input_audio","file_id":id}),
+        DataContent::Base64 { data } => serde_json::json!({
+            "type":"input_audio","audio_url":format!("data:{media_type};base64,{data}")
+        }),
+        DataContent::Url { .. } => return None,
+    };
+    let fields = provider_namespace(provider_metadata, PROVIDER_ID_OPENAI)?;
+    for (key, wire) in [
+        ("audioFormat", "format"),
+        ("promptCacheBreakpoint", "prompt_cache_breakpoint"),
+    ] {
+        if let Some(value) = fields.get(key) {
+            part[wire] = value.clone();
+        }
+    }
+    let parsed = parse_input_audio(&part)?;
+    if !matches!(&parsed, Content::File { media_type: parsed_type, .. } if parsed_type == media_type)
+    {
+        return None;
+    }
+    Some(part)
 }
 
 /// Parse the inline or URL payload of an `input_file` part. `file_data` is a
@@ -2290,6 +2447,16 @@ fn observe_server_search(turn: &mut TurnAccumulator, content: &Content) -> bool 
     true
 }
 
+/// Reuse the established validated server-discovery semantics as one indexed
+/// part of a video turn. This is delivery evidence, not replay authority.
+fn server_search_commitment(content: &Content) -> Option<[u8; 32]> {
+    let mut turn = TurnAccumulator::default();
+    if !observe_server_search(&mut turn, content) {
+        return None;
+    }
+    Some(turn.finish()?.digest)
+}
+
 /// Parse the Responses `input` field — a string or a heterogeneous item array.
 /// Request ingress admission rejects omitted shapes before this conversion.
 /// Known heterogeneous Codex items and additional_tools declarations remain supported.
@@ -2301,6 +2468,13 @@ fn parse_input(value: &serde_json::Value) -> Result<Vec<Message>> {
             for item in items {
                 let item_type = item.get("type").and_then(|t| t.as_str());
                 match item_type {
+                    Some(_) if video::is_item(item) => {
+                        messages.push(Message {
+                            prefix: None,
+                            role: Role::Assistant,
+                            content: vec![video::input(item)?],
+                        });
+                    }
                     // a plain message item, or an item with no `type` but a `role`
                     Some("message") | None => {
                         if let Some(role) = item.get("role").and_then(|r| r.as_str()) {
@@ -2538,7 +2712,7 @@ fn parse_input(value: &serde_json::Value) -> Result<Vec<Message>> {
 /// <https://platform.openai.com/docs/api-reference/responses-streaming/response/failed>.
 fn openai_error_status(err_type: &str) -> u16 {
     match err_type {
-        "invalid_request_error" => 400,
+        "invalid_request_error" | "audio_too_large" => 400,
         "authentication_error" => 401,
         "permission_error" => 403,
         "not_found_error" => 404,
@@ -2564,6 +2738,15 @@ fn openai_policy_violation(error: Option<&serde_json::Value>, message: &str) -> 
         || normalized.contains("content policy violation")
 }
 
+fn openai_error_kind(error: &serde_json::Value) -> &str {
+    error
+        .get("type")
+        .and_then(serde_json::Value::as_str)
+        .filter(|kind| !kind.is_empty() && *kind != "error")
+        .or_else(|| error.get("code").and_then(serde_json::Value::as_str))
+        .unwrap_or("")
+}
+
 /// Validate provider failure independently of parsing successful output. A
 /// failed response is terminal evidence, including any independently valid
 /// usage, rather than an inference with an unknown outcome.
@@ -2574,14 +2757,14 @@ pub fn failed_terminal(body: &serde_json::Value) -> Option<(ModelError, Option<U
     }
     let error = body.get("error")?;
     let message = error.get("message")?.as_str()?;
-    let error_type = error
-        .get("type")
-        .or_else(|| error.get("code"))
-        .and_then(serde_json::Value::as_str)
-        .unwrap_or("");
+    let error_type = openai_error_kind(error);
     let failure = if openai_policy_violation(Some(error), message) {
         ModelError::PolicyViolation {
             message: message.to_owned(),
+        }
+    } else if openai_error_status(error_type) == 400 {
+        ModelError::ProviderBadRequest {
+            error: error.clone(),
         }
     } else {
         ModelError::Provider {
@@ -2633,9 +2816,13 @@ fn ingress_admission(body: &serde_json::Value) -> crate::conversion_report::Conv
                 if let Some(content) = value.get("content").filter(|value| !value.is_null()) {
                     if let Some(parts) = content.as_array() {
                         for (block, part) in parts.iter().enumerate() {
-                            let refusal = if value["role"] == "assistant"
-                                && part["type"] == "input_image"
-                            {
+                            let refusal = if (value["role"] == "assistant"
+                                && part["type"] == "input_image")
+                                || (value["role"] != "user"
+                                    && matches!(
+                                        part["type"].as_str(),
+                                        Some("input_audio" | "input_video_reference")
+                                    )) {
                                 Some((
                                     ConversionReason::InputContentUnrepresentable,
                                     ConversionEffect::TaskSemantics,
@@ -2714,6 +2901,16 @@ fn ingress_admission(body: &serde_json::Value) -> crate::conversion_report::Conv
                     }
                 }
             }
+            Some(_) if video::is_item(value) => {
+                if video::input(value).is_err() {
+                    report.push_ingress(
+                        &ApiProtocol::Responses,
+                        ConversionLocation::InputItem { item },
+                        ConversionReason::InputContentUnrepresentable,
+                        ConversionEffect::TaskSemantics,
+                    );
+                }
+            }
             Some("function_call" | "custom_tool_call") => {
                 let field = if value.get("type").and_then(serde_json::Value::as_str)
                     == Some("custom_tool_call")
@@ -2764,13 +2961,16 @@ impl InboundAdapter for ResponsesAdapter {
         if let Some(tools) = body.get("tools").and_then(serde_json::Value::as_array) {
             for tool in tools {
                 validate_function_declaration(tool)?;
+                if tool["type"] == "video_read" {
+                    video::validate_tool(tool)?;
+                }
             }
         }
         // The envelope deserializes strictly; `input` stays `Value` and is
         // checked by ingress admission before parse_input can omit a shape.
         // Known Codex-style heterogeneous items remain supported.
         let req: ResponsesRequest = serde_json::from_value(body.clone())
-            .map_err(|e| describe_deser_error("ResponsesRequest", &e, &body))?;
+            .map_err(|_| ModelError::invalid_request("failed to deserialize ResponsesRequest"))?;
         ingress_admission(&body).require_admitted()?;
 
         let messages = parse_input(&req.input)?;
@@ -2818,6 +3018,13 @@ impl InboundAdapter for ResponsesAdapter {
         // canonical slot; other formats and sibling keys (e.g. `verbosity`)
         // re-attach to `extra["text"]` to pass through on render.
         let mut extra = req.extra;
+        if let Some(options) = req.prompt_cache_options {
+            extra.insert(
+                "prompt_cache_options".into(),
+                serde_json::to_value(options)
+                    .map_err(|_| ModelError::invalid_request("invalid prompt cache options"))?,
+            );
+        }
         let reasoning_effort = req.reasoning.and_then(|reasoning| {
             let ResponsesReasoningConfig {
                 effort,
@@ -2920,6 +3127,9 @@ impl InboundAdapter for ResponsesAdapter {
             stream: req.stream,
         };
         crate::protocol::agent_tools::validate(&prompt)?;
+        if let Err(message) = video::validate_request(&prompt, &ApiProtocol::Responses) {
+            return Err(ModelError::invalid_request(message));
+        }
         Ok(prompt)
     }
 
@@ -3110,6 +3320,7 @@ impl ResponsesAdapter {
             pending_mcp_call: None,
             pending_usage: None,
             usage_unavailable: false,
+            video_items: video::VideoWireState::default(),
         })
     }
 
@@ -3140,11 +3351,35 @@ impl OutboundAdapter for ResponsesAdapter {
             .get("output")
             .and_then(|o| o.as_array())
             .ok_or_else(|| ModelError::invalid_request("responses response missing 'output'"))?;
+        video::validate_output_family(output).map_err(|error| {
+            match checked_usage(body.get("usage")) {
+                Ok(usage) => ModelError::InvalidResponse {
+                    message: error.to_string(),
+                    usage: usage.map(Box::new),
+                },
+                Err(error) => error,
+            }
+        })?;
         let mut content = Vec::new();
         // Running citation counter so synthesized source ids stay unique across
         // every annotated output_text part in the response.
         let mut source_index = 0usize;
         for item in output {
+            if video::is_item(item) {
+                let video = video::output(item, false).map_err(|error| {
+                    match checked_usage(body.get("usage")) {
+                        Ok(usage) => ModelError::InvalidResponse {
+                            message: error.to_string(),
+                            usage: usage.map(Box::new),
+                        },
+                        Err(error) => error,
+                    }
+                })?;
+                content.push(Content::ResponsesVideo {
+                    video: Box::new(video),
+                });
+                continue;
+            }
             match item.get("type").and_then(|t| t.as_str()) {
                 Some("message") => {
                     if let Some(parts) = item.get("content").and_then(|c| c.as_array()) {
@@ -3423,10 +3658,17 @@ impl OutboundAdapter for ResponsesAdapter {
                 _ => {}
             }
         }
-        let finish_reason = body
+        let mut finish_reason = body
             .get("status")
             .and_then(|s| s.as_str())
             .and_then(finish_from_status);
+        if body["status"] == "completed"
+            && content.iter().any(
+                |item| matches!(item,Content::ResponsesVideo {video} if video.is_client_call()),
+            )
+        {
+            finish_reason = Some(FinishReason::ToolCalls);
+        }
         let usage = checked_usage(body.get("usage"))?;
         // Responses: top-level `id` (`resp_...`).
         // <https://platform.openai.com/docs/api-reference/responses/object>
@@ -3651,13 +3893,18 @@ fn render_message_items(m: &Message, replay: &ReasoningReplay) -> Result<Vec<ser
             continue;
         }
         match c {
-            Content::Text { text, .. } => {
+            Content::Text {
+                text,
+                provider_metadata,
+            } => {
                 let kind = if m.role == Role::Assistant {
                     "output_text"
                 } else {
                     "input_text"
                 };
-                text_parts.push(serde_json::json!({ "type": kind, "text": text }));
+                let mut part = serde_json::json!({ "type": kind, "text": text });
+                restore_part_cache(&mut part, provider_metadata)?;
+                text_parts.push(part);
             }
             Content::Reasoning {
                 native: Some(NativeReasoning::Responses(item)),
@@ -3682,6 +3929,18 @@ fn render_message_items(m: &Message, replay: &ReasoningReplay) -> Result<Vec<ser
                     "summary": item.get("summary").cloned().unwrap_or_else(|| serde_json::json!([])),
                     "encrypted_content": item.get("encrypted_content").cloned(),
                 }));
+            }
+            Content::ResponsesVideo { video } => {
+                let value =
+                    serde_json::to_value(video.replay().map_err(ModelError::invalid_request)?)
+                        .map_err(|_| {
+                            ModelError::invalid_request("cannot serialize native video input")
+                        })?;
+                if video.is_reference() {
+                    text_parts.push(value);
+                } else {
+                    items.push(value);
+                }
             }
             Content::Reasoning { .. } | Content::ToolAddition { .. } => {}
             Content::ToolCall {
@@ -3726,7 +3985,11 @@ fn render_message_items(m: &Message, replay: &ReasoningReplay) -> Result<Vec<ser
                 filename,
                 provider_metadata,
             } => {
-                let part = if media_type.starts_with("image/") {
+                let mut part = if bitrouter_ai::protocol::responses::audio::is_input_audio(c) {
+                    input_audio_part(c).ok_or_else(|| {
+                        ModelError::invalid_request("invalid native audio content")
+                    })?
+                } else if media_type.starts_with("image/") {
                     let mut image = match (data, data_to_url(data, media_type)) {
                         (DataContent::ProviderFile { id }, _) => {
                             serde_json::json!({ "type": "input_image", "file_id": id })
@@ -3765,6 +4028,7 @@ fn render_message_items(m: &Message, replay: &ReasoningReplay) -> Result<Vec<ser
                     }
                     file
                 };
+                restore_part_cache(&mut part, provider_metadata)?;
                 text_parts.push(part);
             }
             // Responses `function_call_output {call_id, output}`. `output` is a
@@ -3869,6 +4133,20 @@ fn render_message_items(m: &Message, replay: &ReasoningReplay) -> Result<Vec<ser
         }));
     }
     Ok(items)
+}
+
+fn restore_part_cache(part: &mut serde_json::Value, metadata: &ProviderMetadata) -> Result<()> {
+    if let Some(value) = provider_namespace(metadata, PROVIDER_ID_OPENAI)
+        .and_then(|fields| fields.get("promptCacheBreakpoint"))
+    {
+        if !value.is_null() {
+            use bitrouter_ai::protocol::responses::audio::ResponsesPromptCacheBreakpoint;
+            serde_json::from_value::<ResponsesPromptCacheBreakpoint>(value.clone())
+                .map_err(|_| ModelError::invalid_request("invalid prompt cache breakpoint"))?;
+        }
+        part["prompt_cache_breakpoint"] = value.clone();
+    }
+    Ok(())
 }
 
 /// Render a [`ToolResultOutput`] into a Responses `function_call_output.output`
@@ -4101,6 +4379,7 @@ fn flush_output_text(
 
 /// Render a canonical result into Responses `output` items.
 fn render_output_items(result: &GenerateResult) -> Result<Vec<serde_json::Value>> {
+    video::validate_content_family(&result.content)?;
     let mut items = Vec::new();
     let mut text = String::new();
     let mut annotations = Vec::new();
@@ -4122,6 +4401,14 @@ fn render_output_items(result: &GenerateResult) -> Result<Vec<serde_json::Value>
         }
         match c {
             Content::Text { text: fragment, .. } => text.push_str(fragment),
+            Content::ResponsesVideo { video } => {
+                flush_output_text(&mut items, &mut text, &mut annotations);
+                video.validate_output().map_err(video::invalid)?;
+                items.push(
+                    serde_json::to_value(video)
+                        .map_err(|_| video::invalid("cannot serialize native video output"))?,
+                );
+            }
             Content::Source { source, .. } => annotations.push(render_source_annotation(source)),
             Content::Reasoning {
                 text: reasoning,
@@ -4383,6 +4670,7 @@ fn parse_usage_retains_provider_payload_and_origin() {
 /// events map back to the canonical tool-call id (#434).
 #[derive(Default)]
 struct ResponsesStreamDecoder {
+    video_items: video::VideoStreamState,
     tool_items: HashMap<String, NativeToolItem>,
     server_search_items: HashMap<String, NativeServerSearch>,
     open_text_items: HashSet<String>,
@@ -4853,6 +5141,9 @@ impl StreamDecoder for ResponsesStreamDecoder {
             | "response.output_text.done"
             | "response.reasoning_summary_text.done" => {}
             "response.output_item.added" => {
+                if let Some(marker) = self.video_items.start(&json)? {
+                    parts.push(marker);
+                }
                 // Streaming approval gap: a streamed `mcp_approval_request` item
                 // would need a dedicated `StreamPart` variant to surface, but no
                 // outbound encoder has a target for it (the other three protocols
@@ -4868,6 +5159,9 @@ impl StreamDecoder for ResponsesStreamDecoder {
                         .unwrap_or_default();
                     let item_id = block_marker_id(item, &json);
                     match item_type {
+                        _ if video::is_item(item) => {
+                            parts.push(self.video_items.observe(&json, false)?);
+                        }
                         // A `message` / `reasoning` item open is an explicit
                         // block boundary on this wire — surface it as a canonical
                         // start marker so a framing client encoder opens a fresh
@@ -4998,6 +5292,9 @@ impl StreamDecoder for ResponsesStreamDecoder {
                 }
             }
             "response.output_text.delta" => {
+                if let Some(marker) = self.video_items.text_delta(&json)? {
+                    parts.push(marker);
+                }
                 if let Some(delta) = json.get("delta").and_then(|d| d.as_str()) {
                     parts.push(StreamPart::TextDelta {
                         text: delta.to_string(),
@@ -5097,6 +5394,9 @@ impl StreamDecoder for ResponsesStreamDecoder {
                 }
             }
             "response.output_item.done" => {
+                if let Some(marker) = self.video_items.start(&json)? {
+                    parts.push(marker);
+                }
                 // Keep each item's own close boundary and validate tool snapshots.
                 if let Some(item) = json.get("item") {
                     let item_type = item
@@ -5105,6 +5405,9 @@ impl StreamDecoder for ResponsesStreamDecoder {
                         .unwrap_or_default();
                     let item_id = block_marker_id(item, &json);
                     match item_type {
+                        _ if video::is_item(item) => {
+                            parts.push(self.video_items.observe(&json, true)?);
+                        }
                         "tool_search_output" => {
                             if item["execution"] != "server" {
                                 return Err(invalid_responses_tool(
@@ -5125,6 +5428,9 @@ impl StreamDecoder for ResponsesStreamDecoder {
                             }
                         }
                         "message" => {
+                            if let Some(text) = self.video_items.finish_message(item)? {
+                                parts.push(StreamPart::TextDelta { text });
+                            }
                             self.open_text_items.remove(&item_id);
                             parts.push(StreamPart::TextEnd { id: item_id });
                         }
@@ -5199,6 +5505,7 @@ impl StreamDecoder for ResponsesStreamDecoder {
                         }
                         _ => {}
                     }
+                    self.video_items.mark_done(item);
                 }
             }
             "response.completed" | "response.incomplete" => {
@@ -5279,6 +5586,53 @@ impl StreamDecoder for ResponsesStreamDecoder {
                             usage: usage.clone().map(Box::new),
                         },
                     })?;
+                let output_items = response.and_then(|response| response.get("output"));
+                for action in self.video_items.terminal(output_items)? {
+                    match action {
+                        video::TerminalAction::Video(part) => parts.push(part),
+                        video::TerminalAction::Message(index)
+                        | video::TerminalAction::Reasoning(index) => {
+                            let item = output_items
+                                .and_then(serde_json::Value::as_array)
+                                .and_then(|items| {
+                                    usize::try_from(index)
+                                        .ok()
+                                        .and_then(|index| items.get(index))
+                                })
+                                .ok_or_else(|| video::invalid("missing terminal native item"))?;
+                            let item_id = item["id"]
+                                .as_str()
+                                .ok_or_else(|| video::invalid("terminal item has no ID"))?;
+                            if item["type"] == "message" && self.video_items.message_closed(item_id)
+                            {
+                                self.video_items.finish_message(item)?;
+                                continue;
+                            }
+                            if !self.video_items.known(item_id) {
+                                let opening = serde_json::json!({"item":item,"output_index":index});
+                                if let Some(marker) = self.video_items.start(&opening)? {
+                                    parts.push(marker);
+                                }
+                                if item["type"] == "message" {
+                                    parts.push(StreamPart::TextStart {
+                                        id: item_id.to_owned(),
+                                    });
+                                } else {
+                                    self.reasoning_deltas
+                                        .insert(item_id.to_owned(), Default::default());
+                                    parts.push(StreamPart::ReasoningStart {
+                                        id: item_id.to_owned(),
+                                        source_protocol: Some(ApiProtocol::Responses),
+                                    });
+                                }
+                            }
+                            parts.extend(self.decode(&SseEvent {
+                                event:Some("response.output_item.done".into()),
+                                data:serde_json::json!({"type":"response.output_item.done","output_index":index,"item":item}).to_string(),
+                            })?);
+                        }
+                    }
+                }
                 self.successful_terminal = Some(StreamPart::ResponseCompleted {
                     id,
                     source_protocol: ApiProtocol::Responses,
@@ -5312,11 +5666,9 @@ impl StreamDecoder for ResponsesStreamDecoder {
                 let error_obj = json
                     .get("response")
                     .and_then(|r| r.get("error"))
-                    .or_else(|| json.get("error"));
-                let err_type = error_obj
-                    .and_then(|e| e.get("type"))
-                    .and_then(|t| t.as_str())
-                    .unwrap_or("");
+                    .or_else(|| json.get("error"))
+                    .or(Some(&json));
+                let err_type = error_obj.map(openai_error_kind).unwrap_or("");
                 let msg = error_obj
                     .and_then(|e| e.get("message"))
                     .or_else(|| json.get("message"))
@@ -5325,6 +5677,17 @@ impl StreamDecoder for ResponsesStreamDecoder {
                 if openai_policy_violation(error_obj, msg) {
                     return Err(ModelError::PolicyViolation {
                         message: msg.to_string(),
+                    });
+                }
+                if openai_error_status(err_type) == 400
+                    && let Some(error) = error_obj.filter(|error| {
+                        error
+                            .get("message")
+                            .is_some_and(serde_json::Value::is_string)
+                    })
+                {
+                    return Err(ModelError::ProviderBadRequest {
+                        error: error.clone(),
                     });
                 }
                 return Err(ModelError::Provider {
@@ -5382,6 +5745,7 @@ impl StreamDecoder for ResponsesStreamDecoder {
 /// Every event carries a monotonically increasing `sequence_number`.
 /// Never emits `[DONE]` (#454-2).
 struct ResponsesStreamEncoder {
+    video_items: video::VideoWireState,
     response_id: Result<String>,
     model: String,
     created_at: u64,
@@ -5506,10 +5870,14 @@ impl ToolItemState {
 }
 
 impl ResponsesStreamEncoder {
-    fn emit_server_search_item(&mut self, frames: &mut Vec<SseFrame>, item: serde_json::Value) {
+    fn emit_server_search_item(
+        &mut self,
+        frames: &mut Vec<SseFrame>,
+        item: serde_json::Value,
+    ) -> Result<()> {
         self.close_reasoning_item(frames);
         self.close_text_item(frames);
-        let index = self.allocate_output_index();
+        let index = self.allocate_output_index()?;
         let mut opening = item.clone();
         opening["status"] = "in_progress".into();
         frames.push(self.ev(
@@ -5521,6 +5889,7 @@ impl ResponsesStreamEncoder {
             serde_json::json!({"output_index":index,"item":item}),
         ));
         self.output_items.insert(index, item);
+        Ok(())
     }
 
     fn ev(&mut self, type_name: &str, mut data: serde_json::Value) -> SseFrame {
@@ -5574,21 +5943,49 @@ impl ResponsesStreamEncoder {
 
     /// Allocate the next `output_index`, opening a fresh slot. Returns
     /// the index that should be set on the item being opened.
-    fn allocate_output_index(&mut self) -> u64 {
-        let idx = self.next_output_index;
-        self.next_output_index += 1;
-        idx
+    fn allocate_output_index(&mut self) -> Result<u64> {
+        let idx = self
+            .video_items
+            .take_pending()
+            .unwrap_or(self.next_output_index);
+        if self.output_items.contains_key(&idx)
+            || self
+                .text_item
+                .as_ref()
+                .is_some_and(|item| item.output_index == idx)
+            || self
+                .reasoning_item
+                .as_ref()
+                .is_some_and(|item| item.output_index == idx)
+            || self
+                .tool_items
+                .values()
+                .any(|item| item.output_index == idx)
+        {
+            return Err(video::invalid(
+                "native output reservation is already occupied",
+            ));
+        }
+        self.next_output_index = self.next_output_index.max(
+            idx.checked_add(1)
+                .ok_or_else(|| video::invalid("native output index overflow"))?,
+        );
+        Ok(idx)
     }
 
     /// Open a reasoning item: `output_item.added` (type=reasoning) +
     /// `content_part.added` (type=reasoning_text). Idempotent — closes
     /// any open message item first.
-    fn open_reasoning_item(&mut self, frames: &mut Vec<SseFrame>, native_id: Option<&str>) {
+    fn open_reasoning_item(
+        &mut self,
+        frames: &mut Vec<SseFrame>,
+        native_id: Option<&str>,
+    ) -> Result<()> {
         if self.reasoning_item.is_some() {
-            return;
+            return Ok(());
         }
         self.close_text_item(frames);
-        let output_index = self.allocate_output_index();
+        let output_index = self.allocate_output_index()?;
         let item_id =
             native_id.map_or_else(|| format!("rs_{}", uuid::Uuid::new_v4()), str::to_owned);
         frames.push(self.ev(
@@ -5623,6 +6020,7 @@ impl ResponsesStreamEncoder {
             summary_opened: false,
             text_opened: self.reasoning_source != Some(ApiProtocol::Responses),
         });
+        Ok(())
     }
 
     /// Close the open reasoning item, if any: `reasoning_text.done` +
@@ -5679,7 +6077,7 @@ impl ResponsesStreamEncoder {
         frames: &mut Vec<SseFrame>,
         id: &str,
         source: Option<&ApiProtocol>,
-    ) {
+    ) -> Result<()> {
         self.close_reasoning_item(frames);
         self.reasoning_source = source.cloned();
         self.open_reasoning_item(
@@ -5689,18 +6087,18 @@ impl ResponsesStreamEncoder {
             } else {
                 None
             },
-        );
+        )
     }
 
     /// Open a message item: `output_item.added` (type=message) +
     /// `content_part.added` (type=output_text). Idempotent — closes any
     /// open reasoning item first.
-    fn open_text_item(&mut self, frames: &mut Vec<SseFrame>) {
+    fn open_text_item(&mut self, frames: &mut Vec<SseFrame>) -> Result<()> {
         if self.text_item.is_some() {
-            return;
+            return Ok(());
         }
         self.close_reasoning_item(frames);
-        let output_index = self.allocate_output_index();
+        let output_index = self.allocate_output_index()?;
         let item_id = format!("msg_{}", uuid::Uuid::new_v4());
         frames.push(self.ev(
             "response.output_item.added",
@@ -5729,6 +6127,7 @@ impl ResponsesStreamEncoder {
             output_index,
             accumulated_text: String::new(),
         });
+        Ok(())
     }
 
     /// Close the open message item, if any: `output_text.done` +
@@ -5788,9 +6187,9 @@ impl ResponsesStreamEncoder {
     /// (the merged-block fix on this wire). Closing the prior item before
     /// reopening also closes any open reasoning item.
     /// <https://platform.openai.com/docs/api-reference/responses-streaming>
-    fn open_fresh_text_item(&mut self, frames: &mut Vec<SseFrame>) {
+    fn open_fresh_text_item(&mut self, frames: &mut Vec<SseFrame>) -> Result<()> {
         self.close_text_item(frames);
-        self.open_text_item(frames);
+        self.open_text_item(frames)
     }
 
     /// Open a client tool item, preserving its type and namespace.
@@ -5811,7 +6210,7 @@ impl ResponsesStreamEncoder {
         let mut item = validated_client_call_item(call_id, name, starting_arguments, metadata)?;
         self.close_reasoning_item(frames);
         self.close_text_item(frames);
-        let output_index = self.allocate_output_index();
+        let output_index = self.allocate_output_index()?;
         let item_id = provider_namespace(metadata, PROVIDER_ID_OPENAI)
             .and_then(|fields| fields.get("itemId"))
             .and_then(serde_json::Value::as_str)
@@ -5949,8 +6348,34 @@ impl ResponsesStreamEncoder {
         status: &str,
         response_id: &str,
         usage: Option<Usage>,
-    ) {
+    ) -> Result<()> {
+        if matches!(status, "completed" | "incomplete") {
+            self.video_items.require_supported_family()?;
+        }
+        self.finalize_output_items(frames, status == "completed");
+        if matches!(status, "completed" | "incomplete")
+            && self
+                .output_items
+                .keys()
+                .enumerate()
+                .any(|(expected, index)| u64::try_from(expected).ok() != Some(*index))
+        {
+            return Err(video::invalid(
+                "native output indices do not match terminal array positions",
+            ));
+        }
         self.emit_terminal_with_error(frames, status, response_id, usage, None);
+        Ok(())
+    }
+
+    fn finalize_output_items(&mut self, frames: &mut Vec<SseFrame>, complete: bool) {
+        self.finish_reasoning_item(frames, complete);
+        self.finish_text_item(frames, complete);
+        let mut tools: Vec<_> = self.tool_items.drain().collect();
+        tools.sort_unstable_by_key(|(_, state)| state.output_index);
+        for (call_id, state) in tools {
+            self.finish_projected_tool(frames, &call_id, state, complete);
+        }
     }
 
     fn emit_terminal_with_error(
@@ -5961,13 +6386,7 @@ impl ResponsesStreamEncoder {
         usage: Option<Usage>,
         error: Option<serde_json::Value>,
     ) {
-        self.finish_reasoning_item(frames, status == "completed");
-        self.finish_text_item(frames, status == "completed");
-        let mut tools: Vec<_> = self.tool_items.drain().collect();
-        tools.sort_unstable_by_key(|(_, state)| state.output_index);
-        for (call_id, state) in tools {
-            self.finish_projected_tool(frames, &call_id, state, status == "completed");
-        }
+        self.finalize_output_items(frames, status == "completed");
         let event_name = match status {
             "completed" => "response.completed",
             "incomplete" => "response.incomplete",
@@ -6006,9 +6425,20 @@ impl ResponsesStreamEncoder {
 impl StreamEncoder for ResponsesStreamEncoder {
     fn encode(&mut self, part: &StreamPart) -> Result<Vec<SseFrame>> {
         crate::protocol::reject_google_continuity_part(part, &ApiProtocol::Responses)?;
+        self.video_items.observe_family(part);
         let mut frames = Vec::new();
         self.ensure_created(&mut frames)?;
         match part {
+            StreamPart::ResponsesOutputItemStart { output_index, id } => {
+                self.reserve_native_item(*output_index, id)?;
+            }
+            StreamPart::ResponsesVideo {
+                output_index,
+                video,
+                stage,
+            } => {
+                self.encode_video_item(&mut frames, *output_index, video, *stage)?;
+            }
             StreamPart::File { .. } => {
                 // Responses streaming surfaces generated files on the
                 // non-streaming path; no inline file-output delta is emitted here.
@@ -6017,21 +6447,23 @@ impl StreamEncoder for ResponsesStreamEncoder {
                 // Explicit block boundary from a block-framed upstream — open a
                 // *fresh* message item so two distinct upstream text blocks
                 // re-encode as two `output_item.added`s, not one merged block.
-                self.open_fresh_text_item(&mut frames);
+                self.open_fresh_text_item(&mut frames)?;
             }
             StreamPart::ReasoningStart {
                 id,
                 source_protocol,
             } => {
-                self.open_fresh_reasoning_item(&mut frames, id, source_protocol.as_ref());
+                self.open_fresh_reasoning_item(&mut frames, id, source_protocol.as_ref())?;
             }
-            StreamPart::TextEnd { .. } => {
+            StreamPart::TextEnd { id } => {
+                self.video_items.clear_pending(id);
                 // Close the message item the matching start opened, emitting its
                 // `output_text.done` + `content_part.done` + `output_item.done`.
                 // A no-op if nothing is open, so a stray end is harmless.
                 self.close_text_item(&mut frames);
             }
             StreamPart::ReasoningEnd { id, native, .. } => {
+                self.video_items.clear_pending(id);
                 if let Some(native) = native {
                     let item = native_reasoning_item(native)?;
                     let Some(state) = &self.reasoning_item else {
@@ -6066,7 +6498,7 @@ impl StreamEncoder for ResponsesStreamEncoder {
             StreamPart::TextDelta { text } => {
                 // `open_text_item` closes any open reasoning / tool item
                 // first — items never interleave their deltas.
-                self.open_text_item(&mut frames);
+                self.open_text_item(&mut frames)?;
                 let state = self.text_item.as_mut().expect("text item just opened");
                 state.accumulated_text.push_str(text);
                 let (item_id, output_index) = (state.item_id.clone(), state.output_index);
@@ -6081,7 +6513,7 @@ impl StreamEncoder for ResponsesStreamEncoder {
                 ));
             }
             StreamPart::ReasoningDelta { text, source_kind } => {
-                self.open_reasoning_item(&mut frames, None);
+                self.open_reasoning_item(&mut frames, None)?;
                 let summary = *source_kind == Some(ReasoningTextKind::Summary);
                 let state =
                     self.reasoning_item
@@ -6192,7 +6624,7 @@ impl StreamEncoder for ResponsesStreamEncoder {
                     };
                     let item = render_search_projection(&content)?
                         .ok_or_else(|| invalid_responses_tool("invalid server search semantics"))?;
-                    self.emit_server_search_item(&mut frames, item);
+                    self.emit_server_search_item(&mut frames, item)?;
                     return Ok(frames);
                 }
                 self.pending_mcp_call = Some(PendingMcpCall {
@@ -6226,7 +6658,7 @@ impl StreamEncoder for ResponsesStreamEncoder {
                     };
                     let item = render_search_projection(&content)?
                         .ok_or_else(|| invalid_responses_tool("invalid server search semantics"))?;
-                    self.emit_server_search_item(&mut frames, item);
+                    self.emit_server_search_item(&mut frames, item)?;
                     return Ok(frames);
                 }
                 self.close_reasoning_item(&mut frames);
@@ -6240,7 +6672,7 @@ impl StreamEncoder for ResponsesStreamEncoder {
                     .unwrap_or_default();
                 let server_label = pending.as_ref().and_then(|p| p.server_name.clone());
                 let (out_str, err) = mcp_call_output(output);
-                let output_index = self.allocate_output_index();
+                let output_index = self.allocate_output_index()?;
                 let item_id = format!("mcp_{}", uuid::Uuid::new_v4());
                 let mut item = serde_json::json!({
                     "type": "mcp_call",
@@ -6274,7 +6706,7 @@ impl StreamEncoder for ResponsesStreamEncoder {
                 // referencing that item. This mirrors the decode arm above and
                 // the non-streaming `render_responses_annotations`.
                 // <https://platform.openai.com/docs/api-reference/responses-streaming/response/output_text/annotation_added>
-                self.open_text_item(&mut frames);
+                self.open_text_item(&mut frames)?;
                 if let Some(state) = self.text_item.as_ref() {
                     let (item_id, output_index) = (state.item_id.clone(), state.output_index);
                     let annotation_index = self.annotation_index;
@@ -6306,6 +6738,7 @@ impl StreamEncoder for ResponsesStreamEncoder {
                 // metadata. The public lifecycle remains on the gateway id.
             }
             StreamPart::Finish { reason } => {
+                self.video_items.require_closed()?;
                 // A bare `Finish` (e.g. inbound was Chat Completions / Messages /
                 // Generate Content) — synthesise the terminal envelope from the reason.
                 let status = match reason {
@@ -6316,16 +6749,17 @@ impl StreamEncoder for ResponsesStreamEncoder {
                 };
                 let response_id = self.response_id.clone()?;
                 let usage = self.pending_usage.take();
-                self.emit_terminal(&mut frames, status, &response_id, usage);
+                self.emit_terminal(&mut frames, status, &response_id, usage)?;
             }
             StreamPart::ResponseCompleted { status, usage, .. } => {
+                self.video_items.require_closed()?;
                 let response_id = self.response_id.clone()?;
                 let usage = if self.usage_unavailable {
                     None
                 } else {
                     usage.clone().or_else(|| self.pending_usage.take())
                 };
-                self.emit_terminal(&mut frames, status, &response_id, usage);
+                self.emit_terminal(&mut frames, status, &response_id, usage)?;
             }
         }
         Ok(frames)

@@ -49,6 +49,13 @@ pub enum ModelError {
         /// Trusted provider diagnostic.
         message: String,
     },
+    /// A native provider rejected request parameters. Retain the structured
+    /// payload so the embedding owner can apply its existing bad-request policy.
+    #[error("model provider rejected request parameters")]
+    ProviderBadRequest {
+        /// Native error object or string, not the complete response envelope.
+        error: serde_json::Value,
+    },
     /// The provider reported a content-policy refusal.
     #[error("model provider policy violation: {message}")]
     PolicyViolation {

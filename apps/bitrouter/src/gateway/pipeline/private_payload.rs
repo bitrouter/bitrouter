@@ -28,7 +28,7 @@ fn metadata(content: &Content) -> Option<&ProviderMetadata> {
         | Content::ToolApprovalResponse {
             provider_metadata, ..
         } => Some(provider_metadata),
-        Content::ToolAddition { .. } => None,
+        Content::ToolAddition { .. } | Content::ResponsesVideo { .. } => None,
     }
 }
 

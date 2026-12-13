@@ -4,6 +4,9 @@ use crate::types::ReasoningEffort;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
+pub mod audio;
+pub mod video;
+
 /// Responses request body
 /// (<https://platform.openai.com/docs/api-reference/responses/create>).
 ///
@@ -13,12 +16,15 @@ use std::collections::HashMap;
 /// `input` stays `serde_json::Value` on purpose — the Responses API accepts
 /// either a plain string or a heterogeneous item array (Codex multi-turn,
 /// #454-3), and the deeper walk happens in `parse_input` (private). Mirrors
-/// how Anthropic's `system` / `content` are typed.
-#[derive(Debug, Deserialize, Serialize)]
+/// how Anthropic's `system` / `content` are typed. Native audio parts have a
+/// typed builder/contract in [`audio`] and are constrained in the input schema.
+#[derive(Deserialize, Serialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "schema", schemars(transform = video_request_schema))]
 pub struct ResponsesRequest {
     #[serde(default)]
     pub model: String,
+    #[cfg_attr(feature = "schema", schemars(schema_with = "input_schema"))]
     pub input: serde_json::Value,
     #[serde(default)]
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -26,6 +32,7 @@ pub struct ResponsesRequest {
     pub instructions: Option<String>,
     #[serde(default)]
     #[cfg_attr(feature = "schema", schemars(transform = super::omit_serialized_default))]
+    #[cfg_attr(feature = "schema", schemars(schema_with = "tools_schema"))]
     pub tools: Vec<ResponsesTool>,
     #[serde(default)]
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -64,6 +71,13 @@ pub struct ResponsesRequest {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "schema", schemars(!skip_serializing_if))]
     pub parallel_tool_calls: Option<bool>,
+    /// Native explicit/implicit caching options, preserved on Responses targets.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "super::present_nullable"
+    )]
+    pub prompt_cache_options: Option<Option<audio::ResponsesPromptCacheOptions>>,
     /// Every other field — `tool_choice`,
     /// `max_tool_calls`, `metadata`, `include[]`, `previous_response_id`,
     /// `stream_options`, … — rides through here and is splatted
@@ -73,6 +87,82 @@ pub struct ResponsesRequest {
     #[serde(flatten)]
     #[cfg_attr(feature = "schema", schemars(skip))]
     pub extra: HashMap<String, serde_json::Value>,
+}
+
+// Keep heterogeneous inputs open while constraining the supported audio lane.
+#[cfg(feature = "schema")]
+fn input_schema(generator: &mut schemars::SchemaGenerator) -> schemars::Schema {
+    let audio = generator.subschema_for::<audio::ResponsesInputAudio>();
+    let video = generator.subschema_for::<video::ResponsesVideoReplay>();
+    schemars::json_schema!({
+        "anyOf": [
+            {"type":"string"},
+            {"type":"array","items":{
+                "allOf":[{
+                    "if":{"type":"object","properties":{"type":{"pattern":"^video_"}},"required":["type"]},
+                    "then":video.clone()
+                },{
+                    "not":{"type":"object","required":["type"],
+                        "properties":{"type":{"enum":["input_audio","input_video_reference"]}}}
+                }],
+                "if":{"type":"object","properties":{"content":{"type":"array"}},"required":["content"]},
+                "then":{
+                    "properties":{"content":{"items":{
+                        "if":{"type":"object","properties":{"type":{"const":"input_audio"}},"required":["type"]},
+                        "then":audio,
+                        "allOf":[{
+                            "if":{"type":"object","properties":{"type":{"const":"input_video_reference"}},"required":["type"]},
+                            "then":video
+                        }]
+                    }}},
+                    "if":{"properties":{"content":{"contains":{
+                        "type":"object","properties":{"type":{"enum":["input_audio","input_video_reference"]}},"required":["type"]
+                    }}}},
+                    "then":{"properties":{"role":{"const":"user"}},"required":["role"]}
+                }
+            }}
+        ]
+    })
+}
+
+#[cfg(feature = "schema")]
+fn video_request_schema(schema: &mut schemars::Schema) {
+    schema.insert("allOf".into(),serde_json::json!([{
+        "if":{"anyOf":[
+            {"required":["tools"],"properties":{"tools":{"type":"array","contains":{
+                "type":"object","required":["type"],"properties":{"type":{"const":"video_read"}}
+            }}}},
+            {"required":["input"],"properties":{"input":{"type":"array","contains":{"anyOf":[
+                {"type":"object","required":["type"],"properties":{"type":{"enum":["video_metadata_call","video_metadata_call_output","video_read_call","video_read_call_output"]}}},
+                {"type":"object","required":["content"],"properties":{"content":{"type":"array","contains":{
+                    "type":"object","required":["type"],"properties":{"type":{"const":"input_video_reference"}}
+                }}}}
+            ]}}}}
+        ]},
+        "then":{"required":["tools"],"properties":{
+            "tools":{"contains":{"type":"object","required":["type"],"properties":{"type":{"const":"video_read"}}},
+                "minContains":1,"maxContains":1,"items":{"type":"object","required":["type","execution"],
+                    "properties":{"type":{"enum":["video_read","tool_search"]},"execution":{"enum":["server","client"]}}}},
+            "background":{"enum":[false,null]},
+            "context_management":{"type":"null"},"conversation":{"type":"null"},
+            "multi_agent":{"not":{"type":"object","required":["enabled"],"properties":{"enabled":{"const":true}}}}
+        }}
+    },{
+        "if":{"required":["tools"],"properties":{"tools":{"contains":{
+            "required":["type","execution"],"properties":{"type":{"const":"video_read"},"execution":{"const":"client"}}
+        }}}},
+        "then":{"properties":{"tools":{"items":{"properties":{"type":{"const":"video_read"},"execution":{"const":"client"}}}}}}
+    }]));
+}
+
+#[cfg(feature = "schema")]
+fn tools_schema(generator: &mut schemars::SchemaGenerator) -> schemars::Schema {
+    let generic = generator.subschema_for::<ResponsesTool>();
+    let video = generator.subschema_for::<video::ResponsesVideoReadTool>();
+    schemars::json_schema!({"type":"array","items":{"allOf":[generic,{
+        "if":{"properties":{"type":{"const":"video_read"}},"required":["type"]},
+        "then":video
+    }]}})
 }
 
 /// Responses `text` config. `format` constrains output shape; sibling keys
@@ -143,7 +233,9 @@ pub struct ResponsesTool {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "schema", schemars(!skip_serializing_if))]
     pub description: Option<String>,
-    #[serde(default)]
+    /// Null is the DTO's absent-schema sentinel, not a native tool parameter.
+    /// Omitting it keeps provider tools (including video_read) valid on the wire.
+    #[serde(default, skip_serializing_if = "serde_json::Value::is_null")]
     pub parameters: serde_json::Value,
     /// OpenAI strict-mode flag (V3 `strict`) on a function tool. Captured so it
     /// is not lost across the canonical boundary.
@@ -436,6 +528,7 @@ pub struct ResponsesEvent {
 }
 
 redacted_contract_debug!(
+    ResponsesRequest,
     ResponsesResponse,
     ResponsesOutputItem,
     ResponsesContent,

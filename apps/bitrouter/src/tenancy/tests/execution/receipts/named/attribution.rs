@@ -495,9 +495,15 @@ async fn responses_failed_terminal_has_same_attribution_in_json_and_sse() -> Res
     for (code, class) in [
         ("server_error", FailureClass::UpstreamError),
         ("invalid_request_error", FailureClass::RequestRejected),
+        ("audio_too_large", FailureClass::RequestRejected),
         ("content_policy_violation", FailureClass::RequestRejected),
     ] {
-        let mut failed = json_response("responses", Value::Null)?;
+        let usage = if code == "audio_too_large" {
+            full_usage("responses")
+        } else {
+            Value::Null
+        };
+        let mut failed = json_response("responses", usage)?;
         failed["status"] = json!("failed");
         failed["output"] = json!([]);
         failed["error"] = json!({"code":code,"message":"fixture error"});
@@ -517,6 +523,13 @@ async fn responses_failed_terminal_has_same_attribution_in_json_and_sse() -> Res
                 matches!(seen.frames.as_slice(), [frame] if frame.terminal.is_some()),
                 "{code} stream={stream}"
             );
+            let frame = seen.frames.first().context("native failure output")?;
+            let bitrouter_ai::executions::OutputData::Json(body) = &frame.data else {
+                anyhow::bail!("expected native failure JSON");
+            };
+            let raw: Value = serde_json::from_str(body.as_json())?;
+            let native = if stream { &raw["response"] } else { &raw };
+            ensure!(native["error"] == failed["error"], "{code} stream={stream}");
             let inline = seen
                 .receipt
                 .context("inline receipt after response.failed")?;
@@ -524,6 +537,13 @@ async fn responses_failed_terminal_has_same_attribution_in_json_and_sse() -> Res
             ensure!(view.state == State::Failed && receipt.attempts[0].outcome == Outcome::Failed);
             let failure = attributed(&receipt, class)?;
             ensure!(failure.upstream_status == Some(200));
+            if code == "audio_too_large" {
+                let usage = receipt.attempts[0].usage.as_ref().context("failed usage")?;
+                ensure!(
+                    usage.cached_input_tokens == Some(3) && usage.output_tokens == Some(7),
+                    "{usage:?}"
+                );
+            }
             ensure!(
                 receipt
                     .output

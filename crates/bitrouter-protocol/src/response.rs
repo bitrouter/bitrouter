@@ -53,6 +53,7 @@ pub fn parse_successful_body(
 fn response_error(error: ModelError) -> ModelError {
     match error {
         error @ (ModelError::Provider { .. }
+        | ModelError::ProviderBadRequest { .. }
         | ModelError::PolicyViolation { .. }
         | ModelError::InvalidUsage { .. }
         | ModelError::InvalidResponse { .. }) => error,
@@ -64,6 +65,11 @@ fn response_error(error: ModelError) -> ModelError {
 }
 
 fn validate_responses_terminal(json: &Value) -> Result<()> {
+    if let Some((error @ ModelError::ProviderBadRequest { .. }, _)) =
+        crate::protocol::responses::failed_terminal(json)
+    {
+        return Err(error);
+    }
     let status = json.get("status").and_then(Value::as_str);
     if !matches!(status, Some("completed" | "incomplete")) {
         return Err(ModelError::InvalidResponse {
