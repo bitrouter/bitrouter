@@ -39,6 +39,30 @@ explicit authorized operations. See the
 [evaluation workflow](../skills/bitrouter/references/workflow-optimization.md)
 and [Policy specification](../specs/protocol/policy/README.md).
 
+## Optional Decisions classifier
+
+Model Policy's semantic classifier uses OpenAI Decisions, independently of
+the generation provider:
+
+```yaml
+decision_model:
+  model: gpt-6-luna
+```
+
+Omitting both connection fields selects `https://api.openai.com/v1` together
+with `OPENAI_API_KEY`. To override either, explicitly set **both** `base_url`
+and `api_key_env`; a partial override is rejected at startup, even if the supplied
+value equals the default. This prevents legacy URLs and keys from being
+silently paired with a different provider during migration. A custom base must
+include its API prefix; the executor appends `/decisions`. Historical tool
+evidence cannot execute tools or grant authority.
+
+System One/TypeSafe support has been removed. Replace old classifier model,
+base URL and credential settings, update policies pinning the old classifier
+digest to the current version-2 contract, explicitly activate the updated
+source, and restart. This migration is not automatic. Failed, refused or
+low-confidence assessments abstain rather than inventing a classification.
+
 ## Configuration and limits
 
 Provider ordering, eligibility, protocol conversion and per-call overrides are

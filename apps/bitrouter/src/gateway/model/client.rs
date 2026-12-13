@@ -160,7 +160,7 @@ impl ModelClient {
         &self,
         target: &ModelTarget,
         request: &DecisionRequest,
-    ) -> Result<serde_json::Value> {
+    ) -> Result<Box<serde_json::value::RawValue>> {
         if let Some(message) =
             crate::gateway::providers::retired::protocol_message(target.api_protocol.as_str())
                 .or_else(|| {
@@ -176,7 +176,7 @@ impl ModelClient {
         }
         let mut projection = request.clone();
         projection.model.clone_from(&target.service_id);
-        DecisionsCodec::render_request(&projection)
+        DecisionsCodec::render_request_json(&projection)
     }
 
     /// Decode a completed native response, retaining usable usage on failure.

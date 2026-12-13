@@ -1,8 +1,8 @@
-use std::collections::BTreeMap;
-
-use crate::gateway::model::decision::types::{Answer, DecisionResponse, DecisionUsage, Question};
+use crate::gateway::model::decision::types::DecisionUsage;
+use crate::gateway::model::protocol::decisions::DecisionsCodec;
 use crate::gateway::routing::assessment;
 use crate::gateway::routing::input::Input;
+use bitrouter_ai::decisions::DecisionAnswer;
 use bitrouter_ai::policy::NextStep;
 use bitrouter_ai::types::{Message, Prompt, Role};
 
@@ -68,36 +68,20 @@ fn low_confidence_abstains_without_losing_distribution_or_classifier_identity()
         &prompt(vec![Message::text(Role::User, "Verify the parser fix")]),
         4096,
     );
-    let request = assessment::request("decision-alias", &input);
-    let mut response = DecisionResponse {
-        model: "decision-revision-1".into(),
-        usage: DecisionUsage {
-            input_tokens: 17,
-            output_tokens: 3,
-        },
-        answers: BTreeMap::new(),
-    };
-    for (id, question) in &request.questions {
-        let Question::Choice { criteria, .. } = question else {
-            return Err("unexpected rubric".into());
-        };
-        let label = match id.as_str() {
-            assessment::TASK => "code:debugging",
-            assessment::ROLE => "verify",
-            assessment::PROGRESS => "recovering",
-            _ => return Err("unexpected head".into()),
-        };
-        response.answers.insert(
-            id.clone(),
-            Answer::Choice {
-                choice: label.into(),
-                confidence: if id == assessment::ROLE { 0.8 } else { 0.99 },
-                probabilities: criteria
-                    .keys()
-                    .map(|key| (key.clone(), if key == label { 1.0 } else { 0.0 }))
-                    .collect(),
-            },
-        );
+    let request = assessment::request("decision-alias", &input)?;
+    let body = super::decision::response_body(
+        &serde_json::to_value(&request)?,
+        ("code:debugging", "verify", "recovering"),
+    );
+    let mut response = DecisionsCodec::parse_response(body, &request)?;
+    for answer in &mut response.answers {
+        if let DecisionAnswer::Choice {
+            name, confidence, ..
+        } = answer
+            && name.as_deref() == Some(assessment::ROLE)
+        {
+            *confidence = 0.8;
+        }
     }
     let strict = assessment::decode(&request, &response, 0.85)?;
     assert_eq!(strict.route_class.next_step, NextStep::Unknown);
@@ -115,11 +99,13 @@ fn low_confidence_abstains_without_losing_distribution_or_classifier_identity()
         strict.classifier_digest,
         assessment::decode(&request, &response, 0.85)?.classifier_digest
     );
-    response.answers.remove(assessment::PROGRESS);
+    response
+        .answers
+        .retain(|answer| answer.name() != Some(assessment::PROGRESS));
     let invalid = assessment::decode(&request, &response, 0.85)
         .err()
         .ok_or("incomplete response accepted")?;
     assert!(invalid.may_have_run);
-    assert_eq!(invalid.usage, Some(response.usage));
+    assert_eq!(invalid.usage, Some(DecisionUsage::from(&response.usage)));
     Ok(())
 }

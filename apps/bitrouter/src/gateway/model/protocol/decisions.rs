@@ -2,15 +2,14 @@
 
 use std::collections::{BTreeMap, HashSet};
 
-use base64::Engine;
 use serde_json::{Map, Value};
 
 use crate::gateway::model::error::{ModelError, Result};
 use crate::gateway::model::protocol::Transport;
 use crate::gateway::model::target::ModelTarget;
 use bitrouter_ai::decisions::{
-    DecisionAnswer, DecisionChoiceValue, DecisionContent, DecisionInput, DecisionInputPart,
-    DecisionQuestion, DecisionRequest, DecisionResponseFailure, DecisionResult,
+    DecisionAnswer, DecisionChoiceValue, DecisionQuestion, DecisionRequest,
+    DecisionResponseFailure, DecisionResult,
 };
 use bitrouter_ai::types::{ApiProtocol, Usage, UsageOrigin};
 
@@ -19,23 +18,35 @@ const DISTRIBUTION_TOLERANCE: f64 = 0.0001;
 /// Combined additive response-field budget; oversized extensions fail delivery.
 const EXTENSION_BYTES: usize = 64 * 1024;
 
+mod request;
+use request::validate_request;
+
 /// Bidirectional native JSON conversion with no synthetic generation payload.
 pub struct DecisionsCodec;
 
 impl DecisionsCodec {
-    /// Parse native evidence/questions, refusing unknown fields without echoing them.
-    pub fn parse_request(body: Value) -> Result<DecisionRequest> {
-        validate_request_shape(&body)?;
+    /// Decode strict original JSON before an ordinary Value can round evidence.
+    pub fn parse_request_json(body: &str) -> Result<DecisionRequest> {
         let request: DecisionRequest =
-            serde_json::from_value(body).map_err(|_| request_error("request structure"))?;
+            serde_json::from_str(body).map_err(|_| request_error("request structure"))?;
         validate_request(&request)?;
         Ok(request)
     }
 
-    /// Encode a validated typed request without changing it.
-    pub fn render_request(request: &DecisionRequest) -> Result<Value> {
+    /// Produce the exact native request document, including opaque JSON data.
+    pub fn render_request_json(
+        request: &DecisionRequest,
+    ) -> Result<Box<serde_json::value::RawValue>> {
         validate_request(request)?;
-        serde_json::to_value(request).map_err(|_| request_error("request structure"))
+        serde_json::value::to_raw_value(request).map_err(|_| request_error("request structure"))
+    }
+
+    /// Parse native evidence/questions, refusing unknown fields without echoing them.
+    pub fn parse_request(body: Value) -> Result<DecisionRequest> {
+        let request: DecisionRequest =
+            serde_json::from_value(body).map_err(|_| request_error("request structure"))?;
+        validate_request(&request)?;
+        Ok(request)
     }
 
     /// Decode a complete response, retaining usable usage before validating answers.
@@ -159,185 +170,6 @@ fn completed_error(location: &str, usage: Option<Usage>) -> ModelError {
     }
 }
 
-fn closed_object<'a>(
-    value: &'a Value,
-    fields: &[&str],
-    location: &str,
-) -> Result<&'a Map<String, Value>> {
-    let object = value.as_object().ok_or_else(|| request_error(location))?;
-    if object.keys().any(|key| !fields.contains(&key.as_str())) {
-        return Err(request_error(location));
-    }
-    Ok(object)
-}
-
-fn optional_string(object: &Map<String, Value>, field: &str, location: &str) -> Result<()> {
-    if object.get(field).is_some_and(|value| !value.is_string()) {
-        return Err(request_error(location));
-    }
-    Ok(())
-}
-
-fn validate_request_shape(body: &Value) -> Result<()> {
-    let object = closed_object(
-        body,
-        &["model", "input", "questions", "safety_identifier"],
-        "request",
-    )?;
-    if let Some(messages) = object.get("input").and_then(Value::as_array) {
-        for (index, message) in messages.iter().enumerate() {
-            let location = format!("input[{index}]");
-            let object = closed_object(message, &["role", "content", "type"], &location)?;
-            if object.get("role").and_then(Value::as_str) != Some("user")
-                || object
-                    .get("type")
-                    .is_some_and(|value| value.as_str() != Some("message"))
-            {
-                return Err(request_error(&location));
-            }
-            if let Some(parts) = object.get("content").and_then(Value::as_array) {
-                for (part_index, part) in parts.iter().enumerate() {
-                    let location = format!("input[{index}].content[{part_index}]");
-                    let fields: &[&str] = match part.get("type").and_then(Value::as_str) {
-                        Some("input_text") => &["type", "text"],
-                        Some("input_image") => &["type", "image_url", "detail"],
-                        _ => return Err(request_error(&location)),
-                    };
-                    closed_object(part, fields, &location)?;
-                }
-            }
-        }
-    }
-    let questions = object
-        .get("questions")
-        .and_then(Value::as_array)
-        .ok_or_else(|| request_error("questions"))?;
-    for (index, question) in questions.iter().enumerate() {
-        let location = format!("questions[{index}]");
-        let fields: &[&str] = match question.get("type").and_then(Value::as_str) {
-            Some("predicate") => &["type", "instructions", "name"],
-            Some("choice") => &["type", "instructions", "name", "choices"],
-            Some("score") => &["type", "instructions", "name", "levels"],
-            _ => return Err(request_error(&location)),
-        };
-        let object = closed_object(question, fields, &location)?;
-        optional_string(object, "name", &format!("{location}.name"))?;
-        for (field, keys) in [
-            ("choices", ["value", "description"]),
-            ("levels", ["label", "description"]),
-        ] {
-            if let Some(values) = object.get(field).and_then(Value::as_array) {
-                for (item, value) in values.iter().enumerate() {
-                    let location = format!("questions[{index}].{field}[{item}]");
-                    let object = closed_object(value, &keys, &location)?;
-                    optional_string(object, "description", &format!("{location}.description"))?;
-                }
-            }
-        }
-    }
-    Ok(())
-}
-
-fn text_limit(text: &str, max: usize, location: &str) -> Result<()> {
-    if text.chars().take(max + 1).count() > max {
-        return Err(request_error(location));
-    }
-    Ok(())
-}
-
-fn validate_request(request: &DecisionRequest) -> Result<()> {
-    text_limit(&request.model, 1_048_576, "model")?;
-    if let Some(Some(identifier)) = &request.safety_identifier {
-        text_limit(identifier, 128, "safety_identifier")?;
-    }
-    let mut images = 0_usize;
-    match &request.input {
-        DecisionInput::Text(text) => text_limit(text, 10_485_760, "input")?,
-        DecisionInput::Messages(messages) => {
-            for (index, message) in messages.iter().enumerate() {
-                match &message.content {
-                    DecisionContent::Text(text) => {
-                        text_limit(text, 10_485_760, &format!("input[{index}].content"))?
-                    }
-                    DecisionContent::Parts(parts) => {
-                        for (part_index, part) in parts.iter().enumerate() {
-                            let location = format!("input[{index}].content[{part_index}]");
-                            match part {
-                                DecisionInputPart::InputText { text } => {
-                                    text_limit(text, 10_485_760, &location)?
-                                }
-                                DecisionInputPart::InputImage { image_url, .. } => {
-                                    images = images.saturating_add(1);
-                                    if images > 128 || image_url.len() > 1_073_741_824 {
-                                        return Err(request_error("input.images"));
-                                    }
-                                    let (metadata, bytes) = image_url
-                                        .split_once(',')
-                                        .ok_or_else(|| request_error(&location))?;
-                                    if !metadata.starts_with("data:image/")
-                                        || !metadata.ends_with(";base64")
-                                        || bytes.is_empty()
-                                        || base64::engine::general_purpose::STANDARD
-                                            .decode(bytes)
-                                            .is_err()
-                                    {
-                                        return Err(request_error(&location));
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-    if images > 128 {
-        return Err(request_error("input.images"));
-    }
-    for (index, question) in request.questions.iter().enumerate() {
-        let location = format!("questions[{index}]");
-        text_limit(
-            question.instructions(),
-            1_048_576,
-            &format!("{location}.instructions"),
-        )?;
-        if let Some(name) = question.name() {
-            text_limit(name, 1_048_576, &format!("{location}.name"))?;
-        }
-        match question {
-            DecisionQuestion::Predicate { .. } => {}
-            DecisionQuestion::Choice { choices, .. } => {
-                let mut seen = HashSet::new();
-                for choice in choices {
-                    if !seen.insert(&choice.value) {
-                        return Err(request_error(&format!("{location}.choices")));
-                    }
-                    if let Some(description) = &choice.description {
-                        text_limit(
-                            description,
-                            1_048_576,
-                            &format!("{location}.choices.description"),
-                        )?;
-                    }
-                }
-            }
-            DecisionQuestion::Score { levels, .. } => {
-                for level in levels {
-                    text_limit(&level.label, 1_048_576, &format!("{location}.levels.label"))?;
-                    if let Some(description) = &level.description {
-                        text_limit(
-                            description,
-                            1_048_576,
-                            &format!("{location}.levels.description"),
-                        )?;
-                    }
-                }
-            }
-        }
-    }
-    Ok(())
-}
-
 fn probability(value: f64) -> bool {
     value.is_finite() && (0.0..=1.0).contains(&value)
 }
@@ -437,10 +269,18 @@ fn validate_answers(
     Ok(())
 }
 
+fn usage_counter(object: &Value, field: &str) -> std::result::Result<u64, ()> {
+    object
+        .get(field)
+        .and_then(Value::as_u64)
+        .filter(|value| *value <= i32::MAX as u64)
+        .ok_or(())
+}
+
 fn decode_usage(raw: &Value) -> std::result::Result<Usage, ()> {
-    let input = raw.get("input_tokens").and_then(Value::as_u64).ok_or(())?;
-    let output = raw.get("output_tokens").and_then(Value::as_u64).ok_or(())?;
-    let total = raw.get("total_tokens").and_then(Value::as_u64).ok_or(())?;
+    let input = usage_counter(raw, "input_tokens")?;
+    let output = usage_counter(raw, "output_tokens")?;
+    let total = usage_counter(raw, "total_tokens")?;
     if input.checked_add(output) != Some(total) {
         return Err(());
     }
@@ -449,18 +289,9 @@ fn decode_usage(raw: &Value) -> std::result::Result<Usage, ()> {
     let usage = Usage {
         prompt_tokens: input,
         completion_tokens: output,
-        cache_read_tokens: input_details
-            .get("cached_tokens")
-            .and_then(Value::as_u64)
-            .ok_or(())?,
-        cache_write_tokens: input_details
-            .get("cache_write_tokens")
-            .and_then(Value::as_u64)
-            .ok_or(())?,
-        reasoning_tokens: output_details
-            .get("reasoning_tokens")
-            .and_then(Value::as_u64)
-            .ok_or(())?,
+        cache_read_tokens: usage_counter(input_details, "cached_tokens")?,
+        cache_write_tokens: usage_counter(input_details, "cache_write_tokens")?,
+        reasoning_tokens: usage_counter(output_details, "reasoning_tokens")?,
         origin: UsageOrigin::ProviderReported,
         raw: Some(Box::new(raw.clone())),
         ..Default::default()
@@ -469,10 +300,21 @@ fn decode_usage(raw: &Value) -> std::result::Result<Usage, ()> {
     Ok(usage)
 }
 
+fn extension_bytes<K: serde::Serialize, V: serde::Serialize>(
+    extensions: &BTreeMap<K, V>,
+) -> std::result::Result<usize, &'static str> {
+    // Empty projection containers are native codec bookkeeping, not additions
+    // from the provider. Native batch size must not consume this budget.
+    if extensions.is_empty() {
+        return Ok(0);
+    }
+    serde_json::to_vec(extensions)
+        .map(|bytes| bytes.len())
+        .map_err(|_| "extensions")
+}
+
 fn validate_extensions(result: &DecisionResult) -> std::result::Result<(), &'static str> {
-    let mut size = serde_json::to_vec(&result.extensions)
-        .map_err(|_| "extensions")?
-        .len();
+    let mut size = extension_bytes(&result.extensions)?;
     if let Some(raw) = result.usage.raw.as_deref() {
         size = size.saturating_add(usage_extension_bytes(raw)?);
     }
@@ -501,11 +343,7 @@ fn validate_extensions(result: &DecisionResult) -> std::result::Result<(), &'sta
                     {
                         return Err("extensions");
                     }
-                    size = size.saturating_add(
-                        serde_json::to_vec(&entry.extensions)
-                            .map_err(|_| "extensions")?
-                            .len(),
-                    );
+                    size = size.saturating_add(extension_bytes(&entry.extensions)?);
                 }
                 (
                     extensions,
@@ -525,11 +363,7 @@ fn validate_extensions(result: &DecisionResult) -> std::result::Result<(), &'sta
                     {
                         return Err("extensions");
                     }
-                    size = size.saturating_add(
-                        serde_json::to_vec(&entry.extensions)
-                            .map_err(|_| "extensions")?
-                            .len(),
-                    );
+                    size = size.saturating_add(extension_bytes(&entry.extensions)?);
                 }
                 (
                     extensions,
@@ -544,11 +378,7 @@ fn validate_extensions(result: &DecisionResult) -> std::result::Result<(), &'sta
         {
             return Err("extensions");
         }
-        size = size.saturating_add(
-            serde_json::to_vec(extensions)
-                .map_err(|_| "extensions")?
-                .len(),
-        );
+        size = size.saturating_add(extension_bytes(extensions)?);
     }
     if size > EXTENSION_BYTES {
         return Err("extensions size");
@@ -563,9 +393,7 @@ fn usage_extension_bytes(raw: &Value) -> std::result::Result<usize, &'static str
             .iter()
             .filter(|(key, _)| !known.contains(&key.as_str()))
             .collect::<BTreeMap<_, _>>();
-        serde_json::to_vec(&extras)
-            .map(|bytes| bytes.len())
-            .map_err(|_| "usage extensions")
+        extension_bytes(&extras)
     }
     let mut bytes = extra_bytes(
         raw,

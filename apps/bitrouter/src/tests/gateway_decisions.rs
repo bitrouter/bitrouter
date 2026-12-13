@@ -123,6 +123,7 @@ async fn post_decision(router: Router, body: Value) -> TestResult<(StatusCode, H
 #[derive(Clone)]
 struct Upstream {
     requests: Arc<Mutex<Vec<(HeaderMap, Value)>>>,
+    raw_requests: Arc<Mutex<Vec<Vec<u8>>>>,
     replies: Arc<Vec<(StatusCode, Value)>>,
     accepted: mpsc::UnboundedSender<()>,
     release: Option<Arc<Notify>>,
@@ -131,8 +132,17 @@ struct Upstream {
 async fn upstream(
     State(state): State<Upstream>,
     headers: HeaderMap,
-    Json(body): Json<Value>,
+    body: axum::body::Bytes,
 ) -> (StatusCode, Json<Value>) {
+    state
+        .raw_requests
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .push(body.to_vec());
+    let body = match serde_json::from_slice(&body) {
+        Ok(body) => body,
+        Err(_) => Value::Null,
+    };
     let index = {
         let mut requests = state
             .requests
@@ -173,6 +183,7 @@ impl Fixture {
         let (accepted_tx, accepted) = mpsc::unbounded_channel();
         let state = Upstream {
             requests: Arc::new(Mutex::new(Vec::new())),
+            raw_requests: Arc::new(Mutex::new(Vec::new())),
             replies: Arc::new(replies),
             accepted: accepted_tx,
             release: gated.then(|| Arc::new(Notify::new())),
@@ -367,6 +378,109 @@ async fn native_gateway_projects_selected_model_and_preserves_wire() -> TestResu
         Some("decision-request")
     );
     assert!(settled.try_recv().is_err());
+    pipeline.drain_required_pending_settlements().await?;
+    fixture.stop().await
+}
+
+#[tokio::test]
+async fn current_native_contract_reaches_upstream_without_local_image_fetch() -> TestResult {
+    let fixture = Fixture::start(vec![(StatusCode::OK, native_response(true))], false).await?;
+    let pipeline =
+        Arc::new(builder(vec![target(&fixture.base, "a", ApiProtocol::Decisions)])?.build()?);
+    // These URLs deliberately cannot resolve: successful delivery proves the
+    // gateway passes image references through rather than downloading them.
+    let body = json!({
+        "model":"test",
+        "input":[
+            {"role":"developer","content":"Judge the evidence."},
+            {"role":"user","content":[
+                {"type":"input_json","data":{"charges":[49,49]}},
+                {"type":"input_image","image_url":"https://unresolvable.invalid/reference.png",
+                    "prompt_cache_breakpoint":{"mode":"explicit"}}
+            ]},
+            {"type":"function_call","call_id":"c1","name":"lookup","arguments":"{}"},
+            {"type":"function_call_output","call_id":"c1","output":"Two charges."},
+            {"role":"assistant","content":[{"type":"output_text","text":"Evidence collected."}]}
+        ],
+        "questions":[{"type":"predicate","name":"q","instructions":[
+            {"type":"input_text","text":"Is there a duplicate charge?"},
+            {"type":"input_image","image_url":"https://unresolvable.invalid/candidate.png"}
+        ]}],
+        "prompt_cache_key":"opaque-cache",
+        "prompt_cache_options":{"mode":"explicit","ttl":"30m"}
+    });
+    let (status, _, response) = post_decision(router(pipeline.clone()), body.clone()).await?;
+    assert_eq!(status, StatusCode::OK, "{response}");
+    assert_eq!(response, native_response(true));
+    let requests = fixture.requests();
+    assert_eq!(requests.len(), 1);
+    let mut expected = body;
+    expected["model"] = json!("native-test");
+    assert_eq!(requests[0].1, expected);
+    pipeline.drain_required_pending_settlements().await?;
+    fixture.stop().await
+}
+
+#[tokio::test]
+async fn decisions_raw_json_preserves_numeric_evidence_through_forwarding_and_checks() -> TestResult
+{
+    let fixture = Fixture::start(vec![(StatusCode::OK, native_response(true))], false).await?;
+    let pipeline =
+        Arc::new(builder(vec![target(&fixture.base, "a", ApiProtocol::Decisions)])?.build()?);
+    // Do not construct this input or the expected numeric lexemes through Value:
+    // the regression is precisely a loss that occurs during initial HTTP decoding.
+    let raw = r#"{
+        "model":"test",
+        "input":[{"role":"user","content":[{"type":"input_json","data":{
+            "first":18446744073709551616,
+            "second":18446744073709551617,
+            "decimal":0.12345678901234567890123456789,
+            "beyond_f64":1e400
+        }}]}],
+        "questions":[{"type":"predicate","name":"q","instructions":[
+            {"type":"input_text","text":"Are first and second different?"},
+            {"type":"input_json","data":{"reference":1.234567890123456789e+40}}
+        ]}]
+    }"#;
+    let response = router(pipeline.clone())
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/v1/decisions")
+                .header("content-type", "application/json")
+                .body(Body::from(raw))?,
+        )
+        .await?;
+    assert_eq!(response.status(), StatusCode::OK);
+    let captured = fixture
+        .state
+        .raw_requests
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .clone();
+    assert_eq!(captured.len(), 1);
+    let forwarded = std::str::from_utf8(&captured[0])?;
+    let decoded = DecisionsCodec::parse_request_json(forwarded)?;
+    let mut checked = Vec::new();
+    decoded.visit_text(|_, _, text| checked.push(text.to_owned()));
+    let checked = checked.join("\n");
+    for exact in [
+        "18446744073709551616",
+        "18446744073709551617",
+        "0.12345678901234567890123456789",
+        "1.234567890123456789e+40",
+    ] {
+        assert!(
+            forwarded.contains(exact),
+            "forwarded evidence changed {exact}"
+        );
+        assert!(
+            checked.contains(exact),
+            "request-check evidence changed {exact}"
+        );
+    }
+    assert!(forwarded.contains("1e400") || forwarded.contains("1e+400"));
+    assert!(checked.contains("1e400") || checked.contains("1e+400"));
     pipeline.drain_required_pending_settlements().await?;
     fixture.stop().await
 }

@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Bind internal Decisions endpoint and credential overrides as an explicit pair;
+  reject partial legacy configurations before reading or sending credentials.
+- Preserve arbitrary-precision JSON evidence, exclude empty native extension
+  projections from the additive-response budget, validate native usage counter
+  bounds, and disable internal classifier HTTP protocol retries explicitly.
+- **Breaking: Decisions-only decision models.** Retire the System One/TypeSafe
+  executor and wire types. Internal routing assessment now shares the public
+  OpenAI Decisions DTO and codec. `decision_model` defaults to
+  `https://api.openai.com/v1` and `OPENAI_API_KEY`; migrate existing connections
+  and policies pinned to the prior classifier digest explicitly, then restart.
+- Update Decisions to the current official contract: JSON evidence, HTTP(S)
+  images, multimodal question instructions, role-specific conversation and
+  function/custom tool history, cache controls, and 1–400 questions. Preserve
+  native answer/refusal and usage semantics and conservative cache-cost gates.
+
 ## [1.0.0-beta.4](https://github.com/bitrouter/bitrouter/compare/v1.0.0-beta.3...v1.0.0-beta.4)
 
 

@@ -483,14 +483,11 @@ async fn assemble_app(
         .decision_model
         .as_ref()
         .map(|decision| {
-            let credential = std::env::var(&decision.api_key_env).with_context(|| {
-                format!(
-                    "reading decision_model credential from {}",
-                    decision.api_key_env
-                )
-            })?;
-            let executor = crate::gateway::model::decision::typesafe::TypeSafeExecutor::new(
-                &decision.base_url,
+            let (base_url, api_key_env) = decision.connection()?;
+            let credential = std::env::var(api_key_env)
+                .with_context(|| format!("reading decision_model credential from {api_key_env}"))?;
+            let executor = crate::gateway::model::decision::openai::OpenAiExecutor::new(
+                base_url,
                 &credential,
                 std::time::Duration::from_millis(decision.timeout_ms),
                 decision.max_response_bytes,

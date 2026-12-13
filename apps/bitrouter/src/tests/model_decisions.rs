@@ -72,7 +72,10 @@ fn target(base: String) -> ModelTarget {
 #[test]
 fn native_round_trip_preserves_typed_values_and_extensions() -> TestResult {
     let request = DecisionsCodec::parse_request(request())?;
-    assert_eq!(DecisionsCodec::render_request(&request)?, self::request());
+    assert_eq!(
+        serde_json::from_str::<Value>(DecisionsCodec::render_request_json(&request)?.get())?,
+        self::request()
+    );
     let result = DecisionsCodec::parse_response(response(), &request)?;
     assert_eq!(result.usage.origin, UsageOrigin::ProviderReported);
     assert_eq!(result.usage.completion_tokens, 0);
@@ -89,7 +92,10 @@ fn nullable_native_fields_retain_explicit_null() -> TestResult {
     body["safety_identifier"] = Value::Null;
     body["input"][0]["content"][1]["detail"] = Value::Null;
     let request = DecisionsCodec::parse_request(body.clone())?;
-    assert_eq!(DecisionsCodec::render_request(&request)?, body);
+    assert_eq!(
+        serde_json::from_str::<Value>(DecisionsCodec::render_request_json(&request)?.get())?,
+        body
+    );
     Ok(())
 }
 
@@ -103,7 +109,7 @@ fn unsupported_inputs_are_refused_without_echoing_private_values() -> TestResult
     value["input"][0]["role"] = json!("private-role");
     inputs.push(value);
     let mut value = request();
-    value["input"][0]["content"][1]["image_url"] = json!("https://private-image.invalid/a");
+    value["input"][0]["content"][1]["image_url"] = json!("file://private-image/a");
     inputs.push(value);
     let mut value = request();
     value["questions"][0]["private-field"] = json!("private-body");
@@ -198,6 +204,103 @@ fn native_usage_extensions_are_bounded_and_failures_use_provider_counters() -> T
 }
 
 #[test]
+fn native_only_large_choice_batches_do_not_consume_the_extension_budget() -> TestResult {
+    let choices: Vec<Value> = (0..255)
+        .map(|index| json!({"value":format!("v{index}")}))
+        .collect();
+    let probabilities: Vec<Value> = (0..255)
+        .map(|index| {
+            json!({
+                "value":format!("v{index}"), "probability": if index == 0 {1.0} else {0.0}
+            })
+        })
+        .collect();
+    let questions: Vec<Value> = (0..129).map(|index| json!({
+        "type":"choice", "name":format!("q{index}"), "instructions":"Choose.", "choices":choices
+    })).collect();
+    let request = DecisionsCodec::parse_request(
+        json!({"model":"native-model","input":"evidence","questions":questions}),
+    )?;
+    let answers: Vec<Value> = (0..129)
+        .map(|index| {
+            json!({
+                "type":"choice","name":format!("q{index}"),"choice":"v0",
+                "confidence":1.0,"probabilities":probabilities
+            })
+        })
+        .collect();
+    let mut body = json!({"model":"native-model","answers":answers,"usage":usage()});
+    let result = DecisionsCodec::parse_response(body.clone(), &request)?;
+    assert_eq!(DecisionsCodec::render_response(&result, &request)?, body);
+    body["answers"][0]["probabilities"][0]["future"] = json!("x".repeat(64 * 1024));
+    let error = DecisionsCodec::parse_response(body, &request)
+        .err()
+        .ok_or("oversized extension admitted")?;
+    assert!(error.is_completed_decision_failure());
+    assert_eq!(
+        error.decision_usage().map(|usage| usage.prompt_tokens),
+        Some(42)
+    );
+    Ok(())
+}
+
+#[test]
+fn native_usage_counter_boundaries_are_enforced_before_retaining_billing_evidence() -> TestResult {
+    let request = DecisionsCodec::parse_request(request())?;
+    for counter in [
+        "input",
+        "output",
+        "cache_read",
+        "cache_write",
+        "reasoning",
+        "total",
+    ] {
+        for limit in [i32::MAX as u64, i32::MAX as u64 + 1] {
+            let mut counters = json!({
+                "input_tokens":limit,"output_tokens":0,"total_tokens":limit,
+                "input_tokens_details":{"cached_tokens":0,"cache_write_tokens":0},
+                "output_tokens_details":{"reasoning_tokens":0}
+            });
+            match counter {
+                "total" => {
+                    counters["input_tokens"] = json!(limit - 1);
+                    counters["output_tokens"] = json!(1);
+                }
+                "output" | "reasoning" => {
+                    counters["input_tokens"] = json!(0);
+                    counters["output_tokens"] = json!(limit);
+                    if counter == "reasoning" {
+                        counters["output_tokens_details"]["reasoning_tokens"] = json!(limit);
+                    }
+                }
+                "cache_read" => counters["input_tokens_details"]["cached_tokens"] = json!(limit),
+                "cache_write" => {
+                    counters["input_tokens_details"]["cache_write_tokens"] = json!(limit)
+                }
+                _ => {}
+            }
+            let mut body = response();
+            body["usage"] = counters;
+            if limit <= i32::MAX as u64 {
+                DecisionsCodec::parse_response(body.clone(), &request)?;
+            } else {
+                let error = DecisionsCodec::parse_response(body.clone(), &request)
+                    .err()
+                    .ok_or("oversized usage admitted")?;
+                assert!(error.is_completed_decision_failure());
+                assert!(error.decision_usage().is_none());
+            }
+            body["answers"] = json!([]);
+            let error = DecisionsCodec::parse_response(body, &request)
+                .err()
+                .ok_or("malformed answers admitted")?;
+            assert_eq!(error.decision_usage().is_some(), limit <= i32::MAX as u64);
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn image_budget_and_inconsistent_usage_are_refused() -> TestResult {
     let mut body = request();
     let image = body["input"][0]["content"][1].clone();
@@ -224,6 +327,148 @@ fn image_budget_and_inconsistent_usage_are_refused() -> TestResult {
             .usage
             .prompt_tokens,
         42
+    );
+    Ok(())
+}
+
+#[test]
+fn current_decisions_contract_round_trips_history_json_images_and_cache_controls() -> TestResult {
+    let body = json!({
+        "model":"gpt-6-luna",
+        "input":[
+            {"role":"system","content":"Evaluate the conversation."},
+            {"role":"developer","content":[{"type":"input_text","text":"Use the evidence.",
+                "prompt_cache_breakpoint":{"mode":"explicit"}}]},
+            {"role":"user","content":[
+                {"type":"input_json","data":{"ticket":{"charges":[49,49]}}},
+                {"type":"input_image","image_url":"https://example.com/reference.png",
+                    "prompt_cache_breakpoint":null}
+            ]},
+            {"role":"assistant","phase":"commentary","content":[{"type":"output_text","text":"Checking."}]},
+            {"type":"function_call","call_id":"lookup-1","name":"orders.lookup","arguments":"{}",
+                "id":null,"namespace":"orders","status":"completed"},
+            {"type":"function_call_output","call_id":"lookup-1","output":[
+                {"type":"input_text","text":"Two charges."},
+                {"type":"input_image","image_url":"http://example.com/receipt.png"}
+            ]},
+            {"type":"custom_tool_call","call_id":"audit-1","name":"audit","input":"check"},
+            {"type":"custom_tool_call_output","call_id":"audit-1","output":"duplicate confirmed"},
+            {"role":"assistant","phase":"final_answer","content":[{"type":"refusal","refusal":"No action taken."}]}
+        ],
+        "questions":[{"type":"predicate","name":"duplicate","instructions":[
+            {"type":"input_text","text":"Is the charge duplicated?"},
+            {"type":"input_image","image_url":"https://example.com/candidate.png"},
+            {"type":"input_json","data":[{"expected_charges":1}]}
+        ]}],
+        "prompt_cache_key":"tenant-1",
+        "prompt_cache_options":{"mode":"explicit","ttl":"30m"},
+        "safety_identifier":null
+    });
+    let request = DecisionsCodec::parse_request(body.clone())?;
+    assert_eq!(
+        serde_json::from_str::<Value>(DecisionsCodec::render_request_json(&request)?.get())?,
+        body
+    );
+    assert_eq!(request.image_count(), 3);
+    let mut covered = Vec::new();
+    request.visit_text(|_, _, text| covered.push(text.to_owned()));
+    let covered = covered.join("\n");
+    for evidence in [
+        "charges",
+        "Two charges.",
+        "orders.lookup",
+        "{}",
+        "duplicate confirmed",
+        "No action taken.",
+        "expected_charges",
+    ] {
+        assert!(
+            covered.contains(evidence),
+            "missing model-visible evidence: {evidence}"
+        );
+    }
+    assert!(!covered.contains("tenant-1"));
+    Ok(())
+}
+
+#[test]
+fn current_decisions_contract_rejects_invalid_roles_tools_json_and_bounds() -> TestResult {
+    let base = json!({"model":"native","input":"evidence",
+        "questions":[{"type":"predicate","instructions":"Check."}]});
+    let mut invalid = Vec::new();
+    for input in [
+        json!([{"role":"developer","content":[{"type":"input_json","data":{}}]}]),
+        json!([{"role":"assistant","content":[{"type":"input_text","text":"wrong"}]}]),
+        json!([{"role":"user","content":[{"type":"output_text","text":"wrong"}]}]),
+        json!([{"role":"user","content":[{"type":"input_json","data":[1]}]}]),
+        json!([{"type":"function_call_output","call_id":"missing","output":"orphan"}]),
+        json!([{"type":"function_call","call_id":"x","name":"lookup","arguments":"{}"},
+               {"type":"custom_tool_call_output","call_id":"x","output":"wrong kind"}]),
+    ] {
+        let mut body = base.clone();
+        body["input"] = input;
+        invalid.push(body);
+    }
+    for patch in [
+        json!({"prompt_cache_key":"x".repeat(65)}),
+        json!({"prompt_cache_options":{"ttl":"1h"}}),
+        json!({"questions":[]}),
+        json!({"questions":vec![json!({"type":"predicate","instructions":"Check."});401]}),
+        json!({"questions":[{"type":"choice","instructions":"Pick.","choices":[{"value":"only"}]}]}),
+        json!({"questions":[{"type":"score","instructions":"Rate.","levels":[{"label":"only"}]}]}),
+        json!({"questions":[{"type":"predicate","instructions":[]}]}),
+        json!({"questions":[{"type":"predicate","instructions":[{"type":"input_text","text":"Check.",
+            "prompt_cache_breakpoint":{"mode":"explicit"}}]}]}),
+    ] {
+        let mut body = base.clone();
+        body.as_object_mut()
+            .ok_or("object")?
+            .extend(patch.as_object().ok_or("patch")?.clone());
+        invalid.push(body);
+    }
+    for body in invalid {
+        assert!(DecisionsCodec::parse_request(body).is_err());
+    }
+    let mut body = base;
+    body["questions"] = json!(vec![
+        json!({"type":"predicate","instructions":"Check."});
+        400
+    ]);
+    DecisionsCodec::parse_request(body)?;
+    Ok(())
+}
+
+#[test]
+fn json_evidence_limits_and_nullable_cache_controls_are_enforced() -> TestResult {
+    let mut body = json!({"model":"native","input":[{"role":"user","content":[
+        {"type":"input_json","data":{}}
+    ]}],"questions":[{"type":"predicate","instructions":"Check."}],
+        "prompt_cache_key":null,"prompt_cache_options":{"mode":null,"ttl":"30m"}});
+    let request = DecisionsCodec::parse_request(body.clone())?;
+    assert_eq!(
+        serde_json::from_str::<Value>(DecisionsCodec::render_request_json(&request)?.get())?,
+        body
+    );
+    let mut nested = json!({"value":true});
+    for _ in 0..31 {
+        nested = json!({"nested":nested});
+    }
+    body["input"][0]["content"][0]["data"] = nested.clone();
+    DecisionsCodec::parse_request(body.clone())?;
+    body["input"][0]["content"][0]["data"] = json!({"nested":nested});
+    assert!(DecisionsCodec::parse_request(body.clone()).is_err());
+    body["input"][0]["content"][0]["data"] = json!({"values":vec![true;10_000]});
+    assert!(DecisionsCodec::parse_request(body.clone()).is_err());
+    body["input"][0]["content"][0]["data"] = json!({"text":"x".repeat(256*1024)});
+    assert!(DecisionsCodec::parse_request(body.clone()).is_err());
+    body["input"][0]["content"][0]["data"] = json!({});
+    body["prompt_cache_options"]["ttl"] = Value::Null;
+    assert!(DecisionsCodec::parse_request(body).is_err());
+    assert!(
+        DecisionsCodec::parse_request(json!({
+            "model":"legacy","state":{},"questions":{"q":{"type":"noul","instructions":"Check."}}
+        }))
+        .is_err()
     );
     Ok(())
 }
