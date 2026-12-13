@@ -351,6 +351,16 @@ fn request_admission_inner(
             ConversionEffect::TaskSemantics,
         );
     }
+    if *protocol != ApiProtocol::Responses
+        && crate::protocol::responses::has_persistent_reasoning(prompt)
+    {
+        report.push_projection(
+            protocol,
+            ConversionLocation::GenerationOptions,
+            ConversionReason::ResponsesExtensionUnrepresentable,
+            ConversionEffect::TaskSemantics,
+        );
+    }
     let selected_tools = function_tool_selection(prompt, protocol);
     if selected_tools.is_some() {
         report.push_equivalent(
@@ -520,6 +530,20 @@ fn request_admission_inner(
         let mut chat_reasoning_seen = false;
         for (block, content) in entry.content.iter().enumerate() {
             let location = ConversionLocation::MessageContent { message, block };
+            if let Content::ResponsesItem { item } = content {
+                if *protocol != ApiProtocol::Responses
+                    || entry.role != Role::Assistant
+                    || crate::protocol::responses::validate_extension(item, false).is_err()
+                {
+                    report.push_projection(
+                        protocol,
+                        location,
+                        ConversionReason::ResponsesExtensionUnrepresentable,
+                        ConversionEffect::TaskSemantics,
+                    );
+                }
+                continue;
+            }
             if matches!(&prompt.params.extra_protocol, Some(ApiProtocol::Custom(name)) if name == "generate_content")
                 && !matches!(protocol, ApiProtocol::Custom(name) if name == "generate_content")
                 && matches!(

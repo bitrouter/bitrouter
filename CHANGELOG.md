@@ -7,6 +7,41 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Native Responses extension fidelity.** The shared codec preserves persistent
+  configuration, ordered timing/clock items, input configuration updates and
+  native incomplete details across JSON and SSE. Nonportable extensions are
+  refused on foreign wires. This adds no persistent runtime or background
+  retrieval/cancellation service; provider and replay-authority checks remain.
+
+### Changed
+
+- Canonical Rust content and stream unions gain `ResponsesItem`; the Responses
+  terminal stream part gains optional `incomplete_details`. Update exhaustive
+  matches and terminal struct literals when upgrading. Historical serialized
+  parts without the optional field retain their representation.
+- Public conversion diagnostics add `ResponsesExtensionUnrepresentable` and
+  `ResponseExtension`; update exhaustive `ConversionReason` and
+  `ConversionLocation` matches as well.
+
+### Fixed
+
+- **Responses extension audit.** Enforce source termination consistency, ordered
+  cross-kind SSE slots, stable clock correlations, unique post-hook output IDs
+  and canonical input roles. JSON and SSE share incomplete-reason portability.
+  The streaming router-tool stitcher refuses native-context tool combinations
+  before effects. Explicit null effort is retained, and debug redaction is
+  scoped to actual native payloads rather than arbitrary JSON `item` keys.
+- **Second Responses audit.** Bind visible SSE content to open owners and
+  matching close/terminal snapshots, remembering unsupported content before
+  extensions. Reject unrepresentable phased/multi-part/annotated mixed streams.
+  Reserve opening IDs before live-state changes so rejected items do not leak
+  into failure snapshots. Validate final synthesized extension objects, retain
+  checked usage on low-level projection errors, and enforce persistent-option
+  refusal independently of clock/history in shared Executions and direct
+  GenerateContent request rendering.
+
 ## [1.0.0-beta.4](https://github.com/bitrouter/bitrouter/compare/v1.0.0-beta.3...v1.0.0-beta.4)
 
 

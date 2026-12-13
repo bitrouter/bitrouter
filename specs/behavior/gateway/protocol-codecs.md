@@ -109,6 +109,96 @@ Chat usage on malformed output. A raw object projection is not evidence of a
 successful response. Failed, pending or unidentified Responses bodies cannot
 enter the documented successful conversion path.
 
+### Native Responses persistent-reasoning extensions
+
+The native Responses codec retains `reasoning.experimental.persistent` through
+the existing reasoning extras, and retains the provider-defined `clock` tool.
+It does not validate provider/model support, deadline values, required tools or
+effort mutual exclusion, and never invents an effort or a deadline.
+An explicitly null `reasoning.effort` remains null on a native codec roundtrip;
+a canonical hook setting a real effort takes precedence.
+Persistent options have no faithful foreign-wire projection and are refused
+even when no clock tool was declared.
+
+`Content::ResponsesItem` carries ordered `reasoning_deadline`,
+`current_time_reminder`, `clock_call`, `clock_call_output` and input-only
+`configuration_update` objects. Known payload and identity fields are
+structurally checked; extra fields and missing/null values are retained.
+The native item itself is hook-visible and authoritative, not an output
+snapshot that can restore content removed by a hook. Configuration updates
+are limited to `type` and object-valued `reasoning`; values inside that
+configuration remain upstream-defined. This does not open a raw configuration
+channel for additional tool declarations or instructions. Timing/clock item
+extensions remain native data. Unknown input item types remain refused.
+These standalone items use the canonical assistant role at ingress. A hook
+changing that role is refused before request rendering rather than silently
+erased. Missing/null timing item IDs are a compatibility tolerance, not a
+claim that the OpenAI service accepts such histories.
+
+SSE carries timing/clock items atomically as `StreamPart::ResponsesItem` after
+their `output_item.done`. Opening identity/index, completion and terminal
+snapshots must agree. Unsupported overlap is refused rather than reordering
+content. Extension-bearing streams require ordered, uniquely owned
+output slots across all item kinds; terminal slots must match the emitted
+opening order and identities. Clock `call_id` values supplied at opening cannot
+change at completion. Non-null output item IDs are unique across item kinds,
+including post-hook JSON and SSE output; the clock call and its output may
+share a `call_id`, not an item ID.
+Every content-producing event must identify its open owner and output/part
+position. Ordinary message and reasoning text is accumulated by lane and must
+match the done projection; every output slot must close and its complete
+snapshot must agree with the terminal. Unowned content, unsupported overlap,
+invalid data and ignored content kinds seen before the first extension are
+remembered and prevent later success.
+
+The mixed SSE path currently admits single-part, unphased plain-text messages
+and single-part reasoning text/summary lanes. Phased messages, annotations,
+refusals, multi-part lanes and other unrepresentable content are refused rather
+than normalized into different content. This restriction does not change
+legacy-only stream admission or the existing JSON phase/reasoning handling.
+Encoder identities are reserved before an opening changes live state, so
+rejected items cannot reappear in `response.failed` output. Final JSON wire
+items are validated regardless of their canonical variant; a generic hosted
+tool named `clock` cannot synthesize a clock call without its correlation.
+Encoders reconstruct their own sequence numbers and output
+indices; native item IDs and payloads survive. Terminal output is reconstructed
+from post-hook content, never copied over it from the provider's snapshot.
+These items cannot establish visible-history detach or replay authority.
+
+Responses `incomplete_details`, including `reasoning_deadline_exceeded`, is
+retained in full results and stream terminals. The canonical finish remains
+`Length` for compatibility, but same-wire rendering retains the native reason
+instead of claiming token exhaustion. A finish/status hook that changes the
+terminal away from incomplete cannot restore stale non-null details. Ordinary
+`max_output_tokens` remains a faithful foreign-wire length projection;
+other non-null details and native extension items fail foreign output encoding.
+Non-null details on a source status other than incomplete are contradictory
+and are rejected before hooks, retaining independently valid usage. Foreign
+JSON/SSE rendering uses one portability predicate, including the internal
+GenerateContent adapter.
+The low-level Responses projection retains independently checked usage on
+output errors too, without establishing the complete-body terminal contract.
+Direct GenerateContent request rendering refuses persistent options even when
+no clock or history is supplied; selected-target admission is not its only gate.
+
+This is codec fidelity only. It adds no persistent task runtime, clock execution,
+deadline accounting/renewal, background retrieval/cancellation HTTP routes,
+queued/in-progress success handling or WebSocket steering. Existing credential,
+hosted-tool admission and encrypted-reasoning authority checks still apply.
+Shared-credential Executions refuse persistent settings and native extension
+history before dispatch, independently of clock declarations or background mode;
+preserving a configuration update does not admit provider-side work on a shared
+upstream account.
+The existing streaming router-tool stitcher cannot retain native positions in
+its buffered-call history. It refuses tool calls combined with persistent
+settings or native history/output before running router tools, rather than
+moving items on hand-back or dropping them on continuation. Native output
+without tool calls can still pass through in order. This adds no new tool loop.
+Provider support and long-running transport behavior remain the embedding
+application's responsibility. Verification:
+[native extension roundtrips and refusals](../../../crates/bitrouter-protocol/tests/responses_extensions.rs)
+and [second-audit ownership and failure-custody regressions](../../../crates/bitrouter-protocol/tests/responses_extensions_review2.rs).
+
 Decoders and encoders are stateful per generation. Tool identities, argument
 fragments, content ordering, trailing usage and native termination follow the
 same implementation as ordinary gateway calls. EOF without a validated
@@ -138,6 +228,8 @@ they do not introduce unrestricted JSON passthrough or make provider-specific
 semantics portable. Older stored message roles and absent/default compatibility
 fields retain their representation. New Rust enum variants and optional fields
 require downstream exhaustive matches and struct literals to be updated.
+This includes `ConversionReason::ResponsesExtensionUnrepresentable` and
+`ConversionLocation::ResponseExtension` as well as content/stream variants.
 
 Developer instructions retain their native `developer` role on Chat Completions
 and Responses. This is distinct from `system`: a provider may interpret the two

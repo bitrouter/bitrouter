@@ -84,6 +84,7 @@ async fn responses_terminal_usage_produces_three_samples_and_changes_throughput_
                 id: format!("response-{sample}"),
                 source_protocol: ApiProtocol::Responses,
                 status: "completed".into(),
+                incomplete_details: None,
                 usage: None,
                 response_output_commitment: None,
             })

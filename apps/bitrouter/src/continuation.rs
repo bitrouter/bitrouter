@@ -8527,6 +8527,7 @@ mod tests {
                 id: "provider-final".into(),
                 source_protocol: ApiProtocol::Responses,
                 status: "completed".into(),
+                incomplete_details: None,
                 usage: None,
                 response_output_commitment: None,
             },
@@ -8634,6 +8635,7 @@ mod tests {
                         source_protocol: ApiProtocol::Responses,
                         status: "failed".into(),
                         usage: None,
+                        incomplete_details: None,
                         response_output_commitment: None,
                     }])
                 }
@@ -9776,6 +9778,7 @@ mod tests {
                     id: "provider-hook-terminal".into(),
                     source_protocol: ApiProtocol::Responses,
                     status: "completed".into(),
+                    incomplete_details: None,
                     usage: None,
                     response_output_commitment: None,
                 },
@@ -10020,6 +10023,7 @@ mod tests {
                         id: "handoff-provider".into(),
                         source_protocol: ApiProtocol::Responses,
                         status: "completed".into(),
+                        incomplete_details: None,
                         usage: None,
                         response_output_commitment: None,
                     },
@@ -10128,6 +10132,7 @@ mod tests {
                 id: "provider-final".into(),
                 source_protocol: ApiProtocol::Responses,
                 status: "completed".into(),
+                incomplete_details: None,
                 usage: None,
                 response_output_commitment: None,
             },
@@ -10168,6 +10173,7 @@ mod tests {
                 id: "provider-public-sse".into(),
                 source_protocol: ApiProtocol::Responses,
                 status: "completed".into(),
+                incomplete_details: None,
                 usage: None,
                 response_output_commitment: None,
             },
@@ -10330,6 +10336,7 @@ mod tests {
                 id: "provider-post-side-effect".into(),
                 source_protocol: ApiProtocol::Responses,
                 status: "completed".into(),
+                incomplete_details: None,
                 usage: None,
                 response_output_commitment: None,
             },
@@ -10507,6 +10514,7 @@ mod tests {
                     completion_tokens: 3,
                     ..Default::default()
                 }),
+                incomplete_details: None,
                 response_output_commitment: None,
             },
         ])]));

@@ -916,6 +916,17 @@ impl InboundAdapter for GenerateContentAdapter {
                 "unsuccessful source response has no successful native projection",
             ));
         }
+        if result.finish_reason == Some(FinishReason::Length)
+            && provider_namespace(&result.provider_metadata, "openai")
+                .and_then(|fields| fields.get("incompleteDetails"))
+                .is_some_and(
+                    bitrouter_protocol::protocol::responses::incomplete_details_require_native,
+                )
+        {
+            return Err(invalid_response(
+                "native Responses incomplete details have no GenerateContent projection",
+            ));
+        }
         let parts = render_parts(&result.content)?;
         let usage = result.usage.as_ref().map(render_usage).transpose()?;
         let mut candidate = serde_json::json!({
@@ -968,6 +979,11 @@ impl OutboundAdapter for GenerateContentAdapter {
     }
 
     fn render_request(&self, prompt: &Prompt) -> Result<serde_json::Value> {
+        if bitrouter_protocol::protocol::responses::has_persistent_reasoning(prompt) {
+            return Err(ModelError::invalid_request(
+                "persistent reasoning has no GenerateContent projection",
+            ));
+        }
         if !prompt.system_provider_metadata.is_empty()
             || prompt.params.parallel_tool_calls.is_some()
         {
@@ -1483,7 +1499,8 @@ fn render_part(c: &Content) -> Result<Option<Value>> {
         }
         | Content::ToolApprovalRequest { .. }
         | Content::ToolApprovalResponse { .. }
-        | Content::ToolAddition { .. } => {
+        | Content::ToolAddition { .. }
+        | Content::ResponsesItem { .. } => {
             return Err(invalid_response(
                 "content has no GenerateContent projection",
             ));

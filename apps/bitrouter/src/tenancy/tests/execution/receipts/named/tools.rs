@@ -273,10 +273,49 @@ async fn named_tool_results_in_history_reach_the_provider() -> Result<()> {
 }
 
 #[tokio::test]
+async fn named_persistent_settings_without_clock_are_refused_before_dispatch() -> Result<()> {
+    for background in [None, Some(json!(false)), Some(json!(null))] {
+        let mut h = Harness::with_reply(
+            "responses",
+            StatusCode::OK,
+            tool_call_reply("responses", false)?,
+            false,
+            None,
+        )
+        .await?;
+        h.request["input"] = json!("work");
+        h.request["tools"] = json!([]);
+        h.request["reasoning"] = json!({"experimental":{"persistent":{"deadline":"24h"}}});
+        if let Some(background) = background {
+            h.request["background"] = background;
+        }
+        let client = GatewayClient::new(&h.base, h.credential.secret.as_deref())?;
+        let submission: Submission = serde_json::from_value(json!({
+            "spec_version":bitrouter_ai::executions::SPEC_VERSION,
+            "routing":{"policy":h.revision.revision_id},
+            "input":{"protocol":"responses","body":h.request}
+        }))?;
+        let result = client
+            .put_execution("ex_persistent", &submission, None)
+            .await;
+        ensure!(matches!(&result,Err(ExecutionError::Service(error))
+            if error.status==422 && error.body.as_ref().is_some_and(|body|body.error.code=="unsupported_input")));
+        ensure!(h.calls.load(Ordering::SeqCst) == 0);
+        h.fixture.service.shutdown().await?;
+    }
+    Ok(())
+}
+
+#[tokio::test]
 async fn named_provider_executed_tools_and_background_are_refused_before_dispatch() -> Result<()> {
     let cases = [
         ("responses", "background", json!(true)),
         ("responses", "background", json!("yes")),
+        (
+            "responses",
+            "reasoning",
+            json!({"experimental":{"persistent":{"deadline":"24h"}}}),
+        ),
         ("responses", "tools", json!([{"type":"web_search"}])),
         // A hosted tool cannot hide inside a namespace, at any depth.
         (
@@ -311,6 +350,20 @@ async fn named_provider_executed_tools_and_background_are_refused_before_dispatc
         ),
         // A shell without an explicit local environment may run in an
         // OpenAI-hosted container.
+        ("responses", "tools", json!([{"type":"clock"}])),
+        (
+            "responses",
+            "input",
+            json!([{"type":"configuration_update","reasoning":{
+                "experimental":{"persistent":{"deadline":"24h"}}
+            }}]),
+        ),
+        (
+            "responses",
+            "input",
+            json!([{"type":"reasoning_deadline","id":"rd_1",
+                "deadline":"2026-12-08T14:00:00Z","reason":"activated"}]),
+        ),
         ("responses", "tools", json!([{"type":"shell"}])),
         (
             "responses",

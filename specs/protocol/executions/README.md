@@ -186,6 +186,12 @@ For example, send the following body to `PUT /v1beta/executions/ex_781` with
   `temperature`, `top_p`, `top_k`, `stop_sequences`, `thinking`,
   `context_management`, `output_config`, `output_format`, `cache_control`,
   `stream` and `metadata`.
+- A Responses `reasoning.experimental.persistent` setting and native
+  timing/clock/configuration-update history require a tenant-owned (BYOK)
+  provider credential. Shared-credential submissions fail before dispatch with
+  `422 unsupported_input`, even with plain text input, no `clock` tool and
+  omitted, false or null `background`. An upstream requirement for the clock
+  declaration is not an authorization check at this boundary.
 - A provider file reference fails before dispatch with `422
   unsupported_input`: a Responses `input_file` or `input_image` with `file_id`,
   a Messages content `source` of type `file`, a Chat Completions `file` part

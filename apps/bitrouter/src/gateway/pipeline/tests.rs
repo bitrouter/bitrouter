@@ -1598,6 +1598,7 @@ async fn typed_failed_response_terminal_stays_truthful_and_settles_failed() {
                     id: "provider-terminal".into(),
                     source_protocol: ApiProtocol::Responses,
                     status: status.into(),
+                    incomplete_details: None,
                     usage: None,
                     response_output_commitment: None,
                 },

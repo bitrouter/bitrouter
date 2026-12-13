@@ -408,6 +408,7 @@ fn native_encoders_do_not_resurrect_usage_after_unavailability() -> Result<()> {
             id: "r".into(),
             source_protocol: bitrouter_ai::types::ApiProtocol::Responses,
             status: "completed".into(),
+            incomplete_details: None,
             usage: Some(usage.clone()),
             response_output_commitment: None,
         });

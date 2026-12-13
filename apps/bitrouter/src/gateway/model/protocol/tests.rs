@@ -4803,6 +4803,7 @@ fn responses_stream_keeps_gateway_id_across_native_lifecycle()
                     reasoning_tokens: 0,
                     ..Default::default()
                 }),
+                incomplete_details: None,
                 response_output_commitment: None,
             })
             .unwrap(),
@@ -4846,6 +4847,7 @@ fn responses_stream_keeps_gateway_id_across_native_lifecycle()
                     id: provider_id.clone(),
                     source_protocol: ApiProtocol::Responses,
                     status: status.to_string(),
+                    incomplete_details: None,
                     usage: None,
                     response_output_commitment: None,
                 })
@@ -4998,6 +5000,7 @@ fn responses_stream_uses_gateway_id_without_native_start()
             id: "provider-terminal-only".to_string(),
             source_protocol: ApiProtocol::Responses,
             status: "completed".to_string(),
+            incomplete_details: None,
             usage: None,
             response_output_commitment: None,
         })

@@ -538,6 +538,9 @@ impl Encoder {
             return Err(invalid_response("GenerateContent stream already terminal"));
         }
         match part {
+            StreamPart::ResponsesItem { .. } => Err(invalid_response(
+                "native Responses extension has no GenerateContent projection",
+            )),
             StreamPart::ToolCallDelta {
                 id,
                 name,
@@ -621,8 +624,22 @@ impl Encoder {
                     json!({"candidates":[{"content":{"role":"model","parts":[]},"finishReason":finish_reason_str(reason)}]}),
                 ])
             }
-            StreamPart::ResponseCompleted { status, usage, .. } => {
+            StreamPart::ResponseCompleted {
+                status,
+                usage,
+                incomplete_details,
+                ..
+            } => {
                 self.ordered()?;
+                if status == "incomplete"
+                    && incomplete_details.as_ref().is_some_and(
+                        bitrouter_protocol::protocol::responses::incomplete_details_require_native,
+                    )
+                {
+                    return Err(invalid_response(
+                        "native Responses incomplete details have no GenerateContent projection",
+                    ));
+                }
                 if !matches!(status.as_str(), "completed" | "incomplete") {
                     return Err(invalid_response("unsuccessful source terminal"));
                 }

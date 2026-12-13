@@ -145,6 +145,9 @@ enum ProtocolArtifactKind {
 #[derive(Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 enum CanonicalContent {
+    ResponsesItem {
+        item: CanonicalJson,
+    },
     Text {
         text: String,
     },
@@ -441,6 +444,9 @@ fn canonical_role(message_role: Role, content: &Content) -> Role {
 
 fn canonical_content(content: &Content) -> Result<CanonicalContent> {
     Ok(match content {
+        Content::ResponsesItem { item } => CanonicalContent::ResponsesItem {
+            item: item.clone().into(),
+        },
         Content::Text { text, .. } => CanonicalContent::Text { text: text.clone() },
         Content::ToolAddition { tool_name } => CanonicalContent::ToolAddition {
             tool_name: tool_name.clone(),
