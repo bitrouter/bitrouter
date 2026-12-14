@@ -596,7 +596,8 @@ Core reads these original provider fields:
 
 | Member | Chat Completions | Responses | Messages |
 | --- | --- | --- | --- |
-| `input_tokens` | `prompt_tokens` | `input_tokens` | `input_tokens` + `cache_read_input_tokens` + `cache_creation_input_tokens`, or `input_tokens` alone when neither cache field is reported |
+| `input_tokens` | `prompt_tokens`, or a validated DeepSeek hit/miss sum | `input_tokens` | `input_tokens` + `cache_read_input_tokens` + `cache_creation_input_tokens`, or `input_tokens` alone when neither cache field is reported |
+| `cached_input_tokens` | `prompt_tokens_details.cached_tokens` or DeepSeek `prompt_cache_hit_tokens`; a validated total-minus-miss complement is also supported | `input_tokens_details.cached_tokens` | `cache_read_input_tokens`, with both cache fields required for the input split |
 | `cache_write_tokens` | `prompt_tokens_details.cache_write_tokens` | `input_tokens_details.cache_write_tokens` | `cache_creation_input_tokens` |
 | `reasoning_tokens` | `completion_tokens_details.reasoning_tokens` | `output_tokens_details.reasoning_tokens` | None, so null |
 | `web_search_requests` | None, so null | None, so null | `server_tool_use.web_search_requests` |
@@ -609,17 +610,29 @@ plus output, `input_tokens`, both input buckets and `output_tokens` are null. A
 Messages report with only one of the two cache fields has no input total. When
 it has neither, `input_tokens` is its `input_tokens` and the split is null.
 
+DeepSeek `prompt_cache_miss_tokens` counts uncached input, not cache writes.
+Its hit/miss aliases must agree with any standard total/cache fields in the
+same observation. A derived sum or complement is normalized receipt evidence,
+not an invented original provider field; the original dimensions remain in
+the [technical usage evidence](../service-api/README.md#execution-usage-evidence).
+
 A media count sums the members the provider reported and is null when it
 reported neither. These counts follow the same rules as the other counts. Each
-report replaces the quantities it names. Repeated Chat Completions and
-Responses reports must agree, and Messages reports may only grow. A count is
-null when a report naming it is malformed, a repeated value differs or
-decreases, or the sum overflows. In a Messages report, an explicit `null`
+report replaces the quantities it names. For media and web-search counts,
+repeated Chat Completions and Responses reports must agree, and Messages
+reports may only grow. Such a count is null when a report naming it is malformed,
+contradicts those cumulative rules, or the sum overflows. In a Messages report, an explicit `null`
 counter or `server_tool_use` means that report does not carry it. If Core's bounded capture of an attempt's usage reports was
 truncated, its web search and media counts are null. Hosted tools that the
 provider bills outside its usage object, such as a Responses `web_search_call`
 output item, are not counted. A count is presence evidence for the provider's
 own report, not proof that no such work happened when it is null.
+
+Primary Chat streaming token counters may grow monotonically, independently of
+the media-count agreement rule above. Final normalized usage requires qualified
+terminal evidence: an incomplete or invalid final usage report cannot reuse
+earlier successful totals. Original observations remain in bounded technical
+evidence.
 
 ### Attempt finish reason
 

@@ -52,11 +52,11 @@ schema changes or recovery. `tenancy.expected_wrapping_key_sha256` optionally
 pins the lowercase hex SHA256 of the exact wrapping-key environment string.
 A missing installation, identity mismatch or key mismatch refuses startup.
 The PostgreSQL storage baseline is
-`m20261209_000014_gateway_postgres_reasoning_provenance`. The previous
-`m20261201_000012_gateway_postgres_executions` baseline adds the reasoning
-provenance index, and `m20261124_000010_gateway_postgres_capacity` adds the
-named execution index and that index; each advances its ledger marker in one
-transaction.
+`m20261209_000014_gateway_postgres_reasoning_provenance`. Upgrading from
+`m20261201_000012_gateway_postgres_executions` adds the reasoning provenance
+index. Upgrading from `m20261124_000010_gateway_postgres_capacity` adds both
+the named execution and reasoning provenance indexes. Each upgrade advances
+its ledger marker in the same transaction.
 The recognized `m20261124_000008_gateway_postgres` predecessor upgrades atomically
 under the owning session, verifying receipt sources and backfilling admission
 accounting once. Preserve a consistent backup before upgrading; an older binary
@@ -201,7 +201,9 @@ queries, fragments and duplicate normalized origins are rejected. This is a
 host-controlled allowlist, not a field in a tenant draft.
 
 To keep operator provider keys out of every Control client, list them in
-`tenancy.secret_env`, each with the exact origins its value may reach:
+`tenancy.secret_env`, each with the exact origins its value may reach. Merge
+this fragment into the enabled tenancy configuration described above; it also
+requires `server.skip_auth: false` and the explicit `control:tenancy` credential:
 
 ```yaml
 tenancy:
