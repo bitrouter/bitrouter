@@ -7,9 +7,12 @@ use bitrouter_sdk::gateway::{
 };
 use futures::StreamExt;
 
+// These integration fixtures use the Unix-owned SQLite Control publication path.
+#[cfg(unix)]
 mod admission;
 mod attribution;
 mod cancel;
+#[cfg(unix)]
 mod conversion;
 mod delegated;
 mod reasoning;

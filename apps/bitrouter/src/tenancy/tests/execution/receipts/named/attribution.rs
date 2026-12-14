@@ -757,6 +757,7 @@ async fn revoked_source_reader_gets_no_subsequent_private_chunks() -> Result<()>
     Ok(())
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn private_reasoning_and_provider_tools_never_become_client_actions() -> Result<()> {
     use crate::tenancy::tests::resources::pinned_attribution::with_published_target;
@@ -903,6 +904,7 @@ async fn private_reasoning_and_provider_tools_never_become_client_actions() -> R
     Ok(())
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn explicit_replacement_keeps_rejected_and_successful_attempts_independent() -> Result<()> {
     use crate::tenancy::tests::resources::pinned_attribution::with_published_target;
