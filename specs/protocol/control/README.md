@@ -147,7 +147,9 @@ one, or a null source is also 400 `invalid_request`.
 ```
 
 The operator lists the allowed variables in `tenancy.secret_env`, each with
-the exact HTTP(S) origins its value may reach:
+the exact HTTP(S) origins its value may reach. This is a fragment of an enabled
+tenant host configuration, which also requires authenticated inference and an
+enabled Control listener with an explicit `control:tenancy` credential:
 
 ```yaml
 tenancy:

@@ -7,10 +7,15 @@ Canonical model IDs use a slash form such as `lab/model`; an explicit
 `provider:lab/model` selector pins a provider. Subscription-backed providers are
 explicit-route-only and appear with provider-pinned selectors.
 
-For a canonical model, BitRouter orders eligible providers by configured
-priority and may fall back on retryable failures. The catalog is not a guarantee
-of credentials, capacity or access. Current cost and latency sort options use
-deterministic provider priority, not live price or latency scoring.
+For a canonical model in file-configured provider cascades, BitRouter orders
+eligible providers by configured priority and may fall back on retryable failures.
+The catalog is not a guarantee of credentials, capacity or access. These cascades'
+cost and latency sort options use deterministic provider priority.
+
+The opt-in [tenant routing runtime](../specs/behavior/tenancy/tenant-routing.md)
+has separate ordering: `cost` uses explicit technical `routing_weight` values,
+while latency and throughput use fresh observations. These weights are not
+monetary prices, and ordering cannot widen the retained authorized candidate set.
 
 ## Inspect a route
 

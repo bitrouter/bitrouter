@@ -156,9 +156,11 @@ Select a model from the catalog and let BitRouter resolve its eligible providers
 or explicitly pin a provider. `bitrouter models` lists the selectors available to
 your configuration, including provider-pinned selectors for subscription logins.
 
-Eligible routes use configured provider priority and can fall back on retryable
-failures. Current cost and latency sort options use that same deterministic
-priority order, not live price or latency scoring.
+File-configured provider cascades use configured provider priority and can fall
+back on retryable failures. Their cost and latency sort options use that same
+deterministic priority order. The opt-in [tenant routing runtime](specs/behavior/tenancy/tenant-routing.md)
+instead supports technical cost weights and observed latency/throughput ordering
+within its retained authorized candidates.
 
 <p align="center">
   <picture>
