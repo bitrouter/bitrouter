@@ -14,6 +14,12 @@ requests. This is not a promise that every provider-specific feature translates.
 The Anthropic SDK appends `/v1/messages` itself. Do not append `/v1` to its
 base URL. OpenAI clients generally expect the `/v1` suffix.
 
+For a caller-assigned execution ID and durable receipt, submit the original
+native request with `PUT /v1beta/executions/{id}`. If you have already chosen
+a deployment, pass its immutable reference as the only entry in
+`routing.targets`. Core checks compatibility on that submission and presents
+the output in the caller's protocol. See the [Executions contract](../specs/protocol/executions/README.md).
+
 ## Credentials
 
 For the fresh loopback setup with `server.skip_auth: true`, SDKs that require

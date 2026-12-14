@@ -185,7 +185,7 @@ pub enum DirectoryEntryV1 {
         )]
         binding_id: Option<BindingId>,
         /// Recorded permission ceiling.
-        #[cfg_attr(feature = "schema", schemars(length(max = 10)))]
+        #[cfg_attr(feature = "schema", schemars(length(max = 11)))]
         permissions: Vec<Permission>,
         /// Recorded scope ceiling.
         scope: GrantScope,
@@ -243,7 +243,7 @@ impl Validate for DirectoryEntryV1 {
                 ..
             } => {
                 scope.validate()?;
-                unique(permissions, usize::from(!*audit_reader), 10)?;
+                unique(permissions, usize::from(!*audit_reader), 11)?;
                 require(
                     if *audit_reader {
                         binding_id.is_none()

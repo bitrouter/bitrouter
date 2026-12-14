@@ -147,6 +147,7 @@ fn configuration(fixture: &Fixture, operation: &str) -> Result<ConfigurationPut>
         document: Configuration {
             routes: Vec::new(),
             policy: None,
+            protocol_policy: Default::default(),
             generation_defaults: Some(GenerationDefaults {
                 max_output_tokens: 1024,
                 temperature: 0.0,

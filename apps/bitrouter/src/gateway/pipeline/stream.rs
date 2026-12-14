@@ -585,6 +585,7 @@ impl StreamProcessor {
                 id,
                 source_protocol,
                 status,
+                finish_reason,
                 response_output_commitment,
                 ..
             } => vec![StreamPart::ResponseCompleted {
@@ -592,6 +593,7 @@ impl StreamProcessor {
                 source_protocol,
                 status,
                 usage: self.ctx.accumulated_usage.finalized(),
+                finish_reason,
                 response_output_commitment,
             }],
             part => vec![part],
@@ -1166,6 +1168,7 @@ mod tests {
                     source_protocol: ApiProtocol::Responses,
                     status: status.into(),
                     usage: None,
+                    finish_reason: None,
                     response_output_commitment: None,
                 })
                 .await

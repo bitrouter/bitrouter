@@ -599,6 +599,34 @@
                     "generate_content"
                   ]
                 },
+                "candidate_origins": {
+                  "description": "Optional mapping in journal order to immutable native protocol roots and ordinals. Runtime validation requires one origin for each candidate index.",
+                  "type": "array",
+                  "minItems": 1,
+                  "maxItems": 64,
+                  "uniqueItems": true,
+                  "items": {
+                    "type": "array",
+                    "minItems": 2,
+                    "maxItems": 2,
+                    "prefixItems": [
+                      {
+                        "type": "string",
+                        "enum": [
+                          "chat_completions",
+                          "messages",
+                          "responses"
+                        ]
+                      },
+                      {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 255
+                      }
+                    ],
+                    "items": false
+                  }
+                },
                 "candidate_indices": {
                   "type": "array",
                   "minItems": 1,

@@ -82,6 +82,7 @@ impl OrderedCandidateSelection {
             route: self.route.clone(),
             inbound_protocol,
             candidate_indices: self.candidate_indices.clone(),
+            candidate_origins: Vec::new(),
             generation_defaults_digest: self.generation_defaults_digest.clone(),
         })
     }
@@ -97,6 +98,14 @@ pub struct AcceptedSelection {
     pub route: ResourceRef,
     /// Actual ingress protocol, which qualifies the root ordinals.
     pub inbound_protocol: GenerationProtocol,
+    /// On named cross-protocol executions, the native root and immutable ordinal
+    /// corresponding to each journal candidate. Older native receipts omit this map.
+    #[serde(
+        default,
+        deserialize_with = "origins",
+        skip_serializing_if = "Vec::is_empty"
+    )]
+    pub candidate_origins: Vec<(GenerationProtocol, u16)>,
     /// Accepted order; skipped candidates never become fabricated attempts.
     #[serde(deserialize_with = "indices")]
     pub candidate_indices: Vec<u16>,
@@ -105,8 +114,36 @@ pub struct AcceptedSelection {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub generation_defaults_digest: Option<Digest>,
 }
+impl AcceptedSelection {
+    /// Recover the immutable deployment root and ordinal for a recorded journal key.
+    pub fn candidate_origin(&self, index: u16) -> Option<(GenerationProtocol, u16)> {
+        let rank = self
+            .candidate_indices
+            .iter()
+            .position(|value| *value == index)?;
+        if self.candidate_origins.is_empty() {
+            Some((self.inbound_protocol, index))
+        } else {
+            self.candidate_origins.get(rank).copied()
+        }
+    }
+}
 impl Validate for AcceptedSelection {
     fn validate(&self) -> Result<(), ValidationError> {
+        if !self.candidate_origins.is_empty() {
+            require(
+                self.candidate_origins.len() == self.candidate_indices.len(),
+                "candidate origin count",
+            )?;
+            unique(&self.candidate_origins, 1, MAX_ATTEMPTS)?;
+            require(
+                self.candidate_origins.iter().all(|(protocol, ordinal)| {
+                    *protocol != GenerationProtocol::GenerateContent
+                        && usize::from(*ordinal) < MAX_CANDIDATES
+                }),
+                "candidate origin",
+            )?;
+        }
         validate_selection(&self.route, &self.candidate_indices)
     }
 }
@@ -134,6 +171,24 @@ pub(super) fn validate_tenant_reference(
         reference.owner_kind != OwnerKind::Tenant || reference.owner_id.as_str() == tenant.as_str(),
         "ordered reference tenant",
     )
+}
+
+fn origins<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Vec<(GenerationProtocol, u16)>, D::Error> {
+    #[derive(Deserialize)]
+    struct Origin(
+        GenerationProtocol,
+        #[serde(deserialize_with = "super::number::integer")] u16,
+    );
+    let origins = Vec::<Origin>::deserialize(deserializer)?;
+    if origins.is_empty() {
+        return Err(serde::de::Error::custom("empty candidate origins"));
+    }
+    Ok(origins
+        .into_iter()
+        .map(|Origin(root, index)| (root, index))
+        .collect())
 }
 
 fn indices<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Vec<u16>, D::Error> {
@@ -289,4 +344,37 @@ pub(super) fn validate_attempt_limit(limit: u8) -> Result<(), ValidationError> {
         (1..=MAX_ATTEMPTS).contains(&usize::from(limit)),
         "ordered attempt limit",
     )
+}
+
+#[cfg(test)]
+mod named_origin_tests {
+    use super::*;
+    use serde_json::json;
+    #[test]
+    fn same_ordinal_on_two_roots_has_two_distinct_journal_keys()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let mut accepted: AcceptedSelection = serde_json::from_value(json!({
+            "route":{"owner_kind":"tenant","owner_id":"tenant-a","resource_kind":"route","resource_id":"route-a","revision_id":"rev-a"},
+            "admission_mode":"unprofiled","inbound_protocol":"responses",
+            "candidate_indices":[0,1],"candidate_origins":[["messages",0],["responses",0]]
+        }))?;
+        accepted.validate()?;
+        assert_eq!(
+            accepted.candidate_origin(0),
+            Some((GenerationProtocol::Messages, 0))
+        );
+        assert_eq!(
+            accepted.candidate_origin(1),
+            Some((GenerationProtocol::Responses, 0))
+        );
+        assert_eq!(accepted.candidate_origin(2), None);
+        accepted.candidate_origins[1] = accepted.candidate_origins[0];
+        assert!(accepted.validate().is_err());
+        accepted.candidate_origins.clear();
+        assert_eq!(
+            accepted.candidate_origin(1),
+            Some((GenerationProtocol::Responses, 1))
+        );
+        Ok(())
+    }
 }

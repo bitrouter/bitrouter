@@ -40,6 +40,7 @@ fn identity(installation: &InstallationId, id: &str, count: usize) -> Result<Ide
         named: false,
         ordered: Some((
             AcceptedSelection {
+                candidate_origins: Vec::new(),
                 generation_defaults_digest: None,
                 admission_mode: bitrouter_ai::tenancy::admission::AdmissionMode::Unprofiled,
                 route: ResourceRef {
@@ -129,6 +130,7 @@ fn profiled_final_intent_serializer_is_bounded_and_mode_is_identity() -> Result<
     use serde_json::json;
     for (count, expected) in [(1, 1823), (8, 1851), (9, 1857), (64, 2079)] {
         let selected = AcceptedSelection {
+            candidate_origins: Vec::new(),
             generation_defaults_digest: None,
             admission_mode: AdmissionMode::Profiled,
             route: ResourceRef {
@@ -204,6 +206,7 @@ async fn ordered_1_8_9_64_attempts_preserve_ordinals_and_explicit_format_reads()
         persist_intent(&db, &intent).await?;
         // Caller-addressed evidence round-trips beside the largest status list.
         let named = (count == 64).then(|| store::NamedEvidence {
+            conversion: None,
             output: bitrouter_ai::executions::OutputProgress {
                 events: 3,
                 bytes: 120,

@@ -176,6 +176,7 @@ async fn read_only_deadline_cancels_draft_and_preserves_revoke_and_suspend() -> 
             document: Configuration {
                 routes: Vec::new(),
                 policy: None,
+                protocol_policy: Default::default(),
                 generation_defaults: Some(GenerationDefaults {
                     max_output_tokens: 1024,
                     temperature: 0.0,

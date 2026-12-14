@@ -320,6 +320,7 @@ async fn full_object_allowance_is_independent_of_key_page_width() -> Result<()> 
             document: Configuration {
                 routes: vec![reference.clone()],
                 policy: None,
+                protocol_policy: Default::default(),
                 generation_defaults: Some(GenerationDefaults {
                     max_output_tokens: 1024,
                     temperature: 0.5,

@@ -20,6 +20,9 @@ impl StreamDecoder for Decoder {
     fn pending_terminal(&self) -> Option<StreamPart> {
         self.0.pending_terminal()
     }
+    fn presentation_tail(&self) -> Vec<StreamPart> {
+        self.0.presentation_tail()
+    }
     fn finish(&mut self) -> Result<Vec<StreamPart>> {
         self.0.finish().map_err(Into::into)
     }
@@ -288,6 +291,12 @@ pub trait StreamDecoder: Send {
     /// this fact does not authorize delivery or flush/consume decoder state.
     fn pending_terminal(&self) -> Option<StreamPart> {
         None
+    }
+
+    /// Canonical parts held for EOF after a validated native terminal, in order.
+    /// Observing the tail leaves the decoder intact for late provider faults.
+    fn presentation_tail(&self) -> Vec<StreamPart> {
+        self.pending_terminal().into_iter().collect()
     }
 
     /// Called once at stream end; flush any buffered state.

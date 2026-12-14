@@ -19,7 +19,7 @@ fn submission(h: &Harness) -> Result<Submission> {
 
 fn submission_for(h: &Harness, protocol: &str) -> Result<Submission> {
     Ok(serde_json::from_value(json!({
-        "spec_version": "executions/1.0.0-beta.3",
+        "spec_version": "executions/1.0.0-beta.4",
         "routing": {"policy": h.revision.revision_id},
         "input": {"protocol": protocol, "body": h.request}
     }))?)
@@ -28,6 +28,7 @@ fn submission_for(h: &Harness, protocol: &str) -> Result<Submission> {
 /// Output frames and the inline receipt, if the caller read that far.
 struct Seen {
     frames: Vec<bitrouter_ai::executions::Output>,
+    error: Option<bitrouter_ai::executions::conversion::ExecutionError>,
     receipt: Option<Receipt>,
 }
 
@@ -39,11 +40,17 @@ async fn submit(client: &GatewayClient, request: &Submission, stop: Option<usize
     };
     let mut seen = Seen {
         frames: Vec::new(),
+        error: None,
         receipt: None,
     };
     while let Some(item) = tokio::time::timeout(TIMEOUT, stream.next()).await? {
         match item {
             Ok(Event::Output(frame)) => seen.frames.push(frame),
+            Ok(Event::ExecutionError(error)) => {
+                ensure!(seen.error.is_none());
+                seen.error = Some(error);
+            }
+            Ok(Event::SourceEvidence(_)) => anyhow::bail!("unrequested private source evidence"),
             Ok(Event::Receipt(receipt)) => seen.receipt = Some(*receipt),
             // A truncated submission stream reports incomplete output.
             Err(_) => break,
@@ -101,11 +108,36 @@ fn time(value: Option<&str>) -> Result<chrono::DateTime<chrono::FixedOffset>> {
 
 #[tokio::test]
 async fn named_seller_error_before_output_is_upstream_attributed() -> Result<()> {
-    for streamed in [false, true] {
+    for (status, code, class, streamed) in [
+        (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "upstream_rejected",
+            FailureClass::RequestRejected,
+            false,
+        ),
+        (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "upstream_rejected",
+            FailureClass::RequestRejected,
+            true,
+        ),
+        (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "upstream_error",
+            FailureClass::UpstreamError,
+            false,
+        ),
+        (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "upstream_error",
+            FailureClass::UpstreamError,
+            true,
+        ),
+    ] {
         let body = json!({"error":{"message":"seller fault","type":"server_error"}});
         let mut h = Harness::with_reply(
             PROTOCOL,
-            StatusCode::INTERNAL_SERVER_ERROR,
+            status,
             serde_json::to_string(&body)?,
             streamed,
             None,
@@ -114,13 +146,25 @@ async fn named_seller_error_before_output_is_upstream_attributed() -> Result<()>
         let client = GatewayClient::new(&h.base, h.credential.secret.as_deref())?;
         let seen = submit(&client, &submission(&h)?, None).await?;
         ensure!(seen.frames.is_empty(), "no output before the failure");
+        let error = &seen.error.as_ref().context("outer execution_error")?.error;
+        ensure!(error.code == code && error.upstream_status == Some(status.as_u16()));
         tokio::time::timeout(TIMEOUT, h.received.recv())
             .await?
             .context("provider request")?;
         let (view, receipt) = settled(&client, seen.receipt.as_ref()).await?;
         ensure!(view.state == State::Failed, "{view:?}");
-        let failure = attributed(&receipt, FailureClass::UpstreamError)?;
-        ensure!(failure.upstream_status == Some(500) && failure.progress_floor_secs.is_none());
+        let failure = attributed(&receipt, class)?;
+        ensure!(
+            failure.upstream_status == Some(status.as_u16())
+                && failure.progress_floor_secs.is_none()
+        );
+        ensure!(receipt.attempts[0].upstream_error.as_ref() == Some(error));
+        ensure!(
+            receipt
+                .presentation
+                .as_ref()
+                .is_some_and(|p| p.error.is_none())
+        );
         let output = receipt.output.as_ref().context("output progress")?;
         ensure!(output.events == 0 && output.bytes == 0 && output.last_output_at.is_none());
         ensure!(receipt.first_output_at.is_none());
@@ -417,13 +461,31 @@ async fn named_pre_upgrade_receipt_recovers_without_evidence() -> Result<()> {
     );
     ensure!(
         receipt.state == upgraded.state
-            && receipt.attempts == upgraded.attempts
+            && receipt.input_protocol.is_none()
+            && receipt.presentation.is_none()
+            && receipt.attempts.len() == upgraded.attempts.len()
             && receipt.owner == upgraded.owner
             && receipt.accepted_at == upgraded.accepted_at
             && receipt.first_output_at == upgraded.first_output_at
             && receipt.ended_at == upgraded.ended_at
             && receipt.revision == upgraded.revision
     );
+    for (historical, current) in receipt.attempts.iter().zip(&upgraded.attempts) {
+        ensure!(
+            historical.attempt_id == current.attempt_id
+                && historical.deployment.starts_with("observed1_")
+        );
+        ensure!(
+            historical.outcome == current.outcome
+                && historical.usage == current.usage
+                && historical.finish_reason == current.finish_reason
+        );
+        ensure!(
+            historical.target_protocol.is_none()
+                && historical.upstream_error.is_none()
+                && historical.source_evidence.is_none()
+        );
+    }
     // Recovery by the original ID neither fails nor dispatches again.
     ensure!(matches!(
         client.put_execution(TEST_ID, &request, None).await?,
@@ -469,8 +531,8 @@ async fn truncated_or_malformed_native_stream_preserves_observed_output() -> Res
         let client = GatewayClient::new(&h.base, h.credential.secret.as_deref())?;
         let seen = submit(&client, &submission_for(&h, protocol)?, None).await?;
         ensure!(seen.frames.len() == events && seen.frames.iter().all(|f| f.terminal.is_none()));
-        ensure!(seen.receipt.is_none());
-        let (view, receipt) = settled(&client, None).await?;
+        ensure!(seen.error.is_some() && seen.receipt.is_some());
+        let (view, receipt) = settled(&client, seen.receipt.as_ref()).await?;
         ensure!(
             view.state == State::Failed && receipt.attempts[0].outcome == Outcome::Failed,
             "{receipt:?}"
@@ -514,7 +576,10 @@ async fn responses_failed_terminal_has_same_attribution_in_json_and_sse() -> Res
             let client = GatewayClient::new(&h.base, h.credential.secret.as_deref())?;
             let seen = submit(&client, &submission_for(&h, "responses")?, None).await?;
             ensure!(
-                matches!(seen.frames.as_slice(), [frame] if frame.terminal.is_some()),
+                seen.frames.is_empty()
+                    && seen.error.as_ref().is_some_and(|e| e.error.stage
+                        == bitrouter_ai::executions::conversion::Stage::Upstream
+                        && e.error.upstream_status == Some(200)),
                 "{code} stream={stream}"
             );
             let inline = seen
@@ -533,6 +598,460 @@ async fn responses_failed_terminal_has_same_attribution_in_json_and_sse() -> Res
             ensure!(h.calls.load(Ordering::SeqCst) == 1);
             h.fixture.service.shutdown().await?;
         }
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn original_entity_is_scoped_and_bound_to_one_receipt() -> Result<()> {
+    use crate::tenancy::command::Command;
+    use base64::Engine;
+    use bitrouter_ai::tenancy::authority::Permission;
+    use sha2::{Digest, Sha256};
+    // Preserve CRLF, comments and all original JSON spelling.
+    let original = format!(": captured\r\n\r\n{CHUNK}{REST}");
+    let h = Harness::with_reply(PROTOCOL, StatusCode::OK, original.clone(), true, None).await?;
+    let mut request = submission(&h)?;
+    request.source_evidence = true;
+    let mut restricted = h.fixture.issuance("without-source-permission").await?;
+    restricted
+        .permissions
+        .retain(|p| *p != Permission::ExecutionEvidenceRead);
+    let issued = crate::tenancy::tests::issued(
+        h.fixture
+            .service
+            .execute(
+                h.fixture.operator.clone(),
+                Command::Issue(h.fixture.tenant.clone(), restricted),
+            )
+            .await
+            .map_err(failure)?,
+    )?;
+    let restricted = GatewayClient::new(&h.base, issued.secret.as_deref())?;
+    ensure!(
+        matches!(restricted.put_execution(TEST_ID, &request, None).await,
+            Err(ExecutionError::Service(error)) if error.status == 403)
+    );
+    ensure!(h.calls.load(Ordering::SeqCst) == 0);
+    let client = GatewayClient::new(&h.base, h.credential.secret.as_deref())?;
+    let Submitted::Opened(mut stream) = client.put_execution(TEST_ID, &request, None).await? else {
+        anyhow::bail!("expected admission")
+    };
+    let mut bytes = Vec::new();
+    let mut next = 0;
+    let mut attempt = None;
+    let mut receipt = None;
+    while let Some(event) = tokio::time::timeout(TIMEOUT, stream.next()).await? {
+        match event? {
+            Event::SourceEvidence(chunk) => {
+                ensure!(chunk.execution_id == TEST_ID && chunk.seq == next);
+                ensure!(attempt.get_or_insert(chunk.attempt_id.clone()) == &chunk.attempt_id);
+                bytes.extend(base64::engine::general_purpose::STANDARD.decode(chunk.data_b64)?);
+                next += 1;
+            }
+            Event::Output(_) => {}
+            Event::Receipt(facts) => receipt = Some(facts),
+            Event::ExecutionError(error) => anyhow::bail!("unexpected {error:?}"),
+        }
+    }
+    ensure!(bytes == original.as_bytes());
+    let receipt = receipt.context("missing evidence receipt")?;
+    let fact = &receipt.attempts[0];
+    ensure!(attempt.as_deref() == Some(fact.attempt_id.as_str()));
+    let evidence = fact.source_evidence.as_ref().context("source digest")?;
+    ensure!(evidence.complete && evidence.byte_count == u64::try_from(bytes.len())?);
+    ensure!(evidence.sha256 == hex::encode(Sha256::digest(&bytes)));
+    ensure!(h.calls.load(Ordering::SeqCst) == 1);
+    ensure!(client.get_execution(TEST_ID).await?.receipt.as_ref() == Some(receipt.as_ref()));
+    h.fixture.service.shutdown().await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn revoked_source_reader_gets_no_subsequent_private_chunks() -> Result<()> {
+    use crate::tenancy::command::Command;
+    use bitrouter_ai::tenancy::authority::{BindingPut, TenantRole};
+    use sha2::{Digest, Sha256};
+    use tower::ServiceExt;
+
+    let h = Harness::with_reply(
+        PROTOCOL,
+        StatusCode::OK,
+        format!("{CHUNK}{REST}"),
+        true,
+        None,
+    )
+    .await?;
+    let mut submission = submission(&h)?;
+    submission.source_evidence = true;
+    let token = h.credential.secret.as_deref().context("tenant token")?;
+    let request = axum::http::Request::put(format!("/v1beta/executions/{TEST_ID}"))
+        .header("authorization", format!("Bearer {token}"))
+        .header("content-type", "application/json")
+        .body(axum::body::Body::from(serde_json::to_vec(&submission)?))?;
+    // Pull the HTTP body directly. Unlike buffering the small stream inside
+    // an HTTP client, this leaves the next private frame awaiting actual release.
+    let router = crate::tenancy::http::inference_router(Router::new(), h.fixture.service.clone());
+    let response = router.oneshot(request).await?;
+    ensure!(response.status() == StatusCode::CREATED);
+    let mut stream = response.into_body().into_data_stream();
+    let first = tokio::time::timeout(TIMEOUT, stream.next())
+        .await?
+        .context("first chunk")??;
+    ensure!(first.starts_with(b"event: source_evidence\n"));
+    let output = tokio::time::timeout(TIMEOUT, stream.next())
+        .await?
+        .context("first model output")??;
+    ensure!(output.starts_with(b"event: output\n"));
+
+    let fixture = &h.fixture;
+    let narrowing = BindingPut {
+        operation_id: "remove-private-evidence".try_into()?,
+        expected_revision: fixture.binding_result.resource_revision.clone(),
+        principal_id: fixture.principal.clone(),
+        role: TenantRole::Editor,
+        scope: crate::tenancy::mutation::tenant_scope(),
+        expires_at: crate::tenancy::tests::expiry()?,
+        expected_management_owner: Some(match &fixture.operator {
+            crate::tenancy::model::Caller::Installation(id) => id.clone(),
+            _ => anyhow::bail!("expected installation operator"),
+        }),
+        installation_id: fixture.installation.clone(),
+    };
+    crate::tenancy::tests::result(
+        fixture
+            .service
+            .execute(
+                fixture.operator.clone(),
+                Command::Binding(fixture.tenant.clone(), fixture.binding.clone(), narrowing),
+            )
+            .await
+            .map_err(failure)?,
+    )?;
+    let mut receipt_seen = false;
+    while let Some(bytes) = tokio::time::timeout(TIMEOUT, stream.next()).await? {
+        let bytes = bytes?;
+        ensure!(
+            !bytes.starts_with(b"event: source_evidence\n"),
+            "revoked private frame was released"
+        );
+        receipt_seen |= bytes.starts_with(b"event: receipt\n");
+    }
+    ensure!(receipt_seen);
+    let client = GatewayClient::new(&h.base, Some(token))?;
+    let receipt = client
+        .get_execution(TEST_ID)
+        .await?
+        .receipt
+        .context("receipt after evidence grant narrowing")?;
+    let [attempt] = receipt.attempts.as_slice() else {
+        anyhow::bail!("expected one attempt");
+    };
+    let capture = attempt
+        .source_evidence
+        .as_ref()
+        .context("captured prefix")?;
+    ensure!(!capture.complete && capture.byte_count == CHUNK.len() as u64);
+    ensure!(capture.sha256 == hex::encode(Sha256::digest(CHUNK.as_bytes())));
+    h.fixture.service.shutdown().await?;
+    Ok(())
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn private_reasoning_and_provider_tools_never_become_client_actions() -> Result<()> {
+    use crate::tenancy::tests::resources::pinned_attribution::with_published_target;
+    use bitrouter_ai::{
+        executions::{
+            Protocol,
+            conversion::{PresentationState, Stage},
+        },
+        tenancy::ordered::GenerationProtocol,
+    };
+    let mut complete = json_response("messages", full_usage("messages"))?;
+    complete["content"] = json!([{"type":"text","text":"hello"},{"type":"thinking","thinking":"content","signature":"private"}]);
+    let events = [
+        json!({"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}),
+        json!({"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"hello"}}),
+        json!({"type":"content_block_stop","index":0}),
+        json!({"type":"content_block_start","index":1,"content_block":{"type":"thinking","thinking":""}}),
+        json!({"type":"content_block_delta","index":1,"delta":{"type":"thinking_delta","thinking":"content"}}),
+        json!({"type":"content_block_delta","index":1,"delta":{"type":"signature_delta","signature":"private"}}),
+        json!({"type":"content_block_stop","index":1}),
+        json!({"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":7}}),
+        json!({"type":"message_stop"}),
+    ];
+    let mut streamed = String::from(MESSAGE_START);
+    for e in events {
+        let kind = e["type"].as_str().context("type")?;
+        streamed.push_str(&format!("event: {kind}\ndata: {e}\n\n"));
+    }
+    let mut tool_result = json_response("messages", full_usage("messages"))?;
+    let server_tool = json!({"type":"server_tool_use","id":"srvtoolu_1","name":"web_search","input":{"query":"Paris"}});
+    tool_result["content"] = json!([{"type":"text","text":"hello"}, server_tool]);
+    let tool_stream = [
+        json!({"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}),
+        json!({"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"hello"}}),
+        json!({"type":"content_block_stop","index":0}),
+        json!({"type":"content_block_start","index":1,"content_block":server_tool}),
+        json!({"type":"content_block_stop","index":1}),
+        json!({"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":7}}),
+        json!({"type":"message_stop"}),
+    ].into_iter().fold(String::from(MESSAGE_START), |mut stream, event| {
+        use std::fmt::Write;
+        if let Some(kind) = event["type"].as_str() {
+            let _ = write!(stream, "event: {kind}\ndata: {event}\n\n");
+        }
+        stream
+    });
+    let calls = Arc::new(AtomicUsize::new(0));
+    let count = calls.clone();
+    let router = Router::new().route(
+        "/v1/messages",
+        post(move |Json(input): Json<Value>| {
+            let tool = count.fetch_add(1, Ordering::SeqCst) >= 2;
+            let response = if input["stream"] == true {
+                let body = if tool { &tool_stream } else { &streamed };
+                ([("content-type", "text/event-stream")], body.clone()).into_response()
+            } else {
+                Json(if tool {
+                    tool_result.clone()
+                } else {
+                    complete.clone()
+                })
+                .into_response()
+            };
+            async move { response }
+        }),
+    );
+    with_published_target(
+        Default::default(),
+        router,
+        GenerationProtocol::Messages,
+        false,
+        |_| {},
+        async |client, template, _| {
+            for (id, streaming) in [
+                ("signed-buffered", false),
+                ("signed-streamed", true),
+                ("server-tool-buffered", false),
+                ("server-tool-streamed", true),
+            ] {
+                let mut submission = template.clone();
+                submission.input.protocol = Protocol::ChatCompletions;
+                submission.input.body = serde_json::from_value(json!({
+                    "model": "pinned-route",
+                    "messages": [{"role": "user", "content": "hello"}],
+                    "max_completion_tokens": 20,
+                    "stream": streaming
+                }))?;
+                let Submitted::Opened(mut opened) =
+                    client.put_execution(id, &submission, None).await?
+                else {
+                    anyhow::bail!("expected new execution");
+                };
+                let mut errors = 0;
+                let mut frames = 0;
+                let mut seen = None;
+                while let Some(event) = tokio::time::timeout(TIMEOUT, opened.next()).await? {
+                    match event? {
+                        Event::Output(frame) => {
+                            ensure!(errors == 0 && frame.terminal.is_none());
+                            if let bitrouter_ai::executions::OutputData::Json(data) = &frame.data {
+                                ensure!(!data.as_json().contains("tool_calls"));
+                                ensure!(!data.as_json().contains("srvtoolu_1"));
+                            }
+                            frames += 1;
+                        }
+                        Event::ExecutionError(failure) => {
+                            ensure!(failure.error.stage == Stage::ResponseConversion);
+                            ensure!(failure.error.code == "output_unrepresentable");
+                            ensure!(failure.error.upstream_status.is_none());
+                            errors += 1;
+                        }
+                        Event::Receipt(facts) => {
+                            ensure!(errors == 1);
+                            seen = Some(facts);
+                        }
+                        Event::SourceEvidence(_) => anyhow::bail!("unexpected source evidence"),
+                    }
+                }
+                ensure!(errors == 1 && (frames > 0) == streaming);
+                let facts = seen.context("projected receipt")?;
+                ensure!(facts.state == Outcome::Failed);
+                let presentation = facts
+                    .presentation
+                    .as_ref()
+                    .context("missing presentation")?;
+                ensure!(
+                    presentation.state == PresentationState::Failed && presentation.error.is_some()
+                );
+                let [attempt] = facts.attempts.as_slice() else {
+                    anyhow::bail!("expected one attempt");
+                };
+                ensure!(attempt.outcome == Outcome::Succeeded && attempt.upstream_error.is_none());
+                ensure!(
+                    attempt.finish_reason == Some(bitrouter_ai::executions::FinishReason::Stop)
+                );
+                ensure!(attempt.usage.as_ref().and_then(|u| u.output_tokens) == Some(7));
+                ensure!(client.get_execution(id).await?.receipt.as_ref() == Some(facts.as_ref()));
+            }
+            Ok(())
+        },
+    )
+    .await?;
+    ensure!(calls.load(Ordering::SeqCst) == 4);
+    Ok(())
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn explicit_replacement_keeps_rejected_and_successful_attempts_independent() -> Result<()> {
+    use crate::tenancy::tests::resources::pinned_attribution::with_published_target;
+    use bitrouter_ai::{
+        executions::{Protocol, Routing, conversion::Stage},
+        tenancy::ordered::GenerationProtocol,
+    };
+    let calls = Arc::new(AtomicUsize::new(0));
+    let counter = calls.clone();
+    let success = json_response("messages", full_usage("messages"))?;
+    let router = Router::new().route(
+        "/v1/messages",
+        post(move |Json(input): Json<Value>| {
+            counter.fetch_add(1, Ordering::SeqCst);
+            let reply = if input["model"] == "model-a" {
+                (
+                    StatusCode::TOO_MANY_REQUESTS,
+                    Json(json!({"error":{"type":"rate_limit_error"}})),
+                )
+                    .into_response()
+            } else {
+                Json(success.clone()).into_response()
+            };
+            async move { reply }
+        }),
+    );
+    with_published_target(
+        Default::default(),
+        router,
+        GenerationProtocol::Messages,
+        false,
+        |_| {},
+        async |client, template, deployments| {
+            let mut submission = template.clone();
+            submission.input.protocol = Protocol::ChatCompletions;
+            submission.input.body = serde_json::from_value(json!({
+                "model": "pinned-route",
+                "messages": [{"role": "user", "content": "hello"}],
+                "max_completion_tokens": 20,
+                "stream": false
+            }))?;
+            submission.routing = Some(Routing::Targets {
+                targets: deployments.to_vec(),
+            });
+            let Submitted::Opened(mut opened) = client
+                .put_execution("replacement", &submission, None)
+                .await?
+            else {
+                anyhow::bail!("expected admission");
+            };
+            let mut terminal = false;
+            let mut receipt = None;
+            while let Some(event) = tokio::time::timeout(TIMEOUT, opened.next()).await? {
+                match event? {
+                    Event::Output(output) => {
+                        ensure!(!terminal && output.terminal.is_some());
+                        terminal = true;
+                    }
+                    Event::Receipt(facts) => {
+                        ensure!(terminal);
+                        receipt = Some(facts);
+                    }
+                    other => anyhow::bail!("unexpected event {other:?}"),
+                }
+            }
+            let receipt = receipt.context("missing receipt")?;
+            let [first, second] = receipt.attempts.as_slice() else {
+                anyhow::bail!("expected ordered replacement: {receipt:?}");
+            };
+            ensure!(receipt.state == Outcome::Succeeded && calls.load(Ordering::SeqCst) == 2);
+            ensure!(first.deployment == deployments[0] && second.deployment == deployments[1]);
+            let error = first
+                .upstream_error
+                .as_ref()
+                .context("missing first rejection")?;
+            ensure!(first.outcome == Outcome::Failed && error.stage == Stage::Upstream);
+            ensure!(error.code == "upstream_rate_limited" && error.upstream_status == Some(429));
+            ensure!(error.attempt_id.as_ref() == Some(&first.attempt_id));
+            ensure!(first.usage.is_none() && first.finish_reason.is_none());
+            ensure!(second.outcome == Outcome::Succeeded && second.upstream_error.is_none());
+            ensure!(second.usage.as_ref().and_then(|usage| usage.output_tokens) == Some(7));
+            ensure!(
+                client.get_execution("replacement").await?.receipt.as_ref()
+                    == Some(receipt.as_ref())
+            );
+            Ok(())
+        },
+    )
+    .await
+}
+
+#[tokio::test]
+async fn bare_chat_sentinel_and_real_provider_error_have_distinct_capture_verdicts() -> Result<()> {
+    for (body, streaming, code, complete) in [
+        ("data: [DONE]\n\n", true, "upstream_invalid_output", false),
+        (
+            r#"{"error":{"message":"private buffered failure","status":500}}"#,
+            false,
+            "upstream_error",
+            true,
+        ),
+        (
+            "data: {\"error\":{\"message\":\"private provider failure\",\"status\":500}}\n\n",
+            true,
+            "upstream_error",
+            true,
+        ),
+    ] {
+        let h =
+            Harness::with_reply(PROTOCOL, StatusCode::OK, body.to_owned(), streaming, None).await?;
+        let client = GatewayClient::new(&h.base, h.credential.secret.as_deref())?;
+        let mut request = submission(&h)?;
+        request.source_evidence = true;
+        let Submitted::Opened(mut stream) = client.put_execution(TEST_ID, &request, None).await?
+        else {
+            anyhow::bail!("expected admission")
+        };
+        let mut errors = 0;
+        let mut receipt = None;
+        while let Some(event) = tokio::time::timeout(TIMEOUT, stream.next()).await? {
+            match event? {
+                Event::SourceEvidence(_) => {}
+                Event::ExecutionError(error) => {
+                    ensure!(error.error.code == code && error.error.upstream_status == Some(200));
+                    errors += 1;
+                }
+                Event::Receipt(facts) => {
+                    ensure!(errors == 1);
+                    receipt = Some(facts);
+                }
+                Event::Output(_) => {
+                    anyhow::bail!("failing native terminal produced successful model output")
+                }
+            }
+        }
+        let receipt = receipt.context("missing failed receipt")?;
+        let [attempt] = receipt.attempts.as_slice() else {
+            anyhow::bail!("expected one attempt")
+        };
+        ensure!(
+            attempt.outcome == Outcome::Failed
+                && attempt
+                    .source_evidence
+                    .as_ref()
+                    .is_some_and(|s| s.complete == complete && s.byte_count == body.len() as u64)
+        );
+        h.fixture.service.shutdown().await?;
     }
     Ok(())
 }
