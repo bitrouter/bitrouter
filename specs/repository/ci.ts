@@ -20,7 +20,9 @@ if (
   try {
     for (const [name, ref] of [["base", base], ["candidate", candidate]]) {
       const archive = join(dir, name + ".tar");
-      git("archive", "--format=tar", "--output", archive, ref, "specs/repository");
+      // The base supplies the tests. They also read workflows, manifests and fixtures in the candidate.
+      const paths = name === "base" ? ["specs/repository"] : [];
+      git("archive", "--format=tar", "--output", archive, ref, ...paths);
       const target = join(dir, name);
       mkdirSync(target);
       execFileSync("tar", ["-xf", archive, "-C", target], { stdio: "inherit" });
