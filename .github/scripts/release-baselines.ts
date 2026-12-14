@@ -37,44 +37,60 @@ async function setComparisonTag(tag: string, archiveDir: string) {
 }
 
 const directory = process.argv[2];
-if (!directory) throw new Error("Provide a temporary baseline workspace directory");
+if (!directory) throw new Error("Provide a baseline directory or --check-crate-names");
 
 const { packages } = (await $`cargo metadata --locked --no-deps --format-version 1`
   .quiet()
   .json()) as { packages: Package[] };
+const publishable = packages.filter(({ publish }) => publish === null || publish.includes("crates-io"));
+
+async function hasRegistryEntry(name: string, output: string) {
+  const url = `https://index.crates.io/${indexPath(name.toLowerCase())}`;
+  const status = await $`curl --silent --show-error --retry 3 --retry-all-errors --max-time 30 --output ${output} --write-out "%{http_code}" ${url}`.quiet().text();
+  if (status === "404") return false;
+  if (status !== "200") throw new Error(`crates.io index for ${name} returned HTTP ${status}`);
+  return true;
+}
+
+if (directory === "--check-crate-names") {
+  const missing = await Promise.all(publishable.map(async ({ name }) =>
+    await hasRegistryEntry(name, "/dev/null") ? null : name));
+  const names = missing.filter(Boolean);
+  if (names.length) {
+    throw new Error(
+      `Trusted Publishing cannot create new crates: ${names.join(", ")}. Bootstrap their names on crates.io and configure Trusted Publishing before rerunning this release.`,
+    );
+  }
+  process.exit(0);
+}
+
 const baselines = await Promise.all(
-  packages
-    .filter(({ publish }) => publish === null || publish.includes("crates-io"))
-    .map(async ({ name, version }) => {
-      const index = join(directory, `${name}.index`);
-      const status = await $`curl --silent --show-error --retry 3 --max-time 30 --output ${index} --write-out "%{http_code}" https://index.crates.io/${indexPath(name.toLowerCase())}`
-        .quiet()
-        .text();
-      if (status === "404") return null;
-      if (status !== "200") throw new Error(`crates.io index for ${name} returned HTTP ${status}`);
+  publishable.map(async ({ name, version }) => {
+    const index = join(directory, `${name}.index`);
+    if (!await hasRegistryEntry(name, index)) return null;
 
-      const baseline = (await Bun.file(index).text())
-        .trim()
-        .split("\n")
-        .map((entry) => JSON.parse(entry) as RegistryVersion)
-        .filter(({ vers, yanked }) => !yanked && Bun.semver.order(vers, version) <= 0)
-        .sort((a, b) => Bun.semver.order(b.vers, a.vers))[0];
-      if (!baseline) return null;
+    const baseline = (await Bun.file(index).text())
+      .trim()
+      .split("\n")
+      .map((entry) => JSON.parse(entry) as RegistryVersion)
+      .filter(({ vers, yanked }) => !yanked && Bun.semver.order(vers, version) <= 0)
+      .sort((a, b) => Bun.semver.order(b.vers, a.vers))[0];
+    if (!baseline) return null;
 
-      const member = `${name}-${baseline.vers}`;
-      const archive = join(directory, `${member}.crate`);
-      await $`curl --fail --silent --show-error --location --retry 3 --max-time 60 --output ${archive} https://static.crates.io/crates/${name}/${member}.crate`.quiet();
-      const checksum = new Bun.CryptoHasher("sha256")
-        .update(await Bun.file(archive).arrayBuffer())
-        .digest("hex");
-      if (checksum !== baseline.cksum) throw new Error(`Checksum mismatch for ${member}`);
-      await $`tar -xzf ${archive} -C ${directory}`.quiet();
-      if (name !== "bitrouter") {
-        await setComparisonTag(`${name}-v${baseline.vers}`, join(directory, member));
-      }
-      console.error(`Release baseline for ${name} ${version}: ${baseline.vers}`);
-      return member;
-    }),
+    const member = `${name}-${baseline.vers}`;
+    const archive = join(directory, `${member}.crate`);
+    await $`curl --fail --silent --show-error --location --retry 3 --retry-all-errors --max-time 60 --output ${archive} https://static.crates.io/crates/${name}/${member}.crate`.quiet();
+    const checksum = new Bun.CryptoHasher("sha256")
+      .update(await Bun.file(archive).arrayBuffer())
+      .digest("hex");
+    if (checksum !== baseline.cksum) throw new Error(`Checksum mismatch for ${member}`);
+    await $`tar -xzf ${archive} -C ${directory}`.quiet();
+    if (name !== "bitrouter") {
+      await setComparisonTag(`${name}-v${baseline.vers}`, join(directory, member));
+    }
+    console.error(`Release baseline for ${name} ${version}: ${baseline.vers}`);
+    return member;
+  }),
 );
 
 await Bun.write(

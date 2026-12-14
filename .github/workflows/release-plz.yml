@@ -48,6 +48,9 @@ jobs:
           persist-credentials: false
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
+      - uses: oven-sh/setup-bun@v2
+      - name: Check crate names before the first publish
+        run: bun .github/scripts/release-baselines.ts --check-crate-names
       - name: Generate GitHub token
         uses: actions/create-github-app-token@v2
         id: generate-token
@@ -94,6 +97,10 @@ jobs:
           baseline_dir="$(mktemp -d "$RUNNER_TEMP/release-baselines.XXXXXX")"
           bun .github/scripts/release-baselines.ts "$baseline_dir"
           echo "manifest=$baseline_dir/Cargo.toml" >> "$GITHUB_OUTPUT"
+      - name: Install git-cliff for product release notes
+        uses: taiki-e/install-action@1919c4a95903d2c33e4a221102edca87309fc14b # v2.89.0
+        with:
+          tool: git-cliff@2.14.2
       - name: Generate GitHub token
         uses: actions/create-github-app-token@v2
         id: generate-token

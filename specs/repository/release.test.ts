@@ -1,7 +1,9 @@
+import { execFileSync } from "node:child_process";
 import { expect, test } from "bun:test";
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { productRange, verifyChangelog } from "../../.github/scripts/product-release-notes";
 
 const root = new URL("../../", import.meta.url);
 const read = (path: string) => readFileSync(new URL(path, root), "utf8");
@@ -24,6 +26,91 @@ test("release-plz leaves a draft with SemVer prerelease classification for the a
     publisher.run.indexOf("--draft=false"),
   );
   expect(publisher.env.PRERELEASE_FLAG).toContain("announcement_is_prerelease");
+});
+
+test("the product range follows the recorded release through unrelated tags and later note edits", () => {
+  const dir = mkdtempSync(join(tmpdir(), "bitrouter-product-range-"));
+  const git = (...args: string[]) => execFileSync("git", args, { cwd: dir, encoding: "utf8" }).trim();
+  const version = "1.0.0-beta.4";
+  try {
+    git("init", "--quiet");
+    git("config", "user.name", "Release test");
+    git("config", "user.email", "release@example.invalid");
+    git("config", "commit.gpgSign", "false");
+    const write = (v: string) => {
+      writeFileSync(join(dir, "Cargo.toml"), `[workspace.package]\nversion = "${v}"\n`);
+      writeFileSync(join(dir, "CHANGELOG.md"), `# Changelog\n\n## [Unreleased]\n\n## [${v}]\n`);
+      git("add", ".");
+      git("commit", "--quiet", "-m", `chore(release): publish v${v}`);
+    };
+    write("1.0.0-beta.3");
+    const older = git("rev-parse", "HEAD");
+    git("tag", "--no-sign", "v1.0.0-beta.3");
+    write(version);
+    const base = git("rev-parse", "HEAD");
+    writeFileSync(join(dir, "CHANGELOG.md"), `# Changelog\n\n## [Unreleased]\n\nNew work\n\n## [${version}](previous-release)\n`);
+    git("commit", "--quiet", "-am", "docs: edit previous heading");
+    const head = git("rev-parse", "HEAD");
+    git("tag", "--no-sign", "bitrouter-sdk-v2.0.0-alpha.1");
+    expect(productRange(dir, head)).toEqual({ base, head, compare: base });
+    git("tag", "-a", "--no-sign", `v${version}`, base, "-m", "Product release");
+    expect(productRange(dir, head).compare).toBe(`v${version}`);
+    git("tag", "--no-sign", "-f", `v${version}`, older);
+    expect(() => productRange(dir, head)).toThrow("differs from recorded release");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("release packaging rejects extra historical notes and preserves authored Unreleased content", () => {
+  const previous = "# Changelog\n\n## [Unreleased]\n\nBuyer-visible change\n\n## [1.0.0-beta.4]\n";
+  const title = "## [1.0.0-beta.5](https://example.org/compare/base...v1.0.0-beta.5)";
+  const notes = "### Features\n\n- New execution";
+  const valid = previous.replace("[Unreleased]", `[Unreleased]\n\n${title}\n\n${notes}`);
+  verifyChangelog(previous, valid, title, notes);
+  for (const bad of [
+    valid.replace("- New execution", "- Old feature\n- New execution"),
+    valid.replace("base...", "older..."), valid.replace("Buyer-visible change", ""),
+    valid.replace("- New execution", ""),
+  ]) {
+    expect(() => verifyChangelog(previous, bad, title, notes)).toThrow("differs");
+  }
+  const generator = Bun.TOML.parse(read("release-plz.toml")).changelog;
+  expect(generator.postprocessors[0].replace_command).toBe("bun .github/scripts/product-release-notes.ts --render");
+  const producer = workflow("release-plz").jobs["release-plz-pr"].steps;
+  const steps = workflow("behavior-live").jobs.package.steps;
+  for (const job of [producer, steps]) {
+    expect(job.some((step: { with?: { tool?: string } }) => step.with?.tool === "git-cliff@2.14.2")).toBe(true);
+  }
+  expect(steps[0].with["fetch-depth"]).toBe(0);
+  expect(steps.find((s: { run?: string }) => s.run?.includes("product-release-notes.ts --verify")).if).toBeUndefined();
+});
+
+test("OIDC checks every publishable name before release, including on a retry", () => {
+  const steps = workflow("release-plz").jobs["release-plz-release"].steps;
+  const check = steps.findIndex((s: { run?: string }) => s.run?.includes("--check-crate-names"));
+  expect(check).toBeGreaterThan(-1);
+  expect(check).toBeLessThan(steps.findIndex((s: { with?: { command?: string } }) => s.with?.command === "release"));
+  const dir = mkdtempSync(join(tmpdir(), "bitrouter-publisher-test-"));
+  try {
+    writeFileSync(join(dir, "cargo"), `#!/bin/sh
+echo '{"packages":[{"name":"known","publish":null},{"name":"new","publish":["crates-io"]},{"name":"internal","publish":[]}]}'
+`, { mode: 0o755 });
+    writeFileSync(join(dir, "curl"), `#!/bin/sh
+for arg do url=$arg; done
+case "$url" in */3/n/new) printf %s "$REGISTRY_STATUS";; */kn/ow/known) printf 200;; *) exit 2;; esac
+`, { mode: 0o755 });
+    for (const status of ["404", "503", "200"]) {
+      const run = Bun.spawnSync([process.execPath, new URL("../../.github/scripts/release-baselines.ts", import.meta.url).pathname, "--check-crate-names"], {
+        cwd: dir, env: { ...process.env, PATH: `${dir}:${process.env.PATH}`, REGISTRY_STATUS: status },
+      });
+      expect(run.exitCode === 0).toBe(status === "200");
+      if (status === "404") expect(run.stderr.toString()).toContain("cannot create new crates: new");
+      if (status === "503") expect(run.stderr.toString()).toContain("returned HTTP 503");
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test("the independent SDK lockfile follows workspace path dependency versions", () => {
