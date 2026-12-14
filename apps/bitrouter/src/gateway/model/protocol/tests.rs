@@ -4770,7 +4770,7 @@ fn responses_stream_keeps_gateway_id_across_native_lifecycle()
     assert!(matches!(
         unsupported_decoder.finish().unwrap().as_slice(),
         [StreamPart::ResponseCompleted {
-            finish_reason: None,
+            finish_reason: Some(FinishReason::Stop),
             response_output_commitment: None,
             ..
         }]
