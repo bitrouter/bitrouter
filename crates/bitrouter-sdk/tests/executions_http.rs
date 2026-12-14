@@ -324,70 +324,64 @@ fn wire_event(name: &str, value: &serde_json::Value) -> String {
 }
 
 #[tokio::test]
-async fn preflight_preserves_the_input_policy_and_order_and_omits_capture() -> Test {
-    use axum::{Json, http::HeaderMap, routing::post};
+async fn put_submits_the_exact_target_policy_and_headers_and_surfaces_admission_errors() -> Test {
+    use axum::{Json, http::HeaderMap};
     use bitrouter_sdk::gateway::executions::MessagesHeaders;
     use serde_json::{Value, json};
-    let mut request = submission(true)?;
-    request = serde_json::from_value(json!({
-        "spec_version": request.spec_version,
-        "routing":{"targets":["x","y"]},
+
+    let request: Submission = serde_json::from_value(json!({
+        "spec_version":"executions/1.0.0-beta.4",
+        "routing":{"targets":["dep"]},
         "input":{"protocol":"messages","body":{"model":"m","messages":[],"max_tokens":10}},
-        "protocol_policy":{"mode":"allowlist","routes":{"messages":["responses"]}},
+        "protocol_policy":{"mode":"allowlist","routes":{"messages":["messages"]}},
         "source_evidence":true
     }))?;
-    let app = Router::new().route("/v1beta/executions/preflight",
-        post(|headers: HeaderMap, Json(body): Json<Value>| async move {
-            assert_eq!(headers["anthropic-version"], "2023-06-01");
-            assert_eq!(body["input"]["protocol"], "messages");
-            assert_eq!(body["protocol_policy"]["routes"]["messages"], json!(["responses"]));
-            assert!(body.get("source_evidence").is_none());
-            Json(json!({"spec_version":body["spec_version"],"results":[
-                {"deployment":"x","target_protocol":"responses","eligible":true},
-                {"deployment":"y","target_protocol":"messages","eligible":false,
-                    "error":{"stage":"admission","code":"protocol_not_allowed","message":"Pair disallowed.","attempt_id":null,"upstream_status":null}}
-            ]}))
-        }));
+    let expected = serde_json::to_value(&request)?;
+    let app = Router::new().route(LOCATION, put(move |headers: HeaderMap, Json(body): Json<Value>| async move {
+        assert_eq!(body, expected);
+        assert_eq!(headers["anthropic-version"], "2023-06-01");
+        assert_eq!(headers["anthropic-beta"], "test-beta");
+        (StatusCode::UNPROCESSABLE_ENTITY, Json(json!({
+            "spec_version":"executions/1.0.0-beta.4",
+            "error":{"stage":"admission","code":"protocol_not_allowed","message":"Pair disallowed.",
+                     "attempt_id":null,"upstream_status":null}
+        })))
+    }));
     let (client, server) = server(app).await?;
     let headers = MessagesHeaders {
         version: Some("2023-06-01".into()),
-        beta: Vec::new(),
+        beta: vec!["test-beta".into()],
     };
-    let decisions = client.preflight_execution(&request, Some(&headers)).await?;
-    assert_eq!(decisions.results.len(), 2);
-    assert!(decisions.results[0].eligible);
-    assert!(!decisions.results[1].eligible);
+    let result = client.put_execution("ex_1", &request, Some(&headers)).await;
+    assert!(
+        matches!(result, Err(Error::Service(failure)) if failure.status == 422
+        && failure.body.as_ref().is_some_and(|body| body.error.stage == Stage::Admission && body.error.code == "protocol_not_allowed"))
+    );
     server.abort();
     Ok(())
 }
 
 #[tokio::test]
-async fn preflight_rejects_unrelated_targets_and_old_wire_refusals() -> Test {
-    use axum::{Json, routing::post};
-    use serde_json::json;
-    let calls = Arc::new(AtomicUsize::new(0));
-    let seen = calls.clone();
-    let (client, server) = server(Router::new().route("/v1beta/executions/preflight", post(move || {
-        let seen = seen.clone();
-        async move {
-            if seen.fetch_add(1, Ordering::SeqCst) == 0 {
-                (StatusCode::OK, Json(json!({"spec_version":"executions/1.0.0-beta.4",
-                    "results":[{"deployment":"another","target_protocol":"responses","eligible":true}]})))
-            } else {
-                (StatusCode::BAD_REQUEST, Json(json!({"spec_version":"executions/1.0.0-beta.3",
-                    "error":{"code":"invalid_request","message":"Unsupported version."}})))
-            }
-        }
-    }))).await?;
-    let request = submission(true)?;
-    assert!(matches!(
-        client.preflight_execution(&request, None).await,
-        Err(Error::Client(ClientError::Response(_)))
-    ));
+async fn put_preserves_the_status_of_an_older_gateway_refusal() -> Test {
+    let (client, server) = server(Router::new().route(
+        LOCATION,
+        put(|| async {
+            (
+                StatusCode::BAD_REQUEST,
+                axum::Json(serde_json::json!({
+                    "spec_version":"executions/1.0.0-beta.3",
+                    "error":{"code":"invalid_request","message":"Unsupported version."}
+                })),
+            )
+        }),
+    ))
+    .await?;
+    let result = client
+        .put_execution("ex_1", &submission(false)?, None)
+        .await;
     assert!(
-        matches!(client.preflight_execution(&request,None).await,Err(Error::Service(service)) if service.status==400 && service.body.is_none())
+        matches!(result, Err(Error::Service(failure)) if failure.status == 400 && failure.body.is_none())
     );
-    assert_eq!(calls.load(Ordering::SeqCst), 2);
     server.abort();
     Ok(())
 }

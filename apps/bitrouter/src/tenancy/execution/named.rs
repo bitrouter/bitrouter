@@ -1,4 +1,4 @@
-//! Read-only planning for both named submission and candidate preflight.
+//! Plan the pinned route and qualify the submitted request before claiming its ID.
 use super::super::executions::routing::protocols;
 use super::*;
 use crate::gateway::{model::protocol::target_admission, pipeline::types::PipelineInput};
@@ -27,7 +27,7 @@ impl From<ErrorCode> for Refusal {
 }
 
 /// No execution ID, lease, receipt, capacity reservation or attempt is created.
-pub(in crate::tenancy) struct Preview {
+pub(in crate::tenancy) struct AdmissionPlan {
     submission: Submission,
     executor: Arc<crate::gateway::pipeline::executor::HttpExecutor>,
     route: Arc<RetainedRoute>,
@@ -36,7 +36,7 @@ pub(in crate::tenancy) struct Preview {
     attempt_limit: usize,
 }
 
-impl Preview {
+impl AdmissionPlan {
     pub(in crate::tenancy) fn qualify(
         &mut self,
         input: &PipelineInput,
@@ -83,7 +83,7 @@ impl Preview {
             let mut projected = prompt.clone();
             // Reusable provider reasoning is credential-scoped. The execution
             // rechecks its actual provenance at send time. Do a no-authority
-            // projection here so that dry-run admission cannot forward a handle.
+            // projection until the execution can establish the handle's origin.
             let (replay, dropped) = crate::tenancy::executions::provenance::project(
                 &mut projected,
                 &Default::default(),
@@ -152,13 +152,13 @@ fn foreign_options(prompt: &bitrouter_ai::types::Prompt) -> bool {
 }
 
 impl Service {
-    pub(in crate::tenancy) async fn preview_named(
+    pub(in crate::tenancy) async fn plan_named(
         &self,
         mut submission: Submission,
         input: &PipelineInput,
         x: Protocol,
         mut origins: Vec<(GenerationProtocol, u16)>,
-    ) -> Result<Preview, Refusal> {
+    ) -> Result<AdmissionPlan, Refusal> {
         let prompt = input.generation_prompt().ok_or(Refusal::Unrepresentable)?;
         let (inbound, ingress) = protocols(x);
         let discovered =
@@ -227,7 +227,7 @@ impl Service {
             self.require_static_ordered_credentials(view, &route)
         })?;
         route.require_capabilities()?;
-        Ok(Preview {
+        Ok(AdmissionPlan {
             submission,
             executor: self.executor.clone(),
             route,

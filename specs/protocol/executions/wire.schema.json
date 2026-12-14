@@ -5,7 +5,6 @@
   "oneOf": [
     {"$ref": "#/$defs/Submission"},
     {"$ref": "#/$defs/OutputEvent"},
-    {"$ref": "#/$defs/PreflightResponse"},
     {"$ref": "#/$defs/ExecutionError"},
     {"$ref": "#/$defs/SourceChunk"},
     {"$ref": "#/$defs/ActionRequest"},
@@ -24,8 +23,6 @@
     "ProtocolPolicy": {"oneOf": [{"type": "object", "additionalProperties": false, "required": ["mode"], "properties": {"mode": {"const": "all_compatible"}}}, {"type": "object", "additionalProperties": false, "required": ["mode"], "properties": {"mode": {"const": "same_protocol"}}}, {"type": "object", "additionalProperties": false, "required": ["mode", "routes"], "properties": {"mode": {"const": "allowlist"}, "routes": {"type": "object", "minProperties": 1, "propertyNames": {"$ref": "#/$defs/Protocol"}, "additionalProperties": {"type": "array", "items": {"$ref": "#/$defs/Protocol"}, "minItems": 1, "maxItems": 3, "uniqueItems": true}}}}]},
     "Diagnostic": {"type": "object", "additionalProperties": false, "required": ["stage", "code", "message", "attempt_id", "upstream_status"], "properties": {"stage": {"enum": ["admission", "request_conversion", "upstream", "response_conversion", "execution"]}, "code": {"type": "string", "minLength": 1}, "message": {"type": "string", "minLength": 1}, "attempt_id": {"type": ["string", "null"], "minLength": 1}, "upstream_status": {"type": ["integer", "null"], "minimum": 100, "maximum": 599}}},
     "ExecutionError": {"type": "object", "additionalProperties": false, "required": ["terminal", "execution_id", "attempt_id", "error"], "properties": {"terminal": {"const": true}, "execution_id": {"$ref": "#/$defs/ExecutionId"}, "attempt_id": {"type": ["string", "null"], "minLength": 1}, "error": {"$ref": "#/$defs/Diagnostic"}}},
-    "Eligibility": {"type": "object", "additionalProperties": false, "required": ["deployment", "target_protocol", "eligible"], "properties": {"deployment": {"$ref": "#/$defs/Reference"}, "target_protocol": {"$ref": "#/$defs/Protocol"}, "eligible": {"type": "boolean"}, "error": {"$ref": "#/$defs/Diagnostic"}}},
-    "PreflightResponse": {"type": "object", "additionalProperties": false, "required": ["spec_version", "results"], "properties": {"spec_version": {"$ref": "#/$defs/Version"}, "results": {"type": "array", "items": {"$ref": "#/$defs/Eligibility"}, "minItems": 1, "maxItems": 64}}},
     "Presentation": {"type": "object", "additionalProperties": false, "required": ["protocol", "state", "error"], "properties": {"protocol": {"$ref": "#/$defs/Protocol"}, "state": {"enum": ["completed", "failed", "cancelled", "unknown"]}, "error": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/Diagnostic"}]}}},
     "SourceChunk": {"type": "object", "additionalProperties": false, "required": ["execution_id", "attempt_id", "seq", "data_b64"], "properties": {"execution_id": {"$ref": "#/$defs/ExecutionId"}, "attempt_id": {"$ref": "#/$defs/Reference"}, "seq": {"type": "integer", "minimum": 0}, "data_b64": {"type": "string", "contentEncoding": "base64", "minLength": 4, "maxLength": 87384}}},
     "SourceDigest": {"type": "object", "additionalProperties": false, "required": ["byte_count", "sha256", "complete"], "properties": {"byte_count": {"type": "integer", "minimum": 0}, "sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"}, "complete": {"type": "boolean"}}},
@@ -59,13 +56,6 @@
           }
         }
       }
-    },
-    "PreflightRequest": {
-      "description": "Read-only POST operation using an explicit list of immutable targets.",
-      "allOf": [
-        {"$ref": "#/$defs/Submission"},
-        {"required": ["routing"], "properties": {"source_evidence": false, "routing": {"required": ["targets"]}}}
-      ]
     },
     "OutputEvent": {
       "type": "object",

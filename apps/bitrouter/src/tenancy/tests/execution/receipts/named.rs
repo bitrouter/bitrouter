@@ -35,6 +35,27 @@ impl Drop for ReleaseCommit {
 }
 
 #[tokio::test]
+async fn post_to_preflight_is_an_unsupported_method_on_an_ordinary_id() -> Result<()> {
+    let h = Harness::new(PROTOCOL, StatusCode::OK, json!({})).await?;
+    let bearer = h.credential.secret.as_deref().context("test bearer")?;
+    let response = reqwest::Client::new()
+        .post(format!("{}/v1beta/executions/preflight", h.base))
+        .bearer_auth(bearer)
+        .json(&json!({"spec_version":"executions/1.0.0-beta.4"}))
+        .send()
+        .await?;
+    ensure!(response.status() == StatusCode::METHOD_NOT_ALLOWED);
+    let client = GatewayClient::new(&h.base, Some(bearer))?;
+    ensure!(
+        matches!(client.get_execution("preflight").await, Err(ExecutionError::Service(e)) if e.status == 404)
+    );
+    ensure!(client.fence_execution("preflight").await?.state == State::Fenced);
+    ensure!(h.calls.load(Ordering::SeqCst) == 0);
+    h.fixture.service.shutdown().await?;
+    Ok(())
+}
+
+#[tokio::test]
 async fn named_chat_writes_original_terminal_before_committed_receipt() -> Result<()> {
     for streamed in [false, true] {
         let content = if streamed {

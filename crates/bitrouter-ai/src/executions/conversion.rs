@@ -6,31 +6,6 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer, de, ser::Serialize
 
 use super::Protocol;
 
-/// Batch preflight results in the caller's original target order.
-#[derive(Clone, Debug, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct PreflightResponse {
-    /// Executions wire revision.
-    pub spec_version: super::Version,
-    /// Exactly one result for each authorized submitted target.
-    pub results: Vec<Eligibility>,
-}
-
-/// One read-only compatibility decision for the exact submitted deployment.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Eligibility {
-    /// Original immutable deployment reference.
-    pub deployment: String,
-    /// Deployment's native protocol.
-    pub target_protocol: Protocol,
-    /// Whether the request can run under both policies.
-    pub eligible: bool,
-    /// Reason for an ineligible target.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub error: Option<Diagnostic>,
-}
-
 /// Origin of an execution failure.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]

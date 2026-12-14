@@ -77,7 +77,6 @@ async fn publisher_limits_and_cross_protocol_tool_calls_share_the_pinned_target(
             // A caller's default policy cannot add a diagonal to the publisher's allowlist.
             request.input.protocol = Protocol::Messages;
             request.input.body = serde_json::from_value(body(Protocol::Messages, false))?;
-            ensure!(!client.preflight_execution(&request, None).await?.results[0].eligible);
             let rejected = client.put_execution("denied", &request, None).await;
             ensure!(matches!(rejected, Err(ExecutionError::Service(e)) if e.status == 422));
             ensure!(count.load(Ordering::SeqCst) == 0);
@@ -90,7 +89,6 @@ async fn publisher_limits_and_cross_protocol_tool_calls_share_the_pinned_target(
                 input["tools"] = definitions;
                 input["tool_choice"] = choice;
                 request.input.body = serde_json::from_value(input)?;
-                ensure!(client.preflight_execution(&request, None).await?.results[0].eligible);
                 let Submitted::Opened(mut stream) =
                     client.put_execution(&id, &request, None).await?
                 else {
@@ -278,11 +276,6 @@ async fn check_pair(
     submission.input.protocol = input;
     submission.input.body = serde_json::from_value(body(input, streaming))?;
     submission.protocol_policy = ProtocolPolicy::SameProtocol {};
-    let preview = client.preflight_execution(&submission, None).await?;
-    let [eligibility] = preview.results.as_slice() else {
-        anyhow::bail!("missing target eligibility");
-    };
-    ensure!(eligibility.eligible == (input == target) && eligibility.deployment == deployment);
     if input != target {
         let result = client.put_execution("rejected", &submission, None).await;
         let Err(ExecutionError::Service(rejection)) = result else {
@@ -296,8 +289,6 @@ async fn check_pair(
         );
     }
     submission.protocol_policy = ProtocolPolicy::default();
-    let preview = client.preflight_execution(&submission, None).await?;
-    ensure!(preview.results[0].eligible && preview.results[0].target_protocol == target);
     ensure!(count.load(Ordering::SeqCst) == before);
     let id = format!("pair-{input:?}-{streaming}");
     let Submitted::Opened(mut stream) = client.put_execution(&id, &submission, None).await? else {
@@ -355,5 +346,22 @@ async fn check_pair(
         Submitted::Existing
     ));
     ensure!(count.load(Ordering::SeqCst) == before + 1);
+    if input == target && !streaming {
+        submission.protocol_policy = ProtocolPolicy::SameProtocol {};
+        let Submitted::Opened(mut events) = client
+            .put_execution("same-native", &submission, None)
+            .await?
+        else {
+            anyhow::bail!("same-protocol route did not open");
+        };
+        let mut receipt = None;
+        while let Some(event) = tokio::time::timeout(TIMEOUT, events.next()).await? {
+            if let Event::Receipt(facts) = event? {
+                receipt = Some(facts);
+            }
+        }
+        ensure!(receipt.is_some_and(|r| r.state == Outcome::Succeeded));
+        ensure!(count.load(Ordering::SeqCst) == before + 2);
+    }
     Ok(())
 }

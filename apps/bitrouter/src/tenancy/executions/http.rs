@@ -220,9 +220,7 @@ async fn handle(service: &Service, request: Request) -> Result<Response, Rejecti
     if !valid_id(id) {
         return Err(invalid());
     }
-    let preflight = method == Method::POST && suffix == "preflight";
     let operation = match (method, operation_path) {
-        _ if preflight => Operation::Submit,
         (&Method::GET, "") => Operation::Read,
         (&Method::PUT, "fence") => Operation::Fence,
         (&Method::PUT, "cancel") => Operation::Cancel,
@@ -301,25 +299,6 @@ async fn handle(service: &Service, request: Request) -> Result<Response, Rejecti
         }
         Operation::Submit => {
             let parsed = wire::submission(&body, &parts.headers).map_err(|_| invalid())?;
-            if preflight {
-                #[derive(serde::Deserialize)]
-                struct EvidenceOption {
-                    source_evidence: Option<bool>,
-                }
-                if serde_json::from_slice::<EvidenceOption>(&body)
-                    .map_err(|_| invalid())?
-                    .source_evidence
-                    .is_some()
-                {
-                    return Err(invalid());
-                }
-                return tokio::time::timeout(
-                    Duration::from_secs(service.execution_settings.submission_timeout_secs),
-                    preflight_targets(service, &owner, parsed, &parts.headers),
-                )
-                .await
-                .map_err(|_| unavailable())?;
-            }
             drop(body);
             submit(service, owner, id, parsed, parts.headers, ingress).await
         }
@@ -397,85 +376,6 @@ fn parse_native(
     Ok(input)
 }
 
-async fn preflight_targets(
-    service: &Service,
-    owner: &Owner,
-    parsed: wire::Parsed,
-    headers: &HeaderMap,
-) -> Result<Response, Rejection> {
-    use crate::tenancy::execution::named::Refusal;
-    use bitrouter_ai::executions::{
-        Routing,
-        conversion::{Eligibility, PreflightResponse},
-    };
-    let submission = parsed.submission;
-    let x = submission.input.protocol;
-    let (_, generation) = protocols(x);
-    let Some(Routing::Targets { targets }) = &submission.routing else {
-        return Err(invalid());
-    };
-    if parsed
-        .accept_before
-        .is_some_and(|limit| Utc::now() >= limit)
-    {
-        return Err(expired());
-    }
-    let input = parse_native(&submission, headers)?;
-    let mut bindings = Vec::with_capacity(targets.len());
-    // Validate the scope of every reference before looking up any retained route.
-    for encoded in targets {
-        let singleton = Routing::Targets {
-            targets: vec![encoded.clone()],
-        };
-        let selection = Selection::resolve(owner, generation, Some(&singleton))?;
-        let y = super::routing::native(selection.origins.first().ok_or_else(invalid)?.0)?;
-        let binding =
-            service.named_submission(owner, selection.revision, selection.ordered, "preflight")?;
-        bindings.push((encoded, y, binding, selection.origins));
-    }
-    // Resolve and authorize all exact credentials/profiles before evaluating any pair.
-    let mut previews = Vec::with_capacity(bindings.len());
-    for (encoded, y, binding, origins) in bindings {
-        previews.push((
-            encoded,
-            y,
-            service.preview_named(binding, &input, x, origins).await?,
-        ));
-    }
-    let mut results = Vec::with_capacity(previews.len());
-    for (encoded, y, mut preview) in previews {
-        let error = match preview.qualify(
-            &input,
-            submission.protocol_policy,
-            x,
-            material_beta(headers, x),
-        ) {
-            Ok(()) => None,
-            Err(reason @ (Refusal::Policy | Refusal::Unrepresentable)) => {
-                Some(Rejection::from(reason).diagnostic())
-            }
-            Err(other) => return Err(other.into()),
-        };
-        results.push(Eligibility {
-            deployment: encoded.clone(),
-            target_protocol: y,
-            eligible: error.is_none(),
-            error,
-        });
-    }
-    if parsed
-        .accept_before
-        .is_some_and(|limit| Utc::now() >= limit)
-    {
-        return Err(expired());
-    }
-    Ok(Json(PreflightResponse {
-        spec_version: Version::Beta4,
-        results,
-    })
-    .into_response())
-}
-
 async fn submit(
     service: &Service,
     owner: Arc<Owner>,
@@ -515,17 +415,16 @@ async fn submit(
     let binding = service.named_submission(&owner, selected.revision, selected.ordered, &id)?;
     let replayed = replayed_reasoning(&input);
     let preparation = async {
-        let mut preview = service
-            .preview_named(binding, &input, protocol, selected.origins)
+        let mut plan = service
+            .plan_named(binding, &input, protocol, selected.origins)
             .await?;
-        preview.qualify(
+        plan.qualify(
             &input,
             submission.protocol_policy,
             protocol,
             material_beta(&headers, protocol),
         )?;
-        preview
-            .admit(service)
+        plan.admit(service)
             .await
             .map_err(crate::tenancy::execution::named::Refusal::from)
     };

@@ -35,7 +35,7 @@ older binary only against an isolated, compatible store or after verifying it
 can read every outstanding obligation. See the [shared compatibility rules](../README.md#compatibility-over-a-supported-major).
 
 Beta.4 replaces the beta.3 native-only submission. It admits compatible directed
-protocol pairs, adds a read-only preflight operation and separates upstream
+protocol pairs at first PUT and separates upstream
 attempt outcomes from presentation. The default permits all three protocols.
 Publish a same-protocol restriction before cutover where required. See the
 [compatibility and recovery rules](protocol-conversion.md#compatibility-and-conformance).
@@ -48,7 +48,6 @@ submission by sending the generation to an older endpoint.
 
 | Operation | Success |
 | --- | --- |
-| `POST /v1beta/executions/preflight` | `200` with one scoped compatibility result per explicit target. No claim or provider send. |
 | `PUT /v1beta/executions/{id}` with a `Submission` | First success: `201 text/event-stream` carrying native output followed by one committed receipt. Equivalent repeat: `303` with the same `Location`. |
 | `GET /v1beta/executions/{id}` | `200` with a `View` containing current state and the latest receipt when available. |
 | `PUT /v1beta/executions/{id}/fence` with a `FenceRequest` | `200` with the resulting `View`. Atomically prevents first admission if it has not happened. |

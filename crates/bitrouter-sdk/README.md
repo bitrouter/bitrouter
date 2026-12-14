@@ -68,11 +68,10 @@ logic remain application-owned. Unscoped public reply methods do not add tenant 
 authority. Use the [Executions API](../../specs/protocol/executions/README.md) for
 caller-addressed requests with a durable receipt.
 
-`GatewayClient::preflight_execution` accepts the same submission and Messages
-headers as `put_execution`, with up to 64 explicit target references. The
-preview returns one decision per target in order. Submit an eligible target
-under the original input protocol to receive caller-format output and the
-native attempt facts in the receipt.
+`GatewayClient::put_execution` sends the original input, Messages headers and
+routing policy in one request. To use a selected deployment, pass its immutable
+reference as the only entry in `routing.targets`. A first PUT rejected with
+`protocol_not_allowed` or `request_unrepresentable` leaves the ID unclaimed.
 
 On the first PUT, read `Submitted::Opened` through its receipt. A terminal
 `Event::Output` or `Event::ExecutionError` closes model delivery. Authorized

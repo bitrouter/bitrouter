@@ -22,15 +22,6 @@ pub(in crate::tenancy) fn protocols(protocol: Protocol) -> (ApiProtocol, Generat
     }
 }
 
-pub(in crate::tenancy) fn native(protocol: GenerationProtocol) -> Result<Protocol, ErrorCode> {
-    match protocol {
-        GenerationProtocol::ChatCompletions => Ok(Protocol::ChatCompletions),
-        GenerationProtocol::Responses => Ok(Protocol::Responses),
-        GenerationProtocol::Messages => Ok(Protocol::Messages),
-        GenerationProtocol::GenerateContent => Err(ErrorCode::CapabilityMismatch),
-    }
-}
-
 pub(super) struct Selection {
     pub(super) revision: Option<RevisionId>,
     pub(super) ordered: Option<OrderedCandidateSelection>,

@@ -149,8 +149,8 @@ receipt accounting sources before their initial backfill. Keep a matching binary
 backup of the database and its external credentials for rollback.
 
 Submission bounds upload and admission, not the lifetime of an admitted stream.
-`POST /v1beta/executions/preflight` checks the submitted request against
-authorized deployments without claiming an ID or sending it upstream. To
+Submit the original request directly with `PUT /v1beta/executions/{id}`.
+Core checks compatibility before claiming the ID or sending to the provider. To
 retain native-only routing on an installation upgrading to Executions beta.4,
 publish the configuration with `protocol_policy: {"mode":"same_protocol"}`.
 An omitted policy allows any supported, representable protocol pair. See the

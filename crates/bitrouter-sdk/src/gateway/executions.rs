@@ -1,11 +1,11 @@
 //! Caller-addressed executions with native output and a durable receipt.
 
-use std::{collections::HashSet, pin::Pin};
+use std::pin::Pin;
 
 use bitrouter_ai::executions::{
-    CancelRequest, FenceRequest, Output, OutputData, PATH, Page, Protocol, Receipt, Routing,
-    Submission, View,
-    conversion::{Eligibility, ExecutionError, PreflightResponse, SourceChunk, Stage},
+    CancelRequest, FenceRequest, Output, OutputData, PATH, Page, Protocol, Receipt, Submission,
+    View,
+    conversion::{ExecutionError, SourceChunk},
     valid_id,
 };
 use futures_core::Stream;
@@ -205,71 +205,6 @@ pub struct MessagesHeaders {
 }
 
 impl GatewayClient {
-    /// Check an ordered list of exact deployments without dispatching or claiming an ID.
-    /// Use the same submission and Messages headers for preflight and PUT. Private
-    /// evidence is a submit-only option and is omitted from the preview.
-    ///
-    /// # Errors
-    ///
-    /// Reports invalid target lists, service refusals and replies that do not
-    /// correspond one-to-one with the submitted list.
-    pub async fn preflight_execution(
-        &self,
-        submission: &Submission,
-        messages: Option<&MessagesHeaders>,
-    ) -> Result<PreflightResponse> {
-        let Some(routing @ Routing::Targets { targets }) = submission.routing.as_ref() else {
-            return Err(ClientError::Request("preflight requires explicit deployments").into());
-        };
-        let mut seen = HashSet::new();
-        if !(1..=bitrouter_ai::tenancy::ordered::MAX_ATTEMPTS).contains(&targets.len())
-            || !targets.iter().all(|t| !t.is_empty() && seen.insert(t))
-        {
-            return Err(ClientError::Request("invalid preflight target list").into());
-        }
-        // Borrow the original RawValue. A preview can be repeated for several
-        // target batches without copying or re-parsing a large native request.
-        #[derive(serde::Serialize)]
-        struct Preview<'a> {
-            spec_version: bitrouter_ai::executions::Version,
-            input: &'a bitrouter_ai::executions::Input,
-            routing: &'a Routing,
-            #[serde(skip_serializing_if = "Option::is_none")]
-            limits: Option<&'a bitrouter_ai::executions::Limits>,
-            #[serde(
-                skip_serializing_if = "bitrouter_ai::executions::conversion::ProtocolPolicy::is_default"
-            )]
-            protocol_policy: bitrouter_ai::executions::conversion::ProtocolPolicy,
-        }
-        let preview = Preview {
-            spec_version: submission.spec_version,
-            input: &submission.input,
-            routing,
-            limits: submission.limits.as_ref(),
-            protocol_policy: submission.protocol_policy,
-        };
-        let response = self
-            .http
-            .post(self.url(&format!("{PATH}/preflight"))?)
-            .header(header::ACCEPT, "application/json")
-            .headers(messages_headers(submission.input.protocol, messages)?)
-            .json(&preview)
-            .send()
-            .await
-            .map_err(ClientError::transport)?;
-        let preview: PreflightResponse =
-            read_json(response, self.options.max_response_bytes).await?;
-        if preview.results.len() != targets.len()
-            || !preview
-                .results
-                .iter()
-                .zip(targets)
-                .all(|(row, target)| row.deployment == *target && valid_decision(row, submission))
-        {
-            return Err(ClientError::Response("invalid execution preflight decisions").into());
-        }
-        Ok(preview)
-    }
     /// Submit the supplied input once to the given execution URI.
     ///
     /// # Errors
@@ -449,23 +384,6 @@ fn stream_mode(submission: &Submission) -> Result<bool> {
     let mode: NativeMode = serde_json::from_str(submission.input.body.as_json())
         .map_err(|_| ClientError::Request("invalid native execution mode"))?;
     Ok(mode.stream)
-}
-
-fn valid_decision(row: &Eligibility, submission: &Submission) -> bool {
-    match &row.error {
-        None => {
-            row.eligible
-                && submission
-                    .protocol_policy
-                    .permits(submission.input.protocol, row.target_protocol)
-        }
-        Some(error) => {
-            !row.eligible
-                && error.valid()
-                && error.attempt_id.is_none()
-                && matches!(error.stage, Stage::Admission | Stage::RequestConversion)
-        }
-    }
 }
 
 async fn execution_error(response: Response, limit: usize) -> Error {
