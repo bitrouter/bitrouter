@@ -17,6 +17,46 @@ pub(super) struct Selection {
     pub(super) candidates: Vec<usize>,
     pub(super) dependencies: Vec<ResourceRef>,
     ordinals: Vec<u16>,
+    origins: Vec<(GenerationProtocol, u16)>,
+}
+
+impl Selection {
+    /// Preserve candidate, journal key and deployment identity in lockstep.
+    pub(super) fn filter<E>(
+        &mut self,
+        limit: usize,
+        check: impl Fn(usize) -> Result<(), E>,
+    ) -> Result<(), E> {
+        let mut keep = Vec::new();
+        let mut reason = None;
+        for (rank, index) in self.candidates.iter().enumerate() {
+            match check(*index) {
+                Ok(()) => {
+                    keep.push(rank);
+                    if keep.len() == limit {
+                        break;
+                    }
+                }
+                Err(error) => {
+                    reason.get_or_insert(error);
+                }
+            }
+        }
+        if keep.is_empty()
+            && let Some(failure) = reason
+        {
+            return Err(failure);
+        }
+        self.candidates = keep.iter().map(|rank| self.candidates[*rank]).collect();
+        self.ordinals = keep.iter().map(|rank| self.ordinals[*rank]).collect();
+        if !self.origins.is_empty() {
+            self.origins = keep.iter().map(|rank| self.origins[*rank]).collect();
+            // The immutable origin is the identity. Journal keys for mixed
+            // roots address the admitted subset and must fit the legacy bound.
+            self.ordinals = (0u16..).take(keep.len()).collect();
+        }
+        Ok(())
+    }
 }
 
 impl RetainedExecutionRevision {
@@ -129,6 +169,84 @@ impl RetainedExecutionRevision {
 }
 
 impl CachePin<RetainedExecutionRevision> {
+    /// Combine separately checked native roots while preserving every credential
+    /// and enforcing ordered-route restrictions on each individual entry.
+    pub(in crate::tenancy) fn select_named_targets(
+        &self,
+        selection: &bitrouter_ai::tenancy::ordered::OrderedCandidateSelection,
+        inbound: &ApiProtocol,
+        origins: &[(GenerationProtocol, u16)],
+    ) -> std::result::Result<Arc<RetainedRoute>, ErrorCode> {
+        if origins.is_empty() || origins.len() != selection.candidate_indices.len() {
+            return Err(ErrorCode::InvalidRequest);
+        }
+        let native = origins
+            .iter()
+            .all(|(protocol, _)| generation_protocol(inbound).ok() == Some(*protocol));
+        if native && origins.len() <= bitrouter_ai::tenancy::ordered::MAX_ATTEMPTS {
+            let route = self.select_ordered(
+                &selection.route,
+                inbound,
+                &selection.candidate_indices,
+                selection.admission_mode,
+            )?;
+            route.require_native_execution(inbound)?;
+            return Ok(route);
+        }
+        let mut base = None;
+        let mut selected = Selection {
+            candidates: Vec::new(),
+            dependencies: Vec::new(),
+            ordinals: selection.candidate_indices.clone(),
+            origins: if native { Vec::new() } else { origins.to_vec() },
+        };
+        for (protocol, ordinal) in origins {
+            let root = match protocol {
+                GenerationProtocol::ChatCompletions => ApiProtocol::ChatCompletions,
+                GenerationProtocol::Messages => ApiProtocol::Messages,
+                GenerationProtocol::Responses => ApiProtocol::Responses,
+                GenerationProtocol::GenerateContent => return Err(ErrorCode::CapabilityMismatch),
+            };
+            let mut route = self.selected_ordered_data(&selection.route, &root, &[*ordinal])?;
+            if route.admission_mode() != selection.admission_mode {
+                return Err(ErrorCode::CapabilityMismatch);
+            }
+            let part = route
+                .ordered
+                .take()
+                .ok_or(ErrorCode::AuthorityUnavailable)?;
+            let index = *part
+                .candidates
+                .first()
+                .ok_or(ErrorCode::AuthorityUnavailable)?;
+            if route
+                .data
+                .candidates
+                .get(index)
+                .is_none_or(|c| c.target.api_protocol != root)
+            {
+                return Err(ErrorCode::CapabilityMismatch);
+            }
+            if selection.admission_mode == AdmissionMode::Unprofiled
+                && selected.candidates.contains(&index)
+            {
+                return Err(ErrorCode::InvalidRequest);
+            }
+            selected.candidates.push(index);
+            for reference in part.dependencies {
+                if !selected.dependencies.contains(&reference) {
+                    selected.dependencies.push(reference);
+                }
+            }
+            base.get_or_insert(route);
+        }
+        let mut route = base.ok_or(ErrorCode::InvalidRequest)?;
+        route.selection = RouteSelection::Wire(inbound.clone());
+        route.ordered = Some(selected);
+        route._revision = Some(self.clone());
+        Ok(Arc::new(route))
+    }
+
     pub(crate) fn select_ordered(
         &self,
         reference: &ResourceRef,
@@ -158,11 +276,21 @@ impl RetainedRoute {
         &self,
         ordinal: u16,
     ) -> std::result::Result<Option<&ResourceRef>, ErrorCode> {
+        let RouteSelection::Wire(inbound) = &self.selection;
+        self.profile_for_origin(
+            generation_protocol(inbound).map_err(|_| ErrorCode::CapabilityMismatch)?,
+            ordinal,
+        )
+    }
+
+    fn profile_for_origin(
+        &self,
+        protocol: GenerationProtocol,
+        ordinal: u16,
+    ) -> std::result::Result<Option<&ResourceRef>, ErrorCode> {
         let Some(attachments) = &self.data.admission else {
             return Ok(None);
         };
-        let RouteSelection::Wire(inbound) = &self.selection;
-        let protocol = generation_protocol(inbound).map_err(|_| ErrorCode::CapabilityMismatch)?;
         attachments
             .iter()
             .find(|item| item.inbound_protocol == protocol && item.candidate_index == ordinal)
@@ -290,6 +418,7 @@ impl RetainedRoute {
             candidates,
             dependencies,
             ordinals: ordinals.to_vec(),
+            origins: Vec::new(),
         });
         Ok(())
     }
@@ -316,10 +445,74 @@ impl RetainedRoute {
         if candidate.projection != self.candidate_key(target)? {
             return Err(ErrorCode::Forbidden);
         }
+        let (protocol, source_ordinal) = self.named_origin(ordinal).ok_or(ErrorCode::Forbidden)?;
         let profile = self
-            .profile_for_ordinal(ordinal)?
+            .profile_for_origin(protocol, source_ordinal)?
             .ok_or(ErrorCode::CapabilityMismatch)?;
         Ok((ordinal, profile))
+    }
+
+    /// Recover a deployment for model/policy discovery only when the same
+    /// manifest available to Control uniquely identifies the physical member.
+    pub(in crate::tenancy) fn discovered_deployment(
+        &self,
+        target: &RoutingTarget,
+    ) -> Result<Option<bitrouter_ai::executions::deployment::Deployment>, ErrorCode> {
+        if self.named_chains.is_none() {
+            return Ok(None);
+        }
+        let revision = self
+            ._revision
+            .as_ref()
+            .ok_or(ErrorCode::AuthorityUnavailable)?;
+        let reached = self.candidate(target)?;
+        let base = match revision.ordered_base(self.reference(), &target.api_protocol) {
+            Ok(base) => base,
+            // A strict route may exceed the published manifest bound.
+            Err(ErrorCode::CapabilityMismatch | ErrorCode::CapacityExceeded) => return Ok(None),
+            Err(error) => return Err(error),
+        };
+        let mut matches =
+            base.ordered_root()?
+                .candidates
+                .iter()
+                .enumerate()
+                .filter(|(_, index)| {
+                    base.data.candidates.get(**index).is_some_and(|candidate| {
+                        candidate.projection == reached.projection
+                            && candidate.credential == reached.credential
+                    })
+                });
+        let Some((ordinal, _)) = matches.next() else {
+            return Ok(None);
+        };
+        if matches.next().is_some() {
+            return Ok(None);
+        }
+        Ok(Some(bitrouter_ai::executions::deployment::Deployment {
+            installation: revision.installation.clone(),
+            tenant: revision.tenant.clone(),
+            configuration: revision.revision.clone(),
+            route: base.reference().clone(),
+            protocol: generation_protocol(&target.api_protocol)
+                .map_err(|_| ErrorCode::CapabilityMismatch)?,
+            ordinal: u16::try_from(ordinal).map_err(|_| ErrorCode::CapacityExceeded)?,
+            admission: base.admission_mode(),
+        }))
+    }
+
+    pub(in crate::tenancy) fn named_origin(&self, key: u16) -> Option<(GenerationProtocol, u16)> {
+        let selection = self.ordered.as_ref()?;
+        let rank = selection
+            .ordinals
+            .iter()
+            .position(|ordinal| *ordinal == key)?;
+        if selection.origins.is_empty() {
+            let RouteSelection::Wire(inbound) = &self.selection;
+            Some((generation_protocol(inbound).ok()?, key))
+        } else {
+            selection.origins.get(rank).copied()
+        }
     }
 
     pub(crate) fn ordered_ordinals(&self) -> Option<&[u16]> {
@@ -354,6 +547,7 @@ impl RetainedRoute {
             route: self.reference().clone(),
             inbound_protocol,
             candidate_indices: selection.ordinals.clone(),
+            candidate_origins: selection.origins.clone(),
         }))
     }
 

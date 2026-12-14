@@ -64,29 +64,60 @@ impl Parser {
 
 /// Consume the response body already bounded by managed ingress. An incomplete
 /// final frame is never a protocol event. Frames are yielded as they complete.
-pub(super) fn stream<S, B>(source: S) -> impl Stream<Item = Result<Frame>>
+pub(super) fn stream<S, B>(
+    source: S,
+    output: Option<std::sync::Arc<crate::tenancy::executions::output::OutputChannel>>,
+) -> impl Stream<Item = Result<Frame>>
 where
     S: Stream<Item = Result<B>>,
     B: AsRef<[u8]>,
 {
     async_stream::try_stream! {
         let mut parser = Parser::new();
+        let mut terminal_cr = false;
         futures::pin_mut!(source);
         while let Some(chunk) = source.next().await {
             let chunk = chunk?;
-            for &byte in chunk.as_ref() {
+            let bytes = chunk.as_ref();
+            let mut offset = 0;
+            let mut iter = bytes.iter().copied().enumerate().peekable();
+            while let Some((index, byte)) = iter.next() {
                 if std::mem::take(&mut parser.after_cr) && byte == b'\n' {
+                    // The LF completing a terminal CRLF can arrive in the next socket read.
+                    if std::mem::take(&mut terminal_cr) && let Some(out) = &output {
+                        out.source_bytes(&bytes[index..=index]).await;
+                        offset = index + 1;
+                    }
                     continue;
                 }
+                terminal_cr = false;
                 match byte {
                     b'\r' | b'\n' => {
                         parser.after_cr = byte == b'\r';
-                        if let Some(frame) = parser.line_end()? {
+                        let parsed = parser.line_end();
+                        if matches!(parsed, Ok(None)) {
+                            continue;
+                        }
+                        let mut end = index + 1;
+                        if parser.after_cr && iter.next_if(|&(_, b)| b == b'\n').is_some() {
+                            parser.after_cr = false;
+                            end += 1;
+                        }
+                        let capturing = output.as_ref().filter(|out| !out.observed_native_terminal());
+                        if let Some(out) = capturing {
+                            out.source_bytes(&bytes[offset..end]).await;
+                        }
+                        offset = end;
+                        if let Some(frame) = parsed? {
                             yield frame;
+                            terminal_cr = parser.after_cr && capturing.is_some_and(|out| out.observed_native_terminal());
                         }
                     }
                     byte => parser.line.push(byte),
                 }
+            }
+            if offset < bytes.len() && let Some(out) = &output && !out.observed_native_terminal() {
+                out.source_bytes(&bytes[offset..]).await;
             }
         }
     }
@@ -106,7 +137,7 @@ mod tests {
             b"\ndata: next\n\nid:\revent:\rdata: empty\r\r",
             b"id: skip\0id\ndata: valid\n\ndata: partial",
         ];
-        let frames: Vec<_> = stream(futures::stream::iter(chunks.into_iter().map(Ok)))
+        let frames: Vec<_> = stream(futures::stream::iter(chunks.into_iter().map(Ok)), None)
             .collect()
             .await;
         let frames: Result<Vec<_>> = frames.into_iter().collect();

@@ -43,6 +43,7 @@ pub(super) mod generation_defaults;
 mod google_chat;
 pub(crate) mod http_continuation;
 pub(crate) mod lifecycle;
+pub(in crate::tenancy) mod named;
 mod oauth;
 mod operational;
 mod profile;
@@ -452,8 +453,19 @@ impl Service {
             deadline: self.submission_deadline(),
             cancelled: tokio_util::sync::CancellationToken::new(),
         };
-        self.with_dispatch_authority(&submission, |_| Ok(()))
-            .map_err(Failure::from)?;
+        self.with_dispatch_authority(&submission, |state| {
+            if let Some(selection) = &submission.binding.selection {
+                let effective =
+                    state.effective(&submission.caller, &submission.tenant, Utc::now())?;
+                // Only grant scope is loaded on authentication. Lifecycle
+                // facts are loaded and checked by prepare_submission/authorize_effect.
+                if !permits_resource(&effective, &selection.route) {
+                    return Err(ErrorCode::Forbidden);
+                }
+            }
+            Ok(())
+        })
+        .map_err(Failure::from)?;
         Ok(submission)
     }
 
@@ -533,42 +545,38 @@ impl Service {
         raw_model: &str,
         inbound: &ApiProtocol,
     ) -> Result<Arc<TenantExecution>, Failure> {
-        let named = submission.named;
-        let selection = submission.binding.selection.clone();
-        self.admit_selected_execution(submission, false, |revision| {
-            let route = if let Some(selection) = selection {
-                if raw_model != selection.route.resource_id.as_str() {
-                    return Err(ErrorCode::InvalidRequest);
-                }
-                revision.select_ordered(
-                    &selection.route,
-                    inbound,
-                    &selection.candidate_indices,
-                    selection.admission_mode,
-                )
-            } else {
-                revision.select(raw_model, inbound)
-            }?;
-            if named {
-                route.require_native_execution(inbound)?;
-            }
-            Ok(route)
-        })
-        .await
-    }
-
-    async fn admit_selected_execution(
-        &self,
-        mut submission: Submission,
-        fail_fast: bool,
-        select: impl FnOnce(
-            &super::cache::Pin<RetainedExecutionRevision>,
-        ) -> Result<Arc<RetainedRoute>, ErrorCode>,
-    ) -> Result<Arc<TenantExecution>, Failure> {
         self.with_dispatch_authority(&submission, |_| Ok(()))
             .map_err(Failure::from)?;
         let revision = self.retained_execution(&submission).await?;
-        let route = select(&revision).map_err(Failure::from)?;
+        let route = if let Some(selection) = &submission.binding.selection {
+            if raw_model != selection.route.resource_id.as_str() {
+                return Err(ErrorCode::InvalidRequest.into());
+            }
+            revision.select_ordered(
+                &selection.route,
+                inbound,
+                &selection.candidate_indices,
+                selection.admission_mode,
+            )
+        } else {
+            revision.select(raw_model, inbound)
+        }
+        .map_err(Failure::from)?;
+        if submission.named {
+            route
+                .require_native_execution(inbound)
+                .map_err(Failure::from)?;
+        }
+        self.admit_pinned_execution(submission, revision, route)
+            .await
+    }
+
+    async fn admit_pinned_execution(
+        &self,
+        mut submission: Submission,
+        revision: super::cache::Pin<RetainedExecutionRevision>,
+        route: Arc<RetainedRoute>,
+    ) -> Result<Arc<TenantExecution>, Failure> {
         self.prepare_submission(&submission, route.dependencies(), submission.preparation)
             .await?;
         submission.preparation = super::authority::live::DependencyIntent::Owner;
@@ -578,10 +586,7 @@ impl Service {
         })
         .map_err(Failure::from)?;
         let configured = revision.is_configured();
-        let mut limits = revision.document().limits.clone();
-        if fail_fast {
-            limits.queued_work = 0;
-        }
+        let limits = revision.document().limits.clone();
         route.require_capabilities().map_err(Failure::from)?;
         #[cfg(feature = "eval-publication")]
         let eval_publication = revision.document().eval_publication;
@@ -600,7 +605,7 @@ impl Service {
             .await?;
         let lease = if configured {
             self.admission
-                .acquire_configured_until(&submission.tenant, fail_fast, submission.deadline())
+                .acquire_configured_until(&submission.tenant, false, submission.deadline())
                 .await
         } else {
             self.admission
@@ -770,6 +775,9 @@ impl TenantExecution {
         &self,
         outcome: bitrouter_ai::tenancy::execution::Outcome,
     ) -> crate::gateway::error::Result<()> {
+        if let Some(output) = self.named_output() {
+            output.before_settlement(outcome).await;
+        }
         self.receipt_owner()?
             .finish(outcome)
             .await
@@ -888,6 +896,20 @@ impl TenantExecution {
             self.with_send_authority(|view| self.validate_oauth_model(view, target, oauth))?;
         }
         Ok(())
+    }
+
+    pub(crate) fn discovered_deployment(
+        &self,
+        target: &RoutingTarget,
+    ) -> Result<Option<bitrouter_ai::executions::deployment::Deployment>, ErrorCode> {
+        self.route.discovered_deployment(target)
+    }
+
+    pub(in crate::tenancy) fn named_origin(
+        &self,
+        index: u16,
+    ) -> Option<(bitrouter_ai::tenancy::ordered::GenerationProtocol, u16)> {
+        self.route.named_origin(index)
     }
 
     pub(in crate::tenancy) fn named_selection(&self) -> Option<&OrderedCandidateSelection> {

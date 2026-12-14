@@ -263,6 +263,7 @@ impl Weight {
         let Configuration {
             routes,
             policy,
+            protocol_policy: _,
             generation_defaults,
             eval_publication: _,
             limits,

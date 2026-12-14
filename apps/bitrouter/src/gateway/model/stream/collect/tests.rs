@@ -140,6 +140,7 @@ async fn final_usage_is_a_snapshot_and_incomplete_is_not_stop() -> Result<()> {
             source_protocol: ApiProtocol::Responses,
             status: "incomplete".into(),
             usage: Some(final_usage.clone()),
+            finish_reason: None,
             response_output_commitment: None,
         },
     ]))
@@ -208,6 +209,7 @@ async fn rejects_missing_terminal_and_contradictory_lifecycle() {
             source_protocol: ApiProtocol::Responses,
             status: "failed".into(),
             usage: None,
+            finish_reason: None,
             response_output_commitment: None,
         }],
         vec![
@@ -220,6 +222,7 @@ async fn rejects_missing_terminal_and_contradictory_lifecycle() {
                 source_protocol: ApiProtocol::Responses,
                 status: "completed".into(),
                 usage: None,
+                finish_reason: None,
                 response_output_commitment: None,
             },
         ],

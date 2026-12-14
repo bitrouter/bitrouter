@@ -250,6 +250,7 @@ where
                 id,
                 status,
                 usage: reported,
+                finish_reason: terminal_reason,
                 ..
             } => {
                 if response_id.as_ref().is_some_and(|started| *started != id) {
@@ -258,8 +259,8 @@ where
                     );
                 }
                 finish_reason = Some(match status.as_str() {
-                    "completed" => FinishReason::Stop,
-                    "incomplete" => FinishReason::Length,
+                    "completed" => terminal_reason.unwrap_or(FinishReason::Stop),
+                    "incomplete" => terminal_reason.unwrap_or(FinishReason::Length),
                     _ => {
                         return Err(
                             invalid("model stream has no successful terminal status").into()

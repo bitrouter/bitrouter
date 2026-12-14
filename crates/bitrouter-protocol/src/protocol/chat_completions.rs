@@ -2370,7 +2370,12 @@ impl StreamEncoder for ChatStreamEncoder {
                     frames.push(self.usage_chunk(&usage));
                 }
             }
-            StreamPart::ResponseCompleted { status, usage, .. } => {
+            StreamPart::ResponseCompleted {
+                status,
+                usage,
+                finish_reason,
+                ..
+            } => {
                 // Inbound was Responses; Chat has no response-completed
                 // concept — terminate with a finish chunk derived from status.
                 let reason = if status == "incomplete" {
@@ -2379,7 +2384,7 @@ impl StreamEncoder for ChatStreamEncoder {
                     FinishReason::Stop
                 };
                 let delta = self.open_delta();
-                let reason_str = finish_reason_str(&reason);
+                let reason_str = finish_reason_str(finish_reason.as_ref().unwrap_or(&reason));
                 frames.push(self.chunk(serde_json::Value::Object(delta), Some(&reason_str)));
                 let usage = if self.usage_unavailable {
                     None

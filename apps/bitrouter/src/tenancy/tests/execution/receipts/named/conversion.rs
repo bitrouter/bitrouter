@@ -1,0 +1,359 @@
+//! Count real sends through published immutable bindings in all nine directions.
+use super::*;
+use crate::tenancy::tests::resources::pinned_attribution::with_published_target;
+use bitrouter_ai::executions::{
+    Outcome, OutputData, Protocol,
+    conversion::{PresentationState, ProtocolPolicy},
+};
+use bitrouter_ai::tenancy::ordered::GenerationProtocol;
+
+const WIRES: [(Protocol, GenerationProtocol, &str, &str); 3] = [
+    (
+        Protocol::ChatCompletions,
+        GenerationProtocol::ChatCompletions,
+        "chat_completions",
+        "/v1/chat/completions",
+    ),
+    (
+        Protocol::Responses,
+        GenerationProtocol::Responses,
+        "responses",
+        "/v1/responses",
+    ),
+    (
+        Protocol::Messages,
+        GenerationProtocol::Messages,
+        "messages",
+        "/v1/messages",
+    ),
+];
+
+fn body(protocol: Protocol, streaming: bool) -> Value {
+    let mut value = match protocol {
+        Protocol::Responses => json!({"input":"hello","max_output_tokens":32}),
+        Protocol::Messages => {
+            json!({"messages":[{"role":"user","content":"hello"}],"max_tokens":32})
+        }
+        Protocol::ChatCompletions => {
+            json!({"messages":[{"role":"user","content":"hello"}],"max_completion_tokens":32})
+        }
+    };
+    value["model"] = json!("pinned-route");
+    value["stream"] = json!(streaming);
+    value
+}
+
+#[tokio::test]
+async fn publisher_limits_and_cross_protocol_tool_calls_share_the_pinned_target() -> Result<()> {
+    let count = Arc::new(AtomicUsize::new(0));
+    let calls = count.clone();
+    let complete = tools::tool_call_reply("messages", false)?;
+    let streamed = tools::tool_call_reply("messages", true)?;
+    let router = Router::new().route(
+        "/v1/messages",
+        post(move |Json(v): Json<Value>| {
+            calls.fetch_add(1, Ordering::SeqCst);
+            let response =
+                if v["tools"][0]["name"] != "lookup" || v["tool_choice"]["name"] != "lookup" {
+                    (StatusCode::BAD_REQUEST, "lost selected tool").into_response()
+                } else if v["stream"] == true {
+                    ([("content-type", "text/event-stream")], streamed.clone()).into_response()
+                } else {
+                    ([("content-type", "application/json")], complete.clone()).into_response()
+                };
+            async move { response }
+        }),
+    );
+    let policy =
+        serde_json::from_value(json!({"mode":"allowlist","routes":{"responses":["messages"]}}))?;
+    with_published_target(
+        Default::default(),
+        router,
+        GenerationProtocol::Messages,
+        false,
+        |configuration| configuration.document.protocol_policy = policy,
+        async |client, template, _| {
+            let mut request = template.clone();
+            // A caller's default policy cannot add a diagonal to the publisher's allowlist.
+            request.input.protocol = Protocol::Messages;
+            request.input.body = serde_json::from_value(body(Protocol::Messages, false))?;
+            ensure!(!client.preflight_execution(&request, None).await?.results[0].eligible);
+            let rejected = client.put_execution("denied", &request, None).await;
+            ensure!(matches!(rejected, Err(ExecutionError::Service(e)) if e.status == 422));
+            ensure!(count.load(Ordering::SeqCst) == 0);
+
+            for streaming in [false, true] {
+                let id = format!("tool-{streaming}");
+                request.input.protocol = Protocol::Responses;
+                let mut input = body(Protocol::Responses, streaming);
+                let (definitions, choice) = tools::tools("responses");
+                input["tools"] = definitions;
+                input["tool_choice"] = choice;
+                request.input.body = serde_json::from_value(input)?;
+                ensure!(client.preflight_execution(&request, None).await?.results[0].eligible);
+                let Submitted::Opened(mut stream) =
+                    client.put_execution(&id, &request, None).await?
+                else {
+                    anyhow::bail!("expected a new tool call");
+                };
+                let mut output = String::new();
+                let mut receipt = None;
+                while let Some(event) = tokio::time::timeout(TIMEOUT, stream.next()).await? {
+                    match event? {
+                        Event::Output(frame) => {
+                            if let OutputData::Json(v) = frame.data {
+                                output.push_str(v.as_json());
+                            }
+                        }
+                        Event::Receipt(facts) => receipt = Some(facts),
+                        e => anyhow::bail!("unexpected tool event {e:?}"),
+                    }
+                }
+                ensure!(
+                    output.contains("toolu_1")
+                        && output.contains("lookup")
+                        && output.contains("capital"),
+                    "missing tool identity or arguments"
+                );
+                let facts = receipt.context("missing tool receipt")?;
+                ensure!(
+                    facts.attempts.len() == 1
+                        && facts.attempts[0].finish_reason
+                            == Some(bitrouter_ai::executions::FinishReason::ToolCalls)
+                );
+            }
+            ensure!(count.load(Ordering::SeqCst) == 2);
+            Ok(())
+        },
+    )
+    .await
+}
+
+#[tokio::test]
+async fn published_bindings_convert_all_pairs_and_recover_the_original_attempt() -> Result<()> {
+    for (target, generation, native, path) in WIRES {
+        let count = Arc::new(AtomicUsize::new(0));
+        let router = counted_provider(target, native, path, count.clone())?;
+        with_published_target(
+            Default::default(),
+            router,
+            generation,
+            false,
+            |_| {},
+            async |client, template, targets| {
+                for (input, _, _, _) in WIRES {
+                    for streaming in [false, true] {
+                        check_pair(
+                            client,
+                            template,
+                            &targets[0],
+                            &count,
+                            input,
+                            target,
+                            streaming,
+                        )
+                        .await
+                        .with_context(|| {
+                            format!("{input:?} to {target:?}, streaming={streaming}")
+                        })?;
+                    }
+                }
+                Ok(())
+            },
+        )
+        .await?;
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn discovered_and_policy_routes_preserve_published_deployment_identity() -> Result<()> {
+    for (target, generation, native, path) in WIRES {
+        let count = Arc::new(AtomicUsize::new(0));
+        let router = counted_provider(target, native, path, count.clone())?;
+        with_published_target(
+            Default::default(),
+            router,
+            generation,
+            false,
+            |_| {},
+            async |client, template, targets| {
+                // The same active and explicitly pinned policy must discover a native
+                // protocol root even when the caller speaks a different protocol.
+                let deployment =
+                    bitrouter_ai::executions::deployment::Deployment::decode(&targets[0])?;
+                let input = if target == Protocol::Messages {
+                    Protocol::Responses
+                } else {
+                    Protocol::Messages
+                };
+                for (id, routing) in [
+                    ("discovered", None),
+                    (
+                        "policy",
+                        Some(serde_json::from_value(
+                            json!({"policy":deployment.configuration}),
+                        )?),
+                    ),
+                ] {
+                    let before = count.load(Ordering::SeqCst);
+                    let mut request = template.clone();
+                    request.routing = routing;
+                    request.input.protocol = input;
+                    request.input.body = serde_json::from_value(body(input, false))?;
+                    let Submitted::Opened(mut stream) =
+                        client.put_execution(id, &request, None).await?
+                    else {
+                        anyhow::bail!("expected {id} to open");
+                    };
+                    let mut observed = false;
+                    while let Some(event) = tokio::time::timeout(TIMEOUT, stream.next()).await? {
+                        if let Event::Receipt(receipt) = event? {
+                            let [attempt] = receipt.attempts.as_slice() else {
+                                anyhow::bail!("incorrect attempt count");
+                            };
+                            ensure!(
+                                attempt.deployment == targets[0]
+                                    && attempt.target_protocol == Some(target)
+                            );
+                            ensure!(receipt.state == Outcome::Succeeded);
+                            observed = true;
+                        }
+                    }
+                    ensure!(observed && count.load(Ordering::SeqCst) == before + 1);
+                }
+                Ok(())
+            },
+        )
+        .await?;
+    }
+    Ok(())
+}
+
+fn counted_provider(
+    target: Protocol,
+    native: &str,
+    path: &str,
+    counter: Arc<AtomicUsize>,
+) -> Result<Router> {
+    let complete = json_response(native, full_usage(native))?.to_string();
+    let streamed = provider_stream(native, full_usage(native))?;
+    Ok(Router::new().route(
+        path,
+        post(move |Json(request): Json<Value>| {
+            counter.fetch_add(1, Ordering::SeqCst);
+            let ok = request["model"] == "model-a"
+                && match target {
+                    Protocol::Responses => {
+                        request.get("input").is_some() && request.get("messages").is_none()
+                    }
+                    Protocol::Messages => {
+                        request["max_tokens"].is_number() && request["messages"].is_array()
+                    }
+                    Protocol::ChatCompletions => request["messages"].is_array(),
+                };
+            let reply = if !ok {
+                (StatusCode::BAD_REQUEST, "incorrect native model or body").into_response()
+            } else if request["stream"] == true {
+                ([("content-type", "text/event-stream")], streamed.clone()).into_response()
+            } else {
+                ([("content-type", "application/json")], complete.clone()).into_response()
+            };
+            async move { reply }
+        }),
+    ))
+}
+
+async fn check_pair(
+    client: &GatewayClient,
+    template: &Submission,
+    deployment: &str,
+    count: &AtomicUsize,
+    input: Protocol,
+    target: Protocol,
+    streaming: bool,
+) -> Result<()> {
+    let before = count.load(Ordering::SeqCst);
+    let mut submission = template.clone();
+    submission.input.protocol = input;
+    submission.input.body = serde_json::from_value(body(input, streaming))?;
+    submission.protocol_policy = ProtocolPolicy::SameProtocol {};
+    let preview = client.preflight_execution(&submission, None).await?;
+    let [eligibility] = preview.results.as_slice() else {
+        anyhow::bail!("missing target eligibility");
+    };
+    ensure!(eligibility.eligible == (input == target) && eligibility.deployment == deployment);
+    if input != target {
+        let result = client.put_execution("rejected", &submission, None).await;
+        let Err(ExecutionError::Service(rejection)) = result else {
+            anyhow::bail!("same-protocol request accepted or returned an unexpected error");
+        };
+        ensure!(rejection.status == 422);
+        ensure!(
+            rejection
+                .body
+                .is_some_and(|body| body.error.code == "protocol_not_allowed")
+        );
+    }
+    submission.protocol_policy = ProtocolPolicy::default();
+    let preview = client.preflight_execution(&submission, None).await?;
+    ensure!(preview.results[0].eligible && preview.results[0].target_protocol == target);
+    ensure!(count.load(Ordering::SeqCst) == before);
+    let id = format!("pair-{input:?}-{streaming}");
+    let Submitted::Opened(mut stream) = client.put_execution(&id, &submission, None).await? else {
+        anyhow::bail!("expected first admission");
+    };
+    let mut terminals = 0;
+    let mut model_output = String::new();
+    let mut done = None;
+    while let Some(event) = tokio::time::timeout(TIMEOUT, stream.next()).await? {
+        match event? {
+            Event::Output(output) => {
+                ensure!(terminals == 0 && output.valid_for(input, streaming));
+                terminals += usize::from(output.terminal.is_some());
+                if let OutputData::Json(object) = &output.data {
+                    model_output.push_str(object.as_json());
+                    if !streaming {
+                        let value: Value = serde_json::from_str(object.as_json())?;
+                        ensure!(match input {
+                            Protocol::ChatCompletions => value["choices"].is_array(),
+                            Protocol::Messages =>
+                                value["type"] == "message" && value["content"].is_array(),
+                            Protocol::Responses =>
+                                value["object"] == "response" && value["output"].is_array(),
+                        });
+                    }
+                }
+            }
+            Event::Receipt(receipt) => {
+                ensure!(terminals == 1);
+                done = Some(receipt);
+            }
+            unexpected => anyhow::bail!("unexpected {input:?}->{target:?} event: {unexpected:?}"),
+        }
+    }
+    ensure!(terminals == 1 && !model_output.is_empty());
+    let receipt = done.context("missing receipt")?;
+    ensure!(receipt.state == Outcome::Succeeded && receipt.input_protocol == Some(input));
+    ensure!(
+        receipt
+            .presentation
+            .as_ref()
+            .is_some_and(|p| p.protocol == input && p.state == PresentationState::Completed)
+    );
+    let [attempt] = receipt.attempts.as_slice() else {
+        anyhow::bail!("expected one upstream attempt");
+    };
+    ensure!(attempt.deployment == deployment && attempt.target_protocol == Some(target));
+    ensure!(
+        attempt.outcome == Outcome::Succeeded
+            && attempt.usage.as_ref().and_then(|u| u.output_tokens) == Some(7)
+    );
+    ensure!(client.get_execution(&id).await?.receipt.as_ref() == Some(receipt.as_ref()));
+    ensure!(matches!(
+        client.put_execution(&id, &submission, None).await?,
+        Submitted::Existing
+    ));
+    ensure!(count.load(Ordering::SeqCst) == before + 1);
+    Ok(())
+}

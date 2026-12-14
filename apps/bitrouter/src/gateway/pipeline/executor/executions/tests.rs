@@ -14,6 +14,108 @@ use tokio_stream::wrappers::ReceiverStream;
 
 const WAIT: Duration = Duration::from_secs(5);
 
+#[test]
+fn only_a_verified_local_pre_send_422_clears_the_remote_id() {
+    use bitrouter_ai::executions::conversion::{Diagnostic, Stage};
+    let mut diagnostic = Diagnostic {
+        stage: Stage::RequestConversion,
+        code: "request_unrepresentable".into(),
+        message: "Cannot represent the request.".into(),
+        attempt_id: None,
+        upstream_status: None,
+    };
+    assert!(super::refused_before_admission(422, &diagnostic));
+    diagnostic.attempt_id = Some("a1".into());
+    assert!(!super::refused_before_admission(422, &diagnostic));
+    diagnostic.stage = Stage::Upstream;
+    diagnostic.upstream_status = Some(422);
+    diagnostic.code = "upstream_rejected".into();
+    assert!(!super::refused_before_admission(422, &diagnostic));
+}
+
+#[tokio::test]
+async fn accepted_remote_failure_is_presented_in_each_hop_protocol() -> anyhow::Result<()> {
+    use bitrouter_ai::executions::SPEC_VERSION;
+    use serde_json::json;
+    for protocol in [
+        Protocol::ChatCompletions,
+        Protocol::Messages,
+        Protocol::Responses,
+    ] {
+        for stream in [true, false] {
+            let id = "ex_fault";
+            let path = format!("/v1beta/executions/{id}");
+            let diagnostic = json!({"stage":"response_conversion","code":"output_unrepresentable","attempt_id":"a1","upstream_status":null,"message":"private remote detail"});
+            let terminal =
+                json!({"terminal":true,"execution_id":id,"attempt_id":"a1","error":diagnostic});
+            let receipt = json!({"spec_version":SPEC_VERSION,"execution_id":id,"revision":1,"state":"failed",
+                "input_protocol":protocol,"presentation":{"protocol":protocol,"state":"failed","error":diagnostic},
+                "accepted_at":"2026-12-01T01:00:00Z","first_output_at":null,"ended_at":"2026-12-01T01:00:01Z",
+                "owner":{"installation_id":"inst","tenant_id":"tenant","principal_id":"owner"},
+                "attempts":[{"attempt_id":"a1","deployment":"dep","outcome":"succeeded","usage":null,"finish_reason":"stop",
+                    "target_protocol":"messages","upstream_error":null,"source_evidence":null}]});
+            let wire = format!(
+                "event: execution_error\ndata: {terminal}\n\nevent: receipt\ndata: {receipt}\n\n"
+            );
+            let upstream = Router::new().route(
+                &path,
+                put(move |uri: Uri| {
+                    let wire = wire.clone();
+                    async move {
+                        (
+                            StatusCode::CREATED,
+                            [
+                                (header::LOCATION, uri.path().to_owned()),
+                                (header::CONTENT_TYPE, "text/event-stream".into()),
+                            ],
+                            wire,
+                        )
+                    }
+                }),
+            );
+            let listener = TcpListener::bind("127.0.0.1:0").await?;
+            let endpoint = format!("http://{}", listener.local_addr()?);
+            let task = tokio::spawn(async move { axum::serve(listener, upstream).await });
+            let response = reqwest::Client::new()
+                .put(format!("{endpoint}{path}"))
+                .send()
+                .await?;
+            let attachment = Attachment {
+                lookup: Arc::new(ReceiptLookup {
+                    endpoint,
+                    id: id.into(),
+                    credential: "owner".into(),
+                }),
+                recover_on_drop: true,
+                remote_id: None,
+                protocol,
+                stream,
+            };
+            let response = attachment.open(response).await?;
+            assert_eq!(
+                response.status(),
+                if stream {
+                    StatusCode::OK
+                } else {
+                    StatusCode::BAD_GATEWAY
+                }
+            );
+            let body = response.text().await?;
+            assert!(body.contains("output_unrepresentable"), "{body}");
+            assert!(
+                !body.contains("private remote detail")
+                    && !body.contains("execution_error")
+                    && !body.contains("[DONE]")
+            );
+            if stream && protocol != Protocol::ChatCompletions {
+                assert!(body.starts_with("event: error\n"));
+            }
+            task.abort();
+        }
+    }
+    Ok(())
+}
+
 /// Hold the receipt open while reading the entire native response, then cut the
 /// attachment. Recovery must use the original ID and caller, without another PUT.
 #[tokio::test]

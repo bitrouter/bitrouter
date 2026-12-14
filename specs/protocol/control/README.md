@@ -269,6 +269,12 @@ a null configuration policy and Eval publication disabled. Profiling and
 routing rules come from the retained route. Publication persists the
 configuration and opaque target references in one authority transaction.
 
+The optional `input.configuration.document.protocol_policy` caps the directed
+protocol pairs a caller may use with the published revision. Omission permits
+all compatible generation protocols. The policy and route are immutable.
+The [Executions policy](../executions/protocol-conversion.md#routing-policy)
+defines the three modes and how a caller can narrow them.
+
 A configuration's `generation_defaults` is required and nullable, like
 `policy`. An object `{max_output_tokens, temperature}` fills only the output
 limit and temperature that a request omits; explicit request values win.

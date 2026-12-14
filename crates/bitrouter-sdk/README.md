@@ -68,6 +68,21 @@ logic remain application-owned. Unscoped public reply methods do not add tenant 
 authority. Use the [Executions API](../../specs/protocol/executions/README.md) for
 caller-addressed requests with a durable receipt.
 
+`GatewayClient::preflight_execution` accepts the same submission and Messages
+headers as `put_execution`, with up to 64 explicit target references. The
+preview returns one decision per target in order. Submit an eligible target
+under the original input protocol to receive caller-format output and the
+native attempt facts in the receipt.
+
+On the first PUT, read `Submitted::Opened` through its receipt. A terminal
+`Event::Output` or `Event::ExecutionError` closes model delivery. Authorized
+submissions with `source_evidence: true` can also receive private
+`Event::SourceEvidence` chunks before the receipt, including after a terminal
+error. Keep those chunks on the authenticated consumer path. The SDK checks
+their sequence, byte count and SHA-256 against the corresponding attempt.
+After an interrupted stream, use `get_execution` with the original ID to
+recover committed facts.
+
 Use `with_options` and `TransportOptions` to configure connect/read/total timeouts
 and response/event byte limits. System/environment proxy discovery is disabled
 by default; opt in with `system_proxy` when required. The default total timeout is disabled; the read

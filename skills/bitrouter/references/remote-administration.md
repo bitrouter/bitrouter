@@ -149,6 +149,13 @@ receipt accounting sources before their initial backfill. Keep a matching binary
 backup of the database and its external credentials for rollback.
 
 Submission bounds upload and admission, not the lifetime of an admitted stream.
+`POST /v1beta/executions/preflight` checks the submitted request against
+authorized deployments without claiming an ID or sending it upstream. To
+retain native-only routing on an installation upgrading to Executions beta.4,
+publish the configuration with `protocol_policy: {"mode":"same_protocol"}`.
+An omitted policy allows any supported, representable protocol pair. See the
+[routing policy and wire contract](../../../specs/protocol/executions/protocol-conversion.md).
+
 `ordered_attempt_limit` bounds explicit Executions target lists to 1–64 candidates
 (default 8). Hosts serving longer reviewed fallback chains can opt into 64;
 ordinary submissions keep their eight-attempt bound. This work budget does

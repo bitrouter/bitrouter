@@ -8528,6 +8528,7 @@ mod tests {
                 source_protocol: ApiProtocol::Responses,
                 status: "completed".into(),
                 usage: None,
+                finish_reason: None,
                 response_output_commitment: None,
             },
         ])]));
@@ -8634,6 +8635,7 @@ mod tests {
                         source_protocol: ApiProtocol::Responses,
                         status: "failed".into(),
                         usage: None,
+                        finish_reason: None,
                         response_output_commitment: None,
                     }])
                 }
@@ -9777,6 +9779,7 @@ mod tests {
                     source_protocol: ApiProtocol::Responses,
                     status: "completed".into(),
                     usage: None,
+                    finish_reason: None,
                     response_output_commitment: None,
                 },
             ])]));
@@ -10021,6 +10024,7 @@ mod tests {
                         source_protocol: ApiProtocol::Responses,
                         status: "completed".into(),
                         usage: None,
+                        finish_reason: None,
                         response_output_commitment: None,
                     },
                 ])
@@ -10129,6 +10133,7 @@ mod tests {
                 source_protocol: ApiProtocol::Responses,
                 status: "completed".into(),
                 usage: None,
+                finish_reason: None,
                 response_output_commitment: None,
             },
         ])]));
@@ -10169,6 +10174,7 @@ mod tests {
                 source_protocol: ApiProtocol::Responses,
                 status: "completed".into(),
                 usage: None,
+                finish_reason: None,
                 response_output_commitment: None,
             },
         ])]));
@@ -10331,6 +10337,7 @@ mod tests {
                 source_protocol: ApiProtocol::Responses,
                 status: "completed".into(),
                 usage: None,
+                finish_reason: None,
                 response_output_commitment: None,
             },
         ])]));
@@ -10507,6 +10514,7 @@ mod tests {
                     completion_tokens: 3,
                     ..Default::default()
                 }),
+                finish_reason: None,
                 response_output_commitment: None,
             },
         ])]));

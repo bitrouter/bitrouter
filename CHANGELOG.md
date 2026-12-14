@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Caller-addressed Executions now use `executions/1.0.0-beta.4`. The
+  gateway can present Chat Completions, Responses and Messages in the
+  caller's protocol while preserving the pinned upstream's identity and
+  metering. Preflight checks the submitted request against each target
+  without dispatch. Publishers and callers can restrict conversion to
+  the same protocol or a directed allowlist.
+- Executions streams carry classified terminal failures. Receipts record
+  upstream and presentation outcomes independently. Original source bytes
+  are available to explicitly authorized, opted-in submitters. Upgrade the
+  SDK and gateway together and drain open beta.3 streams before switching.
+
 ## [1.0.0-beta.4](https://github.com/bitrouter/bitrouter/compare/v1.0.0-beta.3...v1.0.0-beta.4)
 
 

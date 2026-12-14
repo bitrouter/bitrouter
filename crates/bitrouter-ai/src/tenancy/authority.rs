@@ -114,6 +114,9 @@ pub enum Permission {
     /// Submit execution.
     #[serde(rename = "execution.submit")]
     ExecutionSubmit,
+    /// Opt into native byte evidence on this credential's own authorized submissions.
+    #[serde(rename = "execution.evidence.read")]
+    ExecutionEvidenceRead,
     /// Submit evaluation.
     #[serde(rename = "evaluation.submit")]
     EvaluationSubmit,
@@ -161,6 +164,7 @@ impl TenantRole {
                 ReceiptRead,
                 ResourceDraft,
                 ExecutionSubmit,
+                ExecutionEvidenceRead,
                 CredentialUse,
                 EvaluationSubmit,
                 PolicyActivate,
@@ -360,7 +364,7 @@ impl Validate for BindingPut {
 }
 impl Validate for CredentialCreate {
     fn validate(&self) -> Result<(), ValidationError> {
-        unique(&self.permissions, 1, 10)?;
+        unique(&self.permissions, 1, 11)?;
         // Recovery belongs only to audit readers issued with it.
         require(
             !self.permissions.contains(&Permission::ExecutionRecover),

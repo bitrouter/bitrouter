@@ -63,6 +63,12 @@ pub struct Limits {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Configuration {
+    /// Maximum conversion permissions for named executions under this immutable revision.
+    #[serde(
+        default,
+        skip_serializing_if = "crate::executions::conversion::ProtocolPolicy::is_default"
+    )]
+    pub protocol_policy: crate::executions::conversion::ProtocolPolicy,
     /// Exact routing references; at most 256 references including the policy.
     pub routes: Vec<ResourceRef>,
     /// Optional exact policy reference. Omission is invalid; null means none.

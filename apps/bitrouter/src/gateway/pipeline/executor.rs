@@ -736,6 +736,19 @@ fn build_http_client_set(
 }
 
 impl HttpExecutor {
+    pub(crate) fn requires_upstream_streaming(&self, target: &RoutingTarget) -> bool {
+        let model = target.model_target();
+        target.executions.is_none()
+            && (crate::gateway::providers::codex::requires_streaming(&model)
+                || self
+                    .auth_applier(target)
+                    .is_some_and(|auth| auth.requires_streaming(&model)))
+    }
+
+    pub(crate) fn outbound_dispatch(&self) -> &OutboundDispatch {
+        &self.dispatch
+    }
+
     fn auth_applier(
         &self,
         target: &RoutingTarget,
@@ -997,6 +1010,13 @@ impl HttpExecutor {
         stream: bool,
     ) -> Result<serde_json::Value> {
         self.render_execution_with_report(adapter, target, prompt, ctx, stream)
+            .inspect_err(|_| {
+                if let Some(execution) = tenancy::execution(ctx)
+                    && let Some(output) = execution.named_output()
+                {
+                    output.request_encoding_failed();
+                }
+            })
             .map(|(body, _)| body)
     }
 
@@ -1486,15 +1506,10 @@ impl Executor for HttpExecutor {
             .as_ref()
             .and_then(|execution| execution.named_output())
         {
-            output.require_protocol(&target.api_protocol)?;
+            output.select_target(target, &prompt.model)?;
         }
         tenancy::prepare_google_chat(target, ctx).await?;
-        if target.executions.is_none()
-            && (crate::gateway::providers::codex::requires_streaming(&target.model_target())
-                || self
-                    .auth_applier(target)
-                    .is_some_and(|applier| applier.requires_streaming(&target.model_target())))
-        {
+        if self.requires_upstream_streaming(target) {
             return self.execute_streaming_generation(target, prompt, ctx).await;
         }
         let (adapter, transport) = self
@@ -1605,6 +1620,9 @@ impl Executor for HttpExecutor {
             .await?;
 
             let status = response.status();
+            if let Some(out) = named.as_ref().and_then(|e| e.named_output()) {
+                out.status(status.as_u16());
+            }
             receipt::status(
                 &mut tenant_attempt,
                 status.as_u16(),
@@ -1659,38 +1677,68 @@ impl Executor for HttpExecutor {
         };
 
         let json: serde_json::Value = serde_json::from_str(&text).map_err(|error| {
+            if let Some(output) = named.as_ref().and_then(|e| e.named_output()) {
+                output.record_upstream(bitrouter_ai::executions::FailureClass::UpstreamError);
+            }
             error_scrubber.scrub_error(BitrouterError::Upstream {
                 status: 502,
                 message: format!("upstream returned non-JSON body: {error}"),
             })
         })?;
         receipt::json(&mut tenant_attempt, &target.api_protocol, &json)?;
-        if target.api_protocol == ApiProtocol::Responses {
-            if tenant_attempt.is_some()
-                && let Some((failure, _)) =
-                    bitrouter_protocol::protocol::responses::failed_terminal(&json)
-            {
-                let failure = crate::gateway::model::error::ModelError::from(failure);
-                if matches!(
-                    &failure,
-                    crate::gateway::model::error::ModelError::InvalidUsage { .. }
-                ) && let Some(permit) = &mut tenant_attempt
-                {
-                    permit.invalidate_usage().map_err(|_| {
-                        BitrouterError::Forbidden("tenant receipt evidence is unavailable".into())
-                    })?;
-                }
-                receipt::complete(&mut tenant_attempt, false)?;
-                if let Some(execution) = &named {
-                    let public = error_scrubber.scrub_body(&text);
-                    let output = execution.check_named_delivery()?;
-                    output.record_native_error(&failure);
-                    output.native_json(&public).await;
-                }
-                return Err(error_scrubber.scrub_error(failure.into()));
+        let native_error = match target.api_protocol {
+            ApiProtocol::Responses if tenant_attempt.is_some() => {
+                bitrouter_protocol::protocol::responses::failed_terminal(&json)
+                    .map(|(failure, _)| crate::gateway::model::error::ModelError::from(failure))
             }
-            validate_nonstream_responses_terminal(&json)
-                .map_err(|error| error_scrubber.scrub_error(error))?;
+            ApiProtocol::ChatCompletions | ApiProtocol::Messages
+                if named.is_some()
+                    && json["error"].is_object()
+                    && (target.api_protocol == ApiProtocol::ChatCompletions
+                        || json["type"] == "error") =>
+            {
+                // Some providers return their native error envelope with HTTP 200.
+                // Use the same classifier as an equivalent native error SSE record.
+                adapter
+                    .stream_decoder()
+                    .decode(&bitrouter_protocol::protocol::SseEvent {
+                        event: Some("error".into()),
+                        data: text.clone(),
+                    })
+                    .err()
+            }
+            _ => None,
+        };
+        if let Some(failure) = native_error {
+            use crate::gateway::model::error::ModelError;
+            let terminal = matches!(
+                failure,
+                ModelError::Provider { .. } | ModelError::PolicyViolation { .. }
+            );
+            if matches!(failure, ModelError::InvalidUsage { .. }) {
+                receipt::invalid_usage(&mut tenant_attempt)?;
+            }
+            if terminal {
+                receipt::complete(&mut tenant_attempt, false)?;
+            } else {
+                receipt::interrupted(&mut tenant_attempt);
+            }
+            if let Some(execution) = &named {
+                let output = execution.check_named_delivery()?;
+                output.record_native_error(&failure);
+                if terminal {
+                    output.native_failed(text.len()).await;
+                }
+            }
+            return Err(error_scrubber.scrub_error(failure.into()));
+        }
+        if target.api_protocol == ApiProtocol::Responses {
+            validate_nonstream_responses_terminal(&json).map_err(|error| {
+                if let Some(output) = named.as_ref().and_then(|e| e.named_output()) {
+                    output.record_error(&error, false);
+                }
+                error_scrubber.scrub_error(error)
+            })?;
         }
         let stored_response = target.api_protocol == ApiProtocol::Responses
             && storage_allowed
@@ -1700,6 +1748,9 @@ impl Executor for HttpExecutor {
             match ModelClient::parse_response(adapter.as_ref(), &target.api_protocol, &text) {
                 Ok(result) => result,
                 Err(error) => {
+                    if let Some(output) = named.as_ref().and_then(|e| e.named_output()) {
+                        output.record_native_error(&error);
+                    }
                     if matches!(
                         &error,
                         crate::gateway::model::error::ModelError::InvalidUsage { .. }
@@ -1720,6 +1771,9 @@ impl Executor for HttpExecutor {
         )
         .map_err(|error| error_scrubber.scrub_error(error.into()))?;
         if tenant_attempt.is_some() && result.finish_reason.is_none() {
+            if let Some(output) = named.as_ref().and_then(|e| e.named_output()) {
+                output.record_upstream(bitrouter_ai::executions::FailureClass::UpstreamError);
+            }
             return Err(BitrouterError::UpstreamInvalidResponse {
                 message: "upstream response has no provider terminal".into(),
                 usage: result.usage.clone().map(Box::new),
@@ -1733,7 +1787,15 @@ impl Executor for HttpExecutor {
             ),
         )?;
         if let Some(execution) = &named {
-            execution.check_named_delivery()?.capture_json(&text)?;
+            let out = execution.check_named_delivery()?;
+            if matches!(
+                result.finish_reason,
+                Some(bitrouter_ai::types::FinishReason::Error(_))
+            ) {
+                out.native_failed(text.len()).await;
+            } else {
+                out.capture_json(&text, &json, &result, prompt).await?;
+            }
         }
         if let (Some(binding), Some(attempt), Some(authority)) = (
             successful_binding.as_ref(),

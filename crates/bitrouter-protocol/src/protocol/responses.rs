@@ -1361,6 +1361,7 @@ mod assistant_turn_commitment_tests {
             source_protocol: ApiProtocol::Responses,
             status: "completed".into(),
             usage: None,
+            finish_reason: None,
             response_output_commitment: Some(ResponseOutputCommitment::new(sentinel.to_owned())),
         };
 
@@ -2595,20 +2596,37 @@ pub fn failed_terminal(body: &serde_json::Value) -> Option<(ModelError, Option<U
     }
 }
 
-// Responses has no native finish-reason *string* to preserve: its terminal
-// signal is the response `status` (`completed` / `incomplete` / `failed`), a
-// small closed set that the unified [`FinishReason`] enum reproduces exactly on
-// render (`Length` → `incomplete`, `Error` → `failed`, else `completed`). There
-// is therefore no lossy mapping to stash a raw value for — unlike the
-// Messages / Chat Completions / Generate Content adapters, which collapse
-// several distinct native reasons onto one variant and so stash
-// `rawFinishReason`. Hence this adapter writes no raw finish reason.
-fn finish_from_status(status: &str) -> Option<FinishReason> {
-    match status {
-        "completed" => Some(FinishReason::Stop),
-        // #432: `incomplete` is a valid terminal status, not an error.
+fn terminal_finish(response: &serde_json::Value) -> Option<FinishReason> {
+    match response.get("status")?.as_str()? {
+        "completed" => {
+            let has_call = response["output"].as_array().is_some_and(|items| {
+                items.iter().any(|item| {
+                    matches!(
+                        item["type"].as_str(),
+                        Some("function_call" | "custom_tool_call")
+                    )
+                })
+            });
+            Some(if has_call {
+                FinishReason::ToolCalls
+            } else {
+                FinishReason::Stop
+            })
+        }
+        "incomplete" if response["incomplete_details"]["reason"] == "content_filter" => {
+            Some(FinishReason::ContentFilter)
+        }
         "incomplete" => Some(FinishReason::Length),
         _ => None,
+    }
+}
+
+fn terminal_fields(reason: Option<&FinishReason>) -> (&'static str, Option<&'static str>) {
+    match reason {
+        Some(FinishReason::Length) => ("incomplete", Some("max_output_tokens")),
+        Some(FinishReason::ContentFilter) => ("incomplete", Some("content_filter")),
+        Some(FinishReason::Error(_)) => ("failed", None),
+        _ => ("completed", None),
     }
 }
 
@@ -2932,18 +2950,18 @@ impl InboundAdapter for ResponsesAdapter {
         crate::protocol::reject_google_continuity(result, &ApiProtocol::Responses)?;
         let output = render_output_items(result)?;
         let response_id = encode_gateway_continuation_id(request_id)?;
+        let (status, incomplete_reason) = terminal_fields(result.finish_reason.as_ref());
         let mut body = serde_json::json!({
             "id": response_id,
             "object": "response",
             "created_at": created_at_unix_seconds(),
             "model": prompt.model,
-            "status": match &result.finish_reason {
-                Some(FinishReason::Length) => "incomplete",
-                Some(FinishReason::Error(_)) => "failed",
-                _ => "completed",
-            },
+            "status": status,
             "output": output,
         });
+        if let Some(reason) = incomplete_reason {
+            body["incomplete_details"] = serde_json::json!({"reason": reason});
+        }
         // Mirror the streaming `emit_terminal` behaviour: omit the `usage`
         // key entirely when the upstream reported no token counts. A
         // zero-filled object would let downstream callers conclude the
@@ -3423,10 +3441,7 @@ impl OutboundAdapter for ResponsesAdapter {
                 _ => {}
             }
         }
-        let finish_reason = body
-            .get("status")
-            .and_then(|s| s.as_str())
-            .and_then(finish_from_status);
+        let finish_reason = terminal_finish(&body);
         let usage = checked_usage(body.get("usage"))?;
         // Responses: top-level `id` (`resp_...`).
         // <https://platform.openai.com/docs/api-reference/responses/object>
@@ -5284,6 +5299,7 @@ impl StreamDecoder for ResponsesStreamDecoder {
                     source_protocol: ApiProtocol::Responses,
                     status: expected_status.to_string(),
                     usage,
+                    finish_reason: response.and_then(terminal_finish),
                     response_output_commitment,
                 });
             }
@@ -5949,16 +5965,7 @@ impl ResponsesStreamEncoder {
         status: &str,
         response_id: &str,
         usage: Option<Usage>,
-    ) {
-        self.emit_terminal_with_error(frames, status, response_id, usage, None);
-    }
-
-    fn emit_terminal_with_error(
-        &mut self,
-        frames: &mut Vec<SseFrame>,
-        status: &str,
-        response_id: &str,
-        usage: Option<Usage>,
+        incomplete_reason: Option<&str>,
         error: Option<serde_json::Value>,
     ) {
         self.finish_reasoning_item(frames, status == "completed");
@@ -5985,6 +5992,9 @@ impl ResponsesStreamEncoder {
             // #454-5: numeric, never null; absent stays absent.
             response["usage"] = render_responses_usage(&u);
         }
+        if let Some(reason) = incomplete_reason {
+            response["incomplete_details"] = serde_json::json!({"reason": reason});
+        }
         if let Some(error) = error {
             response["error"] = error;
         }
@@ -5998,7 +6008,14 @@ impl ResponsesStreamEncoder {
             .unwrap_or_else(|_| "brc_aW52YWxpZC1yZXF1ZXN0LWlk".to_owned());
         let usage = self.pending_usage.take();
         let mut frames = Vec::new();
-        self.emit_terminal_with_error(&mut frames, "failed", &response_id, usage, Some(error));
+        self.emit_terminal(
+            &mut frames,
+            "failed",
+            &response_id,
+            usage,
+            None,
+            Some(error),
+        );
         frames
     }
 }
@@ -6308,24 +6325,39 @@ impl StreamEncoder for ResponsesStreamEncoder {
             StreamPart::Finish { reason } => {
                 // A bare `Finish` (e.g. inbound was Chat Completions / Messages /
                 // Generate Content) — synthesise the terminal envelope from the reason.
-                let status = match reason {
-                    FinishReason::Length => "incomplete",
-                    FinishReason::ContentFilter if !self.tool_items.is_empty() => "incomplete",
-                    FinishReason::Error(_) => "failed",
-                    _ => "completed",
-                };
+                let (status, incomplete_reason) = terminal_fields(Some(reason));
                 let response_id = self.response_id.clone()?;
                 let usage = self.pending_usage.take();
-                self.emit_terminal(&mut frames, status, &response_id, usage);
+                self.emit_terminal(
+                    &mut frames,
+                    status,
+                    &response_id,
+                    usage,
+                    incomplete_reason,
+                    None,
+                );
             }
-            StreamPart::ResponseCompleted { status, usage, .. } => {
+            StreamPart::ResponseCompleted {
+                status,
+                usage,
+                finish_reason,
+                ..
+            } => {
+                let (_, incomplete_reason) = terminal_fields(finish_reason.as_ref());
                 let response_id = self.response_id.clone()?;
                 let usage = if self.usage_unavailable {
                     None
                 } else {
                     usage.clone().or_else(|| self.pending_usage.take())
                 };
-                self.emit_terminal(&mut frames, status, &response_id, usage);
+                self.emit_terminal(
+                    &mut frames,
+                    status,
+                    &response_id,
+                    usage,
+                    incomplete_reason,
+                    None,
+                );
             }
         }
         Ok(frames)

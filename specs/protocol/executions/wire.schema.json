@@ -1,10 +1,13 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "Caller-addressed executions, beta.3",
+  "title": "Caller-addressed executions, beta.4",
   "description": "Structural contracts for the Executions API. Validate the definition selected by the HTTP operation. Authorization, native protocol validation, identity and ordering are additional requirements of the specification.",
   "oneOf": [
     {"$ref": "#/$defs/Submission"},
     {"$ref": "#/$defs/OutputEvent"},
+    {"$ref": "#/$defs/PreflightResponse"},
+    {"$ref": "#/$defs/ExecutionError"},
+    {"$ref": "#/$defs/SourceChunk"},
     {"$ref": "#/$defs/ActionRequest"},
     {"$ref": "#/$defs/View"},
     {"$ref": "#/$defs/Receipt"},
@@ -12,18 +15,28 @@
     {"$ref": "#/$defs/ApiError"}
   ],
   "$defs": {
-    "Version": {"const": "executions/1.0.0-beta.3"},
+    "Version": {"const": "executions/1.0.0-beta.4"},
     "Protocol": {"enum": ["chat_completions", "responses", "messages"]},
     "ExecutionId": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"},
     "Reference": {"type": "string", "minLength": 1},
     "Outcome": {"enum": ["succeeded", "failed", "cancelled", "unknown"]},
     "FinishReason": {"enum": ["stop", "length", "tool_calls", "content_filter", "error", "other"]},
+    "ProtocolPolicy": {"oneOf": [{"type": "object", "additionalProperties": false, "required": ["mode"], "properties": {"mode": {"const": "all_compatible"}}}, {"type": "object", "additionalProperties": false, "required": ["mode"], "properties": {"mode": {"const": "same_protocol"}}}, {"type": "object", "additionalProperties": false, "required": ["mode", "routes"], "properties": {"mode": {"const": "allowlist"}, "routes": {"type": "object", "minProperties": 1, "propertyNames": {"$ref": "#/$defs/Protocol"}, "additionalProperties": {"type": "array", "items": {"$ref": "#/$defs/Protocol"}, "minItems": 1, "maxItems": 3, "uniqueItems": true}}}}]},
+    "Diagnostic": {"type": "object", "additionalProperties": false, "required": ["stage", "code", "message", "attempt_id", "upstream_status"], "properties": {"stage": {"enum": ["admission", "request_conversion", "upstream", "response_conversion", "execution"]}, "code": {"type": "string", "minLength": 1}, "message": {"type": "string", "minLength": 1}, "attempt_id": {"type": ["string", "null"], "minLength": 1}, "upstream_status": {"type": ["integer", "null"], "minimum": 100, "maximum": 599}}},
+    "ExecutionError": {"type": "object", "additionalProperties": false, "required": ["terminal", "execution_id", "attempt_id", "error"], "properties": {"terminal": {"const": true}, "execution_id": {"$ref": "#/$defs/ExecutionId"}, "attempt_id": {"type": ["string", "null"], "minLength": 1}, "error": {"$ref": "#/$defs/Diagnostic"}}},
+    "Eligibility": {"type": "object", "additionalProperties": false, "required": ["deployment", "target_protocol", "eligible"], "properties": {"deployment": {"$ref": "#/$defs/Reference"}, "target_protocol": {"$ref": "#/$defs/Protocol"}, "eligible": {"type": "boolean"}, "error": {"$ref": "#/$defs/Diagnostic"}}},
+    "PreflightResponse": {"type": "object", "additionalProperties": false, "required": ["spec_version", "results"], "properties": {"spec_version": {"$ref": "#/$defs/Version"}, "results": {"type": "array", "items": {"$ref": "#/$defs/Eligibility"}, "minItems": 1, "maxItems": 64}}},
+    "Presentation": {"type": "object", "additionalProperties": false, "required": ["protocol", "state", "error"], "properties": {"protocol": {"$ref": "#/$defs/Protocol"}, "state": {"enum": ["completed", "failed", "cancelled", "unknown"]}, "error": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/Diagnostic"}]}}},
+    "SourceChunk": {"type": "object", "additionalProperties": false, "required": ["execution_id", "attempt_id", "seq", "data_b64"], "properties": {"execution_id": {"$ref": "#/$defs/ExecutionId"}, "attempt_id": {"$ref": "#/$defs/Reference"}, "seq": {"type": "integer", "minimum": 0}, "data_b64": {"type": "string", "contentEncoding": "base64", "minLength": 4, "maxLength": 87384}}},
+    "SourceDigest": {"type": "object", "additionalProperties": false, "required": ["byte_count", "sha256", "complete"], "properties": {"byte_count": {"type": "integer", "minimum": 0}, "sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"}, "complete": {"type": "boolean"}}},
     "Submission": {
       "type": "object",
       "additionalProperties": false,
       "required": ["spec_version", "input"],
       "properties": {
         "spec_version": {"$ref": "#/$defs/Version"},
+        "protocol_policy": {"$ref": "#/$defs/ProtocolPolicy"},
+        "source_evidence": {"type": "boolean"},
         "routing": {"$ref": "#/$defs/Routing"},
         "limits": {
           "type": "object",
@@ -46,6 +59,13 @@
           }
         }
       }
+    },
+    "PreflightRequest": {
+      "description": "Read-only POST operation using an explicit list of immutable targets.",
+      "allOf": [
+        {"$ref": "#/$defs/Submission"},
+        {"required": ["routing"], "properties": {"source_evidence": false, "routing": {"required": ["targets"]}}}
+      ]
     },
     "OutputEvent": {
       "type": "object",
@@ -119,8 +139,10 @@
     "Receipt": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["spec_version", "execution_id", "revision", "state", "attempts", "owner", "accepted_at", "first_output_at", "ended_at"],
+      "required": ["spec_version", "execution_id", "revision", "input_protocol", "presentation", "state", "attempts", "owner", "accepted_at", "first_output_at", "ended_at"],
       "properties": {
+        "input_protocol": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/Protocol"}]},
+        "presentation": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/Presentation"}]},
         "owner": {"$ref": "#/$defs/Owner"},
         "accepted_at": {"type": "string", "format": "date-time"},
         "first_output_at": {"type": ["string", "null"], "format": "date-time"},
@@ -139,9 +161,12 @@
     "Attempt": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["attempt_id", "deployment", "outcome", "usage", "finish_reason"],
+      "required": ["attempt_id", "deployment", "target_protocol", "upstream_error", "source_evidence", "outcome", "usage", "finish_reason"],
       "properties": {
         "attempt_id": {"$ref": "#/$defs/Reference"},
+        "target_protocol": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/Protocol"}]},
+        "upstream_error": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/Diagnostic"}]},
+        "source_evidence": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/SourceDigest"}]},
         "deployment": {"$ref": "#/$defs/Reference"},
         "outcome": {"$ref": "#/$defs/Outcome"},
         "usage": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/Usage"}]},
@@ -196,15 +221,7 @@
       "required": ["spec_version", "error"],
       "properties": {
         "spec_version": {"$ref": "#/$defs/Version"},
-        "error": {
-          "type": "object",
-          "additionalProperties": false,
-          "required": ["code", "message"],
-          "properties": {
-            "code": {"type": "string", "minLength": 1},
-            "message": {"type": "string"}
-          }
-        }
+        "error": {"$ref": "#/$defs/Diagnostic"}
       }
     }
   }

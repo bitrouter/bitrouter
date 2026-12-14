@@ -8,7 +8,10 @@ use std::{
 use super::{BitrouterError, PipelineContext, Result, RoutingTarget};
 use axum::body::Bytes;
 use bitrouter_ai::{
-    executions::{Input, Output, OutputData, Protocol, Routing, Submission},
+    executions::{
+        Input, Output, OutputData, Protocol, Routing, Submission,
+        conversion::{Diagnostic, Stage},
+    },
     types::ApiProtocol,
 };
 use bitrouter_sdk::gateway::{
@@ -78,6 +81,8 @@ pub(super) fn prepare(
             targets: vec![d.clone()],
         }),
         limits: None,
+        protocol_policy: Default::default(),
+        source_evidence: false,
         input: Input {
             protocol,
             body: serde_json::from_slice(native)
@@ -142,19 +147,28 @@ impl Drop for Attachment {
     }
 }
 
-fn refused_before_admission(status: u16, code: &str) -> bool {
-    matches!(
-        (status, code),
-        (400, "invalid_request")
-            | (401, "unauthorized")
-            | (403, "forbidden")
-            | (404, "execution_not_found")
-            | (406, "sse_required")
-            | (413, "payload_too_large")
-            | (415, "unsupported_media_type")
-            | (422, "unsupported_input")
-            | (429, "capacity_exceeded")
-    )
+fn refused_before_admission(status: u16, error: &Diagnostic) -> bool {
+    error.valid()
+        && error.attempt_id.is_none()
+        && matches!(error.stage, Stage::Admission | Stage::RequestConversion)
+        && matches!(
+            (status, error.code.as_str()),
+            (400, "invalid_request")
+                | (401, "unauthorized")
+                | (403, "forbidden")
+                | (404, "execution_not_found")
+                | (406, "sse_required")
+                | (413, "payload_too_large")
+                | (415, "unsupported_media_type")
+                | (
+                    422,
+                    "unsupported_input"
+                        | "protocol_not_allowed"
+                        | "request_unrepresentable"
+                        | "invalid_native_input"
+                )
+                | (429, "capacity_exceeded")
+        )
 }
 
 impl Attachment {
@@ -236,7 +250,7 @@ impl Attachment {
                     && error
                         .body
                         .as_ref()
-                        .is_some_and(|e| refused_before_admission(error.status, &e.error.code))
+                        .is_some_and(|e| refused_before_admission(error.status, &e.error))
                 {
                     self.recover_on_drop = false;
                     if let Some(remote) = &self.remote_id {
@@ -264,47 +278,128 @@ impl Attachment {
     }
 
     async fn native_response(self, mut opened: Opened) -> Result<Response> {
-        let (content_type, body) = if self.stream {
+        let (status, content_type, body) = if self.stream {
             let (mut sender, receiver) = mpsc::channel(1);
             tokio::spawn(async move {
+                let mut next_sequence = 0u64;
                 while let Some(event) = opened.next().await {
-                    let Ok(Event::Output(frame)) = event else {
-                        let _ = sender
-                            .send(Err(io::Error::other("incomplete execution stream")))
-                            .await;
-                        drop(sender);
-                        return;
-                    };
-                    let terminal = frame.terminal.is_some();
-                    if sender.send(Ok(native_frame(frame))).await.is_err() || terminal {
-                        break;
+                    match event {
+                        Ok(Event::Output(frame)) => {
+                            if self.protocol == Protocol::Responses
+                                && let OutputData::Json(body) = &frame.data
+                            {
+                                #[derive(serde::Deserialize)]
+                                struct Sequence {
+                                    sequence_number: u64,
+                                }
+                                if let Ok(sequence) =
+                                    serde_json::from_str::<Sequence>(body.as_json())
+                                {
+                                    next_sequence = sequence.sequence_number.saturating_add(1);
+                                }
+                            }
+                            let terminal = frame.terminal.is_some();
+                            if sender.send(Ok(native_frame(frame))).await.is_err() || terminal {
+                                break;
+                            }
+                        }
+                        Ok(Event::ExecutionError(error)) => {
+                            let (_, failure) =
+                                relay_failure(self.protocol, &error.error, Some(next_sequence));
+                            let name = if self.protocol == Protocol::ChatCompletions {
+                                ""
+                            } else {
+                                "event: error\n"
+                            };
+                            let frame = Bytes::from(format!("{name}data: {failure}\n\n"));
+                            let _ = sender.send(Ok(frame)).await;
+                            break;
+                        }
+                        _ => {
+                            let _ = sender
+                                .send(Err(io::Error::other("incomplete execution stream")))
+                                .await;
+                            return;
+                        }
                     }
                 }
                 drop(sender);
                 self.drain(opened).await;
             });
-            ("text/event-stream", reqwest::Body::wrap_stream(receiver))
+            (
+                StatusCode::OK,
+                "text/event-stream",
+                reqwest::Body::wrap_stream(receiver),
+            )
         } else {
-            let Some(Ok(Event::Output(Output {
-                data: OutputData::Json(body),
-                ..
-            }))) = opened.next().await
-            else {
-                return Err(BitrouterError::UpstreamUnavailable);
+            let (status, body) = match opened.next().await {
+                Some(Ok(Event::Output(Output {
+                    data: OutputData::Json(body),
+                    ..
+                }))) => (StatusCode::OK, body.as_json().to_owned()),
+                Some(Ok(Event::ExecutionError(error))) => {
+                    let (status, body) = relay_failure(self.protocol, &error.error, None);
+                    (status, body.to_string())
+                }
+                _ => return Err(BitrouterError::UpstreamUnavailable),
             };
             tokio::spawn(self.drain(opened));
-            (
-                "application/json",
-                reqwest::Body::from(body.as_json().to_owned()),
-            )
+            (status, "application/json", reqwest::Body::from(body))
         };
         http::Response::builder()
-            .status(StatusCode::OK)
+            .status(status)
             .header(header::CONTENT_TYPE, content_type)
             .body(body)
             .map(Response::from)
             .map_err(|_| BitrouterError::internal("could not build native execution response"))
     }
+}
+
+/// Render a sanitized remote terminal in the selected native hop protocol. A remote
+/// acceptance retains its ID even if its provider rejected the request.
+/// <https://platform.openai.com/docs/api-reference/responses-streaming/error>
+/// <https://platform.claude.com/docs/en/api/errors>
+fn relay_failure(
+    protocol: Protocol,
+    error: &Diagnostic,
+    sequence: Option<u64>,
+) -> (StatusCode, serde_json::Value) {
+    let (status, code) = match (error.stage, error.code.as_str()) {
+        (Stage::Upstream, "upstream_rate_limited") => {
+            (StatusCode::TOO_MANY_REQUESTS, "rate_limit_error")
+        }
+        (Stage::Upstream, "upstream_rejected") => {
+            (StatusCode::UNPROCESSABLE_ENTITY, "invalid_request_error")
+        }
+        (Stage::Upstream, "upstream_timeout" | "upstream_stall") => {
+            (StatusCode::GATEWAY_TIMEOUT, "timeout")
+        }
+        (_, "conversion_internal_error") => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "conversion_internal_error",
+        ),
+        (Stage::ResponseConversion, "output_unrepresentable") => {
+            (StatusCode::BAD_GATEWAY, "output_unrepresentable")
+        }
+        _ => (StatusCode::BAD_GATEWAY, "upstream_error"),
+    };
+    // Provider messages can contain account-bound state.
+    let message = format!("The remote execution could not produce a model result ({code}).");
+    let error_type = match status {
+        StatusCode::TOO_MANY_REQUESTS => "rate_limit_error",
+        StatusCode::UNPROCESSABLE_ENTITY => "invalid_request_error",
+        _ => "api_error",
+    };
+    let body = match (protocol, sequence) {
+        (Protocol::Messages, _) => {
+            serde_json::json!({"type":"error","error":{"type":error_type,"message":message}})
+        }
+        (Protocol::Responses, Some(seq)) => {
+            serde_json::json!({"type":"error","code":code,"message":message,"param":null,"sequence_number":seq})
+        }
+        _ => serde_json::json!({"error":{"type":"server_error","code":code,"message":message}}),
+    };
+    (status, body)
 }
 
 fn native_frame(output: Output) -> Bytes {
@@ -342,7 +437,8 @@ impl Attachment {
                 Ok(Event::Receipt(receipt)) => {
                     tracing::info!(execution_id = %self.lookup.id, revision = receipt.revision, "received execution receipt")
                 }
-                Ok(Event::Output(_)) => {} // The downstream receiver disconnected early.
+                Ok(Event::Output(_) | Event::ExecutionError(_)) => {} // The downstream receiver disconnected early.
+                Ok(Event::SourceEvidence(_)) => return, // This relay never requests private source data.
                 Err(_) => return,
             }
         }

@@ -460,6 +460,12 @@ pub trait StreamDecoder: Send {
         None
     }
 
+    /// Canonical parts held for EOF after a validated native terminal, in order.
+    /// Observing the tail leaves the decoder intact for late provider faults.
+    fn presentation_tail(&self) -> Vec<StreamPart> {
+        self.pending_terminal().into_iter().collect()
+    }
+
     /// Called once at stream end; flush any buffered state.
     fn finish(&mut self) -> Result<Vec<StreamPart>> {
         Ok(Vec::new())

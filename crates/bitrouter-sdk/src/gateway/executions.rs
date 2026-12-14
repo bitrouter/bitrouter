@@ -1,10 +1,12 @@
 //! Caller-addressed executions with native output and a durable receipt.
 
-use std::pin::Pin;
+use std::{collections::HashSet, pin::Pin};
 
 use bitrouter_ai::executions::{
-    CancelRequest, FenceRequest, Output, OutputData, PATH, Page, Protocol, Receipt, Submission,
-    View, valid_id,
+    CancelRequest, FenceRequest, Output, OutputData, PATH, Page, Protocol, Receipt, Routing,
+    Submission, View,
+    conversion::{Eligibility, ExecutionError, PreflightResponse, SourceChunk, Stage},
+    valid_id,
 };
 use futures_core::Stream;
 use futures_util::StreamExt;
@@ -19,6 +21,9 @@ use crate::{
 };
 
 use super::GatewayClient;
+
+mod transcript;
+use transcript::Transcript;
 
 /// Failure to submit or read a named execution.
 #[derive(Debug, thiserror::Error)]
@@ -41,6 +46,10 @@ pub type ExecutionStream = Pin<Box<dyn Stream<Item = Result<Event>> + Send>>;
 pub enum Event {
     /// One native output frame, possibly the terminal native event.
     Output(Output),
+    /// Terminal model failure. The stream remains readable for receipt recovery.
+    ExecutionError(ExecutionError),
+    /// Opted-in original provider bytes. Reconcile them against the final receipt.
+    SourceEvidence(SourceChunk),
     /// The durably committed receipt for the submitted execution.
     Receipt(Box<Receipt>),
 }
@@ -65,6 +74,40 @@ impl Submitted {
         id: &str,
         protocol: Protocol,
         stream: bool,
+        options: &super::TransportOptions,
+    ) -> Result<Self> {
+        Self::reply(response, id, protocol, stream, None, options).await
+    }
+
+    /// Validate a PUT response using the original submission's evidence opt-in.
+    ///
+    /// # Errors
+    ///
+    /// An unsolicited evidence event, invalid terminal or missing receipt fails the stream.
+    pub async fn from_submission_response(
+        response: Response,
+        id: &str,
+        submission: &Submission,
+        options: &super::TransportOptions,
+    ) -> Result<Self> {
+        let stream = stream_mode(submission)?;
+        Self::reply(
+            response,
+            id,
+            submission.input.protocol,
+            stream,
+            Some(submission),
+            options,
+        )
+        .await
+    }
+
+    async fn reply(
+        response: Response,
+        id: &str,
+        protocol: Protocol,
+        stream: bool,
+        submission: Option<&Submission>,
         options: &super::TransportOptions,
     ) -> Result<Self> {
         match response.status() {
@@ -104,9 +147,9 @@ impl Submitted {
             accepted_at,
             events: decode(
                 response,
-                id.to_owned(),
                 protocol,
                 stream,
+                Transcript::new(id, protocol, submission),
                 options.max_event_bytes,
                 options.max_response_bytes,
             ),
@@ -162,6 +205,71 @@ pub struct MessagesHeaders {
 }
 
 impl GatewayClient {
+    /// Check an ordered list of exact deployments without dispatching or claiming an ID.
+    /// Use the same submission and Messages headers for preflight and PUT. Private
+    /// evidence is a submit-only option and is omitted from the preview.
+    ///
+    /// # Errors
+    ///
+    /// Reports invalid target lists, service refusals and replies that do not
+    /// correspond one-to-one with the submitted list.
+    pub async fn preflight_execution(
+        &self,
+        submission: &Submission,
+        messages: Option<&MessagesHeaders>,
+    ) -> Result<PreflightResponse> {
+        let Some(routing @ Routing::Targets { targets }) = submission.routing.as_ref() else {
+            return Err(ClientError::Request("preflight requires explicit deployments").into());
+        };
+        let mut seen = HashSet::new();
+        if !(1..=bitrouter_ai::tenancy::ordered::MAX_ATTEMPTS).contains(&targets.len())
+            || !targets.iter().all(|t| !t.is_empty() && seen.insert(t))
+        {
+            return Err(ClientError::Request("invalid preflight target list").into());
+        }
+        // Borrow the original RawValue. A preview can be repeated for several
+        // target batches without copying or re-parsing a large native request.
+        #[derive(serde::Serialize)]
+        struct Preview<'a> {
+            spec_version: bitrouter_ai::executions::Version,
+            input: &'a bitrouter_ai::executions::Input,
+            routing: &'a Routing,
+            #[serde(skip_serializing_if = "Option::is_none")]
+            limits: Option<&'a bitrouter_ai::executions::Limits>,
+            #[serde(
+                skip_serializing_if = "bitrouter_ai::executions::conversion::ProtocolPolicy::is_default"
+            )]
+            protocol_policy: bitrouter_ai::executions::conversion::ProtocolPolicy,
+        }
+        let preview = Preview {
+            spec_version: submission.spec_version,
+            input: &submission.input,
+            routing,
+            limits: submission.limits.as_ref(),
+            protocol_policy: submission.protocol_policy,
+        };
+        let response = self
+            .http
+            .post(self.url(&format!("{PATH}/preflight"))?)
+            .header(header::ACCEPT, "application/json")
+            .headers(messages_headers(submission.input.protocol, messages)?)
+            .json(&preview)
+            .send()
+            .await
+            .map_err(ClientError::transport)?;
+        let preview: PreflightResponse =
+            read_json(response, self.options.max_response_bytes).await?;
+        if preview.results.len() != targets.len()
+            || !preview
+                .results
+                .iter()
+                .zip(targets)
+                .all(|(row, target)| row.deployment == *target && valid_decision(row, submission))
+        {
+            return Err(ClientError::Response("invalid execution preflight decisions").into());
+        }
+        Ok(preview)
+    }
     /// Submit the supplied input once to the given execution URI.
     ///
     /// # Errors
@@ -175,29 +283,8 @@ impl GatewayClient {
         messages: Option<&MessagesHeaders>,
     ) -> Result<Submitted> {
         let url = self.execution_url(id)?;
-        let mut headers = header::HeaderMap::new();
-        if let Some(messages) = messages {
-            if submission.input.protocol != Protocol::Messages {
-                return Err(ClientError::Request("Messages headers require Messages input").into());
-            }
-            let value = |text: &str| {
-                header::HeaderValue::from_str(text)
-                    .map_err(|_| ClientError::Request("invalid Messages header"))
-            };
-            if let Some(version) = &messages.version {
-                headers.insert("anthropic-version", value(version)?);
-            }
-            for beta in &messages.beta {
-                headers.append("anthropic-beta", value(beta)?);
-            }
-        }
-        #[derive(serde::Deserialize)]
-        struct NativeMode {
-            #[serde(default)]
-            stream: bool,
-        }
-        let NativeMode { stream } = serde_json::from_str(submission.input.body.as_json())
-            .map_err(|_| ClientError::Request("invalid native execution mode"))?;
+        let headers = messages_headers(submission.input.protocol, messages)?;
+        let stream = stream_mode(submission)?;
         let response = self
             .http
             .put(url.clone())
@@ -207,11 +294,12 @@ impl GatewayClient {
             .send()
             .await
             .map_err(ClientError::transport)?;
-        Submitted::from_response(
+        Submitted::reply(
             response,
             id,
             submission.input.protocol,
             stream,
+            Some(submission),
             &self.options,
         )
         .await
@@ -329,6 +417,57 @@ impl GatewayClient {
     }
 }
 
+fn messages_headers(
+    protocol: Protocol,
+    messages: Option<&MessagesHeaders>,
+) -> Result<header::HeaderMap> {
+    let mut headers = header::HeaderMap::new();
+    if let Some(messages) = messages {
+        if protocol != Protocol::Messages {
+            return Err(ClientError::Request("Messages headers require Messages input").into());
+        }
+        let value = |text: &str| {
+            header::HeaderValue::from_str(text)
+                .map_err(|_| ClientError::Request("invalid Messages header"))
+        };
+        if let Some(version) = &messages.version {
+            headers.insert("anthropic-version", value(version)?);
+        }
+        for beta in &messages.beta {
+            headers.append("anthropic-beta", value(beta)?);
+        }
+    }
+    Ok(headers)
+}
+
+fn stream_mode(submission: &Submission) -> Result<bool> {
+    #[derive(serde::Deserialize)]
+    struct NativeMode {
+        #[serde(default)]
+        stream: bool,
+    }
+    let mode: NativeMode = serde_json::from_str(submission.input.body.as_json())
+        .map_err(|_| ClientError::Request("invalid native execution mode"))?;
+    Ok(mode.stream)
+}
+
+fn valid_decision(row: &Eligibility, submission: &Submission) -> bool {
+    match &row.error {
+        None => {
+            row.eligible
+                && submission
+                    .protocol_policy
+                    .permits(submission.input.protocol, row.target_protocol)
+        }
+        Some(error) => {
+            !row.eligible
+                && error.valid()
+                && error.attempt_id.is_none()
+                && matches!(error.stage, Stage::Admission | Stage::RequestConversion)
+        }
+    }
+}
+
 async fn execution_error(response: Response, limit: usize) -> Error {
     Error::Service(transport::service_failure(response, limit).await)
 }
@@ -367,9 +506,9 @@ fn validate_location(response: &Response, url: &Url, id: &str) -> Result<()> {
 
 fn decode(
     response: Response,
-    id: String,
     protocol: Protocol,
     stream: bool,
+    mut transcript: Transcript,
     event_limit: usize,
     response_limit: usize,
 ) -> ExecutionStream {
@@ -407,11 +546,26 @@ fn decode(
                         }
                         let facts: Receipt = serde_json::from_str(&frame.data)
                             .map_err(|_| ClientError::Response("invalid execution receipt envelope"))?;
-                        if !facts.matches(&id) {
+                        if !transcript.matches(&facts) {
                             Err(ClientError::Response("invalid execution receipt identity or facts"))?;
                         }
                         receipt = true;
                         yield Event::Receipt(Box::new(facts));
+                    }
+                    "execution_error" if !terminal && !receipt => {
+                        if frame.size > event_limit { Err(ClientError::Limit)?; }
+                        let error: ExecutionError = serde_json::from_str(&frame.data)
+                            .map_err(|_| ClientError::Response("invalid execution error envelope"))?;
+                        transcript.terminal_error(&error)?;
+                        terminal = true;
+                        yield Event::ExecutionError(error);
+                    }
+                    "source_evidence" if transcript.opted_in() && !receipt => {
+                        if frame.size > event_limit { Err(ClientError::Limit)?; }
+                        let chunk: SourceChunk = serde_json::from_str(&frame.data)
+                            .map_err(|_| ClientError::Response("invalid execution evidence envelope"))?;
+                        transcript.chunk(&chunk)?;
+                        yield Event::SourceEvidence(chunk);
                     }
                     _ => Err(ClientError::Response("unexpected execution stream event"))?,
                 }

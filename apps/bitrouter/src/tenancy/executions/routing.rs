@@ -11,7 +11,7 @@ use bitrouter_ai::{
 
 use super::authority::Owner;
 
-pub(super) fn protocols(protocol: Protocol) -> (ApiProtocol, GenerationProtocol) {
+pub(in crate::tenancy) fn protocols(protocol: Protocol) -> (ApiProtocol, GenerationProtocol) {
     match protocol {
         Protocol::ChatCompletions => (
             ApiProtocol::ChatCompletions,
@@ -22,9 +22,19 @@ pub(super) fn protocols(protocol: Protocol) -> (ApiProtocol, GenerationProtocol)
     }
 }
 
+pub(in crate::tenancy) fn native(protocol: GenerationProtocol) -> Result<Protocol, ErrorCode> {
+    match protocol {
+        GenerationProtocol::ChatCompletions => Ok(Protocol::ChatCompletions),
+        GenerationProtocol::Responses => Ok(Protocol::Responses),
+        GenerationProtocol::Messages => Ok(Protocol::Messages),
+        GenerationProtocol::GenerateContent => Err(ErrorCode::CapabilityMismatch),
+    }
+}
+
 pub(super) struct Selection {
     pub(super) revision: Option<RevisionId>,
     pub(super) ordered: Option<OrderedCandidateSelection>,
+    pub(super) origins: Vec<(GenerationProtocol, u16)>,
 }
 
 impl Selection {
@@ -37,6 +47,7 @@ impl Selection {
             None => Ok(Self {
                 revision: None,
                 ordered: None,
+                origins: Vec::new(),
             }),
             Some(Routing::Policy { policy }) => Ok(Self {
                 revision: Some(
@@ -46,6 +57,7 @@ impl Selection {
                         .map_err(|_| ErrorCode::CapabilityMismatch)?,
                 ),
                 ordered: None,
+                origins: Vec::new(),
             }),
             Some(Routing::Targets { targets }) => {
                 let mut ordered = targets.iter().map(|encoded| {
@@ -56,13 +68,10 @@ impl Selection {
                     {
                         return Err(ErrorCode::Forbidden);
                     }
-                    if reference.protocol != protocol {
-                        return Err(ErrorCode::CapabilityMismatch);
-                    }
                     Ok(reference)
                 });
                 let first = ordered.next().ok_or(ErrorCode::CapabilityMismatch)??;
-                let mut candidate_indices = vec![first.ordinal];
+                let mut origins = vec![(first.protocol, first.ordinal)];
                 for candidate in ordered {
                     let candidate = candidate?;
                     // Ordinals can only be interpreted within the same immutable
@@ -70,13 +79,21 @@ impl Selection {
                     if candidate.configuration != first.configuration
                         || candidate.route != first.route
                         || candidate.admission != first.admission
-                        || candidate_indices.contains(&candidate.ordinal)
+                        || origins.contains(&(candidate.protocol, candidate.ordinal))
                     {
                         return Err(ErrorCode::CapabilityMismatch);
                     }
-                    candidate_indices.push(candidate.ordinal);
+                    origins.push((candidate.protocol, candidate.ordinal));
                 }
+                let native = origins.iter().all(|(root, _)| *root == protocol);
+                let candidate_indices = if native {
+                    origins.iter().map(|(_, ordinal)| *ordinal).collect()
+                } else {
+                    (0..u16::try_from(origins.len()).map_err(|_| ErrorCode::InvalidRequest)?)
+                        .collect()
+                };
                 Ok(Self {
+                    origins,
                     revision: Some(first.configuration),
                     ordered: Some(OrderedCandidateSelection {
                         schema_version: 1,

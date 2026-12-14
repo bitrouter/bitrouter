@@ -201,10 +201,20 @@ pub(super) fn transport_failed(
 ) {
     use crate::gateway::model::error::ModelError;
     if let Some(execution) = execution(ctx) {
-        match error {
-            ModelError::Timeout => execution.operational_transport_failure(true),
-            ModelError::Transport { .. } => execution.operational_transport_failure(false),
-            _ => {}
+        let (timeout, class) = match error {
+            ModelError::Timeout => (
+                true,
+                bitrouter_ai::executions::FailureClass::UpstreamTimeout,
+            ),
+            ModelError::Transport { .. } => (
+                false,
+                bitrouter_ai::executions::FailureClass::UpstreamDisconnect,
+            ),
+            _ => return,
+        };
+        execution.operational_transport_failure(timeout);
+        if let Some(output) = execution.named_output() {
+            output.record_upstream(class);
         }
     }
 }
