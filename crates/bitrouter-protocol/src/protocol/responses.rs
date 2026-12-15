@@ -5758,7 +5758,14 @@ impl StreamDecoder for ResponsesStreamDecoder {
                 let output_items = response.and_then(|response| response.get("output"));
                 for action in self.video_items.terminal(output_items)? {
                     match action {
-                        video::TerminalAction::Video(part) => parts.push(part),
+                        video::TerminalAction::Video {
+                            output_index,
+                            video,
+                        } => parts.push(StreamPart::ResponsesVideo {
+                            output_index,
+                            video,
+                            stage: bitrouter_ai::protocol::responses::video::VideoStreamStage::Terminal,
+                        }),
                         video::TerminalAction::Message(index)
                         | video::TerminalAction::Reasoning(index) => {
                             let item = output_items

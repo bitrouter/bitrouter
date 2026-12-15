@@ -535,7 +535,10 @@ struct ObservedText {
 }
 
 pub(super) enum TerminalAction {
-    Video(StreamPart),
+    Video {
+        output_index: u64,
+        video: Box<ResponsesVideoContent>,
+    },
     Message(u64),
     Reasoning(u64),
 }
@@ -824,11 +827,10 @@ impl VideoStreamState {
                         done: true,
                     },
                 );
-                actions.push(TerminalAction::Video(StreamPart::ResponsesVideo {
+                actions.push(TerminalAction::Video {
                     output_index: index,
                     video: Box::new(video),
-                    stage: VideoStreamStage::Terminal,
-                }));
+                });
             } else {
                 match item["type"].as_str() {
                     Some("message") => actions.push(TerminalAction::Message(index)),
