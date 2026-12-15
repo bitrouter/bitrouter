@@ -20,6 +20,22 @@ execution. The current set of accepted fields, extension handling and failure
 behavior is described by the relevant public DTO and adapter; callers should
 consult the corresponding vendor specification for the base protocol.
 
+### Native hosted video
+
+`/v1/responses` supports explicit hosted video references and the native
+server-executed `video_read` tool on positively video-capable interfaces declaring
+`compatibility.responses.hosted_video: true`. The default is false; generic
+tools/video support is insufficient. Source uploads remain the provider's Files
+API/account responsibility. Native metadata/read JSON/SSE items, ordering and
+authority-pinned stored continuation are preserved without a gateway media
+decoder or orchestration loop. Background and compaction remain unsupported.
+Client-owned video uses the separate default-false `client_video` capability
+contract and caller-driven one-generation turns, including narrowly admitted
+managed client replay under existing encrypted-reasoning provenance.
+See [client video](file-inputs.md#native-client-responses-video) and
+[hosted video](file-inputs.md#native-hosted-responses-video)
+for the exact grammar, limits, replay and file-affinity obligations.
+
 ### Native Decisions
 
 The gateway and internal `decision_model` classifier use only the

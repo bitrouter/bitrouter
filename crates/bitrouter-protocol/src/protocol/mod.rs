@@ -127,6 +127,9 @@ pub(crate) fn reject_unrepresentable_native_reasoning(
                 } => foreign_agent_call(provider_metadata, protocol),
                 bitrouter_ai::types::Content::ToolAddition { .. }
                 | bitrouter_ai::types::Content::ResponsesItem { .. } => true,
+                bitrouter_ai::types::Content::ResponsesVideo { .. } => {
+                    *protocol != ApiProtocol::Responses
+                }
                 _ => false,
             })
             .map(|(block, content)| ConversionIssue {
@@ -205,7 +208,8 @@ pub(crate) fn reject_unrepresentable_native_reasoning_part(
         ConversionDisposition, ConversionEffect, ConversionIssue, ConversionLocation,
         ConversionReason, ConversionReport, ConversionStage,
     };
-    if matches!(part, StreamPart::ToolCallDelta { provider_metadata, .. }
+    if (*protocol != ApiProtocol::Responses && matches!(part, StreamPart::ResponsesVideo { .. }))
+        || matches!(part, StreamPart::ToolCallDelta { provider_metadata, .. }
         | StreamPart::ServerToolCall { provider_metadata, .. }
         | StreamPart::ServerToolResult { provider_metadata, .. }
         if foreign_agent_call(provider_metadata, protocol))

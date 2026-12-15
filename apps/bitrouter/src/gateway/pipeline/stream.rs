@@ -37,7 +37,8 @@ impl StreamInterest {
     const USAGE: u8 = 1 << 3;
     const FINISH: u8 = 1 << 4;
     const RESPONSE_STARTED: u8 = 1 << 5;
-    const RESPONSES_ITEM: u8 = 1 << 6;
+    const NATIVE_VIDEO: u8 = 1 << 6;
+    const RESPONSES_ITEM: u8 = 1 << 7;
 
     /// Interested in nothing.
     pub const fn none() -> Self {
@@ -56,6 +57,7 @@ impl StreamInterest {
                 | Self::RESPONSE_STARTED
                 | Self::RESPONSES_ITEM,
         )
+        .with_native_video()
     }
 
     /// Add interest in `TextDelta`.
@@ -73,6 +75,12 @@ impl StreamInterest {
         Self(self.0 | Self::USAGE)
     }
 
+    /// Observe authoritative native video snapshots, including partial openings.
+    #[cfg(any(test, feature = "otel-http", feature = "otel-grpc"))]
+    pub const fn with_native_video(self) -> Self {
+        Self(self.0 | Self::NATIVE_VIDEO)
+    }
+
     /// Add interest in `Finish`.
     pub const fn with_finish(self) -> Self {
         Self(self.0 | Self::FINISH)
@@ -84,6 +92,7 @@ impl StreamInterest {
             StreamPart::TextDelta { .. } => Self::TEXT_DELTA,
             StreamPart::ReasoningDelta { .. } => Self::REASONING_DELTA,
             StreamPart::ToolCallDelta { .. } => Self::TOOL_CALL_DELTA,
+            StreamPart::ResponsesVideo { .. } => Self::NATIVE_VIDEO,
             StreamPart::Usage { .. } | StreamPart::UsageUnavailable => Self::USAGE,
             // Block-lifecycle markers carry no text and gate no hook — a hook
             // interested in `TextDelta` / `ReasoningDelta` (e.g. the guardrail
@@ -93,7 +102,8 @@ impl StreamInterest {
             | StreamPart::TextEnd { .. }
             | StreamPart::ReasoningStart { .. }
             | StreamPart::ReasoningEnd { .. }
-            | StreamPart::ToolCallEnd { .. } => 0,
+            | StreamPart::ToolCallEnd { .. }
+            | StreamPart::ResponsesOutputItemStart { .. } => 0,
             // No hook subscribes to file parts yet; they pass through unfiltered.
             StreamPart::File { .. } => 0,
             StreamPart::ResponsesItem { .. } => Self::RESPONSES_ITEM,
@@ -1182,6 +1192,29 @@ mod tests {
 
             assert_eq!(processor.context().finish_reason(), Some(&expected));
         }
+    }
+
+    #[test]
+    fn native_video_is_hook_visible_but_structural_markers_are_not() -> anyhow::Result<()> {
+        let video = serde_json::from_value(serde_json::json!({
+            "type":"video_metadata_call","id":"metadata","call_id":"call",
+            "execution":"server","file_id":"file-video"
+        }))?;
+        let part = StreamPart::ResponsesVideo {
+            output_index: 0,
+            video: Box::new(video),
+            stage: bitrouter_ai::protocol::responses::video::VideoStreamStage::Added,
+        };
+        assert!(StreamInterest::none().with_native_video().matches(&part));
+        assert!(StreamInterest::all().matches(&part));
+        assert!(!StreamInterest::none().with_text_delta().matches(&part));
+        assert!(
+            !StreamInterest::all().matches(&StreamPart::ResponsesOutputItemStart {
+                output_index: 0,
+                id: "id".into()
+            })
+        );
+        Ok(())
     }
 
     #[test]

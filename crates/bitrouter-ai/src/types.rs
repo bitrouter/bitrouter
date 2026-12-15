@@ -447,9 +447,17 @@ pub enum Content {
         /// hint now rides at `provider_metadata["openai"]["detail"]`, and
         /// Anthropic block-level `cacheControl` at
         /// `provider_metadata["anthropic"]["cacheControl"]`.
+        /// Native Responses audio uses `openai.inputKind: "input_audio"`,
+        /// `audioFormat` and `promptCacheBreakpoint`; MIME alone never selects
+        /// this native kind. An opaque audio reference uses `audio/*`.
         /// <https://platform.openai.com/docs/guides/vision>
         #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
         provider_metadata: ProviderMetadata,
+    },
+    /// Native Responses video. Its typed payload is authoritative and visible
+    /// to hooks, never a file/image approximation or hidden raw replay stash.
+    ResponsesVideo {
+        video: Box<crate::protocol::responses::video::ResponsesVideoContent>,
     },
     /// A tool/function call requested by the model. Models the Vercel AI SDK
     /// `LanguageModelV3ToolCall` content part.
@@ -1317,6 +1325,12 @@ pub struct ResponsesCompatibility {
     pub stateless: bool,
     /// Honor client-executed tool_search calls and loaded definitions.
     pub client_tool_search: bool,
+    /// Accept hosted Responses video input; does not grant video capability.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub hosted_video: bool,
+    /// Accept client-executed Responses video; does not grant video capability.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub client_video: bool,
 }
 
 /// Chat Completions request-shape compatibility settings.
@@ -2122,6 +2136,17 @@ pub enum StreamPart {
     /// quantity, zero count, content error or permission to estimate. Consumers
     /// clear earlier canonical usage while retaining original evidence.
     UsageUnavailable,
+    /// Retained native Responses output position after supported omissions.
+    /// Structural framing only, not replay authority; preserves source order
+    /// across overlapping/terminal-only video without sparse terminal arrays.
+    ResponsesOutputItemStart { output_index: u64, id: String },
+    /// An authoritative video observation. A done boundary does not fabricate a
+    /// successful read or complete the surrounding Responses generation.
+    ResponsesVideo {
+        output_index: u64,
+        video: Box<crate::protocol::responses::video::ResponsesVideoContent>,
+        stage: crate::protocol::responses::video::VideoStreamStage,
+    },
     /// The provider-assigned response id, surfaced once near the start of
     /// the stream — Chat Completions' top-level `id`, Anthropic's
     /// `message_start.message.id`, Generate Content's `responseId`, or
@@ -2220,6 +2245,15 @@ fn fmt_model_value<T: Serialize>(value: &T, f: &mut std::fmt::Formatter<'_>) -> 
 
 impl std::fmt::Debug for Content {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        if matches!(self, Self::ResponsesVideo { .. }) {
+            return f.debug_struct("ResponsesVideo").finish_non_exhaustive();
+        }
+        if let Self::File { media_type, .. } = self {
+            return f
+                .debug_struct("File")
+                .field("media_type", media_type)
+                .finish_non_exhaustive();
+        }
         if matches!(self, Self::ResponsesItem { .. }) {
             return f
                 .debug_struct("ResponsesItem")
@@ -2232,6 +2266,15 @@ impl std::fmt::Debug for Content {
 
 impl std::fmt::Debug for StreamPart {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        if let Self::ResponsesOutputItemStart { output_index, .. } = self {
+            return f
+                .debug_struct("ResponsesOutputItemStart")
+                .field("output_index", output_index)
+                .finish_non_exhaustive();
+        }
+        if matches!(self, Self::ResponsesVideo { .. }) {
+            return f.debug_struct("ResponsesVideo").finish_non_exhaustive();
+        }
         if matches!(self, Self::ResponsesItem { .. }) {
             return f
                 .debug_struct("ResponsesItem")

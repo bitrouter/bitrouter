@@ -2111,6 +2111,14 @@ impl Pipeline {
                 &mut chain,
                 ctx.inbound_protocol().as_ref(),
             )?;
+        }
+        // Application video IDs do not pin a file account, but caller-driven
+        // video still permits only one physical generation per submission.
+        if provider_file
+            || ctx
+                .generation_prompt()
+                .is_some_and(bitrouter_protocol::protocol::responses::has_client_video)
+        {
             ctx.insert_extension(Arc::new(super::file_reference::SingleDispatch));
         }
         for hook in self
@@ -2608,7 +2616,7 @@ impl Pipeline {
         }) {
             return FallbackDecision::Fail(err.clone());
         }
-        // A provider file reference resolves only at the dispatched account.
+        // File authority and caller-driven video both forbid another generation.
         if ctx
             .extension::<super::file_reference::SingleDispatch>()
             .is_some()

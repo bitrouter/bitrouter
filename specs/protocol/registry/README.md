@@ -637,12 +637,20 @@ accepts unsigned thinking history rather than requiring Anthropic signatures.
 The latter enables addition-only client tool loading through declared deferred
 tools, `tool_reference` and `tool_addition` history.
 
-For `responses`, `stateless` and `client_tool_search` are boolean flat members,
-both defaulting to false. `stateless: true` requires full-history `input`;
-`previous_response_id`, `conversation` and ID-only history reconstruction are
-not supported. The gateway MUST NOT supply a history store to emulate them.
+For `responses`, `stateless`, `client_tool_search`, `hosted_video` and
+`client_video` are boolean flat members, all defaulting to false.
+`stateless: true` requires full-history `input`; `previous_response_id`,
+`conversation` and ID-only history reconstruction are not supported. The gateway
+MUST NOT supply a history store to emulate them.
 `client_tool_search` enables client-executed `tool_search` with paired
 `tool_search_call` / `tool_search_output` history, not server-side tool search.
+`hosted_video` declares the selected interface's hosted Responses video-input
+contract; `client_video` separately declares its client-executed video contract.
+Neither flag implies the other, grants `video_input` or tool capability, or
+grants a `video` input modality: these declarations and request admission remain
+independent. These flags do not add a client tool loop, Files API or upload
+storage. Adding a field to the schema is not evidence that any particular model
+supports it.
 
 These fields apply only to the selected interface. Unknown members, unsupported
 enum values and malformed known values cannot be silently discarded when
@@ -657,6 +665,8 @@ following execution features carry these interface-level guards:
 | Messages `deferred_tool_loading: true` | `messages.deferred_tool_loading.v1` |
 | Responses `stateless: true` | `responses.stateless.v1` |
 | Responses `client_tool_search: true` | `responses.client_tool_search.v1` |
+| Responses `hosted_video: true` | `responses.hosted_video.v1` |
+| Responses `client_video: true` | `responses.client_video.v1` |
 
 Earlier readers retain the records but skip interfaces with unfamiliar guards;
 they MUST NOT reinterpret them as their default dialect. Removing a declaration

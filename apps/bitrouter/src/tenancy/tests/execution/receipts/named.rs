@@ -12,6 +12,7 @@ use futures::StreamExt;
 mod admission;
 mod attribution;
 mod cancel;
+mod client_video;
 #[cfg(unix)]
 mod conversion;
 mod delegated;

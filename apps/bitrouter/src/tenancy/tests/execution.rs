@@ -8,7 +8,7 @@ use bitrouter_ai::{
     },
     types::ApiProtocol,
 };
-use serde_json::json;
+use serde_json::{Value, json};
 use std::sync::{Arc, atomic::Ordering};
 
 const MODEL: &str = "provider:literal-route";
@@ -29,6 +29,7 @@ mod rejections;
 #[path = "../routing/pipeline_tests.rs"]
 mod routing_regressions;
 mod secrets;
+mod video_client;
 
 async fn provision(url: &str) -> Result<(Fixture, ResourceRef, ResourceRef)> {
     provision_protocol(url, "chat_completions").await
@@ -59,6 +60,29 @@ async fn provision_protocol_with_fixture(
 }
 
 async fn provision_protocol_observed(
+    fixture: Fixture,
+    url: &str,
+    protocol: &str,
+    started: &mut impl FnMut(&Service),
+    wrapping_key_env: Option<&str>,
+    observation: (
+        crate::telemetry::receipt_latency::Sink,
+        Option<crate::tenancy::ownership::Lease>,
+    ),
+) -> Result<(Fixture, ResourceRef, ResourceRef)> {
+    provision_protocol_model_observed(
+        fixture,
+        url,
+        protocol,
+        started,
+        wrapping_key_env,
+        observation,
+        json!({"id":"model-a"}),
+    )
+    .await
+}
+
+async fn provision_protocol_model_observed(
     mut fixture: Fixture,
     url: &str,
     protocol: &str,
@@ -68,6 +92,7 @@ async fn provision_protocol_observed(
         crate::telemetry::receipt_latency::Sink,
         Option<crate::tenancy::ownership::Lease>,
     ),
+    model: Value,
 ) -> Result<(Fixture, ResourceRef, ResourceRef)> {
     let (observer, owner) = observation;
     fixture.service.shutdown().await?;
@@ -96,7 +121,7 @@ async fn provision_protocol_observed(
         "resources":[
             {"reference":slot,"definition":{"kind":"credential","credential":{"type":"api_key","data":{"value":"owned-upstream-secret"}}}},
             {"reference":route,"definition":{"kind":"route","selector":"bitrouter/owned","policy":null,
-                "routing":{"providers":{"mock":{"api_base":url,"api_protocol":[{"*":protocol}],"models":[{"id":"model-a"}]}},
+                "routing":{"providers":{"mock":{"api_base":url,"api_protocol":[{"*":protocol}],"models":[model]}},
                     "routers":{"owned":{"selection":{"kind":"model","model":"mock:model-a"},
                         "defaults":{"params":{"max_tokens":999,"max_completion_tokens":777,"max_output_tokens":888,"temperature":1.9}}}}},
                 "credentials":[{"provider":"mock","account":"default","credential":slot}]}}

@@ -34,6 +34,17 @@ impl DiagnosticRedactor {
     /// Capture opaque output continuity before diagnostic/telemetry serialization.
     pub fn capture_content_continuity(&mut self, content: &[bitrouter_ai::types::Content]) {
         for content in content {
+            if bitrouter_ai::protocol::responses::audio::is_input_audio(content)
+                && let bitrouter_ai::types::Content::File {
+                    data: bitrouter_ai::types::DataContent::ProviderFile { id },
+                    ..
+                } = content
+            {
+                self.add_replacement(id.to_owned(), "[redacted audio identity]".into());
+            }
+            if let bitrouter_ai::types::Content::ResponsesVideo { video } = content {
+                self.capture_video_identities(video);
+            }
             if let bitrouter_ai::types::Content::Reasoning {
                 native: Some(bitrouter_ai::types::NativeReasoning::Responses(item)),
                 ..
@@ -68,6 +79,25 @@ impl DiagnosticRedactor {
             }
         }
     }
+
+    /// Capture only small native handles, not frame or soundtrack payloads.
+    pub fn capture_video_identities(
+        &mut self,
+        video: &bitrouter_ai::protocol::responses::video::ResponsesVideoContent,
+    ) {
+        for identity in [
+            video.file_id(),
+            video.video_id(),
+            video.id(),
+            video.call_id(),
+        ]
+        .into_iter()
+        .flatten()
+        {
+            self.add_replacement(identity.to_owned(), "[redacted video identity]".into());
+        }
+    }
+
     fn capture_reasoning_item(&mut self, item: &serde_json::Value) {
         for field in ["id", "encrypted_content"] {
             if let Some(value) = item.get(field).and_then(serde_json::Value::as_str) {
@@ -233,6 +263,10 @@ impl DiagnosticRedactor {
                 status,
                 message: self.scrub_text(&message),
             },
+            ModelError::ProviderBadRequest { mut error } => {
+                self.scrub_value(&mut error);
+                ModelError::ProviderBadRequest { error }
+            }
             ModelError::PolicyViolation { message } => ModelError::PolicyViolation {
                 message: self.scrub_text(&message),
             },
@@ -268,6 +302,27 @@ impl DiagnosticRedactor {
 #[cfg(test)]
 mod tests {
     use super::is_sensitive_credential_name;
+
+    #[test]
+    fn native_bad_request_payload_is_recursively_scrubbed() -> anyhow::Result<()> {
+        let mut redactor = super::DiagnosticRedactor::default();
+        redactor.add_replacement("private-fixture".into(), "[redacted]".into());
+        let error = redactor.scrub_error(super::ModelError::ProviderBadRequest {
+            error: serde_json::json!({
+                "code":"audio_too_large",
+                "message":"Invalid private-fixture recording.",
+                "detail":[{"value":"private-fixture"}]
+            }),
+        });
+        let super::ModelError::ProviderBadRequest { error } = error else {
+            anyhow::bail!("scrubbing changed native rejection semantics");
+        };
+        assert_eq!(error["code"], "audio_too_large");
+        assert!(!error.to_string().contains("private-fixture"));
+        assert_eq!(error["detail"][0]["value"], "[redacted]");
+        Ok(())
+    }
+
     #[test]
     fn credential_name_detection_covers_custom_auth_without_redacting_ordinary_fields() {
         for name in [

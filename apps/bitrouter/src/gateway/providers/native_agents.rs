@@ -15,6 +15,19 @@ pub(crate) fn admission(prompt: &Prompt, target: &ModelTarget) -> ConversionRepo
     let mut refuse = |location, reason, effect| {
         report.push_projection(protocol, location, reason, effect);
     };
+    if bitrouter_protocol::protocol::responses::has_native_video(prompt)
+        && (*protocol != ApiProtocol::Responses
+            || bitrouter_protocol::protocol::responses::has_hosted_video(prompt)
+                && !target.compatibility.responses.hosted_video
+            || bitrouter_protocol::protocol::responses::has_client_video(prompt)
+                && !target.compatibility.responses.client_video)
+    {
+        refuse(
+            ConversionLocation::GenerationOptions,
+            ConversionReason::InputContentUnrepresentable,
+            ConversionEffect::TaskSemantics,
+        );
+    }
     for (message, entry) in prompt.messages.iter().enumerate() {
         for (block, content) in entry.content.iter().enumerate() {
             if target.compatibility.responses.stateless

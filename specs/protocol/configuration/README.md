@@ -105,19 +105,32 @@ to `openai_nested`; `deepseek_flat` selects DeepSeek's flat file grammar without
 granting image or document processing.
 
 Messages `unsigned_thinking` and `deferred_tool_loading`, and Responses
-`stateless` and `client_tool_search`, all default to false. These opt-ins preserve
-existing configured providers' behavior when omitted. A stateless Responses
-target accepts full-history input only: ID-based continuation is rejected, not
-implemented by storing or reconstructing conversations in the gateway.
+`stateless`, `client_tool_search`, `hosted_video` and `client_video`, all default
+to false. These opt-ins preserve existing configured providers' behavior when
+omitted. A stateless Responses target accepts full-history input only: ID-based
+continuation is rejected, not implemented by storing or reconstructing
+conversations in the gateway.
 Deferred tool loading and client tool search must be enabled only where the
 selected model supports them, not merely where the service accepts and ignores
 their fields.
+
+Responses `hosted_video` explicitly declares the selected target's hosted video
+input contract; `client_video` separately declares its client-executed video
+contract. Neither flag implies the other, grants `video_input`, or infers support
+from a model or provider name. Positive video capability, tool capability and
+request admission remain separate requirements. These opt-ins do not add a
+client tool loop, Files API or upload storage. Writers omit each flag when false,
+preserving existing serialized compatibility and retained target encodings;
+true survives retained target materialization and is bound to that target's
+authority. Remove or disable routes that require an opt-in before downgrading
+to a reader that does not understand it.
 
 An explicitly annotated native target must also positively declare
 `capabilities: [image_input]` before receiving known image content, including
 images inside tool results. This applies to the selected wire's new native
 settings: Chat `file_format: deepseek_flat` or prefix support, Messages unsigned
-thinking or deferred loading, and Responses statelessness or client tool search.
+thinking or deferred loading, and Responses statelessness, client tool search,
+hosted video or client video.
 Missing `image_input` excludes that candidate before send; an eligible fallback
 may still serve it. An unrelated wire's settings do not opt the selected wire
 into this rule. Legacy unannotated configured providers retain their existing

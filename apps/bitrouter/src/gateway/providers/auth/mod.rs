@@ -68,6 +68,11 @@ pub fn normalize_auth_extension_error(error: ModelError, operation: AuthOperatio
             usage: None,
         },
         ModelError::Provider { status, .. } => ModelError::Provider { status, message },
+        ModelError::ProviderBadRequest { .. } => ModelError::HttpResponse {
+            status: 400,
+            body: message,
+            retry_after: None,
+        },
         ModelError::PolicyViolation { .. } => ModelError::PolicyViolation { message },
         ModelError::InvalidCredential { .. } => ModelError::InvalidCredential { message },
         ModelError::Configuration { .. } => ModelError::Configuration { message },
@@ -756,6 +761,25 @@ mod tests {
             );
         }
         assert!(debug.contains("<redacted>"));
+    }
+
+    #[test]
+    fn native_bad_request_from_auth_drops_payload_and_terminal_provenance() {
+        let error = normalize_auth_extension_error(
+            ModelError::ProviderBadRequest {
+                error: serde_json::json!({
+                    "code":"private-code","message":"auth-private-fixture"
+                }),
+            },
+            AuthOperation::RequestAuthentication,
+        );
+        assert!(matches!(
+            &error,
+            ModelError::HttpResponse { status: 400, body, retry_after: None }
+                if body == "upstream authentication failed"
+        ));
+        assert!(!format!("{error:?}").contains("auth-private-fixture"));
+        assert!(!format!("{error:?}").contains("private-code"));
     }
 
     #[test]

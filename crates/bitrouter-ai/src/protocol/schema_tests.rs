@@ -53,6 +53,130 @@ fn responses_request_schema_is_stable() -> std::result::Result<(), Box<dyn std::
 }
 
 #[test]
+fn responses_audio_schema_constrains_sources_pcm_and_roles()
+-> std::result::Result<(), Box<dyn std::error::Error>> {
+    use serde_json::json;
+    let schema = serde_json::to_value(schemars::schema_for!(responses::ResponsesRequest))?;
+    let validator = jsonschema::validator_for(&schema)?;
+    let request = |part| json!({"model":"fixture","input":[{"role":"user","content":[part]}]});
+    for part in [
+        json!({"type":"input_audio","file_id":"file-recording"}),
+        json!({"type":"input_audio","audio_url":"data:audio/wav;base64,AAAA"}),
+        json!({"type":"input_audio","audio_url":"data:audio/pcm;base64,AAAA","format":{"type":"audio/pcm","sample_rate":8000}}),
+    ] {
+        let valid = request(part);
+        assert!(validator.is_valid(&valid));
+        let mut wrong_role = valid;
+        wrong_role["input"][0]["role"] = "assistant".into();
+        assert!(!validator.is_valid(&wrong_role));
+    }
+    for part in [
+        json!({"type":"input_audio","file_id":"file-recording","audio_url":"data:audio/wav;base64,AAAA"}),
+        json!({"type":"input_audio","file_id":""}),
+        json!({"type":"input_audio","audio_url":"https://example.invalid/recording.wav"}),
+        json!({"type":"input_audio","audio_url":"data:audio/pcm;base64,AAAA"}),
+        json!({"type":"input_audio","audio_url":"data:audio/pcm;base64,AAAA","format":{"type":"audio/pcm","sample_rate":48001}}),
+        json!({"type":"input_audio","audio_url":"data:audio/wav;base64,AAAA","format":{"type":"audio/mp4"}}),
+        json!({"type":"input_audio","file_id":"file-recording","format":{"type":"audio/wav","sample_rate":16000}}),
+    ] {
+        assert!(!validator.is_valid(&request(part)));
+    }
+    Ok(())
+}
+
+#[test]
+fn hosted_video_schema_matches_native_reference_and_replay_lanes()
+-> std::result::Result<(), Box<dyn std::error::Error>> {
+    use serde_json::json;
+    let schema = serde_json::to_value(schemars::schema_for!(responses::ResponsesRequest))?;
+    let validator = jsonschema::validator_for(&schema)?;
+    let valid = json!({"model":"fixture","tools":[{"type":"video_read","execution":"server"}],
+        "input":[{"role":"user","content":[{"type":"input_video_reference","execution":"server","file_id":"file-video"}]}]});
+    assert!(validator.is_valid(&valid));
+    for (pointer, value) in [
+        ("/input/0/role", json!("assistant")),
+        (
+            "/input/0/content/0/file_id",
+            json!("file".to_owned() + &"x".repeat(61)),
+        ),
+        ("/input/0/content/0/execution", json!("client")),
+        ("/tools", json!([])),
+        (
+            "/tools",
+            json!([{"type":"video_read","execution":"server"},{"type":"video_read","execution":"server"}]),
+        ),
+        ("/tools/0/execution", json!(null)),
+    ] {
+        let mut invalid = valid.clone();
+        let Some(field) = invalid.pointer_mut(pointer) else {
+            return Err("schema fixture pointer missing".into());
+        };
+        *field = value;
+        assert!(
+            !validator.is_valid(&invalid),
+            "{pointer} should be rejected"
+        );
+    }
+    let mut replay = valid.clone();
+    let Some(input) = replay["input"].as_array_mut() else {
+        return Err("input fixture missing".into());
+    };
+    input.extend([
+        json!({"type":"video_read_call","id":"vrc","call_id":"read","execution":"server","file_id":"file-video",
+            "status":"completed","start_seconds":1,"end_seconds":2,"modalities":["frames"],"frames":{"fps":2}}),
+        json!({"type":"video_read_call_output","call_id":"read","execution":"server","status":"completed",
+            "output":{"frames":[{"timestamp_seconds":1,"image_url":"data:image/jpeg;base64,AAAA"}]}}),
+    ]);
+    assert!(validator.is_valid(&replay));
+    for (pointer, value) in [
+        ("/input/1/frames/fps", json!(0)),
+        ("/input/1/status", json!("in_progress")),
+        ("/input/2/output/frames/0/image_url", json!(null)),
+        (
+            "/input/2/output/frames/0/image_url",
+            json!("https://example.invalid/frame.png"),
+        ),
+    ] {
+        let mut invalid = replay.clone();
+        let Some(field) = invalid.pointer_mut(pointer) else {
+            return Err("replay fixture pointer missing".into());
+        };
+        *field = value;
+        assert!(
+            !validator.is_valid(&invalid),
+            "{pointer} should be rejected"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn client_video_schema_covers_default_metadata_and_exclusive_client_sources()
+-> std::result::Result<(), Box<dyn std::error::Error>> {
+    let schema = serde_json::to_value(schemars::schema_for!(responses::ResponsesRequest))?;
+    let validator = jsonschema::validator_for(&schema)?;
+    let valid = serde_json::json!({"model":"fixture","tools":[{"type":"video_read","execution":"client"}],
+        "input":[{"role":"user","content":[{"type":"input_video_reference","execution":"client","video_id":"checkout"}]},
+            {"type":"video_metadata_call_output","call_id":"meta",
+                "output":{"duration_seconds":10,"width":16,"height":16,"source_fps":30,"has_audio":true}}]});
+    assert!(validator.is_valid(&valid));
+    for (pointer, value) in [
+        ("/input/0/content/0/video_id", serde_json::json!("")),
+        ("/input/0/content/0/execution", serde_json::json!("server")),
+        ("/input/1/output/source_fps", serde_json::Value::Null),
+        ("/input/1/output", serde_json::json!("diagnostic")),
+    ] {
+        let mut invalid = valid.clone();
+        let Some(field) = invalid.pointer_mut(pointer) else {
+            return Err("schema fixture missing".into());
+        };
+        *field = value;
+        assert!(!validator.is_valid(&invalid));
+    }
+    Ok(())
+}
+
+#[test]
 fn extra_passthrough_field_is_not_in_schema() -> std::result::Result<(), Box<dyn std::error::Error>>
 {
     let s = serde_json::to_value(schemars::schema_for!(messages::MessagesRequest))?;

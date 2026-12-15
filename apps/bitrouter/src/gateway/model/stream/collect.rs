@@ -3,11 +3,12 @@
 //! Only information carried by `StreamPart` can be retained. The collector does
 //! not reconstruct provider-native fields absent from that representation.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 use futures::{Stream, StreamExt};
 
 use crate::gateway::model::error::ModelError;
+use bitrouter_ai::protocol::responses::video::VideoStreamStage;
 use bitrouter_ai::types::{
     Content, FinishReason, GenerateResult, ReasoningTextKind, StreamPart, set_provider_metadata,
 };
@@ -24,6 +25,10 @@ where
     E: From<ModelError>,
 {
     let mut content = Vec::new();
+    let mut native_ids = HashMap::<String, u64>::new();
+    let mut positions = HashMap::<usize, u64>::new();
+    let mut native_pending = None;
+    let mut videos = BTreeMap::<u64, (usize, bool)>::new();
     let mut tool_indices = HashMap::<String, usize>::new();
     let mut text_block: Option<(String, usize)> = None;
     let mut reasoning_block: Option<(String, usize)> = None;
@@ -47,7 +52,54 @@ where
             )
             .into());
         }
+        let before = content.len();
         match part {
+            StreamPart::ResponsesOutputItemStart { output_index, id } => {
+                if output_index > u32::MAX as u64
+                    || id.is_empty()
+                    || native_ids.get(&id).is_some_and(|old| *old != output_index)
+                    || native_ids
+                        .iter()
+                        .any(|(old_id, index)| old_id != &id && *index == output_index)
+                {
+                    return Err(invalid("contradictory collected native item position").into());
+                }
+                native_ids.insert(id, output_index);
+                native_pending = Some(output_index);
+            }
+            StreamPart::ResponsesVideo {
+                output_index,
+                video,
+                stage,
+            } => {
+                if output_index > u32::MAX as u64 || video.is_reference() || video.id().is_none() {
+                    return Err(invalid("invalid collected video output").into());
+                }
+                if stage == VideoStreamStage::Added {
+                    video.validate_partial().map_err(invalid)?;
+                } else {
+                    video.validate_output().map_err(invalid)?;
+                }
+                let done = stage != VideoStreamStage::Added;
+                if let Some((index, closed)) = videos.get(&output_index).copied() {
+                    let Some(Content::ResponsesVideo { video: old }) = content.get_mut(index)
+                    else {
+                        return Err(
+                            invalid("collected video lost its authoritative payload").into()
+                        );
+                    };
+                    if closed || !done || !old.accepts_completion(&video) {
+                        return Err(invalid("contradictory collected video snapshot").into());
+                    }
+                    *old = video;
+                    videos.insert(output_index, (index, done));
+                } else {
+                    let index = content.len();
+                    content.push(Content::ResponsesVideo { video });
+                    positions.insert(index, output_index);
+                    videos.insert(output_index, (index, done));
+                }
+            }
             StreamPart::ResponsesItem { item } => content.push(Content::ResponsesItem { item }),
             StreamPart::TextStart { id } => {
                 text_block = Some((id, content.len()));
@@ -299,12 +351,32 @@ where
                 }
             }
         }
+        for index in before..content.len() {
+            if let Some(position) = native_pending {
+                positions.entry(index).or_insert(position);
+            }
+        }
     }
     if finish_reason.is_none() {
         return Err(invalid("model stream ended without a terminal part").into());
     }
     for (index, summary) in reasoning_summaries {
         prepend_reasoning_summary(&mut content, index, summary)?;
+    }
+    if !videos.is_empty() {
+        if videos.values().any(|(_, closed)| !closed) || positions.len() != content.len() {
+            return Err(invalid("video stream has incomplete or unpositioned content").into());
+        }
+        let mut indexed: Vec<_> = content.into_iter().enumerate().collect();
+        indexed.sort_by_key(|(index, _)| (positions.get(index).copied(), *index));
+        content = indexed.into_iter().map(|(_, part)| part).collect();
+    }
+    if finish_reason == Some(FinishReason::Stop)
+        && content
+            .iter()
+            .any(|item| matches!(item,Content::ResponsesVideo {video} if video.is_client_call()))
+    {
+        finish_reason = Some(FinishReason::ToolCalls);
     }
     Ok(GenerateResult {
         content,

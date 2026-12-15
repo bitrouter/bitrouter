@@ -30,6 +30,8 @@ async fn every_target_field_and_optional_or_header_distinction_is_bound() -> Res
     let route = selected(&view, "visible", ApiProtocol::ChatCompletions)?;
     let target = first(&route, "visible", ApiProtocol::ChatCompletions).await?;
     assert!(target.registry.is_none());
+    assert!(!target.compatibility.responses.hosted_video);
+    assert!(!target.compatibility.responses.client_video);
     assert!(route.match_candidate(&target).is_ok());
     let mut registry_target = target.clone();
     registry_target.registry = Some(Arc::new(
@@ -75,6 +77,12 @@ async fn every_target_field_and_optional_or_header_distinction_is_bound() -> Res
     reject!(chat_google_extensions, !target.chat_google_extensions);
     let mut compatibility = target.compatibility.clone();
     compatibility.chat_completions.supports_prefix_completion = true;
+    reject!(compatibility, compatibility);
+    let mut compatibility = target.compatibility.clone();
+    compatibility.responses.hosted_video = true;
+    reject!(compatibility, compatibility);
+    let mut compatibility = target.compatibility.clone();
+    compatibility.responses.client_video = true;
     reject!(compatibility, compatibility);
     let reasoning: ReasoningEffortConfig = serde_json::from_value(json!({"levels":["low"]}))?;
     reject!(reasoning_effort, Some(reasoning));
@@ -203,6 +211,14 @@ async fn authenticated_but_corrupt_typed_target_fields_fail_before_execution() -
             "compatibility",
             json!({"chat_completions":{"unknown":true}}),
         ),
+        (
+            "compatibility",
+            json!({"responses":{"hosted_video":"true"}}),
+        ),
+        (
+            "compatibility",
+            json!({"responses":{"client_video":"true"}}),
+        ),
         ("compatibility", json!(null)),
         ("registry", json!(null)),
         ("registry", json!({"auth": {"kind": "none"}})),
@@ -323,6 +339,14 @@ async fn retained_native_compatibility_roundtrips_and_is_bound() -> Result<()> {
         (
             ApiProtocol::Responses,
             json!({"responses":{"stateless":true,"client_tool_search":true}}),
+        ),
+        (
+            ApiProtocol::Responses,
+            json!({"responses":{"hosted_video":true}}),
+        ),
+        (
+            ApiProtocol::Responses,
+            json!({"responses":{"client_video":true}}),
         ),
     ] {
         for executions in [false, true] {

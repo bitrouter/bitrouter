@@ -76,6 +76,52 @@ mod tests {
     }
 
     #[test]
+    fn video_schema_and_config_preserve_opt_in_defaults() -> anyhow::Result<()> {
+        let schema: serde_json::Value = serde_json::from_str(&render()?)?;
+        let responses = &schema["$defs"]["ResponsesCompatibility"];
+        for field in ["hosted_video", "client_video"] {
+            assert_eq!(responses["properties"][field]["type"], "boolean");
+            assert!(
+                responses["required"]
+                    .as_array()
+                    .is_none_or(|fields| !fields.iter().any(|name| name == field))
+            );
+            for (settings, enabled) in [
+                ("{}".to_owned(), false),
+                ("{responses: {}}".to_owned(), false),
+                (format!("{{responses: {{{field}: false}}}}"), false),
+                (format!("{{responses: {{{field}: true}}}}"), true),
+                // The configuration YAML decoder also accepts quoted booleans.
+                (format!("{{responses: {{{field}: 'false'}}}}"), false),
+                (format!("{{responses: {{{field}: 'true'}}}}"), true),
+            ] {
+                let yaml = format!("id: native\ncompatibility: {settings}\n");
+                let model: crate::config::ProviderModel = serde_saphyr::from_str(&yaml)?;
+                let actual = if field == "hosted_video" {
+                    model.compatibility.responses.hosted_video
+                } else {
+                    model.compatibility.responses.client_video
+                };
+                assert_eq!(actual, enabled);
+                let encoded = serde_json::to_value(&model.compatibility)?;
+                assert_eq!(
+                    encoded["responses"].get(field),
+                    enabled.then_some(&serde_json::Value::Bool(true))
+                );
+                let roundtrip: bitrouter_ai::types::ModelCompatibility =
+                    serde_json::from_value(encoded)?;
+                assert_eq!(roundtrip, model.compatibility);
+            }
+            for invalid in ["null", "1", "[]", "{}"] {
+                let yaml =
+                    format!("id: native\ncompatibility: {{responses: {{{field}: {invalid}}}}}");
+                assert!(serde_saphyr::from_str::<crate::config::ProviderModel>(&yaml).is_err());
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
     fn progress_floor_schema_matches_optional_runtime_bounds() -> anyhow::Result<()> {
         let schema: serde_json::Value = serde_json::from_str(&render()?)?;
         let tenancy = &schema["$defs"]["TenancyConfig"];

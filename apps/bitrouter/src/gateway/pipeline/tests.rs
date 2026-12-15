@@ -6234,6 +6234,72 @@ async fn google_continuity_failure_keeps_reported_usage_in_settlement() -> Resul
 }
 
 #[tokio::test]
+async fn native_audio_too_large_stays_parameter_error_in_json_and_sse() -> Result<()> {
+    use crate::gateway::model::protocol::{InboundAdapter, responses::ResponsesAdapter};
+    use wiremock::matchers::{method, path};
+    use wiremock::{Mock, MockServer, ResponseTemplate};
+
+    let payload = serde_json::json!({
+        "code":"audio_too_large","message":"Decoded audio exceeds the limit.","param":"input"
+    });
+    for streamed in [false, true] {
+        let server = MockServer::start().await;
+        let failed = serde_json::json!({
+            "id":"resp-audio-limit","object":"response","model":"test-model",
+            "status":"failed","error":payload,"output":[]
+        });
+        let response = if streamed {
+            ResponseTemplate::new(200)
+                .insert_header("content-type", "text/event-stream")
+                .set_body_string(format!(
+                    "event: response.failed\ndata: {}\n\n",
+                    serde_json::json!({"type":"response.failed","response":failed})
+                ))
+        } else {
+            ResponseTemplate::new(200).set_body_json(failed)
+        };
+        Mock::given(method("POST"))
+            .and(path("/responses"))
+            .respond_with(response)
+            .expect(1)
+            .mount(&server)
+            .await;
+        let mut selected = target("openai");
+        selected.api_base = server.uri();
+        selected.api_protocol = ApiProtocol::Responses;
+        selected.model_constraints.capabilities = vec![Capability::AudioInput];
+        let table = Arc::new(StaticRoutingTable::new());
+        table.insert("test-model", vec![selected]);
+        let pipeline = pipeline_with(table, Arc::new(HttpExecutor::with_defaults()?), |_| {});
+        let prompt = ResponsesAdapter.parse_request(serde_json::json!({
+            "model":"test-model","stream":streamed,
+            "input":[{"role":"user","content":[{
+                "type":"input_audio","audio_url":"data:audio/wav;base64,AAAA"
+            }]}]
+        }))?;
+        let request = PipelineRequest::new("test-model", CallerContext::new("k1", "u1"), prompt);
+        let error = if streamed {
+            let parts = collect_stream(pipeline.execute_stream(request).await?).await;
+            assert!(!parts.iter().any(|part| matches!(
+                part,
+                Ok(StreamPart::Finish { .. } | StreamPart::ResponseCompleted { .. })
+            )));
+            parts.into_iter().find_map(|part| part.err())
+        } else {
+            pipeline.execute(request).await.err()
+        }
+        .ok_or_else(|| BitrouterError::internal("native audio rejection was accepted"))?;
+        assert_eq!(error.status(), 400, "{error:?}");
+        assert_eq!(error.stream_error().code, "audio_too_large");
+        let BitrouterError::UpstreamBadRequest { error } = error else {
+            return Err(BitrouterError::internal("native error payload was lost"));
+        };
+        assert_eq!(error, payload);
+    }
+    Ok(())
+}
+
+#[tokio::test]
 async fn google_signed_parallel_and_sequential_tools_survive_sdk_gateway_cycles() -> Result<()> {
     use crate::gateway::model::protocol::InboundAdapter;
     use crate::gateway::model::protocol::chat_completions::ChatCompletionsAdapter;
@@ -6506,6 +6572,109 @@ async fn provider_file_reference_dispatches_one_target_without_fallback() -> Res
         pipeline.execute(provider_file_request()).await,
         Err(BitrouterError::UpstreamRateLimited { .. })
     ));
+    Ok(())
+}
+
+#[tokio::test]
+async fn responses_audio_reference_does_not_fallback_after_a_provider_failure() -> Result<()> {
+    use bitrouter_protocol::protocol::{InboundAdapter, responses::ResponsesAdapter};
+    let prompt = ResponsesAdapter
+        .parse_request(serde_json::json!({
+            "model":"test-model","input":[{"role":"user","content":[
+                {"type":"input_audio","file_id":"file-recording"}
+            ]}]
+        }))
+        .map_err(|error| BitrouterError::bad_request(error.to_string()))?;
+    let mut input = request();
+    input.inbound_protocol = Some(ApiProtocol::Responses);
+    input.input = crate::gateway::pipeline::types::PipelineInput::Generation(Box::new(prompt));
+    let routes = Arc::new(StaticRoutingTable::new());
+    let mut primary = target("a-provider");
+    primary.api_protocol = ApiProtocol::Responses;
+    primary.model_constraints.capabilities = vec![bitrouter_ai::types::Capability::AudioInput];
+    primary.account_label = Some("primary".into());
+    let mut backup = primary.clone();
+    backup.account_label = Some("backup".into());
+    routes.insert("test-model", vec![primary, backup]);
+    let pipeline = pipeline_with(
+        routes,
+        Arc::new(MockExecutor::new(vec![
+            MockResponse::Error(BitrouterError::UpstreamRateLimited {
+                retry_after: None,
+                detail: None,
+            }),
+            MockResponse::Generate(GenerateResult {
+                content: vec![],
+                usage: None,
+                finish_reason: None,
+                response_id: None,
+                stop_details: None,
+                provider_metadata: Default::default(),
+            }),
+        ])),
+        |_b| {},
+    );
+    let result = pipeline.execute(input).await;
+    assert!(
+        matches!(&result, Err(BitrouterError::UpstreamRateLimited { .. })),
+        "{result:?}"
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn hosted_and_client_video_requests_do_not_fallback_after_dispatch() -> Result<()> {
+    use bitrouter_protocol::protocol::{InboundAdapter, responses::ResponsesAdapter};
+    for mode in ["server", "client"] {
+        let reference = if mode == "server" {
+            serde_json::json!({"type":"input_video_reference","execution":"server","file_id":"file-video"})
+        } else {
+            serde_json::json!({"type":"input_video_reference","execution":"client","video_id":"application-video"})
+        };
+        let prompt = ResponsesAdapter
+        .parse_request(serde_json::json!({"model":"test-model",
+        "tools":[{"type":"video_read","execution":mode}],"input":[{"role":"user","content":[reference]}]}))
+        .map_err(|error| BitrouterError::bad_request(error.to_string()))?;
+        let mut input = request();
+        input.inbound_protocol = Some(ApiProtocol::Responses);
+        input.input = crate::gateway::pipeline::types::PipelineInput::Generation(Box::new(prompt));
+        let routes = Arc::new(StaticRoutingTable::new());
+        let mut primary = target("a-provider");
+        primary.api_protocol = ApiProtocol::Responses;
+        primary.compatibility.responses.hosted_video = mode == "server";
+        primary.compatibility.responses.client_video = mode == "client";
+        primary.model_constraints.capabilities = vec![
+            bitrouter_ai::types::Capability::Tools,
+            bitrouter_ai::types::Capability::VideoInput,
+        ];
+        primary.account_label = Some("primary".into());
+        let mut backup = primary.clone();
+        backup.account_label = Some("backup".into());
+        routes.insert("test-model", vec![primary, backup]);
+        let pipeline = pipeline_with(
+            routes,
+            Arc::new(MockExecutor::new(vec![
+                MockResponse::Error(BitrouterError::UpstreamRateLimited {
+                    retry_after: None,
+                    detail: None,
+                }),
+                MockResponse::Generate(GenerateResult {
+                    content: vec![],
+                    usage: None,
+                    finish_reason: None,
+                    response_id: None,
+                    stop_details: None,
+                    provider_metadata: Default::default(),
+                }),
+            ])),
+            |_builder| {},
+        );
+        let result = pipeline.execute(input).await;
+        assert!(
+            matches!(&result, Err(BitrouterError::UpstreamRateLimited { .. })),
+            "{result:?}"
+        );
+    }
     Ok(())
 }
 

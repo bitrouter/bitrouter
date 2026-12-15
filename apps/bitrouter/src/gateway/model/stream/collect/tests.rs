@@ -12,6 +12,62 @@ fn parts(parts: Vec<StreamPart>) -> impl futures::Stream<Item = Result<StreamPar
 }
 
 #[tokio::test]
+async fn hosted_video_collection_orders_terminal_only_work_and_rejects_dropped_completion()
+-> anyhow::Result<()> {
+    use bitrouter_ai::protocol::responses::video::VideoStreamStage;
+    let video = serde_json::from_value(serde_json::json!({
+        "type":"video_metadata_call","id":"meta","call_id":"call","execution":"server","file_id":"file-video"
+    }))?;
+    let video = StreamPart::ResponsesVideo {
+        output_index: 0,
+        video: Box::new(video),
+        stage: VideoStreamStage::Terminal,
+    };
+    let terminal = StreamPart::ResponseCompleted {
+        id: "response".into(),
+        source_protocol: ApiProtocol::Responses,
+        status: "completed".into(),
+        usage: None,
+        finish_reason: None,
+        incomplete_details: None,
+        response_output_commitment: None,
+    };
+    let text = vec![
+        StreamPart::ResponsesOutputItemStart {
+            output_index: 1,
+            id: "text".into(),
+        },
+        StreamPart::TextStart { id: "text".into() },
+        StreamPart::TextDelta {
+            text: "answer".into(),
+        },
+        StreamPart::TextEnd { id: "text".into() },
+    ];
+    let mut source = text.clone();
+    source.extend([video.clone(), terminal.clone()]);
+    let result = collect_generate(parts(source)).await?;
+    assert!(matches!(&result.content[0], Content::ResponsesVideo { .. }));
+    assert!(matches!(&result.content[1],Content::Text {text,..} if text=="answer"));
+    let StreamPart::ResponsesVideo {
+        output_index,
+        video,
+        ..
+    } = video
+    else {
+        return Err(anyhow::anyhow!("video fixture missing"));
+    };
+    let mut source = vec![StreamPart::ResponsesVideo {
+        output_index,
+        video,
+        stage: VideoStreamStage::Added,
+    }];
+    source.extend(text);
+    source.push(terminal);
+    assert!(collect_generate(parts(source)).await.is_err());
+    Ok(())
+}
+
+#[tokio::test]
 async fn keeps_block_boundaries_and_interleaved_tool_identity() -> Result<()> {
     let metadata =
         ProviderMetadata::from([("openai".into(), json!({"itemId":"item_a","type":"custom"}))]);

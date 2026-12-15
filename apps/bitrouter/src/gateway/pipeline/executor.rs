@@ -1751,7 +1751,7 @@ impl Executor for HttpExecutor {
         })?;
         receipt::json(&mut tenant_attempt, &target.api_protocol, &json)?;
         let native_error = match target.api_protocol {
-            ApiProtocol::Responses if tenant_attempt.is_some() => {
+            ApiProtocol::Responses => {
                 bitrouter_protocol::protocol::responses::failed_terminal(&json)
                     .map(|(failure, _)| crate::gateway::model::error::ModelError::from(failure))
             }
@@ -1777,7 +1777,9 @@ impl Executor for HttpExecutor {
             use crate::gateway::model::error::ModelError;
             let terminal = matches!(
                 failure,
-                ModelError::Provider { .. } | ModelError::PolicyViolation { .. }
+                ModelError::Provider { .. }
+                    | ModelError::ProviderBadRequest { .. }
+                    | ModelError::PolicyViolation { .. }
             );
             if matches!(failure, ModelError::InvalidUsage { .. }) {
                 receipt::invalid_usage(&mut tenant_attempt)?;
@@ -3222,6 +3224,7 @@ fn classify_stream_decoder_error(
 ) -> BitrouterError {
     match BitrouterError::from(error) {
         error @ (BitrouterError::UpstreamPolicyViolation { .. }
+        | BitrouterError::UpstreamBadRequest { .. }
         | BitrouterError::Upstream { .. }
         | BitrouterError::UpstreamInvalidUsage { .. }
         | BitrouterError::UpstreamInvalidResponse { .. }) => error,
