@@ -169,7 +169,11 @@ async fn rich_requests_route_by_shared_semantics_across_protocols_and_private_hi
             left, right,
             "private hints must not alter semantic inference"
         );
-        assert_eq!(left["questions"].as_object().context("questions")?.len(), 3);
+        assert_eq!(left["questions"].as_array().context("questions")?.len(), 3);
+        assert!(left.get("state").is_none());
+        assert!(left["input"][0]["content"][0]["data"]["routing"].is_object());
+        assert_eq!(pair[0].url.path(), "/v1/decisions");
+        assert_eq!(pair[1].url.path(), "/v1/decisions");
     }
     Ok(())
 }

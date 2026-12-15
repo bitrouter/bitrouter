@@ -182,6 +182,14 @@ fn parse_native_input(
     bytes: &[u8],
 ) -> Result<crate::gateway::pipeline::types::PipelineInput, Failure> {
     let invalid = || Failure::from(ErrorCode::InvalidRequest);
+    if *protocol == bitrouter_ai::types::ApiProtocol::Decisions {
+        let text = std::str::from_utf8(bytes).map_err(|_| invalid())?;
+        return crate::gateway::model::protocol::decisions::DecisionsCodec::parse_request_json(
+            text,
+        )
+        .map(crate::gateway::pipeline::types::PipelineInput::Decisions)
+        .map_err(|_| invalid());
+    }
     let body = serde_json::from_slice(bytes).map_err(|_| invalid())?;
     crate::gateway::http::parse_input(protocol, body).map_err(|_| invalid())
 }

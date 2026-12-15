@@ -1,15 +1,12 @@
 use super::*;
 use crate::gateway::model::decision::DecisionExecutor;
 use crate::gateway::model::decision::DecisionRuntime;
-use crate::gateway::model::decision::types::Answer;
 use crate::gateway::model::decision::types::DecisionError;
-use crate::gateway::model::decision::types::DecisionRequest;
-use crate::gateway::model::decision::types::DecisionResponse;
-use crate::gateway::model::decision::types::DecisionUsage;
-use crate::gateway::model::decision::types::Question;
+use crate::gateway::model::protocol::decisions::DecisionsCodec;
 use crate::gateway::routing::assessment;
 use crate::gateway::routing::preparation::Prepared;
 use crate::gateway::routing::preparation::Receipt;
+use bitrouter_ai::decisions::{DecisionRequest, DecisionResult};
 use bitrouter_ai::policy::NextStep;
 use tokio::sync::Mutex;
 use tokio_util::sync::CancellationToken;
@@ -23,39 +20,18 @@ impl DecisionExecutor for SemanticFixture {
         &self,
         request: &DecisionRequest,
         _: &CancellationToken,
-    ) -> std::result::Result<DecisionResponse, DecisionError> {
-        self.0.lock().await.push(request.state.clone());
-        let mut answers = std::collections::BTreeMap::new();
-        for (id, question) in &request.questions {
-            let Question::Choice { criteria, .. } = question else {
-                return Err(DecisionError::invalid_request("unexpected fixture rubric"));
-            };
-            let label = match id.as_str() {
-                assessment::TASK => "code:debugging",
-                assessment::ROLE => "verify",
-                assessment::PROGRESS => "recovering",
-                _ => "unknown",
-            };
-            answers.insert(
-                id.clone(),
-                Answer::Choice {
-                    choice: label.into(),
-                    confidence: 0.99,
-                    probabilities: criteria
-                        .keys()
-                        .map(|key| (key.clone(), if key == label { 1.0 } else { 0.0 }))
-                        .collect(),
-                },
-            );
-        }
-        Ok(DecisionResponse {
-            model: "fixture-semantic-1".into(),
-            answers,
-            usage: DecisionUsage {
-                input_tokens: 20,
-                output_tokens: 3,
-            },
-        })
+    ) -> std::result::Result<DecisionResult, DecisionError> {
+        let body = serde_json::to_value(request)
+            .map_err(|_| DecisionError::invalid_request("fixture request"))?;
+        self.0.lock().await.push(body["input"].clone());
+        DecisionsCodec::parse_response(
+            crate::tests::decision::response_body(
+                &body,
+                ("code:debugging", "verify", "recovering"),
+            ),
+            request,
+        )
+        .map_err(|_| DecisionError::invalid_request("fixture response"))
     }
 }
 

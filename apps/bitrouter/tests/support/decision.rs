@@ -15,31 +15,43 @@ pub fn pin_classifier(source: &mut Document) {
     }
 }
 
+pub fn response_body(body: &Value, labels: (&str, &str, &str)) -> Value {
+    let (task, role, progress) = labels;
+    let answers: Vec<Value> = body["questions"].as_array().into_iter().flatten().map(|question| {
+        let label = match question["name"].as_str() {
+            Some("routing_task_family") => task,
+            Some("routing_next_role") => role,
+            Some("routing_progress") => progress,
+            _ => "unknown",
+        };
+        let probabilities: Vec<Value> = question["choices"].as_array().into_iter().flatten().map(|choice| {
+            json!({"value":choice["value"],"probability":if choice["value"] == label {1.0} else {0.0}})
+        }).collect();
+        json!({"type":"choice","name":question["name"],"choice":label,"confidence":1.0,"probabilities":probabilities})
+    }).collect();
+    json!({"model":"fixture-v1","answers":answers,"usage":{
+        "input_tokens":10,"output_tokens":0,"total_tokens":10,
+        "input_tokens_details":{"cached_tokens":0,"cache_write_tokens":0},
+        "output_tokens_details":{"reasoning_tokens":0}
+    }})
+}
+
 pub async fn attach(
     config: &mut Config,
     labels: fn(&Value) -> (&str, &str, &str),
 ) -> anyhow::Result<MockServer> {
     let backend = MockServer::start().await;
-    Mock::given(method("POST")).and(path("/v1/systemone"))
+    Mock::given(method("POST"))
+        .and(path("/v1/decisions"))
         .respond_with(move |request: &Request| {
-            let Ok(body) = serde_json::from_slice::<Value>(&request.body) else { return ResponseTemplate::new(400); };
-            let (task, role, progress) = labels(&body["state"]["routing"]);
-            let mut answers = serde_json::Map::new();
-            if let Some(questions) = body["questions"].as_object() {
-                for (id, question) in questions {
-                    let label = match id.as_str() {
-                        "routing_task_family" => task,
-                        "routing_next_role" => role,
-                        "routing_progress" => progress,
-                        _ => "full",
-                    };
-                    let Some(criteria) = question["criteria"].as_object() else { return ResponseTemplate::new(400); };
-                    let probabilities: serde_json::Map<_, _> = criteria.keys().map(|key| (key.clone(), json!(if key == label { 1.0 } else { 0.0 }))).collect();
-                    answers.insert(id.clone(), json!({"type":"choice", "choice":label, "confidence":1.0, "probabilities":probabilities}));
-                }
-            }
-            ResponseTemplate::new(200).set_body_json(json!({"model":"fixture-v1", "answers": answers, "usage":{"input_tokens":10,"output_tokens":3}}))
-        }).mount(&backend).await;
+            let Ok(body) = serde_json::from_slice::<Value>(&request.body) else {
+                return ResponseTemplate::new(400);
+            };
+            let labels = labels(&body["input"][0]["content"][0]["data"]["routing"]);
+            ResponseTemplate::new(200).set_body_json(response_body(&body, labels))
+        })
+        .mount(&backend)
+        .await;
     // The local fixture accepts the host account name as an opaque credential.
     let key_env = if std::env::var("USER").is_ok() {
         "USER"
@@ -51,7 +63,7 @@ pub async fn attach(
         "local fixture needs an account name"
     );
     config.decision_model = Some(serde_json::from_value::<DecisionModelConfig>(
-        json!({"model":"fixture", "base_url":backend.uri(), "api_key_env":key_env}),
+        json!({"model":"fixture", "base_url":format!("{}/v1",backend.uri()), "api_key_env":key_env}),
     )?);
     Ok(backend)
 }

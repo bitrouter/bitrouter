@@ -28,10 +28,27 @@ context. Tool-bearing requests use the source's explicit tool-safe tier rules.
 
 Classified routes use typed `RouteClass` keys in `task-family|next-step|risk`
 form and require the exact `classifier_digest` for the configured classifier. Missing or low-confidence
-classifications abstain to the default. Configure `decision_model.model` and
-its credential environment variable to use the TypeSafe protocol adapter;
-other backends require a compatible adapter. A URL alone does not translate
-protocols. Changing backend configuration requires restart.
+classifications abstain to the default. The optional classifier uses the same
+OpenAI Decisions wire as the public API:
+
+```yaml
+decision_model:
+  model: gpt-6-luna
+  base_url: https://api.openai.com/v1
+  api_key_env: OPENAI_API_KEY
+```
+
+Omit both connection fields to use the OpenAI pair shown. To override either,
+explicitly set both `base_url` and `api_key_env`, even when one equals its default.
+Partial bindings fail at startup before reading a credential or dispatching.
+A custom base must include its API prefix and implement the Decisions contract;
+the executor appends `/decisions`. Internal classifier calls disable redirects
+and HTTP-client retries, including HTTP/2 protocol nacks.
+System One/TypeSafe is retired. Replace old model, endpoint
+and credential settings explicitly; a URL alone does not translate protocols.
+The classifier rubric commitment is now version 2. Policies pinning the prior
+digest need an explicit source update and activation. Changing backend
+configuration requires restart.
 
 Router bindings select literal policy names. Different names in one source
 are independent policies.

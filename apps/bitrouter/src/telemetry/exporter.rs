@@ -1209,8 +1209,15 @@ impl ObserveHook for OtelExporter {
                         .safety_identifier
                         .as_ref()
                         .and_then(|value| value.as_deref());
-                    let input =
-                        serde_json::json!({"input": request.input, "questions": request.questions});
+                    #[derive(serde::Serialize)]
+                    struct InputCapture<'a> {
+                        input: &'a bitrouter_ai::decisions::DecisionInput,
+                        questions: &'a [bitrouter_ai::decisions::DecisionQuestion],
+                    }
+                    let input = InputCapture {
+                        input: &request.input,
+                        questions: &request.questions,
+                    };
                     if let Some(json) = captured_decision_content_json(&input, safety_identifier) {
                         span.set_attribute(KeyValue::new(
                             "bitrouter.decisions.input",
@@ -1550,35 +1557,39 @@ fn captured_content_json<T: serde::Serialize + ?Sized>(
     serde_json::to_string(&value).ok()
 }
 
+#[cfg(test)]
+#[test]
+fn captured_decision_json_preserves_exact_evidence_and_redaction() -> anyhow::Result<()> {
+    let data = bitrouter_ai::decisions::json::JsonData::from_json(
+        r#"{
+        "safety_identifier":"opaque-native-id",
+        "echo":"opaque-native-id",
+        "id":18446744073709551617,
+        "huge":1e400
+    }"#,
+    )?;
+    let captured = captured_decision_content_json(&data, Some("opaque-native-id"))
+        .ok_or_else(|| anyhow::anyhow!("native capture omitted"))?;
+    assert!(captured.contains("18446744073709551617"));
+    assert!(captured.contains("1e400") || captured.contains("1e+400"));
+    assert!(!captured.contains("opaque-native-id"));
+    assert!(!captured.contains("\"safety_identifier\""));
+    Ok(())
+}
+
 fn captured_decision_content_json<T: serde::Serialize + ?Sized>(
     content: &T,
     safety_identifier: Option<&str>,
 ) -> Option<String> {
-    fn omit_identifiers(value: &mut serde_json::Value) {
-        match value {
-            serde_json::Value::Object(fields) => {
-                fields.remove("safety_identifier");
-                for value in fields.values_mut() {
-                    omit_identifiers(value);
-                }
-            }
-            serde_json::Value::Array(values) => {
-                for value in values {
-                    omit_identifiers(value);
-                }
-            }
-            _ => {}
-        }
-    }
-
-    let mut value = serde_json::to_value(content).ok()?;
-    omit_identifiers(&mut value);
+    let raw = serde_json::value::to_raw_value(content).ok()?;
     let mut redactor = crate::gateway::model::diagnostics::DiagnosticRedactor::default();
     if let Some(identifier) = safety_identifier {
         redactor.add_replacement(identifier.to_owned(), "[redacted safety identifier]".into());
     }
-    redactor.scrub_value(&mut value);
-    serde_json::to_string(&value).ok()
+    bitrouter_ai::decisions::json::redact_json(&raw, "safety_identifier", |text| {
+        redactor.scrub_text(text)
+    })
+    .ok()
 }
 
 #[cfg(test)]

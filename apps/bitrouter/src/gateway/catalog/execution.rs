@@ -595,6 +595,27 @@ mod tests {
     }
 
     #[test]
+    fn retired_decision_wires_remain_metadata_and_never_become_routes() -> anyhow::Result<()> {
+        for profile in [None, Some("vllm_systemone_v1"), Some("noulxp_http_v1")] {
+            let mut raw = super::super::tests::document("legacy-decision");
+            let mut interface =
+                json!({"protocol":"systemone","operation":"decisions","question_types":["choice"]});
+            if let Some(profile) = profile {
+                interface["protocol_profile"] = json!(profile);
+            }
+            assert!(!supported(&interface, &ReaderPolicy::default()));
+            raw["data"]["providers"][0]["models"][0]["interfaces"] = json!([interface]);
+            let config = config(raw)?;
+            let prefs = RoutingPrefs {
+                operation: ModelOperation::Decisions,
+                ..Default::default()
+            };
+            assert!(resolve_route_chain(&config, "org/model", &prefs).is_err());
+        }
+        Ok(())
+    }
+
+    #[test]
     fn decision_requirements_select_another_native_offer_with_the_same_canonical_id()
     -> anyhow::Result<()> {
         let mut raw = super::super::tests::document("a-predicate");
@@ -787,9 +808,10 @@ mod tests {
             },
         )?
         .remove(0);
-        let mut request: bitrouter_ai::decisions::DecisionRequest = serde_json::from_value(
-            json!({"model":"org/model","input":"evidence","questions":[{"type":"predicate","instructions":"is valid?"}]}),
-        )?;
+        let mut request: bitrouter_ai::decisions::DecisionRequest =
+            bitrouter_registry::json::project(
+                &json!({"model":"org/model","input":"evidence","questions":[{"type":"predicate","instructions":"is valid?"}]}),
+            )?;
         validate_decisions(&target, &request)?;
         request.input = serde_json::from_value(
             json!([{"role":"user","content":[{"type":"input_image","image_url":"data:image/png;base64,AAAA"}]}]),

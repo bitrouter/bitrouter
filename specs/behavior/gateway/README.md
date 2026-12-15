@@ -36,6 +36,79 @@ See [client video](file-inputs.md#native-client-responses-video) and
 [hosted video](file-inputs.md#native-hosted-responses-video)
 for the exact grammar, limits, replay and file-affinity obligations.
 
+### Native Decisions
+
+The gateway and internal `decision_model` classifier use only the
+[OpenAI Decisions contract](https://developers.openai.com/api/reference/resources/decisions/methods/create).
+System One/TypeSafe execution and its `state`/ID-keyed question wire are retired;
+there is no `/v1/systemone` ingress or implicit translation. Existing ordinary
+text and base64 image Decisions requests remain compatible. Unknown request fields
+are rejected before dispatch; additive response fields retain their bounded
+same-wire behavior.
+
+`input` accepts text or ordered user, developer, system and assistant messages,
+function/custom tool calls and matching outputs. System messages retain their
+native role (the provider treats them as developer messages). Developer/system
+content is input text only; assistant content is output text or refusal, with
+optional `commentary`/`final_answer` phase. User content accepts input text,
+images and `input_json`. Tool outputs accept text/images and must follow a call
+of the same kind with the matching `call_id`; duplicate calls/outputs fail.
+Historical tools are evidence, never executed or granted authority.
+
+Questions are an ordered array of 1–400 predicate, choice or score objects.
+Instructions accept text or 1–16,384 text/image/JSON parts; choices have 2–255
+distinct typed values, and score rubrics have 2–10 ordered levels. A string and
+boolean with the same spelling remain distinct. Answers preserve order, names,
+refusals, probabilities, confidence and raw validated usage.
+
+Images accept inline base64 data URLs or HTTP(S) URLs; the gateway passes URLs to
+the provider without fetching them. The combined input/question image budget
+is 128. JSON evidence must be an object or an array of objects, with at most
+32 container levels, 10,000 values and 256 KiB compact UTF-8 JSON per part.
+JSON numbers retain arbitrary precision from initial HTTP parsing through
+forwarding and request-check evidence; distinct large integers or precise
+decimals must not collapse through an intermediate binary64 representation.
+Evidence uses an immutable validated `JsonData` document and raw JSON wire
+serialization, without enabling arbitrary-precision features on ordinary JSON.
+SDK callers must decode the original JSON into `DecisionRequest`, or construct
+`JsonData` from JSON text; an already rounded ordinary `Value` cannot be repaired.
+Authentication body-shaping receives an opaque JSON-data projection and cannot
+change evidence or questions. The final exact bytes are installed before
+authentication and tenant attempt binding, so signatures and receipts cover
+the actual native request.
+Input admits at most 131,072 items and content arrays at most 16,384 parts.
+The gateway's existing 16 MiB Decisions HTTP request ceiling still applies.
+Files, audio, item references, streaming and server-managed continuation
+remain unsupported.
+
+`prompt_cache_key`, nullable `prompt_cache_options` (`mode: implicit|explicit`,
+`ttl: 30m`) and nullable explicit `prompt_cache_breakpoint` on shared input
+text/images are preserved. Question parts cannot mark cache boundaries.
+All JSON evidence, tool arguments/input/output, assistant text/refusals and
+question instructions participate in request-check text and size estimates;
+image URLs, cache identities and `safety_identifier` do not become check text.
+Cache controls do not bypass existing conservative cache-pricing admission.
+Native response fields do not consume the 64 KiB additive-field budget:
+empty extension projections contribute zero bytes, regardless of batch size.
+Every native usage counter must be an integer in 0–2,147,483,647 and satisfy
+the existing total/subset relationships before it becomes billing evidence.
+Malformed counters are unknown usage even when other response fields fail.
+
+For internal routing assessment, omitting both `decision_model.base_url` and
+`api_key_env` selects the bound pair `https://api.openai.com/v1` (including the
+API prefix) and `OPENAI_API_KEY`. Any override must set both fields, including
+when one equals its default. Null is treated as unset. Partial bindings fail at
+startup before credential lookup or network dispatch, so a legacy endpoint
+cannot silently inherit an OpenAI key or vice versa. Set `model: gpt-6-luna`
+for OpenAI. Existing TypeSafe connection settings must be replaced, not pointed
+at the old endpoint. The internal classifier disables redirects and HTTP-client
+retries, including protocol-level negative acknowledgements. The classifier uses
+the same native DTO and codec as public Decisions, with JSON evidence and named
+choice questions. Its rubric commitment advances to version 2; policies pinning
+the prior classifier digest require an explicit source update and activation.
+Changes require restart. Rollback requires the old binary and its matching
+configuration/policy; no runtime protocol fallback is provided.
+
 ### Explicit Chat prefix completion
 
 An ordinary `/v1/chat/completions` request may explicitly set `prefix: true`

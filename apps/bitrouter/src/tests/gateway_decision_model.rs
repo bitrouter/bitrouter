@@ -1,12 +1,12 @@
-//! TypeSafe wire and failure contract; no live provider calls or quality claims.
+//! Native Decisions wire and failure contract; no live provider quality claims.
 
 use std::time::Duration;
 
 use crate::gateway::model::decision::DecisionExecutor;
+use crate::gateway::model::decision::openai::OpenAiExecutor;
 use crate::gateway::model::decision::types::DecisionFailure;
-use crate::gateway::model::decision::types::DecisionRequest;
-use crate::gateway::model::decision::types::DecisionResponse;
-use crate::gateway::model::decision::typesafe::TypeSafeExecutor;
+use crate::gateway::model::protocol::decisions::DecisionsCodec;
+use bitrouter_ai::decisions::DecisionRequest;
 use serde_json::{Value, json};
 use tokio_util::sync::CancellationToken;
 use wiremock::matchers::{body_json, header, method, path};
@@ -14,30 +14,33 @@ use wiremock::{Mock, MockServer, ResponseTemplate};
 
 fn request() -> Result<DecisionRequest, serde_json::Error> {
     serde_json::from_value(json!({
-        "model": "jev-latest",
-        "state": {"task": "Repair auth", "block": "Login rejects expired sessions"},
-        "questions": {
-            "relevance": {"type": "noul", "instructions": "Does block help task?"},
-            "representation": {"type": "choice", "instructions": "Select a representation for block in task",
-                "criteria": {"full": "Exact details matter", "hide": "Unrelated to task"}},
-            "sufficiency": {"type": "score", "instructions": "Rate block's coverage of task",
-                "criteria": ["Insufficient", "Partial", "Complete"]}
-        }
+        "model": "gpt-6-luna",
+        "input": [{"role":"user","content":[{"type":"input_json","data":{
+            "task": "Repair auth", "block": "Login rejects expired sessions"}}]}],
+        "questions": [
+            {"name":"relevance","type": "predicate", "instructions": "Does block help task?"},
+            {"name":"representation","type": "choice", "instructions": "Select a representation for block in task",
+                "choices": [{"value":"full","description":"Exact details matter"},{"value":"hide","description":"Unrelated to task"}]},
+            {"name":"sufficiency","type": "score", "instructions": "Rate block's coverage of task",
+                "levels": [{"label":"Insufficient"},{"label":"Partial"},{"label":"Complete"}]}
+        ]
     }))
 }
 
 fn response() -> Value {
     json!({
-        "model": "jev-1.13",
-        "answers": {
-            "relevance": {"type": "noul", "noul": 0.95},
-            "representation": {"type": "choice", "choice": "full", "confidence": 0.9,
-                "probabilities": {"full": 0.95, "hide": 0.05}},
-            "sufficiency": {"type": "score", "score": 1.7, "confidence": 0.8,
-                "legend": {"0": "Insufficient", "1": "Partial", "2": "Complete"},
-                "probabilities": {"0": 0.1, "1": 0.1, "2": 0.8}}
-        },
-        "usage": {"input_tokens": 120, "output_tokens": 12}
+        "model": "gpt-6-luna-resolved",
+        "answers": [
+            {"name":"relevance","type": "predicate", "probability": 0.95},
+            {"name":"representation","type": "choice", "choice": "full", "confidence": 0.9,
+                "probabilities": [{"value":"full","probability":0.95},{"value":"hide","probability":0.05}]},
+            {"name":"sufficiency","type": "score", "score": 1.7, "confidence": 0.8,
+                "probabilities": [{"value":0,"label":"Insufficient","probability":0.1},
+                    {"value":1,"label":"Partial","probability":0.1},{"value":2,"label":"Complete","probability":0.8}]}
+        ],
+        "usage": {"input_tokens": 120, "output_tokens": 0,"total_tokens":120,
+            "input_tokens_details":{"cached_tokens":0,"cache_write_tokens":0},
+            "output_tokens_details":{"reasoning_tokens":0}}
     })
 }
 
@@ -45,9 +48,9 @@ fn executor(
     server: &MockServer,
     timeout: Duration,
     bytes: usize,
-) -> Result<TypeSafeExecutor, Box<dyn std::error::Error>> {
-    Ok(TypeSafeExecutor::new(
-        &server.uri(),
+) -> Result<OpenAiExecutor, Box<dyn std::error::Error>> {
+    Ok(OpenAiExecutor::new(
+        &format!("{}/v1", server.uri()),
         "fixture-token",
         timeout,
         bytes,
@@ -55,12 +58,12 @@ fn executor(
 }
 
 #[tokio::test]
-async fn mixed_primitives_use_systemone_and_accept_resolved_model()
+async fn mixed_primitives_use_decisions_and_accept_resolved_model()
 -> Result<(), Box<dyn std::error::Error>> {
     let server = MockServer::start().await;
     let request = request()?;
     Mock::given(method("POST"))
-        .and(path("/v1/systemone"))
+        .and(path("/v1/decisions"))
         .and(header("authorization", "Bearer fixture-token"))
         .and(body_json(serde_json::to_value(&request)?))
         .respond_with(ResponseTemplate::new(200).set_body_json(response()))
@@ -70,8 +73,8 @@ async fn mixed_primitives_use_systemone_and_accept_resolved_model()
     let result = executor(&server, Duration::from_secs(10), 8192)?
         .execute(&request, &CancellationToken::new())
         .await?;
-    assert_eq!(result.model, "jev-1.13");
-    assert_eq!(result.usage.input_tokens, 120);
+    assert_eq!(result.model, "gpt-6-luna-resolved");
+    assert_eq!(result.usage.prompt_tokens, 120);
     Ok(())
 }
 
@@ -80,35 +83,39 @@ fn rejects_malformed_answers_and_retains_usage() -> Result<(), Box<dyn std::erro
     let request = request()?;
     let mut invalid = Vec::new();
     let mut value = response();
-    value["answers"]["relevance"]["noul"] = json!(1.01);
+    value["answers"][0]["probability"] = json!(1.01);
     invalid.push(value);
     let mut value = response();
-    value["answers"]["representation"]["choice"] = json!("hide");
+    value["answers"][1]["choice"] = json!("absent");
     invalid.push(value);
     let mut value = response();
-    value["answers"]["representation"]["probabilities"]["injected"] = json!(0.0);
+    value["answers"][1]["probabilities"][0]["value"] = json!("injected");
     invalid.push(value);
     let mut value = response();
-    value["answers"]["sufficiency"]["score"] = json!(2.0);
+    value["answers"][2]["score"] = json!(2.0);
     invalid.push(value);
     let mut value = response();
-    value["answers"]["sufficiency"]["legend"]["1"] = json!("Changed rubric");
+    value["answers"][2]["probabilities"][1]["label"] = json!("Changed rubric");
     invalid.push(value);
     let mut value = response();
-    value["answers"]["extra"] = json!({"type": "noul", "noul": 1.0});
+    value["answers"]
+        .as_array_mut()
+        .ok_or("answers")?
+        .push(json!({"name":"extra","type": "predicate", "probability": 1.0}));
     invalid.push(value);
     let mut value = response();
-    value["answers"]["relevance"] = json!({"type": "choice", "choice": "yes", "confidence": 1.0,
-        "probabilities": {"yes": 1.0}});
+    value["answers"][0] = json!({"name":"relevance","type": "choice", "choice": "yes", "confidence": 1.0,
+        "probabilities": [{"value":"yes","probability":1.0}]});
     invalid.push(value);
     for value in invalid {
-        let decoded: DecisionResponse = serde_json::from_value(value)?;
-        let Err(error) = decoded.validate(&request) else {
+        let Err(error) = DecisionsCodec::parse_response(value, &request) else {
             return Err("invalid response was accepted".into());
         };
-        assert_eq!(error.kind, DecisionFailure::InvalidResponse);
-        assert_eq!(error.usage.map(|usage| usage.input_tokens), Some(120));
-        assert!(error.may_have_run);
+        assert_eq!(
+            error.decision_usage().map(|usage| usage.prompt_tokens),
+            Some(120)
+        );
+        assert!(error.is_completed_decision_failure());
     }
     Ok(())
 }
@@ -118,11 +125,10 @@ async fn malformed_response_and_http_failure_do_not_retry() -> Result<(), Box<dy
 {
     for status in [200, 429] {
         let server = MockServer::start().await;
+        let mut body = response();
+        body["answers"] = json!({"malformed": {"secret": "never log this"}});
         Mock::given(method("POST"))
-            .respond_with(ResponseTemplate::new(status).set_body_json(json!({
-                "model": "jev-latest", "answers": {"malformed": {"secret": "never log this"}},
-                "usage": {"input_tokens": 17, "output_tokens": 3}
-            })))
+            .respond_with(ResponseTemplate::new(status).set_body_json(body))
             .expect(1)
             .mount(&server)
             .await;
@@ -132,7 +138,7 @@ async fn malformed_response_and_http_failure_do_not_retry() -> Result<(), Box<dy
         let Err(error) = result else {
             return Err("malformed response was accepted".into());
         };
-        assert_eq!(error.usage.map(|usage| usage.input_tokens), Some(17));
+        assert_eq!(error.usage.map(|usage| usage.input_tokens), Some(120));
         assert!(!error.to_string().contains("never log"));
         assert_eq!(
             error.kind,
@@ -188,6 +194,41 @@ async fn cancellation_timeout_and_response_limits_preserve_unknown_usage()
     };
     assert_eq!(large.kind, DecisionFailure::ResponseTooLarge);
     assert!(large.may_have_run);
+    Ok(())
+}
+
+#[tokio::test]
+async fn partial_decision_connection_is_rejected_at_startup_before_dispatch()
+-> Result<(), Box<dyn std::error::Error>> {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .respond_with(ResponseTemplate::new(200))
+        .expect(0)
+        .mount(&server)
+        .await;
+    for connection in [
+        json!({"model":"fixture","base_url":server.uri()}),
+        json!({"model":"fixture","api_key_env":"USER"}),
+    ] {
+        // Bypass parsed-config validation deliberately: host assembly must also
+        // reject a partially bound programmatic config before reading any key.
+        let mut config = crate::config::parse_with(
+            "inherit_defaults: false\nserver:\n  skip_auth: true\ndatabase:\n  url: 'sqlite::memory:'\n",
+            |_| None,
+        )?;
+        config.decision_model = Some(serde_json::from_value(connection)?);
+        let error = crate::assemble::build_app_with_path(&config, None)
+            .await
+            .err()
+            .ok_or("partial connection started")?;
+        assert!(format!("{error:#}").contains("must be set together"));
+    }
+    assert!(
+        server
+            .received_requests()
+            .await
+            .is_some_and(|requests| requests.is_empty())
+    );
     Ok(())
 }
 

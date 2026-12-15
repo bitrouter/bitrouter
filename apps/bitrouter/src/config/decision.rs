@@ -11,14 +11,15 @@ use crate::gateway::error::Result;
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct DecisionModelConfig {
-    /// Decision model name or alias from TypeSafe's authenticated model list.
+    /// Native Decisions model name, currently `gpt-6-luna` on OpenAI.
     pub model: String,
-    /// TypeSafe API root; a compatible local endpoint can be used for testing.
-    #[serde(default = "default_base_url")]
-    pub base_url: String,
-    /// Environment variable containing the API credential.
-    #[serde(default = "default_key_env")]
-    pub api_key_env: String,
+    /// Decisions API base including its prefix. Set together with `api_key_env`;
+    /// omitting both selects `https://api.openai.com/v1` and `OPENAI_API_KEY`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub base_url: Option<String>,
+    /// Credential environment variable, explicitly bound to `base_url`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub api_key_env: Option<String>,
     /// Whole-attempt timeout, including reading and validating the response.
     #[serde(default = "default_timeout_ms")]
     pub timeout_ms: u64,
@@ -34,10 +35,23 @@ pub struct DecisionModelConfig {
 }
 
 impl DecisionModelConfig {
+    /// Resolve one endpoint–credential binding without reading any credential.
+    /// A partial override is ambiguous during migration and must never dispatch.
+    pub fn connection(&self) -> Result<(&str, &str)> {
+        match (&self.base_url, &self.api_key_env) {
+            (None, None) => Ok(("https://api.openai.com/v1", "OPENAI_API_KEY")),
+            (Some(base_url), Some(api_key_env)) => Ok((base_url, api_key_env)),
+            _ => Err(BitrouterError::bad_request(
+                "decision_model.base_url and decision_model.api_key_env must be set together",
+            )),
+        }
+    }
+
     /// Validate without looking up credentials or making network requests.
     pub fn validate(&self) -> Result<()> {
+        let (base_url, api_key_env) = self.connection()?;
         if self.model.trim().is_empty()
-            || self.api_key_env.trim().is_empty()
+            || api_key_env.trim().is_empty()
             || self.timeout_ms == 0
             || self.max_response_bytes == 0
         {
@@ -45,7 +59,7 @@ impl DecisionModelConfig {
                 "invalid decision_model connection settings",
             ));
         }
-        let endpoint = url::Url::parse(&self.base_url)
+        let endpoint = url::Url::parse(base_url)
             .map_err(|_| BitrouterError::bad_request("invalid decision_model.base_url"))?;
         if !matches!(endpoint.scheme(), "http" | "https")
             || endpoint.host_str().is_none()
@@ -68,12 +82,6 @@ impl DecisionModelConfig {
     }
 }
 
-fn default_base_url() -> String {
-    "https://api.typesafe.ai".into()
-}
-fn default_key_env() -> String {
-    "TYPESAFE_API_KEY".into()
-}
 fn default_timeout_ms() -> u64 {
     30_000
 }
