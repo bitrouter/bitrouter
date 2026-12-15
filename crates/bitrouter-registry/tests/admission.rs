@@ -218,10 +218,6 @@ fn identities_profiles_effort_and_prices_are_checked_without_panics() {
             json!([{"provider_model_id":"a","status":"active","interfaces":[{"protocol":"decisions","operation":"decisions"},{"protocol":"decisions","operation":"decisions","protocol_profile":"default"}]}]),
         ),
         (
-            "missing-systemone-profile",
-            json!([{"provider_model_id":"a","status":"active","interfaces":[{"protocol":"systemone","operation":"decisions"}]}]),
-        ),
-        (
             "unverified-effort",
             json!([{"provider_model_id":"a","status":"active","interfaces":[{"protocol":"responses","operation":"generation","reasoning_effort":{"levels":["low"]}}]}]),
         ),

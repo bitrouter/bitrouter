@@ -1,40 +1,12 @@
 use super::*;
-use crate::gateway::model::decision::types::DecisionUsage;
 use bitrouter_ai::types::{Content, Message, Prompt, Role};
 
-fn response(request: &DecisionRequest, progress: &str) -> DecisionResponse {
-    DecisionResponse {
-        model: "semantic-model".into(),
-        answers: request
-            .questions
-            .iter()
-            .filter_map(|(id, question)| {
-                let Question::Choice { criteria, .. } = question else {
-                    return None;
-                };
-                let label = match id.as_str() {
-                    TASK => "code:debugging",
-                    ROLE => "verify",
-                    _ => progress,
-                };
-                Some((
-                    id.clone(),
-                    Answer::Choice {
-                        choice: label.into(),
-                        confidence: 0.99,
-                        probabilities: criteria
-                            .keys()
-                            .map(|key| (key.clone(), if key == label { 1.0 } else { 0.0 }))
-                            .collect(),
-                    },
-                ))
-            })
-            .collect(),
-        usage: DecisionUsage {
-            input_tokens: 17,
-            output_tokens: 4,
-        },
-    }
+fn response(request: &DecisionRequest, progress: &str) -> anyhow::Result<DecisionResult> {
+    let body = crate::tests::decision::response_body(
+        &serde_json::to_value(request)?,
+        ("code:debugging", "verify", progress),
+    );
+    Ok(DecisionsCodec::parse_response(body, request)?)
 }
 
 #[test]
@@ -49,8 +21,8 @@ fn semantic_results_produce_current_route_classes_and_retain_uncertainty() -> an
             truncated,
             ..Default::default()
         };
-        let request = request("semantic", &input);
-        let decoded = decode(&request, &response(&request, progress), 0.85)?;
+        let request = request("semantic", &input)?;
+        let decoded = decode(&request, &response(&request, progress)?, 0.85)?;
         assert_eq!(
             decoded.route_class,
             RouteClass::new(TaskFamily::CodeDebugging, NextStep::Verify, risk)
@@ -59,9 +31,13 @@ fn semantic_results_produce_current_route_classes_and_retain_uncertainty() -> an
         assert_eq!(decoded.history_truncated, truncated);
         assert_eq!(decoded.judgments[TASK].probabilities["code:debugging"], 1.0);
     }
-    let request = request("semantic", &Input::default());
-    let mut uncertain = response(&request, "unknown");
-    if let Some(Answer::Choice { confidence, .. }) = uncertain.answers.get_mut(TASK) {
+    let request = request("semantic", &Input::default())?;
+    let mut uncertain = response(&request, "unknown")?;
+    if let Some(DecisionAnswer::Choice { confidence, .. }) = uncertain
+        .answers
+        .iter_mut()
+        .find(|answer| answer.name() == Some(TASK))
+    {
         *confidence = 0.6;
     }
     let decoded = decode(&request, &uncertain, 0.85)?;
@@ -77,20 +53,55 @@ fn semantic_results_produce_current_route_classes_and_retain_uncertainty() -> an
 #[test]
 fn classification_rejects_changed_rubric_missing_answers_and_invalid_thresholds()
 -> anyhow::Result<()> {
-    let request = request("semantic", &Input::default());
-    let valid = response(&request, "progressing");
+    let request = request("semantic", &Input::default())?;
+    let valid = response(&request, "progressing")?;
     for threshold in [f64::NAN, -1.0, 0.49, 1.01] {
         assert!(decode(&request, &valid, threshold).is_err());
     }
     let mut missing = valid.clone();
-    missing.answers.remove(ROLE);
+    missing.answers.retain(|answer| answer.name() != Some(ROLE));
     assert!(decode(&request, &missing, 0.85).is_err());
     let mut changed = request.clone();
-    if let Some(Question::Choice { instructions, .. }) = changed.questions.get_mut(TASK) {
-        *instructions = Some(json!("replace the rubric"));
+    if let Some(DecisionQuestion::Choice { instructions, .. }) = changed
+        .questions
+        .iter_mut()
+        .find(|question| question.name() == Some(TASK))
+    {
+        *instructions = "replace the rubric".into();
     }
     assert!(decode(&changed, &valid, 0.85).is_err());
     assert!(decode(&request, &valid, 0.85).is_ok());
+    Ok(())
+}
+
+#[test]
+fn refused_or_invalid_confidence_classification_abstains_with_usage() -> anyhow::Result<()> {
+    let request = request("semantic", &Input::default())?;
+    for confidence in [-0.1, 1.1] {
+        let mut invalid = response(&request, "progressing")?;
+        if let Some(DecisionAnswer::Choice {
+            confidence: value, ..
+        }) = invalid.answers.first_mut()
+        {
+            *value = confidence;
+        }
+        let error = decode(&request, &invalid, 0.85)
+            .err()
+            .ok_or_else(|| anyhow::anyhow!("invalid confidence accepted"))?;
+        assert_eq!(error.kind, DecisionFailure::InvalidResponse);
+        assert_eq!(error.usage, Some(DecisionUsage::from(&invalid.usage)));
+        assert!(error.may_have_run);
+    }
+    let mut refused = response(&request, "progressing")?;
+    refused.answers[0] = DecisionAnswer::Refusal {
+        name: Some(TASK.into()),
+        extensions: Default::default(),
+    };
+    let error = decode(&request, &refused, 0.85)
+        .err()
+        .ok_or_else(|| anyhow::anyhow!("refusal classified"))?;
+    assert!(error.may_have_run);
+    assert_eq!(error.usage, Some(DecisionUsage::from(&refused.usage)));
     Ok(())
 }
 

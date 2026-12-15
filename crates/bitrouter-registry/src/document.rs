@@ -541,14 +541,6 @@ fn validate_semantics(value: &Value) -> Result<(), RegistryError> {
                         "Duplicate protocol/operation/profile triple",
                     ));
                 }
-                if interface["protocol"] == "systemone"
-                    && interface.get("protocol_profile").is_none()
-                {
-                    return Err(RegistryError::invalid(
-                        &at,
-                        "System One requires an explicit wire profile",
-                    ));
-                }
                 if let Some(effort) = interface.get("reasoning_effort") {
                     if !array(&interface["capabilities"])
                         .iter()

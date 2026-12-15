@@ -9,6 +9,7 @@ requests. This is not a promise that every provider-specific feature translates.
 | --- | --- | --- |
 | OpenAI Chat Completions | `/v1/chat/completions` | `http://127.0.0.1:4356/v1` |
 | OpenAI Responses | `/v1/responses` | `http://127.0.0.1:4356/v1` |
+| OpenAI Decisions | `/v1/decisions` | `http://127.0.0.1:4356/v1` |
 | Anthropic Messages | `/v1/messages` | `http://127.0.0.1:4356` |
 
 The Anthropic SDK appends `/v1/messages` itself. Do not append `/v1` to its
@@ -72,6 +73,42 @@ plain-text/reasoning lanes with matching snapshots. Phases, annotations,
 refusals and unsupported overlap are rejected in that mixed path, not silently
 removed. Shared-credential Executions reject persistent settings independently
 of clock declarations; codec fidelity does not authorize upstream work.
+
+## Decisions
+
+Choose a permitted native Decisions selector, such as `openai/gpt-6-luna` when
+the API-key OpenAI provider is enabled with `OPENAI_API_KEY`. The ChatGPT
+subscription provider does not advertise this operation.
+
+```sh
+MODEL='openai/gpt-6-luna'
+curl --fail-with-body http://127.0.0.1:4356/v1/decisions \
+  -H 'Content-Type: application/json' \
+  --data @- <<JSON
+{
+  "model": "$MODEL",
+  "input": [{"role": "user", "content": [
+    {"type": "input_json", "data": {"charges": [49, 49]}}
+  ]}],
+  "questions": [{
+    "type": "predicate",
+    "name": "duplicate_charge",
+    "instructions": "Does the evidence show a duplicate charge?"
+  }]
+}
+JSON
+```
+
+Replies contain ordered `answers` and usage, not generated messages. Predicate,
+choice and score questions accept text or multimodal instructions. Evidence
+supports role-specific conversation history, matching tool calls/outputs,
+JSON, inline base64 images and HTTP(S) images; remote images are fetched by the
+provider, not the gateway. Cache controls are forwarded, but the existing
+conservative cache-pricing gate remains: nonzero cache usage makes estimated
+cost unavailable, and `require_known_pricing: true` excludes Decisions.
+Streaming and server-managed continuation are not supported.
+See [limits, caching and pricing](../skills/bitrouter/references/decisions.md).
+System One requests and `/v1/systemone` are not supported.
 
 ## Messages
 

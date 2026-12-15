@@ -214,6 +214,7 @@ impl HttpExecutor {
 
                 url: &url,
                 body: &body,
+                exact_body: None,
                 target,
                 transport,
                 ctx,
