@@ -5355,6 +5355,12 @@ impl StreamDecoder for ResponsesStreamDecoder {
             | "response.output_text.done"
             | "response.reasoning_summary_text.done" => {}
             "response.output_item.added" => {
+                // Buffered shell calls keep their own output slots, so release
+                // them before the next item reserves its slot.
+                let answered = (json["item"]["type"] == "shell_call_output")
+                    .then(|| json["item"]["call_id"].as_str())
+                    .flatten();
+                parts.extend(self.release_shell_calls(answered));
                 if let Some(marker) = self.video_items.start(&json)? {
                     parts.push(marker);
                 }
@@ -5373,10 +5379,6 @@ impl StreamDecoder for ResponsesStreamDecoder {
                         .unwrap_or_default();
                     let item_id = block_marker_id(item, &json);
                     self.extensions.observe_opening(&json)?;
-                    let answered = (item_type == "shell_call_output")
-                        .then(|| item["call_id"].as_str())
-                        .flatten();
-                    parts.extend(self.release_shell_calls(answered));
                     match item_type {
                         _ if video::is_item(item) => {
                             parts.push(self.video_items.observe(&json, false)?);
@@ -6558,7 +6560,7 @@ impl ResponsesStreamEncoder {
         extensions::record_output_id(&mut self.output_ids, &item)?;
         self.close_reasoning_item(frames);
         self.close_text_item(frames);
-        let output_index = self.allocate_output_index();
+        let output_index = self.allocate_output_index()?;
         let mut opening = item.clone();
         opening["status"] = "in_progress".into();
         frames.push(self.ev(

@@ -25,7 +25,7 @@ fn projected_item(value: &Value) -> bool {
     is_item(value)
         || value["type"]
             .as_str()
-            .is_some_and(super::extensions::is_item)
+            .is_some_and(|kind| super::extensions::is_item(kind) || super::shell::is_item(kind))
         || matches!(
             value["type"].as_str(),
             Some(
