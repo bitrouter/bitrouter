@@ -263,20 +263,28 @@ identity, item ID, status and the payload shape (`action` object, `output`
 array or string) are checked. Malformed items are refused at ingress and on
 output.
 
-The wire does not mark a call hosted or local. A `shell_call` answered by a
-`shell_call_output` in the same JSON response is provider-executed; otherwise
-it is a client call and the completed response finishes with `ToolCalls`. SSE
-has no documented shell-specific events, so the decoder uses generic item
-events. A completed `shell_call` is held until the next output item opens. If
-that item is its `shell_call_output`, the call and output stream as server tool
-parts. Otherwise, or at the terminal, the call streams as one whole client
-call with no argument delta lane. Replayed shell items in request history
-render natively, hosted calls included. Foreign wires refuse shell history and
+A `shell_call` names where it runs: a hosted call carries
+`environment: {"type":"container_reference","container_id":…}` and a local call
+`environment: null`. That field decides provider-executed versus client
+execution. Only when it is absent does a `shell_call` answered by a
+`shell_call_output` in the same JSON response count as provider-executed. A
+client call finishes the completed response with `ToolCalls`. SSE also carries
+`response.shell_call_command.*` and `response.shell_call_output_content.*`
+events. The decoder does not depend on them; it uses the completed item events,
+and the encoder re-emits each shell item whole. A streamed call without
+`environment` is held until the next output item opens. If that item is its
+`shell_call_output`, the call and output stream as server tool parts. Otherwise,
+or at the terminal, the call streams as one whole client call with no argument
+delta lane. Replayed shell items in request history render natively, hosted
+calls included, without the provider item `id`. OpenAI refuses an id-bearing
+replay whose reasoning item is absent, and reasoning is never replayed with its
+id. The OpenAI service no longer accepts `local_shell_call_output` input; it is
+rendered for upstreams that still do. Foreign wires refuse shell history and
 stream parts rather than degrading them. The host's upstream-error and
 telemetry content redactor scrubs `network_policy.domain_secrets[].value` from
 provider-defined tool declarations. This adds no container affinity, command
 policy or gateway-hosted execution. Verification:
-[shell item roundtrips and refusals](../../../crates/bitrouter-protocol/tests/responses_shell.rs).
+[shell item roundtrips, live captures and refusals](../../../crates/bitrouter-protocol/tests/responses_shell.rs).
 
 Decoders and encoders are stateful per generation. Tool identities, argument
 fragments, content ordering, trailing usage and native termination follow the

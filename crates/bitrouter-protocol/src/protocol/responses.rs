@@ -3477,7 +3477,6 @@ impl OutboundAdapter for ResponsesAdapter {
                 })?;
             extensions::validate_output(output)?;
             video::validate_output_family(output)?;
-            let hosted_shell = shell::hosted_calls(output);
             let mut content = Vec::new();
             // Running citation counter so synthesized source ids stay unique across
             // every annotated output_text part in the response.
@@ -3493,14 +3492,13 @@ impl OutboundAdapter for ResponsesAdapter {
                         extensions::validate(item, true)?;
                         content.push(Content::ResponsesItem { item: item.clone() });
                     }
-                    // `shell_call` / `shell_call_output`. The wire does not mark a
-                    // call hosted or local; a call answered by an output in the
-                    // same response ran at the provider, any other awaits the
-                    // client. A `local_shell_call_output` is input-only.
+                    // `shell_call` / `shell_call_output`. A hosted call names its
+                    // container `environment` and a local call carries `null`;
+                    // without the field, a call answered by an output in the same
+                    // response ran at the provider. `local_shell_call_output` is
+                    // input-only.
                     Some(kind @ ("shell_call" | "shell_call_output")) => {
-                        let hosted = item["call_id"]
-                            .as_str()
-                            .is_some_and(|call_id| hosted_shell.contains(call_id));
+                        let hosted = shell::hosted_in(item, output);
                         content.push(shell::parse(item, hosted).ok_or_else(|| {
                             invalid_responses_tool(if kind == "shell_call" {
                                 "invalid shell call item"
@@ -4030,7 +4028,7 @@ fn render_message_items(m: &Message, replay: &ReasoningReplay) -> Result<Vec<ser
         let item_start = items.len();
         // Native shell items replay as themselves, hosted calls included, so a
         // replayed `shell_call_output` is never orphaned from its call.
-        if let Some(item) = shell::render(c)? {
+        if let Some(item) = shell::render_input(c)? {
             if !text_parts.is_empty() {
                 items.push(serde_json::json!({"type":"message","role":role_str(m.role),
                     "content":std::mem::take(&mut text_parts)}));
@@ -4866,9 +4864,9 @@ struct ResponsesStreamDecoder {
     successful_terminal: Option<StreamPart>,
     usage_reported: bool,
     usage_failed: bool,
-    /// Completed `shell_call` items not yet known to be hosted or local. The
-    /// wire does not say; a call is hosted when the next opened item is its
-    /// `shell_call_output`, and otherwise awaits the client.
+    /// Completed `shell_call` items that omit `environment`, so are not yet
+    /// known to be hosted or local. Such a call is hosted when the next opened
+    /// item is its `shell_call_output`, and otherwise awaits the client.
     pending_shell_calls: Vec<Content>,
 }
 
@@ -5647,9 +5645,13 @@ impl StreamDecoder for ResponsesStreamDecoder {
                             parts.push(self.extensions.done(&json)?);
                         }
                         "shell_call" => {
-                            let call = shell::parse(item, false)
+                            let declared = shell::declared_hosted(item);
+                            let call = shell::parse(item, declared.unwrap_or(false))
                                 .ok_or_else(|| invalid_responses_tool("invalid shell call item"))?;
-                            self.pending_shell_calls.push(call);
+                            match declared {
+                                Some(hosted) => parts.extend(shell::stream_call(call, hosted)),
+                                None => self.pending_shell_calls.push(call),
+                            }
                         }
                         "shell_call_output" => {
                             let output = shell::parse(item, false)

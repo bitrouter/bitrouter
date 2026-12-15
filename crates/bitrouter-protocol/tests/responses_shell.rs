@@ -1,7 +1,10 @@
 //! OpenAI Responses `shell` tool items survive same-protocol round trips as
-//! opaque, type-tagged data. Fixtures follow the documented item shapes in
-//! <https://developers.openai.com/api/docs/guides/tools-shell>; the guide names
-//! no shell-specific stream events, so streams use generic item events only.
+//! opaque, type-tagged data. Synthetic fixtures follow the documented item
+//! shapes in <https://developers.openai.com/api/docs/guides/tools-shell>; the
+//! `fixtures/responses_shell` captures are real `gpt-5.4-mini` traffic (local and
+//! `container_auto` environments, encrypted reasoning removed). Real streams add
+//! `response.shell_call_command.*` and `response.shell_call_output_content.*`
+//! events; the codec relies on the generic item events around them.
 
 use anyhow::{Result, anyhow, ensure};
 use bitrouter_ai::types::{
@@ -231,13 +234,15 @@ fn local_shell_call_is_a_client_call_and_its_output_renders_natively() -> Result
         .ok_or_else(|| anyhow!("missing shell result"))?;
     ensure!(openai_type(output) == Some("shell_call_output"));
     let wire = ResponsesAdapter.render_request(&parsed)?;
-    // The user message is normalized to content parts; shell items are verbatim.
-    ensure!(
-        wire["input"].as_array().and_then(|items| items.get(1..))
-            == input.as_array().and_then(|items| items.get(1..)),
-        "{}",
-        wire["input"]
-    );
+    // The user message is normalized to content parts. Shell items are verbatim
+    // except the provider item `id`, which OpenAI refuses on a replayed item
+    // whose reasoning item is absent (observed live).
+    let mut replayed = shell_call("completed");
+    if let Some(fields) = replayed.as_object_mut() {
+        fields.remove("id");
+    }
+    ensure!(wire["input"][1] == replayed, "{}", wire["input"]);
+    ensure!(wire["input"][2] == input[2], "{}", wire["input"]);
 
     // With `previous_response_id` the call is not in the request; the output
     // alone still renders as `shell_call_output`, not `function_call_output`.
@@ -292,8 +297,11 @@ fn local_shell_call_output_is_no_longer_degraded_or_refused() -> Result<()> {
     let parsed =
         ResponsesAdapter.parse_request(json!({"model":"fixture","input":input.clone()}))?;
     let wire = ResponsesAdapter.render_request(&parsed)?;
-    ensure!(wire["input"][1] == input[1], "{}", wire["input"]);
-    ensure!(wire["input"][1]["type"] == "local_shell_call_output");
+    let mut expected = input[1].clone();
+    if let Some(fields) = expected.as_object_mut() {
+        fields.remove("id");
+    }
+    ensure!(wire["input"][1] == expected, "{}", wire["input"]);
     Ok(())
 }
 
@@ -343,6 +351,113 @@ fn shell_tool_and_history_exclude_foreign_targets() -> Result<()> {
             ensure!(report.issues.iter().any(|issue| issue.disposition
                 == bitrouter_protocol::conversion_report::ConversionDisposition::ExcludeTarget));
         }
+    }
+    Ok(())
+}
+
+const REAL_LOCAL_JSON: &str = include_str!("fixtures/responses_shell/local.json");
+const REAL_HOSTED_JSON: &str = include_str!("fixtures/responses_shell/hosted.json");
+const REAL_LOCAL_SSE: &str = include_str!("fixtures/responses_shell/local.sse");
+const REAL_HOSTED_SSE: &str = include_str!("fixtures/responses_shell/hosted.sse");
+
+fn sse_values(capture: &str) -> Result<Vec<Value>> {
+    capture
+        .lines()
+        .filter_map(|line| line.strip_prefix("data: "))
+        .map(|data| Ok(serde_json::from_str(data)?))
+        .collect()
+}
+
+fn real_json_roundtrip(capture: &str, hosted: bool) -> Result<()> {
+    let body: Value = serde_json::from_str(capture)?;
+    let result = ResponsesAdapter.parse_response(body.clone())?;
+    let calls: Vec<_> = result
+        .content
+        .iter()
+        .filter_map(|content| match content {
+            Content::ToolCall {
+                name,
+                provider_executed,
+                ..
+            } if name == "shell" => Some(*provider_executed),
+            _ => None,
+        })
+        .collect();
+    ensure!(
+        calls == vec![hosted],
+        "shell call execution side: {calls:?}"
+    );
+    ensure!(
+        result.finish_reason
+            == Some(if hosted {
+                FinishReason::Stop
+            } else {
+                FinishReason::ToolCalls
+            })
+    );
+    let prompt = ResponsesAdapter.parse_request(json!({"model":"fixture","input":"run"}))?;
+    let rendered = ResponsesAdapter.render_response(&result, &prompt, "gateway")?;
+    ensure!(shell_items(&rendered["output"]) == shell_items(&body["output"]));
+    Ok(())
+}
+
+#[test]
+fn real_local_and_hosted_json_roundtrip() -> Result<()> {
+    real_json_roundtrip(REAL_LOCAL_JSON, false)?;
+    real_json_roundtrip(REAL_HOSTED_JSON, true)
+}
+
+fn real_stream_roundtrip(capture: &str, hosted: bool) -> Result<()> {
+    let events = sse_values(capture)?;
+    let terminal = events
+        .iter()
+        .find(|event| event["type"] == "response.completed")
+        .ok_or_else(|| anyhow!("capture has no terminal"))?;
+    let expected = shell_items(&terminal["response"]["output"]);
+    ensure!(!expected.is_empty());
+    let (parts, values) = stream_roundtrip(events.clone())?;
+    let server = parts
+        .iter()
+        .any(|part| matches!(part, StreamPart::ServerToolCall { name, .. } if name == "shell"));
+    let client = parts.iter().any(
+        |part| matches!(part, StreamPart::ToolCallDelta { name: Some(name), .. } if name == "shell"),
+    );
+    ensure!(server == hosted && client != hosted);
+    ensure!(shell_items(&json!(done_items(&values))) == expected);
+    ensure!(shell_items(&terminal_output(&values)?) == expected);
+    Ok(())
+}
+
+#[test]
+fn real_local_and_hosted_streams_roundtrip() -> Result<()> {
+    real_stream_roundtrip(REAL_LOCAL_SSE, false)?;
+    real_stream_roundtrip(REAL_HOSTED_SSE, true)
+}
+
+#[test]
+fn declared_environment_decides_execution_side_without_pairing() -> Result<()> {
+    let mut hosted = shell_call("completed");
+    hosted["environment"] = json!({"type":"container_reference","container_id":"cntr_1"});
+    let mut local = shell_call("completed");
+    local["environment"] = Value::Null;
+    for (item, expected) in [(hosted, true), (local, false)] {
+        let result = ResponsesAdapter.parse_response(json!({
+            "id":"resp_1","status":"completed","output":[item.clone()]
+        }))?;
+        ensure!(matches!(result.content.as_slice(),
+            [Content::ToolCall { provider_executed, .. }] if *provider_executed == expected));
+        let (parts, _) = stream_roundtrip(vec![
+            json!({"type":"response.output_item.added","output_index":0,"item":item}),
+            json!({"type":"response.output_item.done","output_index":0,"item":item}),
+            json!({"type":"response.completed","response":{"id":"resp_1",
+                "status":"completed","output":[item]}}),
+        ])?;
+        ensure!(
+            parts
+                .iter()
+                .any(|part| matches!(part, StreamPart::ServerToolCall { .. }))
+                == expected
+        );
     }
     Ok(())
 }

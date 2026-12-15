@@ -17,7 +17,6 @@ use bitrouter_ai::types::{
     set_provider_metadata,
 };
 use serde_json::{Map, Value};
-use std::collections::HashSet;
 
 /// Canonical tool name of a `shell_call`; matches the declaration's type.
 pub(super) const SHELL_TOOL: &str = "shell";
@@ -118,25 +117,35 @@ pub(super) fn parse(item: &Value, hosted: bool) -> Option<Content> {
     })
 }
 
-/// Call ids answered by a `shell_call_output` in the same output array: the
-/// provider executed those calls. Unpaired calls are left to the client.
-pub(super) fn hosted_calls(output: &[Value]) -> HashSet<&str> {
-    output
-        .iter()
-        .filter(|item| item["type"] == "shell_call_output")
-        .filter_map(|item| item["call_id"].as_str())
-        .collect()
+/// Where the provider says a `shell_call` runs: a hosted call names its
+/// container `environment` (`container_reference`), a local call carries
+/// `environment: null`. `None` when the item omits the field.
+pub(super) fn declared_hosted(item: &Value) -> Option<bool> {
+    match item.get("environment")? {
+        Value::Null => Some(false),
+        Value::Object(_) => Some(true),
+        _ => None,
+    }
+}
+
+/// Whether a `shell_call` in a complete output ran at the provider. Without a
+/// declared environment, a call answered by an output in the same response is
+/// hosted and any other awaits the client.
+pub(super) fn hosted_in(item: &Value, output: &[Value]) -> bool {
+    declared_hosted(item).unwrap_or_else(|| {
+        item["call_id"].as_str().is_some_and(|call_id| {
+            output.iter().any(|other| {
+                other["type"] == "shell_call_output" && other["call_id"].as_str() == Some(call_id)
+            })
+        })
+    })
 }
 
 /// Whether a native `shell_call` awaits client execution in this output.
 pub(super) fn has_client_call(output: &[Value]) -> bool {
-    let hosted = hosted_calls(output);
-    output.iter().any(|item| {
-        item["type"] == "shell_call"
-            && item["call_id"]
-                .as_str()
-                .is_some_and(|call_id| !hosted.contains(call_id))
-    })
+    output
+        .iter()
+        .any(|item| item["type"] == "shell_call" && !hosted_in(item, output))
 }
 
 /// Stream parts for a completed `shell_call`: a whole server tool call when the
@@ -284,4 +293,15 @@ pub(super) fn render(content: &Content) -> Result<Option<Value>> {
         return Err(changed());
     }
     Ok(Some(item))
+}
+
+/// Render a native shell item for request input. The provider item `id` is
+/// omitted, as for `function_call`: OpenAI refuses an id-bearing item replayed
+/// without its reasoning item, and reasoning is never replayed with its id.
+pub(super) fn render_input(content: &Content) -> Result<Option<Value>> {
+    let mut item = render(content)?;
+    if let Some(fields) = item.as_mut().and_then(Value::as_object_mut) {
+        fields.remove("id");
+    }
+    Ok(item)
 }

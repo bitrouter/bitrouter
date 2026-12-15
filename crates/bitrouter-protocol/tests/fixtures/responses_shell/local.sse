@@ -1,0 +1,36 @@
+event: response.created
+data: {"type":"response.created","response":{"id":"resp_012322a564d0b2ae006b21be722d0887d2937a92f0ec0c729c","object":"response","created_at":1797373554,"status":"in_progress","access_programs":null,"background":false,"completed_at":null,"error":null,"frequency_penalty":0.0,"image":{"context_compression":"disabled"},"incomplete_details":null,"input_transformations":[],"instructions":null,"max_output_tokens":null,"max_tool_calls":null,"model":"gpt-5.4-mini-2026-03-17","moderation":null,"output":[],"parallel_tool_calls":true,"presence_penalty":0.0,"previous_response_id":null,"prompt_cache_key":null,"prompt_cache_retention":"24h","reasoning":{"context":"current_turn","effort":"low","mode":"standard","summary":null},"safety_identifier":null,"service_tier":"auto","store":true,"temperature":1.0,"text":{"format":{"type":"text"},"verbosity":"medium"},"tool_choice":"auto","tool_usage":{"image_gen":{"input_tokens":0,"input_tokens_details":{"image_tokens":0,"text_tokens":0},"output_tokens":0,"output_tokens_details":{"image_tokens":0,"text_tokens":0},"total_tokens":0},"web_search":{"num_requests":0}},"tools":[{"type":"shell","environment":{"type":"local"}}],"top_logprobs":0,"top_p":0.98,"truncation":"disabled","usage":null,"user":null,"metadata":{}},"sequence_number":0}
+
+event: response.in_progress
+data: {"type":"response.in_progress","response":{"id":"resp_012322a564d0b2ae006b21be722d0887d2937a92f0ec0c729c","object":"response","created_at":1797373554,"status":"in_progress","access_programs":null,"background":false,"completed_at":null,"error":null,"frequency_penalty":0.0,"image":{"context_compression":"disabled"},"incomplete_details":null,"input_transformations":[],"instructions":null,"max_output_tokens":null,"max_tool_calls":null,"model":"gpt-5.4-mini-2026-03-17","moderation":null,"output":[],"parallel_tool_calls":true,"presence_penalty":0.0,"previous_response_id":null,"prompt_cache_key":null,"prompt_cache_retention":"24h","reasoning":{"context":"current_turn","effort":"low","mode":"standard","summary":null},"safety_identifier":null,"service_tier":"auto","store":true,"temperature":1.0,"text":{"format":{"type":"text"},"verbosity":"medium"},"tool_choice":"auto","tool_usage":{"image_gen":{"input_tokens":0,"input_tokens_details":{"image_tokens":0,"text_tokens":0},"output_tokens":0,"output_tokens_details":{"image_tokens":0,"text_tokens":0},"total_tokens":0},"web_search":{"num_requests":0}},"tools":[{"type":"shell","environment":{"type":"local"}}],"top_logprobs":0,"top_p":0.98,"truncation":"disabled","usage":null,"user":null,"metadata":{}},"sequence_number":1}
+
+event: response.output_item.added
+data: {"type":"response.output_item.added","item":{"id":"rs_012322a564d0b2ae006b21be72c7a487d2b698382591ddd2ee","type":"reasoning","content":[],"summary":[]},"output_index":0,"sequence_number":2}
+
+event: response.output_item.done
+data: {"type":"response.output_item.done","item":{"id":"rs_012322a564d0b2ae006b21be72c7a487d2b698382591ddd2ee","type":"reasoning","content":[],"summary":[]},"output_index":0,"sequence_number":3}
+
+event: response.output_item.added
+data: {"type":"response.output_item.added","item":{"id":"sh_012322a564d0b2ae006b21be72d8e887d28d67b1f230c08ecc","type":"shell_call","status":"in_progress","action":{"commands":[],"max_output_length":null,"timeout_ms":null},"call_id":"call_XFUPCdr5Z4zBgIFXiikftZYv","environment":null},"output_index":1,"sequence_number":4}
+
+event: response.shell_call_command.added
+data: {"type":"response.shell_call_command.added","command":"","command_index":0,"output_index":1,"sequence_number":5}
+
+event: response.shell_call_command.delta
+data: {"type":"response.shell_call_command.delta","command_index":0,"delta":"echo","obfuscation":"BmNSwcDI9muS","output_index":1,"sequence_number":6}
+
+event: response.shell_call_command.delta
+data: {"type":"response.shell_call_command.delta","command_index":0,"delta":" hello","obfuscation":"2NTM1TIi0X","output_index":1,"sequence_number":7}
+
+event: response.shell_call_command.delta
+data: {"type":"response.shell_call_command.delta","command_index":0,"delta":"-shell","obfuscation":"RPPAE9ww75","output_index":1,"sequence_number":8}
+
+event: response.shell_call_command.done
+data: {"type":"response.shell_call_command.done","command":"echo hello-shell","command_index":0,"output_index":1,"sequence_number":9}
+
+event: response.output_item.done
+data: {"type":"response.output_item.done","item":{"id":"sh_012322a564d0b2ae006b21be72d8e887d28d67b1f230c08ecc","type":"shell_call","status":"completed","action":{"commands":["echo hello-shell"],"max_output_length":2000,"timeout_ms":1000},"call_id":"call_XFUPCdr5Z4zBgIFXiikftZYv","environment":null},"output_index":1,"sequence_number":10}
+
+event: response.completed
+data: {"type":"response.completed","response":{"id":"resp_012322a564d0b2ae006b21be722d0887d2937a92f0ec0c729c","object":"response","created_at":1797373554,"status":"completed","access_programs":null,"background":false,"completed_at":1797373554,"error":null,"frequency_penalty":0.0,"image":{"context_compression":"disabled"},"incomplete_details":null,"input_transformations":[],"instructions":null,"max_output_tokens":null,"max_tool_calls":null,"model":"gpt-5.4-mini-2026-03-17","moderation":null,"output":[{"id":"rs_012322a564d0b2ae006b21be72c7a487d2b698382591ddd2ee","type":"reasoning","content":[],"summary":[]},{"id":"sh_012322a564d0b2ae006b21be72d8e887d28d67b1f230c08ecc","type":"shell_call","status":"completed","action":{"commands":["echo hello-shell"],"max_output_length":2000,"timeout_ms":1000},"call_id":"call_XFUPCdr5Z4zBgIFXiikftZYv","environment":null}],"parallel_tool_calls":true,"presence_penalty":0.0,"previous_response_id":null,"prompt_cache_key":null,"prompt_cache_retention":"24h","reasoning":{"context":"current_turn","effort":"low","mode":"standard","summary":null},"safety_identifier":null,"service_tier":"default","store":true,"temperature":1.0,"text":{"format":{"type":"text"},"verbosity":"medium"},"tool_choice":"auto","tool_usage":{"image_gen":{"input_tokens":0,"input_tokens_details":{"image_tokens":0,"text_tokens":0},"output_tokens":0,"output_tokens_details":{"image_tokens":0,"text_tokens":0},"total_tokens":0},"web_search":{"num_requests":0}},"tools":[{"type":"shell","environment":{"type":"local"}}],"top_logprobs":0,"top_p":0.98,"truncation":"disabled","usage":{"input_tokens":262,"input_tokens_details":{"cache_write_tokens":0,"cache_write_tokens_details":{"ttl_12h_tokens":0,"ttl_30m_tokens":0},"cached_tokens":0},"output_tokens":45,"output_tokens_details":{"reasoning_tokens":11},"total_tokens":307},"user":null,"metadata":{}},"sequence_number":11}
+
