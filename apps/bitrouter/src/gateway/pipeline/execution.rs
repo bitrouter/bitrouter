@@ -1017,28 +1017,27 @@ impl Pipeline {
                         .await;
                     return Err(error);
                 }
-                let response_id_valid = result
-                    .result
-                    .generation()
-                    .and_then(|result| result.response_id.as_deref())
-                    .is_some_and(|id| !id.is_empty());
-                let native_responses_terminal_invalid = provider_terminal_exposed
+                use bitrouter_ai::types::FinishReason;
+
+                let native_responses = provider_terminal_exposed
                     && ctx.successful_target().is_some_and(|target| {
                         target.api_protocol == bitrouter_ai::types::ApiProtocol::Responses
-                    })
-                    && (!response_id_valid
-                        || !matches!(
-                            result
-                                .result
-                                .generation()
-                                .and_then(|result| result.finish_reason.as_ref()),
-                            Some(
-                                bitrouter_ai::types::FinishReason::Stop
-                                    | bitrouter_ai::types::FinishReason::Length
-                                    | bitrouter_ai::types::FinishReason::ToolCalls
-                            )
-                        ));
-                if native_responses_terminal_invalid {
+                    });
+                let generation = result.result.generation();
+                let response_id_valid = generation
+                    .and_then(|result| result.response_id.as_deref())
+                    .is_some_and(|id| !id.is_empty());
+                let finish = generation.and_then(|result| result.finish_reason.as_ref());
+                let valid_terminal = matches!(
+                    finish,
+                    Some(
+                        FinishReason::Stop
+                            | FinishReason::Length
+                            | FinishReason::ToolCalls
+                            | FinishReason::ContentFilter
+                    )
+                );
+                if native_responses && !(response_id_valid && valid_terminal) {
                     let error = BitrouterError::UpstreamInvalidResponse {
                         message: "native Responses result has no valid successful terminal"
                             .to_string(),
@@ -1052,23 +1051,9 @@ impl Pipeline {
                         .await;
                     return Err(error);
                 }
-                let native_response_completed = provider_terminal_exposed
-                    && ctx.successful_target().is_some_and(|target| {
-                        target.api_protocol == bitrouter_ai::types::ApiProtocol::Responses
-                    })
-                    && response_id_valid
-                    && matches!(
-                        result
-                            .result
-                            .generation()
-                            .and_then(|result| result.finish_reason.as_ref()),
-                        Some(
-                            bitrouter_ai::types::FinishReason::Stop
-                                | bitrouter_ai::types::FinishReason::Length
-                                | bitrouter_ai::types::FinishReason::ToolCalls
-                        )
-                    );
-                ctx.set_nonstream_native_response_completed(native_response_completed);
+                ctx.set_nonstream_native_response_completed(
+                    native_responses && response_id_valid && valid_terminal,
+                );
                 ctx.execution_result = Some(result);
                 if matches!(
                     ctx.execution_result

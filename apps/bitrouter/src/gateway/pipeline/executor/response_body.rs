@@ -74,7 +74,7 @@ pub(super) async fn read(response: reqwest::Response, ctx: &PipelineContext) -> 
     let result = tokio::select! {
         biased;
         () = cancellation.cancelled() => Err(BitrouterError::UpstreamUnavailable),
-        result = read_bounded(response, limit) => result,
+        result = read_bounded(response, limit, super::tenancy::execution(ctx).as_ref().and_then(|e|e.named_output()).cloned()) => result,
     };
     if let Err(error @ (BitrouterError::UpstreamTimeout | BitrouterError::Upstream { .. })) =
         &result
@@ -97,13 +97,20 @@ pub(super) async fn read(response: reqwest::Response, ctx: &PipelineContext) -> 
     }
 }
 
-async fn read_bounded(response: reqwest::Response, limit: u64) -> Result<String> {
+async fn read_bounded(
+    response: reqwest::Response,
+    limit: u64,
+    output: Option<std::sync::Arc<crate::tenancy::executions::output::OutputChannel>>,
+) -> Result<String> {
     check_length(&response, Some(limit))?;
     let source = bounded(response.bytes_stream(), Some(limit));
     futures::pin_mut!(source);
     let mut bytes = Vec::new();
     while let Some(chunk) = source.next().await {
         let chunk = chunk?;
+        if let Some(output) = &output {
+            output.source_bytes(&chunk).await;
+        }
         // Avoid geometric Vec growth past the admitted body length.
         bytes
             .try_reserve_exact(chunk.len())

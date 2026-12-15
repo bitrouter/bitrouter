@@ -42,6 +42,9 @@ pub(super) fn receipt(
 ) -> anyhow::Result<Receipt> {
     let source = self::source(terminal);
     let evidence = terminal.named()?;
+    let conversion = evidence.as_ref().and_then(|e| e.conversion.as_ref());
+    let presentation = conversion.map(|c| c.presentation.clone());
+    let input_protocol = presentation.as_ref().map(|p| p.protocol);
     let finishes: Vec<Option<FinishReason>> = terminal.finishes()?;
     let usage_evidence = terminal.usage_evidence()?;
     // A truncated capture can omit the latest snapshot of any quantity.
@@ -57,28 +60,49 @@ pub(super) fn receipt(
         .iter()
         .enumerate()
         .map(|(index, attempt)| {
+            let original =
+                conversion.and_then(|facts| facts.attempts.get(attempt.attempt_id.as_str()));
             let deployment = match (&source.dispatch, attempt.candidate_index) {
                 (
                     Dispatch::Ordered {
                         accepted_selection, ..
                     },
                     Some(ordinal),
-                ) => Deployment {
-                    installation: source.installation_id.clone(),
-                    tenant: source.tenant_id.clone(),
-                    configuration: source.execution_revision.clone(),
-                    route: accepted_selection.route.clone(),
-                    protocol: accepted_selection.inbound_protocol,
-                    ordinal,
-                    admission: accepted_selection.admission_mode,
+                ) => {
+                    let (protocol, ordinal) = accepted_selection
+                        .candidate_origin(ordinal)
+                        .ok_or_else(|| anyhow::anyhow!("missing native deployment origin"))?;
+                    Deployment {
+                        installation: source.installation_id.clone(),
+                        tenant: source.tenant_id.clone(),
+                        configuration: source.execution_revision.clone(),
+                        route: accepted_selection.route.clone(),
+                        protocol,
+                        ordinal,
+                        admission: accepted_selection.admission_mode,
+                    }
+                    .encode()?
                 }
-                .encode()?,
                 (Dispatch::Strict, _) => {
                     let target = attempt
                         .target
                         .as_ref()
                         .ok_or_else(|| anyhow::anyhow!("missing observed deployment"))?;
-                    strict_deployment(&source.installation_id, &source.execution_revision, target)?
+                    match original
+                        .map(|observation| {
+                            observation
+                                .original(conversion.and_then(|c| c.deployment_base.as_ref()))
+                        })
+                        .transpose()?
+                        .flatten()
+                    {
+                        Some(reference) => reference,
+                        None => strict_deployment(
+                            &source.installation_id,
+                            &source.execution_revision,
+                            target,
+                        )?,
+                    }
                 }
                 _ => anyhow::bail!("missing admitted deployment ordinal"),
             };
@@ -116,7 +140,25 @@ pub(super) fn receipt(
             if let Some(usage) = usage.as_mut() {
                 bound_media(usage);
             }
+            let target_protocol = original.map(|o| o.protocol).or_else(|| {
+                let binding = Deployment::decode(&deployment).ok()?;
+                match binding.protocol {
+                    bitrouter_ai::tenancy::ordered::GenerationProtocol::ChatCompletions => {
+                        Some(bitrouter_ai::executions::Protocol::ChatCompletions)
+                    }
+                    bitrouter_ai::tenancy::ordered::GenerationProtocol::Responses => {
+                        Some(bitrouter_ai::executions::Protocol::Responses)
+                    }
+                    bitrouter_ai::tenancy::ordered::GenerationProtocol::Messages => {
+                        Some(bitrouter_ai::executions::Protocol::Messages)
+                    }
+                    _ => None,
+                }
+            });
             Ok(Attempt {
+                target_protocol,
+                upstream_error: original.and_then(|o| o.failure.clone()),
+                source_evidence: original.and_then(|o| o.source.clone()),
                 attempt_id: attempt.attempt_id.to_string(),
                 deployment,
                 outcome: outcome(attempt.outcome),
@@ -126,8 +168,13 @@ pub(super) fn receipt(
             })
         })
         .collect::<anyhow::Result<Vec<_>>>()?;
-    let receipt = Receipt {
-        spec_version: Version::Beta3,
+    let presentation_failed = presentation.as_ref().is_some_and(|p| {
+        p.state == bitrouter_ai::executions::conversion::PresentationState::Failed
+    });
+    let mut receipt = Receipt {
+        spec_version: Version::Beta4,
+        input_protocol,
+        presentation,
         owner: owner(scope),
         accepted_at: accepted.to_rfc3339(),
         first_output_at: first.map(|t| t.to_rfc3339()),
@@ -161,9 +208,25 @@ pub(super) fn receipt(
             }),
         execution_id: id.to_owned(),
         revision: 1,
-        state: outcome(source.outcome),
+        state: if presentation_failed && source.outcome == NativeOutcome::Completed {
+            Outcome::Failed
+        } else {
+            outcome(source.outcome)
+        },
         attempts,
     };
+    if presentation_failed
+        && source.outcome == NativeOutcome::Completed
+        && let Some(ended) = receipt.ended_at.as_ref()
+    {
+        receipt.failure = Some(bitrouter_ai::executions::FailureObservation {
+            class: FailureClass::PlatformFault,
+            attempt_id: None,
+            upstream_status: None,
+            progress_floor_secs: None,
+            observed_at: ended.clone(),
+        });
+    }
     anyhow::ensure!(receipt.matches(id), "invalid projected receipt");
     Ok(receipt)
 }

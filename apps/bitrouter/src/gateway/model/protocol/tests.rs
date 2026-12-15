@@ -4777,6 +4777,7 @@ fn responses_stream_keeps_gateway_id_across_native_lifecycle()
     assert!(matches!(
         unsupported_decoder.finish().unwrap().as_slice(),
         [StreamPart::ResponseCompleted {
+            finish_reason: Some(FinishReason::Stop),
             response_output_commitment: None,
             ..
         }]
@@ -4810,6 +4811,7 @@ fn responses_stream_keeps_gateway_id_across_native_lifecycle()
                     reasoning_tokens: 0,
                     ..Default::default()
                 }),
+                finish_reason: None,
                 response_output_commitment: None,
             })
             .unwrap(),
@@ -4854,6 +4856,7 @@ fn responses_stream_keeps_gateway_id_across_native_lifecycle()
                     source_protocol: ApiProtocol::Responses,
                     status: status.to_string(),
                     usage: None,
+                    finish_reason: None,
                     response_output_commitment: None,
                 })
                 .unwrap(),
@@ -5006,6 +5009,7 @@ fn responses_stream_uses_gateway_id_without_native_start()
             source_protocol: ApiProtocol::Responses,
             status: "completed".to_string(),
             usage: None,
+            finish_reason: None,
             response_output_commitment: None,
         })
         .unwrap();

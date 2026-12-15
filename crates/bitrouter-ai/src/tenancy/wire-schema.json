@@ -242,7 +242,7 @@
             "$ref": "#/$defs/Permission"
           },
           "minItems": 1,
-          "maxItems": 10,
+          "maxItems": 11,
           "uniqueItems": true
         },
         "expires_at": {
@@ -373,6 +373,7 @@
             }
           ]
         },
+        "protocol_policy": {"oneOf": [{"type": "object", "additionalProperties": false, "required": ["mode"], "properties": {"mode": {"const": "all_compatible"}}}, {"type": "object", "additionalProperties": false, "required": ["mode"], "properties": {"mode": {"const": "same_protocol"}}}, {"type": "object", "additionalProperties": false, "required": ["mode", "routes"], "properties": {"mode": {"const": "allowlist"}, "routes": {"type": "object", "minProperties": 1, "propertyNames": {"enum": ["chat_completions", "responses", "messages"]}, "additionalProperties": {"type": "array", "items": {"enum": ["chat_completions", "responses", "messages"]}, "minItems": 1, "maxItems": 3, "uniqueItems": true}}}}]},
         "generation_defaults": {
           "anyOf": [
             {
@@ -1438,7 +1439,8 @@
         "binding.manage",
         "credential.issue",
         "receipt.read",
-        "execution.recover"
+        "execution.recover",
+        "execution.evidence.read"
       ]
     },
     "CredentialStatus": {
@@ -1574,6 +1576,34 @@
                     "responses",
                     "generate_content"
                   ]
+                },
+                "candidate_origins": {
+                  "description": "Optional mapping in journal order to immutable native protocol roots and ordinals. Runtime validation requires one origin for each candidate index.",
+                  "type": "array",
+                  "minItems": 1,
+                  "maxItems": 64,
+                  "uniqueItems": true,
+                  "items": {
+                    "type": "array",
+                    "minItems": 2,
+                    "maxItems": 2,
+                    "prefixItems": [
+                      {
+                        "type": "string",
+                        "enum": [
+                          "chat_completions",
+                          "messages",
+                          "responses"
+                        ]
+                      },
+                      {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 255
+                      }
+                    ],
+                    "items": false
+                  }
                 },
                 "candidate_indices": {
                   "type": "array",

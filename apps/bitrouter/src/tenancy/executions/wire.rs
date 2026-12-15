@@ -40,8 +40,30 @@ pub(super) fn submission(body: &[u8], headers: &HeaderMap) -> Result<Parsed, Inv
         }
         _ => {}
     }
-    let fingerprint = fingerprint(body, headers, wire.input.protocol == Protocol::Messages)
-        .map_err(|_| Invalid)?;
+    // Validate the original document first, including duplicate keys and exact
+    // numeric spelling in the native body. Policy destinations are sets.
+    let messages = wire.input.protocol == Protocol::Messages;
+    let original = fingerprint(body, headers, messages).map_err(|_| Invalid)?;
+    let mut envelope: std::collections::BTreeMap<String, &serde_json::value::RawValue> =
+        serde_json::from_slice(body).map_err(|_| Invalid)?;
+    let explicit_policy = envelope.remove("protocol_policy").is_some();
+    let explicit_evidence = !wire.source_evidence && envelope.remove("source_evidence").is_some();
+    let fingerprint = if explicit_policy || explicit_evidence {
+        let normalized;
+        if !wire.protocol_policy.is_default() {
+            normalized =
+                serde_json::value::to_raw_value(&wire.protocol_policy).map_err(|_| Invalid)?;
+            envelope.insert("protocol_policy".into(), &normalized);
+        }
+        fingerprint(
+            &serde_json::to_vec(&envelope).map_err(|_| Invalid)?,
+            headers,
+            messages,
+        )
+        .map_err(|_| Invalid)?
+    } else {
+        original
+    };
     Ok(Parsed {
         submission: wire,
         fingerprint,
@@ -194,7 +216,7 @@ mod tests {
 
     #[test]
     fn forwards_only_allowlisted_betas_and_keeps_raw_identity() -> anyhow::Result<()> {
-        let body = br#"{"spec_version":"executions/1.0.0-beta.3","input":{"protocol":"messages","body":{"model":"m"}}}"#;
+        let body = br#"{"spec_version":"executions/1.0.0-beta.4","input":{"protocol":"messages","body":{"model":"m"}}}"#;
         let mut claude_code = HeaderMap::new();
         claude_code.insert("anthropic-version", "2023-06-01".parse()?);
         claude_code.append(
@@ -249,9 +271,9 @@ mod tests {
         // reused unchanged by beta.2 admissions.
         const ORIGINAL: &str = "1f72d4386c132bed0d5db28f984d7028a5c27614fdef8f2752f4a2741aa36a27";
         let old = r#"{"spec_version":"executions/1.0.0-beta.1","input":{"protocol":"chat_completions","body":{"model":"m","spec_version":"native-1"}}}"#;
-        let current = old.replacen("beta.1", "beta.3", 1);
+        let current = old.replacen("beta.1", "beta.4", 1);
         let headers = HeaderMap::new();
-        for retired in ["beta.1", "beta.2"] {
+        for retired in ["beta.1", "beta.2", "beta.3"] {
             let retired = old.replacen("beta.1", retired, 1);
             assert!(submission(retired.as_bytes(), &headers).is_err());
         }
@@ -264,6 +286,28 @@ mod tests {
         };
         assert_eq!(hash(&current)?, ORIGINAL);
         assert_ne!(hash(&current.replace("native-1", "native-2"))?, ORIGINAL);
+        Ok(())
+    }
+
+    #[test]
+    fn conversion_policy_hashes_the_set_and_preserves_historical_default() -> anyhow::Result<()> {
+        use serde_json::json;
+        let mut body = json!({"spec_version":bitrouter_ai::executions::SPEC_VERSION,"input":{"protocol":"responses","body":{"model":"m"}}});
+        let fingerprint = |body: &serde_json::Value| -> anyhow::Result<Fingerprint> {
+            Ok(submission(&serde_json::to_vec(body)?, &HeaderMap::new())?.fingerprint)
+        };
+        let default = fingerprint(&body)?;
+        body["source_evidence"] = json!(false);
+        body["protocol_policy"] = json!({"mode":"all_compatible"});
+        assert_eq!(default, fingerprint(&body)?);
+        body["protocol_policy"] =
+            json!({"mode":"allowlist","routes":{"responses":["messages","responses"]}});
+        let allowlist = fingerprint(&body)?;
+        assert_ne!(default, allowlist);
+        body["protocol_policy"]["routes"]["responses"] = json!(["responses", "messages"]);
+        assert_eq!(allowlist, fingerprint(&body)?);
+        body["source_evidence"] = json!(true);
+        assert_ne!(allowlist, fingerprint(&body)?);
         Ok(())
     }
 
@@ -295,7 +339,7 @@ mod tests {
         headers.append("anthropic-beta", "interleaved-thinking-2025-05-14".parse()?);
         headers.append("authorization", "Bearer ignored-here".parse()?);
         let body = br#"{
-          "spec_version":"executions/1.0.0-beta.3",
+          "spec_version":"executions/1.0.0-beta.4",
           "routing":{"targets":["dep"]},
           "limits":{"accept_before":"2026-12-01T10:15:16Z"},
           "input":{"protocol":"messages","body":{"model":"m","other":9007199254740993.0}}
@@ -312,8 +356,8 @@ mod tests {
         );
         assert_eq!(native_headers(&headers, Protocol::Messages).len(), 1);
         assert!(native_headers(&headers, Protocol::ChatCompletions).is_empty());
-        assert!(fence(br#"{"spec_version":"executions/1.0.0-beta.3"}"#).is_ok());
-        assert!(fence(br#"{"spec_version":"executions/1.0.0-beta.3","other":0}"#).is_err());
+        assert!(fence(br#"{"spec_version":"executions/1.0.0-beta.4"}"#).is_ok());
+        assert!(fence(br#"{"spec_version":"executions/1.0.0-beta.4","other":0}"#).is_err());
         Ok(())
     }
 }

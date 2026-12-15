@@ -55,6 +55,7 @@ pub(super) fn identifiers(value: &mut RetainedExecutionRevision) -> Result<()> {
     let Configuration {
         routes: roots,
         policy,
+        protocol_policy: _,
         generation_defaults: _,
         eval_publication: _,
         limits: _,

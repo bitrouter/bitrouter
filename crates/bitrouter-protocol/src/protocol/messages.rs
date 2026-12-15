@@ -2681,6 +2681,23 @@ impl MessagesStreamDecoder {
 }
 
 impl StreamDecoder for MessagesStreamDecoder {
+    fn presentation_tail(&self) -> Vec<StreamPart> {
+        let Some(ToolMessageEnd::Stopped(reason)) = &self.tool_terminal else {
+            return Vec::new();
+        };
+        let mut parts = Vec::new();
+        if let Some(id) = &self.last_tool_stop {
+            parts.push(messages_tool_end(
+                id.clone(),
+                messages_tools_complete(reason),
+            ));
+        }
+        parts.push(StreamPart::Finish {
+            reason: reason.clone(),
+        });
+        parts
+    }
+
     fn decode(&mut self, event: &SseEvent) -> Result<Vec<StreamPart>> {
         if self.usage_failed {
             return Err(super::usage::invalid());
@@ -3082,18 +3099,15 @@ impl StreamDecoder for MessagesStreamDecoder {
         if self.usage_failed {
             return Err(super::usage::invalid());
         }
-        match self.tool_terminal.take() {
-            Some(ToolMessageEnd::Stopped(reason)) => {
-                let mut parts = Vec::new();
-                if let Some(id) = self.last_tool_stop.take() {
-                    parts.push(messages_tool_end(id, messages_tools_complete(&reason)));
-                }
-                parts.push(StreamPart::Finish { reason });
-                Ok(parts)
-            }
-            _ => Err(invalid_tool_stream(
+        let parts = self.presentation_tail();
+        self.tool_terminal = None;
+        self.last_tool_stop = None;
+        if parts.is_empty() {
+            Err(invalid_tool_stream(
                 "Messages stream ended without message_stop",
-            )),
+            ))
+        } else {
+            Ok(parts)
         }
     }
 }
@@ -3843,7 +3857,12 @@ impl MessagesStreamEncoder {
                 let usage = self.pending_usage.take();
                 self.emit_terminal(frames, &finish_to_stop_reason(reason), usage);
             }
-            StreamPart::ResponseCompleted { status, usage, .. } => {
+            StreamPart::ResponseCompleted {
+                status,
+                usage,
+                finish_reason,
+                ..
+            } => {
                 // Inbound was Responses; map its status onto Messages'
                 // `stop_reason` and carry the usage if present.
                 let stop_reason = if status == "incomplete" {
@@ -3856,7 +3875,8 @@ impl MessagesStreamEncoder {
                 } else {
                     usage.clone().or_else(|| self.pending_usage.take())
                 };
-                self.emit_terminal(frames, stop_reason, usage);
+                let reason = finish_reason.as_ref().map(finish_to_stop_reason);
+                self.emit_terminal(frames, reason.as_deref().unwrap_or(stop_reason), usage);
             }
         }
     }

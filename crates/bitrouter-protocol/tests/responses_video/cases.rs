@@ -900,6 +900,7 @@ fn canonical_stream_family_matches_json_for_mcp_and_skipped_files_in_any_order()
                     source_protocol: ApiProtocol::Responses,
                     status: status.into(),
                     usage: None,
+                    finish_reason: None,
                     response_output_commitment: None,
                 };
                 let mut source = Vec::new();

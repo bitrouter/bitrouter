@@ -7,9 +7,14 @@ use bitrouter_sdk::gateway::{
 };
 use futures::StreamExt;
 
+// These integration fixtures use the Unix-owned SQLite Control publication path.
+#[cfg(unix)]
+mod admission;
 mod attribution;
 mod cancel;
 mod client_video;
+#[cfg(unix)]
+mod conversion;
 mod delegated;
 mod reasoning;
 mod timing;
@@ -28,6 +33,27 @@ impl Drop for ReleaseCommit {
     fn drop(&mut self) {
         self.0.cleanup.release_gate();
     }
+}
+
+#[tokio::test]
+async fn post_to_preflight_is_an_unsupported_method_on_an_ordinary_id() -> Result<()> {
+    let h = Harness::new(PROTOCOL, StatusCode::OK, json!({})).await?;
+    let bearer = h.credential.secret.as_deref().context("test bearer")?;
+    let response = reqwest::Client::new()
+        .post(format!("{}/v1beta/executions/preflight", h.base))
+        .bearer_auth(bearer)
+        .json(&json!({"spec_version":"executions/1.0.0-beta.4"}))
+        .send()
+        .await?;
+    ensure!(response.status() == StatusCode::METHOD_NOT_ALLOWED);
+    let client = GatewayClient::new(&h.base, Some(bearer))?;
+    ensure!(
+        matches!(client.get_execution("preflight").await, Err(ExecutionError::Service(e)) if e.status == 404)
+    );
+    ensure!(client.fence_execution("preflight").await?.state == State::Fenced);
+    ensure!(h.calls.load(Ordering::SeqCst) == 0);
+    h.fixture.service.shutdown().await?;
+    Ok(())
 }
 
 #[tokio::test]
@@ -56,7 +82,7 @@ async fn named_chat_writes_original_terminal_before_committed_receipt() -> Resul
         .await?;
         let client = GatewayClient::new(&h.base, h.credential.secret.as_deref())?;
         let request: Submission = serde_json::from_value(json!({
-            "spec_version": "executions/1.0.0-beta.3",
+            "spec_version": "executions/1.0.0-beta.4",
             "routing": {"policy":h.revision.revision_id},
             "input":{"protocol":PROTOCOL,"body":h.request}
         }))?;
@@ -113,8 +139,16 @@ async fn named_chat_writes_original_terminal_before_committed_receipt() -> Resul
         else {
             anyhow::bail!("missing durable receipt");
         };
+        let [attempt] = receipt.attempts.as_slice() else {
+            anyhow::bail!("expected one actual attempt");
+        };
+        let deployment =
+            bitrouter_ai::executions::deployment::Deployment::decode(&attempt.deployment)?;
+        ensure!(deployment.route == h.route && deployment.configuration == h.revision.revision_id);
         ensure!(
-            receipt.attempts.len() == 1 && receipt.attempts[0].deployment.starts_with("observed1_")
+            deployment.protocol
+                == bitrouter_ai::tenancy::ordered::GenerationProtocol::ChatCompletions
+                && deployment.ordinal == 0
         );
         let usage = receipt.attempts[0]
             .usage
@@ -219,7 +253,7 @@ async fn named_responses_and_messages_preserve_native_output_and_receipts() -> R
             let h = Harness::with_reply(protocol, StatusCode::OK, body, streaming, None).await?;
             let client = GatewayClient::new(&h.base, h.credential.secret.as_deref())?;
             let submission: Submission = serde_json::from_value(json!({
-                "spec_version": "executions/1.0.0-beta.3",
+                "spec_version": "executions/1.0.0-beta.4",
                 "routing": {"policy":h.revision.revision_id},
                 "input":{"protocol":protocol,"body":h.request}
             }))?;
@@ -247,7 +281,20 @@ async fn named_responses_and_messages_preserve_native_output_and_receipts() -> R
             else {
                 anyhow::bail!("expected first named {protocol} execution");
             };
-            for (index, (event, id, expected_data)) in expected.iter().enumerate() {
+            if failed {
+                let Some(Ok(Event::ExecutionError(reason))) =
+                    tokio::time::timeout(TIMEOUT, stream.next()).await?
+                else {
+                    anyhow::bail!("missing classified upstream failure on {protocol}");
+                };
+                ensure!(
+                    reason.error.stage == bitrouter_ai::executions::conversion::Stage::Upstream
+                );
+                ensure!(reason.error.upstream_status == Some(200));
+            }
+            for (index, (event, id, expected_data)) in
+                expected.iter().enumerate().filter(|_| !failed)
+            {
                 let Some(Ok(Event::Output(frame))) =
                     tokio::time::timeout(TIMEOUT, stream.next()).await?
                 else {
@@ -344,11 +391,11 @@ async fn named_retired_id_refuses_late_submission_and_all_reads() -> Result<()> 
     let bearer = h.credential.secret.as_deref().context("test bearer")?;
     let resource = format!("{}/v1beta/executions/{TEST_ID}", h.base);
     let submit = json!({
-        "spec_version": "executions/1.0.0-beta.3",
+        "spec_version": "executions/1.0.0-beta.4",
         "routing": {"policy": h.revision.revision_id},
         "input": {"protocol": PROTOCOL, "body": h.request}
     });
-    let fence = json!({"spec_version": "executions/1.0.0-beta.3"});
+    let fence = json!({"spec_version": "executions/1.0.0-beta.4"});
     let removed = client
         .get(format!("{resource}/lifecycle"))
         .bearer_auth(bearer)
@@ -393,7 +440,7 @@ async fn named_lost_admission_response_keeps_a_queryable_cancellation() -> Resul
         .header("authorization", format!("Bearer {secret}"))
         .header("content-type", "application/json")
         .body(axum::body::Body::from(serde_json::to_vec(&json!({
-            "spec_version": "executions/1.0.0-beta.3",
+            "spec_version": "executions/1.0.0-beta.4",
             "routing": {"policy":h.revision.revision_id},
             "input":{"protocol":PROTOCOL,"body":h.request}
         }))?))?;
@@ -458,7 +505,7 @@ async fn named_receipt_write_failure_closes_sse_with_native_output_already_deliv
         .await?;
     let client = GatewayClient::new(&h.base, h.credential.secret.as_deref())?;
     let request = serde_json::from_value(json!({
-        "spec_version": "executions/1.0.0-beta.3",
+        "spec_version": "executions/1.0.0-beta.4",
         "routing": {"policy":h.revision.revision_id},
         "input":{"protocol":PROTOCOL,"body":h.request}
     }))?;
@@ -509,7 +556,7 @@ async fn named_crash_child() -> Result<()> {
     )
     .await?;
     let request = json!({
-        "spec_version":"executions/1.0.0-beta.3",
+        "spec_version":"executions/1.0.0-beta.4",
         "routing":{"policy":h.revision.revision_id},
         "input":{"protocol":PROTOCOL,"body":h.request}
     });
@@ -612,9 +659,18 @@ async fn named_execution_recovers_unknown_after_an_upstream_send_and_process_exi
         anyhow::bail!("original possible send missing");
     };
     ensure!(
-        attempt.outcome == bitrouter_ai::executions::Outcome::Unknown
-            && attempt.deployment.starts_with("observed1_")
-            && attempt.usage.is_none()
+        attempt.outcome == bitrouter_ai::executions::Outcome::Unknown && attempt.usage.is_none()
+    );
+    let deployment = bitrouter_ai::executions::deployment::Deployment::decode(&attempt.deployment)?;
+    ensure!(
+        deployment.configuration.as_str()
+            == proof["request"]["routing"]["policy"]
+                .as_str()
+                .context("submitted revision")?
+    );
+    ensure!(
+        deployment.protocol == bitrouter_ai::tenancy::ordered::GenerationProtocol::ChatCompletions
+            && deployment.ordinal == 0
     );
     ensure!(client.fence_execution(TEST_ID).await? == original);
     ensure!(matches!(

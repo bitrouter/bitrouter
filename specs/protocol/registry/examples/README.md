@@ -45,8 +45,8 @@ its response fixture is synthetic and establishes no live OpenRouter validity.
   No per-question/request rounding or started-block charging is implied.
 - [`consumption.json`](consumption.json) traces first-party startup from a stale
   source-bound cache, a failed refresh, a successful unchanged download, and
-  disabling automatic refresh. Its settings are the proposed v1 contract, not
-  a claim of current CLI support; its URL is fictional and never fetched.
+  disabling automatic refresh. Its settings follow the current gateway's
+  first-party consumption profile; its URL is fictional and never fetched.
 
 [`content-timestamps.json`](content-timestamps.json) illustrates content-driven
 publication under [section 9.3](../README.md#93-content-comparison-and-timestamps):

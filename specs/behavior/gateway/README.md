@@ -184,8 +184,9 @@ receipt and configuration ownership.
 Authentication, routes and model availability are deployment-specific. Unknown
 fields and validation are governed by each protocol and its selected adapter;
 this contract does not promise that an arbitrary unknown request field is
-forwarded. The [adapter contracts](../../../crates/bitrouter-ai/src/protocol)
-and their consuming tests define the supported conversion shapes.
+forwarded. The [wire DTOs](../../../crates/bitrouter-ai/src/protocol),
+[protocol codecs](../../../crates/bitrouter-protocol/src/protocol) and their
+consuming tests define the supported conversion shapes.
 
 ## Hosted provider credentials
 

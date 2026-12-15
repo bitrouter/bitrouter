@@ -445,7 +445,7 @@ dependencies = [
 
 [[package]]
 name = "bitrouter"
-version = "1.0.0-beta.4"
+version = "1.0.0-beta.5"
 dependencies = [
  "anyhow",
  "async-stream",
@@ -533,7 +533,7 @@ dependencies = [
 
 [[package]]
 name = "bitrouter-ai"
-version = "1.0.0-beta.4"
+version = "1.0.0-beta.5"
 dependencies = [
  "base64 0.22.1",
  "jsonschema",
@@ -549,7 +549,7 @@ dependencies = [
 
 [[package]]
 name = "bitrouter-behavior-upstream"
-version = "1.0.0-beta.4"
+version = "1.0.0-beta.5"
 dependencies = [
  "anyhow",
  "serde_json",
@@ -559,7 +559,7 @@ dependencies = [
 
 [[package]]
 name = "bitrouter-bro"
-version = "1.0.0-beta.4"
+version = "1.0.0-beta.5"
 dependencies = [
  "agent-client-protocol-schema",
  "anyhow",
@@ -593,7 +593,7 @@ dependencies = [
 
 [[package]]
 name = "bitrouter-cli"
-version = "1.0.0-beta.4"
+version = "1.0.0-beta.5"
 dependencies = [
  "axum",
  "bitrouter-ai",
@@ -609,7 +609,7 @@ dependencies = [
 
 [[package]]
 name = "bitrouter-guardrails"
-version = "1.0.0-beta.4"
+version = "1.0.0-beta.5"
 dependencies = [
  "futures",
  "regex",
@@ -621,7 +621,7 @@ dependencies = [
 
 [[package]]
 name = "bitrouter-protocol"
-version = "1.0.0-beta.4"
+version = "1.0.0-beta.5"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -636,7 +636,7 @@ dependencies = [
 
 [[package]]
 name = "bitrouter-registry"
-version = "1.0.0-beta.4"
+version = "1.0.0-beta.5"
 dependencies = [
  "bitrouter-ai",
  "chrono",
@@ -661,21 +661,24 @@ dependencies = [
 
 [[package]]
 name = "bitrouter-sdk"
-version = "1.0.0-beta.4"
+version = "1.0.0-beta.5"
 dependencies = [
  "async-stream",
  "axum",
+ "base64 0.22.1",
  "bitrouter-ai",
  "bytes",
  "flate2",
  "futures-core",
  "futures-util",
+ "hex",
  "http-body-util",
  "hyper",
  "hyper-util",
  "reqwest",
  "serde",
  "serde_json",
+ "sha2 0.11.0",
  "thiserror 2.0.18",
  "tokio",
  "url",
@@ -684,7 +687,7 @@ dependencies = [
 
 [[package]]
 name = "bitrouter-skills"
-version = "1.0.0-beta.4"
+version = "1.0.0-beta.5"
 dependencies = [
  "anyhow",
  "rustix 1.1.4",
@@ -696,7 +699,7 @@ dependencies = [
 
 [[package]]
 name = "bitrouter-update"
-version = "1.0.0-beta.4"
+version = "1.0.0-beta.5"
 dependencies = [
  "anyhow",
  "axotag",
@@ -1351,7 +1354,7 @@ dependencies = [
 
 [[package]]
 name = "dist-helper"
-version = "1.0.0-beta.4"
+version = "1.0.0-beta.5"
 dependencies = [
  "anyhow",
  "bitrouter-ai",

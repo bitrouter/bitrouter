@@ -50,13 +50,22 @@ async fn cancelled_midstream(
         ensure!(frame.terminal.is_none());
     }
     let view = client.cancel_execution("ex_cancel").await?;
-    // The submission stream ends without a native terminal or a receipt.
+    let mut cancelled = false;
+    let mut inline = None;
     while let Some(event) = tokio::time::timeout(TIMEOUT, stream.next()).await? {
-        ensure!(
-            !matches!(event, Ok(Event::Receipt(_))),
-            "{protocol}: inline receipt"
-        );
+        match event? {
+            Event::ExecutionError(error) => {
+                ensure!(!cancelled && error.error.code == "execution_cancelled");
+                cancelled = true;
+            }
+            Event::Receipt(receipt) => {
+                ensure!(cancelled);
+                inline = Some(*receipt);
+            }
+            other => anyhow::bail!("unexpected {protocol} event after cancel: {other:?}"),
+        }
     }
+    ensure!(cancelled && inline.is_some() && inline == view.receipt);
     Ok((client, view))
 }
 

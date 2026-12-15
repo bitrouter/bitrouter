@@ -46,7 +46,7 @@ const WAIT: Duration = Duration::from_secs(10);
 struct Options {
     store: bool,
     trailing_error: bool,
-    incomplete: bool,
+    incomplete_reason: Option<&'static str>,
     extra_output: Option<Value>,
     native_output: Option<Vec<Value>>,
     client_video: bool,
@@ -82,9 +82,9 @@ async fn respond(
     }
     let id = format!("resp-http-private-{number}");
     let mut response = json!({"id":id,"object":"response","status":"completed","store":options.store,"model":"model-a","output":[{"id":"msg-private","type":"message","role":"assistant","status":"completed","content":[{"type":"output_text","text":"owned reply","annotations":[]}]}],"usage":{"input_tokens":4,"output_tokens":2,"total_tokens":6}});
-    if options.incomplete {
+    if let Some(reason) = options.incomplete_reason {
         response["status"] = "incomplete".into();
-        response["incomplete_details"] = json!({"reason":"max_output_tokens"});
+        response["incomplete_details"] = json!({"reason":reason});
     }
     if let Some(extra) = options.extra_output
         && let Some(output) = response["output"].as_array_mut()
@@ -141,7 +141,7 @@ async fn respond(
             return ([("content-type", "text/event-stream")], events).into_response();
         }
         let delta = json!({"type":"response.output_text.delta","delta":"owned reply"});
-        let terminal = json!({"type":if options.incomplete { "response.incomplete" } else { "response.completed" },"response":response});
+        let terminal = json!({"type":if options.incomplete_reason.is_some() { "response.incomplete" } else { "response.completed" },"response":response});
         let tail = if options.trailing_error {
             "data: {\"type\":\"response.output_text.delta\",\"delta\":\"forged after terminal\"}\n\n"
         } else {

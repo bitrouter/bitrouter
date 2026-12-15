@@ -53,15 +53,16 @@ fn all_ordered_wire_types_export_closed_self_contained_schemas() -> TestResult {
         assert_eq!(schema["additionalProperties"], false, "{name}");
         let properties = schema["properties"].as_object().ok_or("properties")?;
         let required = schema["required"].as_array().ok_or("required")?;
-        let optional = usize::from(matches!(
-            name.as_str(),
-            "OrderedCandidateSelection" | "AcceptedSelection"
-        ));
-        assert_eq!(properties.len(), required.len() + optional, "{name}");
+        let optional: &[&str] = match name.as_str() {
+            "OrderedCandidateSelection" => &["generation_defaults_digest"],
+            "AcceptedSelection" => &["generation_defaults_digest", "candidate_origins"],
+            _ => &[],
+        };
+        assert_eq!(properties.len(), required.len() + optional.len(), "{name}");
         for property in properties.keys() {
             assert_eq!(
                 required.contains(&json!(property)),
-                property != "generation_defaults_digest",
+                !optional.contains(&property.as_str()),
                 "{name}.{property}"
             );
         }

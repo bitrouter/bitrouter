@@ -1599,6 +1599,7 @@ async fn typed_failed_response_terminal_stays_truthful_and_settles_failed() {
                     source_protocol: ApiProtocol::Responses,
                     status: status.into(),
                     usage: None,
+                    finish_reason: None,
                     response_output_commitment: None,
                 },
             ])])),
@@ -6695,7 +6696,14 @@ async fn executions_fallback_depends_on_admission_and_the_deployment_pin() -> Re
         let refusal = ResponseTemplate::new(status);
         let refusal = match code {
             Some(code) => refusal.set_body_json(serde_json::json!({
-                "spec_version":bitrouter_ai::executions::SPEC_VERSION, "error":{"code":code,"message":"refused"}
+                "spec_version": bitrouter_ai::executions::SPEC_VERSION,
+                "error": {
+                    "stage": "admission",
+                    "code": code,
+                    "message": "refused",
+                    "attempt_id": null,
+                    "upstream_status": null
+                }
             })),
             None => refusal.set_body_string("proxy error"),
         };

@@ -120,7 +120,35 @@ fn request_matrix_preserves_a_multiturn_tool_loop() -> Result<()> {
 }
 
 #[test]
-fn response_matrix_preserves_tool_identity_usage_and_existing_finish_mapping() -> Result<()> {
+fn responses_exposes_length_and_filter_reasons_in_buffered_and_streaming_terminals() -> Result<()> {
+    let adapter = inbound(&ApiProtocol::Responses)?;
+    let prompt = adapter.parse_request(request(&ApiProtocol::Responses)?)?;
+    for (reason, wire_reason) in [
+        (FinishReason::Length, "max_output_tokens"),
+        (FinishReason::ContentFilter, "content_filter"),
+    ] {
+        let native = json!({"id":"res1","status":"incomplete","output":[],"incomplete_details":{"reason":wire_reason}});
+        let result = outbound(&ApiProtocol::Responses)?.parse_response(native)?;
+        ensure!(result.finish_reason.as_ref() == Some(&reason));
+        let body = adapter.render_response(&result, &prompt, "gateway")?;
+        ensure!(
+            body["status"] == "incomplete" && body["incomplete_details"]["reason"] == wire_reason
+        );
+
+        let mut encoder = adapter.stream_encoder("gateway", "fixture");
+        let frames = encoder.encode(&StreamPart::Finish { reason })?;
+        let Some(SseFrame::Event { data, event }) = frames.last() else {
+            return Err(anyhow!("missing terminal event"));
+        };
+        let terminal: Value = serde_json::from_str(data)?;
+        ensure!(event.as_deref() == Some("response.incomplete"));
+        ensure!(terminal["response"]["incomplete_details"]["reason"] == wire_reason);
+    }
+    Ok(())
+}
+
+#[test]
+fn response_matrix_preserves_tool_identity_usage_and_finish_reason() -> Result<()> {
     for source in protocols() {
         let result =
             outbound(&source)?.parse_successful_response(&response(&source)?.to_string())?;
@@ -128,14 +156,7 @@ fn response_matrix_preserves_tool_identity_usage_and_existing_finish_mapping() -
             let prompt = inbound(&target)?.parse_request(request(&target)?)?;
             let wire = inbound(&target)?.render_response(&result, &prompt, "gateway")?;
             let converted = outbound(&target)?.parse_response(wire)?;
-            // Responses uses status rather than a native tool-call finish reason.
-            // Preserve the existing completed -> Stop codec mapping.
-            let finish = if source == ApiProtocol::Responses || target == ApiProtocol::Responses {
-                FinishReason::Stop
-            } else {
-                FinishReason::ToolCalls
-            };
-            ensure!(converted.finish_reason == Some(finish));
+            ensure!(converted.finish_reason == Some(FinishReason::ToolCalls));
             ensure!(converted.content.iter().any(|c| matches!(c,
                 Content::ToolCall { id, name, arguments, .. }
                 if id == "call_one" && name == "inspect" && arguments == "{}")));

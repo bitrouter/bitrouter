@@ -3,6 +3,7 @@
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::value::RawValue;
 
+pub mod conversion;
 pub mod deployment;
 /// Authenticated namespace of the original execution.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -37,13 +38,13 @@ pub const PATH: &str = "v1beta/executions";
 
 tagged_beta! {
     /// The exact version implemented by these wire types.
-    SPEC_VERSION = "executions/1.0.0-beta.3";
+    SPEC_VERSION = "executions/1.0.0-beta.4";
     /// The supported wire version. Other beta versions fail deserialization.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
     pub enum Version {
         /// Unified execution and evidence contract.
         #[default]
-        Beta3
+        Beta4
     }
 }
 
@@ -58,7 +59,7 @@ pub fn valid_id(id: &str) -> bool {
 }
 
 /// Selects the native request and response format.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Protocol {
     /// OpenAI Chat Completions.
@@ -77,6 +78,15 @@ strict_strings!(Protocol, "chat_completions" => ChatCompletions, "responses" => 
 pub struct Submission {
     /// Exact wire version.
     pub spec_version: Version,
+    /// Caller constraint intersected with the immutable route's policy.
+    #[serde(
+        default,
+        skip_serializing_if = "conversion::ProtocolPolicy::is_default"
+    )]
+    pub protocol_policy: conversion::ProtocolPolicy,
+    /// Request scoped access to original provider bytes for independent verification.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub source_evidence: bool,
     /// Immutable routing selection, when supplied.
     #[serde(
         default,
@@ -313,6 +323,12 @@ impl View {
 pub struct Receipt {
     /// Wire revision of this response projection.
     pub spec_version: Version,
+    /// Submitted protocol, null for a historical admission with no retained fact.
+    #[serde(deserialize_with = "nullable")]
+    pub input_protocol: Option<Protocol>,
+    /// Caller-format result, null if no historical presentation facts were retained.
+    #[serde(deserialize_with = "nullable")]
+    pub presentation: Option<conversion::Presentation>,
     /// Caller's execution ID.
     pub execution_id: String,
     /// Original authenticated scope.
@@ -370,6 +386,24 @@ impl Receipt {
         let mut attempts = std::collections::HashSet::new();
         self.execution_id == id
             && self.revision > 0
+            && self.presentation.as_ref().is_none_or(|presentation| {
+                self.input_protocol == Some(presentation.protocol)
+                    && (self.state != Outcome::Succeeded
+                        || presentation.state == conversion::PresentationState::Completed)
+                    && presentation.error.as_ref().is_none_or(|error| {
+                        presentation.state == conversion::PresentationState::Failed
+                            && matches!(
+                                error.stage,
+                                conversion::Stage::RequestConversion
+                                    | conversion::Stage::ResponseConversion
+                            )
+                            && error.valid()
+                            && error
+                                .attempt_id
+                                .as_ref()
+                                .is_none_or(|id| self.attempts.iter().any(|a| &a.attempt_id == id))
+                    })
+            })
             && observation_time(&self.accepted_at)
             && self.first_output_at.as_deref().is_none_or(observation_time)
             && self.ended_at.as_deref().is_none_or(observation_time)
@@ -405,6 +439,16 @@ impl Receipt {
                     && !attempt.deployment.is_empty()
                     && attempts.insert(attempt.attempt_id.as_str())
                     && attempt.finish_matches()
+                    && attempt.upstream_error.as_ref().is_none_or(|error| {
+                        error.stage == conversion::Stage::Upstream
+                            && error.valid()
+                            && error.attempt_id.as_ref() == Some(&attempt.attempt_id)
+                            && attempt.outcome != Outcome::Succeeded
+                    })
+                    && attempt
+                        .source_evidence
+                        .as_ref()
+                        .is_none_or(conversion::SourceDigest::valid)
                     && attempt.usage.as_ref().is_none_or(Usage::counts_match)
             })
             && (self.state != Outcome::Succeeded
@@ -490,6 +534,15 @@ pub struct Attempt {
     pub attempt_id: String,
     /// Immutable deployment revision actually contacted.
     pub deployment: String,
+    /// Native protocol of the observed deployment. Historical rows can lack it.
+    #[serde(default)]
+    pub target_protocol: Option<Protocol>,
+    /// Verified failure of this provider attempt.
+    #[serde(default)]
+    pub upstream_error: Option<conversion::Diagnostic>,
+    /// Original source byte facts for an authorized, opted-in capture.
+    #[serde(default)]
+    pub source_evidence: Option<conversion::SourceDigest>,
     /// Observed outcome.
     pub outcome: Outcome,
     /// Qualified usage, if any.
@@ -662,8 +715,76 @@ pub struct Output {
 }
 
 impl Output {
-    /// Validate the native frame shape and terminal marker for the selected protocol.
+    /// Validate a caller-visible model frame. Native failure payloads belong in
+    /// a classified execution error even when the upstream sent HTTP 200.
     pub fn valid_for(&self, protocol: Protocol, stream: bool) -> bool {
+        if !self.valid_native_for(protocol, stream) {
+            return false;
+        }
+        let OutputData::Json(body) = &self.data else {
+            return true;
+        };
+        #[derive(Deserialize)]
+        struct Chat<'a> {
+            #[serde(borrow)]
+            error: Option<&'a RawValue>,
+            #[serde(default)]
+            choices: Vec<Choice>,
+        }
+        #[derive(Deserialize)]
+        struct Choice {
+            finish_reason: Option<String>,
+        }
+        #[derive(Deserialize)]
+        struct Message<'a> {
+            #[serde(borrow)]
+            error: Option<&'a RawValue>,
+            #[serde(rename = "type")]
+            kind: Option<String>,
+        }
+        #[derive(Deserialize)]
+        struct Responses<'a> {
+            #[serde(borrow)]
+            error: Option<&'a RawValue>,
+            #[serde(rename = "type")]
+            kind: Option<String>,
+            status: Option<String>,
+            response: Option<ResponseStatus>,
+        }
+        #[derive(Deserialize)]
+        struct ResponseStatus {
+            status: Option<String>,
+        }
+        match protocol {
+            Protocol::ChatCompletions => {
+                self.event.as_deref() != Some("error")
+                    && serde_json::from_str::<Chat<'_>>(body.as_json()).is_ok_and(|v| {
+                        v.error.is_none()
+                            && v.choices
+                                .iter()
+                                .all(|c| c.finish_reason.as_deref() != Some("error"))
+                    })
+            }
+            Protocol::Messages => {
+                self.event.as_deref() != Some("error")
+                    && serde_json::from_str::<Message<'_>>(body.as_json())
+                        .is_ok_and(|v| v.error.is_none() && v.kind.as_deref() != Some("error"))
+            }
+            Protocol::Responses => {
+                !matches!(self.event.as_deref(), Some("error" | "response.failed"))
+                    && serde_json::from_str::<Responses<'_>>(body.as_json()).is_ok_and(|v| {
+                        v.error.is_none()
+                            && !matches!(v.kind.as_deref(), Some("error" | "response.failed"))
+                            && v.status.as_deref() != Some("failed")
+                            && v.response.and_then(|r| r.status).as_deref() != Some("failed")
+                    })
+            }
+        }
+    }
+
+    /// Validate the original protocol framing, including native error terminals,
+    /// when observing the upstream. This does not classify the provider outcome.
+    pub fn valid_native_for(&self, protocol: Protocol, stream: bool) -> bool {
         if self
             .event
             .as_deref()
@@ -793,15 +914,8 @@ pub struct ApiError {
     pub error: ErrorDetail,
 }
 
-/// Error details.
-#[derive(Clone, Debug, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct ErrorDetail {
-    /// Stable machine-readable identifier.
-    pub code: String,
-    /// Brief human-readable explanation.
-    pub message: String,
-}
+/// Structured details shared by admission errors, stream failures and receipts.
+pub type ErrorDetail = conversion::Diagnostic;
 
 fn present<'de, D: Deserializer<'de>, T: Deserialize<'de>>(d: D) -> Result<Option<T>, D::Error> {
     T::deserialize(d).map(Some)
@@ -823,7 +937,7 @@ mod tests {
             let attempt = json!({"attempt_id":"a","deployment":"d","outcome":outcome,"usage":null,"finish_reason":finish});
             serde_json::from_value::<Receipt>(json!({
                 "spec_version": SPEC_VERSION, "execution_id": "ex", "state": "failed",
-                "revision": 1, "owner": {"installation_id":"i","tenant_id":"t","principal_id":"p"},
+                "input_protocol": null, "presentation": null, "revision": 1, "owner": {"installation_id":"i","tenant_id":"t","principal_id":"p"},
                 "accepted_at": at, "first_output_at": null, "ended_at": at,
                 "attempts": [attempt]
             }))
@@ -850,7 +964,7 @@ mod tests {
         use serde_json::json;
         let at = "2026-01-01T00:00:00Z";
         let mut wire = json!({
-            "spec_version": SPEC_VERSION, "execution_id": "ex", "state":"failed", "revision": 1,
+            "spec_version": SPEC_VERSION, "execution_id": "ex", "state":"failed", "revision": 1, "input_protocol":null, "presentation":null,
             "owner":{"installation_id":"i","tenant_id":"t","principal_id":"p"},
             "accepted_at":at,"first_output_at":null,"ended_at":at,
             "attempts":[{"attempt_id":"a","deployment":"d","outcome":"failed","usage":null}]
@@ -886,7 +1000,8 @@ mod tests {
     fn version_is_an_exact_string() {
         for version in [
             r#"{"executions/1.0.0-beta.3":null}"#,
-            r#""executions/1.0.0-beta.4""#,
+            r#""executions/1.0.0-beta.5""#,
+            r#""executions/1.0.0-beta.3""#,
             r#""executions/1.0.0-beta.2""#,
             r#""executions/1.0.0-beta.1""#,
             "null",
@@ -981,6 +1096,16 @@ mod tests {
     }
 
     #[test]
+    fn chat_error_event_is_never_public_output() -> Result<(), serde_json::Error> {
+        let frame: Output = serde_json::from_value(serde_json::json!({
+            "event": "error",
+            "data": {"message":"native failure"}
+        }))?;
+        assert!(!frame.valid_for(Protocol::ChatCompletions, true));
+        Ok(())
+    }
+
+    #[test]
     fn responses_terminal_status_must_match_its_event() -> Result<(), serde_json::Error> {
         let frame: Output = serde_json::from_str(
             r#"{
@@ -997,7 +1122,8 @@ mod tests {
             "terminal":true
         }"#,
         )?;
-        assert!(frame.valid_for(Protocol::Responses, true));
+        assert!(frame.valid_native_for(Protocol::Responses, true));
+        assert!(!frame.valid_for(Protocol::Responses, true));
         for event in ["", "message"] {
             let frame: Output = serde_json::from_value(serde_json::json!({
                 "event": event,

@@ -77,6 +77,7 @@ async fn owner_with_deadline(
             named: false,
             ordered: Some((
                 AcceptedSelection {
+                    candidate_origins: Vec::new(),
                     generation_defaults_digest: None,
                     admission_mode: bitrouter_ai::tenancy::admission::AdmissionMode::Unprofiled,
                     route: reference(ResourceKind::Route)?,

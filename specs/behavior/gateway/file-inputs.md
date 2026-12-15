@@ -2,12 +2,14 @@
 
 This page covers file, document and native audio/video content in inference requests: message
 content parts and tool-result parts on `/v1/chat/completions`, `/v1/responses`
-and `/v1/messages`, and how they project onto Chat Completions, Responses,
-Messages and Generate Content upstreams. Response-side media and citations keep
-their adapter contracts. There is no file upload endpoint.
+and `/v1/messages`, and how they project onto Chat Completions, Responses and
+Messages upstreams. Response-side media and citations keep their adapter
+contracts. There is no file upload endpoint.
 
-Every requirement on this page is shipped. The future extension at the end is
-not part of the contract.
+The three public generation protocols implement the requirements below.
+Generate Content projection notes describe retained internal codec behavior;
+native Gemini Generate Content is retired and cannot be enabled as a provider
+protocol. The future upload extension is not part of the contract.
 
 Vendor references: [Responses and Chat file inputs](https://developers.openai.com/api/docs/guides/file-inputs),
 [Messages PDF support](https://platform.claude.com/docs/en/build-with-claude/pdf-support),
@@ -394,7 +396,7 @@ An unrecognized source kind is never read as empty inline data.
 ## Cross-protocol projection
 
 Except for explicit native Responses audio/video above, inline data projects across
-all four upstream protocols. Images and documents
+the three public upstream protocols. Images and documents
 are distinguished by media type: `image/*` uses the target's image form, other
 types its file or document form.
 
@@ -402,7 +404,7 @@ types its file or document form.
   - Chat and Responses targets retain the filename of a non-image file.
   - A Messages target carries the filename of a document as its `title`, and
     refuses a named image or audio file.
-  - A Generate Content target refuses a named file.
+  - The retained internal Generate Content codec refuses a named file.
   - `context` and `citations` stay refused across protocols.
 - **Plain text on Messages targets:** a `text/plain` inline file renders as a
   `text` source, because Messages base64 sources carry only PDF. Plain text that
@@ -417,8 +419,9 @@ types its file or document form.
   refused. An inbound Messages URL document is recorded as `application/pdf`.
 - **Untyped URL:** a URL file recorded as `application/octet-stream` reaches
   only Responses targets.
-- **URL on Generate Content targets:** a typed URL renders as `fileData`; a URL
-  file from Generate Content refuses projection to another protocol.
+- **Retained Generate Content codec:** a typed URL renders as `fileData`; a URL
+  file from Generate Content refuses projection to another protocol. This does
+  not enable a Generate Content provider route.
 - **Provider file references:** a reference renders as `file_id` on Chat and
   Responses targets and as a `file` source on Messages targets. It is refused:
   - on default OpenAI Chat targets for an image or audio reference, since their

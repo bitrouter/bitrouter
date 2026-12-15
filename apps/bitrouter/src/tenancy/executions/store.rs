@@ -1,6 +1,6 @@
 //! Permanent claims for caller-addressed execution identities.
 use bitrouter_ai::{
-    executions::Attempt,
+    executions::{Attempt, Protocol},
     tenancy::identity::{
         ExecutionId, InstallationId, InstanceId, PrincipalId, RevisionId, TenantId,
     },
@@ -18,6 +18,26 @@ use crate::tenancy::receipts::owner::{Identity, NamedLifecycle};
 
 const KEY: [&str; 4] = ["installation_id", "tenant_id", "principal_id", "caller_id"];
 const MAX_POSSIBLE_ATTEMPTS_BYTES: usize = 256 * 1024;
+
+#[derive(serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Possible<T> {
+    spec_version: bitrouter_ai::executions::Version,
+    input_protocol: Protocol,
+    attempts: T,
+}
+
+fn encode_possible(input: Option<Protocol>, facts: &[Attempt]) -> Result<String, DbErr> {
+    match input {
+        Some(protocol) => serde_json::to_string(&Possible {
+            spec_version: bitrouter_ai::executions::Version::Beta4,
+            input_protocol: protocol,
+            attempts: facts,
+        }),
+        None => serde_json::to_string(facts),
+    }
+    .map_err(|error| DbErr::Custom(error.to_string()))
+}
 
 /// The installation and stable owner are resolved from the authenticated credential.
 pub(super) struct Key<'a> {
@@ -40,6 +60,7 @@ pub(in crate::tenancy) enum Claim {
         configuration_revision: RevisionId,
         uncertainty_observed_at: Option<DateTime<Utc>>,
         possible_attempts: Vec<Attempt>,
+        input_protocol: Option<Protocol>,
     },
     /// A durable prohibition on first submission.
     Fenced { fenced_at: DateTime<Utc> },
@@ -118,6 +139,16 @@ pub(super) async fn insert(
         Claim::Fenced { fenced_at } => (1, None, None, Some(*fenced_at), None, None),
         Claim::Retired => (2, None, None, None, None, None),
     };
+    let possible = if let Claim::Admitted {
+        input_protocol: Some(input),
+        possible_attempts,
+        ..
+    } = value
+    {
+        Some(encode_possible(Some(*input), possible_attempts)?)
+    } else {
+        None
+    };
     let values = key
         .values()
         .map(|v| SimpleExpr::Value(v.into()))
@@ -129,6 +160,7 @@ pub(super) async fn insert(
             at.map(|at| at.to_rfc3339()).into(),
             instance.into(),
             revision.into(),
+            possible.into(),
         ]);
     let statement = Query::insert()
         .into_table(Alias::new(TABLE))
@@ -141,6 +173,7 @@ pub(super) async fn insert(
                     "observed_at",
                     "admitted_instance",
                     "configuration_revision",
+                    "possible_attempts",
                 ])
                 .map(Alias::new),
         )
@@ -248,8 +281,9 @@ pub(super) async fn record_possible_attempts(
     key: &Key<'_>,
     execution: &ExecutionId,
     facts: &[Attempt],
+    input: Option<Protocol>,
 ) -> Result<bool, DbErr> {
-    let body = serde_json::to_string(facts).map_err(|e| DbErr::Custom(e.to_string()))?;
+    let body = encode_possible(input, facts)?;
     if body.len() > MAX_POSSIBLE_ATTEMPTS_BYTES {
         return Err(DbErr::Custom(
             "named execution attempts exceed bound".into(),
@@ -296,13 +330,22 @@ fn decode(row: QueryResult) -> Result<Claim, DbErr> {
         (0, Some(fingerprint), Some(execution), Some(at), Some(instance), Some(revision)) => {
             let mut hash = [0; 32];
             hex::decode_to_slice(fingerprint, &mut hash).map_err(|_| invalid())?;
-            let possible_attempts = attempts
+            let (input_protocol, possible_attempts) = attempts
                 .as_deref()
                 .map(|json| {
                     if json.len() > MAX_POSSIBLE_ATTEMPTS_BYTES {
                         return Err(invalid());
                     }
-                    serde_json::from_str(json).map_err(|_| invalid())
+                    if json.starts_with('{') {
+                        let facts: Possible<Vec<Attempt>> =
+                            serde_json::from_str(json).map_err(|_| invalid())?;
+                        Ok((Some(facts.input_protocol), facts.attempts))
+                    } else {
+                        // The beta.3 record stores only the array of attempts.
+                        serde_json::from_str(json)
+                            .map(|facts| (None, facts))
+                            .map_err(|_| invalid())
+                    }
                 })
                 .transpose()?
                 .unwrap_or_default();
@@ -315,6 +358,7 @@ fn decode(row: QueryResult) -> Result<Claim, DbErr> {
                 admitted_instance: instance.try_into().map_err(|_| invalid())?,
                 configuration_revision: revision.try_into().map_err(|_| invalid())?,
                 uncertainty_observed_at: uncertain.as_deref().map(time).transpose()?,
+                input_protocol,
                 possible_attempts,
             })
         }
@@ -370,6 +414,7 @@ mod tests {
             admitted_instance: "instance".try_into()?,
             configuration_revision: "configuration".try_into()?,
             uncertainty_observed_at: None,
+            input_protocol: Some(Protocol::ChatCompletions),
             possible_attempts: Vec::new(),
         };
         let fenced = Claim::Fenced { fenced_at: at };
@@ -473,6 +518,7 @@ async fn postgres_upgrade_and_concurrent_claims_use_the_same_catalog() -> anyhow
             admitted_instance: "instance".try_into()?,
             configuration_revision: "configuration".try_into()?,
             uncertainty_observed_at: None,
+            input_protocol: Some(Protocol::ChatCompletions),
             possible_attempts: Vec::new(),
         };
         let fenced = Claim::Fenced { fenced_at: at };
