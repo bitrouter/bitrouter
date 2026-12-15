@@ -31,13 +31,21 @@ export function checkCargoPackages(before: Tree, after: Tree): string[] {
 
   const errors: string[] = [];
   const current = readInventory(after);
+  const existing = manifests(before, errors);
   // Bootstrap from the actual base packages until the inventory lands.
   // A candidate's own edit cannot authorize a new package in the same PR.
   const approved = before.files.has(inventory)
     ? readInventory(before)
-    : Object.fromEntries(manifests(before, errors));
+    : Object.fromEntries(existing);
   const active = manifests(after, errors);
   for (const [file, name] of active) {
+    // These two packages may disappear without an inventory edit. Checking
+    // the base identity prevents their names or paths from becoming slots.
+    if (
+      (name === "bitrouter-guardrails" || name === "bitrouter-skills") &&
+      existing.get(file) === name
+    )
+      continue;
     if (!name || current[file] !== name || approved[file] !== name)
       errors.push(
         `${file}: unapproved Cargo package "${name}". Use a module or feature in an existing package. See specs/repository/README.md#cargo-packages.`,

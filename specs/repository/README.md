@@ -16,13 +16,18 @@ and a Cargo feature for optional dependencies. Keep shared types and optional
 conversion in `bitrouter-ai`, HTTP clients in `bitrouter-sdk`, and command
 parsing and execution in the application that owns the CLI.
 
-The [inventory](cargo-packages.json) identifies each allowed package by its
+The [inventory](cargo-packages.json) identifies each maintained package by its
 manifest path and Cargo name. The [check](cargo-packages.ts) reads every
 tracked `Cargo.toml` from the candidate Git tree, including unpublished
 helpers, excluded directories and independent test workspaces. The root
 workspace stays virtual. A removal does not authorize a replacement.
-Remove a retired package's entry with its manifest. Normal dependency
+Remove a listed package's entry when retiring its manifest. Normal dependency
 updates, modules, features and targets in existing packages remain allowed.
+
+`bitrouter-guardrails` and `bitrouter-skills` stay outside the inventory while
+their responsibilities are under review. Either can be removed without an
+inventory change. Each may remain only under its existing name and path in
+the base tree. Adding it back after removal requires the normal review.
 
 Treat this as a standing architecture decision. Never expand the inventory
 or weaken the check to unblock a feature. An exception needs explicit human
@@ -30,7 +35,7 @@ maintainer approval in a separate policy PR. Identify the consumer, explain
 why an existing module or feature cannot meet its needs, and document who
 will maintain compatibility, tests and releases. Merge that decision before
 introducing the package. Both the base and candidate inventories must allow
-the exact path and name.
+the exact path and name of a new package.
 
 ## Documentation roles
 

@@ -15,6 +15,26 @@ const files = {
 };
 const base = snapshot(files);
 
+for (const [file, name] of [
+  ["extensions/regex-checker/matcher/Cargo.toml", "bitrouter-guardrails"],
+  ["helpers/bitrouter-skills/Cargo.toml", "bitrouter-skills"],
+]) {
+  test(`${name} can remain or be removed without an inventory entry`, () => {
+    const manifest = `[package]\nname = "${name}"\n`;
+    const present = snapshot({ ...files, [file]: manifest });
+    const updated = snapshot({ ...files, [file]: manifest + 'version = "1.1.0"' });
+    expect(checkCargoPackages(present, updated)).toEqual([]);
+    expect(checkCargoPackages(present, base)).toEqual([]);
+
+    // The exception ends on removal and cannot transfer to another package.
+    expect(checkCargoPackages(base, present)).toHaveLength(1);
+    const moved = snapshot({ ...files, "crates/other/Cargo.toml": manifest });
+    const renamed = snapshot({ ...files, [file]: 'package.name = "other"' });
+    expect(checkCargoPackages(present, moved)).toHaveLength(1);
+    expect(checkCargoPackages(present, renamed)).toHaveLength(1);
+  });
+}
+
 test("existing packages can change features, dependencies and targets or be retired", () => {
   const changed = snapshot({
     ...files,
