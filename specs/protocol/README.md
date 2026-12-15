@@ -78,7 +78,7 @@ runtime behaviors is sufficient reason to create a new specification.
 
 `bitrouter-ai` owns the code-side version identifiers. Control, Executions,
 Policy and Eval declare their active tags alongside the typed envelopes
-enabled by `contracts`. The [revision module](../../crates/bitrouter-ai/src/revision.rs)
+enabled by the default `contracts` feature. The [revision module](../../crates/bitrouter-ai/src/revision.rs)
 owns the Configuration, Registry and Service API identifiers and shared version
 admission. Configuration and Registry implementations consume those constants.
 The Service API identifier describes the specification and existing records
@@ -86,8 +86,10 @@ continue to carry their individual discriminators. Read a peer's capabilities
 to determine which interfaces a given deployment serves.
 
 The [revision test](../../crates/bitrouter-ai/tests/version_specs.rs) verifies
-that each code identifier matches the current revision declared by its owning
-specification. Each protocol's conformance suite checks wire handling.
+that each code identifier matches the first backtick-delimited identifier on
+its specification's `Status` line. Later references to superseded revisions
+do not declare the active version. Each protocol's conformance suite checks
+wire handling.
 
 ## Compatibility over a supported major
 

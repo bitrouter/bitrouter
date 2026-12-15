@@ -44,6 +44,8 @@ Use [the product CI workflow](../../.github/workflows/ci.yml) for deterministic 
 
 The required release packaging job first tests the independent SDK consumer and the native CLI executable with `--locked`. An out-of-date nested lockfile fails the release PR before merge, even when ordinary product build jobs are skipped; checks must not regenerate that lockfile to hide a mismatch.
 
+[Distribution acceptance](../../.github/workflows/distribution-acceptance.yml) also checks all targets of the independent SDK consumer with its committed lockfile and a separate target directory.
+
 PRs into `main` must be up to date and pass the checks selected for the candidate. The branch rules require repository hygiene, the product CI aggregate, the release package, build and live jobs, CodeQL, and PR metadata checks. Release jobs run on the automation app's release PRs. The Actions event policy permits `pull_request_target` only for the [title and label workflow](../../.github/workflows/pr.yml), which runs trusted code from the default branch.
 
 Release PRs must pass strict Cargo checks for every supported gateway distribution profile, checking the production binary and all targets separately. On ordinary PRs, Rust source and package manifest changes select their owning workspace crates for parallel all-target checks with default features disabled. Changes to the root Cargo manifest, lockfile, toolchain or Cargo configuration select all members, as does a Rust path with no identifiable owner. Both lanes treat compiler warnings as errors. Documentation and catalog data alone skip the strict Cargo jobs. Existing gateway dependency and link checks cover changes to the gateway and its local dependency graph.

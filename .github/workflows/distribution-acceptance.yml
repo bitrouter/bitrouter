@@ -356,3 +356,8 @@ jobs:
       run: |
         bun .github/scripts/ci/dependencies.ts libraries
         bun .github/scripts/ci/dependencies.ts matcher
+    - name: check the independent public SDK consumer
+      run: |
+        cargo check --locked \
+          --manifest-path apps/bitrouter/tests/fixtures/sdk_consumer/Cargo.toml \
+          --target-dir target/sdk-consumer --all-targets

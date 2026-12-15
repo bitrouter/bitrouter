@@ -3,8 +3,8 @@
 The gateway and external applications that terminate Chat Completions,
 Responses or Messages use [`bitrouter_ai::conversion`](../../../crates/bitrouter-ai/README.md#embedded-conversion)
 with the `conversion` Cargo feature. Native model and wire types are available
-in the base crate. Shared BitRouter service envelopes use `contracts`, and
-HTTP service access is provided by `bitrouter-sdk`.
+in the base crate. The default `contracts` feature adds shared BitRouter
+service envelopes. `bitrouter-sdk` provides HTTP service access.
 
 The Rust interface follows the workspace release line. Wire contracts carry
 their own revisions, and a remote server reports its actual capabilities.

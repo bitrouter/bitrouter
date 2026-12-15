@@ -149,8 +149,13 @@ function verify() {
     );
     if (leak)
       throw new Error("AI API leaked a disabled or runtime binding: " + leak);
-    if (features[1] === "contracts" && !surface.includes("pub const bitrouter_ai::executions::SPEC_VERSION"))
-      throw new Error("AI contracts must work without conversion");
+    if (features[1] === "contracts") {
+      if (!surface.includes("pub const bitrouter_ai::executions::SPEC_VERSION"))
+        throw new Error("AI contracts must work without conversion");
+      // Published SDKs rely on the default AI surface without naming a feature.
+      if (render("bitrouter-ai", []) !== surface)
+        throw new Error("Default AI API must match the contracts-only API");
+    }
     if (features[1] === "conversion" && !surface.includes("pub trait bitrouter_ai::conversion::protocol::InboundAdapter"))
       throw new Error("AI conversion must work without contracts");
   }

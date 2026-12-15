@@ -37,9 +37,10 @@ structure; `StreamItem` carries explicit protocol termination separately.
 
 ## Features
 
-- Base: model and native wire types, stream events, and shared routing and artifact identities.
-- `contracts`: BitRouter-owned Control, Executions, Policy, Eval and service records.
-  The SDK enables this feature. Direct consumers can enable it in their manifest.
+- The base crate provides model and native wire types, stream events, and shared
+  routing and artifact identities. Set `default-features = false` for just these types.
+- `contracts` is enabled by default. It adds BitRouter-owned Control, Executions,
+  Policy, Eval and service records. The SDK explicitly enables this feature.
 - `conversion`: [request, response and stream conversion](#embedded-conversion) for Chat
   Completions, Messages and Responses. The gateway enables this feature.
 - `schema`: JSON Schema support for enabled types. The Policy and Eval schema
@@ -51,7 +52,8 @@ terminal libraries. Protocol revision declarations are described in the
 
 ## Migrating Rust callers
 
-Enable `contracts` when importing BitRouter service types directly. Replace
+Existing service imports continue to work with the default features. If you
+disable defaults, enable `contracts` to use these types. Replace
 `bitrouter-protocol` with `bitrouter-ai` and enable `conversion`. Import native
 adapters from `bitrouter_ai::conversion::protocol`, preflight checks from
 `bitrouter_ai::conversion::admission`, and stream, error and wire types from the
@@ -70,15 +72,18 @@ The source inbound adapter parses and checks the native request. The target
 outbound adapter checks its canonical representation before rendering:
 
 ```rust
+use bitrouter_ai::conversion::admission::{ReportAdmission, request_admission};
 use bitrouter_ai::conversion::protocol::{InboundAdapter, OutboundAdapter};
 use bitrouter_ai::conversion::protocol::messages::MessagesAdapter;
 use bitrouter_ai::conversion::protocol::responses::ResponsesAdapter;
+use bitrouter_ai::types::ApiProtocol;
 
 let prompt = ResponsesAdapter.parse_request(serde_json::json!({
     "model": "selected-model",
     "max_output_tokens": 64,
     "input": "Hello"
 }))?;
+request_admission(&prompt, &ApiProtocol::Messages).require_admitted()?;
 let request = MessagesAdapter.render_request(&prompt)?;
 assert_eq!(request["max_tokens"], 64);
 # Ok::<(), bitrouter_ai::conversion::error::ModelError>(())
@@ -126,7 +131,8 @@ separate facts.
 
 ### Admission and authority
 
-`conversion::request_admission` provides content-free diagnostics for preflight.
+`bitrouter_ai::conversion::admission::request_admission` provides content-free
+diagnostics for preflight.
 The real parsing/rendering entry points perform their checks even if preflight
 was skipped. `ModelError::Incompatible` retains the report and distinguishes
 request rejection, target exclusion, replay refusal and output failure.

@@ -41,6 +41,19 @@ test("the independent SDK consumer declares path-only workspace dependencies", (
   }
 });
 
+test("distribution acceptance checks every independent SDK consumer target with its lockfile", () => {
+  const steps = workflow("distribution-acceptance").jobs["public-library-boundaries"].steps;
+  const check = steps.find(
+    (step: { run?: string }) => step.run?.includes(`--manifest-path ${consumerManifest}`),
+  );
+  expect(check).toBeDefined();
+  expect(check.run).toContain("cargo check --locked");
+  expect(check.run).toContain("--all-targets");
+  expect(check.run).toContain("--target-dir target/sdk-consumer");
+  expect(check.if).toBeUndefined();
+  expect(check["continue-on-error"]).toBeUndefined();
+});
+
 test("release packaging runs the native CLI and the locked SDK consumer", () => {
   const steps = workflow("behavior-live").jobs.package.steps;
   const nativeCLI = steps.find(

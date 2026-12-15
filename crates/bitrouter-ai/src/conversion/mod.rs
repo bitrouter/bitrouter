@@ -18,6 +18,9 @@
 //! # Ok::<(), bitrouter_ai::conversion::error::ModelError>(())
 //! ```
 
+// Compile the published migration examples whenever conversion is enabled.
+#![cfg_attr(doctest, doc = include_str!("../../README.md"))]
+
 pub mod admission;
 pub mod conversion_report;
 pub mod error;

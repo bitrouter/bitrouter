@@ -122,14 +122,14 @@ function withoutConversion(pkg: string, flags: string[] = []) {
 function libraries() {
   const contracts = [...noDefault, "--features", "contracts"];
   const conversion = [...noDefault, "--features", "conversion"];
-  for (const flags of [noDefault, contracts, conversion, all]) {
+  for (const flags of [[], noDefault, contracts, conversion, all]) {
     reject(
       tree("bitrouter-ai", flags),
       /^(bitrouter(-sdk|-bro|-build|-update|-registry)?|reqwest|axum(-core)?|clap(-\S*)?|hyper(-\S*)?|tonic(-\S*)?|tokio(-\S*)?|async-std|smol|async-io|sea-orm(-\S*)?|sqlx(-\S*)?|opentelemetry\S*|tracing-opentelemetry|agent-client-protocol\S*|rmcp) v/,
       "AI pulled transport, runtime or application dependencies",
     );
   }
-  for (const flags of [noDefault, contracts]) {
+  for (const flags of [[], noDefault, contracts]) {
     reject(tree("bitrouter-ai", flags), /^(tracing|uuid) v/, "AI pulled conversion dependencies");
   }
   for (const flags of [[], noDefault, all]) {
@@ -194,6 +194,7 @@ tasks({
   "library-builds": () => {
     for (const [pkg, flags] of [
       ["bitrouter-registry", all],
+      ["bitrouter-ai", []],
       ["bitrouter-ai", noDefault],
       ["bitrouter-ai", [...noDefault, "--features", "contracts"]],
       ["bitrouter-ai", [...noDefault, "--features", "conversion"]],

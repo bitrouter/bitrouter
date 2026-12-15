@@ -18,7 +18,8 @@ name = "eval_schema"
 required-features = ["contracts", "schema"]
 
 [features]
-default = []
+# Earlier SDK releases use service types through the default feature set.
+default = ["contracts"]
 contracts = ["dep:base64", "dep:sha2", "dep:thiserror"]
 conversion = ["dep:base64", "dep:sha2", "dep:thiserror", "dep:tracing", "dep:uuid"]
 # Public contract schemas without a service/runtime dependency.
