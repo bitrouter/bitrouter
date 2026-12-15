@@ -1,3 +1,5 @@
+#![cfg(feature = "contracts")]
+
 use bitrouter_ai::eval::{
     AdmissionOutcome, AdmissionStatus, ErrorEnvelope, FreezeRequest, MetricUnit,
     MetricValidationError, MetricValue, PutSubjectReport, StatusReport, SubjectInsertOutcome,

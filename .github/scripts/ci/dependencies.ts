@@ -112,29 +112,33 @@ function gateway() {
     );
   }
 }
+function withoutConversion(pkg: string, flags: string[] = []) {
+  reject(
+    tree(pkg, flags, "features", ["-i", "bitrouter-ai"]),
+    /bitrouter-ai feature "conversion"/,
+    pkg + " enabled AI conversion",
+  );
+}
 function libraries() {
+  const contracts = [...noDefault, "--features", "contracts"];
+  const conversion = [...noDefault, "--features", "conversion"];
+  for (const flags of [noDefault, contracts, conversion, all]) {
+    reject(
+      tree("bitrouter-ai", flags),
+      /^(bitrouter(-sdk|-bro|-build|-update|-registry)?|reqwest|axum(-core)?|clap(-\S*)?|hyper(-\S*)?|tonic(-\S*)?|tokio(-\S*)?|async-std|smol|async-io|sea-orm(-\S*)?|sqlx(-\S*)?|opentelemetry\S*|tracing-opentelemetry|agent-client-protocol\S*|rmcp) v/,
+      "AI pulled transport, runtime or application dependencies",
+    );
+  }
+  for (const flags of [noDefault, contracts]) {
+    reject(tree("bitrouter-ai", flags), /^(tracing|uuid) v/, "AI pulled conversion dependencies");
+  }
   for (const flags of [[], noDefault, all]) {
     reject(
-      tree("bitrouter-protocol", flags),
-      /^(bitrouter(-sdk|-bro|-build|-update)?|reqwest|axum(-core)?|hyper(-\S*)?|tonic(-\S*)?|tokio(-\S*)?|async-std|smol|async-io|sea-orm(-\S*)?|sqlx(-\S*)?|opentelemetry\S*|tracing-opentelemetry|agent-client-protocol\S*|rmcp) v/,
-      "Protocol codecs pulled transport, runtime or service dependencies",
-    );
-    const ai = tree("bitrouter-ai", flags);
-    reject(
-      ai,
-      /^(axum|axum-core|hyper|hyper-util) v/,
-      "AI contracts pulled an HTTP framework",
-    );
-    reject(
-      ai,
-      /^(bitrouter(-sdk|-bro|-build|-update)?|reqwest|tokio(-\S*)?|sea-orm(-\S*)?|sqlx(-\S*)?|opentelemetry\S*|tracing-opentelemetry|agent-client-protocol\S*|rmcp) v/,
-      "AI contracts pulled runtime dependencies",
-    );
-    reject(
       tree("bitrouter-sdk", flags),
-      /^(bitrouter(-bro|-build|-update)?|axum|sea-orm(-\S*)?|sqlx(-\S*)?|opentelemetry\S*|tracing-opentelemetry|agent-client-protocol\S*|rmcp) v/,
+      /^(bitrouter(-bro|-build|-update)?|axum|clap(-\S*)?|sea-orm(-\S*)?|sqlx(-\S*)?|opentelemetry\S*|tracing-opentelemetry|agent-client-protocol\S*|rmcp) v/,
       "SDK pulled service, execution or UI dependencies",
     );
+    withoutConversion("bitrouter-sdk", flags);
   }
   reject(
     tree("bitrouter-guardrails", all),
@@ -153,12 +157,14 @@ tasks({
       /^bitrouter-guardrails v/,
       "default service links the optional matcher",
     ),
-  bro: () =>
+  bro: () => {
+    withoutConversion("bitrouter-bro", all);
     reject(
       tree("bitrouter-bro", all, "normal,build,dev"),
       /^(bitrouter|bitrouter-registry|bitrouter-guardrails|sea-orm(-\S*)?|sqlx-(postgres|mysql)|axum|rmcp) v/,
       "BRO builds gateway implementation dependencies",
-    ),
+    );
+  },
   yaml: () =>
     reject(
       output("cargo", ["tree", "--prefix", "none"]),
@@ -188,14 +194,15 @@ tasks({
   "library-builds": () => {
     for (const [pkg, flags] of [
       ["bitrouter-registry", all],
-      ["bitrouter-ai", []],
+      ["bitrouter-ai", noDefault],
+      ["bitrouter-ai", [...noDefault, "--features", "contracts"]],
+      ["bitrouter-ai", [...noDefault, "--features", "conversion"]],
+      ["bitrouter-ai", [...noDefault, "--features", "schema"]],
       ["bitrouter-ai", all],
-      ["bitrouter-protocol", []],
-      ["bitrouter-protocol", all],
       ["bitrouter-sdk", []],
       ["bitrouter-sdk", all],
       ["bitrouter-guardrails", all],
     ] as const)
-      run("cargo", ["check", "--all-targets", "-p", pkg, ...flags]);
+      run("cargo", ["check", "--locked", "--all-targets", "-p", pkg, ...flags]);
   },
 });

@@ -1,5 +1,7 @@
 //! Wire compatibility for control clients without application runtime dependencies.
 
+#![cfg(feature = "contracts")]
+
 use bitrouter_ai::control::reload::{OperationReport, ReloadInput, ReloadOutcome};
 use bitrouter_ai::control::{CapabilitiesReport, ControlScope, StateReport};
 use serde_json::{Value, json};

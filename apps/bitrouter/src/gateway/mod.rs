@@ -19,5 +19,5 @@ pub(crate) mod transport;
 /// HTTP adapters for embedding gateway handlers.
 pub mod http_adapter;
 
-/// Bounded response serialization and SSE framing, backed by bitrouter-protocol.
+/// Bounded response serialization and SSE framing, backed by `bitrouter_ai::conversion`.
 pub mod wire;

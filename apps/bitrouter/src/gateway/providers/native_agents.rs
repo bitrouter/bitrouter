@@ -1,11 +1,11 @@
 //! Selected-target policy for native client agents. Codecs own representation;
 //! Core owns whether the selected service implements those semantics.
 
-use bitrouter_ai::types::{ApiProtocol, Content, NativeReasoning, Prompt, Tool};
-use bitrouter_protocol::conversion::ReportAdmission;
-use bitrouter_protocol::conversion_report::{
+use bitrouter_ai::conversion::admission::ReportAdmission;
+use bitrouter_ai::conversion::conversion_report::{
     ConversionEffect, ConversionLocation, ConversionReason, ConversionReport,
 };
+use bitrouter_ai::types::{ApiProtocol, Content, NativeReasoning, Prompt, Tool};
 
 use crate::gateway::model::target::ModelTarget;
 
@@ -50,7 +50,7 @@ pub(crate) fn admission(prompt: &Prompt, target: &ModelTarget) -> ConversionRepo
                     native: Some(NativeReasoning::Responses(item)),
                     ..
                 } = content
-                && bitrouter_protocol::conversion::encrypted_content(item).is_some()
+                && bitrouter_ai::conversion::admission::encrypted_content(item).is_some()
             {
                 refuse(
                     ConversionLocation::MessageContent { message, block },
@@ -81,9 +81,9 @@ pub(crate) fn admission(prompt: &Prompt, target: &ModelTarget) -> ConversionRepo
         }
     }
     if *protocol == ApiProtocol::Messages
-        && (bitrouter_protocol::protocol::agent_tools::messages_loading_history(prompt)
+        && (bitrouter_ai::conversion::protocol::agent_tools::messages_loading_history(prompt)
             || (target.compatibility.messages.unsigned_thinking
-                && bitrouter_protocol::protocol::agent_tools::messages_loading(prompt)))
+                && bitrouter_ai::conversion::protocol::agent_tools::messages_loading(prompt)))
         && !target.compatibility.messages.deferred_tool_loading
     {
         refuse(
@@ -93,7 +93,7 @@ pub(crate) fn admission(prompt: &Prompt, target: &ModelTarget) -> ConversionRepo
         );
     }
     if *protocol == ApiProtocol::Responses {
-        if bitrouter_protocol::protocol::agent_tools::responses_loading(prompt)
+        if bitrouter_ai::conversion::protocol::agent_tools::responses_loading(prompt)
             && !target.compatibility.responses.client_tool_search
         {
             refuse(
@@ -148,7 +148,7 @@ pub(crate) fn admission(prompt: &Prompt, target: &ModelTarget) -> ConversionRepo
 mod tests {
     use super::*;
     use anyhow::{Result, ensure};
-    use bitrouter_protocol::protocol::{
+    use bitrouter_ai::conversion::protocol::{
         InboundAdapter, OutboundAdapter,
         messages::{MessagesAdapter, MessagesDialect},
         responses::ResponsesAdapter,

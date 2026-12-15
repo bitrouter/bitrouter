@@ -13,13 +13,13 @@ pub struct MessagesTransport;
 
 shared_adapter!(
     MessagesAdapter,
-    bitrouter_protocol::protocol::messages::MessagesAdapter,
+    bitrouter_ai::conversion::protocol::messages::MessagesAdapter,
     fn render_request_for_target(
         &self,
         prompt: &bitrouter_ai::types::Prompt,
         target: &ModelTarget,
     ) -> Result<serde_json::Value> {
-        use bitrouter_protocol::protocol::OutboundAdapter;
+        use bitrouter_ai::conversion::protocol::OutboundAdapter;
         crate::gateway::providers::native_agents::admission(prompt, target).require_admitted()?;
         dialect_for_target(target)
             .render_request(prompt)
@@ -27,8 +27,8 @@ shared_adapter!(
     }
 );
 
-use bitrouter_protocol::conversion::ReportAdmission;
-use bitrouter_protocol::protocol::messages::MessagesDialect;
+use bitrouter_ai::conversion::admission::ReportAdmission;
+use bitrouter_ai::conversion::protocol::messages::MessagesDialect;
 
 fn dialect_for_target(target: &ModelTarget) -> MessagesDialect {
     if target.compatibility.messages.unsigned_thinking {
@@ -45,7 +45,8 @@ pub(crate) fn inbound_for_dialect(dialect: MessagesDialect) -> Box<dyn super::In
 
 impl super::InboundAdapter for MessagesDialect {
     fn parse_request(&self, body: serde_json::Value) -> Result<bitrouter_ai::types::Prompt> {
-        bitrouter_protocol::protocol::InboundAdapter::parse_request(self, body).map_err(Into::into)
+        bitrouter_ai::conversion::protocol::InboundAdapter::parse_request(self, body)
+            .map_err(Into::into)
     }
 
     fn render_response(
@@ -54,7 +55,7 @@ impl super::InboundAdapter for MessagesDialect {
         prompt: &bitrouter_ai::types::Prompt,
         request_id: &str,
     ) -> Result<serde_json::Value> {
-        bitrouter_protocol::protocol::InboundAdapter::render_response(
+        bitrouter_ai::conversion::protocol::InboundAdapter::render_response(
             self, result, prompt, request_id,
         )
         .map_err(Into::into)
@@ -62,7 +63,9 @@ impl super::InboundAdapter for MessagesDialect {
 
     fn stream_encoder(&self, request_id: &str, model: &str) -> Box<dyn super::StreamEncoder> {
         Box::new(super::Encoder(
-            bitrouter_protocol::protocol::InboundAdapter::stream_encoder(self, request_id, model),
+            bitrouter_ai::conversion::protocol::InboundAdapter::stream_encoder(
+                self, request_id, model,
+            ),
         ))
     }
 }

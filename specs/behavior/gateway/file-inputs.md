@@ -289,7 +289,7 @@ rules 1 and 4. That needs its own admission review.
   cover `failover` order and `balance` refusal.
 - The [pipeline tests](../../../apps/bitrouter/src/gateway/pipeline/tests.rs)
   cover cross-provider refusal and the absence of fallback.
-- [DeepSeek media and usage codec tests](../../../crates/bitrouter-protocol/tests/deepseek_media_usage.rs)
+- [DeepSeek media and usage codec tests](../../../crates/bitrouter-ai/tests/deepseek_media_usage.rs)
   cover both Chat file envelopes, target-native rendering, system visibility,
   URL/inline image detail, all three Messages image sources, Responses message
   and tool-output positions, malformed/conflicting payloads and assistant-image

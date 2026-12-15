@@ -118,7 +118,7 @@ async fn subscription_http_streams_refresh_and_commit_selected_account() -> Test
                 .await?;
             let response_id = result.response_id.as_deref().ok_or("missing response id")?;
             assert!(
-                bitrouter_protocol::protocol::responses::decode_gateway_continuation_id(
+                bitrouter_ai::conversion::protocol::responses::decode_gateway_continuation_id(
                     response_id
                 )?
                 .is_some()

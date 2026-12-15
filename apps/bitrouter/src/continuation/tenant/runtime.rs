@@ -51,7 +51,8 @@ pub(crate) struct Runtime {
     request: Mutex<Option<Request>>,
     finalization: Mutex<Option<Finalization>>,
     proof: Mutex<std::result::Result<Option<Arc<Proof>>, ErrorCode>>,
-    delivered: Mutex<Option<bitrouter_protocol::protocol::responses::AssistantTurnCommitment>>,
+    delivered:
+        Mutex<Option<bitrouter_ai::conversion::protocol::responses::AssistantTurnCommitment>>,
 }
 impl Runtime {
     fn error(&self, code: ErrorCode) -> BitrouterError {
@@ -79,7 +80,7 @@ impl Runtime {
     /// executor proof; it must match that attempt's independently recorded output.
     pub(crate) fn observe_delivered(
         &self,
-        value: Option<bitrouter_protocol::protocol::responses::AssistantTurnCommitment>,
+        value: Option<bitrouter_ai::conversion::protocol::responses::AssistantTurnCommitment>,
     ) {
         if let Ok(mut delivered) = self.delivered.lock() {
             *delivered = value;
@@ -87,7 +88,7 @@ impl Runtime {
     }
     pub(crate) fn matches_delivered(
         &self,
-        value: &bitrouter_protocol::protocol::responses::AssistantTurnCommitment,
+        value: &bitrouter_ai::conversion::protocol::responses::AssistantTurnCommitment,
     ) -> bool {
         self.delivered
             .lock()

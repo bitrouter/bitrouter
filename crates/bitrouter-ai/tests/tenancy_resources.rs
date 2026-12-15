@@ -1,3 +1,5 @@
+#![cfg(feature = "contracts")]
+
 use bitrouter_ai::tenancy::{
     resources::{Definition, ResourcePut, ResourceRevoke},
     validation::Validate,

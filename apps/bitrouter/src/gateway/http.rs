@@ -37,10 +37,10 @@ use crate::gateway::model::protocol::decisions::DecisionsCodec;
 use crate::gateway::model::protocol::{inbound_adapter_for, sanitize_model_name};
 use crate::gateway::observability::metrics::MetricsRenderer;
 use crate::gateway::pipeline::types::{PipelineInput, PipelineRequest};
+use bitrouter_ai::conversion::protocol::messages::MessagesDialect;
+use bitrouter_ai::conversion::protocol::responses::encode_gateway_continuation_id;
+use bitrouter_ai::conversion::stream::SseFrame;
 use bitrouter_ai::types::ApiProtocol;
-use bitrouter_protocol::protocol::messages::MessagesDialect;
-use bitrouter_protocol::protocol::responses::encode_gateway_continuation_id;
-use bitrouter_protocol::stream::SseFrame;
 
 const BITROUTER_REQUEST_ID_HEADER: &str = "x-bitrouter-request-id";
 const REQUIRED_SHUTDOWN_RETRY_DELAY: Duration = Duration::from_millis(250);
@@ -3322,7 +3322,7 @@ pub(crate) mod tests {
         use bitrouter_ai::types::{FinishReason, StreamPart};
         let executor = MockExecutor::new(vec![MockResponse::Stream(vec![
             StreamPart::TextDelta {
-                text: "\0".repeat(bitrouter_protocol::wire::DEFAULT_JSON_LIMIT / 6),
+                text: "\0".repeat(bitrouter_ai::conversion::wire::DEFAULT_JSON_LIMIT / 6),
             },
             StreamPart::Finish {
                 reason: FinishReason::Stop,
@@ -3369,7 +3369,7 @@ pub(crate) mod tests {
             },
             StreamPart::Finish {
                 reason: FinishReason::Other(
-                    "\0".repeat(bitrouter_protocol::wire::DEFAULT_JSON_LIMIT / 6),
+                    "\0".repeat(bitrouter_ai::conversion::wire::DEFAULT_JSON_LIMIT / 6),
                 ),
             },
         ])]);

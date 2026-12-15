@@ -1,3 +1,5 @@
+#![cfg(feature = "contracts")]
+
 use bitrouter_ai::tenancy::{
     execution::Attempt,
     execution::{Dispatch, ExecutionReceipt, Outcome, Provenance, ReceiptState, Usage},

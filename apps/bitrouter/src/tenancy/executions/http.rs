@@ -910,7 +910,7 @@ fn replayed_reasoning(
                 ..
             } => {
                 replayed = true;
-                bitrouter_protocol::conversion::encrypted_content(item)
+                bitrouter_ai::conversion::admission::encrypted_content(item)
             }
             _ => None,
         })
@@ -972,8 +972,10 @@ fn stored_reasoning(
                 items.iter().any(|item| {
                     item.get("type").and_then(serde_json::Value::as_str) == Some("reasoning")
                         && item.get("id").is_some_and(|id| !id.is_null())
-                        && !bitrouter_protocol::protocol::responses::has_inline_reasoning(item)
-                        && bitrouter_protocol::conversion::encrypted_content(item).is_none()
+                        && !bitrouter_ai::conversion::protocol::responses::has_inline_reasoning(
+                            item,
+                        )
+                        && bitrouter_ai::conversion::admission::encrypted_content(item).is_none()
                 })
             })
 }

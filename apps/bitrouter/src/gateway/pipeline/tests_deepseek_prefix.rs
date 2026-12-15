@@ -5,7 +5,7 @@ use super::*;
 use crate::gateway::model::client::{HttpTimeouts, ModelClient};
 use crate::gateway::model::protocol::InboundAdapter;
 use crate::gateway::model::protocol::chat_completions::ChatCompletionsAdapter;
-use bitrouter_protocol::conversion_report::{ConversionLocation, ConversionReason};
+use bitrouter_ai::conversion::conversion_report::{ConversionLocation, ConversionReason};
 use serde_json::{Value, json};
 use wiremock::matchers::{method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};

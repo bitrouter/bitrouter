@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 #[cfg(test)]
 use std::sync::Arc;
 
-#[path = "inference.rs"]
+#[path = "inference/mod.rs"]
 mod inference;
 #[path = "../commands/tenancy.rs"]
 mod tenancy;
@@ -876,7 +876,7 @@ async fn async_main() {
 }
 
 fn emit_command_error(error: &anyhow::Error, output: &Output) {
-    if let Some(inference_error) = error.downcast_ref::<bitrouter_cli::error::Error>() {
+    if let Some(inference_error) = error.downcast_ref::<inference::error::Error>() {
         // Native stdout may already contain response data or partial streaming
         // output. Never append an administration envelope or private source chain.
         let _ = inference_error.write_json(&mut std::io::stderr().lock());
@@ -955,7 +955,7 @@ async fn run(cli: Cli, output: &crate::output::Output) -> Result<()> {
         Command::Responses(args) => {
             inference::run(
                 args.target,
-                bitrouter_cli::command::ApiCommand::Responses {
+                inference::command::ApiCommand::Responses {
                     command: args.command,
                 },
                 cli.context.as_deref(),
@@ -967,7 +967,7 @@ async fn run(cli: Cli, output: &crate::output::Output) -> Result<()> {
         Command::Messages(args) => {
             inference::run(
                 args.target,
-                bitrouter_cli::command::ApiCommand::Messages {
+                inference::command::ApiCommand::Messages {
                     command: args.command,
                 },
                 cli.context.as_deref(),
@@ -979,7 +979,7 @@ async fn run(cli: Cli, output: &crate::output::Output) -> Result<()> {
         Command::Chat(args) => {
             inference::run(
                 args.target,
-                bitrouter_cli::command::ApiCommand::Chat {
+                inference::command::ApiCommand::Chat {
                     command: args.command,
                 },
                 cli.context.as_deref(),

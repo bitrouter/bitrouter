@@ -166,7 +166,7 @@ mod tests {
 
     #[test]
     fn deepseek_system_and_tool_references_keep_existing_affinity() -> Result<()> {
-        use bitrouter_protocol::protocol::{
+        use bitrouter_ai::conversion::protocol::{
             InboundAdapter, chat_completions::ChatCompletionsAdapter,
         };
         for role in ["system", "developer", "tool"] {

@@ -11,12 +11,12 @@ use crate::gateway::pipeline::executor::{Executor, HttpExecutor};
 use crate::gateway::pipeline::routing::{RoutingPrefs, StaticRoutingTable};
 use crate::gateway::pipeline::types::{PipelineRequest, RoutingTarget};
 use anyhow::{Context, Result, ensure};
-use bitrouter_ai::types::{
-    ApiProtocol, Capability, Content, Prompt, Role, ToolResultContentPart, ToolResultOutput,
-};
-use bitrouter_protocol::protocol::{
+use bitrouter_ai::conversion::protocol::{
     InboundAdapter, chat_completions::ChatCompletionsAdapter, messages::MessagesAdapter,
     responses::ResponsesAdapter,
+};
+use bitrouter_ai::types::{
+    ApiProtocol, Capability, Content, Prompt, Role, ToolResultContentPart, ToolResultOutput,
 };
 use serde_json::{Value, json};
 use std::sync::Arc;

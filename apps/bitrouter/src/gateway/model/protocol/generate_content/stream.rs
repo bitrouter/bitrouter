@@ -1,10 +1,10 @@
 //! Bounded native SSE projection. A terminal remains pending until clean EOF;
 //! parseable function arguments alone never close an executable call.
 
-use bitrouter_protocol::protocol::SseEvent;
+use bitrouter_ai::conversion::protocol::SseEvent;
 use std::collections::HashSet;
 
-use bitrouter_protocol::stream::{SseFrame, StreamError};
+use bitrouter_ai::conversion::stream::{SseFrame, StreamError};
 use serde_json::{Value, json};
 
 use super::{
@@ -217,7 +217,7 @@ impl Decoder {
                         self.source_bytes = self
                             .source_bytes
                             .checked_add(
-                                bitrouter_protocol::wire::json(&source, parts::MAX_BYTES)
+                                bitrouter_ai::conversion::wire::json(&source, parts::MAX_BYTES)
                                     .map_err(|_| {
                                         invalid_response(
                                             "GenerateContent grounding exceeds codec bound",
@@ -247,7 +247,7 @@ impl Decoder {
         // at its first call until the actual source turn is complete at EOF.
         for part in event_parts {
             if !self.buffered.is_empty() || matches!(part, StreamPart::ToolCallDelta { .. }) {
-                let size = bitrouter_protocol::wire::json(&part, parts::MAX_BYTES)
+                let size = bitrouter_ai::conversion::wire::json(&part, parts::MAX_BYTES)
                     .map_err(|_| {
                         invalid_response("GenerateContent stream suffix exceeds codec bound")
                     })?
@@ -394,7 +394,7 @@ impl Encoder {
                 "unsupported GenerateContent tool identity",
             ));
         }
-        let metadata_size = bitrouter_protocol::wire::json(metadata, parts::MAX_BYTES)
+        let metadata_size = bitrouter_ai::conversion::wire::json(metadata, parts::MAX_BYTES)
             .map_err(|_| invalid_response("GenerateContent tool metadata exceeds codec bound"))?
             .len();
         let size = id

@@ -7,6 +7,7 @@
 #![forbid(unsafe_code)]
 
 // Generate the writer, schema and reader from the same wire spelling.
+#[cfg(feature = "contracts")]
 macro_rules! tagged_beta {
     (
         $(#[$const_doc:meta])* $constant:ident = $wire:literal;
@@ -42,20 +43,27 @@ macro_rules! redacted_contract_debug {
 }
 
 pub mod artifact;
+#[cfg(feature = "contracts")]
 pub mod control;
+#[cfg(feature = "conversion")]
+pub mod conversion;
 pub mod decisions;
+#[cfg(feature = "contracts")]
 pub mod eval;
+#[cfg(feature = "contracts")]
 pub mod executions;
 pub mod gateway;
+#[cfg(feature = "contracts")]
 pub mod policy;
 pub mod protocol;
 pub mod revision;
 pub mod routing;
 pub mod stream;
+#[cfg(feature = "contracts")]
 pub mod tenancy;
 pub mod types;
 
-#[cfg(test)]
+#[cfg(all(test, feature = "contracts"))]
 mod protocol_versions {
     use super::{control, eval, executions, policy};
     use serde::de::DeserializeOwned;

@@ -1,3 +1,5 @@
+#![cfg(feature = "contracts")]
+
 use bitrouter_ai::tenancy::{
     directory::{DirectoryCursorV1, DirectoryEntryV1, DirectoryPageV1},
     validation::Validate,

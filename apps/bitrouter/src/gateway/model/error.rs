@@ -10,7 +10,7 @@ pub enum ModelError {
     #[error("model conversion incompatible")]
     Incompatible {
         /// Content-free diagnostics retained for the caller's policy/observers.
-        report: bitrouter_protocol::conversion_report::ConversionReport,
+        report: bitrouter_ai::conversion::conversion_report::ConversionReport,
     },
     /// Invalid model configuration or request semantics.
     #[error("invalid model request: {message}")]
@@ -136,9 +136,9 @@ impl ModelError {
     }
 }
 
-impl From<bitrouter_protocol::error::ModelError> for ModelError {
-    fn from(error: bitrouter_protocol::error::ModelError) -> Self {
-        use bitrouter_protocol::error::ModelError as CodecError;
+impl From<bitrouter_ai::conversion::error::ModelError> for ModelError {
+    fn from(error: bitrouter_ai::conversion::error::ModelError) -> Self {
+        use bitrouter_ai::conversion::error::ModelError as CodecError;
         match error {
             CodecError::Decode { message } => Self::Decode { message },
             CodecError::Incompatible { report } => Self::Incompatible { report },

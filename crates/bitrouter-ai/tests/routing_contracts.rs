@@ -1,3 +1,5 @@
+#![cfg(feature = "contracts")]
+
 use bitrouter_ai::control::models::RoutingOptions;
 use bitrouter_ai::routing::SortOrder;
 

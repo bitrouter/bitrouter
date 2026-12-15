@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **Rust package migration.** Move embedded protocol conversion to
+  `bitrouter-ai/conversion` and gate BitRouter-owned service types behind
+  `bitrouter-ai/contracts`. The SDK enables those contracts for its clients.
+  Native inference commands ship in the `bitrouter` executable. Rust CLI hosts
+  can use `bitrouter-sdk` for gateway requests and define their own commands.
+  See the [Rust migration notes](crates/bitrouter-ai/README.md#migrating-rust-callers).
+
 ## [1.0.0-beta.5](https://github.com/bitrouter/bitrouter/compare/v1.0.0-beta.3...v1.0.0-beta.5)
 
 

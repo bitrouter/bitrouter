@@ -1,6 +1,6 @@
 //! Provider fixtures served through the gateway's HTTP ingress and lifecycle.
 
-use bitrouter_protocol::protocol::SseEvent;
+use bitrouter_ai::conversion::protocol::SseEvent;
 use std::{pin::Pin, sync::Arc};
 
 use bitrouter_ai::{

@@ -5,14 +5,16 @@ use crate::gateway::model::capabilities::required_capabilities;
 use crate::gateway::model::error::ModelError;
 use crate::gateway::model::protocol::*;
 use crate::gateway::model::target::ModelTarget;
+use bitrouter_ai::conversion::protocol::SseEvent;
+use bitrouter_ai::conversion::protocol::values::render_tool_result_output;
 use bitrouter_ai::types::*;
-use bitrouter_protocol::protocol::SseEvent;
-use bitrouter_protocol::protocol::values::render_tool_result_output;
 
 fn request_projection_report(
     protocol: ApiProtocol,
     prompt: &Prompt,
-) -> crate::gateway::model::error::Result<bitrouter_protocol::conversion_report::ConversionReport> {
+) -> crate::gateway::model::error::Result<
+    bitrouter_ai::conversion::conversion_report::ConversionReport,
+> {
     match adapter_for(protocol)?.render_request(prompt) {
         Err(crate::gateway::model::error::ModelError::Incompatible { report }) => Ok(report),
         Err(error) => Err(error),
@@ -4065,7 +4067,7 @@ fn messages_parse_request_rejects_unsigned_thinking_without_erasing_history()
     };
     assert_eq!(
         report.issues[0].reason,
-        bitrouter_protocol::conversion_report::ConversionReason::ReasoningContinuityMissing
+        bitrouter_ai::conversion::conversion_report::ConversionReason::ReasoningContinuityMissing
     );
     Ok(())
 }
@@ -4098,7 +4100,7 @@ fn messages_parse_request_refuses_unrepresentable_sources()
         };
         assert_eq!(
             report.issues[0].reason,
-            bitrouter_protocol::conversion_report::ConversionReason::InputContentUnrepresentable,
+            bitrouter_ai::conversion::conversion_report::ConversionReason::InputContentUnrepresentable,
             "{block}"
         );
     }
@@ -4863,10 +4865,11 @@ fn responses_stream_keeps_gateway_id_across_native_lifecycle()
                 _ => None,
             })
             .collect::<Vec<_>>();
-        let public_id = bitrouter_protocol::protocol::responses::encode_gateway_continuation_id(
-            &format!("gateway-{status}"),
-        )
-        .unwrap();
+        let public_id =
+            bitrouter_ai::conversion::protocol::responses::encode_gateway_continuation_id(
+                &format!("gateway-{status}"),
+            )
+            .unwrap();
         assert_eq!(response_ids, vec![public_id; 3], "status={status}");
         assert!(frames.iter().any(|frame| matches!(
             frame,
@@ -4953,16 +4956,18 @@ fn responses_stream_keeps_one_gateway_id_across_provider_rounds()
 
 #[test]
 fn responses_gateway_continuation_codec_is_canonical_and_bounded() {
-    let encoded =
-        bitrouter_protocol::protocol::responses::encode_gateway_continuation_id("request-123")
-            .unwrap();
+    let encoded = bitrouter_ai::conversion::protocol::responses::encode_gateway_continuation_id(
+        "request-123",
+    )
+    .unwrap();
     assert_eq!(encoded, "brc_cmVxdWVzdC0xMjM");
     assert_eq!(
-        bitrouter_protocol::protocol::responses::decode_gateway_continuation_id(&encoded).unwrap(),
+        bitrouter_ai::conversion::protocol::responses::decode_gateway_continuation_id(&encoded)
+            .unwrap(),
         Some("request-123".to_string())
     );
     assert_eq!(
-        bitrouter_protocol::protocol::responses::decode_gateway_continuation_id(
+        bitrouter_ai::conversion::protocol::responses::decode_gateway_continuation_id(
             "provider-native-arbitrary"
         )
         .unwrap(),
@@ -4970,21 +4975,27 @@ fn responses_gateway_continuation_codec_is_canonical_and_bounded() {
     );
     for malformed in ["brc_", "brc_!!!", "brc_YQ==", "brc_AQ"] {
         assert!(
-            bitrouter_protocol::protocol::responses::decode_gateway_continuation_id(malformed)
-                .is_err(),
+            bitrouter_ai::conversion::protocol::responses::decode_gateway_continuation_id(
+                malformed
+            )
+            .is_err(),
             "accepted {malformed}"
         );
     }
     assert!(
-        bitrouter_protocol::protocol::responses::encode_gateway_continuation_id(&"x".repeat(128))
-            .is_ok()
+        bitrouter_ai::conversion::protocol::responses::encode_gateway_continuation_id(
+            &"x".repeat(128)
+        )
+        .is_ok()
     );
     assert!(
-        bitrouter_protocol::protocol::responses::encode_gateway_continuation_id(&"x".repeat(129))
-            .is_err()
+        bitrouter_ai::conversion::protocol::responses::encode_gateway_continuation_id(
+            &"x".repeat(129)
+        )
+        .is_err()
     );
     assert!(
-        bitrouter_protocol::protocol::responses::encode_gateway_continuation_id(
+        bitrouter_ai::conversion::protocol::responses::encode_gateway_continuation_id(
             "contains\ncontrol"
         )
         .is_err()
@@ -5015,9 +5026,10 @@ fn responses_stream_uses_gateway_id_without_native_start()
             _ => None,
         })
         .collect::<Vec<_>>();
-    let public_id =
-        bitrouter_protocol::protocol::responses::encode_gateway_continuation_id("gateway-fallback")
-            .unwrap();
+    let public_id = bitrouter_ai::conversion::protocol::responses::encode_gateway_continuation_id(
+        "gateway-fallback",
+    )
+    .unwrap();
     assert_eq!(response_ids, [public_id.as_str(); 3]);
     Ok(())
 }
@@ -5089,7 +5101,7 @@ fn responses_stream_uses_gateway_id_for_chat_upstream() -> crate::gateway::model
             _ => None,
         })
         .collect::<Vec<_>>();
-    let public_id = bitrouter_protocol::protocol::responses::encode_gateway_continuation_id(
+    let public_id = bitrouter_ai::conversion::protocol::responses::encode_gateway_continuation_id(
         "gateway-cross-protocol",
     )
     .unwrap();
@@ -5506,7 +5518,7 @@ fn url_file_is_refused_for_chat_completions() -> crate::gateway::model::error::R
     let report = request_projection_report(ApiProtocol::ChatCompletions, &url_pdf_prompt())?;
     assert_eq!(
         report.issues[0].reason,
-        bitrouter_protocol::conversion_report::ConversionReason::InputContentUnrepresentable
+        bitrouter_ai::conversion::conversion_report::ConversionReason::InputContentUnrepresentable
     );
     Ok(())
 }
@@ -5555,7 +5567,7 @@ fn chat_file_with_id_and_data_is_refused() -> crate::gateway::model::error::Resu
     };
     assert_eq!(
         report.issues[0].reason,
-        bitrouter_protocol::conversion_report::ConversionReason::UnclassifiedInputContent
+        bitrouter_ai::conversion::conversion_report::ConversionReason::UnclassifiedInputContent
     );
     Ok(())
 }
@@ -5604,7 +5616,7 @@ fn non_utf8_text_file_is_refused_for_messages() -> crate::gateway::model::error:
     let report = request_projection_report(ApiProtocol::Messages, &prompt)?;
     assert_eq!(
         report.issues[0].reason,
-        bitrouter_protocol::conversion_report::ConversionReason::InputContentUnrepresentable
+        bitrouter_ai::conversion::conversion_report::ConversionReason::InputContentUnrepresentable
     );
     Ok(())
 }
@@ -5666,7 +5678,7 @@ fn responses_file_with_two_payloads_is_refused() -> crate::gateway::model::error
     };
     assert_eq!(
         report.issues[0].reason,
-        bitrouter_protocol::conversion_report::ConversionReason::UnclassifiedInputContent
+        bitrouter_ai::conversion::conversion_report::ConversionReason::UnclassifiedInputContent
     );
     Ok(())
 }
@@ -5686,7 +5698,7 @@ fn non_pdf_url_file_is_refused_for_messages() -> crate::gateway::model::error::R
         let report = request_projection_report(ApiProtocol::Messages, &prompt)?;
         assert_eq!(
             report.issues[0].reason,
-            bitrouter_protocol::conversion_report::ConversionReason::InputContentUnrepresentable,
+            bitrouter_ai::conversion::conversion_report::ConversionReason::InputContentUnrepresentable,
             "{media_type}"
         );
         adapter_for(ApiProtocol::Responses)?.render_request(&prompt)?;
@@ -5730,7 +5742,7 @@ fn messages_document_title_maps_to_filename() -> crate::gateway::model::error::R
     };
     assert_eq!(
         report.issues[0].reason,
-        bitrouter_protocol::conversion_report::ConversionReason::InputAttributeUnclassified
+        bitrouter_ai::conversion::conversion_report::ConversionReason::InputAttributeUnclassified
     );
     Ok(())
 }
@@ -5786,7 +5798,7 @@ fn responses_image_file_id_round_trips() -> crate::gateway::model::error::Result
     let report = request_projection_report(ApiProtocol::ChatCompletions, &prompt)?;
     assert_eq!(
         report.issues[0].reason,
-        bitrouter_protocol::conversion_report::ConversionReason::InputContentUnrepresentable
+        bitrouter_ai::conversion::conversion_report::ConversionReason::InputContentUnrepresentable
     );
     Ok(())
 }
@@ -5811,7 +5823,7 @@ fn responses_image_with_two_payloads_is_refused() -> crate::gateway::model::erro
     };
     assert_eq!(
         report.issues[0].reason,
-        bitrouter_protocol::conversion_report::ConversionReason::UnclassifiedInputContent
+        bitrouter_ai::conversion::conversion_report::ConversionReason::UnclassifiedInputContent
     );
     Ok(())
 }
@@ -5847,13 +5859,13 @@ fn messages_file_source_round_trips() -> crate::gateway::model::error::Result<()
 #[test]
 fn provider_file_is_refused_for_generate_content() {
     let prompt = file_prompt("application/pdf", provider_file("file-abc"), None);
-    let report = bitrouter_protocol::conversion::request_admission(
+    let report = bitrouter_ai::conversion::admission::request_admission(
         &prompt,
         &ApiProtocol::Custom("generate_content".into()),
     );
     assert_eq!(
         report.issues[0].reason,
-        bitrouter_protocol::conversion_report::ConversionReason::InputContentUnrepresentable
+        bitrouter_ai::conversion::conversion_report::ConversionReason::InputContentUnrepresentable
     );
 }
 
@@ -6224,7 +6236,7 @@ fn tool_result_content_rejects_non_image_media_on_anthropic()
     let report = request_projection_report(ApiProtocol::Messages, &source)?;
     assert_eq!(
         report.issues[0].location,
-        bitrouter_protocol::conversion_report::ConversionLocation::ToolResultContent {
+        bitrouter_ai::conversion::conversion_report::ConversionLocation::ToolResultContent {
             message: 0,
             block: 0,
             part: 1
@@ -6413,7 +6425,7 @@ fn tool_result_json_renders_responses_string_without_accepting_error_status_loss
     )?;
     assert_eq!(
         report.issues[0].reason,
-        bitrouter_protocol::conversion_report::ConversionReason::ToolResultStatusUnrepresentable
+        bitrouter_ai::conversion::conversion_report::ConversionReason::ToolResultStatusUnrepresentable
     );
     Ok(())
 }
@@ -7325,14 +7337,14 @@ fn responses_request_rejects_dynamic_mcp_without_mutating_client_pair()
     assert_eq!(report.issues.len(), 2);
     assert_eq!(
         report.issues[0].location,
-        bitrouter_protocol::conversion_report::ConversionLocation::MessageContent {
+        bitrouter_ai::conversion::conversion_report::ConversionLocation::MessageContent {
             message: 0,
             block: 2
         }
     );
     assert_eq!(
         report.issues[1].location,
-        bitrouter_protocol::conversion_report::ConversionLocation::MessageContent {
+        bitrouter_ai::conversion::conversion_report::ConversionLocation::MessageContent {
             message: 0,
             block: 3
         }
@@ -7603,7 +7615,7 @@ fn responses_render_request_rejects_provider_executed_call_omission()
     let report = request_projection_report(ApiProtocol::Responses, &prompt)?;
     assert_eq!(
         report.issues[0].location,
-        bitrouter_protocol::conversion_report::ConversionLocation::MessageContent {
+        bitrouter_ai::conversion::conversion_report::ConversionLocation::MessageContent {
             message: 0,
             block: 1
         }
@@ -7940,7 +7952,7 @@ fn function_tool_strict_omitted_when_absent() -> crate::gateway::model::error::R
 /// remains required when requested by the canonical tool.
 #[test]
 fn function_tool_strict_projection_to_messages() -> crate::gateway::model::error::Result<()> {
-    use bitrouter_protocol::conversion_report::{
+    use bitrouter_ai::conversion::conversion_report::{
         ConversionDisposition, ConversionEffect, ConversionLocation, ConversionReason,
     };
 
@@ -7970,7 +7982,8 @@ fn function_tool_strict_projection_to_messages() -> crate::gateway::model::error
         );
     }
     let non_strict_prompt = prompt_with_tools(vec![non_strict_tool]);
-    let report = bitrouter_protocol::conversion::request_admission(&non_strict_prompt, &protocol);
+    let report =
+        bitrouter_ai::conversion::admission::request_admission(&non_strict_prompt, &protocol);
     assert!(report.issues.is_empty());
     assert_eq!(report.admitted.len(), 1);
     assert_eq!(
@@ -8189,7 +8202,7 @@ fn provider_defined_tool_cross_protocol_is_excluded() -> crate::gateway::model::
     let report = request_projection_report(ApiProtocol::Responses, &source)?;
     assert_eq!(
         report.issues[0].location,
-        bitrouter_protocol::conversion_report::ConversionLocation::ToolDefinition { tool: 0 }
+        bitrouter_ai::conversion::conversion_report::ConversionLocation::ToolDefinition { tool: 0 }
     );
     assert_eq!(source, original);
     Ok(())
@@ -8209,7 +8222,7 @@ fn provider_defined_tool_cross_protocol_onto_anthropic_is_excluded()
     let report = request_projection_report(ApiProtocol::Messages, &source)?;
     assert_eq!(
         report.issues[0].location,
-        bitrouter_protocol::conversion_report::ConversionLocation::ToolDefinition { tool: 0 }
+        bitrouter_ai::conversion::conversion_report::ConversionLocation::ToolDefinition { tool: 0 }
     );
     assert_eq!(source, original);
     Ok(())
@@ -8229,7 +8242,7 @@ fn provider_defined_tool_omission_refuses_chat_projection()
     let report = request_projection_report(ApiProtocol::ChatCompletions, &source)?;
     assert_eq!(
         report.issues[0].location,
-        bitrouter_protocol::conversion_report::ConversionLocation::ToolDefinition { tool: 0 }
+        bitrouter_ai::conversion::conversion_report::ConversionLocation::ToolDefinition { tool: 0 }
     );
     assert_eq!(source, original);
     Ok(())
@@ -8251,7 +8264,7 @@ fn responses_server_tools_refuse_chat_omission() -> crate::gateway::model::error
     let original = prompt.clone();
     let report = request_projection_report(ApiProtocol::ChatCompletions, &prompt)?;
     assert!(report.issues.iter().all(|issue| issue.reason
-        == bitrouter_protocol::conversion_report::ConversionReason::ProviderToolDefinitionUnrepresentable));
+        == bitrouter_ai::conversion::conversion_report::ConversionReason::ProviderToolDefinitionUnrepresentable));
     assert_eq!(prompt, original);
     Ok(())
 }
@@ -8272,7 +8285,7 @@ fn messages_server_tools_refuse_chat_omission() -> crate::gateway::model::error:
     let original = prompt.clone();
     let report = request_projection_report(ApiProtocol::ChatCompletions, &prompt)?;
     assert!(report.issues.iter().all(|issue| issue.reason
-        == bitrouter_protocol::conversion_report::ConversionReason::ProviderToolDefinitionUnrepresentable));
+        == bitrouter_ai::conversion::conversion_report::ConversionReason::ProviderToolDefinitionUnrepresentable));
     assert_eq!(prompt, original);
     Ok(())
 }
@@ -9099,7 +9112,7 @@ fn messages_defer_loading_does_not_leak_cross_protocol() -> crate::gateway::mode
     let original = prompt.clone();
     let report = request_projection_report(ApiProtocol::ChatCompletions, &prompt)?;
     assert_eq!(report.issues[0].reason,
-        bitrouter_protocol::conversion_report::ConversionReason::ProviderToolDefinitionUnrepresentable);
+        bitrouter_ai::conversion::conversion_report::ConversionReason::ProviderToolDefinitionUnrepresentable);
     assert_eq!(prompt, original);
     Ok(())
 }
@@ -9399,7 +9412,7 @@ fn openai_image_detail_preserved_across_protocols() -> crate::gateway::model::er
     let report = request_projection_report(ApiProtocol::Messages, &prompt)?;
     assert_eq!(
         report.issues[0].reason,
-        bitrouter_protocol::conversion_report::ConversionReason::InputContentUnrepresentable
+        bitrouter_ai::conversion::conversion_report::ConversionReason::InputContentUnrepresentable
     );
     let rendered = responses::ResponsesAdapter.render_request(&prompt)?;
     assert_eq!(rendered["input"][0]["content"][0]["detail"], "low");
@@ -10139,7 +10152,7 @@ fn responses_unpaired_execution_denied_is_refused() -> crate::gateway::model::er
     let report = request_projection_report(ApiProtocol::Responses, &prompt)?;
     assert_eq!(
         report.issues[0].reason,
-        bitrouter_protocol::conversion_report::ConversionReason::ToolResultStatusUnrepresentable
+        bitrouter_ai::conversion::conversion_report::ConversionReason::ToolResultStatusUnrepresentable
     );
     Ok(())
 }
@@ -10155,7 +10168,7 @@ fn responses_unpaired_denial_without_reason_is_refused() -> crate::gateway::mode
     let report = request_projection_report(ApiProtocol::Responses, &prompt)?;
     assert_eq!(
         report.issues[0].reason,
-        bitrouter_protocol::conversion_report::ConversionReason::ToolResultStatusUnrepresentable
+        bitrouter_ai::conversion::conversion_report::ConversionReason::ToolResultStatusUnrepresentable
     );
     Ok(())
 }
@@ -10174,7 +10187,7 @@ fn execution_denied_status_loss_is_refused_on_non_responses_wires()
         let report = request_projection_report(protocol, &prompt)?;
         assert_eq!(
             report.issues[0].reason,
-            bitrouter_protocol::conversion_report::ConversionReason::ToolResultStatusUnrepresentable
+            bitrouter_ai::conversion::conversion_report::ConversionReason::ToolResultStatusUnrepresentable
         );
     }
     Ok(())
@@ -10209,7 +10222,7 @@ fn approval_only_tool_message_has_explicit_chat_rejection()
         let report = request_projection_report(protocol, &prompt)?;
         assert_eq!(
             report.issues[0].reason,
-            bitrouter_protocol::conversion_report::ConversionReason::ApprovalUnrepresentable
+            bitrouter_ai::conversion::conversion_report::ConversionReason::ApprovalUnrepresentable
         );
     }
     Ok(())
@@ -11187,7 +11200,7 @@ fn history_projection_responses_refuses_assistant_images_without_changing_histor
     let report = request_projection_report(ApiProtocol::Responses, &prompt)?;
     assert_eq!(
         report.issues[0].reason,
-        bitrouter_protocol::conversion_report::ConversionReason::InputContentUnrepresentable
+        bitrouter_ai::conversion::conversion_report::ConversionReason::InputContentUnrepresentable
     );
     assert_eq!(prompt, original);
     Ok(())

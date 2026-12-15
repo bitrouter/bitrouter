@@ -2,7 +2,7 @@
 //!
 //! The gateway executor owns authenticated invocation, retries and settlement.
 
-use bitrouter_protocol::conversion::ReportAdmission;
+use bitrouter_ai::conversion::admission::ReportAdmission;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -118,7 +118,7 @@ impl ModelClient {
         stream: bool,
     ) -> Result<(
         serde_json::Value,
-        bitrouter_protocol::conversion_report::ConversionReport,
+        bitrouter_ai::conversion::conversion_report::ConversionReport,
     )> {
         if let Some(message) =
             crate::gateway::providers::retired::protocol_message(target.api_protocol.as_str())
@@ -145,7 +145,7 @@ impl ModelClient {
             adapter.as_ref(),
             prompt,
             target,
-            &bitrouter_protocol::conversion::ReasoningReplay::default(),
+            &bitrouter_ai::conversion::admission::ReasoningReplay::default(),
         );
         report.require_admitted()?;
         let mut projection = prompt.clone();
@@ -299,7 +299,7 @@ impl ModelClient {
         protocol: &ApiProtocol,
         text: &str,
     ) -> Result<GenerateResult> {
-        bitrouter_protocol::response::parse_successful_body(protocol, text, |json| {
+        bitrouter_ai::conversion::response::parse_successful_body(protocol, text, |json| {
             adapter.parse_response(json).map_err(response_error)
         })
         .map_err(Into::into)
@@ -316,8 +316,8 @@ fn io_error(context: &str, error: reqwest::Error) -> ModelError {
     }
 }
 
-fn response_error(error: ModelError) -> bitrouter_protocol::error::ModelError {
-    use bitrouter_protocol::error::ModelError as CodecError;
+fn response_error(error: ModelError) -> bitrouter_ai::conversion::error::ModelError {
+    use bitrouter_ai::conversion::error::ModelError as CodecError;
     match error {
         ModelError::Provider { status, message } => CodecError::Provider { status, message },
         ModelError::PolicyViolation { message } => CodecError::PolicyViolation { message },

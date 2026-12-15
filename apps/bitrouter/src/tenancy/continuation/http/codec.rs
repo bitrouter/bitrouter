@@ -5,6 +5,7 @@ use crate::{
     runtime_crypto::SealedSecret,
 };
 use anyhow::{Result, ensure};
+use bitrouter_ai::conversion::protocol::responses::CausalPrefixCommitment;
 use bitrouter_ai::{
     tenancy::{
         authority::ResourceKind,
@@ -13,7 +14,6 @@ use bitrouter_ai::{
     },
     types::ReasoningEffort,
 };
-use bitrouter_protocol::protocol::responses::CausalPrefixCommitment;
 use chrono::{DateTime, SecondsFormat, Utc};
 use serde::{Deserialize, Serialize};
 
@@ -277,8 +277,10 @@ pub(crate) fn time(value: &str) -> Result<DateTime<Utc>> {
 pub(crate) fn validate_public(value: &str) -> Result<()> {
     ensure!(
         value.len() <= 512
-            && bitrouter_protocol::protocol::responses::decode_gateway_continuation_id(value)?
-                .is_some(),
+            && bitrouter_ai::conversion::protocol::responses::decode_gateway_continuation_id(
+                value
+            )?
+            .is_some(),
         "HTTP public identifier invalid"
     );
     Ok(())

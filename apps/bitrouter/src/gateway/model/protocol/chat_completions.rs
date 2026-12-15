@@ -4,9 +4,9 @@ use super::Transport;
 use crate::gateway::model::error::{ModelError, Result};
 use crate::gateway::model::target::ModelTarget;
 use async_trait::async_trait;
+use bitrouter_ai::conversion::admission::ReportAdmission;
 use bitrouter_ai::types::ApiProtocol;
 use bitrouter_ai::types::Prompt;
-use bitrouter_protocol::conversion::ReportAdmission;
 
 /// Core adapter backed by the shared protocol library.
 pub struct ChatCompletionsAdapter;
@@ -15,14 +15,14 @@ pub struct ChatCompletionsTransport;
 
 shared_adapter!(
     ChatCompletionsAdapter,
-    bitrouter_protocol::protocol::chat_completions::ChatCompletionsAdapter,
+    bitrouter_ai::conversion::protocol::chat_completions::ChatCompletionsAdapter,
     fn admission_for_target(
         &self,
         prompt: &Prompt,
         target: &ModelTarget,
-        _replay: &bitrouter_protocol::conversion::ReasoningReplay,
-    ) -> bitrouter_protocol::conversion_report::ConversionReport {
-        bitrouter_protocol::conversion::chat_target_admission(
+        _replay: &bitrouter_ai::conversion::admission::ReasoningReplay,
+    ) -> bitrouter_ai::conversion::conversion_report::ConversionReport {
+        bitrouter_ai::conversion::admission::chat_target_admission(
             prompt,
             &target.compatibility.chat_completions,
         )
@@ -33,7 +33,7 @@ shared_adapter!(
         target: &ModelTarget,
     ) -> Result<serde_json::Value> {
         crate::gateway::providers::google_chat::admission(prompt, target).require_admitted()?;
-        bitrouter_protocol::conversion::chat_target_admission(
+        bitrouter_ai::conversion::admission::chat_target_admission(
             prompt,
             &target.compatibility.chat_completions,
         )
@@ -50,11 +50,12 @@ shared_adapter!(
         if let Some(field) = target.compatibility.chat_completions.token_limit_field {
             prompt.params.chat_token_limit_field = Some(field);
         }
-        let mut rendered = bitrouter_protocol::protocol::chat_completions::ChatCompletionsAdapter
-            .render_request_with_compatibility(
-            &prompt,
-            &target.compatibility.chat_completions,
-        )?;
+        let mut rendered =
+            bitrouter_ai::conversion::protocol::chat_completions::ChatCompletionsAdapter
+                .render_request_with_compatibility(
+                    &prompt,
+                    &target.compatibility.chat_completions,
+                )?;
         if let Some(messages) = rendered
             .get_mut("messages")
             .and_then(|value| value.as_array_mut())

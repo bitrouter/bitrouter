@@ -3,8 +3,8 @@
 
 use super::{ApiProtocol, BitrouterError, Result, StreamPart};
 use crate::tenancy::receipts::{evidence::Protocol, journal::AttemptPermit};
+use bitrouter_ai::conversion::protocol::SseEvent;
 use bitrouter_ai::{executions::FinishReason, tenancy::usage_evidence::Source};
-use bitrouter_protocol::protocol::SseEvent;
 use serde_json::Value;
 
 mod finish;
@@ -117,7 +117,7 @@ fn reasoning(permit: &mut AttemptPermit, items: Option<&Value>) -> Result<()> {
     };
     for item in items {
         if item.get("type").and_then(Value::as_str) == Some("reasoning")
-            && let Some(encrypted) = bitrouter_protocol::conversion::encrypted_content(item)
+            && let Some(encrypted) = bitrouter_ai::conversion::admission::encrypted_content(item)
         {
             permit
                 .observe_reasoning(encrypted)

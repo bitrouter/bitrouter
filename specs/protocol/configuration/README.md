@@ -6,7 +6,7 @@ Beta.6 removes shared gateway and its separate Operator listener. Single-instanc
 tenant authority and PostgreSQL remain supported. A former shared configuration
 or shared database layout requires an explicit migration before serving.
 
-The [schema generator constant](../../../apps/bitrouter/src/config/schema.rs)
+The [shared version constant](../../../crates/bitrouter-ai/src/revision.rs)
 and schema annotation `x-bitrouter-spec-version` identify this contract.
 The schema URL identifies its software distribution.
 This is the format contract for

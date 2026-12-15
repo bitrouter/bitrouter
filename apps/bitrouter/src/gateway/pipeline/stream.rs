@@ -2,7 +2,7 @@
 //! `StreamOutcome`, AI `SseFrame` framing, `SseKeepaliveStream`, and the
 //! `StreamProcessor` that records evidence and delivers stream observations.
 
-use bitrouter_protocol::stream::SseFrame;
+use bitrouter_ai::conversion::stream::SseFrame;
 use std::pin::Pin;
 use std::sync::Arc;
 use std::task::{Context, Poll};
@@ -488,7 +488,7 @@ impl UsageAccumulator {
         .iter()
         .any(|key| raw.get(*key).is_some())
         {
-            return bitrouter_protocol::protocol::usage::chat_input(raw)
+            return bitrouter_ai::conversion::protocol::usage::chat_input(raw)
                 .is_some_and(|input| input.cache_read.is_some());
         }
         true
@@ -842,7 +842,7 @@ mod tests {
     }
 
     fn reported_chat_usage(raw: serde_json::Value) -> Result<Usage> {
-        bitrouter_protocol::protocol::chat_completions::parse_usage(&raw).ok_or_else(|| {
+        bitrouter_ai::conversion::protocol::chat_completions::parse_usage(&raw).ok_or_else(|| {
             BitrouterError::UpstreamInvalidResponse {
                 message: "invalid synthetic Chat usage fixture".into(),
                 usage: None,

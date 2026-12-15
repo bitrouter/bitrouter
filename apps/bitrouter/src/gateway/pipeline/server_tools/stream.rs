@@ -7,7 +7,7 @@
 //! SSE layer's job (a gap in this part stream), not a `StreamPart`.
 
 #[cfg(test)]
-use bitrouter_protocol::protocol::SseEvent;
+use bitrouter_ai::conversion::protocol::SseEvent;
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -485,7 +485,7 @@ mod tests {
         }
     }
 
-    struct RawMessages(Vec<bitrouter_protocol::protocol::SseEvent>);
+    struct RawMessages(Vec<bitrouter_ai::conversion::protocol::SseEvent>);
 
     #[async_trait]
     impl UpstreamStream for RawMessages {

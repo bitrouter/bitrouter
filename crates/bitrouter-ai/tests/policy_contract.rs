@@ -1,3 +1,5 @@
+#![cfg(feature = "contracts")]
+
 use bitrouter_ai::policy::{Document, SPEC_VERSION};
 use serde_json::json;
 

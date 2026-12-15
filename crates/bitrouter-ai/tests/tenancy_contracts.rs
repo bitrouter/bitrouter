@@ -1,3 +1,5 @@
+#![cfg(feature = "contracts")]
+
 use bitrouter_ai::tenancy::{
     authority::{CredentialIssued, GrantScope, Permission, TenantPut, TenantRole},
     configuration::Configuration,

@@ -1,5 +1,9 @@
 //! Per-attempt conversion and source observations. Provider evidence and caller
 //! presentation have independent lifetimes and completion states.
+use bitrouter_ai::conversion::{
+    protocol::{StreamEncoder, inbound_adapter_for},
+    stream::SseFrame,
+};
 use bitrouter_ai::{
     executions::{
         Protocol,
@@ -7,10 +11,6 @@ use bitrouter_ai::{
         deployment::{Deployment, InvalidDeployment},
     },
     types::{ApiProtocol, GenerateResult, Prompt, StreamPart},
-};
-use bitrouter_protocol::{
-    protocol::{StreamEncoder, inbound_adapter_for},
-    stream::SseFrame,
 };
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -291,11 +291,13 @@ impl Conversion {
         Ok(frames)
     }
 }
-fn classify(error: bitrouter_protocol::error::ModelError) -> &'static str {
+fn classify(error: bitrouter_ai::conversion::error::ModelError) -> &'static str {
     match error {
-        bitrouter_protocol::error::ModelError::Incompatible { .. }
-        | bitrouter_protocol::error::ModelError::InvalidResponse { .. }
-        | bitrouter_protocol::error::ModelError::InvalidUsage { .. } => "output_unrepresentable",
+        bitrouter_ai::conversion::error::ModelError::Incompatible { .. }
+        | bitrouter_ai::conversion::error::ModelError::InvalidResponse { .. }
+        | bitrouter_ai::conversion::error::ModelError::InvalidUsage { .. } => {
+            "output_unrepresentable"
+        }
         _ => "conversion_internal_error",
     }
 }

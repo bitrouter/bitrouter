@@ -12,8 +12,8 @@ use crate::gateway::{
         types::PipelineRequest,
     },
 };
+use bitrouter_ai::conversion::conversion_report::{ConversionDisposition, ConversionReason};
 use bitrouter_ai::types::{Content, Message, Role};
-use bitrouter_protocol::conversion_report::{ConversionDisposition, ConversionReason};
 
 const CREDENTIAL: &str = "owned-google-replay-fixture";
 

@@ -236,7 +236,7 @@ pub trait ObserveHook: Send + Sync {
         &self,
         _ctx: &PipelineContext,
         _target: &RoutingTarget,
-        _report: &bitrouter_protocol::conversion_report::ConversionReport,
+        _report: &bitrouter_ai::conversion::conversion_report::ConversionReport,
     ) {
     }
 
@@ -247,7 +247,7 @@ pub trait ObserveHook: Send + Sync {
         &self,
         _ctx: &PipelineContext,
         _target: &RoutingTarget,
-        _report: &bitrouter_protocol::conversion_report::ConversionReport,
+        _report: &bitrouter_ai::conversion::conversion_report::ConversionReport,
     ) {
     }
 

@@ -98,7 +98,7 @@ For an already-supported public generation wire (Chat Completions, Responses or 
 An additional wire or transport requires a gateway implementation change.
 Gateway adapter registration and executor assembly are private application
 interfaces; the public embedding API registers request checks. The
-[public protocol codecs](crates/bitrouter-protocol/README.md) can be reused
+[public protocol conversion](crates/bitrouter-ai/README.md#embedded-conversion) can be reused
 independently without registering a new gateway wire. See
 [workspace architecture](DEVELOPMENT.md) for ownership.
 

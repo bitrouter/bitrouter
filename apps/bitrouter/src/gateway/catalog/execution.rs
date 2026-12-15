@@ -2,8 +2,8 @@
 //! union of the model's other protocols or editorial recommendation metadata.
 
 use crate::config::{ProviderConfig, ProviderModel};
+use bitrouter_ai::conversion::admission::ReportAdmission;
 use bitrouter_ai::types::{ApiProtocol, ModelOperation};
-use bitrouter_protocol::conversion::ReportAdmission;
 use bitrouter_registry::document::{ReaderPolicy, timestamp};
 use registry_json as serde_json;
 use serde_json::Value;
@@ -943,7 +943,7 @@ pub(crate) fn validate_generation(
                     ) && !target.model_constraints.capabilities.contains(capability)
                 })
         {
-            use bitrouter_protocol::conversion_report::{
+            use bitrouter_ai::conversion::conversion_report::{
                 ConversionEffect, ConversionLocation, ConversionReason, ConversionReport,
             };
             let mut report = ConversionReport::default();

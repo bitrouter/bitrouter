@@ -3584,7 +3584,7 @@ async fn executor_rejects_response_format_on_unsupported_outbound() -> Result<()
     };
     assert_eq!(
         report.issues[0].reason,
-        bitrouter_protocol::conversion_report::ConversionReason::ResponseFormatUnsupported
+        bitrouter_ai::conversion::conversion_report::ConversionReason::ResponseFormatUnsupported
     );
     Ok(())
 }
@@ -5276,7 +5276,7 @@ impl ObserveHook for Arc<AdmissionObserver> {
         &self,
         _: &PipelineContext,
         _: &RoutingTarget,
-        report: &bitrouter_protocol::conversion_report::ConversionReport,
+        report: &bitrouter_ai::conversion::conversion_report::ConversionReport,
     ) {
         assert!(!report.issues.is_empty());
         self.excluded.fetch_add(1, Ordering::SeqCst);
@@ -5414,7 +5414,7 @@ async fn conversion_admission_skips_http_candidate_for_json_and_stream_without_f
         };
         assert_eq!(
             report.issues[0].reason,
-            bitrouter_protocol::conversion_report::ConversionReason::ResponseFormatUnsupported
+            bitrouter_ai::conversion::conversion_report::ConversionReason::ResponseFormatUnsupported
         );
         let observer = Arc::new(AdmissionObserver::default());
         let table = Arc::new(StaticRoutingTable::new());
@@ -5474,7 +5474,7 @@ async fn conversion_admission_all_excluded_returns_reports_without_attempting_or
 -> Result<()> {
     use crate::gateway::model::protocol::InboundAdapter;
     use crate::gateway::model::protocol::responses::ResponsesAdapter;
-    use bitrouter_protocol::conversion_report::ConversionLocation;
+    use bitrouter_ai::conversion::conversion_report::ConversionLocation;
     for streamed in [false, true] {
         let mut req = request();
         *req.input.generation_prompt_mut().ok_or_else(|| crate::gateway::error::BitrouterError::internal("expected generation fixture"))? = ResponsesAdapter.parse_request(serde_json::json!({"model":"test-model","stream":streamed,"input":[{"type":"reasoning","id":"rs-secret","summary":[],"encrypted_content":"opaque-secret"},{"role":"user","content":"keep original history"}]}))?;
@@ -5590,7 +5590,7 @@ async fn projection_admission_routes_file_results_without_asset_loss_or_failure_
         };
         assert_eq!(
             report.issues[0].location,
-            bitrouter_protocol::conversion_report::ConversionLocation::ToolResultContent {
+            bitrouter_ai::conversion::conversion_report::ConversionLocation::ToolResultContent {
                 message: 1,
                 block: 0,
                 part: 1
@@ -5642,13 +5642,13 @@ impl ObserveHook for Arc<ConversionEvents> {
         &self,
         _: &PipelineContext,
         target: &RoutingTarget,
-        report: &bitrouter_protocol::conversion_report::ConversionReport,
+        report: &bitrouter_ai::conversion::conversion_report::ConversionReport,
     ) {
         assert!(report.issues.is_empty());
         assert_eq!(report.admitted.len(), 1);
         assert_eq!(
             report.admitted[0].effect,
-            bitrouter_protocol::conversion_report::ConversionEffect::EquivalentRepresentation
+            bitrouter_ai::conversion::conversion_report::ConversionEffect::EquivalentRepresentation
         );
         assert!(!format!("{report:?}").contains("secret"));
         self.0
@@ -5660,7 +5660,7 @@ impl ObserveHook for Arc<ConversionEvents> {
         &self,
         _: &PipelineContext,
         target: &RoutingTarget,
-        report: &bitrouter_protocol::conversion_report::ConversionReport,
+        report: &bitrouter_ai::conversion::conversion_report::ConversionReport,
     ) {
         assert!(!report.issues.is_empty());
         self.0
@@ -5738,8 +5738,8 @@ impl Executor for MisreportedAdmission {
         target: &RoutingTarget,
         prompt: &Prompt,
         _: bool,
-    ) -> Result<bitrouter_protocol::conversion_report::ConversionReport> {
-        Ok(bitrouter_protocol::conversion::request_admission(
+    ) -> Result<bitrouter_ai::conversion::conversion_report::ConversionReport> {
+        Ok(bitrouter_ai::conversion::admission::request_admission(
             prompt,
             &target.api_protocol,
         ))
@@ -5769,7 +5769,7 @@ async fn projection_admission_preserves_tool_constraints_during_http_fallback() 
     use crate::gateway::model::client::{HttpTimeouts, ModelClient};
     use crate::gateway::model::protocol::InboundAdapter;
     use crate::gateway::model::protocol::chat_completions::ChatCompletionsAdapter;
-    use bitrouter_protocol::conversion_report::{
+    use bitrouter_ai::conversion::conversion_report::{
         ConversionEffect, ConversionLocation, ConversionReason,
     };
     use wiremock::matchers::{method, path};

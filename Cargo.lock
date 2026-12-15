@@ -455,9 +455,7 @@ dependencies = [
  "axum-test",
  "base64 0.22.1",
  "bitrouter-ai",
- "bitrouter-cli",
  "bitrouter-guardrails",
- "bitrouter-protocol",
  "bitrouter-registry",
  "bitrouter-sdk",
  "bitrouter-skills",
@@ -535,6 +533,7 @@ dependencies = [
 name = "bitrouter-ai"
 version = "1.0.0-beta.5"
 dependencies = [
+ "anyhow",
  "base64 0.22.1",
  "jsonschema",
  "schemars 1.2.1",
@@ -545,6 +544,8 @@ dependencies = [
  "thiserror 2.0.18",
  "tokio",
  "toml",
+ "tracing",
+ "uuid",
 ]
 
 [[package]]
@@ -592,22 +593,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "bitrouter-cli"
-version = "1.0.0-beta.5"
-dependencies = [
- "axum",
- "bitrouter-ai",
- "bitrouter-sdk",
- "clap",
- "futures",
- "serde",
- "serde_json",
- "tempfile",
- "thiserror 2.0.18",
- "tokio",
-]
-
-[[package]]
 name = "bitrouter-guardrails"
 version = "1.0.0-beta.5"
 dependencies = [
@@ -617,21 +602,6 @@ dependencies = [
  "serde",
  "serde_json",
  "tokio",
-]
-
-[[package]]
-name = "bitrouter-protocol"
-version = "1.0.0-beta.5"
-dependencies = [
- "anyhow",
- "base64 0.22.1",
- "bitrouter-ai",
- "serde",
- "serde_json",
- "sha2 0.11.0",
- "thiserror 2.0.18",
- "tracing",
- "uuid",
 ]
 
 [[package]]

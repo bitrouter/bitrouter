@@ -1,3 +1,5 @@
+#![cfg(feature = "contracts")]
+
 use bitrouter_ai::tenancy::{
     authority::{GrantScope, MAX_GRANT_SCOPE_BYTES, OwnerKind, ResourceKey, ResourceKind},
     validation::Validate,

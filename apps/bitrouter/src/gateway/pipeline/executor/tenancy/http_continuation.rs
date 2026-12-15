@@ -11,11 +11,11 @@ use crate::{
     },
     tenancy::continuation::http::codec::{Binding, Live, Owner, Payload},
 };
+use bitrouter_ai::conversion::protocol::responses::{self, CausalPrefixPlan, ContinuationSeed};
 use bitrouter_ai::{
     tenancy::operation::ErrorCode,
     types::{ApiProtocol, Prompt},
 };
-use bitrouter_protocol::protocol::responses::{self, CausalPrefixPlan, ContinuationSeed};
 use std::sync::Arc;
 
 pub(crate) struct Proof {

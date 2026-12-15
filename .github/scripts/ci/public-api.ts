@@ -25,6 +25,8 @@ const surfaces = {
       "pub struct bitrouter_ai::tenancy::ordered::AcceptedSelection",
       "pub struct bitrouter_ai::tenancy::usage_evidence::ExecutionUsageEvidence",
       "pub struct bitrouter_ai::protocol::chat_completions::ChatRequest",
+      "pub trait bitrouter_ai::conversion::protocol::InboundAdapter",
+      "pub const bitrouter_ai::revision::SERVICE_API",
       "pub struct bitrouter_ai::gateway::ModelsResponse",
       "pub struct bitrouter_ai::control::reload::ReloadInput",
       "pub struct bitrouter_ai::control::requests::RequestFilters",
@@ -56,7 +58,7 @@ const surfaces = {
       "bitrouter_sdk::gateway::GatewayClient::eval_snapshot",
     ],
     forbidden:
-      /bitrouter_sdk::gateway::(execution|tenancy)::|TenancyClient::(put_resource|resource_capabilities|execution|ordered_capabilities)|bitrouter::|axum|sea_orm|sqlx|opentelemetry|tracing_subscriber|agent_client_protocol|rmcp::|tokio_tungstenite|tungstenite::/i,
+      /bitrouter_sdk::gateway::(execution|tenancy)::|TenancyClient::(put_resource|resource_capabilities|execution|ordered_capabilities)|bitrouter_sdk::cli::|clap::|bitrouter::|axum|sea_orm|sqlx|opentelemetry|tracing_subscriber|agent_client_protocol|rmcp::|tokio_tungstenite|tungstenite::/i,
   },
 };
 function pins() {
@@ -133,12 +135,24 @@ function verify() {
           actual,
       );
   }
-  const leak = render("bitrouter-ai", ["--no-default-features"])
-    .split(/\r?\n/)
-    .find((line) =>
-      /axum::|axum_core::|http::|futures_core::|tokio::|reqwest::/.test(line),
+  const contracts = /bitrouter_ai::(control|eval|executions|policy|tenancy)::|bitrouter_ai::gateway::execution::/;
+  const conversion = /bitrouter_ai::conversion\b/;
+  const runtime = /axum::|axum_core::|http::|futures_core::|tokio::|reqwest::/;
+  for (const [features, hidden] of [
+    [[], [contracts, conversion]],
+    [["--features", "contracts"], [conversion]],
+    [["--features", "conversion"], [contracts]],
+  ] as const) {
+    const surface = render("bitrouter-ai", ["--no-default-features", ...features]);
+    const leak = surface.split(/\r?\n/).find(
+      (line) => [runtime, ...hidden].some((pattern) => pattern.test(line)),
     );
-  if (leak)
-    throw new Error("AI default API leaked HTTP/runtime bindings: " + leak);
+    if (leak)
+      throw new Error("AI API leaked a disabled or runtime binding: " + leak);
+    if (features[1] === "contracts" && !surface.includes("pub const bitrouter_ai::executions::SPEC_VERSION"))
+      throw new Error("AI contracts must work without conversion");
+    if (features[1] === "conversion" && !surface.includes("pub trait bitrouter_ai::conversion::protocol::InboundAdapter"))
+      throw new Error("AI conversion must work without contracts");
+  }
 }
 tasks({ pins, verify });

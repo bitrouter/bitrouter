@@ -165,7 +165,7 @@ pub(super) fn reasoning_replay(
     target: &RoutingTarget,
     ctx: &PipelineContext,
     prompt: &mut bitrouter_ai::types::Prompt,
-) -> Result<bitrouter_protocol::conversion::ReasoningReplay> {
+) -> Result<bitrouter_ai::conversion::admission::ReasoningReplay> {
     let execution = execution(ctx);
     let Some((execution, index)) = execution
         .as_ref()
