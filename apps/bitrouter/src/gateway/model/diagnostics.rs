@@ -31,6 +31,47 @@ impl DiagnosticRedactor {
         }
     }
 
+    /// Capture secrets declared in provider tool configuration, such as an
+    /// OpenAI `shell` container's `network_policy.domain_secrets[].value`, so an
+    /// upstream body echoing the request cannot carry them into diagnostics.
+    /// <https://developers.openai.com/api/docs/guides/tools-shell>
+    pub fn capture_prompt_tool_secrets(&mut self, prompt: &bitrouter_ai::types::Prompt) {
+        for tool in &prompt.tools {
+            if let bitrouter_ai::types::Tool::ProviderDefined { args, .. } = tool {
+                self.capture_domain_secrets(args);
+            }
+        }
+    }
+
+    fn capture_domain_secrets(&mut self, value: &serde_json::Value) {
+        match value {
+            serde_json::Value::Object(fields) => {
+                for (key, value) in fields {
+                    if key == "domain_secrets" {
+                        for secret in value.as_array().into_iter().flatten() {
+                            if let Some(secret) =
+                                secret.get("value").and_then(serde_json::Value::as_str)
+                            {
+                                self.add_replacement(
+                                    secret.to_owned(),
+                                    "[redacted secret]".to_owned(),
+                                );
+                            }
+                        }
+                    } else {
+                        self.capture_domain_secrets(value);
+                    }
+                }
+            }
+            serde_json::Value::Array(values) => {
+                for value in values {
+                    self.capture_domain_secrets(value);
+                }
+            }
+            _ => {}
+        }
+    }
+
     /// Capture opaque output continuity before diagnostic/telemetry serialization.
     pub fn capture_content_continuity(&mut self, content: &[bitrouter_ai::types::Content]) {
         for content in content {
@@ -301,7 +342,8 @@ impl DiagnosticRedactor {
 
 #[cfg(test)]
 mod tests {
-    use super::is_sensitive_credential_name;
+    use super::{DiagnosticRedactor, is_sensitive_credential_name};
+    use bitrouter_protocol::protocol::{InboundAdapter, responses::ResponsesAdapter};
 
     #[test]
     fn native_bad_request_payload_is_recursively_scrubbed() -> anyhow::Result<()> {
@@ -320,6 +362,29 @@ mod tests {
         assert_eq!(error["code"], "audio_too_large");
         assert!(!error.to_string().contains("private-fixture"));
         assert_eq!(error["detail"][0]["value"], "[redacted]");
+        Ok(())
+    }
+
+    #[test]
+    fn shell_domain_secret_values_are_scrubbed_from_diagnostics() -> anyhow::Result<()> {
+        let tool = serde_json::json!({"type":"shell","environment":{"type":"container_auto",
+            "network_policy":{"type":"allowlist","allowed_domains":["httpbin.org"],
+                "domain_secrets":[{"domain":"httpbin.org","name":"API_KEY",
+                    "value":"debug-secret-123"}]}}});
+        let prompt = ResponsesAdapter.parse_request(serde_json::json!({
+            "model":"fixture","input":"call httpbin","tools":[tool.clone()]
+        }))?;
+        let mut redactor = DiagnosticRedactor::default();
+        redactor.capture_prompt_tool_secrets(&prompt);
+        let echoed = serde_json::json!({"error":{"message":"bad tool","param":tool}});
+        let scrubbed = redactor.scrub_body(&echoed.to_string());
+        assert!(!scrubbed.contains("debug-secret-123"));
+        assert!(scrubbed.contains("[redacted secret]"));
+        assert!(scrubbed.contains("API_KEY") && scrubbed.contains("httpbin.org"));
+        assert_eq!(
+            redactor.scrub_text("stdout: debug-secret-123\n"),
+            "stdout: [redacted secret]\n"
+        );
         Ok(())
     }
 

@@ -17,6 +17,7 @@
 //!   argument deltas are not duplicated.
 
 mod extensions;
+mod shell;
 
 use crate::conversion::{ReasoningReplay, ReportAdmission};
 use crate::protocol::values::{
@@ -2740,6 +2741,22 @@ fn parse_input(value: &serde_json::Value) -> Result<Vec<Message>> {
                             }],
                         });
                     }
+                    // Native shell items replayed into the request. A replayed
+                    // `shell_call` is history, never re-executed here; both
+                    // hosted and local calls re-render as native input items.
+                    Some(kind) if shell::is_item(kind) => {
+                        let content = shell::parse(item, false)
+                            .ok_or_else(|| ModelError::invalid_request("invalid shell item"))?;
+                        messages.push(Message {
+                            prefix: None,
+                            role: if kind == "shell_call" {
+                                Role::Assistant
+                            } else {
+                                Role::Tool
+                            },
+                            content: vec![content],
+                        });
+                    }
                     // Declarations are promoted separately; other omitted shapes
                     // have already been refused by request ingress admission.
                     Some(_) => {}
@@ -2834,7 +2851,7 @@ fn terminal_finish(response: &serde_json::Value) -> Option<FinishReason> {
                         item["type"].as_str(),
                         Some("function_call" | "custom_tool_call")
                     ) || is_client_video_call(item)
-                })
+                }) || shell::has_client_call(items)
             });
             Some(if has_call {
                 FinishReason::ToolCalls
@@ -3004,6 +3021,16 @@ fn ingress_admission(body: &serde_json::Value) -> crate::conversion_report::Conv
             }
             Some("tool_search_call" | "tool_search_output") => {
                 if search_content(value).is_err() {
+                    report.push_ingress(
+                        &ApiProtocol::Responses,
+                        ConversionLocation::InputItem { item },
+                        ConversionReason::UnclassifiedInputItem,
+                        ConversionEffect::TaskSemantics,
+                    );
+                }
+            }
+            Some(kind) if shell::is_item(kind) => {
+                if shell::parse(value, false).is_none() {
                     report.push_ingress(
                         &ApiProtocol::Responses,
                         ConversionLocation::InputItem { item },
@@ -3450,6 +3477,7 @@ impl OutboundAdapter for ResponsesAdapter {
                 })?;
             extensions::validate_output(output)?;
             video::validate_output_family(output)?;
+            let hosted_shell = shell::hosted_calls(output);
             let mut content = Vec::new();
             // Running citation counter so synthesized source ids stay unique across
             // every annotated output_text part in the response.
@@ -3464,6 +3492,22 @@ impl OutboundAdapter for ResponsesAdapter {
                     Some(kind) if extensions::is_item(kind) => {
                         extensions::validate(item, true)?;
                         content.push(Content::ResponsesItem { item: item.clone() });
+                    }
+                    // `shell_call` / `shell_call_output`. The wire does not mark a
+                    // call hosted or local; a call answered by an output in the
+                    // same response ran at the provider, any other awaits the
+                    // client. A `local_shell_call_output` is input-only.
+                    Some(kind @ ("shell_call" | "shell_call_output")) => {
+                        let hosted = item["call_id"]
+                            .as_str()
+                            .is_some_and(|call_id| hosted_shell.contains(call_id));
+                        content.push(shell::parse(item, hosted).ok_or_else(|| {
+                            invalid_responses_tool(if kind == "shell_call" {
+                                "invalid shell call item"
+                            } else {
+                                "invalid shell call output item"
+                            })
+                        })?);
                     }
                     Some("message") => {
                         if let Some(parts) = item.get("content").and_then(|c| c.as_array()) {
@@ -3701,13 +3745,10 @@ impl OutboundAdapter for ResponsesAdapter {
                     // the call round-trips same-protocol. The item `id` (distinct from
                     // `call_id`) rides in `provider_metadata["openai"]["itemId"]`.
                     //
-                    // Residual gap: the paired `local_shell_call_output` is a
-                    // *client*-supplied result on a follow-up **request**. bitrouter's
-                    // `ToolResult` does not carry the tool name on the Responses wire
-                    // (which keys results purely by `call_id`), so the request render
-                    // cannot distinguish a `local_shell` result from an ordinary
-                    // `function_call_output`; the output therefore degrades to
-                    // `function_call_output` rather than `local_shell_call_output`.
+                    // The paired `local_shell_call_output` arrives on a follow-up
+                    // request; its item kind rides in the result's
+                    // `provider_metadata["openai"]["type"]`, so it re-renders as
+                    // `local_shell_call_output` rather than `function_call_output`.
                     // <https://github.com/vercel/ai/blob/8e650ab809ac47de5d16f26bf544a9a73b0d39a3/packages/openai/src/tool/local-shell.ts>
                     Some("local_shell_call") => {
                         let call_id = item
@@ -3987,6 +4028,16 @@ fn render_message_items(m: &Message, replay: &ReasoningReplay) -> Result<Vec<ser
             continue;
         }
         let item_start = items.len();
+        // Native shell items replay as themselves, hosted calls included, so a
+        // replayed `shell_call_output` is never orphaned from its call.
+        if let Some(item) = shell::render(c)? {
+            if !text_parts.is_empty() {
+                items.push(serde_json::json!({"type":"message","role":role_str(m.role),
+                    "content":std::mem::take(&mut text_parts)}));
+            }
+            items.push(item);
+            continue;
+        }
         if let Some(item) = render_search_projection(c)? {
             if !text_parts.is_empty() {
                 items.push(serde_json::json!({"type":"message","role":role_str(m.role),
@@ -4495,6 +4546,11 @@ fn render_output_items(result: &GenerateResult) -> Result<Vec<serde_json::Value>
     let mut text = String::new();
     let mut annotations = Vec::new();
     for c in &result.content {
+        if let Some(item) = shell::render(c)? {
+            flush_output_text(&mut items, &mut text, &mut annotations);
+            items.push(item);
+            continue;
+        }
         if let Some(item) = render_search_projection(c)? {
             if item["type"] == "tool_search_output" && item["execution"] != "server" {
                 return Err(invalid_responses_tool(
@@ -4810,6 +4866,10 @@ struct ResponsesStreamDecoder {
     successful_terminal: Option<StreamPart>,
     usage_reported: bool,
     usage_failed: bool,
+    /// Completed `shell_call` items not yet known to be hosted or local. The
+    /// wire does not say; a call is hosted when the next opened item is its
+    /// `shell_call_output`, and otherwise awaits the client.
+    pending_shell_calls: Vec<Content>,
 }
 
 struct NativeServerSearch {
@@ -4964,6 +5024,20 @@ impl NativeToolItem {
 }
 
 impl ResponsesStreamDecoder {
+    /// Release buffered shell calls in arrival order. The call answered by the
+    /// `shell_call_output` being opened ran at the provider; the rest are
+    /// client calls.
+    fn release_shell_calls(&mut self, answered: Option<&str>) -> Vec<StreamPart> {
+        std::mem::take(&mut self.pending_shell_calls)
+            .into_iter()
+            .flat_map(|call| {
+                let hosted =
+                    matches!(&call, Content::ToolCall { id, .. } if answered == Some(id.as_str()));
+                shell::stream_call(call, hosted)
+            })
+            .collect()
+    }
+
     fn server_search_event(
         &mut self,
         item: &serde_json::Value,
@@ -5301,6 +5375,10 @@ impl StreamDecoder for ResponsesStreamDecoder {
                         .unwrap_or_default();
                     let item_id = block_marker_id(item, &json);
                     self.extensions.observe_opening(&json)?;
+                    let answered = (item_type == "shell_call_output")
+                        .then(|| item["call_id"].as_str())
+                        .flatten();
+                    parts.extend(self.release_shell_calls(answered));
                     match item_type {
                         _ if video::is_item(item) => {
                             parts.push(self.video_items.observe(&json, false)?);
@@ -5568,6 +5646,19 @@ impl StreamDecoder for ResponsesStreamDecoder {
                         kind if extensions::is_item(kind) => {
                             parts.push(self.extensions.done(&json)?);
                         }
+                        "shell_call" => {
+                            let call = shell::parse(item, false)
+                                .ok_or_else(|| invalid_responses_tool("invalid shell call item"))?;
+                            self.pending_shell_calls.push(call);
+                        }
+                        "shell_call_output" => {
+                            let output = shell::parse(item, false)
+                                .and_then(shell::stream_output)
+                                .ok_or_else(|| {
+                                invalid_responses_tool("invalid shell call output item")
+                            })?;
+                            parts.push(output);
+                        }
                         "tool_search_output" => {
                             if item["execution"] != "server" {
                                 return Err(invalid_responses_tool(
@@ -5673,6 +5764,7 @@ impl StreamDecoder for ResponsesStreamDecoder {
                 // map `response.completed` to the dedicated `ResponseCompleted`
                 // part so the response id + status survive (a bare `Finish`
                 // would lose them).
+                parts.extend(self.release_shell_calls(None));
                 let response = json.get("response");
                 let expected_status = if event_type == "response.incomplete" {
                     "incomplete"
@@ -6030,6 +6122,9 @@ struct ToolItemState {
     accumulated_args: String,
     arguments_done: bool,
     provider_metadata: ProviderMetadata,
+    /// A client call whose complete native item was rendered when it opened
+    /// (a `shell_call`); it has no argument delta lane.
+    native: Option<serde_json::Value>,
 }
 
 impl ToolItemState {
@@ -6050,7 +6145,7 @@ impl ToolItemState {
 }
 
 impl ResponsesStreamEncoder {
-    fn emit_server_search_item(
+    fn emit_whole_item(
         &mut self,
         frames: &mut Vec<SseFrame>,
         item: serde_json::Value,
@@ -6433,6 +6528,52 @@ impl ResponsesStreamEncoder {
                 accumulated_args: String::new(),
                 arguments_done: false,
                 provider_metadata: metadata.clone(),
+                native: None,
+            },
+        );
+        Ok(())
+    }
+
+    /// Open a client `shell_call`. Its whole `action` arrives with the opening
+    /// delta, so the complete native item is rendered once, here.
+    fn open_shell_call(
+        &mut self,
+        frames: &mut Vec<SseFrame>,
+        call_id: &str,
+        name: &str,
+        arguments: &str,
+        metadata: &ProviderMetadata,
+    ) -> Result<()> {
+        let item = shell::render(&Content::ToolCall {
+            id: call_id.to_owned(),
+            name: name.to_owned(),
+            arguments: arguments.to_owned(),
+            provider_executed: false,
+            dynamic: false,
+            provider_metadata: metadata.clone(),
+        })?
+        .ok_or_else(|| invalid_responses_tool("invalid shell call"))?;
+        extensions::record_output_id(&mut self.output_ids, &item)?;
+        self.close_reasoning_item(frames);
+        self.close_text_item(frames);
+        let output_index = self.allocate_output_index();
+        let mut opening = item.clone();
+        opening["status"] = "in_progress".into();
+        frames.push(self.ev(
+            "response.output_item.added",
+            serde_json::json!({"output_index": output_index, "item": opening}),
+        ));
+        self.tool_indexes.insert(call_id.to_owned(), output_index);
+        self.tool_items.insert(
+            call_id.to_owned(),
+            ToolItemState {
+                item_id: item["id"].as_str().unwrap_or_default().to_owned(),
+                output_index,
+                tool_name: name.to_owned(),
+                accumulated_args: arguments.to_owned(),
+                arguments_done: true,
+                provider_metadata: metadata.clone(),
+                native: Some(item),
             },
         );
         Ok(())
@@ -6446,13 +6587,19 @@ impl ResponsesStreamEncoder {
         status: Option<&str>,
         emit_item: bool,
     ) {
-        let mut item = client_call_item(
-            call_id,
-            &state.tool_name,
-            &state.accumulated_args,
-            &state.provider_metadata,
-        );
-        item["id"] = state.item_id.into();
+        let mut item = match state.native {
+            Some(item) => item,
+            None => {
+                let mut item = client_call_item(
+                    call_id,
+                    &state.tool_name,
+                    &state.accumulated_args,
+                    &state.provider_metadata,
+                );
+                item["id"] = state.item_id.into();
+                item
+            }
+        };
         if let Some(status) = status {
             item["status"] = status.into();
         }
@@ -6793,6 +6940,10 @@ impl StreamEncoder for ResponsesStreamEncoder {
                             usage: None,
                         });
                     }
+                    if shell::is_call(provider_metadata) {
+                        self.open_shell_call(&mut frames, id, name, arguments, provider_metadata)?;
+                        return Ok(frames);
+                    }
                     self.open_tool_item(&mut frames, id, name, arguments, provider_metadata)?;
                 }
                 if !arguments.is_empty() {
@@ -6803,6 +6954,11 @@ impl StreamEncoder for ResponsesStreamEncoder {
                                 message: "Responses tool arguments have no matching call".into(),
                                 usage: None,
                             })?;
+                    if state.native.is_some() {
+                        return Err(invalid_responses_tool(
+                            "shell call has no argument delta lane",
+                        ));
+                    }
                     if state.arguments_done {
                         return Err(invalid_responses_tool(
                             "Responses arguments followed their completion",
@@ -6846,6 +7002,20 @@ impl StreamEncoder for ResponsesStreamEncoder {
                 provider_metadata,
                 dynamic,
             } => {
+                // A hosted `shell_call` re-emits its native item.
+                if shell::is_call(provider_metadata) {
+                    let item = shell::render(&Content::ToolCall {
+                        id: id.clone(),
+                        name: name.clone(),
+                        arguments: arguments.clone(),
+                        provider_executed: true,
+                        dynamic: *dynamic,
+                        provider_metadata: provider_metadata.clone(),
+                    })?
+                    .ok_or_else(|| invalid_responses_tool("invalid shell call"))?;
+                    self.emit_whole_item(&mut frames, item)?;
+                    return Ok(frames);
+                }
                 if search_call(provider_metadata) || search_output(provider_metadata) {
                     if self.stateless {
                         return Err(invalid_responses_tool(
@@ -6862,7 +7032,7 @@ impl StreamEncoder for ResponsesStreamEncoder {
                     };
                     let item = render_search_projection(&content)?
                         .ok_or_else(|| invalid_responses_tool("invalid server search semantics"))?;
-                    self.emit_server_search_item(&mut frames, item)?;
+                    self.emit_whole_item(&mut frames, item)?;
                     return Ok(frames);
                 }
                 self.pending_mcp_call = Some(PendingMcpCall {
@@ -6881,6 +7051,19 @@ impl StreamEncoder for ResponsesStreamEncoder {
                 tool_name,
                 dynamic,
             } => {
+                // A hosted `shell_call_output` re-emits its native item.
+                if shell::kind(provider_metadata).is_some() {
+                    let item = shell::render(&Content::ToolResult {
+                        call_id: call_id.clone(),
+                        tool_name: tool_name.clone(),
+                        output: output.clone(),
+                        dynamic: *dynamic,
+                        provider_metadata: provider_metadata.clone(),
+                    })?
+                    .ok_or_else(|| invalid_responses_tool("invalid shell call output"))?;
+                    self.emit_whole_item(&mut frames, item)?;
+                    return Ok(frames);
+                }
                 if search_call(provider_metadata) || search_output(provider_metadata) {
                     if self.stateless {
                         return Err(invalid_responses_tool(
@@ -6896,7 +7079,7 @@ impl StreamEncoder for ResponsesStreamEncoder {
                     };
                     let item = render_search_projection(&content)?
                         .ok_or_else(|| invalid_responses_tool("invalid server search semantics"))?;
-                    self.emit_server_search_item(&mut frames, item)?;
+                    self.emit_whole_item(&mut frames, item)?;
                     return Ok(frames);
                 }
                 let item_id = format!("mcp_{}", uuid::Uuid::new_v4());

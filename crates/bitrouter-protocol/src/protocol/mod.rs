@@ -179,15 +179,23 @@ fn foreign_agent_call(metadata: &ProviderMetadata, protocol: &ApiProtocol) -> bo
         && provider_namespace(metadata, PROVIDER_ID_OPENAI)
             .and_then(|fields| fields.get("type"))
             .and_then(serde_json::Value::as_str)
-            .is_some_and(|kind| {
-                matches!(
-                    kind,
-                    "tool_search_call"
-                        | "tool_search_output"
-                        | "custom_tool_call"
-                        | "custom_tool_call_output"
-                )
-            })
+            .is_some_and(responses_native_tool_kind)
+}
+
+/// Responses-only native tool item kinds recorded in
+/// `provider_metadata["openai"]["type"]`. Other wires refuse them rather than
+/// degrading them to an ordinary function call or result.
+pub(crate) fn responses_native_tool_kind(kind: &str) -> bool {
+    matches!(
+        kind,
+        "tool_search_call"
+            | "tool_search_output"
+            | "custom_tool_call"
+            | "custom_tool_call_output"
+            | "shell_call"
+            | "shell_call_output"
+            | "local_shell_call_output"
+    )
 }
 
 pub(crate) fn reject_unrepresentable_native_reasoning_part(

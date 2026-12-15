@@ -67,6 +67,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **OpenAI `shell` tool items round-trip.** Responses `shell_call` and
+  `shell_call_output` items were silently dropped from responses and streams,
+  and refused as input. They now pass through as native items in both
+  directions. A call answered by an output in the same response is treated as
+  provider-executed; any other call goes back to the client.
+  `local_shell_call_output` input is admitted and re-rendered natively instead of
+  degrading to `function_call_output`. Other wires refuse these items rather
+  than degrading them. `network_policy.domain_secrets` values are scrubbed from
+  upstream error diagnostics and captured telemetry content.
 - **Responses extension audit.** Enforce source termination consistency, ordered
   cross-kind SSE slots, stable clock correlations, unique post-hook output IDs
   and canonical input roles. JSON and SSE share incomplete-reason portability.
