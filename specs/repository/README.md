@@ -2,7 +2,35 @@
 
 Before **every commit**, read these rules, review the staged diff and run `bun run test:repository`. The command checks the Git index, so stage new files and fixes before running it.
 
-The same rules run in the independent `repository-hygiene` job. Tracked files must respect the repository's versioned `.gitignore` patterns. Executable sources and fixtures use the project's supported runtimes and exclude standalone Python files. When a PR edits these rules, CI runs the base revision's layout, admission and publication regressions against the candidate checker before testing the full candidate tree, including its release workflows. This preserves existing invariants while allowing explicitly reviewed changes to documentation ownership.
+The same rules run in the independent `repository-hygiene` job. Tracked files must respect the repository's versioned `.gitignore` patterns. Executable sources and fixtures use the project's supported runtimes and exclude standalone Python files. When a PR edits these rules, CI runs the base revision's package, layout, admission and publication regressions against the candidate checker before testing the full candidate tree, including its release workflows.
+
+## Cargo packages
+
+**Do not add a Cargo package.** BitRouter ships the gateway and BRO. We keep
+the Rust API small so application internals can evolve without creating more
+downstream compatibility obligations. Each package adds build and test work.
+Published packages also require coordinated releases and migration support.
+
+Use a module in the [owning package](../../DEVELOPMENT.md) for organization
+and a Cargo feature for optional dependencies. Keep shared types and optional
+conversion in `bitrouter-ai`, HTTP clients in `bitrouter-sdk`, and command
+parsing and execution in the application that owns the CLI.
+
+The [inventory](cargo-packages.json) identifies each allowed package by its
+manifest path and Cargo name. The [check](cargo-packages.ts) reads every
+tracked `Cargo.toml` from the candidate Git tree, including unpublished
+helpers, excluded directories and independent test workspaces. The root
+workspace stays virtual. A removal does not authorize a replacement.
+Remove a retired package's entry with its manifest. Normal dependency
+updates, modules, features and targets in existing packages remain allowed.
+
+Treat this as a standing architecture decision. Never expand the inventory
+or weaken the check to unblock a feature. An exception needs explicit human
+maintainer approval in a separate policy PR. Identify the consumer, explain
+why an existing module or feature cannot meet its needs, and document who
+will maintain compatibility, tests and releases. Merge that decision before
+introducing the package. Both the base and candidate inventories must allow
+the exact path and name.
 
 ## Documentation roles
 
@@ -54,4 +82,4 @@ Release packaging and standalone source archive checks must fail if Cargo exits 
 
 Project ID: `repository`
 
-Coverage: [layout rules](layout.test.ts), [change classification](admission.test.ts), [documentation independence](publication.test.ts) and [release gates](release.test.ts).
+Coverage: [Cargo package boundaries](cargo-packages.test.ts), [layout rules](layout.test.ts), [change classification](admission.test.ts), [documentation independence](publication.test.ts) and [release gates](release.test.ts).

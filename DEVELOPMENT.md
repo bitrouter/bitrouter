@@ -16,9 +16,24 @@ credential for local and hosted gateways.
 | `extensions/regex-checker` | Separately selectable request-check implementation |
 | `crates/bitrouter-update` | Product-owned release updates |
 | `helpers/bitrouter-skills` | Shared Agent Skills frontmatter and bounded inspection used by gateway MCP and local BRO |
+| `helpers/behavior-upstream` | Scripted upstream for cross-client behavior tests |
 | `helpers/dist-helper` | Contributor registry, schema and distribution tools |
+| `apps/bitrouter/tests/fixtures/sdk_consumer` | Independent SDK consumer for packaged gateway acceptance |
 | `docs/` | Plain Markdown user guides, read directly on GitHub |
 | `website/` | Static BitRouter Labs website; no commercial backend or hosted docs |
+
+## Rust package boundaries
+
+Keep the gateway and BRO as the primary products. Splitting application
+modules into crates adds CI and release coordination and invites downstream
+code to depend on internal implementation details. Follow the
+[Cargo package policy](specs/repository/README.md#cargo-packages) before
+proposing any exception.
+
+Use `bitrouter-ai/contracts` for shared service types and opt in to
+`bitrouter-ai/conversion` for in-process model protocol conversion. Applications
+use `bitrouter-sdk` for HTTP access and own their command trees. A second CLI
+can reuse the client without making command parsing part of the SDK.
 
 ## Labs website
 
