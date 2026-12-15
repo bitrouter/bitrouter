@@ -1673,6 +1673,7 @@ mod tests {
                 id: "resp-terminal".into(),
                 source_protocol: ApiProtocol::Responses,
                 status: "completed".into(),
+                incomplete_details: None,
                 usage: None,
                 finish_reason: None,
                 response_output_commitment: terminal,

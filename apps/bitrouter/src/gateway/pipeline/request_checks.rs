@@ -284,6 +284,9 @@ pub(crate) fn content_fragments(
                 continue;
             }
             match content {
+                Content::ResponsesItem { item } => {
+                    projection.push_json(role, ContentFragmentKind::Text, item)?
+                }
                 Content::Text { text, .. } => {
                     projection.push(role, ContentFragmentKind::Text, text)?
                 }
@@ -432,6 +435,7 @@ fn count_excluded_media(prompt: &Prompt) -> u64 {
                     })
                     .count() as u64,
                 Content::Text { .. }
+                | Content::ResponsesItem { .. }
                 | Content::ToolAddition { .. }
                 | Content::Reasoning { .. }
                 | Content::ToolCall { .. }
@@ -494,6 +498,24 @@ mod tests {
             Some("Video interval unavailable.")
         );
         assert_eq!(coverage.excluded_media_fragments, 2);
+        Ok(())
+    }
+
+    #[test]
+    fn native_responses_items_remain_visible_to_bounded_request_checks() -> anyhow::Result<()> {
+        let item = serde_json::json!({"type":"configuration_update","reasoning":{
+            "experimental":{"persistent":{"deadline":"24h"}}
+        }});
+        let prompt = prompt_with_content(vec![Content::ResponsesItem { item: item.clone() }]);
+        let (fragments, coverage) = content_fragments(&prompt, 1024)
+            .map_err(|_| anyhow::anyhow!("native extension projection failed"))?;
+        assert_eq!(fragments.len(), 1);
+        assert_eq!(
+            fragments[0].text.as_deref(),
+            Some(item.to_string().as_str())
+        );
+        assert_eq!(coverage.excluded_media_fragments, 0);
+        assert!(content_fragments(&prompt, 1).is_err());
         Ok(())
     }
 

@@ -29,6 +29,7 @@ async fn hosted_video_collection_orders_terminal_only_work_and_rejects_dropped_c
         status: "completed".into(),
         usage: None,
         finish_reason: None,
+        incomplete_details: None,
         response_output_commitment: None,
     };
     let text = vec![
@@ -194,6 +195,7 @@ async fn final_usage_is_a_snapshot_and_incomplete_is_not_stop() -> Result<()> {
             id: "response".into(),
             source_protocol: ApiProtocol::Responses,
             status: "incomplete".into(),
+            incomplete_details: None,
             usage: Some(final_usage.clone()),
             finish_reason: None,
             response_output_commitment: None,
@@ -213,6 +215,33 @@ async fn final_usage_is_a_snapshot_and_incomplete_is_not_stop() -> Result<()> {
     ]))
     .await?;
     assert_eq!(trailing.usage, Some(final_usage));
+    Ok(())
+}
+
+#[tokio::test]
+async fn retains_native_responses_items_and_incomplete_details() -> Result<()> {
+    let item = json!({"type":"clock_call_output","id":"cco_1","call_id":"call_1",
+        "output":"2026-12-07T14:20:00Z"});
+    let details = json!({"reason":"reasoning_deadline_exceeded"});
+    let result = collect_generate(parts(vec![
+        StreamPart::ResponsesItem { item: item.clone() },
+        StreamPart::ResponseCompleted {
+            id: "r".into(),
+            source_protocol: ApiProtocol::Responses,
+            status: "incomplete".into(),
+            incomplete_details: Some(details.clone()),
+            usage: None,
+            finish_reason: Some(FinishReason::Length),
+            response_output_commitment: None,
+        },
+    ]))
+    .await?;
+    assert_eq!(result.content, vec![Content::ResponsesItem { item }]);
+    assert_eq!(
+        result.provider_metadata["openai"]["incompleteDetails"],
+        details
+    );
+    assert_eq!(result.finish_reason, Some(FinishReason::Length));
     Ok(())
 }
 
@@ -263,6 +292,7 @@ async fn rejects_missing_terminal_and_contradictory_lifecycle() {
             id: "response".into(),
             source_protocol: ApiProtocol::Responses,
             status: "failed".into(),
+            incomplete_details: None,
             usage: None,
             finish_reason: None,
             response_output_commitment: None,
@@ -276,6 +306,7 @@ async fn rejects_missing_terminal_and_contradictory_lifecycle() {
                 id: "second".into(),
                 source_protocol: ApiProtocol::Responses,
                 status: "completed".into(),
+                incomplete_details: None,
                 usage: None,
                 finish_reason: None,
                 response_output_commitment: None,

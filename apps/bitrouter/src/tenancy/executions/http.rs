@@ -368,7 +368,15 @@ fn parse_native(
         )
     })?;
     if let crate::gateway::pipeline::types::PipelineInput::Generation(prompt) = &input
-        && (!prompt.tools.iter().all(client_tool)
+        && (bitrouter_protocol::protocol::responses::has_persistent_reasoning(prompt)
+            || !prompt.tools.iter().all(client_tool)
+            || prompt
+                .messages
+                .iter()
+                .flat_map(|message| &message.content)
+                .any(|content| {
+                    matches!(content, bitrouter_ai::types::Content::ResponsesItem { .. })
+                })
             || crate::gateway::pipeline::file_reference::carries_provider_file(prompt))
     {
         return Err(provider_side());

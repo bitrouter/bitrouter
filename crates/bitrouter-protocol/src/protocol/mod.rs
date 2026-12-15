@@ -86,6 +86,22 @@ pub(crate) fn reject_unrepresentable_native_reasoning(
     protocol: &ApiProtocol,
 ) -> Result<()> {
     reject_google_continuity(result, protocol)?;
+    let details = provider_namespace(&result.provider_metadata, PROVIDER_ID_OPENAI)
+        .and_then(|fields| fields.get("incompleteDetails"));
+    if matches!(
+        result.finish_reason,
+        Some(FinishReason::Length | FinishReason::ContentFilter)
+    ) && details.is_some_and(|details| {
+        responses::incomplete_details_require_native_for_finish(
+            details,
+            result.finish_reason.as_ref(),
+        )
+    }) {
+        return reject_response_extension(
+            protocol,
+            crate::conversion_report::ConversionStage::ResponseEncoding,
+        );
+    }
     use crate::conversion_report::{
         ConversionDisposition, ConversionEffect, ConversionIssue, ConversionLocation,
         ConversionReason, ConversionReport, ConversionStage,
@@ -109,7 +125,8 @@ pub(crate) fn reject_unrepresentable_native_reasoning(
                 | bitrouter_ai::types::Content::ToolResult {
                     provider_metadata, ..
                 } => foreign_agent_call(provider_metadata, protocol),
-                bitrouter_ai::types::Content::ToolAddition { .. } => true,
+                bitrouter_ai::types::Content::ToolAddition { .. }
+                | bitrouter_ai::types::Content::ResponsesItem { .. } => true,
                 bitrouter_ai::types::Content::ResponsesVideo { .. } => {
                     *protocol != ApiProtocol::Responses
                 }
@@ -119,7 +136,9 @@ pub(crate) fn reject_unrepresentable_native_reasoning(
                 stage: ConversionStage::ResponseEncoding,
                 protocol: protocol.into(),
                 location: ConversionLocation::OutputContent { block },
-                reason: if matches!(content, bitrouter_ai::types::Content::Reasoning { .. }) {
+                reason: if matches!(content, bitrouter_ai::types::Content::ResponsesItem { .. }) {
+                    ConversionReason::ResponsesExtensionUnrepresentable
+                } else if matches!(content, bitrouter_ai::types::Content::Reasoning { .. }) {
                     ConversionReason::NativeReasoningUnrepresentable
                 } else {
                     ConversionReason::ProviderToolHistoryUnrepresentable
@@ -128,6 +147,28 @@ pub(crate) fn reject_unrepresentable_native_reasoning(
                 disposition: ConversionDisposition::FailOutput,
             })
             .collect(),
+        ..Default::default()
+    }
+    .require_admitted()
+}
+
+fn reject_response_extension(
+    protocol: &ApiProtocol,
+    stage: crate::conversion_report::ConversionStage,
+) -> Result<()> {
+    use crate::conversion_report::{
+        ConversionDisposition, ConversionEffect, ConversionIssue, ConversionLocation,
+        ConversionReason, ConversionReport,
+    };
+    ConversionReport {
+        issues: vec![ConversionIssue {
+            stage,
+            protocol: protocol.into(),
+            location: ConversionLocation::ResponseExtension,
+            reason: ConversionReason::ResponsesExtensionUnrepresentable,
+            effect: ConversionEffect::TaskSemantics,
+            disposition: ConversionDisposition::FailOutput,
+        }],
         ..Default::default()
     }
     .require_admitted()
@@ -154,6 +195,15 @@ pub(crate) fn reject_unrepresentable_native_reasoning_part(
     protocol: &ApiProtocol,
 ) -> Result<()> {
     reject_google_continuity_part(part, protocol)?;
+    if matches!(part, StreamPart::ResponsesItem { .. })
+        || matches!(part, StreamPart::ResponseCompleted { status, finish_reason, incomplete_details: Some(details), .. }
+            if status == "incomplete" && responses::incomplete_details_require_native_for_finish(details,finish_reason.as_ref()))
+    {
+        return reject_response_extension(
+            protocol,
+            crate::conversion_report::ConversionStage::StreamEncoding,
+        );
+    }
     use crate::conversion_report::{
         ConversionDisposition, ConversionEffect, ConversionIssue, ConversionLocation,
         ConversionReason, ConversionReport, ConversionStage,

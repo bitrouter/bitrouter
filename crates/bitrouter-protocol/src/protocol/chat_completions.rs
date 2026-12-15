@@ -2225,6 +2225,8 @@ impl StreamEncoder for ChatStreamEncoder {
                     "native video has no Chat stream projection",
                 ));
             }
+            // Shared output admission above rejects native Responses items.
+            StreamPart::ResponsesItem { .. } => {}
             StreamPart::TextDelta { text } => {
                 let mut delta = self.open_delta();
                 delta.insert("content".into(), text.clone().into());

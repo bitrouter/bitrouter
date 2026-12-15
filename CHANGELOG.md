@@ -27,6 +27,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   interfaces require positive video capability plus the default-false
   `compatibility.responses.hosted_video` opt-in. Background and compaction remain
   unsupported in this profile; no decoder, upload proxy or tool loop is added.
+- **Native Responses extension fidelity.** The shared codec preserves persistent
+  configuration, ordered timing/clock items, input configuration updates and
+  native incomplete details across JSON and SSE. Nonportable extensions are
+  refused on foreign wires. This adds no persistent runtime or background
+  retrieval/cancellation service; provider and replay-authority checks remain.
 
 ### Fixed
 
@@ -38,6 +43,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Canonical Rust content and stream unions gain `ResponsesItem`; the Responses
+  terminal stream part gains optional `incomplete_details`. Update exhaustive
+  matches and terminal struct literals when upgrading. Historical serialized
+  parts without the optional field retain their representation.
+- Public conversion diagnostics add `ResponsesExtensionUnrepresentable` and
+  `ResponseExtension`; update exhaustive `ConversionReason` and
+  `ConversionLocation` matches as well.
 - Bind internal Decisions endpoint and credential overrides as an explicit pair;
   reject partial legacy configurations before reading or sending credentials.
 - Preserve arbitrary-precision JSON evidence, exclude empty native extension
@@ -52,6 +64,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   images, multimodal question instructions, role-specific conversation and
   function/custom tool history, cache controls, and 1–400 questions. Preserve
   native answer/refusal and usage semantics and conservative cache-cost gates.
+
+### Fixed
+
+- **Responses extension audit.** Enforce source termination consistency, ordered
+  cross-kind SSE slots, stable clock correlations, unique post-hook output IDs
+  and canonical input roles. JSON and SSE share incomplete-reason portability.
+  The streaming router-tool stitcher refuses native-context tool combinations
+  before effects. Explicit null effort is retained, and debug redaction is
+  scoped to actual native payloads rather than arbitrary JSON `item` keys.
+- **Second Responses audit.** Bind visible SSE content to open owners and
+  matching close/terminal snapshots, remembering unsupported content before
+  extensions. Reject unrepresentable phased/multi-part/annotated mixed streams.
+  Reserve opening IDs before live-state changes so rejected items do not leak
+  into failure snapshots. Validate final synthesized extension objects, retain
+  checked usage on low-level projection errors, and enforce persistent-option
+  refusal independently of clock/history in shared Executions and direct
+  GenerateContent request rendering.
+- Preserve the current gateway's tool-call/content-filter finish classification
+  alongside native incomplete details, including missing/null distinctions,
+  when collecting or stitching Responses streams.
 
 ## [1.0.0-beta.5](https://github.com/bitrouter/bitrouter/compare/v1.0.0-beta.3...v1.0.0-beta.5)
 

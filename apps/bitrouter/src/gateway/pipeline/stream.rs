@@ -38,6 +38,7 @@ impl StreamInterest {
     const FINISH: u8 = 1 << 4;
     const RESPONSE_STARTED: u8 = 1 << 5;
     const NATIVE_VIDEO: u8 = 1 << 6;
+    const RESPONSES_ITEM: u8 = 1 << 7;
 
     /// Interested in nothing.
     pub const fn none() -> Self {
@@ -53,7 +54,8 @@ impl StreamInterest {
                 | Self::TOOL_CALL_DELTA
                 | Self::USAGE
                 | Self::FINISH
-                | Self::RESPONSE_STARTED,
+                | Self::RESPONSE_STARTED
+                | Self::RESPONSES_ITEM,
         )
         .with_native_video()
     }
@@ -104,6 +106,7 @@ impl StreamInterest {
             | StreamPart::ResponsesOutputItemStart { .. } => 0,
             // No hook subscribes to file parts yet; they pass through unfiltered.
             StreamPart::File { .. } => 0,
+            StreamPart::ResponsesItem { .. } => Self::RESPONSES_ITEM,
             // No hook subscribes to source (citation) parts; they pass through
             // unfiltered, exactly like file parts.
             StreamPart::Source { .. } => 0,
@@ -595,6 +598,7 @@ impl StreamProcessor {
                 id,
                 source_protocol,
                 status,
+                incomplete_details,
                 finish_reason,
                 response_output_commitment,
                 ..
@@ -602,6 +606,7 @@ impl StreamProcessor {
                 id,
                 source_protocol,
                 status,
+                incomplete_details,
                 usage: self.ctx.accumulated_usage.finalized(),
                 finish_reason,
                 response_output_commitment,
@@ -1177,6 +1182,7 @@ mod tests {
                     id: "r".into(),
                     source_protocol: ApiProtocol::Responses,
                     status: status.into(),
+                    incomplete_details: None,
                     usage: None,
                     finish_reason: None,
                     response_output_commitment: None,

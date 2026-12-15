@@ -3131,6 +3131,7 @@ pub(crate) mod hop_tests {
                     id: "native-final-sentinel".to_string(),
                     source_protocol: ApiProtocol::Responses,
                     status: "completed".to_string(),
+                    incomplete_details: None,
                     usage: None,
                     finish_reason: None,
                     response_output_commitment: None,

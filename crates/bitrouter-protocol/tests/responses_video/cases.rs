@@ -107,6 +107,78 @@ pub(super) fn terminal(frames: &[SseFrame]) -> Result<Value> {
 }
 
 #[test]
+fn video_and_timing_extensions_refuse_mixed_output_on_json_and_sse() -> Result<()> {
+    let video = items()[0].clone();
+    let clock = json!({"type":"clock_call","id":"clock","call_id":"clock-call"});
+    for reverse in [false, true] {
+        let mut output = vec![video.clone(), clock.clone()];
+        if reverse {
+            output.reverse();
+        }
+        ensure!(
+            ResponsesAdapter
+                .parse_response(response(output.clone()))
+                .is_err(),
+            "JSON admitted mixed native families"
+        );
+        let mut events = Vec::new();
+        for (index, item) in output.iter().enumerate() {
+            events.push(event("response.output_item.added", index, item.clone()));
+            events.push(event("response.output_item.done", index, item.clone()));
+        }
+        events.push(json!({"type":"response.completed","response":response(output)}));
+        ensure!(
+            parts(events).is_err(),
+            "SSE decoder admitted mixed families"
+        );
+        let mut canonical = vec![
+            StreamPart::ResponsesVideo {
+                output_index: u64::from(reverse),
+                stage: VideoStreamStage::Done,
+                video: Box::new(serde_json::from_value(video.clone())?),
+            },
+            StreamPart::ResponsesItem {
+                item: clock.clone(),
+            },
+        ];
+        if reverse {
+            canonical.reverse();
+        }
+        canonical.push(StreamPart::Finish {
+            reason: bitrouter_ai::types::FinishReason::Stop,
+        });
+        ensure!(
+            encode(&canonical).is_err(),
+            "SSE encoder admitted mixed native families"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn video_rejects_persistent_and_timing_history_but_retains_incomplete_details() -> Result<()> {
+    let mut persistent = request();
+    persistent["reasoning"] = json!({"experimental":{"persistent":{"deadline":"24h"}}});
+    ensure!(ResponsesAdapter.parse_request(persistent).is_err());
+    let mut history = request();
+    history["input"]
+        .as_array_mut()
+        .context("input array")?
+        .push(json!({"type":"current_time_reminder","current_time":"2026-12-15T00:00:00Z"}));
+    ensure!(ResponsesAdapter.parse_request(history).is_err());
+
+    let mut source = response(items());
+    source["status"] = json!("incomplete");
+    source["incomplete_details"] =
+        json!({"reason":"reasoning_deadline_exceeded","additional":null});
+    let result = ResponsesAdapter.parse_response(source.clone())?;
+    let prompt = ResponsesAdapter.parse_request(request())?;
+    let rendered = ResponsesAdapter.render_response(&result, &prompt, "request")?;
+    ensure!(rendered["incomplete_details"] == source["incomplete_details"]);
+    Ok(())
+}
+
+#[test]
 fn malformed_modes_sources_positions_and_lifecycle_are_refused() -> Result<()> {
     for source in [
         json!({"type":"input_video_reference","execution":"server","file_id":""}),
@@ -901,6 +973,7 @@ fn canonical_stream_family_matches_json_for_mcp_and_skipped_files_in_any_order()
                     status: status.into(),
                     usage: None,
                     finish_reason: None,
+                    incomplete_details: None,
                     response_output_commitment: None,
                 };
                 let mut source = Vec::new();

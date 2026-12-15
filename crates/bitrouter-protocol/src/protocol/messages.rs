@@ -2338,7 +2338,9 @@ fn render_content_block_with(c: &Content, dialect: MessagesDialect) -> Option<se
         // execution still degrades to a plain `tool_result` string on the
         // request side (`render_tool_result_content` via `render_tool_result_output`).
         // <https://github.com/vercel/ai/blob/8e650ab809ac47de5d16f26bf544a9a73b0d39a3/packages/anthropic/src/convert-to-anthropic-messages-prompt.ts>
-        Content::ToolApprovalRequest { .. } | Content::ToolApprovalResponse { .. } => None,
+        Content::ResponsesItem { .. }
+        | Content::ToolApprovalRequest { .. }
+        | Content::ToolApprovalResponse { .. } => None,
     }
 }
 
@@ -3654,6 +3656,8 @@ impl MessagesStreamEncoder {
             StreamPart::ResponsesOutputItemStart { .. } => {}
             // The public encode boundary rejects semantic video, not framing.
             StreamPart::ResponsesVideo { .. } => {}
+            // encode() rejects native Responses items before entering this path.
+            StreamPart::ResponsesItem { .. } => {}
             StreamPart::File { .. } => {
                 // Anthropic Messages streaming has no file-output content block;
                 // a generated file is surfaced only on the non-streaming path.

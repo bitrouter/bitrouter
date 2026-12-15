@@ -116,6 +116,18 @@ when an endpoint needs an unsupported protocol.
 
 ## Client switch (universal)
 
+Responses codec fidelity includes persistent configuration, ordered timing/clock
+items, input configuration updates and native incomplete reasons. It does not
+add background retrieve/cancel endpoints, a persistent task runtime or steering.
+Streaming router-tool calls combined with native extension context are refused
+before execution rather than replayed with incomplete history.
+The mixed extension SSE path rejects unrepresentable phases, annotations,
+refusals and multi-part text rather than dropping them. Persistent settings
+still require BYOK at the shared-credential Executions boundary, even without
+a clock declaration.
+Do not infer end-to-end background support from accepted request fields; see
+[the client guide](../../../docs/clients.md#native-extension-fidelity-is-not-background-task-support).
+
 ```python
 # whatever you were using before, the new line is:
 client = OpenAI(base_url="http://localhost:4356/v1", api_key="unused")

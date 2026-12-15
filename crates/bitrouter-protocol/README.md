@@ -69,6 +69,40 @@ diagnostic redaction, retry decisions and delivery accounting belong to the
 embedding application. Provider execution/usage and downstream delivery remain
 separate facts.
 
+## Native Responses extensions
+
+On Responses-to-Responses conversions, persistent-reasoning configuration and
+the `clock` declaration retain their native form. Ordered timing/clock items
+and input `configuration_update` items use hook-visible
+`Content::ResponsesItem`; streaming timing/clock output uses
+`StreamPart::ResponsesItem`. The codec checks known structural fields, retains
+additional fields and does not interpret the deadline or run the clock.
+Input configuration updates carry only `type` and an object-valued `reasoning`,
+not arbitrary tool or instruction changes.
+Native `incomplete_details` survives full results and stream terminals, including
+`reasoning_deadline_exceeded`. Nonportable extensions are refused on foreign
+wires rather than dropped. Existing encrypted-reasoning replay checks still apply.
+Contradictory source statuses, cross-kind output-slot collisions, changed clock
+correlations and duplicate post-hook output IDs are rejected. Extension-bearing
+SSE must have a representable opening order and complete matching terminal
+snapshots; unsupported overlap or a terminal omitting streamed items is not
+treated as a successful lossless conversion. An explicit null effort remains
+null, and native input items retain their canonical assistant role.
+The mixed SSE subset requires owned content, closed slots and matching
+observed/done/terminal data. It refuses phased messages, annotated/refusal
+content and multi-part text lanes instead of silently losing them. Legacy-only
+stream admission and existing JSON phase handling are unchanged. Rejected
+opening IDs do not enter later error snapshots; final JSON validation also
+checks extensions produced by generic canonical tool branches. Low-level
+Responses projection errors retain independently checked usage, not a proof
+of successful completion.
+
+This does **not** implement persistent execution or background response
+retrieval/cancellation. Pending Responses objects remain invalid on the
+successful-response path. Model support, configuration validity, timeouts,
+polling, tools and explicit renewal belong to the provider and embedding owner.
+See the [codec contract](../../specs/behavior/gateway/protocol-codecs.md#native-responses-persistent-reasoning-extensions).
+
 ## Admission and authority
 
 `conversion::request_admission` provides content-free diagnostics for preflight.
@@ -89,3 +123,10 @@ source of billing evidence.
 Run `cargo test -p bitrouter-protocol --all-features` for standalone codec
 coverage. Core's existing conversion matrix and gateway tests also exercise this
 shared implementation.
+
+`cargo run -p bitrouter-protocol --example responses_extension_probe` reads a
+JSON witness from stdin (`operation`: `request`, `json` or `sse`) to verify
+native settings and response roundtrips. It performs no network calls and reads
+no credentials; an embedding-owned live runner supplies bounded upstream
+observations. Do not put credentials in witness files or publish raw encrypted
+reasoning histories.

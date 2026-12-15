@@ -23,6 +23,9 @@ pub(super) fn is_item(value: &Value) -> bool {
 /// builtins keep their existing nonvideo omission behavior, not a raw fallback.
 fn projected_item(value: &Value) -> bool {
     is_item(value)
+        || value["type"]
+            .as_str()
+            .is_some_and(super::extensions::is_item)
         || matches!(
             value["type"].as_str(),
             Some(
@@ -149,6 +152,7 @@ fn part_family(part: &StreamPart) -> Option<OutputFamily> {
         | StreamPart::ReasoningDelta { .. }
         | StreamPart::ReasoningEnd { .. } => OutputFamily::Readable,
         StreamPart::File { .. }
+        | StreamPart::ResponsesItem { .. }
         | StreamPart::Source { .. }
         | StreamPart::ToolCallDelta { .. }
         | StreamPart::ToolCallEnd { .. }
@@ -241,6 +245,9 @@ pub(super) fn validate_request(
     if *protocol != ApiProtocol::Responses {
         return Err("video has no foreign projection");
     }
+    if super::has_persistent_reasoning(prompt) {
+        return Err("video with persistent reasoning is unsupported");
+    }
     let declarations: Vec<_> = prompt
         .tools
         .iter()
@@ -285,6 +292,9 @@ pub(super) fn validate_request(
     }
     for message in &prompt.messages {
         for content in &message.content {
+            if matches!(content, Content::ResponsesItem { .. }) {
+                return Err("video with native timing or clock history is unsupported");
+            }
             if let Content::ResponsesVideo { video } = content {
                 if video.execution() != Some(mode) {
                     return Err("video reference/history execution disagrees with tool");
@@ -601,6 +611,12 @@ impl VideoStreamState {
         }
         if !projected_item(&event["item"]) {
             self.omit(index)?;
+            return Ok(None);
+        }
+        if event["item"]["type"]
+            .as_str()
+            .is_some_and(super::extensions::is_item)
+        {
             return Ok(None);
         }
         // Established server-discovery openings remain silent until their
@@ -1293,6 +1309,9 @@ impl super::ResponsesStreamEncoder {
             return Err(invalid(
                 "post-hook video snapshot contradicts earlier content",
             ));
+        }
+        if fresh {
+            super::extensions::record_id(&mut self.output_ids, id)?;
         }
         self.next_output_index = self.next_output_index.max(
             index

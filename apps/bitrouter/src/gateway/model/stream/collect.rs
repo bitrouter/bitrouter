@@ -37,6 +37,7 @@ where
     let mut usage_unavailable = false;
     let mut finish_reason = None;
     let mut response_id = None;
+    let mut provider_metadata = Default::default();
 
     while let Some(part) = stream.next().await {
         let part = part?;
@@ -99,6 +100,7 @@ where
                     videos.insert(output_index, (index, done));
                 }
             }
+            StreamPart::ResponsesItem { item } => content.push(Content::ResponsesItem { item }),
             StreamPart::TextStart { id } => {
                 text_block = Some((id, content.len()));
                 content.push(Content::Text {
@@ -301,8 +303,10 @@ where
             StreamPart::ResponseCompleted {
                 id,
                 status,
+                incomplete_details,
                 usage: reported,
                 finish_reason: terminal_reason,
+                source_protocol,
                 ..
             } => {
                 if response_id.as_ref().is_some_and(|started| *started != id) {
@@ -320,6 +324,28 @@ where
                     }
                 });
                 response_id = Some(id);
+                if status == "incomplete"
+                    && source_protocol == bitrouter_ai::types::ApiProtocol::Responses
+                {
+                    set_provider_metadata(
+                        &mut provider_metadata,
+                        "openai",
+                        "incompleteFinish",
+                        serde_json::json!(if finish_reason == Some(FinishReason::ContentFilter) {
+                            "content_filter"
+                        } else {
+                            "length"
+                        }),
+                    );
+                }
+                if let Some(details) = incomplete_details {
+                    set_provider_metadata(
+                        &mut provider_metadata,
+                        "openai",
+                        "incompleteDetails",
+                        details,
+                    );
+                }
                 if reported.is_some() && !usage_unavailable {
                     usage = reported;
                 }
@@ -358,7 +384,7 @@ where
         finish_reason,
         response_id,
         stop_details: None,
-        provider_metadata: Default::default(),
+        provider_metadata,
     })
 }
 
