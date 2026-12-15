@@ -24,7 +24,7 @@ use crate::gateway::pipeline::settlement::{SettlementContext, SettlementRecorder
 use crate::gateway::pipeline::types::{PipelineRequest, RoutingTarget};
 use async_trait::async_trait;
 use axum::body::{Body, to_bytes};
-use axum::extract::State;
+use axum::extract::{DefaultBodyLimit, State};
 use axum::http::{HeaderMap, Request, StatusCode};
 use axum::routing::post;
 use axum::{Json, Router};
@@ -155,23 +155,53 @@ async fn upstream_fixture_rejects_oversized_bodies_before_capture() -> TestResul
     fixture.stop().await
 }
 
+#[tokio::test]
+async fn upstream_fixture_rejects_invalid_requests_before_capture() -> TestResult {
+    let fixture = Fixture::start(vec![], false).await?;
+    let client = reqwest::Client::builder().no_proxy().build()?;
+    for body in ["{", "{}"] {
+        let response = client
+            .post(format!("{}/decisions", fixture.base))
+            .header("content-type", "application/json")
+            .body(body)
+            .send()
+            .await?;
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+    }
+    assert!(fixture.requests().is_empty());
+    assert!(
+        fixture
+            .state
+            .raw_requests
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .is_empty()
+    );
+    fixture.stop().await
+}
+
 async fn upstream(
     State(state): State<Upstream>,
     headers: HeaderMap,
-    body: axum::body::Bytes,
+    Json(raw): Json<Box<serde_json::value::RawValue>>,
 ) -> (StatusCode, Json<Value>) {
-    if body.len() > MAX_FIXTURE_REQUEST_BYTES {
-        return (
-            StatusCode::PAYLOAD_TOO_LARGE,
-            Json(json!({"error":"fixture request too large"})),
-        );
-    }
+    let request = match DecisionsCodec::parse_request_json(raw.get()) {
+        Ok(request) => request,
+        Err(_) => {
+            return (
+                StatusCode::BAD_REQUEST,
+                Json(json!({"error":"invalid fixture Decisions request"})),
+            );
+        }
+    };
     state
         .raw_requests
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .push(body.to_vec());
-    let body = match serde_json::from_slice(&body) {
+        .push(raw.get().as_bytes().to_vec());
+    // Ordinary inspection may not represent all numeric evidence. Keep the
+    // original JSON above as the wire proof for exact-number assertions.
+    let body = match serde_json::to_value(request) {
         Ok(body) => body,
         Err(_) => Value::Null,
     };
@@ -223,6 +253,7 @@ impl Fixture {
         let (shutdown, shutdown_rx) = oneshot::channel();
         let router = Router::new()
             .route("/v1/decisions", post(upstream))
+            .layer(DefaultBodyLimit::max(MAX_FIXTURE_REQUEST_BYTES))
             .with_state(state.clone());
         let task = tokio::spawn(async move {
             axum::serve(listener, router)
