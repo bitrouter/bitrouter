@@ -90,6 +90,18 @@ pub(crate) fn apply_parameter_defaults<'a>(
     }
 }
 
+/// Apply the resolved preset to the same canonical prompt used for
+/// admission and for the outbound encoder. Explicit request values win.
+pub(crate) fn apply_prompt_defaults(
+    prompt: &mut Prompt,
+    overrides: &crate::gateway::pipeline::routing::PromptOverrides,
+) {
+    if prompt.system.is_none() {
+        prompt.system.clone_from(&overrides.system_prompt);
+    }
+    apply_parameter_defaults(&mut prompt.params, overrides.params.iter());
+}
+
 static NEXT_DELIVERY_ATTEMPT_ID: AtomicU64 = AtomicU64::new(1);
 
 /// A type-keyed map of request-scoped extension values. Each entry is an
@@ -692,13 +704,7 @@ impl PipelineContext {
                 "Decisions does not support generation defaults",
             ));
         };
-        if let Some(system) = &overrides.system_prompt {
-            // Only fill `system` if the request did not already set one.
-            if prompt.system.is_none() {
-                prompt.system = Some(system.clone());
-            }
-        }
-        apply_parameter_defaults(&mut prompt.params, overrides.params.iter());
+        apply_prompt_defaults(prompt, overrides);
         Ok(())
     }
 
@@ -1661,6 +1667,7 @@ mod tests {
                 status: "completed".into(),
                 incomplete_details: None,
                 usage: None,
+                finish_reason: None,
                 response_output_commitment: terminal,
             });
             pipeline.absorb_stream(stream);

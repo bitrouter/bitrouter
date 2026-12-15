@@ -88,9 +88,15 @@ pub(crate) fn reject_unrepresentable_native_reasoning(
     reject_google_continuity(result, protocol)?;
     let details = provider_namespace(&result.provider_metadata, PROVIDER_ID_OPENAI)
         .and_then(|fields| fields.get("incompleteDetails"));
-    if result.finish_reason == Some(FinishReason::Length)
-        && details.is_some_and(responses::incomplete_details_require_native)
-    {
+    if matches!(
+        result.finish_reason,
+        Some(FinishReason::Length | FinishReason::ContentFilter)
+    ) && details.is_some_and(|details| {
+        responses::incomplete_details_require_native_for_finish(
+            details,
+            result.finish_reason.as_ref(),
+        )
+    }) {
         return reject_response_extension(
             protocol,
             crate::conversion_report::ConversionStage::ResponseEncoding,
@@ -187,8 +193,8 @@ pub(crate) fn reject_unrepresentable_native_reasoning_part(
 ) -> Result<()> {
     reject_google_continuity_part(part, protocol)?;
     if matches!(part, StreamPart::ResponsesItem { .. })
-        || matches!(part, StreamPart::ResponseCompleted { status, incomplete_details: Some(details), .. }
-            if status == "incomplete" && responses::incomplete_details_require_native(details))
+        || matches!(part, StreamPart::ResponseCompleted { status, finish_reason, incomplete_details: Some(details), .. }
+            if status == "incomplete" && responses::incomplete_details_require_native_for_finish(details,finish_reason.as_ref()))
     {
         return reject_response_extension(
             protocol,
@@ -502,6 +508,12 @@ pub trait StreamDecoder: Send {
     /// this fact does not authorize delivery or flush/consume decoder state.
     fn pending_terminal(&self) -> Option<StreamPart> {
         None
+    }
+
+    /// Canonical parts held for EOF after a validated native terminal, in order.
+    /// Observing the tail leaves the decoder intact for late provider faults.
+    fn presentation_tail(&self) -> Vec<StreamPart> {
+        self.pending_terminal().into_iter().collect()
     }
 
     /// Called once at stream end; flush any buffered state.

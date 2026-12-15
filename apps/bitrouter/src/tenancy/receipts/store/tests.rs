@@ -311,6 +311,7 @@ fn finish_codes_fit_the_bound_and_keep_legacy_bytes() -> Result<()> {
         auxiliary_digest: Some("a".repeat(64)),
         usage_evidence_digest: "e".repeat(64),
         named: Some(NamedEvidence {
+            conversion: None,
             output: bitrouter_ai::executions::OutputProgress {
                 events: u64::MAX,
                 bytes: u64::MAX,
@@ -386,5 +387,71 @@ fn finishes_must_match_attempts_and_their_outcomes() -> Result<()> {
             .validate_finishes(&receipt)
             .is_err()
     );
+    Ok(())
+}
+
+#[test]
+fn all_64_attempt_conversion_observations_fit_one_disposition() -> Result<()> {
+    use crate::tenancy::executions::output::presentation::{ConversionFacts, NativeAttempt};
+    use bitrouter_ai::executions::{
+        Protocol,
+        conversion::{Diagnostic, Presentation, PresentationState, SourceDigest, Stage},
+    };
+    let mut attempts = std::collections::BTreeMap::new();
+    for index in 0..64 {
+        let id = format!("{index:064x}");
+        attempts.insert(
+            id.clone(),
+            NativeAttempt {
+                discovered_ordinal: Some(index),
+                protocol: Protocol::ChatCompletions,
+                failure: Some(Diagnostic {
+                    stage: Stage::Upstream,
+                    code: "upstream_invalid_output".into(),
+                    message: "The upstream attempt failed.".into(),
+                    attempt_id: Some(id),
+                    upstream_status: Some(599),
+                }),
+                source: Some(SourceDigest {
+                    byte_count: u64::MAX,
+                    sha256: "f".repeat(64),
+                    complete: false,
+                }),
+            },
+        );
+    }
+    let named = NamedEvidence {
+        conversion: Some(ConversionFacts {
+            deployment_base: Some(serde_json::from_value(serde_json::json!({
+                "installation":"installation","tenant":"tenant","configuration":"configuration",
+                "route":{"owner_kind":"tenant","owner_id":"tenant","resource_kind":"route","resource_id":"model","revision_id":"route-revision"},
+                "protocol":"chat_completions","ordinal":0,"admission":"unprofiled"
+            }))?),
+            presentation: Presentation {
+                state: PresentationState::Failed,
+                protocol: Protocol::Messages,
+                error: None,
+            },
+            attempts,
+        }),
+        output: bitrouter_ai::executions::OutputProgress {
+            events: u64::MAX,
+            bytes: u64::MAX,
+            last_output_at: None,
+        },
+        failure: None,
+        caller_requested: false,
+    };
+    let stored = StoredDisposition {
+        dispatch: DispatchState::Started,
+        statuses: vec![Some(599); 64],
+        finishes: vec![None; 64],
+        auxiliary_digest: None,
+        usage_evidence_digest: "a".repeat(64),
+        named: Some(named.clone()),
+    };
+    let encoded = serde_json::to_vec(&stored)?;
+    ensure!(encoded.len() <= MAX_DISPOSITION);
+    ensure!(serde_json::from_slice::<StoredDisposition>(&encoded)?.named == Some(named));
     Ok(())
 }

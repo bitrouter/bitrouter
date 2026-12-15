@@ -77,8 +77,9 @@ without gateway conversion, not without budget enforcement. The initial model
 is **`deepseek-flash`**, with thinking explicitly disabled:
 
 The API baseline uses `temperature: 0` and eight fresh hexadecimal characters
-for ordinary replies and Prefix continuation. Exact JSON equality is still
-required. A malformed, changed or missing marker fails; the fixture never
+for ordinary replies and Prefix continuation. The Prefix prompt gives the
+complete one-field target object and starts the assistant message inside the
+marker string. Both lanes must reconstruct that exact object. A malformed, changed or missing marker fails; the fixture never
 accepts only a prefix. Long-string transport fidelity remains covered offline,
 and the tool workflow retains its longer, unprompted marker. Earlier live
 32-character echo failures remain failures, not retroactive passes. The

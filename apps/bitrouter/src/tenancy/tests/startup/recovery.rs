@@ -26,6 +26,7 @@ pub(super) fn identity(fixture: &Fixture, route: ResourceRef, id: &str) -> Resul
         named: false,
         ordered: Some((
             AcceptedSelection {
+                candidate_origins: Vec::new(),
                 generation_defaults_digest: None,
                 admission_mode: AdmissionMode::Unprofiled,
                 route,

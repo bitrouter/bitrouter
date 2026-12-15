@@ -141,6 +141,7 @@ async fn final_usage_is_a_snapshot_and_incomplete_is_not_stop() -> Result<()> {
             status: "incomplete".into(),
             incomplete_details: None,
             usage: Some(final_usage.clone()),
+            finish_reason: None,
             response_output_commitment: None,
         },
     ]))
@@ -174,6 +175,7 @@ async fn retains_native_responses_items_and_incomplete_details() -> Result<()> {
             status: "incomplete".into(),
             incomplete_details: Some(details.clone()),
             usage: None,
+            finish_reason: Some(FinishReason::Length),
             response_output_commitment: None,
         },
     ]))
@@ -236,6 +238,7 @@ async fn rejects_missing_terminal_and_contradictory_lifecycle() {
             status: "failed".into(),
             incomplete_details: None,
             usage: None,
+            finish_reason: None,
             response_output_commitment: None,
         }],
         vec![
@@ -249,6 +252,7 @@ async fn rejects_missing_terminal_and_contradictory_lifecycle() {
                 status: "completed".into(),
                 incomplete_details: None,
                 usage: None,
+                finish_reason: None,
                 response_output_commitment: None,
             },
         ],

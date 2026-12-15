@@ -928,6 +928,7 @@ fn messages_statusless_terminal_snapshot_waits_for_response_outcome() -> Result<
             status: status.into(),
             incomplete_details: None,
             usage: Some(super::observed_fixture_usage()),
+            finish_reason: None,
             response_output_commitment: None,
         })?);
         let tool_starts = frames

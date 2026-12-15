@@ -410,6 +410,7 @@ fn native_encoders_do_not_resurrect_usage_after_unavailability() -> Result<()> {
             status: "completed".into(),
             incomplete_details: None,
             usage: Some(usage.clone()),
+            finish_reason: None,
             response_output_commitment: None,
         });
         let frames = if messages {

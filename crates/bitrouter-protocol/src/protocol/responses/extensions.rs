@@ -3,7 +3,7 @@
 
 use super::{invalid_responses_tool, tool_index};
 use crate::error::Result;
-use bitrouter_ai::types::StreamPart;
+use bitrouter_ai::types::{FinishReason, StreamPart};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, HashSet};
@@ -84,12 +84,36 @@ pub(super) fn validate_incomplete_details(details: &Value) -> Result<()> {
     Ok(())
 }
 
-/// Ordinary length truncation already has an equivalent foreign-wire finish.
-/// Other reasons or additional fields must not silently become token exhaustion.
+/// Ordinary length/content-filter finishes have equivalent foreign-wire forms.
+/// Additional fields and other reasons still require their native form.
 pub(crate) fn foreign_details(details: &Value) -> bool {
     !details.is_null()
         && !(details.as_object().is_some_and(|fields| fields.len() == 1)
-            && details["reason"] == "max_output_tokens")
+            && matches!(
+                details["reason"].as_str(),
+                Some("max_output_tokens" | "content_filter")
+            ))
+}
+
+pub(super) fn details_match_finish(details: &Value, finish: Option<&FinishReason>) -> bool {
+    details.is_null()
+        || match finish {
+            None => true,
+            Some(FinishReason::Length) => details["reason"] != "content_filter",
+            Some(FinishReason::ContentFilter) => details["reason"] == "content_filter",
+            _ => false,
+        }
+}
+
+pub(super) fn same_incomplete_finish(
+    recorded: Option<&Value>,
+    finish: Option<&FinishReason>,
+) -> bool {
+    matches!(
+        (recorded.and_then(Value::as_str), finish),
+        (Some("length"), Some(FinishReason::Length))
+            | (Some("content_filter"), Some(FinishReason::ContentFilter))
+    )
 }
 
 #[derive(Default)]

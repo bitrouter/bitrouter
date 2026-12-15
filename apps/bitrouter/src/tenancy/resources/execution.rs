@@ -266,6 +266,7 @@ impl RetainedExecutionRevision {
             data: data.clone(),
             selection: RouteSelection::Wire(inbound.clone()),
             ordered: None,
+            named_chains: None,
             generation_defaults: self.document.generation_defaults.clone(),
             _revision: None,
         })
@@ -283,6 +284,53 @@ impl RetainedExecutionRevision {
 }
 
 impl CachePin<RetainedExecutionRevision> {
+    /// Discover native generation roots under the same immutable route, using
+    /// the submitted protocol to break ties. Keep each policy selector separate.
+    pub(in crate::tenancy) fn named_discovery(
+        &self,
+        model: &str,
+        inbound: &ApiProtocol,
+    ) -> std::result::Result<RetainedRoute, ErrorCode> {
+        let data = self.routes.get(model).ok_or(ErrorCode::NotFound)?;
+        let mut chains = Vec::<(String, Vec<usize>)>::new();
+        for protocol in [
+            inbound,
+            &ApiProtocol::ChatCompletions,
+            &ApiProtocol::Responses,
+            &ApiProtocol::Messages,
+        ] {
+            for chain in data
+                .chains
+                .iter()
+                .filter(|chain| &chain.inbound == protocol)
+            {
+                let at = chains
+                    .iter()
+                    .position(|(name, _)| name == &chain.selector)
+                    .unwrap_or_else(|| {
+                        chains.push((chain.selector.clone(), Vec::new()));
+                        chains.len() - 1
+                    });
+                for index in &chain.candidates {
+                    if !chains[at].1.contains(index) {
+                        chains[at].1.push(*index);
+                    }
+                }
+            }
+        }
+        if !chains.iter().any(|(name, _)| name == &data.selector) {
+            return Err(ErrorCode::CapabilityMismatch);
+        }
+        Ok(RetainedRoute {
+            data: data.clone(),
+            selection: RouteSelection::Wire(inbound.clone()),
+            ordered: None,
+            named_chains: Some(chains),
+            generation_defaults: self.document.generation_defaults.clone(),
+            _revision: Some(self.clone()),
+        })
+    }
+
     /// Every escaping route retains the entire charged revision, including its
     /// unselected routes. A selected route cannot outlive cache accounting.
     pub(crate) fn select(
@@ -320,6 +368,7 @@ pub(crate) struct RetainedRoute {
     data: Arc<RouteData>,
     selection: RouteSelection,
     ordered: Option<ordered::Selection>,
+    named_chains: Option<Vec<(String, Vec<usize>)>>,
     generation_defaults: Option<GenerationDefaults>,
     _revision: Option<CachePin<RetainedExecutionRevision>>,
 }
@@ -467,6 +516,41 @@ impl RetainedRoute {
     /// lease. Unused policy documents do not confer or require capabilities.
     pub(crate) fn require_capabilities(&self) -> std::result::Result<(), ErrorCode> {
         self.data.require_capabilities()
+    }
+
+    /// Filter discovered candidates, or validate the entire explicit ordered list.
+    pub(in crate::tenancy) fn qualify_named<E>(
+        &mut self,
+        discover: bool,
+        limit: usize,
+        check: impl Fn(&RoutingTarget) -> std::result::Result<(), E>,
+    ) -> std::result::Result<(), E> {
+        if let Some(ref mut chains) = self.named_chains {
+            let mut failure = None;
+            for (_, indices) in chains.iter_mut() {
+                indices.retain(|index| match check(&self.data.candidates[*index].target) {
+                    Ok(()) => true,
+                    Err(error) => {
+                        failure.get_or_insert(error);
+                        false
+                    }
+                });
+            }
+            if chains.iter().all(|(_, indices)| indices.is_empty())
+                && let Some(error) = failure
+            {
+                return Err(error);
+            }
+        } else if let Some(ref mut selected) = self.ordered {
+            if discover {
+                selected.filter(limit, |index| check(&self.data.candidates[index].target))?;
+                return Ok(());
+            }
+            for index in &selected.candidates {
+                check(&self.data.candidates[*index].target)?;
+            }
+        }
+        Ok(())
     }
 
     pub(in crate::tenancy) fn require_native_execution(
@@ -630,14 +714,19 @@ impl RetainedRoute {
             .data
             .chains
             .iter()
-            .filter(|_| self.ordered.is_none())
+            .filter(|_| self.ordered.is_none() && self.named_chains.is_none())
             .filter_map(|chain| match &self.selection {
                 RouteSelection::Wire(inbound) if chain.inbound == *inbound => {
                     Some((chain.selector.as_str(), chain.candidates.as_slice()))
                 }
                 _ => None,
             });
-        ordered.into_iter().chain(wire)
+        let named = self
+            .named_chains
+            .iter()
+            .flatten()
+            .map(|(name, indices)| (name.as_str(), indices.as_slice()));
+        ordered.into_iter().chain(wire).chain(named)
     }
 
     fn selector<'a>(&'a self, model: &'a str, raw: bool) -> GatewayResult<&'a str> {
@@ -658,7 +747,7 @@ impl RetainedRoute {
         }
     }
 
-    fn overrides(&self) -> PromptOverrides {
+    pub(in crate::tenancy) fn overrides(&self) -> PromptOverrides {
         if self.data.authority_root.is_some()
             || self.selection.operation() == ModelOperation::Decisions
         {

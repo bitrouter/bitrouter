@@ -189,7 +189,7 @@ export async function verifyChatPrefix(run: NativeLiveRun) {
       model: "deepseek-flash", max_tokens: Math.min(256, run.limits.maxOutputTokens),
       thinking: { type: "disabled" }, temperature: 0, stop: ["```"],
       messages: [
-        { role: "user", content: `Complete the assistant's JSON object so marker is ${marker}. Output no explanation or code fence.` },
+        { role: "user", content: `Continue the partial assistant message so the complete JSON is exactly {"marker":"${marker}"}. Close the object immediately after the value. Output only the continuation.` },
         { role: "assistant", content: prefix, prefix: true },
       ],
     }, lane));

@@ -253,6 +253,8 @@ where
                 status,
                 incomplete_details,
                 usage: reported,
+                finish_reason: terminal_reason,
+                source_protocol,
                 ..
             } => {
                 if response_id.as_ref().is_some_and(|started| *started != id) {
@@ -261,8 +263,8 @@ where
                     );
                 }
                 finish_reason = Some(match status.as_str() {
-                    "completed" => FinishReason::Stop,
-                    "incomplete" => FinishReason::Length,
+                    "completed" => terminal_reason.unwrap_or(FinishReason::Stop),
+                    "incomplete" => terminal_reason.unwrap_or(FinishReason::Length),
                     _ => {
                         return Err(
                             invalid("model stream has no successful terminal status").into()
@@ -270,6 +272,20 @@ where
                     }
                 });
                 response_id = Some(id);
+                if status == "incomplete"
+                    && source_protocol == bitrouter_ai::types::ApiProtocol::Responses
+                {
+                    set_provider_metadata(
+                        &mut provider_metadata,
+                        "openai",
+                        "incompleteFinish",
+                        serde_json::json!(if finish_reason == Some(FinishReason::ContentFilter) {
+                            "content_filter"
+                        } else {
+                            "length"
+                        }),
+                    );
+                }
                 if let Some(details) = incomplete_details {
                     set_provider_metadata(
                         &mut provider_metadata,

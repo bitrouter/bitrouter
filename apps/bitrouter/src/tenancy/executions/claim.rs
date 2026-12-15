@@ -34,6 +34,8 @@ pub(in crate::tenancy) struct Job {
 
 pub(super) enum Action {
     Admit {
+        input_protocol: bitrouter_ai::executions::Protocol,
+        source_evidence: bool,
         fingerprint: Fingerprint,
         execution: ExecutionId,
         accept_before: Option<DateTime<Utc>>,
@@ -123,11 +125,21 @@ impl Worker {
         let tx = control.begin_write(&self.db).await.map_err(|_| storage())?;
         let result = async {
             job.owner.check(&self.authority, job.action.operation())?;
+            if matches!(
+                &job.action,
+                Action::Admit {
+                    source_evidence: true,
+                    ..
+                }
+            ) {
+                job.owner.check_evidence(&self.authority)?;
+            }
             let key = job.owner.key(&job.id);
             if let Action::RecordPossibleAttempts { execution, facts } = &job.action {
                 let Some(Claim::Admitted {
                     execution: original,
                     possible_attempts,
+                    input_protocol,
                     ..
                 }) = store::get(&tx, &key).await.map_err(|_| storage())?
                 else {
@@ -144,7 +156,7 @@ impl Worker {
                 if facts.len() <= possible_attempts.len() {
                     return Ok(Disposition::Observed);
                 }
-                if store::record_possible_attempts(&tx, &key, execution, facts)
+                if store::record_possible_attempts(&tx, &key, execution, facts, input_protocol)
                     .await
                     .map_err(|_| storage())?
                 {
@@ -212,12 +224,14 @@ impl Worker {
                 }
                 Action::Admit {
                     fingerprint,
+                    input_protocol,
                     execution,
                     instance,
                     configuration,
                     ..
                 } => Claim::Admitted {
                     fingerprint: *fingerprint,
+                    input_protocol: Some(*input_protocol),
                     execution: execution.clone(),
                     accepted_at: now,
                     first_output_at: None,

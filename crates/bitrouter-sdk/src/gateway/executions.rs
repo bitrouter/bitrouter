@@ -4,7 +4,9 @@ use std::pin::Pin;
 
 use bitrouter_ai::executions::{
     CancelRequest, FenceRequest, Output, OutputData, PATH, Page, Protocol, Receipt, Submission,
-    View, valid_id,
+    View,
+    conversion::{ExecutionError, SourceChunk},
+    valid_id,
 };
 use futures_core::Stream;
 use futures_util::StreamExt;
@@ -19,6 +21,9 @@ use crate::{
 };
 
 use super::GatewayClient;
+
+mod transcript;
+use transcript::Transcript;
 
 /// Failure to submit or read a named execution.
 #[derive(Debug, thiserror::Error)]
@@ -41,6 +46,10 @@ pub type ExecutionStream = Pin<Box<dyn Stream<Item = Result<Event>> + Send>>;
 pub enum Event {
     /// One native output frame, possibly the terminal native event.
     Output(Output),
+    /// Terminal model failure. The stream remains readable for receipt recovery.
+    ExecutionError(ExecutionError),
+    /// Opted-in original provider bytes. Reconcile them against the final receipt.
+    SourceEvidence(SourceChunk),
     /// The durably committed receipt for the submitted execution.
     Receipt(Box<Receipt>),
 }
@@ -65,6 +74,40 @@ impl Submitted {
         id: &str,
         protocol: Protocol,
         stream: bool,
+        options: &super::TransportOptions,
+    ) -> Result<Self> {
+        Self::reply(response, id, protocol, stream, None, options).await
+    }
+
+    /// Validate a PUT response using the original submission's evidence opt-in.
+    ///
+    /// # Errors
+    ///
+    /// An unsolicited evidence event, invalid terminal or missing receipt fails the stream.
+    pub async fn from_submission_response(
+        response: Response,
+        id: &str,
+        submission: &Submission,
+        options: &super::TransportOptions,
+    ) -> Result<Self> {
+        let stream = stream_mode(submission)?;
+        Self::reply(
+            response,
+            id,
+            submission.input.protocol,
+            stream,
+            Some(submission),
+            options,
+        )
+        .await
+    }
+
+    async fn reply(
+        response: Response,
+        id: &str,
+        protocol: Protocol,
+        stream: bool,
+        submission: Option<&Submission>,
         options: &super::TransportOptions,
     ) -> Result<Self> {
         match response.status() {
@@ -104,9 +147,9 @@ impl Submitted {
             accepted_at,
             events: decode(
                 response,
-                id.to_owned(),
                 protocol,
                 stream,
+                Transcript::new(id, protocol, submission),
                 options.max_event_bytes,
                 options.max_response_bytes,
             ),
@@ -175,29 +218,8 @@ impl GatewayClient {
         messages: Option<&MessagesHeaders>,
     ) -> Result<Submitted> {
         let url = self.execution_url(id)?;
-        let mut headers = header::HeaderMap::new();
-        if let Some(messages) = messages {
-            if submission.input.protocol != Protocol::Messages {
-                return Err(ClientError::Request("Messages headers require Messages input").into());
-            }
-            let value = |text: &str| {
-                header::HeaderValue::from_str(text)
-                    .map_err(|_| ClientError::Request("invalid Messages header"))
-            };
-            if let Some(version) = &messages.version {
-                headers.insert("anthropic-version", value(version)?);
-            }
-            for beta in &messages.beta {
-                headers.append("anthropic-beta", value(beta)?);
-            }
-        }
-        #[derive(serde::Deserialize)]
-        struct NativeMode {
-            #[serde(default)]
-            stream: bool,
-        }
-        let NativeMode { stream } = serde_json::from_str(submission.input.body.as_json())
-            .map_err(|_| ClientError::Request("invalid native execution mode"))?;
+        let headers = messages_headers(submission.input.protocol, messages)?;
+        let stream = stream_mode(submission)?;
         let response = self
             .http
             .put(url.clone())
@@ -207,11 +229,12 @@ impl GatewayClient {
             .send()
             .await
             .map_err(ClientError::transport)?;
-        Submitted::from_response(
+        Submitted::reply(
             response,
             id,
             submission.input.protocol,
             stream,
+            Some(submission),
             &self.options,
         )
         .await
@@ -329,6 +352,40 @@ impl GatewayClient {
     }
 }
 
+fn messages_headers(
+    protocol: Protocol,
+    messages: Option<&MessagesHeaders>,
+) -> Result<header::HeaderMap> {
+    let mut headers = header::HeaderMap::new();
+    if let Some(messages) = messages {
+        if protocol != Protocol::Messages {
+            return Err(ClientError::Request("Messages headers require Messages input").into());
+        }
+        let value = |text: &str| {
+            header::HeaderValue::from_str(text)
+                .map_err(|_| ClientError::Request("invalid Messages header"))
+        };
+        if let Some(version) = &messages.version {
+            headers.insert("anthropic-version", value(version)?);
+        }
+        for beta in &messages.beta {
+            headers.append("anthropic-beta", value(beta)?);
+        }
+    }
+    Ok(headers)
+}
+
+fn stream_mode(submission: &Submission) -> Result<bool> {
+    #[derive(serde::Deserialize)]
+    struct NativeMode {
+        #[serde(default)]
+        stream: bool,
+    }
+    let mode: NativeMode = serde_json::from_str(submission.input.body.as_json())
+        .map_err(|_| ClientError::Request("invalid native execution mode"))?;
+    Ok(mode.stream)
+}
+
 async fn execution_error(response: Response, limit: usize) -> Error {
     Error::Service(transport::service_failure(response, limit).await)
 }
@@ -367,9 +424,9 @@ fn validate_location(response: &Response, url: &Url, id: &str) -> Result<()> {
 
 fn decode(
     response: Response,
-    id: String,
     protocol: Protocol,
     stream: bool,
+    mut transcript: Transcript,
     event_limit: usize,
     response_limit: usize,
 ) -> ExecutionStream {
@@ -407,11 +464,26 @@ fn decode(
                         }
                         let facts: Receipt = serde_json::from_str(&frame.data)
                             .map_err(|_| ClientError::Response("invalid execution receipt envelope"))?;
-                        if !facts.matches(&id) {
+                        if !transcript.matches(&facts) {
                             Err(ClientError::Response("invalid execution receipt identity or facts"))?;
                         }
                         receipt = true;
                         yield Event::Receipt(Box::new(facts));
+                    }
+                    "execution_error" if !terminal && !receipt => {
+                        if frame.size > event_limit { Err(ClientError::Limit)?; }
+                        let error: ExecutionError = serde_json::from_str(&frame.data)
+                            .map_err(|_| ClientError::Response("invalid execution error envelope"))?;
+                        transcript.terminal_error(&error)?;
+                        terminal = true;
+                        yield Event::ExecutionError(error);
+                    }
+                    "source_evidence" if transcript.opted_in() && !receipt => {
+                        if frame.size > event_limit { Err(ClientError::Limit)?; }
+                        let chunk: SourceChunk = serde_json::from_str(&frame.data)
+                            .map_err(|_| ClientError::Response("invalid execution evidence envelope"))?;
+                        transcript.chunk(&chunk)?;
+                        yield Event::SourceEvidence(chunk);
                     }
                     _ => Err(ClientError::Response("unexpected execution stream event"))?,
                 }

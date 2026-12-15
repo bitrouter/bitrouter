@@ -46,19 +46,25 @@ compatible configured protocol.
 
 Runtime models accept `pricing_by_protocol`; each entry is a complete independent
 tariff, expressed in micro-USD per token like ordinary `pricing`. For example,
-this synthetic global tariff sets an input rate of $0.10 per million tokens:
+this synthetic provider configuration sets a global input rate of $0.10 per
+million tokens. Replace its endpoint and model with a verified native target:
 
 ```yaml
-models:
-  - id: native-test
-    api_protocol: [chat_completions, responses, decisions]
-    pricing_by_protocol:
-      decisions:
-        endpoint_profile: openai_global
-        input_micro_usd_per_token: 0.10
-        cache_read_micro_usd_per_token: 0
-        cache_write_micro_usd_per_token: 0
-        output_micro_usd_per_token: 0
+providers:
+  native-example:
+    api_base: https://api.openai.com/v1
+    api_key: ${NATIVE_API_KEY}
+    api_protocol: [{ "*": decisions }]
+    models:
+      - id: native-test
+        api_protocol: [decisions]
+        pricing_by_protocol:
+          decisions:
+            endpoint_profile: openai_global
+            input_micro_usd_per_token: 0.10
+            cache_read_micro_usd_per_token: 0
+            cache_write_micro_usd_per_token: 0
+            output_micro_usd_per_token: 0
 ```
 
 Exact protocol tariffs win. Generation can fall back to ordinary `pricing`;

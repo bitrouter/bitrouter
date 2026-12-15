@@ -96,8 +96,10 @@ For an already-supported public generation wire (Chat Completions, Responses or 
 5. Add or update tests, and update the relevant local specs and shipped `/bitrouter` skill when the provider list or env vars change.
 
 An additional wire or transport requires a gateway implementation change.
-Protocol adapters and executor registration are private application interfaces;
-the public embedding API registers request checks. See
+Gateway adapter registration and executor assembly are private application
+interfaces; the public embedding API registers request checks. The
+[public protocol codecs](crates/bitrouter-protocol/README.md) can be reused
+independently without registering a new gateway wire. See
 [workspace architecture](DEVELOPMENT.md) for ownership.
 
 ## Questions and Discussion

@@ -330,6 +330,7 @@ fn incomplete_details_preserve_absence_null_and_unknown_reasons() -> Result<()> 
                 source_protocol: ApiProtocol::Responses,
                 status: status.into(),
                 usage: None,
+                finish_reason: None,
                 incomplete_details: details.clone(),
                 response_output_commitment: None,
             };
@@ -374,6 +375,7 @@ fn native_stream_hooks_cannot_restore_removed_or_stale_data() -> Result<()> {
         status: "completed".into(),
         incomplete_details: Some(json!({"reason":"reasoning_deadline_exceeded"})),
         usage: None,
+        finish_reason: None,
         response_output_commitment: None,
     })?;
     let Some(SseFrame::Event { data, .. }) = frames.last() else {
@@ -519,6 +521,7 @@ fn optional_native_identity_keeps_missing_and_null_on_json_and_sse() -> Result<(
             status: "completed".into(),
             incomplete_details: None,
             usage: None,
+            finish_reason: None,
             response_output_commitment: None,
         })?);
         let mut decoder = ResponsesAdapter.stream_decoder();

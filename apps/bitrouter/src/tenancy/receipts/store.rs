@@ -32,7 +32,8 @@ pub(in crate::tenancy) mod format;
 
 const TABLE: &str = "tenancy_execution_receipts";
 pub(super) const MAX_RECEIPT: usize = 1024 * 1024;
-pub(super) const MAX_DISPOSITION: usize = 1024;
+// Up to 64 attempt-local conversion observations and source digests.
+pub(super) const MAX_DISPOSITION: usize = 64 * 1024;
 
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -54,6 +55,8 @@ pub(in crate::tenancy) struct Disposition {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(in crate::tenancy) struct NamedEvidence {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub conversion: Option<crate::tenancy::executions::output::presentation::ConversionFacts>,
     pub output: bitrouter_ai::executions::OutputProgress,
     pub failure: Option<bitrouter_ai::executions::FailureObservation>,
     /// The caller asked to cancel through the cancel operation. Evidence

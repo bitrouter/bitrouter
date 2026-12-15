@@ -123,3 +123,10 @@ source of billing evidence.
 Run `cargo test -p bitrouter-protocol --all-features` for standalone codec
 coverage. Core's existing conversion matrix and gateway tests also exercise this
 shared implementation.
+
+`cargo run -p bitrouter-protocol --example responses_extension_probe` reads a
+JSON witness from stdin (`operation`: `request`, `json` or `sse`) to verify
+native settings and response roundtrips. It performs no network calls and reads
+no credentials; an embedding-owned live runner supplies bounded upstream
+observations. Do not put credentials in witness files or publish raw encrypted
+reasoning histories.

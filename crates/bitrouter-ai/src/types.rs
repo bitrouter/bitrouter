@@ -2166,6 +2166,10 @@ pub enum StreamPart {
         /// Final usage, if the provider reported it.
         #[serde(skip_serializing_if = "Option::is_none")]
         usage: Option<Usage>,
+        /// Normalized reason when the Responses terminal distinguishes a limit,
+        /// refusal or completed tool call.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        finish_reason: Option<FinishReason>,
         /// Bounded commitment derived from the terminal full Responses output.
         /// It is internal lifecycle evidence and is never rendered to clients.
         #[serde(skip)]
@@ -2241,6 +2245,7 @@ impl std::fmt::Debug for StreamPart {
             incomplete_details: _,
             usage,
             response_output_commitment,
+            ..
         } = self
         {
             return f

@@ -39,14 +39,51 @@ impl IntoResponse for Rejection {
         (
             self.0,
             Json(ApiError {
-                spec_version: Version::Beta3,
-                error: ErrorDetail {
-                    code: self.1.into(),
-                    message: self.2.into(),
-                },
+                spec_version: Version::Beta4,
+                error: self.diagnostic(),
             }),
         )
             .into_response()
+    }
+}
+
+impl Rejection {
+    fn diagnostic(&self) -> ErrorDetail {
+        use bitrouter_ai::executions::conversion::Stage;
+        ErrorDetail {
+            stage: match self.1 {
+                "request_unrepresentable" | "conversion_internal_error" => Stage::RequestConversion,
+                _ => Stage::Admission,
+            },
+            code: self.1.into(),
+            message: self.2.into(),
+            attempt_id: None,
+            upstream_status: None,
+        }
+    }
+}
+
+impl From<crate::tenancy::execution::named::Refusal> for Rejection {
+    fn from(value: crate::tenancy::execution::named::Refusal) -> Self {
+        use crate::tenancy::execution::named::Refusal;
+        match value {
+            Refusal::Service(error) => error.into(),
+            Refusal::Policy => Self(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "protocol_not_allowed",
+                "The submitted and target protocols are not permitted by the route policy.",
+            ),
+            Refusal::Unrepresentable => Self(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "request_unrepresentable",
+                "The target cannot represent this request.",
+            ),
+            Refusal::Encoder => Self(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "conversion_internal_error",
+                "The request encoder failed.",
+            ),
+        }
     }
 }
 
@@ -268,35 +305,14 @@ async fn handle(service: &Service, request: Request) -> Result<Response, Rejecti
     }
 }
 
-async fn submit(
-    service: &Service,
-    owner: Arc<Owner>,
-    id: String,
-    parsed: wire::Parsed,
-    headers: HeaderMap,
-    ingress: impl Send,
-) -> Result<Response, Rejection> {
-    if let Some(original) = lookup(service, &owner, &id).await? {
-        return duplicate(&id, original, parsed.fingerprint);
-    }
-    if !wire::accepts_events(&headers) {
-        return Err(Rejection(
-            StatusCode::NOT_ACCEPTABLE,
-            "sse_required",
-            "First submission requires text/event-stream.",
-        ));
-    }
-    if parsed
-        .accept_before
-        .is_some_and(|limit| Utc::now() >= limit)
-    {
-        return Err(expired());
-    }
-    let wire::Parsed {
-        submission,
-        fingerprint,
-        accept_before,
-    } = parsed;
+fn material_beta(headers: &HeaderMap, protocol: bitrouter_ai::executions::Protocol) -> bool {
+    wire::native_headers(headers, protocol).contains_key("anthropic-beta")
+}
+
+fn parse_native(
+    submission: &bitrouter_ai::executions::Submission,
+    headers: &HeaderMap,
+) -> Result<crate::gateway::pipeline::types::PipelineInput, Rejection> {
     let protocol = submission.input.protocol;
     if protocol == bitrouter_ai::executions::Protocol::Messages {
         let mut versions = headers.get_all("anthropic-version").iter();
@@ -308,9 +324,7 @@ async fn submit(
             return Err(ErrorCode::CapabilityMismatch.into());
         }
     }
-    let (inbound, generation) = protocols(protocol);
-    let selected = Selection::resolve(&owner, generation, submission.routing.as_ref())?;
-    let binding = service.named_submission(&owner, selected.revision, selected.ordered, &id)?;
+    let (inbound, _) = protocols(protocol);
     let mut value: serde_json::Value =
         serde_json::from_str(submission.input.body.as_json()).map_err(|_| invalid())?;
     let raw = submission.input.body.as_json().as_bytes();
@@ -367,8 +381,62 @@ async fn submit(
     {
         return Err(provider_side());
     }
+    Ok(input)
+}
+
+async fn submit(
+    service: &Service,
+    owner: Arc<Owner>,
+    id: String,
+    parsed: wire::Parsed,
+    headers: HeaderMap,
+    ingress: impl Send,
+) -> Result<Response, Rejection> {
+    if let Some(original) = lookup(service, &owner, &id).await? {
+        return duplicate(&id, original, parsed.fingerprint);
+    }
+    if !wire::accepts_events(&headers) {
+        return Err(Rejection(
+            StatusCode::NOT_ACCEPTABLE,
+            "sse_required",
+            "First submission requires text/event-stream.",
+        ));
+    }
+    if parsed
+        .accept_before
+        .is_some_and(|limit| Utc::now() >= limit)
+    {
+        return Err(expired());
+    }
+    let wire::Parsed {
+        submission,
+        fingerprint,
+        accept_before,
+    } = parsed;
+    let protocol = submission.input.protocol;
+    if submission.source_evidence {
+        owner.check_evidence(&service.authority)?;
+    }
+    let input = parse_native(&submission, &headers)?;
+    let (inbound, generation) = protocols(protocol);
+    let selected = Selection::resolve(&owner, generation, submission.routing.as_ref())?;
+    let binding = service.named_submission(&owner, selected.revision, selected.ordered, &id)?;
     let replayed = replayed_reasoning(&input);
-    let execution = match service.admit_http_input(binding, &input, &inbound).await {
+    let preparation = async {
+        let mut plan = service
+            .plan_named(binding, &input, protocol, selected.origins)
+            .await?;
+        plan.qualify(
+            &input,
+            submission.protocol_policy,
+            protocol,
+            material_beta(&headers, protocol),
+        )?;
+        plan.admit(service)
+            .await
+            .map_err(crate::tenancy::execution::named::Refusal::from)
+    };
+    let execution = match preparation.await {
         Ok(execution) => execution,
         Err(error) => {
             if let Some(winner) = lookup(service, &owner, &id).await? {
@@ -388,6 +456,8 @@ async fn submit(
             execution: execution.id().clone(),
             fingerprint,
             accept_before,
+            input_protocol: protocol,
+            source_evidence: submission.source_evidence,
             instance: service.instance.clone(),
             configuration: execution.configuration_revision().clone(),
         },
@@ -412,6 +482,7 @@ async fn submit(
         .clone();
     let (output, mut receiver) = OutputChannel::new(
         protocol,
+        submission.source_evidence,
         (
             Duration::from_secs(service.execution_settings.stream_idle_timeout_secs),
             service
@@ -421,6 +492,7 @@ async fn submit(
         ),
         owner.clone(),
         id.clone(),
+        &execution,
         &receipt_owner,
     );
     let output = Arc::new(output);
@@ -478,8 +550,12 @@ async fn submit(
         loop {
             tokio::select! {
                 biased;
-                bytes = receiver.recv() => match bytes {
-                    Some(bytes) => yield Ok::<_, Infallible>(bytes),
+                frame = receiver.recv() => match frame {
+                    Some(frame) => {
+                        if let Some(bytes) = frame.release() {
+                            yield Ok::<_, Infallible>(bytes);
+                        }
+                    }
                     None => break,
                 },
                 () = finished.cancelled() => break,
@@ -492,8 +568,10 @@ async fn submit(
         // The last send can race the polling of a completion signal. Close
         // the channel to new frames, then keep frames already accepted by it.
         receiver.close();
-        while let Some(bytes) = receiver.recv().await {
-            yield Ok(bytes);
+        while let Some(frame) = receiver.recv().await {
+            if let Some(bytes) = frame.release() {
+                yield Ok(bytes);
+            }
         }
     };
     let observed = HeaderValue::from_str(&accepted_at.to_rfc3339()).map_err(|_| unavailable())?;
@@ -567,6 +645,7 @@ async fn view(
             configuration_revision,
             uncertainty_observed_at,
             possible_attempts,
+            input_protocol,
             ..
         } => {
             let old_instance = admitted_instance != service.instance;
@@ -619,10 +698,12 @@ async fn view(
                 None if uncertain => (
                     State::Unknown,
                     Some(Receipt {
-                        spec_version: Version::Beta3,
+                        spec_version: Version::Beta4,
                         execution_id: id.to_owned(),
                         revision: 1,
                         state: bitrouter_ai::executions::Outcome::Unknown,
+                        input_protocol,
+                        presentation: input_protocol.map(|protocol| bitrouter_ai::executions::conversion::Presentation { protocol, state: bitrouter_ai::executions::conversion::PresentationState::Unknown, error: None }),
                         attempts: possible_attempts,
                         owner: projection::owner(owner),
                         accepted_at: accepted_at.to_rfc3339(),
@@ -686,7 +767,7 @@ async fn view(
     };
     owner.check(&service.authority, Operation::Read)?;
     Ok(View {
-        spec_version: Version::Beta3,
+        spec_version: Version::Beta4,
         owner: projection::owner(owner),
         execution_id: id.into(),
         state,

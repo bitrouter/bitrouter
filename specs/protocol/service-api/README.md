@@ -52,10 +52,22 @@ or credential revision fences future use of that exact dependency.
 Usage evidence preserves bounded technical observations from an exact
 execution, independently of prices, charges or payable quantities.
 
+A bound credential may request original provider bytes for its own named
+executions when its permission ceiling and current role both grant
+`execution.evidence.read`. The tenant administrator role can grant this
+permission. A receipt reader or recovery delegation alone cannot request the
+private stream. See the [source evidence contract](../executions/protocol-conversion.md#output-and-attempt-evidence).
+
 The [evidence DTOs and validators](../../../crates/bitrouter-ai/src/tenancy/usage_evidence.rs)
 describe the field catalog and cross-field constraints. `ExecutionReceipt` and
 `ExecutionUsageEvidence` each have one wire shape with a required `dispatch`:
 `{"mode":"strict"}` or `{"mode":"ordered","accepted_selection":{...},"attempt_limit":N}`.
+A named selection spanning native protocol roots records
+`accepted_selection.candidate_origins` in selection order. Each entry stores
+the protocol root and its original ordinal. Resolve an attempt's candidate index
+through the accepted selection before reconstructing its immutable deployment.
+Older native selections omit this mapping and retain their original encoding.
+
 Strict attempts require `candidate_index: null`; ordered attempts carry an exact
 ordinal and form a unique subsequence of the original accepted selection.
 Both retain actual attempt order and observed HTTP status. The evidence dispatch

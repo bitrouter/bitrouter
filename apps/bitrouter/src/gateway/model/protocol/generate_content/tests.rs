@@ -100,6 +100,7 @@ fn responses_incomplete_details_have_one_json_and_sse_projection_rule() -> Resul
             status: "incomplete".into(),
             incomplete_details: Some(details.clone()),
             usage: None,
+            finish_reason: Some(FinishReason::Length),
             response_output_commitment: None,
         });
         ensure!(

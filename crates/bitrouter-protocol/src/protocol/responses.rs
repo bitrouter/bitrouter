@@ -59,10 +59,19 @@ pub(crate) fn validate_extension(item: &serde_json::Value, output: bool) -> Resu
 }
 
 /// Whether native incomplete details cannot faithfully project to an ordinary
-/// length finish on another wire. Null and the unextended max-output-token
-/// reason are portable; all other reasons or fields require Responses.
+/// finish on another wire. Null and unextended token-limit/content-filter
+/// reasons are portable; other reasons or fields require Responses.
 pub fn incomplete_details_require_native(details: &serde_json::Value) -> bool {
     extensions::foreign_details(details)
+}
+
+/// Apply the native-detail portability rule only while its source classification
+/// still agrees with the post-hook canonical finish.
+pub fn incomplete_details_require_native_for_finish(
+    details: &serde_json::Value,
+    finish: Option<&FinishReason>,
+) -> bool {
+    extensions::details_match_finish(details, finish) && incomplete_details_require_native(details)
 }
 
 /// Whether Responses-owned settings explicitly carry persistent reasoning.
@@ -1390,6 +1399,7 @@ mod assistant_turn_commitment_tests {
             status: "completed".into(),
             incomplete_details: None,
             usage: None,
+            finish_reason: None,
             response_output_commitment: Some(ResponseOutputCommitment::new(sentinel.to_owned())),
         };
 
@@ -2632,15 +2642,37 @@ pub fn failed_terminal(body: &serde_json::Value) -> Option<(ModelError, Option<U
     }
 }
 
-// Responses terminates with a status, not a finish-reason string. Keep the
-// historical incomplete -> Length mapping, but retain incomplete_details
-// separately: a deadline cutoff must not become apparent token exhaustion.
-fn finish_from_status(status: &str) -> Option<FinishReason> {
-    match status {
-        "completed" => Some(FinishReason::Stop),
-        // #432: `incomplete` is a valid terminal status, not an error.
+fn terminal_finish(response: &serde_json::Value) -> Option<FinishReason> {
+    match response.get("status")?.as_str()? {
+        "completed" => {
+            let has_call = response["output"].as_array().is_some_and(|items| {
+                items.iter().any(|item| {
+                    matches!(
+                        item["type"].as_str(),
+                        Some("function_call" | "custom_tool_call")
+                    )
+                })
+            });
+            Some(if has_call {
+                FinishReason::ToolCalls
+            } else {
+                FinishReason::Stop
+            })
+        }
+        "incomplete" if response["incomplete_details"]["reason"] == "content_filter" => {
+            Some(FinishReason::ContentFilter)
+        }
         "incomplete" => Some(FinishReason::Length),
         _ => None,
+    }
+}
+
+fn terminal_fields(reason: Option<&FinishReason>) -> (&'static str, Option<&'static str>) {
+    match reason {
+        Some(FinishReason::Length) => ("incomplete", Some("max_output_tokens")),
+        Some(FinishReason::ContentFilter) => ("incomplete", Some("content_filter")),
+        Some(FinishReason::Error(_)) => ("failed", None),
+        _ => ("completed", None),
     }
 }
 
@@ -2980,18 +3012,22 @@ impl InboundAdapter for ResponsesAdapter {
         crate::protocol::reject_google_continuity(result, &ApiProtocol::Responses)?;
         let output = render_output_items(result)?;
         let response_id = encode_gateway_continuation_id(request_id)?;
+        let (status, incomplete_reason) = terminal_fields(result.finish_reason.as_ref());
         let mut body = serde_json::json!({
             "id": response_id,
             "object": "response",
             "created_at": created_at_unix_seconds(),
             "model": prompt.model,
-            "status": match &result.finish_reason {
-                Some(FinishReason::Length) => "incomplete",
-                Some(FinishReason::Error(_)) => "failed",
-                _ => "completed",
-            },
+            "status": status,
             "output": output,
         });
+        let native_finish = provider_namespace(&result.provider_metadata, PROVIDER_ID_OPENAI)
+            .and_then(|fields| fields.get("incompleteFinish"));
+        if let Some(reason) = incomplete_reason
+            && !extensions::same_incomplete_finish(native_finish, result.finish_reason.as_ref())
+        {
+            body["incomplete_details"] = serde_json::json!({"reason": reason});
+        }
         // Mirror the streaming `emit_terminal` behaviour: omit the `usage`
         // key entirely when the upstream reported no token counts. A
         // zero-filled object would let downstream callers conclude the
@@ -3001,7 +3037,8 @@ impl InboundAdapter for ResponsesAdapter {
         }
         if let Some(details) = provider_namespace(&result.provider_metadata, PROVIDER_ID_OPENAI)
             .and_then(|fields| fields.get("incompleteDetails"))
-            && (result.finish_reason == Some(FinishReason::Length) || details.is_null())
+            && (status == "incomplete" || details.is_null())
+            && extensions::details_match_finish(details, result.finish_reason.as_ref())
         {
             extensions::validate_incomplete_details(details)?;
             body["incomplete_details"] = details.clone();
@@ -3488,10 +3525,7 @@ impl OutboundAdapter for ResponsesAdapter {
                     _ => {}
                 }
             }
-            let finish_reason = body
-                .get("status")
-                .and_then(|s| s.as_str())
-                .and_then(finish_from_status);
+            let finish_reason = terminal_finish(&body);
             // Responses: top-level `id` (`resp_...`).
             // <https://platform.openai.com/docs/api-reference/responses/object>
             let response_id = body
@@ -3499,6 +3533,18 @@ impl OutboundAdapter for ResponsesAdapter {
                 .and_then(|v| v.as_str())
                 .map(|s| s.to_string());
             let mut provider_metadata = ProviderMetadata::new();
+            if body["status"] == "incomplete" {
+                set_provider_metadata(
+                    &mut provider_metadata,
+                    PROVIDER_ID_OPENAI,
+                    "incompleteFinish",
+                    serde_json::json!(if finish_reason == Some(FinishReason::ContentFilter) {
+                        "content_filter"
+                    } else {
+                        "length"
+                    }),
+                );
+            }
             let details = extensions::incomplete_details(&body)?;
             if let Some(details) = details {
                 set_provider_metadata(
@@ -5434,6 +5480,7 @@ impl StreamDecoder for ResponsesStreamDecoder {
                     status: expected_status.to_string(),
                     incomplete_details,
                     usage,
+                    finish_reason: response.and_then(terminal_finish),
                     response_output_commitment,
                 });
             }
@@ -6128,19 +6175,8 @@ impl ResponsesStreamEncoder {
         status: &str,
         response_id: &str,
         usage: Option<Usage>,
-        incomplete_details: Option<&serde_json::Value>,
-    ) {
-        self.emit_terminal_with_error(frames, status, response_id, usage, None, incomplete_details);
-    }
-
-    fn emit_terminal_with_error(
-        &mut self,
-        frames: &mut Vec<SseFrame>,
-        status: &str,
-        response_id: &str,
-        usage: Option<Usage>,
+        incomplete_details: Option<serde_json::Value>,
         error: Option<serde_json::Value>,
-        incomplete_details: Option<&serde_json::Value>,
     ) {
         self.finish_reasoning_item(frames, status == "completed");
         self.finish_text_item(frames, status == "completed");
@@ -6172,7 +6208,7 @@ impl ResponsesStreamEncoder {
         if let Some(details) =
             incomplete_details.filter(|details| status == "incomplete" || details.is_null())
         {
-            response["incomplete_details"] = details.clone();
+            response["incomplete_details"] = details;
         }
         frames.push(self.ev(event_name, serde_json::json!({ "response": response })));
     }
@@ -6184,13 +6220,13 @@ impl ResponsesStreamEncoder {
             .unwrap_or_else(|_| "brc_aW52YWxpZC1yZXF1ZXN0LWlk".to_owned());
         let usage = self.pending_usage.take();
         let mut frames = Vec::new();
-        self.emit_terminal_with_error(
+        self.emit_terminal(
             &mut frames,
             "failed",
             &response_id,
             usage,
-            Some(error),
             None,
+            Some(error),
         );
         frames
     }
@@ -6526,22 +6562,27 @@ impl StreamEncoder for ResponsesStreamEncoder {
             StreamPart::Finish { reason } => {
                 // A bare `Finish` (e.g. inbound was Chat Completions / Messages /
                 // Generate Content) — synthesise the terminal envelope from the reason.
-                let status = match reason {
-                    FinishReason::Length => "incomplete",
-                    FinishReason::ContentFilter if !self.tool_items.is_empty() => "incomplete",
-                    FinishReason::Error(_) => "failed",
-                    _ => "completed",
-                };
+                let (status, incomplete_reason) = terminal_fields(Some(reason));
                 let response_id = self.response_id.clone()?;
                 let usage = self.pending_usage.take();
-                self.emit_terminal(&mut frames, status, &response_id, usage, None);
+                self.emit_terminal(
+                    &mut frames,
+                    status,
+                    &response_id,
+                    usage,
+                    incomplete_reason.map(|reason| serde_json::json!({"reason":reason})),
+                    None,
+                );
             }
             StreamPart::ResponseCompleted {
                 status,
                 usage,
                 incomplete_details,
+                finish_reason,
+                source_protocol,
                 ..
             } => {
+                let (_, incomplete_reason) = terminal_fields(finish_reason.as_ref());
                 let response_id = self.response_id.clone()?;
                 let usage = if self.usage_unavailable {
                     None
@@ -6551,13 +6592,20 @@ impl StreamEncoder for ResponsesStreamEncoder {
                 if let Some(details) = incomplete_details {
                     extensions::validate_incomplete_details(details)?;
                 }
-                self.emit_terminal(
-                    &mut frames,
-                    status,
-                    &response_id,
-                    usage,
-                    incomplete_details.as_ref(),
-                );
+                let details = incomplete_details
+                    .as_ref()
+                    .filter(|details| {
+                        extensions::details_match_finish(details, finish_reason.as_ref())
+                    })
+                    .cloned()
+                    .or_else(|| {
+                        (*source_protocol != ApiProtocol::Responses || incomplete_details.is_some())
+                            .then(|| {
+                                incomplete_reason.map(|reason| serde_json::json!({"reason":reason}))
+                            })
+                            .flatten()
+                    });
+                self.emit_terminal(&mut frames, status, &response_id, usage, details, None);
             }
         }
         Ok(frames)

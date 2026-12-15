@@ -144,6 +144,25 @@ fn selection_cases(cases: &mut Vec<Case>) -> TestResult {
         false,
     )?;
     let accepted = serde_json::to_value(selected(vec![0])?.accept(GenerationProtocol::Messages)?)?;
+    let mut named = accepted.clone();
+    named["candidate_origins"] = json!([["responses", 255]]);
+    push::<AcceptedSelection>(cases, "mixed accepted selection", named.clone(), true, true);
+    for (origins, schema_valid) in [
+        (json!([]), false),
+        (json!([["responses", 256]]), false),
+        (json!([["generate_content", 1]]), false),
+        (json!([["messages", 0], ["messages", 0]]), false),
+        (json!([["messages", 0], ["responses", 0]]), true),
+    ] {
+        mutated::<AcceptedSelection>(
+            cases,
+            &named,
+            "/candidate_origins",
+            origins,
+            schema_valid,
+            false,
+        )?;
+    }
     for protocol in [
         "chat_completions",
         "messages",

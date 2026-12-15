@@ -426,6 +426,34 @@ impl Catalog {
         limit: u8,
         permits: impl Fn(&ResourceRef) -> bool,
     ) -> Result<OrderedCandidateSelection, ErrorCode> {
+        self.select_members(model, inbound, usize::from(limit), false, permits)
+    }
+
+    /// Named references qualify a physical provider under its own native root.
+    /// Other roots may contain the same configured provider as a conversion candidate.
+    pub(in crate::tenancy) fn named_native_selection(
+        &self,
+        model: &str,
+        inbound: &ApiProtocol,
+        permits: impl Fn(&ResourceRef) -> bool,
+    ) -> Result<OrderedCandidateSelection, ErrorCode> {
+        self.select_members(
+            model,
+            inbound,
+            bitrouter_ai::tenancy::ordered::MAX_CANDIDATES,
+            true,
+            permits,
+        )
+    }
+
+    fn select_members(
+        &self,
+        model: &str,
+        inbound: &ApiProtocol,
+        limit: usize,
+        only_native: bool,
+        permits: impl Fn(&ResourceRef) -> bool,
+    ) -> Result<OrderedCandidateSelection, ErrorCode> {
         let root = &self.roots.get(model).ok_or(ErrorCode::NotFound)?.route;
         if !permits(&root.reference) {
             return Err(ErrorCode::Forbidden);
@@ -436,16 +464,28 @@ impl Catalog {
             .admission
             .as_ref()
             .ok_or(ErrorCode::AuthorityUnavailable)?;
+        let chain = root
+            .chains
+            .iter()
+            .find(|chain| chain.selector == root.selector && &chain.inbound == inbound);
         let mut candidate_indices = Vec::new();
         for member in members
             .iter()
             .filter(|member| member.inbound_protocol == protocol)
         {
+            if only_native
+                && !chain
+                    .and_then(|chain| chain.candidates.get(usize::from(member.candidate_index)))
+                    .and_then(|index| root.candidates.get(*index))
+                    .is_some_and(|candidate| &candidate.target.api_protocol == inbound)
+            {
+                continue;
+            }
             if !permits(&member.credential) || !permits(&member.profile) {
                 continue;
             }
             candidate_indices.push(member.candidate_index);
-            if candidate_indices.len() == usize::from(limit) {
+            if candidate_indices.len() == limit {
                 break;
             }
         }
@@ -477,6 +517,7 @@ impl Catalog {
             document: Configuration {
                 routes: vec![root.route.reference.clone()],
                 policy: None,
+                protocol_policy: Default::default(),
                 generation_defaults: Some(GenerationDefaults {
                     max_output_tokens: 0,
                     temperature: 1.0,

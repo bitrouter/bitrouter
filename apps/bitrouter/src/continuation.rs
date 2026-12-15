@@ -8529,6 +8529,7 @@ mod tests {
                 status: "completed".into(),
                 incomplete_details: None,
                 usage: None,
+                finish_reason: None,
                 response_output_commitment: None,
             },
         ])]));
@@ -8636,6 +8637,7 @@ mod tests {
                         status: "failed".into(),
                         usage: None,
                         incomplete_details: None,
+                        finish_reason: None,
                         response_output_commitment: None,
                     }])
                 }
@@ -9780,6 +9782,7 @@ mod tests {
                     status: "completed".into(),
                     incomplete_details: None,
                     usage: None,
+                    finish_reason: None,
                     response_output_commitment: None,
                 },
             ])]));
@@ -10025,6 +10028,7 @@ mod tests {
                         status: "completed".into(),
                         incomplete_details: None,
                         usage: None,
+                        finish_reason: None,
                         response_output_commitment: None,
                     },
                 ])
@@ -10134,6 +10138,7 @@ mod tests {
                 status: "completed".into(),
                 incomplete_details: None,
                 usage: None,
+                finish_reason: None,
                 response_output_commitment: None,
             },
         ])]));
@@ -10175,6 +10180,7 @@ mod tests {
                 status: "completed".into(),
                 incomplete_details: None,
                 usage: None,
+                finish_reason: None,
                 response_output_commitment: None,
             },
         ])]));
@@ -10338,6 +10344,7 @@ mod tests {
                 status: "completed".into(),
                 incomplete_details: None,
                 usage: None,
+                finish_reason: None,
                 response_output_commitment: None,
             },
         ])]));
@@ -10515,6 +10522,7 @@ mod tests {
                     ..Default::default()
                 }),
                 incomplete_details: None,
+                finish_reason: None,
                 response_output_commitment: None,
             },
         ])]));

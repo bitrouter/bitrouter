@@ -3063,6 +3063,7 @@ pub(crate) mod hop_tests {
                     status: "completed".to_string(),
                     incomplete_details: None,
                     usage: None,
+                    finish_reason: None,
                     response_output_commitment: None,
                 },
             )

@@ -344,6 +344,53 @@ fn low_level_projection_keeps_valid_usage_on_incomplete_details_errors() -> Resu
 }
 
 #[test]
+fn merged_finish_classification_retains_native_details_and_rejects_lossy_projection() -> Result<()>
+{
+    use bitrouter_ai::types::{ApiProtocol, FinishReason};
+    use bitrouter_protocol::protocol::inbound_adapter_for;
+    let request = ResponsesAdapter.parse_request(json!({"model":"fixture","input":"work"}))?;
+    for details in [
+        json!({"reason":"content_filter"}),
+        json!({"reason":"content_filter","extra":"retained"}),
+    ] {
+        let source = json!({"id":"r","status":"incomplete","output":[],"incomplete_details":details,
+            "usage":{"input_tokens":10,"output_tokens":2}});
+        let result = ResponsesAdapter.parse_response(source.clone())?;
+        ensure!(result.finish_reason == Some(FinishReason::ContentFilter));
+        let rendered = ResponsesAdapter.render_response(&result, &request, "g")?;
+        ensure!(rendered["incomplete_details"] == details);
+        let mut encoder = ResponsesAdapter.stream_encoder("g", "fixture");
+        let frames = encoder.encode(&StreamPart::ResponseCompleted {
+            id: "r".into(),
+            source_protocol: ApiProtocol::Responses,
+            status: "incomplete".into(),
+            incomplete_details: Some(details.clone()),
+            usage: None,
+            finish_reason: Some(FinishReason::ContentFilter),
+            response_output_commitment: None,
+        })?;
+        let Some(SseFrame::Event { data, .. }) = frames.last() else {
+            return Err(anyhow!("missing terminal"));
+        };
+        ensure!(serde_json::from_str::<Value>(data)?["response"]["incomplete_details"] == details);
+        for protocol in [ApiProtocol::ChatCompletions, ApiProtocol::Messages] {
+            let codec = inbound_adapter_for(&protocol).ok_or_else(|| anyhow!("missing codec"))?;
+            ensure!(
+                codec.render_response(&result, &request, "g").is_ok()
+                    == details.get("extra").is_none()
+            );
+        }
+    }
+    let source = json!({"id":"r","status":"incomplete","output":[],
+        "incomplete_details":{"reason":"reasoning_deadline_exceeded"}});
+    let mut result = ResponsesAdapter.parse_response(source)?;
+    result.finish_reason = Some(FinishReason::ContentFilter);
+    let rendered = ResponsesAdapter.render_response(&result, &request, "g")?;
+    ensure!(rendered["incomplete_details"] == json!({"reason":"content_filter"}));
+    Ok(())
+}
+
+#[test]
 fn plain_message_and_reasoning_with_extensions_have_positive_roundtrips() -> Result<()> {
     let c = clock();
     let m = message("m", "text");

@@ -166,16 +166,22 @@ from post-hook content, never copied over it from the provider's snapshot.
 These items cannot establish visible-history detach or replay authority.
 
 Responses `incomplete_details`, including `reasoning_deadline_exceeded`, is
-retained in full results and stream terminals. The canonical finish remains
-`Length` for compatibility, but same-wire rendering retains the native reason
+retained in full results and stream terminals. The canonical finish is
+`ContentFilter` for `content_filter` and otherwise `Length` for incomplete
+responses, but same-wire rendering retains the native reason
 instead of claiming token exhaustion. A finish/status hook that changes the
 terminal away from incomplete cannot restore stale non-null details. Ordinary
-`max_output_tokens` remains a faithful foreign-wire length projection;
+`max_output_tokens` and unextended `content_filter` retain their faithful
+foreign-wire length/refusal projections;
 other non-null details and native extension items fail foreign output encoding.
 Non-null details on a source status other than incomplete are contradictory
 and are rejected before hooks, retaining independently valid usage. Foreign
 JSON/SSE rendering uses one portability predicate, including the internal
 GenerateContent adapter.
+Source-finish metadata distinguishes an observed missing native detail from a
+synthetic foreign-wire finish. Stream collection and tool stitching carry both
+the classified finish and native details; a changed finish cannot restore a
+stale, differently classified detail.
 The low-level Responses projection retains independently checked usage on
 output errors too, without establishing the complete-body terminal contract.
 Direct GenerateContent request rendering refuses persistent options even when

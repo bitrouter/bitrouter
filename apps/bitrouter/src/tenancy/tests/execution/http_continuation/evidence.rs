@@ -273,7 +273,7 @@ async fn incomplete_json_and_sse_terminals_keep_exact_resume_and_usage() -> Resu
             .options
             .lock()
             .map_err(|_| anyhow::anyhow!("options"))?
-            .incomplete = true;
+            .incomplete_reason = Some("max_output_tokens");
         let ready = ready(&provider).await?;
         let outcome: Result<()> = async {
             let (status, bytes) = send(&ready, ready.headers.clone(), body(stream, None)).await?;
@@ -301,6 +301,44 @@ async fn incomplete_json_and_sse_terminals_keep_exact_resume_and_usage() -> Resu
                 );
                 ensure!(row_count(&ready).await? == 2);
             }
+            Ok(())
+        }
+        .await;
+        ready.fixture.service.shutdown().await?;
+        provider.close().await?;
+        outcome?;
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn buffered_tool_calls_and_content_filters_preserve_exact_provider_resume() -> Result<()> {
+    let call = json!({
+        "type": "function_call", "id": "fc_native", "status": "completed",
+        "call_id": "call_native", "name": "lookup", "arguments": "{}",
+    });
+    for (extra_output, incomplete_reason) in [(Some(call), None), (None, Some("content_filter"))] {
+        let mut provider = Server::start().await?;
+        {
+            let mut options = provider
+                .state
+                .options
+                .lock()
+                .map_err(|_| anyhow::anyhow!("options"))?;
+            options.extra_output = extra_output;
+            options.incomplete_reason = incomplete_reason;
+        }
+        let ready = ready(&provider).await?;
+        let outcome: Result<()> = async {
+            let (status, bytes) = send(&ready, ready.headers.clone(), body(false, None)).await?;
+            ensure!(status == StatusCode::OK);
+            let public = public_id(&bytes, false)?;
+            provider.wire().await?;
+            ensure!(row_count(&ready).await? == 1);
+            let (status, _) =
+                send(&ready, ready.headers.clone(), body(false, Some(&public))).await?;
+            ensure!(status == StatusCode::OK);
+            ensure!(provider.wire().await?["previous_response_id"] == "resp-http-private-1");
             Ok(())
         }
         .await;

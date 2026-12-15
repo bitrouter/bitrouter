@@ -14,7 +14,7 @@ mod model_policy;
 #[cfg(unix)]
 mod native_catalog;
 #[cfg(unix)]
-mod pinned_attribution;
+pub(super) mod pinned_attribution;
 mod profile_observation;
 #[cfg(unix)]
 mod secret_env;
@@ -1121,7 +1121,7 @@ async fn execute_published_deployment(
         axum::serve(listener, router).await
     }));
     let submission: Submission = serde_json::from_value(serde_json::json!({
-        "spec_version": "executions/1.0.0-beta.3",
+        "spec_version": "executions/1.0.0-beta.4",
         "routing": {"targets": [deployment]},
         "input": {"protocol": "chat_completions", "body": {
             "model": route,

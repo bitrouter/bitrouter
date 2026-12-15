@@ -52,11 +52,11 @@ schema changes or recovery. `tenancy.expected_wrapping_key_sha256` optionally
 pins the lowercase hex SHA256 of the exact wrapping-key environment string.
 A missing installation, identity mismatch or key mismatch refuses startup.
 The PostgreSQL storage baseline is
-`m20261209_000014_gateway_postgres_reasoning_provenance`. The previous
-`m20261201_000012_gateway_postgres_executions` baseline adds the reasoning
-provenance index, and `m20261124_000010_gateway_postgres_capacity` adds the
-named execution index and that index; each advances its ledger marker in one
-transaction.
+`m20261209_000014_gateway_postgres_reasoning_provenance`. Upgrading from
+`m20261201_000012_gateway_postgres_executions` adds the reasoning provenance
+index. Upgrading from `m20261124_000010_gateway_postgres_capacity` adds both
+the named execution and reasoning provenance indexes. Each upgrade advances
+its ledger marker in the same transaction.
 The recognized `m20261124_000008_gateway_postgres` predecessor upgrades atomically
 under the owning session, verifying receipt sources and backfilling admission
 accounting once. Preserve a consistent backup before upgrading; an older binary
@@ -90,6 +90,7 @@ tenancy:
   stream_idle_timeout_secs: 120
   progress_floor_secs: null
   resource_origins: []
+  egress_private_hosts: []
 ```
 
 Configuration beta.7 accepts `progress_floor_secs` from 1 to 31,536,000 seconds.
@@ -149,6 +150,13 @@ receipt accounting sources before their initial backfill. Keep a matching binary
 backup of the database and its external credentials for rollback.
 
 Submission bounds upload and admission, not the lifetime of an admitted stream.
+Submit the original request directly with `PUT /v1beta/executions/{id}`.
+Core checks compatibility before claiming the ID or sending to the provider. To
+retain native-only routing on an installation upgrading to Executions beta.4,
+publish the configuration with `protocol_policy: {"mode":"same_protocol"}`.
+An omitted policy allows any supported, representable protocol pair. See the
+[routing policy and wire contract](../../../specs/protocol/executions/protocol-conversion.md).
+
 `ordered_attempt_limit` bounds explicit Executions target lists to 1–64 candidates
 (default 8). Hosts serving longer reviewed fallback chains can opt into 64;
 ordinary submissions keep their eight-attempt bound. This work budget does
@@ -201,7 +209,9 @@ queries, fragments and duplicate normalized origins are rejected. This is a
 host-controlled allowlist, not a field in a tenant draft.
 
 To keep operator provider keys out of every Control client, list them in
-`tenancy.secret_env`, each with the exact origins its value may reach:
+`tenancy.secret_env`, each with the exact origins its value may reach. Merge
+this fragment into the enabled tenancy configuration described above; it also
+requires `server.skip_auth: false` and the explicit `control:tenancy` credential:
 
 ```yaml
 tenancy:
@@ -218,6 +228,14 @@ returns neither the name nor the value in any read. To rotate, change the
 variable and restart; the revision stays valid. Tenant credentials, unlisted
 names and routes to unlisted origins are refused, and a missing variable fails
 the execution before any send.
+
+Tenant-managed upstream requests may reach only public addresses: every DNS
+answer must be public, IP literals are checked before sending, and redirects
+and environment proxies are not used. The operator's provider and account
+`api_base`s, `resource_origins` and `secret_env` origins stay reachable on
+their exact origin, even when private. `egress_private_hosts` lists up to 256
+further hostnames or IP addresses that tenant-managed requests may reach on any
+port, for example an on-premises inference server. Local mode is unaffected.
 
 `tenancy.resource_import` optionally imports an operator JSON resource manifest
 at startup; relative paths use the server process working directory. Set

@@ -3,7 +3,7 @@ use super::*;
 use bitrouter_ai::executions::{FinishReason, OutputData};
 
 /// Native tool definitions and a forced tool choice for one protocol.
-fn tools(protocol: &str) -> (Value, Value) {
+pub(super) fn tools(protocol: &str) -> (Value, Value) {
     let schema = json!({"type":"object","properties":{"q":{"type":"string"}},"required":["q"]});
     match protocol {
         "messages" => (
@@ -36,7 +36,7 @@ fn sse(events: &[Value], named: bool) -> Result<String> {
 }
 
 /// A provider reply whose only output is a call of the `lookup` tool.
-fn tool_call_reply(protocol: &str, streamed: bool) -> Result<String> {
+pub(super) fn tool_call_reply(protocol: &str, streamed: bool) -> Result<String> {
     let usage = full_usage(protocol);
     let arguments = r#"{"q":"capital"}"#;
     Ok(match (protocol, streamed) {
@@ -182,6 +182,10 @@ async fn named_tools_are_forwarded_once_and_tool_calls_settle_the_receipt() -> R
                         }
                     }
                     Event::Receipt(receipt) => inline = Some(receipt),
+                    Event::ExecutionError(error) => anyhow::bail!("tool output failed: {error:?}"),
+                    Event::SourceEvidence(_) => {
+                        anyhow::bail!("unrequested private source evidence")
+                    }
                 }
             }
             ensure!(

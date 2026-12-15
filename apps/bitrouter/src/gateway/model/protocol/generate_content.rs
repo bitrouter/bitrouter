@@ -916,12 +916,11 @@ impl InboundAdapter for GenerateContentAdapter {
                 "unsuccessful source response has no successful native projection",
             ));
         }
-        if result.finish_reason == Some(FinishReason::Length)
+        if matches!(result.finish_reason,Some(FinishReason::Length|FinishReason::ContentFilter))
             && provider_namespace(&result.provider_metadata, "openai")
                 .and_then(|fields| fields.get("incompleteDetails"))
-                .is_some_and(
-                    bitrouter_protocol::protocol::responses::incomplete_details_require_native,
-                )
+                .is_some_and(|details|
+                    bitrouter_protocol::protocol::responses::incomplete_details_require_native_for_finish(details,result.finish_reason.as_ref()))
         {
             return Err(invalid_response(
                 "native Responses incomplete details have no GenerateContent projection",
