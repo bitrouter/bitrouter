@@ -1,5 +1,5 @@
 //! Admission for the current OpenAI Decisions request contract.
-//! Reference: https://developers.openai.com/api/reference/resources/decisions/methods/create
+//! Reference: <https://developers.openai.com/api/reference/resources/decisions/methods/create>
 
 use std::collections::{HashMap, HashSet};
 

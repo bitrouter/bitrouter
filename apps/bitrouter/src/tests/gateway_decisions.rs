@@ -129,11 +129,43 @@ struct Upstream {
     release: Option<Arc<Notify>>,
 }
 
+const MAX_FIXTURE_REQUEST_BYTES: usize = 1024 * 1024;
+
+#[tokio::test]
+async fn upstream_fixture_rejects_oversized_bodies_before_capture() -> TestResult {
+    let fixture = Fixture::start(vec![], false).await?;
+    let response = reqwest::Client::builder()
+        .no_proxy()
+        .build()?
+        .post(format!("{}/decisions", fixture.base))
+        .header("content-type", "application/json")
+        .body(json!({"padding":"x".repeat(MAX_FIXTURE_REQUEST_BYTES)}).to_string())
+        .send()
+        .await?;
+    assert_eq!(response.status(), StatusCode::PAYLOAD_TOO_LARGE);
+    assert!(fixture.requests().is_empty());
+    assert!(
+        fixture
+            .state
+            .raw_requests
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .is_empty()
+    );
+    fixture.stop().await
+}
+
 async fn upstream(
     State(state): State<Upstream>,
     headers: HeaderMap,
     body: axum::body::Bytes,
 ) -> (StatusCode, Json<Value>) {
+    if body.len() > MAX_FIXTURE_REQUEST_BYTES {
+        return (
+            StatusCode::PAYLOAD_TOO_LARGE,
+            Json(json!({"error":"fixture request too large"})),
+        );
+    }
     state
         .raw_requests
         .lock()
