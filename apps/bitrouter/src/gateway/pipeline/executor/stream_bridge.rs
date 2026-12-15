@@ -163,7 +163,7 @@ impl HttpExecutor {
             .as_ref()
             .and_then(|execution| execution.named_output())
         {
-            output.require_protocol(&target.api_protocol)?;
+            output.select_target(target, &prompt.model)?;
         }
         super::tenancy::prepare_google_chat(target, ctx).await?;
         let (adapter, transport) = self
@@ -179,7 +179,14 @@ impl HttpExecutor {
         let url = transport.endpoint_url(&target.model_target(), true);
         let trace_headers = ctx.take_outbound_trace_headers();
 
-        let (client, _) = self.client_for(target, super::tenancy::has_execution(ctx));
+        let managed = super::tenancy::has_execution(ctx);
+        let (client, _) = self.client_for(target, managed);
+        if managed {
+            // The guarded client is in use; IP-literal hosts never reach its resolver.
+            self.egress
+                .check_url(&url)
+                .map_err(|error| BitrouterError::bad_request(error.to_string()))?;
+        }
 
         let mut http_source = if target.api_protocol == ApiProtocol::Responses {
             HttpSource::new(prompt, ctx)
@@ -273,6 +280,9 @@ impl HttpExecutor {
             .await?;
 
             let status = response.status();
+            if let Some(out) = named.as_ref().and_then(|e| e.named_output()) {
+                out.status(status.as_u16());
+            }
             receipt::status(
                 &mut tenant_attempt,
                 status.as_u16(),
@@ -333,6 +343,7 @@ impl HttpExecutor {
         response_body::check_length(&response, limit).inspect_err(|error| {
             receipt::body_error(named.as_deref(), &mut tenant_attempt, error);
         })?;
+        let output = named.as_ref().and_then(|e| e.named_output()).cloned();
         let byte_stream = response_body::bounded(response.bytes_stream(), limit);
         let operational = tenant_attempt
             .as_ref()
@@ -349,7 +360,7 @@ impl HttpExecutor {
             // accepting a provider's trailing usage report and validating EOF.
             let mut held_terminal = None;
             let events = if named.is_some() {
-                futures::future::Either::Left(native_events::stream(byte_stream))
+                futures::future::Either::Left(native_events::stream(byte_stream,output))
             } else {
                 futures::future::Either::Right(byte_stream.eventsource().map(|event| {
                     event.map(|frame| native_events::Frame {
@@ -428,7 +439,12 @@ impl HttpExecutor {
                                         Ok(output) => output,
                                         Err(error) => { drop(tenant_attempt.take()); yield Err(error); return; },
                                     };
-                                    output.native_frame(&sse.data, native_event, native_id).await;
+                                    let tail = decoder.presentation_tail();
+                                    let failed = parts.iter().chain(&tail).any(|p| p.is_terminal() && !receipt::successful(p));
+                                    if let Err(error) = output.native_frame(&sse.data, native_event, native_id, &parts, &tail, failed).await {
+                                        receipt::interrupted(&mut tenant_attempt);
+                                        drop(tenant_attempt.take()); yield Err(error); return;
+                                    }
                                 }
                                 for p in parts {
                                     if matches!(p,StreamPart::UsageUnavailable)
@@ -483,14 +499,13 @@ impl HttpExecutor {
                                 }
                                 if let Some(execution) = &named
                                     && matches!(&e, crate::gateway::model::error::ModelError::Provider { .. } | crate::gateway::model::error::ModelError::PolicyViolation { .. })
-                                    && matches!(protocol, bitrouter_ai::types::ApiProtocol::Responses | bitrouter_ai::types::ApiProtocol::Messages)
                                 {
                                     let output = match execution.check_named_delivery() {
                                         Ok(output) => output,
                                         Err(error) => { drop(tenant_attempt.take()); yield Err(error); return; },
                                     };
-                                    let public = error_scrubber.scrub_body(&sse.data);
-                                    output.native_frame(&public, native_event, native_id).await;
+                                    output.record_native_error(&e);
+                                    output.native_failed(sse.data.len()).await;
                                 }
                                 if let Some(output) = named.as_ref().and_then(|execution| execution.named_output()) {
                                     output.record_native_error(&e);

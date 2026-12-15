@@ -4,8 +4,8 @@ The HTTP service SDK follows the shared BitRouter beta release line. To adopt
 it, update both Cargo dependencies together.
 
 ```toml
-bitrouter-ai = "1.0.0-beta.1"
-bitrouter-sdk = "1.0.0-beta.1"
+bitrouter-ai = "1.0.0-beta.4"
+bitrouter-sdk = "1.0.0-beta.4"
 ```
 
 The default HTTP transport User-Agent reflects the selected SDK version.
@@ -67,6 +67,20 @@ It listens on loopback port 4357; deployment identity, middleware and business
 logic remain application-owned. Unscoped public reply methods do not add tenant dispatch
 authority. Use the [Executions API](../../specs/protocol/executions/README.md) for
 caller-addressed requests with a durable receipt.
+
+`GatewayClient::put_execution` sends the original input, Messages headers and
+routing policy in one request. To use a selected deployment, pass its immutable
+reference as the only entry in `routing.targets`. A first PUT rejected with
+`protocol_not_allowed` or `request_unrepresentable` leaves the ID unclaimed.
+
+On the first PUT, read `Submitted::Opened` through its receipt. A terminal
+`Event::Output` or `Event::ExecutionError` closes model delivery. Authorized
+submissions with `source_evidence: true` can also receive private
+`Event::SourceEvidence` chunks before the receipt, including after a terminal
+error. Keep those chunks on the authenticated consumer path. The SDK checks
+their sequence, byte count and SHA-256 against the corresponding attempt.
+After an interrupted stream, use `get_execution` with the original ID to
+recover committed facts.
 
 Use `with_options` and `TransportOptions` to configure connect/read/total timeouts
 and response/event byte limits. System/environment proxy discovery is disabled

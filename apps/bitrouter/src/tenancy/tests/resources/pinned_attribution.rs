@@ -70,6 +70,8 @@ pub(super) async fn run(
     let mut inline = None;
     while let Some(item) = tokio::time::timeout(TIMEOUT, stream.next()).await? {
         match item {
+            Ok(Event::ExecutionError(_)) => {}
+            Ok(Event::SourceEvidence(_)) => anyhow::bail!("unrequested private source evidence"),
             Ok(Event::Receipt(receipt)) => inline = Some(*receipt),
             Ok(Event::Output(_)) => {}
             Err(_) => break,
@@ -91,11 +93,26 @@ pub(super) async fn run(
 /// Publish a two-target `protocol` deployment through Control, whose provider
 /// speaks the same protocol, adjusting its configuration with `configure`,
 /// then run `check` against its targets with a native `protocol` request.
-pub(super) async fn with_published_target(
+pub(in crate::tenancy::tests) async fn with_published_target(
     config: crate::config::tenancy::TenancyConfig,
     router: axum::Router,
     protocol: bitrouter_ai::tenancy::ordered::GenerationProtocol,
     streaming: bool,
+    configure: impl FnOnce(&mut bitrouter_ai::tenancy::configuration::ConfigurationPut),
+    check: impl AsyncFnOnce(&GatewayClient, &Submission, &[String]) -> Result<()>,
+) -> Result<()> {
+    with_published_provider(
+        config, router, protocol, streaming, "mock", configure, check,
+    )
+    .await
+}
+
+pub(in crate::tenancy::tests) async fn with_published_provider(
+    config: crate::config::tenancy::TenancyConfig,
+    router: axum::Router,
+    protocol: bitrouter_ai::tenancy::ordered::GenerationProtocol,
+    streaming: bool,
+    provider: &str,
     configure: impl FnOnce(&mut bitrouter_ai::tenancy::configuration::ConfigurationPut),
     check: impl AsyncFnOnce(&GatewayClient, &Submission, &[String]) -> Result<()>,
 ) -> Result<()> {
@@ -147,16 +164,16 @@ pub(super) async fn with_published_target(
                 expected_revision: None,
                 definition: Definition::Route {
                     routing: serde_json::json!({
-                        "providers": {"mock": {"api_base": upstream_base, "api_protocol": [{"*": wire}], "models": [{"id": "model-a"}, {"id": "model-b"}]}},
+                        "providers": {(provider): {"api_base": upstream_base, "api_protocol": [{"*": wire}], "models": [{"id": "model-a"}, {"id": "model-b"}]}},
                         "models": {"pinned-chain": {"strategy": "priority", "endpoints": [
-                            {"provider":"mock","service_id":"model-a"},
-                            {"provider":"mock","service_id":"model-b"}
+                            {"provider":provider,"service_id":"model-a"},
+                            {"provider":provider,"service_id":"model-b"}
                         ]}}
                     }),
                     selector: "pinned-chain".into(),
                     policy: None,
                     credentials: vec![bitrouter_ai::tenancy::resources::CredentialBinding {
-                        provider: "mock".into(),
+                        provider: provider.into(),
                         account: "default".into(),
                         credential,
                     }],
@@ -221,7 +238,7 @@ pub(super) async fn with_published_target(
     }));
     let client = GatewayClient::new(&gateway, Some(&tenant_token))?;
     let submission: Submission = serde_json::from_value(serde_json::json!({
-        "spec_version": "executions/1.0.0-beta.3",
+        "spec_version": "executions/1.0.0-beta.4",
         "routing": {"targets": [first]},
         "input": {"protocol": wire, "body": {
             "model": route_id,

@@ -3,6 +3,7 @@
 pub mod assembly;
 pub(crate) mod caller;
 pub(crate) mod catalog;
+pub(crate) mod egress;
 pub mod error;
 pub mod extensions;
 pub(crate) mod http;

@@ -927,6 +927,7 @@ fn messages_statusless_terminal_snapshot_waits_for_response_outcome() -> Result<
             source_protocol: ApiProtocol::Responses,
             status: status.into(),
             usage: Some(super::observed_fixture_usage()),
+            finish_reason: None,
             response_output_commitment: None,
         })?);
         let tool_starts = frames

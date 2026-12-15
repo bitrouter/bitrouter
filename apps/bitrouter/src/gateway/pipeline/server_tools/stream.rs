@@ -193,6 +193,7 @@ impl ServerToolLoop {
                             source_protocol,
                             status,
                             usage,
+                            finish_reason,
                             response_output_commitment,
                         } => {
                             // The Responses decoder carries usage only here (never
@@ -208,7 +209,7 @@ impl ServerToolLoop {
                                 finish = Some(FinishReason::Stop);
                             }
                             response_completion =
-                                Some((id, source_protocol, status, response_output_commitment));
+                                Some((id, source_protocol, status, finish_reason, response_output_commitment));
                         }
                         StreamPart::ToolCallDelta {
                             id,
@@ -265,7 +266,7 @@ impl ServerToolLoop {
                 buffered.retain(|b| !b.name.is_empty());
 
                 let can_execute = permits_tool_execution(finish.as_ref())
-                    && response_completion.as_ref().is_none_or(|(_, _, status, _)| status == "completed")
+                    && response_completion.as_ref().is_none_or(|(_, _, status, _, _)| status == "completed")
                     && buffered.iter().all(|call| call.boundaries.iter().all(|boundary| match boundary {
                         ToolCallBoundary::MessagesBlock { complete } | ToolCallBoundary::Turn { complete } => *complete,
                         ToolCallBoundary::ResponsesItem { status, .. } => {
@@ -303,7 +304,7 @@ impl ServerToolLoop {
                     if had_usage && !usage_unavailable {
                         yield Ok(StreamPart::Usage { usage: total });
                     }
-                    if let Some((id, source_protocol, status, response_output_commitment)) =
+                    if let Some((id, source_protocol, status, finish_reason, response_output_commitment)) =
                         response_completion
                     {
                         // Preserve typed proof that this exposed terminal came
@@ -315,6 +316,7 @@ impl ServerToolLoop {
                             source_protocol,
                             status,
                             usage: None,
+                            finish_reason,
                             response_output_commitment,
                         });
                     } else {
@@ -1131,6 +1133,7 @@ mod tests {
                     completion_tokens: 3,
                     ..Default::default()
                 }),
+                finish_reason: None,
                 response_output_commitment: None,
             },
         ]];

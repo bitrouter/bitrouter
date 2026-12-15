@@ -111,6 +111,26 @@ impl Owner {
             .map_err(Failure::from)
     }
 
+    /// Recheck the evidence permission on the original submitting credential.
+    pub(in crate::tenancy) fn check_evidence(&self, authority: &Authority) -> Result<(), Failure> {
+        authority
+            .read()
+            .map_err(Failure::from)?
+            .check(&self.auth.lease, |view| {
+                let effective =
+                    view.facts()
+                        .effective(&self.auth.caller, &self.tenant, Utc::now())?;
+                if effective.permits(Permission::ExecutionSubmit)
+                    && effective.permits(Permission::ExecutionEvidenceRead)
+                {
+                    Ok(())
+                } else {
+                    Err(ErrorCode::Forbidden)
+                }
+            })
+            .map_err(Failure::from)
+    }
+
     pub(super) fn key<'a>(&'a self, id: &'a str) -> Key<'a> {
         Key {
             installation: &self.installation,

@@ -169,14 +169,22 @@ for (const includesPrefix of [false, true]) {
     await localCase("chat_completions", async (_url, init) => {
       const input = JSON.parse(String(init?.body));
       expect(input.temperature).toBe(0);
-      expect(input.messages.at(-1).prefix).toBe(true);
-      const marker = /marker is ([a-f0-9]+)/.exec(input.messages[0].content)![1];
+      expect(input.messages.at(-1)).toMatchObject({ role: "assistant", content: '{"marker":"', prefix: true });
+      const marker = /\{"marker":"([a-f0-9]+)"\}/.exec(input.messages[0].content)![1];
       expect(marker).toHaveLength(8);
       const content = includesPrefix ? JSON.stringify({ marker }) : marker + '"}';
       return Response.json(chatReply(1, { role: "assistant", content }));
     }, verifyChatPrefix);
   });
 }
+
+test("Prefix rejects a correct marker followed by an extra field", async () => {
+  await expect(localCase("chat_completions", async (_url, init) => {
+    const input = JSON.parse(String(init?.body));
+    const marker = /\{"marker":"([a-f0-9]+)"\}/.exec(input.messages[0].content)![1];
+    return Response.json(chatReply(1, { role: "assistant", content: marker + '","status":"completed"}' }));
+  }, verifyChatPrefix)).rejects.toThrow("to deeply equal");
+});
 
 test("the live oracle rejects a missing explicit cap even when the marker is correct", async () => {
   await expect(localCase("chat_completions", async (_url, init) => {
@@ -193,7 +201,7 @@ test("the live oracle rejects a missing explicit cap even when the marker is cor
 test("the live oracle rejects a lost Prefix flag even if the model happens to continue correctly", async () => {
   await expect(localCase("chat_completions", async (_url, init) => {
     const input = JSON.parse(String(init?.body));
-    const marker = /marker is ([a-f0-9]+)/.exec(input.messages[0].content)![1];
+    const marker = /\{"marker":"([a-f0-9]+)"\}/.exec(input.messages[0].content)![1];
     return Response.json(chatReply(1, { role: "assistant", content: marker + '"}' }));
   }, (run) => verifyChatPrefix({
     ...run,

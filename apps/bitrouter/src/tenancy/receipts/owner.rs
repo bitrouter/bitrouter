@@ -25,6 +25,9 @@ pub(in crate::tenancy) struct Identity {
 
 #[derive(Default)]
 pub(in crate::tenancy) struct NamedLifecycle {
+    pub conversion: std::sync::OnceLock<
+        Arc<Mutex<crate::tenancy::executions::output::presentation::Conversion>>,
+    >,
     pub first_output_at: std::sync::OnceLock<chrono::DateTime<chrono::Utc>>,
     pub terminal_at: std::sync::OnceLock<chrono::DateTime<chrono::Utc>>,
     /// Valid native output observed from the upstream, recorded with the terminal.
@@ -136,7 +139,18 @@ impl NamedLifecycle {
         let caller_requested = failure
             .as_ref()
             .is_some_and(|failure| failure.class == Class::CallerCancelled);
+        let conversion = self
+            .conversion
+            .get()
+            .map(|c| {
+                let mut c = c
+                    .lock()
+                    .map_err(|_| anyhow::anyhow!("execution presentation unavailable"))?;
+                anyhow::Ok(c.snapshot(outcome))
+            })
+            .transpose()?;
         Ok(super::store::NamedEvidence {
+            conversion,
             output,
             failure,
             caller_requested,
@@ -508,21 +522,25 @@ impl Owner {
         }
     }
 
-    /// The first terminal proposal owns classification. Later disconnects join it
-    /// and cannot rewrite provider facts after commit has begun.
-    fn begin(self: &Arc<Self>, outcome: Outcome, join: bool) -> Result<(), ErrorCode> {
+    pub(in crate::tenancy) fn effective_outcome(&self, outcome: Outcome) -> Outcome {
         // A provider terminal validated after a caller cancel was accepted wins:
         // the caller may already hold that complete output.
         let terminal_won =
             self.caller_cancelled() && self.journal.terminal_observed().unwrap_or(false);
-        let outcome = if !terminal_won
+        if !terminal_won
             && ((outcome == Outcome::Completed && self.cancelled.is_cancelled())
                 || (outcome != Outcome::Unknown && self.caller_cancelled()))
         {
             Outcome::Cancelled
         } else {
             outcome
-        };
+        }
+    }
+
+    /// The first terminal proposal owns classification. Later disconnects join it
+    /// and cannot rewrite provider facts after commit has begun.
+    fn begin(self: &Arc<Self>, outcome: Outcome, join: bool) -> Result<(), ErrorCode> {
+        let outcome = self.effective_outcome(outcome);
         let queue = {
             let mut state = self
                 .phase

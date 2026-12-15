@@ -147,7 +147,9 @@ one, or a null source is also 400 `invalid_request`.
 ```
 
 The operator lists the allowed variables in `tenancy.secret_env`, each with
-the exact HTTP(S) origins its value may reach:
+the exact HTTP(S) origins its value may reach. This is a fragment of an enabled
+tenant host configuration, which also requires authenticated inference and an
+enabled Control listener with an explicit `control:tenancy` credential:
 
 ```yaml
 tenancy:
@@ -266,6 +268,12 @@ The route ID must match the URL. The published configuration has one route,
 a null configuration policy and Eval publication disabled. Profiling and
 routing rules come from the retained route. Publication persists the
 configuration and opaque target references in one authority transaction.
+
+The optional `input.configuration.document.protocol_policy` caps the directed
+protocol pairs a caller may use with the published revision. Omission permits
+all compatible generation protocols. The policy and route are immutable.
+The [Executions policy](../executions/protocol-conversion.md#routing-policy)
+defines the three modes and how a caller can narrow them.
 
 A configuration's `generation_defaults` is required and nullable, like
 `policy`. An object `{max_output_tokens, temperature}` fills only the output

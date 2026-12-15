@@ -206,7 +206,7 @@
               "items": {
                 "$ref": "#/$defs/Permission"
               },
-              "maxItems": 10
+              "maxItems": 11
             },
             "scope": {
               "description": "Recorded scope ceiling.",
@@ -490,7 +490,8 @@
         "binding.manage",
         "credential.issue",
         "receipt.read",
-        "execution.recover"
+        "execution.recover",
+        "execution.evidence.read"
       ]
     },
     "CredentialState": {

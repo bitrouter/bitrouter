@@ -409,6 +409,7 @@ fn native_encoders_do_not_resurrect_usage_after_unavailability() -> Result<()> {
             source_protocol: bitrouter_ai::types::ApiProtocol::Responses,
             status: "completed".into(),
             usage: Some(usage.clone()),
+            finish_reason: None,
             response_output_commitment: None,
         });
         let frames = if messages {

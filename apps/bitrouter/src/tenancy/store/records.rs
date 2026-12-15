@@ -75,7 +75,7 @@ pub(super) fn credential_from(row: &QueryResult) -> Result<Credential> {
     let _: bitrouter_ai::tenancy::identity::Digest = key_hash.clone().try_into()?;
     let permissions: Vec<_> = json_from(row, "permissions_json")?;
     ensure!(
-        permissions.len() <= 10
+        permissions.len() <= 11
             && permissions
                 .iter()
                 .enumerate()

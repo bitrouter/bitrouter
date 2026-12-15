@@ -1605,8 +1605,9 @@ v1 code does not maintain a dual-format reader or promise ongoing v0 updates.
 
 This section is normative for BitRouter's model/provider registry integration.
 Other readers follow the document and compatibility rules but may choose their
-own source and refresh policy. These are v1 behavior requirements, not a claim
-that the current CLI already implements these settings. No discovery manifest,
+own source and refresh policy. The current gateway implements this profile in
+[registry loading](../../../apps/bitrouter/src/providers/registry) and
+[background refresh](../../../apps/bitrouter/src/gateway/catalog/refresh.rs). No discovery manifest,
 companion file, provider-feed access, or runtime OpenRouter audit is required.
 
 ### 11.1 Configuration, default source, and version selection

@@ -15,6 +15,12 @@ requests. This is not a promise that every provider-specific feature translates.
 The Anthropic SDK appends `/v1/messages` itself. Do not append `/v1` to its
 base URL. OpenAI clients generally expect the `/v1` suffix.
 
+For a caller-assigned execution ID and durable receipt, submit the original
+native request with `PUT /v1beta/executions/{id}`. If you have already chosen
+a deployment, pass its immutable reference as the only entry in
+`routing.targets`. Core checks compatibility on that submission and presents
+the output in the caller's protocol. See the [Executions contract](../specs/protocol/executions/README.md).
+
 ## Credentials
 
 For the fresh loopback setup with `server.skip_auth: true`, SDKs that require
@@ -101,7 +107,11 @@ curl --fail-with-body http://127.0.0.1:4356/v1/messages \
 JSON
 ```
 
-Messages requires an output token limit and returns native content blocks.
+The example sets `max_tokens` explicitly and returns native content blocks.
+If the client omits the limit, the gateway applies configured defaults. A
+Messages upstream still lacking a limit receives the protocol fallback of
+4096 tokens. Native `bitrouter messages create` construction instead requires
+`--max-tokens`; a complete `--body` uses the gateway's request semantics.
 
 ## Existing client and harness configuration
 
