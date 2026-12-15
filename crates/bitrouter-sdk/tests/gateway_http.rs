@@ -270,9 +270,17 @@ async fn typed_calls_preserve_wire_data_and_use_only_the_service_endpoint() -> T
         serde_json::to_value(responses)?["output"][0]["native_marker"],
         "keep"
     );
-    let request: DecisionRequest = serde_json::from_value(
-        json!({"model":"judge","input":"evidence","questions":[{"type":"predicate","instructions":"Is it correct?"}]}),
-    )?;
+    let decision_body = json!({
+        "model":"judge",
+        "input":[{"role":"user","content":[
+            {"type":"input_json","data":{"amount":49}},
+            {"type":"input_image","image_url":"https://example.com/evidence.png",
+                "prompt_cache_breakpoint":{"mode":"explicit"}}
+        ]}],
+        "questions":[{"type":"predicate","instructions":[{"type":"input_text","text":"Is it correct?"}]}],
+        "prompt_cache_key":null,"prompt_cache_options":{"mode":"explicit","ttl":"30m"}
+    });
+    let request: DecisionRequest = serde_json::from_value(decision_body.clone())?;
     assert_eq!(
         serde_json::to_value(client.decisions(&request).await?)?,
         decisions
@@ -301,6 +309,10 @@ async fn typed_calls_preserve_wire_data_and_use_only_the_service_endpoint() -> T
     assert_eq!(
         serde_json::from_slice::<Value>(&records[0].body)?["messages"][0]["extra_content"]["native"],
         "retain"
+    );
+    assert_eq!(
+        serde_json::from_slice::<Value>(&records[3].body)?,
+        decision_body
     );
     Ok(())
 }

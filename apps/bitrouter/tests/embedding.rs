@@ -28,8 +28,8 @@ fn configuration_fields_can_be_constructed_without_runtime_modules() -> Result<(
     });
     let decision = DecisionModelConfig {
         model: "classifier".into(),
-        base_url: "https://classifier.invalid".into(),
-        api_key_env: "CLASSIFIER_KEY".into(),
+        base_url: Some("https://classifier.invalid".into()),
+        api_key_env: Some("CLASSIFIER_KEY".into()),
         timeout_ms: 1000,
         max_response_bytes: 4096,
         policy: DecisionPolicy::default(),

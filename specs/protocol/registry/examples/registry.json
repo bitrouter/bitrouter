@@ -232,16 +232,16 @@
                     "pricing.metered.v1"
                   ]
                 },
-                "protocol": "systemone",
-                "protocol_profile": "vllm_systemone_v1",
+                "protocol": "future_decision_wire",
+                "protocol_profile": "metered_question_v1",
                 "question_types": [
                   "choice",
-                  "noul",
+                  "predicate",
                   "score"
                 ]
               },
               {
-                "base_url": "https://noulxp.example.com/v1",
+                "base_url": "https://future.example.com/v1",
                 "input_modalities": [
                   "text"
                 ],
@@ -264,11 +264,11 @@
                     "pricing.metered.v1"
                   ]
                 },
-                "protocol": "systemone",
-                "protocol_profile": "noulxp_http_v1",
+                "protocol": "future_decision_wire",
+                "protocol_profile": "metered_request_v1",
                 "question_types": [
                   "choice",
-                  "noul"
+                  "predicate"
                 ]
               }
             ],
