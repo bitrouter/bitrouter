@@ -1,6 +1,6 @@
 //! Validation shared by successful complete provider bodies and Core.
 
-use bitrouter_ai::types::{ApiProtocol, GenerateResult};
+use bitrouter_ai::types::{ApiProtocol, GenerateResult, Usage};
 use serde_json::Value;
 
 use crate::error::{ModelError, Result};
@@ -9,7 +9,7 @@ use crate::error::{ModelError, Result};
 ///
 /// The embedding owner has already checked HTTP status. This applies Core's
 /// existing Responses terminal/ID checks and response-error classification,
-/// retaining independently reported Chat usage when its content is malformed.
+/// retaining independently checked usage when content projection is malformed.
 /// It performs no delivery, retry or billing decision.
 ///
 /// Built-in consumers should use OutboundAdapter::parse_successful_response.
@@ -38,7 +38,13 @@ pub fn parse_successful_body(
         _ => None,
     }
     .map(Box::new);
-    project(json).map_err(|error| match response_error(error) {
+    project(json).map_err(|error| with_observed_usage(error, usage))
+}
+
+/// Retain independently checked quantities on a projection failure. This does
+/// not establish successful completion, replay authority or billable delivery.
+pub(crate) fn with_observed_usage(error: ModelError, usage: Option<Box<Usage>>) -> ModelError {
+    match response_error(error) {
         ModelError::InvalidResponse {
             message,
             usage: observed,
@@ -47,7 +53,7 @@ pub fn parse_successful_body(
             usage: observed.or(usage),
         },
         error => error,
-    })
+    }
 }
 
 fn response_error(error: ModelError) -> ModelError {

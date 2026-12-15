@@ -383,6 +383,13 @@ impl std::fmt::Debug for NativeReasoning {
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Content {
+    /// An ordered, hook-visible Responses timing/clock item or input-only
+    /// configuration update. The Responses codec validates the bounded set of
+    /// item types; retaining this data grants no replay authority or execution.
+    ResponsesItem {
+        /// Native item, including extension fields and missing/null distinctions.
+        item: serde_json::Value,
+    },
     /// Load a previously declared deferred client tool at this exact position.
     /// Currently represented by a Messages mid-history system tool_addition.
     ToolAddition {
@@ -1937,6 +1944,12 @@ impl std::fmt::Debug for ResponseOutputCommitment {
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum StreamPart {
+    /// A complete Responses timing/clock output item. Not a client tool call.
+    /// Only the native Responses encoder can represent it.
+    ResponsesItem {
+        /// Hook-visible native item, validated again before encoding.
+        item: serde_json::Value,
+    },
     /// Opens a text block — the V3 `text-start` part. Carries the upstream
     /// block id so a client encoder that frames text into explicit blocks
     /// (Anthropic `content_block_start`, Responses `output_item.added` +
@@ -2142,6 +2155,14 @@ pub enum StreamPart {
         source_protocol: ApiProtocol,
         /// The terminal status (`completed` / `incomplete` / `failed`).
         status: String,
+        /// Native Responses incomplete details. Missing and explicit null differ;
+        /// providers, not the codec, define the reason vocabulary.
+        #[serde(
+            default,
+            skip_serializing_if = "Option::is_none",
+            deserialize_with = "present_json_value"
+        )]
+        incomplete_details: Option<serde_json::Value>,
         /// Final usage, if the provider reported it.
         #[serde(skip_serializing_if = "Option::is_none")]
         usage: Option<Usage>,
@@ -2164,6 +2185,13 @@ impl StreamPart {
             StreamPart::Finish { .. } | StreamPart::ResponseCompleted { .. }
         )
     }
+}
+
+fn present_json_value<'de, D>(deserializer: D) -> Result<Option<serde_json::Value>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    serde_json::Value::deserialize(deserializer).map(Some)
 }
 
 fn fmt_model_value<T: Serialize>(value: &T, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -2192,16 +2220,29 @@ fn fmt_model_value<T: Serialize>(value: &T, f: &mut std::fmt::Formatter<'_>) -> 
 
 impl std::fmt::Debug for Content {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        if matches!(self, Self::ResponsesItem { .. }) {
+            return f
+                .debug_struct("ResponsesItem")
+                .field("item", &"<redacted>")
+                .finish();
+        }
         fmt_model_value(self, f)
     }
 }
 
 impl std::fmt::Debug for StreamPart {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        if matches!(self, Self::ResponsesItem { .. }) {
+            return f
+                .debug_struct("ResponsesItem")
+                .field("item", &"<redacted>")
+                .finish();
+        }
         if let Self::ResponseCompleted {
             id,
             source_protocol,
             status,
+            incomplete_details: _,
             usage,
             response_output_commitment,
             ..

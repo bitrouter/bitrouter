@@ -538,6 +538,9 @@ impl Encoder {
             return Err(invalid_response("GenerateContent stream already terminal"));
         }
         match part {
+            StreamPart::ResponsesItem { .. } => Err(invalid_response(
+                "native Responses extension has no GenerateContent projection",
+            )),
             StreamPart::ToolCallDelta {
                 id,
                 name,
@@ -621,12 +624,36 @@ impl Encoder {
                     json!({"candidates":[{"content":{"role":"model","parts":[]},"finishReason":finish_reason_str(reason)}]}),
                 ])
             }
-            StreamPart::ResponseCompleted { status, usage, .. } => {
+            StreamPart::ResponseCompleted {
+                status,
+                usage,
+                incomplete_details,
+                finish_reason,
+                ..
+            } => {
                 self.ordered()?;
+                if status == "incomplete"
+                    && incomplete_details.as_ref().is_some_and(|details|
+                        bitrouter_protocol::protocol::responses::incomplete_details_require_native_for_finish(details,finish_reason.as_ref()))
+                {
+                    return Err(invalid_response(
+                        "native Responses incomplete details have no GenerateContent projection",
+                    ));
+                }
                 if !matches!(status.as_str(), "completed" | "incomplete") {
                     return Err(invalid_response("unsuccessful source terminal"));
                 }
-                let mut value = json!({"candidates":[{"content":{"role":"model","parts":[]},"finishReason":if status == "completed" {"STOP"} else {"MAX_TOKENS"}}]});
+                let reason = finish_reason
+                    .as_ref()
+                    .map(finish_reason_str)
+                    .unwrap_or_else(|| {
+                        if status == "completed" {
+                            "STOP".to_owned()
+                        } else {
+                            "MAX_TOKENS".to_owned()
+                        }
+                    });
+                let mut value = json!({"candidates":[{"content":{"role":"model","parts":[]},"finishReason":reason}]});
                 if let Some(usage) = usage {
                     value["usageMetadata"] = render_usage(usage)?;
                 }

@@ -242,6 +242,7 @@ fn request_duration_seconds(ctx: &PipelineContext) -> f64 {
 
 fn stream_part_type(part: &StreamPart) -> &'static str {
     match part {
+        StreamPart::ResponsesItem { .. } => "responses_item",
         StreamPart::TextStart { .. } => "text_start",
         StreamPart::TextDelta { .. } => "text_delta",
         StreamPart::TextEnd { .. } => "text_end",

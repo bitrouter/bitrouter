@@ -55,6 +55,25 @@ JSON
 Responses uses its native `input` and `output` shapes, not the Chat Completions
 `messages` and `choices` response shape.
 
+### Native extension fidelity is not background task support
+
+The [embedded Responses codec](../crates/bitrouter-protocol/README.md#native-responses-extensions)
+preserves persistent-reasoning configuration, timing/clock items, input
+configuration updates and native incomplete reasons on the Responses wire.
+These extensions cannot silently translate to Chat Completions or Messages.
+This is not an end-to-end persistent-mode or background-mode service:
+BitRouter adds no task scheduler, deadline renewal, response retrieval/cancel
+routes or WebSocket steering. Do not submit a background task expecting this
+change to provide its query lifecycle. Upstream support, hosted-tool permissions
+and encrypted-reasoning replay authority remain separate requirements.
+The existing streaming router-tool loop refuses tool calls combined with native
+extension context instead of silently reordering or dropping that history.
+Extension-bearing SSE currently requires attributable, closed, single-part
+plain-text/reasoning lanes with matching snapshots. Phases, annotations,
+refusals and unsupported overlap are rejected in that mixed path, not silently
+removed. Shared-credential Executions reject persistent settings independently
+of clock declarations; codec fidelity does not authorize upstream work.
+
 ## Decisions
 
 Choose a permitted native Decisions selector, such as `openai/gpt-6-luna` when

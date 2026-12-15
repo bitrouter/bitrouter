@@ -10,10 +10,13 @@
 //! - #454-2: the streaming envelope is complete, every event carries a
 //!   `sequence_number`, `response.completed` carries the full `response`
 //!   object, and there is **no** `[DONE]` sentinel.
-//! - #432: `response.incomplete` and unknown forward-compatible events are not
-//!   mis-flagged as errors.
+//! - #432: `response.incomplete` is not mis-flagged as an error. Legacy-only
+//!   streams retain unknown-event tolerance; extension-bearing streams require
+//!   attributable, representable content rather than silently skipping it.
 //! - #434: function-call stream items map `item_id` back to `call_id`, and
 //!   argument deltas are not duplicated.
+
+mod extensions;
 
 use crate::conversion::{ReasoningReplay, ReportAdmission};
 use crate::protocol::values::{
@@ -50,6 +53,36 @@ const ASSISTANT_TURN_FIELD_DOMAIN: &[u8] = b"bitrouter.assistant-turn.field.v1";
 const CAUSAL_PREFIX_ROOT_DOMAIN: &[u8] = b"bitrouter.causal-prefix.root.v1";
 const CAUSAL_PREFIX_STEP_DOMAIN: &[u8] = b"bitrouter.causal-prefix.step.v1";
 const MAX_STREAMING_COMMITMENT_TOOL_CALLS: usize = 64;
+
+pub(crate) fn validate_extension(item: &serde_json::Value, output: bool) -> Result<()> {
+    extensions::validate(item, output)
+}
+
+/// Whether native incomplete details cannot faithfully project to an ordinary
+/// finish on another wire. Null and unextended token-limit/content-filter
+/// reasons are portable; other reasons or fields require Responses.
+pub fn incomplete_details_require_native(details: &serde_json::Value) -> bool {
+    extensions::foreign_details(details)
+}
+
+/// Apply the native-detail portability rule only while its source classification
+/// still agrees with the post-hook canonical finish.
+pub fn incomplete_details_require_native_for_finish(
+    details: &serde_json::Value,
+    finish: Option<&FinishReason>,
+) -> bool {
+    extensions::details_match_finish(details, finish) && incomplete_details_require_native(details)
+}
+
+/// Whether Responses-owned settings explicitly carry persistent reasoning.
+/// Presence is sufficient; provider-specific validity and clock requirements
+/// are separate from codec projection and shared-credential admission.
+pub fn has_persistent_reasoning(prompt: &Prompt) -> bool {
+    extra_value_for_protocol(&prompt.params, &ApiProtocol::Responses, "reasoning")
+        .and_then(|reasoning| reasoning.get("experimental"))
+        .and_then(|experimental| experimental.get("persistent"))
+        .is_some()
+}
 
 /// Fixed-size, protocol-neutral commitment to one canonical assistant turn.
 /// Provider metadata and stream fragmentation are intentionally excluded.
@@ -346,7 +379,8 @@ fn observe_content(turn: &mut TurnAccumulator, content: &Content) {
             }
             return;
         }
-        Content::ToolAddition { .. }
+        Content::ResponsesItem { .. }
+        | Content::ToolAddition { .. }
         | Content::File { .. }
         | Content::ToolResult { .. }
         | Content::Source { .. }
@@ -451,7 +485,7 @@ fn causal_content_role(message_role: Role, content: &Content) -> Option<Role> {
         return Some(Role::Assistant);
     }
     match content {
-        Content::ToolAddition { .. } => None,
+        Content::ResponsesItem { .. } | Content::ToolAddition { .. } => None,
         Content::Text { .. } => Some(message_role),
         Content::Reasoning { .. } | Content::ToolCall { .. } => Some(Role::Assistant),
         Content::ToolResult { .. } => Some(Role::Tool),
@@ -530,7 +564,8 @@ fn observe_causal_content(turn: &mut TurnAccumulator, content: &Content) {
         | Content::Source { .. }
         | Content::ToolApprovalRequest { .. }
         | Content::ToolApprovalResponse { .. }
-        | Content::ToolAddition { .. } => turn.invalidate(),
+        | Content::ToolAddition { .. }
+        | Content::ResponsesItem { .. } => turn.invalidate(),
     }
 }
 
@@ -914,7 +949,9 @@ impl StreamingAssistantTurnCommitment {
                     self.turn.invalidate();
                 }
             }
-            StreamPart::File { .. } | StreamPart::Source { .. } => {
+            StreamPart::ResponsesItem { .. }
+            | StreamPart::File { .. }
+            | StreamPart::Source { .. } => {
                 self.finish_active();
                 self.turn.invalidate();
             }
@@ -1360,6 +1397,7 @@ mod assistant_turn_commitment_tests {
             id: "resp-debug".into(),
             source_protocol: ApiProtocol::Responses,
             status: "completed".into(),
+            incomplete_details: None,
             usage: None,
             finish_reason: None,
             response_output_commitment: Some(ResponseOutputCommitment::new(sentinel.to_owned())),
@@ -2302,6 +2340,14 @@ fn parse_input(value: &serde_json::Value) -> Result<Vec<Message>> {
             for item in items {
                 let item_type = item.get("type").and_then(|t| t.as_str());
                 match item_type {
+                    Some(kind) if extensions::is_item(kind) => {
+                        extensions::validate(item, false)?;
+                        messages.push(Message {
+                            role: Role::Assistant,
+                            content: vec![Content::ResponsesItem { item: item.clone() }],
+                            prefix: None,
+                        });
+                    }
                     // a plain message item, or an item with no `type` but a `role`
                     Some("message") | None => {
                         if let Some(role) = item.get("role").and_then(|r| r.as_str()) {
@@ -2642,6 +2688,16 @@ fn ingress_admission(body: &serde_json::Value) -> crate::conversion_report::Conv
     };
     for (item, value) in items.iter().enumerate() {
         match value.get("type").and_then(serde_json::Value::as_str) {
+            Some(kind) if extensions::is_item(kind) => {
+                if extensions::validate(value, false).is_err() {
+                    report.push_ingress(
+                        &ApiProtocol::Responses,
+                        ConversionLocation::InputItem { item },
+                        ConversionReason::InputContentUnrepresentable,
+                        ConversionEffect::TaskSemantics,
+                    );
+                }
+            }
             Some("message") | None
                 if value
                     .get("role")
@@ -2839,8 +2895,14 @@ impl InboundAdapter for ResponsesAdapter {
         let reasoning_effort = req.reasoning.and_then(|reasoning| {
             let ResponsesReasoningConfig {
                 effort,
-                extra: reasoning_extra,
+                extra: mut reasoning_extra,
             } = reasoning;
+            if body["reasoning"]
+                .get("effort")
+                .is_some_and(serde_json::Value::is_null)
+            {
+                reasoning_extra.insert("effort".into(), serde_json::Value::Null);
+            }
             if !reasoning_extra.is_empty() {
                 extra.insert(
                     "reasoning".to_string(),
@@ -2959,7 +3021,11 @@ impl InboundAdapter for ResponsesAdapter {
             "status": status,
             "output": output,
         });
-        if let Some(reason) = incomplete_reason {
+        let native_finish = provider_namespace(&result.provider_metadata, PROVIDER_ID_OPENAI)
+            .and_then(|fields| fields.get("incompleteFinish"));
+        if let Some(reason) = incomplete_reason
+            && !extensions::same_incomplete_finish(native_finish, result.finish_reason.as_ref())
+        {
             body["incomplete_details"] = serde_json::json!({"reason": reason});
         }
         // Mirror the streaming `emit_terminal` behaviour: omit the `usage`
@@ -2968,6 +3034,14 @@ impl InboundAdapter for ResponsesAdapter {
         // request used zero tokens.
         if let Some(usage) = &result.usage {
             body["usage"] = render_responses_usage(usage);
+        }
+        if let Some(details) = provider_namespace(&result.provider_metadata, PROVIDER_ID_OPENAI)
+            .and_then(|fields| fields.get("incompleteDetails"))
+            && (status == "incomplete" || details.is_null())
+            && extensions::details_match_finish(details, result.finish_reason.as_ref())
+        {
+            extensions::validate_incomplete_details(details)?;
+            body["incomplete_details"] = details.clone();
         }
         Ok(body)
     }
@@ -3124,6 +3198,7 @@ impl ResponsesAdapter {
             tool_items: HashMap::new(),
             tool_indexes: HashMap::new(),
             output_items: BTreeMap::new(),
+            output_ids: HashSet::new(),
             annotation_index: 0,
             pending_mcp_call: None,
             pending_usage: None,
@@ -3154,312 +3229,350 @@ impl OutboundAdapter for ResponsesAdapter {
     }
 
     fn parse_response(&self, body: serde_json::Value) -> Result<GenerateResult> {
-        let output = body
-            .get("output")
-            .and_then(|o| o.as_array())
-            .ok_or_else(|| ModelError::invalid_request("responses response missing 'output'"))?;
-        let mut content = Vec::new();
-        // Running citation counter so synthesized source ids stay unique across
-        // every annotated output_text part in the response.
-        let mut source_index = 0usize;
-        for item in output {
-            match item.get("type").and_then(|t| t.as_str()) {
-                Some("message") => {
-                    if let Some(parts) = item.get("content").and_then(|c| c.as_array()) {
-                        for part in parts {
-                            if let Some(text) = part.get("text").and_then(|t| t.as_str()) {
-                                content.push(Content::Text {
-                                    text: text.to_string(),
-                                    provider_metadata: message_metadata(item),
-                                });
+        let usage = checked_usage(body.get("usage"))?;
+        let project = || {
+            let output = body
+                .get("output")
+                .and_then(|o| o.as_array())
+                .ok_or_else(|| {
+                    ModelError::invalid_request("responses response missing 'output'")
+                })?;
+            extensions::validate_output(output)?;
+            let mut content = Vec::new();
+            // Running citation counter so synthesized source ids stay unique across
+            // every annotated output_text part in the response.
+            let mut source_index = 0usize;
+            for item in output {
+                match item.get("type").and_then(|t| t.as_str()) {
+                    Some(kind) if extensions::is_item(kind) => {
+                        extensions::validate(item, true)?;
+                        content.push(Content::ResponsesItem { item: item.clone() });
+                    }
+                    Some("message") => {
+                        if let Some(parts) = item.get("content").and_then(|c| c.as_array()) {
+                            for part in parts {
+                                if let Some(text) = part.get("text").and_then(|t| t.as_str()) {
+                                    content.push(Content::Text {
+                                        text: text.to_string(),
+                                        provider_metadata: message_metadata(item),
+                                    });
+                                }
+                                // An `output_text` part may carry web-search / file
+                                // citations on `annotations[]`; lift them into
+                                // `Content::Source` parts right after the text.
+                                content.extend(parse_responses_annotations(
+                                    part.get("annotations"),
+                                    &mut source_index,
+                                ));
                             }
-                            // An `output_text` part may carry web-search / file
-                            // citations on `annotations[]`; lift them into
-                            // `Content::Source` parts right after the text.
-                            content.extend(parse_responses_annotations(
-                                part.get("annotations"),
-                                &mut source_index,
-                            ));
                         }
                     }
-                }
-                Some("reasoning") => {
-                    let retained = NativeReasoning::Responses(item.clone());
-                    native_reasoning_item(&retained)?;
-                    let text = retained.visible_text();
-                    let native = if item.get("id").is_some()
-                        || item.get("encrypted_content").is_some()
-                        || item.get("content").is_some()
-                    {
-                        Some(retained)
-                    } else {
-                        None
-                    };
-                    if !text.is_empty() || native.is_some() {
-                        content.push(Content::Reasoning {
-                            text,
-                            provider_metadata: ProviderMetadata::new(),
-                            native,
+                    Some("reasoning") => {
+                        let retained = NativeReasoning::Responses(item.clone());
+                        native_reasoning_item(&retained)?;
+                        let text = retained.visible_text();
+                        let native = if item.get("id").is_some()
+                            || item.get("encrypted_content").is_some()
+                            || item.get("content").is_some()
+                        {
+                            Some(retained)
+                        } else {
+                            None
+                        };
+                        if !text.is_empty() || native.is_some() {
+                            content.push(Content::Reasoning {
+                                text,
+                                provider_metadata: ProviderMetadata::new(),
+                                native,
+                            });
+                        }
+                    }
+                    Some("function_call" | "custom_tool_call") => {
+                        content.push(Content::ToolCall {
+                            id: item
+                                .get("call_id")
+                                .and_then(|i| i.as_str())
+                                .unwrap_or_default()
+                                .to_string(),
+                            name: item
+                                .get("name")
+                                .and_then(|n| n.as_str())
+                                .unwrap_or_default()
+                                .to_string(),
+                            arguments: item
+                                .get(
+                                    if item.get("type").and_then(serde_json::Value::as_str)
+                                        == Some("custom_tool_call")
+                                    {
+                                        "input"
+                                    } else {
+                                        "arguments"
+                                    },
+                                )
+                                .and_then(|a| a.as_str())
+                                .unwrap_or_default()
+                                .to_string(),
+                            // A `function_call` output item is a client tool call.
+                            provider_executed: false,
+                            dynamic: false,
+                            provider_metadata: tool_metadata_with_lifecycle(item)?,
                         });
                     }
-                }
-                Some("function_call" | "custom_tool_call") => {
-                    content.push(Content::ToolCall {
-                        id: item
-                            .get("call_id")
+                    Some("tool_search_call" | "tool_search_output") => {
+                        if item["type"] == "tool_search_output" && item["execution"] != "server" {
+                            return Err(invalid_responses_tool(
+                                "client discovery output is not provider output",
+                            ));
+                        }
+                        content.push(search_content(item)?);
+                    }
+                    // OpenAI Responses built-in (server-side) tools surface as their
+                    // own output-item types rather than `function_call`. The SDK
+                    // exposes each as a provider-executed tool call keyed by item
+                    // `id`, with a synthetic tool name and the call's distinguishing
+                    // input, matching the AI SDK reference mapping. These must be
+                    // marked `provider_executed` so they are not re-sent as client
+                    // `function_call` items on a later turn. `image_generation_call`
+                    // and `computer_call` join the no-echoed-input group: the AI SDK
+                    // emits an empty input for both (`'{}'` and `''` respectively)
+                    // and surfaces their payload only via a *separate* tool-result
+                    // (the generated image / the computer-use status). The flat
+                    // `ToolCall` cannot carry that result, so — exactly as for
+                    // `web_search_call`/`file_search_call` — only the call itself is
+                    // modeled here; it round-trips via `render_output_items`, which
+                    // re-emits `<name>_call` keyed by `id`.
+                    // <https://github.com/vercel/ai/blob/8e650ab809ac47de5d16f26bf544a9a73b0d39a3/packages/openai/src/responses/openai-responses-language-model.ts>
+                    Some(
+                        server_tool @ ("web_search_call"
+                        | "file_search_call"
+                        | "image_generation_call"
+                        | "computer_call"),
+                    ) => {
+                        content.push(Content::ToolCall {
+                            id: item
+                                .get("id")
+                                .and_then(|i| i.as_str())
+                                .unwrap_or_default()
+                                .to_string(),
+                            name: server_tool.trim_end_matches("_call").to_string(),
+                            // The Responses API does not echo these tools' query
+                            // arguments on the output item, so the SDK reference
+                            // emits an empty input object.
+                            arguments: "{}".to_string(),
+                            provider_executed: true,
+                            // OpenAI's built-in server tools are not runtime MCP tools.
+                            dynamic: false,
+                            provider_metadata: ProviderMetadata::new(),
+                        });
+                    }
+                    Some("code_interpreter_call") => {
+                        // `code_interpreter_call` does carry its `code` and
+                        // `container_id`; preserve them as the call input (matching
+                        // the AI SDK `{ code, containerId }` shape).
+                        let mut input = serde_json::Map::new();
+                        if let Some(code) = item.get("code").and_then(|c| c.as_str()) {
+                            input.insert("code".into(), code.into());
+                        }
+                        if let Some(container) = item.get("container_id").and_then(|c| c.as_str()) {
+                            input.insert("containerId".into(), container.into());
+                        }
+                        content.push(Content::ToolCall {
+                            id: item
+                                .get("id")
+                                .and_then(|i| i.as_str())
+                                .unwrap_or_default()
+                                .to_string(),
+                            name: "code_interpreter".to_string(),
+                            arguments: serde_json::Value::Object(input).to_string(),
+                            provider_executed: true,
+                            // `code_interpreter` is a built-in server tool, not MCP.
+                            dynamic: false,
+                            provider_metadata: ProviderMetadata::new(),
+                        });
+                    }
+                    // OpenAI Responses `mcp_approval_request {id, server_label, name,
+                    // arguments, approval_request_id?}` — a provider-executed MCP tool
+                    // call paused for human approval. It becomes a
+                    // `Content::ToolApprovalRequest`. The MCP server identity
+                    // (`server_label` / `name` / `arguments`) has no slot on the flat
+                    // content shape, so it rides in `provider_metadata["openai"]` to
+                    // reproduce the exact item on render.
+                    //
+                    // The wire carries TWO ids that can differ: the item `id` and the
+                    // optional `approval_request_id` (the correlation key the later
+                    // `mcp_approval_response.approval_request_id` and any `mcp_call`
+                    // reference). `approval_id` takes the correlation key —
+                    // `approval_request_id`, falling back to `id` — matching the AI SDK
+                    // reference (`approval_request_id ?? id`). When the item ALSO had a
+                    // distinct `id`, that raw item id would otherwise be lost on a
+                    // same-protocol round-trip (render keys the item by `approval_id`),
+                    // so it is preserved under `provider_metadata["openai"]["itemId"]`
+                    // — the same key the AI SDK uses for the OpenAI item id — and
+                    // restored on render. `tool_call_id` is synthesized from
+                    // `approval_id` (the wire carries no separate tool-call id),
+                    // mirroring the AI SDK reference which generates a fresh id here.
+                    // <https://platform.openai.com/docs/api-reference/responses/object>
+                    // <https://github.com/vercel/ai/blob/8e650ab809ac47de5d16f26bf544a9a73b0d39a3/packages/openai/src/responses/openai-responses-language-model.ts>
+                    Some("mcp_approval_request") => {
+                        let item_id = item.get("id").and_then(|i| i.as_str());
+                        let approval_id = item
+                            .get("approval_request_id")
                             .and_then(|i| i.as_str())
+                            .or(item_id)
                             .unwrap_or_default()
-                            .to_string(),
-                        name: item
-                            .get("name")
-                            .and_then(|n| n.as_str())
-                            .unwrap_or_default()
-                            .to_string(),
-                        arguments: item
-                            .get(
-                                if item.get("type").and_then(serde_json::Value::as_str)
-                                    == Some("custom_tool_call")
-                                {
-                                    "input"
+                            .to_string();
+                        let mut meta = ProviderMetadata::new();
+                        for key in ["server_label", "name", "arguments"] {
+                            if let Some(v) = item.get(key) {
+                                // Store under the camelCase form the AI SDK uses for
+                                // the OpenAI namespace (`serverLabel`).
+                                let meta_key = if key == "server_label" {
+                                    "serverLabel"
                                 } else {
-                                    "arguments"
-                                },
-                            )
-                            .and_then(|a| a.as_str())
-                            .unwrap_or_default()
-                            .to_string(),
-                        // A `function_call` output item is a client tool call.
-                        provider_executed: false,
-                        dynamic: false,
-                        provider_metadata: tool_metadata_with_lifecycle(item)?,
-                    });
-                }
-                Some("tool_search_call" | "tool_search_output") => {
-                    if item["type"] == "tool_search_output" && item["execution"] != "server" {
-                        return Err(invalid_responses_tool(
-                            "client discovery output is not provider output",
-                        ));
-                    }
-                    content.push(search_content(item)?);
-                }
-                // OpenAI Responses built-in (server-side) tools surface as their
-                // own output-item types rather than `function_call`. The SDK
-                // exposes each as a provider-executed tool call keyed by item
-                // `id`, with a synthetic tool name and the call's distinguishing
-                // input, matching the AI SDK reference mapping. These must be
-                // marked `provider_executed` so they are not re-sent as client
-                // `function_call` items on a later turn. `image_generation_call`
-                // and `computer_call` join the no-echoed-input group: the AI SDK
-                // emits an empty input for both (`'{}'` and `''` respectively)
-                // and surfaces their payload only via a *separate* tool-result
-                // (the generated image / the computer-use status). The flat
-                // `ToolCall` cannot carry that result, so — exactly as for
-                // `web_search_call`/`file_search_call` — only the call itself is
-                // modeled here; it round-trips via `render_output_items`, which
-                // re-emits `<name>_call` keyed by `id`.
-                // <https://github.com/vercel/ai/blob/8e650ab809ac47de5d16f26bf544a9a73b0d39a3/packages/openai/src/responses/openai-responses-language-model.ts>
-                Some(
-                    server_tool @ ("web_search_call"
-                    | "file_search_call"
-                    | "image_generation_call"
-                    | "computer_call"),
-                ) => {
-                    content.push(Content::ToolCall {
-                        id: item
-                            .get("id")
-                            .and_then(|i| i.as_str())
-                            .unwrap_or_default()
-                            .to_string(),
-                        name: server_tool.trim_end_matches("_call").to_string(),
-                        // The Responses API does not echo these tools' query
-                        // arguments on the output item, so the SDK reference
-                        // emits an empty input object.
-                        arguments: "{}".to_string(),
-                        provider_executed: true,
-                        // OpenAI's built-in server tools are not runtime MCP tools.
-                        dynamic: false,
-                        provider_metadata: ProviderMetadata::new(),
-                    });
-                }
-                Some("code_interpreter_call") => {
-                    // `code_interpreter_call` does carry its `code` and
-                    // `container_id`; preserve them as the call input (matching
-                    // the AI SDK `{ code, containerId }` shape).
-                    let mut input = serde_json::Map::new();
-                    if let Some(code) = item.get("code").and_then(|c| c.as_str()) {
-                        input.insert("code".into(), code.into());
-                    }
-                    if let Some(container) = item.get("container_id").and_then(|c| c.as_str()) {
-                        input.insert("containerId".into(), container.into());
-                    }
-                    content.push(Content::ToolCall {
-                        id: item
-                            .get("id")
-                            .and_then(|i| i.as_str())
-                            .unwrap_or_default()
-                            .to_string(),
-                        name: "code_interpreter".to_string(),
-                        arguments: serde_json::Value::Object(input).to_string(),
-                        provider_executed: true,
-                        // `code_interpreter` is a built-in server tool, not MCP.
-                        dynamic: false,
-                        provider_metadata: ProviderMetadata::new(),
-                    });
-                }
-                // OpenAI Responses `mcp_approval_request {id, server_label, name,
-                // arguments, approval_request_id?}` — a provider-executed MCP tool
-                // call paused for human approval. It becomes a
-                // `Content::ToolApprovalRequest`. The MCP server identity
-                // (`server_label` / `name` / `arguments`) has no slot on the flat
-                // content shape, so it rides in `provider_metadata["openai"]` to
-                // reproduce the exact item on render.
-                //
-                // The wire carries TWO ids that can differ: the item `id` and the
-                // optional `approval_request_id` (the correlation key the later
-                // `mcp_approval_response.approval_request_id` and any `mcp_call`
-                // reference). `approval_id` takes the correlation key —
-                // `approval_request_id`, falling back to `id` — matching the AI SDK
-                // reference (`approval_request_id ?? id`). When the item ALSO had a
-                // distinct `id`, that raw item id would otherwise be lost on a
-                // same-protocol round-trip (render keys the item by `approval_id`),
-                // so it is preserved under `provider_metadata["openai"]["itemId"]`
-                // — the same key the AI SDK uses for the OpenAI item id — and
-                // restored on render. `tool_call_id` is synthesized from
-                // `approval_id` (the wire carries no separate tool-call id),
-                // mirroring the AI SDK reference which generates a fresh id here.
-                // <https://platform.openai.com/docs/api-reference/responses/object>
-                // <https://github.com/vercel/ai/blob/8e650ab809ac47de5d16f26bf544a9a73b0d39a3/packages/openai/src/responses/openai-responses-language-model.ts>
-                Some("mcp_approval_request") => {
-                    let item_id = item.get("id").and_then(|i| i.as_str());
-                    let approval_id = item
-                        .get("approval_request_id")
-                        .and_then(|i| i.as_str())
-                        .or(item_id)
-                        .unwrap_or_default()
-                        .to_string();
-                    let mut meta = ProviderMetadata::new();
-                    for key in ["server_label", "name", "arguments"] {
-                        if let Some(v) = item.get(key) {
-                            // Store under the camelCase form the AI SDK uses for
-                            // the OpenAI namespace (`serverLabel`).
-                            let meta_key = if key == "server_label" {
-                                "serverLabel"
-                            } else {
-                                key
-                            };
+                                    key
+                                };
+                                set_provider_metadata(
+                                    &mut meta,
+                                    PROVIDER_ID_OPENAI,
+                                    meta_key,
+                                    v.clone(),
+                                );
+                            }
+                        }
+                        // Preserve the raw item `id` only when it differs from the
+                        // chosen `approval_id`, so it round-trips without bloating the
+                        // common case (where the two coincide and `id` is recoverable).
+                        if let Some(id) = item_id
+                            && id != approval_id
+                        {
                             set_provider_metadata(
                                 &mut meta,
                                 PROVIDER_ID_OPENAI,
-                                meta_key,
-                                v.clone(),
+                                "itemId",
+                                serde_json::Value::String(id.to_string()),
                             );
                         }
+                        content.push(Content::ToolApprovalRequest {
+                            tool_call_id: synthesize_approval_tool_call_id(&approval_id),
+                            approval_id,
+                            provider_metadata: meta,
+                        });
                     }
-                    // Preserve the raw item `id` only when it differs from the
-                    // chosen `approval_id`, so it round-trips without bloating the
-                    // common case (where the two coincide and `id` is recoverable).
-                    if let Some(id) = item_id
-                        && id != approval_id
-                    {
-                        set_provider_metadata(
-                            &mut meta,
-                            PROVIDER_ID_OPENAI,
-                            "itemId",
-                            serde_json::Value::String(id.to_string()),
-                        );
+                    // `mcp_call` — a provider-executed remote MCP tool call whose
+                    // *result* is carried **inline** on the same item
+                    // (`{ server_label, name, arguments, output?, error? }`). It is
+                    // lowered (mirroring the AI SDK reference) to a `dynamic`,
+                    // provider-executed `ToolCall` PLUS a paired `ToolResult` whose
+                    // body is the MCP-specific `{ type: 'call', serverLabel, name,
+                    // arguments, output?, error? }` structure. `render_output_items`
+                    // recombines the two back into a single `mcp_call` item, so the
+                    // inline result round-trips same-protocol exactly.
+                    // <https://github.com/vercel/ai/blob/8e650ab809ac47de5d16f26bf544a9a73b0d39a3/packages/openai/src/responses/openai-responses-language-model.ts>
+                    Some("mcp_call") => content.extend(parse_mcp_call(item)),
+                    // `mcp_list_tools` — the catalogue of tools a remote MCP server
+                    // advertised. The AI SDK reference skips it (it is neither a call
+                    // nor a result the model acts on), and so does bitrouter; there is
+                    // no canonical content part for a tool catalogue.
+                    // <https://github.com/vercel/ai/blob/8e650ab809ac47de5d16f26bf544a9a73b0d39a3/packages/openai/src/responses/openai-responses-language-model.ts>
+                    Some("mcp_list_tools") => {}
+                    // `local_shell_call` — a *client*-executed shell tool call (the AI
+                    // SDK leaves `providerExecuted` unset and keys it by `call_id`),
+                    // carrying an `action` payload. It maps to an ordinary client
+                    // `ToolCall` named `local_shell` whose input is `{action}` (the
+                    // wire action preserved verbatim); `render_output_items`
+                    // reconstructs the `local_shell_call` item from the same name, so
+                    // the call round-trips same-protocol. The item `id` (distinct from
+                    // `call_id`) rides in `provider_metadata["openai"]["itemId"]`.
+                    //
+                    // Residual gap: the paired `local_shell_call_output` is a
+                    // *client*-supplied result on a follow-up **request**. bitrouter's
+                    // `ToolResult` does not carry the tool name on the Responses wire
+                    // (which keys results purely by `call_id`), so the request render
+                    // cannot distinguish a `local_shell` result from an ordinary
+                    // `function_call_output`; the output therefore degrades to
+                    // `function_call_output` rather than `local_shell_call_output`.
+                    // <https://github.com/vercel/ai/blob/8e650ab809ac47de5d16f26bf544a9a73b0d39a3/packages/openai/src/tool/local-shell.ts>
+                    Some("local_shell_call") => {
+                        let call_id = item
+                            .get("call_id")
+                            .and_then(|i| i.as_str())
+                            .unwrap_or_default()
+                            .to_string();
+                        let action = item.get("action").cloned().unwrap_or(serde_json::json!({}));
+                        let mut meta = ProviderMetadata::new();
+                        if let Some(id) = item.get("id").and_then(|i| i.as_str()) {
+                            set_provider_metadata(
+                                &mut meta,
+                                PROVIDER_ID_OPENAI,
+                                RESPONSES_ITEM_ID,
+                                serde_json::Value::String(id.to_string()),
+                            );
+                        }
+                        content.push(Content::ToolCall {
+                            id: call_id,
+                            name: RESPONSES_LOCAL_SHELL_TOOL.to_string(),
+                            arguments: serde_json::json!({ "action": action }).to_string(),
+                            // A `local_shell_call` is a client tool call (the client
+                            // runs the shell), not a provider-executed or MCP call.
+                            provider_executed: false,
+                            dynamic: false,
+                            provider_metadata: meta,
+                        });
                     }
-                    content.push(Content::ToolApprovalRequest {
-                        tool_call_id: synthesize_approval_tool_call_id(&approval_id),
-                        approval_id,
-                        provider_metadata: meta,
-                    });
+                    // Any other unknown item type is skipped for forward
+                    // compatibility on the output side, rather
+                    // than failing the whole response.
+                    _ => {}
                 }
-                // `mcp_call` — a provider-executed remote MCP tool call whose
-                // *result* is carried **inline** on the same item
-                // (`{ server_label, name, arguments, output?, error? }`). It is
-                // lowered (mirroring the AI SDK reference) to a `dynamic`,
-                // provider-executed `ToolCall` PLUS a paired `ToolResult` whose
-                // body is the MCP-specific `{ type: 'call', serverLabel, name,
-                // arguments, output?, error? }` structure. `render_output_items`
-                // recombines the two back into a single `mcp_call` item, so the
-                // inline result round-trips same-protocol exactly.
-                // <https://github.com/vercel/ai/blob/8e650ab809ac47de5d16f26bf544a9a73b0d39a3/packages/openai/src/responses/openai-responses-language-model.ts>
-                Some("mcp_call") => content.extend(parse_mcp_call(item)),
-                // `mcp_list_tools` — the catalogue of tools a remote MCP server
-                // advertised. The AI SDK reference skips it (it is neither a call
-                // nor a result the model acts on), and so does bitrouter; there is
-                // no canonical content part for a tool catalogue.
-                // <https://github.com/vercel/ai/blob/8e650ab809ac47de5d16f26bf544a9a73b0d39a3/packages/openai/src/responses/openai-responses-language-model.ts>
-                Some("mcp_list_tools") => {}
-                // `local_shell_call` — a *client*-executed shell tool call (the AI
-                // SDK leaves `providerExecuted` unset and keys it by `call_id`),
-                // carrying an `action` payload. It maps to an ordinary client
-                // `ToolCall` named `local_shell` whose input is `{action}` (the
-                // wire action preserved verbatim); `render_output_items`
-                // reconstructs the `local_shell_call` item from the same name, so
-                // the call round-trips same-protocol. The item `id` (distinct from
-                // `call_id`) rides in `provider_metadata["openai"]["itemId"]`.
-                //
-                // Residual gap: the paired `local_shell_call_output` is a
-                // *client*-supplied result on a follow-up **request**. bitrouter's
-                // `ToolResult` does not carry the tool name on the Responses wire
-                // (which keys results purely by `call_id`), so the request render
-                // cannot distinguish a `local_shell` result from an ordinary
-                // `function_call_output`; the output therefore degrades to
-                // `function_call_output` rather than `local_shell_call_output`.
-                // <https://github.com/vercel/ai/blob/8e650ab809ac47de5d16f26bf544a9a73b0d39a3/packages/openai/src/tool/local-shell.ts>
-                Some("local_shell_call") => {
-                    let call_id = item
-                        .get("call_id")
-                        .and_then(|i| i.as_str())
-                        .unwrap_or_default()
-                        .to_string();
-                    let action = item.get("action").cloned().unwrap_or(serde_json::json!({}));
-                    let mut meta = ProviderMetadata::new();
-                    if let Some(id) = item.get("id").and_then(|i| i.as_str()) {
-                        set_provider_metadata(
-                            &mut meta,
-                            PROVIDER_ID_OPENAI,
-                            RESPONSES_ITEM_ID,
-                            serde_json::Value::String(id.to_string()),
-                        );
-                    }
-                    content.push(Content::ToolCall {
-                        id: call_id,
-                        name: RESPONSES_LOCAL_SHELL_TOOL.to_string(),
-                        arguments: serde_json::json!({ "action": action }).to_string(),
-                        // A `local_shell_call` is a client tool call (the client
-                        // runs the shell), not a provider-executed or MCP call.
-                        provider_executed: false,
-                        dynamic: false,
-                        provider_metadata: meta,
-                    });
-                }
-                // Any other unknown item type is skipped for forward
-                // compatibility on the output side, rather
-                // than failing the whole response.
-                _ => {}
             }
+            let finish_reason = terminal_finish(&body);
+            // Responses: top-level `id` (`resp_...`).
+            // <https://platform.openai.com/docs/api-reference/responses/object>
+            let response_id = body
+                .get("id")
+                .and_then(|v| v.as_str())
+                .map(|s| s.to_string());
+            let mut provider_metadata = ProviderMetadata::new();
+            if body["status"] == "incomplete" {
+                set_provider_metadata(
+                    &mut provider_metadata,
+                    PROVIDER_ID_OPENAI,
+                    "incompleteFinish",
+                    serde_json::json!(if finish_reason == Some(FinishReason::ContentFilter) {
+                        "content_filter"
+                    } else {
+                        "length"
+                    }),
+                );
+            }
+            let details = extensions::incomplete_details(&body)?;
+            if let Some(details) = details {
+                set_provider_metadata(
+                    &mut provider_metadata,
+                    PROVIDER_ID_OPENAI,
+                    "incompleteDetails",
+                    details,
+                );
+            }
+            Ok(GenerateResult {
+                content,
+                usage: None,
+                finish_reason,
+                response_id,
+                stop_details: None,
+                provider_metadata,
+            })
+        };
+        match project() {
+            Ok(mut result) => {
+                result.usage = usage;
+                Ok(result)
+            }
+            Err(error) => Err(crate::response::with_observed_usage(
+                error,
+                usage.map(Box::new),
+            )),
         }
-        let finish_reason = terminal_finish(&body);
-        let usage = checked_usage(body.get("usage"))?;
-        // Responses: top-level `id` (`resp_...`).
-        // <https://platform.openai.com/docs/api-reference/responses/object>
-        let response_id = body
-            .get("id")
-            .and_then(|v| v.as_str())
-            .map(|s| s.to_string());
-        Ok(GenerateResult {
-            content,
-            usage,
-            finish_reason,
-            response_id,
-            stop_details: None,
-            // The Responses object carries no result-level field that lacks a
-            // dedicated canonical slot (no `system_fingerprint`, unlike Chat
-            // Completions), so result-level provider metadata is empty here.
-            provider_metadata: ProviderMetadata::new(),
-        })
     }
 
     fn stream_decoder(&self) -> Box<dyn StreamDecoder> {
@@ -3666,6 +3779,14 @@ fn render_message_items(m: &Message, replay: &ReasoningReplay) -> Result<Vec<ser
             continue;
         }
         match c {
+            Content::ResponsesItem { item } => {
+                extensions::validate(item, false)?;
+                if !text_parts.is_empty() {
+                    items.push(serde_json::json!({"type":"message","role":role_str(m.role),
+                        "content":std::mem::take(&mut text_parts)}));
+                }
+                items.push(item.clone());
+            }
             Content::Text { text, .. } => {
                 let kind = if m.role == Role::Assistant {
                     "output_text"
@@ -4136,6 +4257,11 @@ fn render_output_items(result: &GenerateResult) -> Result<Vec<serde_json::Value>
             continue;
         }
         match c {
+            Content::ResponsesItem { item } => {
+                extensions::validate(item, true)?;
+                flush_output_text(&mut items, &mut text, &mut annotations);
+                items.push(item.clone());
+            }
             Content::Text { text: fragment, .. } => text.push_str(fragment),
             Content::Source { source, .. } => annotations.push(render_source_annotation(source)),
             Content::Reasoning {
@@ -4314,6 +4440,7 @@ fn render_output_items(result: &GenerateResult) -> Result<Vec<serde_json::Value>
         }
     }
     flush_output_text(&mut items, &mut text, &mut annotations);
+    extensions::validate_output(&items)?;
     Ok(items)
 }
 
@@ -4398,6 +4525,7 @@ fn parse_usage_retains_provider_payload_and_origin() {
 /// events map back to the canonical tool-call id (#434).
 #[derive(Default)]
 struct ResponsesStreamDecoder {
+    extensions: extensions::StreamItems,
     tool_items: HashMap<String, NativeToolItem>,
     server_search_items: HashMap<String, NativeServerSearch>,
     open_text_items: HashSet<String>,
@@ -4792,7 +4920,10 @@ impl StreamDecoder for ResponsesStreamDecoder {
         }
         let json: serde_json::Value = match serde_json::from_str(data) {
             Ok(v) => v,
-            Err(_) => return Ok(Vec::new()),
+            Err(_) => {
+                self.extensions.unrepresented()?;
+                return Ok(Vec::new());
+            }
         };
         // When an explicit Responses `event:` name is present it must agree
         // with the JSON `type`. `message` is the SSE default used when the
@@ -4810,6 +4941,27 @@ impl StreamDecoder for ResponsesStreamDecoder {
             });
         }
         let event_type = body_type.or(explicit_event).unwrap_or_default();
+        self.extensions.observe_event(event_type, &json)?;
+        if self.extensions.pending()
+            && (event_type == "response.output_item.added"
+                || (event_type == "response.output_item.done"
+                    && !json["item"]["type"]
+                        .as_str()
+                        .is_some_and(extensions::is_item))
+                || [
+                    "response.output_text.",
+                    "response.reasoning",
+                    "response.content_part.",
+                    "response.function_call_arguments.",
+                    "response.custom_tool_call_input.",
+                ]
+                .iter()
+                .any(|prefix| event_type.starts_with(prefix)))
+        {
+            return Err(invalid_responses_tool(
+                "overlapping native extension is not representable",
+            ));
+        }
         if let Some((pending, _)) = self
             .server_search_items
             .iter()
@@ -4882,7 +5034,21 @@ impl StreamDecoder for ResponsesStreamDecoder {
                         .and_then(|t| t.as_str())
                         .unwrap_or_default();
                     let item_id = block_marker_id(item, &json);
+                    self.extensions.observe_opening(&json)?;
                     match item_type {
+                        kind if extensions::is_item(kind) => {
+                            let overlapping = !self.open_text_items.is_empty()
+                                || !self.reasoning_deltas.is_empty()
+                                || self
+                                    .tool_items
+                                    .values()
+                                    .any(|item| item.item_done.is_none())
+                                || self
+                                    .server_search_items
+                                    .values()
+                                    .any(|item| item.completed.is_none());
+                            self.extensions.added(&json, overlapping)?;
+                        }
                         // A `message` / `reasoning` item open is an explicit
                         // block boundary on this wire — surface it as a canonical
                         // start marker so a framing client encoder opens a fresh
@@ -5114,12 +5280,16 @@ impl StreamDecoder for ResponsesStreamDecoder {
             "response.output_item.done" => {
                 // Keep each item's own close boundary and validate tool snapshots.
                 if let Some(item) = json.get("item") {
+                    self.extensions.observe_completion(&json)?;
                     let item_type = item
                         .get("type")
                         .and_then(|t| t.as_str())
                         .unwrap_or_default();
                     let item_id = block_marker_id(item, &json);
                     match item_type {
+                        kind if extensions::is_item(kind) => {
+                            parts.push(self.extensions.done(&json)?);
+                        }
                         "tool_search_output" => {
                             if item["execution"] != "server" {
                                 return Err(invalid_responses_tool(
@@ -5278,8 +5448,17 @@ impl StreamDecoder for ResponsesStreamDecoder {
                 if self.usage_reported && usage.is_none() {
                     parts.push(StreamPart::UsageUnavailable);
                 }
-                self.terminal_tool_ends = self
-                    .terminal_tools(response.and_then(|r| r.get("output")))
+                let (tool_ends, incomplete_details) = self
+                    .extensions
+                    .terminal(response.and_then(|r| r.get("output")))
+                    .and_then(|()| {
+                        let details = response
+                            .map(extensions::incomplete_details)
+                            .transpose()?
+                            .flatten();
+                        self.terminal_tools(response.and_then(|r| r.get("output")))
+                            .map(|tools| (tools, details))
+                    })
                     .map_err(|error| match error {
                         ModelError::InvalidResponse {
                             message,
@@ -5294,10 +5473,12 @@ impl StreamDecoder for ResponsesStreamDecoder {
                             usage: usage.clone().map(Box::new),
                         },
                     })?;
+                self.terminal_tool_ends = tool_ends;
                 self.successful_terminal = Some(StreamPart::ResponseCompleted {
                     id,
                     source_protocol: ApiProtocol::Responses,
                     status: expected_status.to_string(),
+                    incomplete_details,
                     usage,
                     finish_reason: response.and_then(terminal_finish),
                     response_output_commitment,
@@ -5425,6 +5606,7 @@ struct ResponsesStreamEncoder {
     /// Codex CLI reconstructs the assistant turn from this array, so an
     /// empty `output` renders as a blank turn (the symptom this fixes).
     output_items: BTreeMap<u64, serde_json::Value>,
+    output_ids: HashSet<String>,
     /// Running count of `response.output_text.annotation.added` events emitted,
     /// supplying the monotonically increasing `annotation_index` each event
     /// carries.
@@ -5522,7 +5704,12 @@ impl ToolItemState {
 }
 
 impl ResponsesStreamEncoder {
-    fn emit_server_search_item(&mut self, frames: &mut Vec<SseFrame>, item: serde_json::Value) {
+    fn emit_server_search_item(
+        &mut self,
+        frames: &mut Vec<SseFrame>,
+        item: serde_json::Value,
+    ) -> Result<()> {
+        extensions::record_output_id(&mut self.output_ids, &item)?;
         self.close_reasoning_item(frames);
         self.close_text_item(frames);
         let index = self.allocate_output_index();
@@ -5537,6 +5724,7 @@ impl ResponsesStreamEncoder {
             serde_json::json!({"output_index":index,"item":item}),
         ));
         self.output_items.insert(index, item);
+        Ok(())
     }
 
     fn ev(&mut self, type_name: &str, mut data: serde_json::Value) -> SseFrame {
@@ -5599,14 +5787,26 @@ impl ResponsesStreamEncoder {
     /// Open a reasoning item: `output_item.added` (type=reasoning) +
     /// `content_part.added` (type=reasoning_text). Idempotent — closes
     /// any open message item first.
-    fn open_reasoning_item(&mut self, frames: &mut Vec<SseFrame>, native_id: Option<&str>) {
+    fn open_reasoning_item(
+        &mut self,
+        frames: &mut Vec<SseFrame>,
+        native_id: Option<&str>,
+    ) -> Result<()> {
         if self.reasoning_item.is_some() {
-            return;
+            return Ok(());
         }
-        self.close_text_item(frames);
-        let output_index = self.allocate_output_index();
         let item_id =
             native_id.map_or_else(|| format!("rs_{}", uuid::Uuid::new_v4()), str::to_owned);
+        extensions::record_id(&mut self.output_ids, &item_id)?;
+        self.begin_reasoning_item(frames, item_id);
+        Ok(())
+    }
+
+    /// Emit a pre-reserved identity; rejected openings must not mutate live
+    /// items or become part of a later failure terminal.
+    fn begin_reasoning_item(&mut self, frames: &mut Vec<SseFrame>, item_id: String) {
+        self.close_text_item(frames);
+        let output_index = self.allocate_output_index();
         frames.push(self.ev(
             "response.output_item.added",
             serde_json::json!({
@@ -5695,29 +5895,35 @@ impl ResponsesStreamEncoder {
         frames: &mut Vec<SseFrame>,
         id: &str,
         source: Option<&ApiProtocol>,
-    ) {
+    ) -> Result<()> {
+        let item_id = if source == Some(&ApiProtocol::Responses) {
+            id.to_owned()
+        } else {
+            format!("rs_{}", uuid::Uuid::new_v4())
+        };
+        extensions::record_id(&mut self.output_ids, &item_id)?;
         self.close_reasoning_item(frames);
         self.reasoning_source = source.cloned();
-        self.open_reasoning_item(
-            frames,
-            if source == Some(&ApiProtocol::Responses) {
-                Some(id)
-            } else {
-                None
-            },
-        );
+        self.begin_reasoning_item(frames, item_id);
+        Ok(())
     }
 
     /// Open a message item: `output_item.added` (type=message) +
     /// `content_part.added` (type=output_text). Idempotent — closes any
     /// open reasoning item first.
-    fn open_text_item(&mut self, frames: &mut Vec<SseFrame>) {
+    fn open_text_item(&mut self, frames: &mut Vec<SseFrame>) -> Result<()> {
         if self.text_item.is_some() {
-            return;
+            return Ok(());
         }
+        let item_id = format!("msg_{}", uuid::Uuid::new_v4());
+        extensions::record_id(&mut self.output_ids, &item_id)?;
+        self.begin_text_item(frames, item_id);
+        Ok(())
+    }
+
+    fn begin_text_item(&mut self, frames: &mut Vec<SseFrame>, item_id: String) {
         self.close_reasoning_item(frames);
         let output_index = self.allocate_output_index();
-        let item_id = format!("msg_{}", uuid::Uuid::new_v4());
         frames.push(self.ev(
             "response.output_item.added",
             serde_json::json!({
@@ -5804,9 +6010,12 @@ impl ResponsesStreamEncoder {
     /// (the merged-block fix on this wire). Closing the prior item before
     /// reopening also closes any open reasoning item.
     /// <https://platform.openai.com/docs/api-reference/responses-streaming>
-    fn open_fresh_text_item(&mut self, frames: &mut Vec<SseFrame>) {
+    fn open_fresh_text_item(&mut self, frames: &mut Vec<SseFrame>) -> Result<()> {
+        let item_id = format!("msg_{}", uuid::Uuid::new_v4());
+        extensions::record_id(&mut self.output_ids, &item_id)?;
         self.close_text_item(frames);
-        self.open_text_item(frames);
+        self.begin_text_item(frames, item_id);
+        Ok(())
     }
 
     /// Open a client tool item, preserving its type and namespace.
@@ -5825,14 +6034,15 @@ impl ResponsesStreamEncoder {
         }
         let starting_arguments = if search_call(metadata) { arguments } else { "" };
         let mut item = validated_client_call_item(call_id, name, starting_arguments, metadata)?;
-        self.close_reasoning_item(frames);
-        self.close_text_item(frames);
-        let output_index = self.allocate_output_index();
         let item_id = provider_namespace(metadata, PROVIDER_ID_OPENAI)
             .and_then(|fields| fields.get("itemId"))
             .and_then(serde_json::Value::as_str)
             .map(str::to_owned)
             .unwrap_or_else(|| format!("fc_{}", uuid::Uuid::new_v4()));
+        extensions::record_id(&mut self.output_ids, &item_id)?;
+        self.close_reasoning_item(frames);
+        self.close_text_item(frames);
+        let output_index = self.allocate_output_index();
         item["id"] = item_id.clone().into();
         item["status"] = "in_progress".into();
         frames.push(self.ev(
@@ -5965,7 +6175,7 @@ impl ResponsesStreamEncoder {
         status: &str,
         response_id: &str,
         usage: Option<Usage>,
-        incomplete_reason: Option<&str>,
+        incomplete_details: Option<serde_json::Value>,
         error: Option<serde_json::Value>,
     ) {
         self.finish_reasoning_item(frames, status == "completed");
@@ -5992,11 +6202,13 @@ impl ResponsesStreamEncoder {
             // #454-5: numeric, never null; absent stays absent.
             response["usage"] = render_responses_usage(&u);
         }
-        if let Some(reason) = incomplete_reason {
-            response["incomplete_details"] = serde_json::json!({"reason": reason});
-        }
         if let Some(error) = error {
             response["error"] = error;
+        }
+        if let Some(details) =
+            incomplete_details.filter(|details| status == "incomplete" || details.is_null())
+        {
+            response["incomplete_details"] = details;
         }
         frames.push(self.ev(event_name, serde_json::json!({ "response": response })));
     }
@@ -6026,6 +6238,27 @@ impl StreamEncoder for ResponsesStreamEncoder {
         let mut frames = Vec::new();
         self.ensure_created(&mut frames)?;
         match part {
+            StreamPart::ResponsesItem { item } => {
+                extensions::validate(item, true)?;
+                if !self.tool_items.is_empty() || self.pending_mcp_call.is_some() {
+                    return Err(invalid_responses_tool(
+                        "native extension overlaps an open tool",
+                    ));
+                }
+                extensions::record_output_id(&mut self.output_ids, item)?;
+                self.close_reasoning_item(&mut frames);
+                self.close_text_item(&mut frames);
+                let index = self.allocate_output_index();
+                frames.push(self.ev(
+                    "response.output_item.added",
+                    serde_json::json!({"output_index":index,"item":item}),
+                ));
+                frames.push(self.ev(
+                    "response.output_item.done",
+                    serde_json::json!({"output_index":index,"item":item}),
+                ));
+                self.output_items.insert(index, item.clone());
+            }
             StreamPart::File { .. } => {
                 // Responses streaming surfaces generated files on the
                 // non-streaming path; no inline file-output delta is emitted here.
@@ -6034,13 +6267,13 @@ impl StreamEncoder for ResponsesStreamEncoder {
                 // Explicit block boundary from a block-framed upstream — open a
                 // *fresh* message item so two distinct upstream text blocks
                 // re-encode as two `output_item.added`s, not one merged block.
-                self.open_fresh_text_item(&mut frames);
+                self.open_fresh_text_item(&mut frames)?;
             }
             StreamPart::ReasoningStart {
                 id,
                 source_protocol,
             } => {
-                self.open_fresh_reasoning_item(&mut frames, id, source_protocol.as_ref());
+                self.open_fresh_reasoning_item(&mut frames, id, source_protocol.as_ref())?;
             }
             StreamPart::TextEnd { .. } => {
                 // Close the message item the matching start opened, emitting its
@@ -6083,8 +6316,11 @@ impl StreamEncoder for ResponsesStreamEncoder {
             StreamPart::TextDelta { text } => {
                 // `open_text_item` closes any open reasoning / tool item
                 // first — items never interleave their deltas.
-                self.open_text_item(&mut frames);
-                let state = self.text_item.as_mut().expect("text item just opened");
+                self.open_text_item(&mut frames)?;
+                let state = self
+                    .text_item
+                    .as_mut()
+                    .ok_or_else(|| invalid_responses_tool("text item was not opened"))?;
                 state.accumulated_text.push_str(text);
                 let (item_id, output_index) = (state.item_id.clone(), state.output_index);
                 frames.push(self.ev(
@@ -6098,7 +6334,7 @@ impl StreamEncoder for ResponsesStreamEncoder {
                 ));
             }
             StreamPart::ReasoningDelta { text, source_kind } => {
-                self.open_reasoning_item(&mut frames, None);
+                self.open_reasoning_item(&mut frames, None)?;
                 let summary = *source_kind == Some(ReasoningTextKind::Summary);
                 let state =
                     self.reasoning_item
@@ -6209,7 +6445,7 @@ impl StreamEncoder for ResponsesStreamEncoder {
                     };
                     let item = render_search_projection(&content)?
                         .ok_or_else(|| invalid_responses_tool("invalid server search semantics"))?;
-                    self.emit_server_search_item(&mut frames, item);
+                    self.emit_server_search_item(&mut frames, item)?;
                     return Ok(frames);
                 }
                 self.pending_mcp_call = Some(PendingMcpCall {
@@ -6243,9 +6479,11 @@ impl StreamEncoder for ResponsesStreamEncoder {
                     };
                     let item = render_search_projection(&content)?
                         .ok_or_else(|| invalid_responses_tool("invalid server search semantics"))?;
-                    self.emit_server_search_item(&mut frames, item);
+                    self.emit_server_search_item(&mut frames, item)?;
                     return Ok(frames);
                 }
+                let item_id = format!("mcp_{}", uuid::Uuid::new_v4());
+                extensions::record_id(&mut self.output_ids, &item_id)?;
                 self.close_reasoning_item(&mut frames);
                 self.close_text_item(&mut frames);
                 let pending = self.pending_mcp_call.take();
@@ -6258,7 +6496,6 @@ impl StreamEncoder for ResponsesStreamEncoder {
                 let server_label = pending.as_ref().and_then(|p| p.server_name.clone());
                 let (out_str, err) = mcp_call_output(output);
                 let output_index = self.allocate_output_index();
-                let item_id = format!("mcp_{}", uuid::Uuid::new_v4());
                 let mut item = serde_json::json!({
                     "type": "mcp_call",
                     "id": item_id,
@@ -6291,7 +6528,7 @@ impl StreamEncoder for ResponsesStreamEncoder {
                 // referencing that item. This mirrors the decode arm above and
                 // the non-streaming `render_responses_annotations`.
                 // <https://platform.openai.com/docs/api-reference/responses-streaming/response/output_text/annotation_added>
-                self.open_text_item(&mut frames);
+                self.open_text_item(&mut frames)?;
                 if let Some(state) = self.text_item.as_ref() {
                     let (item_id, output_index) = (state.item_id.clone(), state.output_index);
                     let annotation_index = self.annotation_index;
@@ -6333,14 +6570,16 @@ impl StreamEncoder for ResponsesStreamEncoder {
                     status,
                     &response_id,
                     usage,
-                    incomplete_reason,
+                    incomplete_reason.map(|reason| serde_json::json!({"reason":reason})),
                     None,
                 );
             }
             StreamPart::ResponseCompleted {
                 status,
                 usage,
+                incomplete_details,
                 finish_reason,
+                source_protocol,
                 ..
             } => {
                 let (_, incomplete_reason) = terminal_fields(finish_reason.as_ref());
@@ -6350,14 +6589,23 @@ impl StreamEncoder for ResponsesStreamEncoder {
                 } else {
                     usage.clone().or_else(|| self.pending_usage.take())
                 };
-                self.emit_terminal(
-                    &mut frames,
-                    status,
-                    &response_id,
-                    usage,
-                    incomplete_reason,
-                    None,
-                );
+                if let Some(details) = incomplete_details {
+                    extensions::validate_incomplete_details(details)?;
+                }
+                let details = incomplete_details
+                    .as_ref()
+                    .filter(|details| {
+                        extensions::details_match_finish(details, finish_reason.as_ref())
+                    })
+                    .cloned()
+                    .or_else(|| {
+                        (*source_protocol != ApiProtocol::Responses || incomplete_details.is_some())
+                            .then(|| {
+                                incomplete_reason.map(|reason| serde_json::json!({"reason":reason}))
+                            })
+                            .flatten()
+                    });
+                self.emit_terminal(&mut frames, status, &response_id, usage, details, None);
             }
         }
         Ok(frames)
