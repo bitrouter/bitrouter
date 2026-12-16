@@ -4,6 +4,18 @@
 
 Read [the repository rules](specs/repository/README.md), review the staged diff against them and run `bun run test:repository`. See [DEVELOPMENT.md](DEVELOPMENT.md) for the architecture.
 
+## Keep the existing Cargo packages
+
+**Do not add a crate**, including private helpers and standalone test packages.
+BitRouter is application-first. Each extra package expands the build and test
+matrix, and public APIs commit us to downstream compatibility. Use a module
+in the owning package or a feature for optional dependencies.
+
+Never expand the inventory, relax its tests or bypass the check to finish a task.
+If a package boundary is essential, explain why existing owners cannot serve
+the consumer and follow the [exception process](specs/repository/README.md#cargo-packages).
+An implementation request alone does not authorize changing this rule.
+
 ## Before merging a spec PR
 
 Check the PR diff for files added, edited, deleted or moved into, within or out of `specs/`. **An agent may merge such a PR, enable auto-merge or queue it for merging only when a human user explicitly authorizes merging that PR.** Without that authorization, leave it open. Apply this rule even if the `spec-change` label is missing or CI has passed. Permission to implement changes or open the PR covers those actions only.

@@ -11,7 +11,7 @@ The public types in [`bitrouter-ai::policy`](../../../crates/bitrouter-ai/src/po
 and the generated [schema](policy.schema.json) describe the wire fields. The
 service additionally validates references and execution semantics. Schema
 acceptance alone does not authorize or qualify a policy for execution.
-Regenerate the schema with `cargo run -p bitrouter-ai --features schema
+Regenerate the schema with `cargo run -p bitrouter-ai --features contracts,schema
 --example policy_schema`; the contract test checks the committed output.
 
 ## Identity and compatibility

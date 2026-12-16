@@ -14,6 +14,12 @@ Read the [repository rules](specs/repository/README.md), review the staged diff 
 - Read the workspace architecture guide in [workspace architecture](DEVELOPMENT.md)
 - Check existing issues and pull requests before opening a new one
 
+Keep changes in an existing Cargo package. New crates increase CI and release
+work and can turn internal code into a public API we must support. Use modules
+for organization and features for optional dependencies. If you need an
+exception, follow the [package policy](specs/repository/README.md#cargo-packages)
+before implementing it. A feature PR cannot grant its own exception.
+
 ## Reporting Bugs
 
 Please use the bug report issue template so the title starts with `[BUG]`.
@@ -98,7 +104,7 @@ For an already-supported public generation wire (Chat Completions, Responses or 
 An additional wire or transport requires a gateway implementation change.
 Gateway adapter registration and executor assembly are private application
 interfaces; the public embedding API registers request checks. The
-[public protocol codecs](crates/bitrouter-protocol/README.md) can be reused
+[public protocol conversion](crates/bitrouter-ai/README.md#embedded-conversion) can be reused
 independently without registering a new gateway wire. See
 [workspace architecture](DEVELOPMENT.md) for ownership.
 

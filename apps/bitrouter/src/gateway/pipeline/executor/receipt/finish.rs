@@ -4,8 +4,8 @@
 //! facts those adapters intentionally collapse (the Responses incomplete
 //! reason and client tool calls) are read here directly.
 
+use bitrouter_ai::conversion::protocol::{chat_completions, messages};
 use bitrouter_ai::{executions::FinishReason as Finish, types::FinishReason};
-use bitrouter_protocol::protocol::{chat_completions, messages};
 use serde_json::Value;
 
 /// An unspecified canonical reason is unobserved, never a closed value.
@@ -67,7 +67,7 @@ pub(super) fn responses(response: &Value) -> Option<Finish> {
                             matches!(
                                 item.get("type").and_then(Value::as_str),
                                 Some("function_call" | "custom_tool_call")
-                            ) || bitrouter_protocol::protocol::responses::is_client_video_call(item)
+                            ) || bitrouter_ai::conversion::protocol::responses::is_client_video_call(item)
                         })
                     });
                 if tool_calls {

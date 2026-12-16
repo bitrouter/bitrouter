@@ -5,11 +5,11 @@ use super::conversion::{adapters, prompt, refusal};
 use crate::gateway::model::protocol::messages::MessagesAdapter;
 use crate::gateway::model::protocol::responses::ResponsesAdapter;
 use crate::gateway::model::protocol::{InboundAdapter, OutboundAdapter};
+use bitrouter_ai::conversion::conversion_report::{ConversionEffect, ConversionLocation};
 use bitrouter_ai::types::{
     ApiProtocol, Content, Message, ProviderMetadata, Role, Tool, ToolResultContentPart,
     ToolResultOutput,
 };
-use bitrouter_protocol::conversion_report::{ConversionEffect, ConversionLocation};
 use serde_json::json;
 type TestResult = Result<(), Box<dyn std::error::Error + Send + Sync>>;
 #[test]
@@ -202,7 +202,7 @@ fn denial_suppression_requires_a_matching_denied_approval_response() -> TestResu
     let report = refusal(&ResponsesAdapter, &source)?;
     assert_eq!(
         report.issues[0].reason,
-        bitrouter_protocol::conversion_report::ConversionReason::ApprovalDenialUnpaired
+        bitrouter_ai::conversion::conversion_report::ConversionReason::ApprovalDenialUnpaired
     );
     Ok(())
 }
@@ -229,7 +229,7 @@ fn provider_tool_arguments_cannot_be_silently_replaced_by_an_empty_object() -> T
         let report = refusal(adapter, &source)?;
         assert_eq!(
             report.issues[0].reason,
-            bitrouter_protocol::conversion_report::ConversionReason::ProviderToolArgumentsUnrepresentable
+            bitrouter_ai::conversion::conversion_report::ConversionReason::ProviderToolArgumentsUnrepresentable
         );
     }
     Ok(())
@@ -248,7 +248,7 @@ fn output_only_approval_requests_need_an_explicit_replay_representation() -> Tes
         let report = refusal(adapter.as_ref(), &source)?;
         assert_eq!(
             report.issues[0].reason,
-            bitrouter_protocol::conversion_report::ConversionReason::ApprovalUnrepresentable
+            bitrouter_ai::conversion::conversion_report::ConversionReason::ApprovalUnrepresentable
         );
     }
     Ok(())

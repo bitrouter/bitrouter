@@ -1,3 +1,5 @@
+#![cfg(feature = "contracts")]
+
 use bitrouter_ai::tenancy::{
     admission::{AdmissionMode, AdmissionProfile, AvailabilityObservation, HealthObservation},
     ordered::{

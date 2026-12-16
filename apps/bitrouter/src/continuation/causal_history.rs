@@ -52,12 +52,15 @@ fn has_complete_visible_causal_history(prompt: &Prompt) -> bool {
 
 pub(super) fn authenticated_visible_causal_prefix(
     prompt: &Prompt,
-    expected: &bitrouter_protocol::protocol::responses::CausalPrefixCommitment,
+    expected: &bitrouter_ai::conversion::protocol::responses::CausalPrefixCommitment,
 ) -> Option<usize> {
     if !has_complete_visible_causal_history(prompt) {
         return None;
     }
-    bitrouter_protocol::protocol::responses::find_unique_causal_prefix(&prompt.messages, expected)
+    bitrouter_ai::conversion::protocol::responses::find_unique_causal_prefix(
+        &prompt.messages,
+        expected,
+    )
 }
 
 #[cfg(test)]

@@ -142,7 +142,7 @@ bitrouter messages create --model "$MODEL" --input 'Hello' --max-tokens 128
 bitrouter chat completions create --model "$MODEL" --input 'Hello' --stream
 ```
 
-These commands use the shared `bitrouter-cli` library. They need no local
+These commands send requests through the HTTP SDK. They need no local
 gateway configuration, saved account credentials or daemon. For hosted inference,
 set `BITROUTER_ENDPOINT=https://api.bitrouter.ai/v1` and supply a Console API key
 through `BITROUTER_API_KEY`. Explicit `--endpoint` and `--api-key` flags remain

@@ -554,13 +554,13 @@ rules 1 and 4. That needs its own admission review.
   cover `failover` order and `balance` refusal.
 - The [pipeline tests](../../../apps/bitrouter/src/gateway/pipeline/tests.rs)
   cover cross-provider refusal and the absence of fallback.
-- [DeepSeek media and usage codec tests](../../../crates/bitrouter-protocol/tests/deepseek_media_usage.rs)
+- [DeepSeek media and usage codec tests](../../../crates/bitrouter-ai/tests/deepseek_media_usage.rs)
   cover both Chat file envelopes, target-native rendering, system visibility,
   URL/inline image detail, all three Messages image sources, Responses message
   and tool-output positions, malformed/conflicting payloads and assistant-image
   rejection. These are deterministic local tests, not live provider acceptance
   claims.
-- [Native audio codec regressions](../../../crates/bitrouter-protocol/tests/responses_audio.rs),
+- [Native audio codec regressions](../../../crates/bitrouter-ai/tests/responses_audio.rs),
   [schema checks](../../../crates/bitrouter-ai/src/protocol/schema_tests.rs) and
   [SDK HTTP/SSE checks](../../../crates/bitrouter-sdk/tests/gateway_http.rs)
   cover inline/file/PCM, malformed inputs, source exclusivity, wire/cache
@@ -571,8 +571,8 @@ rules 1 and 4. That needs its own admission review.
   and [trajectory commitments](../../../apps/bitrouter/src/trajectory/canonical.rs)
   cover positive audio capability, skipped routes, reference safety and kind/rate
   distinctions without live-provider acceptance claims.
-- [Hosted video codec regressions](../../../crates/bitrouter-protocol/tests/responses_video.rs)
-  and their [JSON/SSE/replay cases](../../../crates/bitrouter-protocol/tests/responses_video/cases.rs)
+- [Hosted video codec regressions](../../../crates/bitrouter-ai/tests/responses_video.rs)
+  and their [JSON/SSE/replay cases](../../../crates/bitrouter-ai/tests/responses_video/cases.rs)
   cover typed source/mode admission, partial/terminal-only observations,
   ordering, replay suitability, native errors, hook mutation and foreign refusal.
   [Collection tests](../../../apps/bitrouter/src/gateway/model/stream/collect/tests.rs),
@@ -581,7 +581,7 @@ rules 1 and 4. That needs its own admission review.
 - [Mixed hosted video/discovery continuation](../../../apps/bitrouter/src/tenancy/tests/execution/http_continuation/hosted_video.rs)
   verifies ordinary tenant JSON/SSE publication and resumption under the producing
   binding; typed output commitments do not grant visible-history detach.
-- [Client protocol cases](../../../crates/bitrouter-protocol/tests/responses_video/client.rs)
+- [Client protocol cases](../../../crates/bitrouter-ai/tests/responses_video/client.rs)
   cover source/mode, metadata, inline media, replay, handoff commitments and small
   transport caps. [Stored client turns](../../../apps/bitrouter/src/tenancy/tests/execution/http_continuation/client_video.rs)
   and [managed full-history turns](../../../apps/bitrouter/src/tenancy/tests/execution/receipts/named/client_video.rs)

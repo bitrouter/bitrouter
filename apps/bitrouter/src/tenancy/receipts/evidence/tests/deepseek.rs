@@ -126,7 +126,7 @@ fn deepseek_stream_snapshots_and_fixture_rates_charge_cache_reads_not_misses() -
             bitrouter_ai::tenancy::usage_evidence::Source::ChatChunk,
             &raw,
         );
-        let usage = bitrouter_protocol::protocol::chat_completions::parse_usage(&raw)
+        let usage = bitrouter_ai::conversion::protocol::chat_completions::parse_usage(&raw)
             .ok_or_else(|| anyhow::anyhow!("usage"))?;
         accumulator.observe(&StreamPart::Usage { usage });
     }

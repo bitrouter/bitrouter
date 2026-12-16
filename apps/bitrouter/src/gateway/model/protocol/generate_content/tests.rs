@@ -5,9 +5,9 @@ use crate::gateway::model::protocol::{
     chat_completions::ChatCompletionsAdapter, inbound_adapter_for, messages::MessagesAdapter,
     responses::ResponsesAdapter,
 };
+use bitrouter_ai::conversion::protocol::SseEvent;
+use bitrouter_ai::conversion::stream::SseFrame;
 use bitrouter_ai::types::{StreamPart, ToolCallBoundary};
-use bitrouter_protocol::protocol::SseEvent;
-use bitrouter_protocol::stream::SseFrame;
 
 mod fixtures;
 mod regressions;

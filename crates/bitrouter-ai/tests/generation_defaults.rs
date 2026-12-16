@@ -1,4 +1,6 @@
 //! Closed defaults and normalized identity, independent of protocol rendering.
+
+#![cfg(feature = "contracts")]
 use bitrouter_ai::tenancy::{
     generation_defaults::CanonicalGenerationDefaultsV1,
     ordered::{GenerationProtocol, OrderedCandidateSelection},

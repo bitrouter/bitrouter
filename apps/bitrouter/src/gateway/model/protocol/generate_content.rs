@@ -8,7 +8,7 @@
 //! `{functionResponse}`. Reasoning is a `part` flagged `thought: true`
 //! Signatures remain native continuity metadata, not cross-provider authority.
 
-use bitrouter_protocol::protocol::values::{
+use bitrouter_ai::conversion::protocol::values::{
     extra_value_for_protocol, extras_for_protocol, synthesize_source_id,
 };
 use serde::Deserialize;
@@ -671,7 +671,7 @@ fn render_gc_function_calling_config(tc: &ToolChoice) -> serde_json::Value {
 
 impl InboundAdapter for GenerateContentAdapter {
     fn parse_request(&self, body: serde_json::Value) -> Result<Prompt> {
-        bitrouter_protocol::wire::json(&body, 16 * 1024 * 1024).map_err(|_| {
+        bitrouter_ai::conversion::wire::json(&body, 16 * 1024 * 1024).map_err(|_| {
             ModelError::invalid_request("GenerateContent request exceeds codec bound")
         })?;
         let mut req: GenerateContentRequest = serde_json::from_value(body)
@@ -920,7 +920,7 @@ impl InboundAdapter for GenerateContentAdapter {
             && provider_namespace(&result.provider_metadata, "openai")
                 .and_then(|fields| fields.get("incompleteDetails"))
                 .is_some_and(|details|
-                    bitrouter_protocol::protocol::responses::incomplete_details_require_native_for_finish(details,result.finish_reason.as_ref()))
+                    bitrouter_ai::conversion::protocol::responses::incomplete_details_require_native_for_finish(details,result.finish_reason.as_ref()))
         {
             return Err(invalid_response(
                 "native Responses incomplete details have no GenerateContent projection",
@@ -978,7 +978,7 @@ impl OutboundAdapter for GenerateContentAdapter {
     }
 
     fn render_request(&self, prompt: &Prompt) -> Result<serde_json::Value> {
-        if bitrouter_protocol::protocol::responses::has_persistent_reasoning(prompt) {
+        if bitrouter_ai::conversion::protocol::responses::has_persistent_reasoning(prompt) {
             return Err(ModelError::invalid_request(
                 "persistent reasoning has no GenerateContent projection",
             ));
@@ -1168,7 +1168,7 @@ impl OutboundAdapter for GenerateContentAdapter {
     }
 
     fn parse_response(&self, body: Value) -> Result<GenerateResult> {
-        bitrouter_protocol::wire::json(&body, 16 * 1024 * 1024)
+        bitrouter_ai::conversion::wire::json(&body, 16 * 1024 * 1024)
             .map_err(|_| invalid_response("GenerateContent response exceeds codec bound"))?;
         let failure = |message| invalid_with_usage(&body, message);
         if !body.is_object()

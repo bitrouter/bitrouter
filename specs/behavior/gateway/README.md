@@ -220,7 +220,7 @@ own `response.custom_tool_call_input.delta` / `done` lane. Search, custom and
 function calls retain call/item relationships and chronology in terminal output;
 an incomplete or failed terminal must not claim the call completed successfully.
 No `[DONE]` sentinel is added to Responses. The
-[offline agent fixtures](../../../crates/bitrouter-protocol/tests/deepseek_agents.rs)
+[offline agent fixtures](../../../crates/bitrouter-ai/tests/deepseek_agents.rs)
 exercise these representations without live-provider claims.
 
 ## Owned tenant service
@@ -258,7 +258,7 @@ Authentication, routes and model availability are deployment-specific. Unknown
 fields and validation are governed by each protocol and its selected adapter;
 this contract does not promise that an arbitrary unknown request field is
 forwarded. The [wire DTOs](../../../crates/bitrouter-ai/src/protocol),
-[protocol codecs](../../../crates/bitrouter-protocol/src/protocol) and their
+[protocol codecs](../../../crates/bitrouter-ai/src/conversion/protocol) and their
 consuming tests define the supported conversion shapes.
 
 ## Hosted provider credentials
@@ -397,8 +397,8 @@ The [streaming tool loop](../streaming-tool-loop/README.md) exercises native ext
 
 Coverage: [terminal delivery and attachment recovery](../../../apps/bitrouter/src/gateway/pipeline/executor/executions/tests.rs),
 [explicit Chat prefix target admission and fallback](../../../apps/bitrouter/src/gateway/pipeline/tests_deepseek_prefix.rs),
-[native Chat prefix/control fidelity](../../../crates/bitrouter-protocol/tests/deepseek_chat.rs),
-[native CLI composition and execution](../../../crates/bitrouter-cli/tests/commands.rs),
+[native Chat prefix/control fidelity](../../../crates/bitrouter-ai/tests/deepseek_chat.rs),
+[native CLI execution](../../../apps/bitrouter/tests/native_cli.rs),
 [native executable calls and removed-Cloud-command rejection](../../../apps/bitrouter/tests/native_cli.rs),
 [hosted credential storage and origins](../../../apps/bitrouter/src/cloud/account/manager.rs),
 [refresh durability](../../../apps/bitrouter/src/cloud/account/manager/transaction_tests.rs)

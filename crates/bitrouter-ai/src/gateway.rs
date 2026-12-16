@@ -1,5 +1,6 @@
 //! Public HTTP gateway discovery and error contracts.
 
+#[cfg(feature = "contracts")]
 pub mod execution;
 
 use serde::{Deserialize, Serialize};

@@ -7,7 +7,7 @@
 //! SSE layer's job (a gap in this part stream), not a `StreamPart`.
 
 #[cfg(test)]
-use bitrouter_protocol::protocol::SseEvent;
+use bitrouter_ai::conversion::protocol::SseEvent;
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -60,7 +60,7 @@ fn native_responses_context(prompt: &Prompt) -> bool {
         .iter()
         .flat_map(|message| &message.content)
         .any(|content| matches!(content, Content::ResponsesItem { .. }))
-        || bitrouter_protocol::protocol::responses::has_persistent_reasoning(prompt)
+        || bitrouter_ai::conversion::protocol::responses::has_persistent_reasoning(prompt)
 }
 
 fn cumulative_usage(
@@ -662,7 +662,7 @@ mod tests {
         }
     }
 
-    struct RawMessages(Vec<bitrouter_protocol::protocol::SseEvent>);
+    struct RawMessages(Vec<bitrouter_ai::conversion::protocol::SseEvent>);
 
     #[async_trait]
     impl UpstreamStream for RawMessages {

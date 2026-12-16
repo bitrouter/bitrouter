@@ -18,7 +18,7 @@ default = ["http2"]
 http2 = ["reqwest/http2"]
 
 [dependencies]
-bitrouter-ai.workspace = true
+bitrouter-ai = { workspace = true, features = ["contracts"] }
 base64.workspace = true
 hex.workspace = true
 sha2.workspace = true

@@ -339,52 +339,23 @@ jobs:
     runs-on: ubuntu-latest
     steps:
     - uses: actions/checkout@v6
+    - uses: oven-sh/setup-bun@v2
     - uses: actions-rust-lang/setup-rust-toolchain@v1
     - name: verify SDK without HTTP/2
       run: |
-        # Check production before test dependencies can enable HTTP/2.
-        cargo check --locked -p bitrouter-sdk --no-default-features --lib
+        bun .github/scripts/ci/dependencies.ts sdk-no-http2
         cargo test --locked -p bitrouter-sdk --no-default-features --test transport_protocol
-    - name: contracts, registry and client build independently
+    - name: verify public library tests and isolated builds
       run: |
-        cargo test -p bitrouter-registry --all-features
-        cargo test -p bitrouter-ai
-        cargo test -p bitrouter-ai --all-features
-        cargo test -p bitrouter-protocol
-        cargo test -p bitrouter-protocol --all-features
-        cargo test -p bitrouter-sdk
-        cargo test -p bitrouter-sdk --all-features
-        cargo test -p bitrouter-guardrails --all-features
+        bun .github/scripts/ci/dependencies.ts library-builds
+        cargo test --locked -p bitrouter-ai --no-default-features
+        cargo test --locked -p bitrouter-ai --no-default-features --features contracts
+        cargo test --locked -p bitrouter-ai --no-default-features --features conversion
+        cargo test --locked -p bitrouter-ai -p bitrouter-sdk -p bitrouter-registry -p bitrouter-guardrails --all-features
     - name: inspect isolated production dependency closures
-      shell: bash
       run: |
-        # Successful checks above prove package membership. Inspect forward
-        # trees: an unknown inverted dependency must not count as evidence.
-        for flags in '' '--no-default-features' '--all-features'; do
-          cargo tree --locked -p bitrouter-protocol $flags -e normal,build --prefix none > protocol-tree.txt
-          if grep -Eq '^(bitrouter(-sdk|-bro|-build|-update)?|reqwest|axum(-core)?|hyper(-[^ ]*)?|tonic(-[^ ]*)?|tokio(-[^ ]*)?|async-std|smol|async-io|sea-orm(-[^ ]*)?|sqlx(-[^ ]*)?|opentelemetry[^ ]*|tracing-opentelemetry|agent-client-protocol[^ ]*|rmcp) v' protocol-tree.txt; then
-            echo '::error::Protocol codecs pulled transport, runtime or service dependencies'; exit 1
-          fi
-          cargo tree --locked -p bitrouter-ai $flags -e normal,build --prefix none > ai-tree.txt
-          if grep -Eq '^(axum|axum-core|hyper|hyper-util) v' ai-tree.txt; then
-            echo '::error::AI contracts pulled HTTP framework dependencies'; exit 1
-          fi
-          if grep -Eq '^(bitrouter(-sdk|-bro|-build|-update)?|reqwest|tokio(-[^ ]*)?|sea-orm(-[^ ]*)?|sqlx(-[^ ]*)?|opentelemetry[^ ]*|tracing-opentelemetry|agent-client-protocol[^ ]*|rmcp) v' ai-tree.txt; then
-            echo '::error::AI public contracts pulled runtime dependencies'; exit 1
-          fi
-          cargo tree --locked -p bitrouter-sdk $flags -e normal,build --prefix none > sdk-tree.txt
-          if grep -Eq '^(bitrouter(-bro|-build|-update)?|axum|sea-orm(-[^ ]*)?|sqlx(-[^ ]*)?|opentelemetry[^ ]*|tracing-opentelemetry|agent-client-protocol[^ ]*|rmcp) v' sdk-tree.txt; then
-            echo '::error::HTTP SDK pulled service, execution or UI dependencies'; exit 1
-          fi
-        done
-        cargo tree --locked -p bitrouter-guardrails --all-features -e normal,build --prefix none > guardrails-tree.txt
-        if grep -Eq '^(bitrouter(-sdk)?|axum|opentelemetry[^ ]*) v' guardrails-tree.txt; then
-          echo '::error::matcher depends on its host implementation'; exit 1
-        fi
-        cargo tree --locked -p bitrouter -e normal,build --prefix none > host-tree.txt
-        if grep -Eq '^bitrouter-guardrails v' host-tree.txt; then
-          echo '::error::default gateway links the optional matcher'; exit 1
-        fi
+        bun .github/scripts/ci/dependencies.ts libraries
+        bun .github/scripts/ci/dependencies.ts matcher
     - name: check the independent public SDK consumer
       run: |
         cargo check --locked \

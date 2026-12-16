@@ -64,7 +64,7 @@ pub(crate) fn required_capabilities(prompt: &Prompt) -> Vec<Capability> {
             _ => {}
         }
     }
-    if bitrouter_protocol::protocol::responses::has_native_video(prompt)
+    if bitrouter_ai::conversion::protocol::responses::has_native_video(prompt)
         && !caps.contains(&Capability::VideoInput)
     {
         caps.push(Capability::VideoInput);

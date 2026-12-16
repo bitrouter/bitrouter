@@ -2,7 +2,40 @@
 
 Before **every commit**, read these rules, review the staged diff and run `bun run test:repository`. The command checks the Git index, so stage new files and fixes before running it.
 
-The same rules run in the independent `repository-hygiene` job. Tracked files must respect the repository's versioned `.gitignore` patterns. Executable sources and fixtures use the project's supported runtimes and exclude standalone Python files. When a PR edits these rules, CI runs the base revision's regression tests against the candidate implementation before checking the full candidate tree. This preserves existing invariants while allowing explicitly reviewed changes to documentation ownership.
+The same rules run in the independent `repository-hygiene` job. Tracked files must respect the repository's versioned `.gitignore` patterns. Executable sources and fixtures use the project's supported runtimes and exclude standalone Python files. When a PR edits these rules, CI runs the base revision's package, layout, admission and publication regressions against the candidate checker before testing the full candidate tree, including its release workflows.
+
+## Cargo packages
+
+**Do not add a Cargo package.** BitRouter ships the gateway and BRO. We keep
+the Rust API small so application internals can evolve without creating more
+downstream compatibility obligations. Each package adds build and test work.
+Published packages also require coordinated releases and migration support.
+
+Use a module in the [owning package](../../DEVELOPMENT.md) for organization
+and a Cargo feature for optional dependencies. Keep shared types and optional
+conversion in `bitrouter-ai`, HTTP clients in `bitrouter-sdk`, and command
+parsing and execution in the application that owns the CLI.
+
+The [inventory](cargo-packages.json) identifies each maintained package by its
+manifest path and Cargo name. The [check](cargo-packages.ts) reads every
+tracked `Cargo.toml` from the candidate Git tree, including unpublished
+helpers, excluded directories and independent test workspaces. The root
+workspace stays virtual. A removal does not authorize a replacement.
+Remove a listed package's entry when retiring its manifest. Normal dependency
+updates, modules, features and targets in existing packages remain allowed.
+
+`bitrouter-guardrails` and `bitrouter-skills` stay outside the inventory while
+their responsibilities are under review. Either can be removed without an
+inventory change. Each may remain only under its existing name and path in
+the base tree. Adding it back after removal requires the normal review.
+
+Treat this as a standing architecture decision. Never expand the inventory
+or weaken the check to unblock a feature. An exception needs explicit human
+maintainer approval in a separate policy PR. Identify the consumer, explain
+why an existing module or feature cannot meet its needs, and document who
+will maintain compatibility, tests and releases. Merge that decision before
+introducing the package. Both the base and candidate inventories must allow
+the exact path and name of a new package.
 
 ## Documentation roles
 
@@ -36,13 +69,15 @@ CI checks the candidate tree and summarizes changes from the base, including rem
 
 Workspace release versions are independent from contract versions. When preparing a release, update the workspace requirements, plugin manifests, SDK consumer lockfiles, version-pinned examples and changelog together. Regenerate the configuration schema with `cargo run --locked -p dist-helper -- generate-schema`.
 
-Release PR generation synchronizes the configuration schema and the independent SDK and CLI consumer lockfiles on the release branch. Any output changing must be committed, even if the others are unchanged. These unpublished fixtures use path-only dependencies on workspace crates; their committed lockfiles pin the resolved versions, without a second manifest constraint that would reject a version bump. Refresh path dependency versions with `cargo update --manifest-path <consumer>/Cargo.toml --workspace`, retaining unrelated registry dependency versions.
+Release PR generation synchronizes the configuration schema and the independent SDK consumer lockfile on the release branch. Any output changing must be committed, even if the others are unchanged. These unpublished fixtures use path-only dependencies on workspace crates; their committed lockfiles pin the resolved versions, without a second manifest constraint that would reject a version bump. Refresh path dependency versions with `cargo update --manifest-path <consumer>/Cargo.toml --workspace`, retaining unrelated registry dependency versions.
 
 Release-plz creates the GitHub release as a draft and derives its prerelease status from SemVer. Only the tag-triggered release workflow publishes that draft, after verifying and uploading the planned public assets; a failed build must not expose an empty published release. This gate does not defer crates.io publication, which remains owned by release-plz.
 
 Use [the product CI workflow](../../.github/workflows/ci.yml) for deterministic checks. The [release PR suite](../../.github/workflows/behavior-live.yml) owns packaging and live upstream tests. Keep the repository check independent of product builds and credentials.
 
-The required release packaging job first tests both independent consumers with `--locked`. An out-of-date nested lockfile fails the release PR before merge, even when ordinary product build jobs are skipped; checks must not regenerate that lockfile to hide a mismatch.
+The required release packaging job first tests the independent SDK consumer and the native CLI executable with `--locked`. An out-of-date nested lockfile fails the release PR before merge, even when ordinary product build jobs are skipped; checks must not regenerate that lockfile to hide a mismatch.
+
+[Distribution acceptance](../../.github/workflows/distribution-acceptance.yml) also checks all targets of the independent SDK consumer with its committed lockfile and a separate target directory.
 
 PRs into `main` must be up to date and pass the checks selected for the candidate. The branch rules require repository hygiene, the product CI aggregate, the release package, build and live jobs, CodeQL, and PR metadata checks. Release jobs run on the automation app's release PRs. The Actions event policy permits `pull_request_target` only for the [title and label workflow](../../.github/workflows/pr.yml), which runs trusted code from the default branch.
 
@@ -52,4 +87,4 @@ Release packaging and standalone source archive checks must fail if Cargo exits 
 
 Project ID: `repository`
 
-Coverage: [layout rules](layout.test.ts), [change classification](admission.test.ts), [documentation independence](publication.test.ts) and [release gates](release.test.ts).
+Coverage: [Cargo package boundaries](cargo-packages.test.ts), [layout rules](layout.test.ts), [change classification](admission.test.ts), [documentation independence](publication.test.ts) and [release gates](release.test.ts).

@@ -322,7 +322,10 @@ fn public_id(bytes: &[u8], stream: bool) -> Result<String> {
         "incurred usage lost"
     );
     let id = response["id"].as_str().context("public response id")?;
-    ensure!(bitrouter_protocol::protocol::responses::decode_gateway_continuation_id(id)?.is_some());
+    ensure!(
+        bitrouter_ai::conversion::protocol::responses::decode_gateway_continuation_id(id)?
+            .is_some()
+    );
     ensure!(!String::from_utf8_lossy(bytes).contains("resp-http-private-"));
     Ok(id.into())
 }

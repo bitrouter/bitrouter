@@ -27,8 +27,7 @@ bitrouter chat completions create --model openai/gpt-5.6-sol --input 'Hello' --s
 ```
 
 Choose model IDs supported by the selected endpoint and account; example IDs
-are not an availability guarantee. These three commands use shared
-`bitrouter-cli` execution, not the gateway's saved account store. They need no
+are not an availability guarantee. These commands use the HTTP SDK with explicit endpoint and credential selection. They need no
 local daemon, YAML configuration or account state. Explicit `--endpoint` and
 `--api-key` flags still take precedence over `BITROUTER_ENDPOINT` and
 `BITROUTER_API_KEY`; prefer the environment for the key. See

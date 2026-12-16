@@ -167,7 +167,7 @@ mod tests {
 
     #[test]
     fn deepseek_system_and_tool_references_keep_existing_affinity() -> Result<()> {
-        use bitrouter_protocol::protocol::{
+        use bitrouter_ai::conversion::protocol::{
             InboundAdapter, chat_completions::ChatCompletionsAdapter,
         };
         for role in ["system", "developer", "tool"] {
@@ -207,7 +207,7 @@ mod tests {
 
     #[test]
     fn native_audio_references_use_the_existing_provider_affinity_boundary() -> Result<()> {
-        use bitrouter_protocol::protocol::{
+        use bitrouter_ai::conversion::protocol::{
             InboundAdapter, OutboundAdapter, responses::ResponsesAdapter,
         };
         let prompt = ResponsesAdapter
@@ -230,7 +230,7 @@ mod tests {
         pin_provider_file_route(&mut chain, Some(&ApiProtocol::Responses))?;
         assert_eq!(chain[0].account_label.as_deref(), Some("primary"));
         assert!(
-            bitrouter_protocol::protocol::chat_completions::ChatCompletionsAdapter
+            bitrouter_ai::conversion::protocol::chat_completions::ChatCompletionsAdapter
                 .render_request(&prompt)
                 .is_err()
         );
@@ -239,7 +239,7 @@ mod tests {
 
     #[test]
     fn hosted_video_sources_keep_provider_and_account_affinity() -> Result<()> {
-        use bitrouter_protocol::protocol::{InboundAdapter, responses::ResponsesAdapter};
+        use bitrouter_ai::conversion::protocol::{InboundAdapter, responses::ResponsesAdapter};
         let prompt = ResponsesAdapter
             .parse_request(serde_json::json!({"model":"fixture",
             "tools":[{"type":"video_read","execution":"server"}],"input":[{"role":"user","content":[
@@ -273,7 +273,7 @@ mod tests {
 
     #[test]
     fn client_video_ids_are_not_provider_file_references() -> Result<()> {
-        use bitrouter_protocol::protocol::{InboundAdapter, responses::ResponsesAdapter};
+        use bitrouter_ai::conversion::protocol::{InboundAdapter, responses::ResponsesAdapter};
         let prompt=ResponsesAdapter.parse_request(serde_json::json!({"model":"fixture",
             "tools":[{"type":"video_read","execution":"client"}],"input":[{"role":"user","content":[
                 {"type":"input_video_reference","execution":"client","video_id":"file-application-handle"}

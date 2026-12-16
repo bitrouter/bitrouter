@@ -11,20 +11,28 @@ exclude = ["public-api-deps.txt"]
 
 [[example]]
 name = "policy_schema"
-required-features = ["schema"]
+required-features = ["contracts", "schema"]
 
 [[example]]
 name = "eval_schema"
-required-features = ["schema"]
+required-features = ["contracts", "schema"]
+
+[[example]]
+name = "responses_extension_probe"
+required-features = ["conversion"]
 
 [features]
-default = []
+# Earlier SDK releases use service types through the default feature set.
+default = ["contracts"]
+contracts = ["dep:sha2", "dep:thiserror"]
+conversion = ["dep:sha2", "dep:thiserror", "dep:tracing", "dep:uuid"]
 # Public contract schemas without a service/runtime dependency.
 schema = ["dep:schemars"]
 
 [dependencies]
 semver = "1"
 serde.workspace = true
+# Native Responses audio and video validate inline data even in base builds.
 base64.workspace = true
 # Managed pricing evidence must retain its finite f64 bits in SDK-only builds,
 # independently of the application's feature unification.
@@ -34,11 +42,14 @@ base64.workspace = true
 # Raw numeric tokens let tenancy integers accept exact 1.0/1e0 without rounding
 # a fractional or out-of-range token into an authority revision.
 serde_json = { workspace = true, features = ["float_roundtrip", "preserve_order", "raw_value"] }
-thiserror.workspace = true
-sha2.workspace = true
+thiserror = { workspace = true, optional = true }
+sha2 = { workspace = true, optional = true }
+tracing = { workspace = true, optional = true }
+uuid = { workspace = true, optional = true }
 schemars = { workspace = true, optional = true }
 
 [dev-dependencies]
+anyhow.workspace = true
 jsonschema = { version = "0.47.0", default-features = false }
 tokio = { workspace = true, features = ["macros", "rt", "sync"] }
 toml.workspace = true

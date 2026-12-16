@@ -1,14 +1,13 @@
-# Embedded protocol codecs
+# Embedded protocol conversion
 
 The gateway and external applications that terminate Chat Completions,
-Responses or Messages use the implementation in `bitrouter-protocol`. Public
-model and wire DTOs remain in `bitrouter-ai`; HTTP service access and Executions
-envelope handling remain in `bitrouter-sdk`.
+Responses or Messages use [`bitrouter_ai::conversion`](../../../crates/bitrouter-ai/README.md#embedded-conversion)
+with the `conversion` Cargo feature. Native model and wire types are available
+in the base crate. The default `contracts` feature adds shared BitRouter
+service envelopes. `bitrouter-sdk` provides HTTP service access.
 
-This is a beta Rust library interface released on the workspace version line,
-not a new wire protocol or Executions contract revision. Pin matching crate
-releases. A local crate version does not establish the build, routing policy
-or provider compatibility of a remote server.
+The Rust interface follows the workspace release line. Wire contracts carry
+their own revisions, and a remote server reports its actual capabilities.
 
 ## Observable obligations
 
@@ -245,8 +244,8 @@ moving items on hand-back or dropping them on continuation. Native output
 without tool calls can still pass through in order. This adds no new tool loop.
 Provider support and long-running transport behavior remain the embedding
 application's responsibility. Verification:
-[native extension roundtrips and refusals](../../../crates/bitrouter-protocol/tests/responses_extensions.rs)
-and [second-audit ownership and failure-custody regressions](../../../crates/bitrouter-protocol/tests/responses_extensions_review2.rs).
+[native extension roundtrips and refusals](../../../crates/bitrouter-ai/tests/responses_extensions.rs)
+and [second-audit ownership and failure-custody regressions](../../../crates/bitrouter-ai/tests/responses_extensions_review2.rs).
 
 ### OpenAI shell tool items
 
@@ -284,7 +283,7 @@ stream parts rather than degrading them. The host's upstream-error and
 telemetry content redactor scrubs `network_policy.domain_secrets[].value` from
 provider-defined tool declarations. This adds no container affinity, command
 policy or gateway-hosted execution. Verification:
-[shell item roundtrips, live captures and refusals](../../../crates/bitrouter-protocol/tests/responses_shell.rs).
+[shell item roundtrips, live captures and refusals](../../../crates/bitrouter-ai/tests/responses_shell.rs).
 
 Decoders and encoders are stateful per generation. Tool identities, argument
 fragments, content ordering, trailing usage and native termination follow the
@@ -331,15 +330,15 @@ target, not the requested model name or first route candidate. Stateless targets
 do not publish continuation mappings, and their response envelopes report
 `store: false`. This adds no saved full-history reconstruction.
 
-Coverage: [standalone public codecs](../../../crates/bitrouter-protocol/tests/public_codecs.rs),
-[explicit prefix and native Chat controls](../../../crates/bitrouter-protocol/tests/deepseek_chat.rs),
-[offline DeepSeek agent fixtures](../../../crates/bitrouter-protocol/tests/deepseek_agents.rs),
-[native agent review regressions](../../../crates/bitrouter-protocol/tests/deepseek_agents_review.rs),
-[direction and canonical-authority regressions](../../../crates/bitrouter-protocol/tests/deepseek_agents_residuals.rs),
-[native developer roles](../../../crates/bitrouter-protocol/tests/developer_roles.rs),
-[native Responses audio](../../../crates/bitrouter-protocol/tests/responses_audio.rs),
-[hosted video JSON/SSE and replay](../../../crates/bitrouter-protocol/tests/responses_video.rs),
-[client video handoffs and replay](../../../crates/bitrouter-protocol/tests/responses_video/client.rs),
-[stateless Responses presentation](../../../crates/bitrouter-protocol/tests/stateless_responses.rs),
-[native codec regressions](../../../crates/bitrouter-protocol/src/protocol/),
+Coverage: [standalone public codecs](../../../crates/bitrouter-ai/tests/public_codecs.rs),
+[explicit prefix and native Chat controls](../../../crates/bitrouter-ai/tests/deepseek_chat.rs),
+[offline DeepSeek agent fixtures](../../../crates/bitrouter-ai/tests/deepseek_agents.rs),
+[native agent review regressions](../../../crates/bitrouter-ai/tests/deepseek_agents_review.rs),
+[direction and canonical-authority regressions](../../../crates/bitrouter-ai/tests/deepseek_agents_residuals.rs),
+[native developer roles](../../../crates/bitrouter-ai/tests/developer_roles.rs),
+[native Responses audio](../../../crates/bitrouter-ai/tests/responses_audio.rs),
+[hosted video JSON/SSE and replay](../../../crates/bitrouter-ai/tests/responses_video.rs),
+[client video handoffs and replay](../../../crates/bitrouter-ai/tests/responses_video/client.rs),
+[stateless Responses presentation](../../../crates/bitrouter-ai/tests/stateless_responses.rs),
+[native codec regressions](../../../crates/bitrouter-ai/src/conversion/protocol/),
 and [Core conversion matrix](../../../apps/bitrouter/src/gateway/model/protocol/tests.rs).

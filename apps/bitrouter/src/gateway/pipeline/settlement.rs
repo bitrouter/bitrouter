@@ -16,10 +16,10 @@ use crate::gateway::observability::event::EventBus;
 use crate::gateway::observability::event::PipelineEvent;
 use crate::gateway::pipeline::types::RoutingTarget;
 use crate::gateway::providers::auth::ContinuationAuthority;
+use bitrouter_ai::conversion::protocol::responses::CausalPrefixCommitment;
 use bitrouter_ai::types::{
     ApiProtocol, FinishReason, ModelOperation, ReasoningEffort, UsageOrigin,
 };
-use bitrouter_protocol::protocol::responses::CausalPrefixCommitment;
 
 /// Success-only lifecycle data supplied to required finalizers before a
 /// response is allowed to advertise successful completion.

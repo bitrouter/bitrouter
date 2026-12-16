@@ -198,7 +198,7 @@ impl Evidence {
             let chat = protocol == Protocol::ChatCompletions;
             if chat {
                 if self.chat_snapshot
-                    && let Some(input) = bitrouter_protocol::protocol::usage::chat_input(raw)
+                    && let Some(input) = bitrouter_ai::conversion::protocol::usage::chat_input(raw)
                 {
                     for (counter, current) in self.chat_normalized.iter_mut().zip([
                         input.input,
@@ -240,7 +240,7 @@ impl Evidence {
                         self.mark_incomplete();
                     }
                 }
-                if bitrouter_protocol::protocol::usage::chat_input(raw).is_none() {
+                if bitrouter_ai::conversion::protocol::usage::chat_input(raw).is_none() {
                     self.chat_input_invalid = true;
                     self.mark_incomplete();
                 }
@@ -313,7 +313,7 @@ impl Evidence {
     }
 
     fn observe_chat_total(&mut self, raw: &Value) {
-        let input = bitrouter_protocol::protocol::usage::chat_input(raw);
+        let input = bitrouter_ai::conversion::protocol::usage::chat_input(raw);
         let current_sum = input
             .and_then(|input| input.input)
             .zip(raw.get("completion_tokens").and_then(number))
@@ -323,7 +323,7 @@ impl Evidence {
             .value()
             .zip(self.counters[1].value())
             .and_then(|(input, output)| input.checked_add(output));
-        if !bitrouter_protocol::protocol::usage::chat_snapshot_consistent(raw)
+        if !bitrouter_ai::conversion::protocol::usage::chat_snapshot_consistent(raw)
             || lower.is_some_and(|value| value > AuthorityRevision::MAX)
             || candidate.is_some_and(|value| {
                 value > AuthorityRevision::MAX
