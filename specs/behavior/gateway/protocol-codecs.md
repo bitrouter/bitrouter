@@ -248,6 +248,44 @@ application's responsibility. Verification:
 [native extension roundtrips and refusals](../../../crates/bitrouter-protocol/tests/responses_extensions.rs)
 and [second-audit ownership and failure-custody regressions](../../../crates/bitrouter-protocol/tests/responses_extensions_review2.rs).
 
+### OpenAI shell tool items
+
+The `shell` tool declaration is a provider-defined `openai.shell` tool; its
+environment and network policy are retained verbatim and it excludes foreign
+targets. A `shell_call` is a tool call named `shell` whose arguments are the
+native `action`. `shell_call_output` and legacy `local_shell_call_output` are
+tool results. The item kind and the remaining native fields ride in
+`provider_metadata["openai"]` (`type` and `item`), so same-wire rendering emits
+the native item, never `function_call` or `function_call_output`. This also
+applies to an output whose call is absent because the client continues with
+`previous_response_id`. Commands and outcomes are not modeled. Only call
+identity, item ID, status and the payload shape (`action` object, `output`
+array or string) are checked. Malformed items are refused at ingress and on
+output.
+
+A `shell_call` names where it runs: a hosted call carries
+`environment: {"type":"container_reference","container_id":…}` and a local call
+`environment: null`. That field decides provider-executed versus client
+execution. Only when it is absent does a `shell_call` answered by a
+`shell_call_output` in the same JSON response count as provider-executed. A
+client call finishes the completed response with `ToolCalls`. SSE also carries
+`response.shell_call_command.*` and `response.shell_call_output_content.*`
+events. The decoder does not depend on them; it uses the completed item events,
+and the encoder re-emits each shell item whole. A streamed call without
+`environment` is held until the next output item opens. If that item is its
+`shell_call_output`, the call and output stream as server tool parts. Otherwise,
+or at the terminal, the call streams as one whole client call with no argument
+delta lane. Replayed shell items in request history render natively, hosted
+calls included, without the provider item `id`. OpenAI refuses an id-bearing
+replay whose reasoning item is absent, and reasoning is never replayed with its
+id. The OpenAI service no longer accepts `local_shell_call_output` input; it is
+rendered for upstreams that still do. Foreign wires refuse shell history and
+stream parts rather than degrading them. The host's upstream-error and
+telemetry content redactor scrubs `network_policy.domain_secrets[].value` from
+provider-defined tool declarations. This adds no container affinity, command
+policy or gateway-hosted execution. Verification:
+[shell item roundtrips, live captures and refusals](../../../crates/bitrouter-protocol/tests/responses_shell.rs).
+
 Decoders and encoders are stateful per generation. Tool identities, argument
 fragments, content ordering, trailing usage and native termination follow the
 same implementation as ordinary gateway calls. EOF without a validated

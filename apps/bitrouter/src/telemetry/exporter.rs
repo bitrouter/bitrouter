@@ -1196,6 +1196,7 @@ impl ObserveHook for OtelExporter {
             {
                 let input_json = ctx.generation_prompt().and_then(|prompt| {
                     redactor.capture_prompt_continuity(prompt);
+                    redactor.capture_prompt_tool_secrets(prompt);
                     captured_content_json(&prompt.messages, &redactor)
                 });
                 if let Some(json) = input_json {

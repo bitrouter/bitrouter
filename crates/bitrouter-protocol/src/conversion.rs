@@ -990,15 +990,7 @@ fn history_refusal(
         } => provider_namespace(provider_metadata, "openai")
             .and_then(|fields| fields.get("type"))
             .and_then(serde_json::Value::as_str)
-            .is_some_and(|kind| {
-                matches!(
-                    kind,
-                    "tool_search_call"
-                        | "tool_search_output"
-                        | "custom_tool_call"
-                        | "custom_tool_call_output"
-                )
-            }),
+            .is_some_and(crate::protocol::responses_native_tool_kind),
         _ => false,
     };
     if special_client && *protocol != ApiProtocol::Responses {

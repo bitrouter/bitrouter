@@ -1,0 +1,151 @@
+{
+  "id": "resp_087005f7b0fbc2c3006b21be7bd85887d2b4ddb327de21602e",
+  "object": "response",
+  "created_at": 1797373563,
+  "status": "completed",
+  "access_programs": null,
+  "background": false,
+  "billing": {
+    "payer": "openai"
+  },
+  "completed_at": 1797373566,
+  "error": null,
+  "frequency_penalty": 0.0,
+  "image": {
+    "context_compression": "disabled"
+  },
+  "incomplete_details": null,
+  "input_transformations": [],
+  "instructions": null,
+  "max_output_tokens": null,
+  "max_tool_calls": null,
+  "model": "gpt-5.4-mini-2026-03-17",
+  "moderation": null,
+  "output": [
+    {
+      "id": "rs_087005f7b0fbc2c3006b21be7cb02c87d28053f25158fb77f0",
+      "type": "reasoning",
+      "content": [],
+      "summary": []
+    },
+    {
+      "id": "sh_087005f7b0fbc2c3006b21be7cce2487d289592507dead6ddc",
+      "type": "shell_call",
+      "status": "completed",
+      "action": {
+        "commands": [
+          "echo hosted-ok && uname -s"
+        ],
+        "max_output_length": 2000,
+        "timeout_ms": null
+      },
+      "call_id": "call_0pTbtsTTU0PI8szNwC5i2mYF",
+      "environment": {
+        "type": "container_reference",
+        "container_id": "cntr_6b21be7bf2b48191ace1399c3e27f71b03bb1bbfa8f5239f"
+      }
+    },
+    {
+      "id": "sho_087005f7b0fbc2c3006b21be7d582087d289c4fda2429f2e35",
+      "type": "shell_call_output",
+      "status": "completed",
+      "call_id": "call_0pTbtsTTU0PI8szNwC5i2mYF",
+      "max_output_length": null,
+      "output": [
+        {
+          "outcome": {
+            "type": "exit",
+            "exit_code": 0
+          },
+          "stderr": "",
+          "stdout": "hosted-ok\nLinux\n"
+        }
+      ]
+    },
+    {
+      "id": "msg_087005f7b0fbc2c3006b21be7dabc487d2bf264cd9b80c94d3",
+      "type": "message",
+      "status": "completed",
+      "content": [
+        {
+          "type": "output_text",
+          "annotations": [],
+          "logprobs": [],
+          "text": "hosted-ok\nLinux"
+        }
+      ],
+      "phase": "final_answer",
+      "role": "assistant"
+    }
+  ],
+  "parallel_tool_calls": true,
+  "presence_penalty": 0.0,
+  "previous_response_id": null,
+  "prompt_cache_key": null,
+  "prompt_cache_retention": "24h",
+  "reasoning": {
+    "context": "current_turn",
+    "effort": "low",
+    "mode": "standard",
+    "summary": null
+  },
+  "safety_identifier": null,
+  "service_tier": "default",
+  "store": true,
+  "temperature": 1.0,
+  "text": {
+    "format": {
+      "type": "text"
+    },
+    "verbosity": "medium"
+  },
+  "tool_choice": "auto",
+  "tool_usage": {
+    "image_gen": {
+      "input_tokens": 0,
+      "input_tokens_details": {
+        "image_tokens": 0,
+        "text_tokens": 0
+      },
+      "output_tokens": 0,
+      "output_tokens_details": {
+        "image_tokens": 0,
+        "text_tokens": 0
+      },
+      "total_tokens": 0
+    },
+    "web_search": {
+      "num_requests": 0
+    }
+  },
+  "tools": [
+    {
+      "type": "shell",
+      "environment": {
+        "type": "container_reference",
+        "container_id": "cntr_6b21be7bf2b48191ace1399c3e27f71b03bb1bbfa8f5239f"
+      }
+    }
+  ],
+  "top_logprobs": 0,
+  "top_p": 0.98,
+  "truncation": "disabled",
+  "usage": {
+    "input_tokens": 772,
+    "input_tokens_details": {
+      "cache_write_tokens": 0,
+      "cache_write_tokens_details": {
+        "ttl_12h_tokens": 0,
+        "ttl_30m_tokens": 0
+      },
+      "cached_tokens": 0
+    },
+    "output_tokens": 54,
+    "output_tokens_details": {
+      "reasoning_tokens": 45
+    },
+    "total_tokens": 826
+  },
+  "user": null,
+  "metadata": {}
+}

@@ -1578,6 +1578,7 @@ impl Executor for HttpExecutor {
         let mut error_scrubber = UpstreamErrorScrubber::new(None);
         error_scrubber.capture_target(target, ctx);
         error_scrubber.redactor.capture_prompt_continuity(prompt);
+        error_scrubber.redactor.capture_prompt_tool_secrets(prompt);
         let url = transport.endpoint_url(&target.model_target(), false);
         let trace_headers = ctx.take_outbound_trace_headers();
 
