@@ -3,7 +3,7 @@
 //! `SettlementContext` lives in
 //! [`crate::gateway::pipeline::settlement`].
 
-use bitrouter_protocol::protocol::values::render_tool_result_output;
+use bitrouter_ai::conversion::protocol::values::render_tool_result_output;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -21,14 +21,14 @@ use crate::gateway::pipeline::types::{
     ExecutionResult, PipelineInput, PipelineRequest, PipelineResponse, RoutingTarget,
 };
 use crate::gateway::providers::auth::ContinuationAuthority;
+use bitrouter_ai::conversion::protocol::responses::{
+    AssistantTurnCommitment, CausalPrefixPlan, StreamingAssistantTurnCommitment,
+    assistant_turn_commitment, extend_causal_prefix,
+};
 use bitrouter_ai::routing::RouterRequestIdentity;
 use bitrouter_ai::types::{
     ApiProtocol, ChatStreamOptions, Content, FinishReason, GenerationParams, ModelOperation,
     Prompt, StreamPart, Usage,
-};
-use bitrouter_protocol::protocol::responses::{
-    AssistantTurnCommitment, CausalPrefixPlan, StreamingAssistantTurnCommitment,
-    assistant_turn_commitment, extend_causal_prefix,
 };
 
 // Pure post-parse merge shared by router and request-local defaults.

@@ -6,11 +6,11 @@ use crate::gateway::model::protocol::chat_completions::ChatCompletionsAdapter;
 use crate::gateway::model::protocol::messages::MessagesAdapter;
 use crate::gateway::model::protocol::responses::ResponsesAdapter;
 use crate::gateway::model::protocol::{InboundAdapter, OutboundAdapter};
+use bitrouter_ai::conversion::conversion_report::{
+    ConversionEffect, ConversionLocation, ConversionReport, ConversionStage,
+};
 use bitrouter_ai::types::{
     ApiProtocol, Content, Message, Prompt, ProviderMetadata, Role, ToolResultOutput,
-};
-use bitrouter_protocol::conversion_report::{
-    ConversionEffect, ConversionLocation, ConversionReport, ConversionStage,
 };
 use serde_json::{Value, json};
 
@@ -266,8 +266,10 @@ fn chat_cannot_move_post_call_text_or_late_reasoning_into_an_earlier_slot() -> T
             provider_metadata: ProviderMetadata::new(),
         },
     ];
-    let report =
-        bitrouter_protocol::conversion::request_admission(&source, &ApiProtocol::ChatCompletions);
+    let report = bitrouter_ai::conversion::admission::request_admission(
+        &source,
+        &ApiProtocol::ChatCompletions,
+    );
     assert!(!report.issues.is_empty());
     Ok(())
 }

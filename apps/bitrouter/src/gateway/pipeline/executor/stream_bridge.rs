@@ -2,7 +2,7 @@
 //! <https://developers.openai.com/api/docs/guides/streaming-responses>
 
 use super::*;
-use bitrouter_protocol::protocol::SseEvent;
+use bitrouter_ai::conversion::protocol::SseEvent;
 
 mod native_events;
 
@@ -667,10 +667,10 @@ struct HttpSource {
     authority: Option<ContinuationAuthority>,
     allowed: bool,
     effort_bound: bool,
-    delivered: bitrouter_protocol::protocol::responses::StreamingAssistantTurnCommitment,
+    delivered: bitrouter_ai::conversion::protocol::responses::StreamingAssistantTurnCommitment,
     terminal: Option<(
         String,
-        Option<bitrouter_protocol::protocol::responses::AssistantTurnCommitment>,
+        Option<bitrouter_ai::conversion::protocol::responses::AssistantTurnCommitment>,
         bool,
     )>,
 }
@@ -739,9 +739,9 @@ impl HttpSource {
         }
         self.terminal = Some((
             id.into(),
-            bitrouter_protocol::protocol::responses::output_replayable(response)
+            bitrouter_ai::conversion::protocol::responses::output_replayable(response)
                 .then(|| {
-                    bitrouter_protocol::protocol::responses::terminal_assistant_turn_commitment(
+                    bitrouter_ai::conversion::protocol::responses::terminal_assistant_turn_commitment(
                         response,
                     )
                 })
@@ -775,7 +775,7 @@ fn error_event_usage(
     error: &crate::gateway::model::error::ModelError,
 ) -> Option<bitrouter_ai::types::Usage> {
     use crate::gateway::model::error::ModelError;
-    use bitrouter_protocol::protocol::{chat_completions, responses};
+    use bitrouter_ai::conversion::protocol::{chat_completions, responses};
     if let ModelError::InvalidResponse {
         usage: Some(usage), ..
     } = error
@@ -794,7 +794,7 @@ fn error_event_usage(
         {
             let raw = body.get("usage")?;
             // A valid partial error observation must not become default output0.
-            bitrouter_protocol::protocol::usage::number(raw.get("completion_tokens")?)?;
+            bitrouter_ai::conversion::protocol::usage::number(raw.get("completion_tokens")?)?;
             chat_completions::parse_usage(raw)
         }
         ApiProtocol::Responses

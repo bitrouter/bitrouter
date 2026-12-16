@@ -76,7 +76,7 @@ fn artifact_schema_exposes_nullable_revision_and_closed_profiles()
 #[test]
 fn contract_crate_keeps_its_dependency_boundary() -> Result<(), Box<dyn std::error::Error>> {
     // All dependency declarations (including future target/build sections) must
-    // stay within the contract vocabulary or optional framework bindings. Test
+    // stay within the contract vocabulary or optional feature dependencies. Test
     // harness dependencies do not grant production runtime ownership.
     // The isolated Cargo dependency-tree gate also checks transitive dependencies.
     fn check(name: &str, declaration: &toml::Value, development: bool) {
@@ -88,19 +88,20 @@ fn contract_crate_keeps_its_dependency_boundary() -> Result<(), Box<dyn std::err
             "serde" | "serde_json" | "thiserror" | "schemars" | "sha2" | "base64" | "semver"
         );
         let binding = matches!(name, "axum" | "futures-core" | "futures-util");
+        let conversion = matches!(name, "tracing" | "uuid");
         let fixture = development
             && matches!(
                 name,
-                "tokio" | "http-body-util" | "tower" | "toml" | "jsonschema"
+                "anyhow" | "tokio" | "http-body-util" | "tower" | "toml" | "jsonschema"
             );
         assert!(
-            contract || binding || fixture,
+            contract || binding || conversion || fixture,
             "unexpected dependency: {name}"
         );
-        if binding && !development {
+        if (binding || conversion) && !development {
             assert!(
                 declaration.get("optional").and_then(toml::Value::as_bool) == Some(true),
-                "framework binding must remain optional: {name}"
+                "feature dependency must remain optional: {name}"
             );
             if matches!(name, "axum" | "futures-util") {
                 assert!(

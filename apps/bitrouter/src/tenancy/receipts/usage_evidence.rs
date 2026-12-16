@@ -86,16 +86,16 @@ impl Snapshot {
         if protocol == Protocol::ChatCompletions {
             frame.invalid = !super::evidence::valid_chat_text_tokens(original)
                 || !super::evidence::valid_chat_advisory_cost(original)
-                || !bitrouter_protocol::protocol::usage::chat_snapshot_consistent(original);
+                || !bitrouter_ai::conversion::protocol::usage::chat_snapshot_consistent(original);
             frame.unsupported = !super::evidence::supported_chat_prompt_metadata(original);
         }
         if protocol == Protocol::Responses {
             frame.invalid =
-                !bitrouter_protocol::protocol::usage::responses_snapshot_consistent(original);
+                !bitrouter_ai::conversion::protocol::usage::responses_snapshot_consistent(original);
         }
         if protocol == Protocol::Messages {
             frame.invalid =
-                !bitrouter_protocol::protocol::usage::messages_snapshot_consistent(original);
+                !bitrouter_ai::conversion::protocol::usage::messages_snapshot_consistent(original);
         }
         extract(original, mapping(protocol), "", &mut frame);
         let size = match serde_json::to_vec(&frame) {

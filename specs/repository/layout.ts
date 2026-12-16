@@ -85,7 +85,8 @@ export function project(tree: Tree, root: string) {
 
 function cargoReadmes(tree: Tree): Set<string> {
   const allowed = new Set<string>();
-  if (!tree.files.has("Cargo.toml")) return allowed;
+  if (!tree.files.has("Cargo.toml") || tree.symlinks.has("Cargo.toml"))
+    return allowed;
   const { workspace: ws } = Bun.TOML.parse(tree.read("Cargo.toml")) as {
     workspace?: { members?: string[]; exclude?: string[] };
   };
@@ -94,7 +95,7 @@ function cargoReadmes(tree: Tree): Set<string> {
   const members = patterns(ws?.members),
     excluded = patterns(ws?.exclude);
   for (const file of tree.files) {
-    if (path.basename(file) !== "Cargo.toml") continue;
+    if (path.basename(file) !== "Cargo.toml" || tree.symlinks.has(file)) continue;
     const dir = path.dirname(file);
     if (
       !members.some((g) => g.match(dir)) ||

@@ -12,6 +12,7 @@ use std::{
     time::Duration,
 };
 
+use bitrouter_ai::conversion::admission::{ReasoningReplay, encrypted_content};
 use bitrouter_ai::{
     tenancy::{
         execution::Target,
@@ -19,7 +20,6 @@ use bitrouter_ai::{
     },
     types::{Content, NativeReasoning, Prompt, Role},
 };
-use bitrouter_protocol::conversion::{ReasoningReplay, encrypted_content};
 use chrono::{DateTime, TimeDelta, Utc};
 use sea_orm::{
     ConnectionTrait, DatabaseBackend, DbErr,
@@ -123,7 +123,7 @@ pub(crate) fn project(
                     replay.prove(encrypted.to_owned());
                     true
                 } else if origin.is_some()
-                    && bitrouter_protocol::protocol::responses::has_inline_reasoning(item)
+                    && bitrouter_ai::conversion::protocol::responses::has_inline_reasoning(item)
                 {
                     // The text survives. Its paired provider IDs still lack proof.
                     true

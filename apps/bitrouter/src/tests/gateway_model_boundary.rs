@@ -7,8 +7,8 @@ use crate::gateway::model::target::CredentialPriority;
 use crate::gateway::pipeline::hooks::FallbackDecision;
 use crate::gateway::pipeline::routing::{DefaultFallbackPolicy, FallbackPolicy};
 use crate::gateway::pipeline::types::{OutboundHeaderRule, RoutingTarget};
+use bitrouter_ai::conversion::stream::SseFrame;
 use bitrouter_ai::types::{ApiProtocol, ChatTokenLimitField};
-use bitrouter_protocol::stream::SseFrame;
 
 fn all_protocols() -> [ApiProtocol; 3] {
     [
@@ -274,8 +274,8 @@ fn conversion_errors_keep_reports_and_project_request_vs_output_status()
     use crate::gateway::model::protocol::chat_completions::ChatCompletionsAdapter;
     use crate::gateway::model::protocol::responses::ResponsesAdapter;
     use crate::gateway::model::protocol::{InboundAdapter, OutboundAdapter};
-    use bitrouter_protocol::conversion::request_admission;
-    use bitrouter_protocol::conversion_report::{
+    use bitrouter_ai::conversion::admission::request_admission;
+    use bitrouter_ai::conversion::conversion_report::{
         ConversionDisposition, ConversionLocation, ConversionStage,
     };
     let native = serde_json::json!({"type":"reasoning","id":"rs-secret","summary":[],"encrypted_content":"opaque-secret"});

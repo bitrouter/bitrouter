@@ -13,13 +13,13 @@
 //! protocol-specific projections; provider bad requests preserve the selected
 //! upstream `error` object or string.
 
-use bitrouter_protocol::conversion::ReportAdmission;
+use bitrouter_ai::conversion::admission::ReportAdmission;
 use std::fmt;
 
 use serde::{Deserialize, Serialize};
 
-impl From<bitrouter_protocol::error::ModelError> for BitrouterError {
-    fn from(error: bitrouter_protocol::error::ModelError) -> Self {
+impl From<bitrouter_ai::conversion::error::ModelError> for BitrouterError {
+    fn from(error: bitrouter_ai::conversion::error::ModelError) -> Self {
         Self::from(crate::gateway::model::error::ModelError::from(error))
     }
 }
@@ -39,7 +39,7 @@ pub enum BitrouterError {
     #[error("model conversion incompatible")]
     Incompatible {
         /// Content-free model diagnostics, preserved for trusted callers.
-        report: bitrouter_protocol::conversion_report::ConversionReport,
+        report: bitrouter_ai::conversion::conversion_report::ConversionReport,
     },
     /// 400 — malformed request (bad JSON, unknown enum variant, …).
     #[error("bad request: {message}")]
@@ -173,7 +173,7 @@ fn upstream_payload_text(error: &serde_json::Value) -> String {
 
 impl BitrouterError {
     /// Select the safe public presentation before a model codec encodes SSE.
-    pub(crate) fn stream_error(&self) -> bitrouter_protocol::stream::StreamError {
+    pub(crate) fn stream_error(&self) -> bitrouter_ai::conversion::stream::StreamError {
         let code = match self {
             Self::UpstreamBadRequest { error } => error
                 .get("code")
@@ -181,7 +181,7 @@ impl BitrouterError {
                 .unwrap_or_else(|| self.error_code()),
             _ => self.error_code(),
         };
-        bitrouter_protocol::stream::StreamError {
+        bitrouter_ai::conversion::stream::StreamError {
             message: self.public_message(),
             error_type: self.error_type().to_owned(),
             code: code.to_owned(),
@@ -510,10 +510,11 @@ mod tests {
             "message": "Decoded audio exceeds the limit.",
             "param": "input"
         });
-        let error =
-            BitrouterError::from(bitrouter_protocol::error::ModelError::ProviderBadRequest {
+        let error = BitrouterError::from(
+            bitrouter_ai::conversion::error::ModelError::ProviderBadRequest {
                 error: payload.clone(),
-            });
+            },
+        );
         assert_eq!(error.status(), 400);
         assert_eq!(error.kind(), ErrorKind::BadRequest);
         assert_eq!(error.error_code(), "invalid_request");

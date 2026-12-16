@@ -343,7 +343,7 @@ impl DiagnosticRedactor {
 #[cfg(test)]
 mod tests {
     use super::{DiagnosticRedactor, is_sensitive_credential_name};
-    use bitrouter_protocol::protocol::{InboundAdapter, responses::ResponsesAdapter};
+    use bitrouter_ai::conversion::protocol::{InboundAdapter, responses::ResponsesAdapter};
 
     #[test]
     fn native_bad_request_payload_is_recursively_scrubbed() -> anyhow::Result<()> {

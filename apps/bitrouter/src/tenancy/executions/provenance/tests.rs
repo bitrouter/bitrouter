@@ -1,7 +1,7 @@
 use super::*;
 use anyhow::{Context, Result, ensure};
-use bitrouter_protocol::conversion::ReportAdmission as _;
-use bitrouter_protocol::protocol::{InboundAdapter, responses::ResponsesAdapter};
+use bitrouter_ai::conversion::admission::ReportAdmission as _;
+use bitrouter_ai::conversion::protocol::{InboundAdapter, responses::ResponsesAdapter};
 use sea_orm::{ConnectionTrait, DatabaseConnection, Statement};
 use serde_json::json;
 
@@ -315,7 +315,7 @@ fn another_model_or_protocol_drops_the_reasoning() -> Result<()> {
     let (_, dropped) = project(&mut messages, &recorded, None);
     ensure!(dropped == 1);
     ensure!(
-        bitrouter_protocol::conversion::request_admission(
+        bitrouter_ai::conversion::admission::request_admission(
             &messages,
             &bitrouter_ai::types::ApiProtocol::Messages
         )

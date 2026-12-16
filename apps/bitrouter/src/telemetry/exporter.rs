@@ -36,7 +36,7 @@
 //! stream part on the hot path.
 
 #[cfg(test)]
-use bitrouter_protocol::protocol::SseEvent;
+use bitrouter_ai::conversion::protocol::SseEvent;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -64,8 +64,8 @@ use crate::gateway::pipeline::hooks::{
 };
 use crate::gateway::pipeline::stream::StreamInterest;
 use crate::gateway::pipeline::types::{ExecutionResult, RoutingTarget};
+use bitrouter_ai::conversion::protocol::responses::encode_gateway_continuation_id;
 use bitrouter_ai::types::{ApiProtocol, Content, Prompt, StreamPart};
-use bitrouter_protocol::protocol::responses::encode_gateway_continuation_id;
 
 use crate::gateway::observability::span_attributes::SpanAttributes;
 #[cfg(feature = "otel-http")]

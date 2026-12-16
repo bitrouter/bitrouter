@@ -1,3 +1,5 @@
+#![cfg(feature = "contracts")]
+
 use bitrouter_ai::tenancy::{
     execution::ExecutionReceipt, usage_evidence::ExecutionUsageEvidence, validation::Validate,
 };

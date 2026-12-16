@@ -126,14 +126,9 @@ jobs:
           git checkout "$branch"
           cargo run --locked -p dist-helper -- generate-schema
           # Refresh path dependency versions without upgrading unrelated registry dependencies.
-          for manifest in \
-            apps/bitrouter/tests/fixtures/sdk_consumer/Cargo.toml \
-            crates/bitrouter-cli/tests/consumer/Cargo.toml; do
-            cargo update --manifest-path "$manifest" --workspace
-          done
+          cargo update --manifest-path apps/bitrouter/tests/fixtures/sdk_consumer/Cargo.toml --workspace
           git add -- dist/schema/bitrouter.config.schema.json \
-            apps/bitrouter/tests/fixtures/sdk_consumer/Cargo.lock \
-            crates/bitrouter-cli/tests/consumer/Cargo.lock
+            apps/bitrouter/tests/fixtures/sdk_consumer/Cargo.lock
           git diff --cached --quiet && exit 0
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"

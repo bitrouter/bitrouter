@@ -15,8 +15,8 @@ use axum::{
     response::IntoResponse,
     response::Response,
 };
+use bitrouter_ai::conversion::stream::SseFrame;
 use bitrouter_ai::types::ApiProtocol;
-use bitrouter_protocol::stream::SseFrame;
 use futures::StreamExt;
 use std::sync::Arc;
 const CHUNK: usize = 64 * 1024;

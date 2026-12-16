@@ -881,7 +881,7 @@ mod tests {
     #[test]
     fn responses_audio_kind_and_pcm_rate_are_semantic_but_cache_hints_are_not() -> anyhow::Result<()>
     {
-        use bitrouter_protocol::protocol::{InboundAdapter, responses::ResponsesAdapter};
+        use bitrouter_ai::conversion::protocol::{InboundAdapter, responses::ResponsesAdapter};
         let canonicalizer = Canonicalizer::new(CorrelationKey::from_bytes(rand::random())?);
         let baseline = ResponsesAdapter.parse_request(serde_json::json!({
             "model":"fixture","input":[{"role":"user","content":[
@@ -928,7 +928,7 @@ mod tests {
     #[test]
     fn hosted_video_trajectory_keeps_kind_source_and_ignores_cache_boundaries() -> anyhow::Result<()>
     {
-        use bitrouter_protocol::protocol::{InboundAdapter, responses::ResponsesAdapter};
+        use bitrouter_ai::conversion::protocol::{InboundAdapter, responses::ResponsesAdapter};
         let canonicalizer = Canonicalizer::new(CorrelationKey::from_bytes(rand::random())?);
         let request = |file: &str, cache: bool| {
             let mut part = serde_json::json!({"type":"input_video_reference","execution":"server","file_id":file});

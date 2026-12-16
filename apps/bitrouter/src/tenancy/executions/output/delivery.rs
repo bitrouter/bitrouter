@@ -1,11 +1,11 @@
 //! Present validated provider output on the original caller's wire.
 use super::*;
+use bitrouter_ai::conversion::stream::SseFrame;
 use bitrouter_ai::executions::{
     ChatSentinel, OutputData, Receipt, Terminal,
     conversion::{Diagnostic, ExecutionError},
 };
 use bitrouter_ai::types::{GenerateResult, Prompt, StreamPart};
-use bitrouter_protocol::stream::SseFrame;
 
 /// Private records retain a live release check until the HTTP body is polled.
 pub(in crate::tenancy::executions) enum DeliveryFrame {

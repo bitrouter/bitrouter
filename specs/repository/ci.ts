@@ -27,7 +27,11 @@ if (
     }
     const before = join(dir, "base/specs/repository");
     const after = join(dir, "candidate/specs/repository");
-    const tests = readdirSync(before).filter((file) => file.endsWith(".test.ts"));
+    // Release tests read the checked-out workflows and manifests, so the
+    // candidate suite runs them from the complete checkout below.
+    const tests = readdirSync(before).filter(
+      (file) => file.endsWith(".test.ts") && file !== "release.test.ts",
+    );
     for (const file of tests) cpSync(join(before, file), join(after, file));
     execFileSync(process.execPath, ["test", ...tests.map((file) => join(after, file))], {
       stdio: "inherit",

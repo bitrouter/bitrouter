@@ -7,7 +7,7 @@ const root = new URL("../../", import.meta.url);
 const read = (path: string) => readFileSync(new URL(path, root), "utf8");
 const workflow = (name: string) => Bun.YAML.parse(read(`.github/workflows/${name}.yml`));
 const consumerLock = "apps/bitrouter/tests/fixtures/sdk_consumer/Cargo.lock";
-const cliLock = "crates/bitrouter-cli/tests/consumer/Cargo.lock";
+const consumerManifest = consumerLock.replace(/Cargo.lock$/, "Cargo.toml");
 const schema = "dist/schema/bitrouter.config.schema.json";
 
 test("release-plz leaves a draft with SemVer prerelease classification for the asset publisher", () => {
@@ -34,56 +34,60 @@ test("the independent SDK lockfile follows workspace path dependency versions", 
   }
 });
 
-test("independent consumers use path-only dependencies and lock their current workspace versions", () => {
-  const version = Bun.TOML.parse(read("Cargo.toml")).workspace.package.version;
-  for (const path of [consumerLock, cliLock]) {
-    const manifest = Bun.TOML.parse(read(path.replace(/Cargo.lock$/, "Cargo.toml")));
-    for (const dependency of Object.values(manifest.dependencies) as { path?: string; version?: string }[]) {
-      if (dependency.path) expect(dependency.version).toBeUndefined();
-    }
-    const lock = Bun.TOML.parse(read(path));
-    for (const entry of lock.package) {
-      if (!entry.source && ["bitrouter-ai", "bitrouter-sdk", "bitrouter-cli"].includes(entry.name)) {
-        expect(entry.version).toBe(version);
-      }
-    }
+test("the independent SDK consumer declares path-only workspace dependencies", () => {
+  const manifest = Bun.TOML.parse(read(consumerManifest));
+  for (const dependency of Object.values(manifest.dependencies) as { path?: string; version?: string }[]) {
+    if (dependency.path) expect(dependency.version).toBeUndefined();
   }
 });
 
-test("the required release packaging job checks independent consumers without updating their locks", () => {
+test("distribution acceptance checks every independent SDK consumer target with its lockfile", () => {
+  const steps = workflow("distribution-acceptance").jobs["public-library-boundaries"].steps;
+  const check = steps.find(
+    (step: { run?: string }) => step.run?.includes(`--manifest-path ${consumerManifest}`),
+  );
+  expect(check).toBeDefined();
+  expect(check.run).toContain("cargo check --locked");
+  expect(check.run).toContain("--all-targets");
+  expect(check.run).toContain("--target-dir target/sdk-consumer");
+  expect(check.if).toBeUndefined();
+  expect(check["continue-on-error"]).toBeUndefined();
+});
+
+test("release packaging runs the native CLI and the locked SDK consumer", () => {
   const steps = workflow("behavior-live").jobs.package.steps;
-  for (const path of [consumerLock, cliLock]) {
-    const check = steps.findIndex(
-      (step: { run?: string }) => step.run?.includes(`--manifest-path ${path.replace(/Cargo.lock$/, "Cargo.toml")}`),
-    );
-    expect(check).toBeGreaterThan(-1);
-    expect(steps[check].run).toContain("cargo test --locked");
-    expect(steps[check].if).toBeUndefined();
-    expect(steps[check]["continue-on-error"]).toBeUndefined();
-    expect(check).toBeLessThan(steps.findIndex(
-      (step: { run?: string }) => step.run?.includes("package.sh --workspace --locked"),
-    ));
-  }
+  const nativeCLI = steps.find(
+    (step: { run?: string }) => step.run?.includes("--test native_cli"),
+  );
+  expect(nativeCLI.run).toContain("cargo test --locked -p bitrouter");
+  expect(nativeCLI.if).toBeUndefined();
+  expect(nativeCLI["continue-on-error"]).toBeUndefined();
+  const check = steps.findIndex(
+    (step: { run?: string }) => step.run?.includes(`--manifest-path ${consumerManifest}`),
+  );
+  expect(check).toBeGreaterThan(-1);
+  expect(steps[check].run).toContain("cargo test --locked");
+  expect(steps[check].if).toBeUndefined();
+  expect(steps[check]["continue-on-error"]).toBeUndefined();
+  expect(check).toBeLessThan(steps.findIndex(
+    (step: { run?: string }) => step.run?.includes("package.sh --workspace --locked"),
+  ));
 });
 
 test("release metadata refresh preserves unrelated dependencies and uses the locked workspace", () => {
   const steps = workflow("release-plz").jobs["release-plz-pr"].steps;
   const sync = steps.find((step: { run?: string }) => step.run?.includes("generate-schema"));
   expect(sync.run).toContain("cargo run --locked -p dist-helper -- generate-schema");
-  expect(sync.run).toContain('cargo update --manifest-path "$manifest" --workspace');
-  for (const path of [consumerLock, cliLock]) {
-    expect(sync.run).toContain(path.replace(/Cargo.lock$/, "Cargo.toml"));
-    expect(sync.run).toContain(path);
-  }
+  expect(sync.run).toContain(`cargo update --manifest-path ${consumerManifest} --workspace`);
+  expect(sync.run).toContain(consumerLock);
 });
 
 // Run the real post-processing step with local Git history. Cargo is replaced
 // with deterministic generators; only Git remote mutation and push are mocked.
 // This exercises lock-only releases even when the schema generator is a no-op.
 for (const changed of [
-  [], [schema], [consumerLock], [cliLock],
-  [schema, consumerLock], [schema, cliLock], [consumerLock, cliLock],
-  [schema, consumerLock, cliLock],
+  [], [schema], [consumerLock],
+  [schema, consumerLock],
 ]) {
   test(`release PR metadata commits exactly the generated changes: ${changed.join(", ") || "none"}`, () => {
     const result = prepareMetadata(changed);
@@ -124,7 +128,7 @@ function prepareMetadata(changed: string[], failUpdate = false) {
     if (!realGit) throw new Error("git is required for release workflow tests");
     git(["init", "--quiet"]);
     git(["checkout", "-b", "release-candidate"]);
-    for (const path of [schema, consumerLock, cliLock]) {
+    for (const path of [schema, consumerLock]) {
       mkdirSync(join(dir, path, ".."), { recursive: true });
       writeFileSync(join(dir, path), "before\n");
     }
@@ -151,7 +155,7 @@ case "$1" in
     test "$1" = "--manifest-path"
     lock="\${2%Cargo.toml}Cargo.lock"
     case "$lock" in
-      ${[consumerLock, cliLock].map(path =>
+      ${[consumerLock].map(path =>
         `"${path}") ${changed.includes(path) ? `printf 'after\\n' > "$lock"` : ":"} ;;`,
       ).join("\n      ")}
       *) exit 2 ;;

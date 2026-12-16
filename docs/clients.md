@@ -216,7 +216,7 @@ for authority and media obligations.
 
 ## Native extension fidelity is not background task support
 
-The [embedded Responses codec](../crates/bitrouter-protocol/README.md#native-responses-extensions)
+The [embedded Responses codec](../crates/bitrouter-ai/README.md#native-responses-extensions)
 preserves persistent-reasoning configuration, timing/clock items, input
 configuration updates and native incomplete reasons on the Responses wire.
 These extensions cannot silently translate to Chat Completions or Messages.

@@ -1,6 +1,7 @@
 import { spawnSync } from "node:child_process";
 import { appendFileSync } from "node:fs";
 import { admission, newlyDeferred } from "./admission";
+import { checkCargoPackages } from "./cargo-packages";
 import { checkLayout } from "./layout";
 import { git, readTree } from "./tree";
 import { checkTrackedFiles } from "./tracked-files";
@@ -14,6 +15,7 @@ const candidate = treeArg ?? git("write-tree").trim();
 const before = readTree(base);
 const after = readTree(candidate);
 const errors = [
+  ...checkCargoPackages(before, after),
   ...checkLayout(after),
   ...checkTrackedFiles(candidate, after),
   ...checkPublication(after),

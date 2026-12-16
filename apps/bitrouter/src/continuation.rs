@@ -25,11 +25,11 @@ use crate::gateway::providers::auth::{AuthAppliers, ContinuationAuthority};
 use anyhow::{Context, Result};
 use async_trait::async_trait;
 use base64::Engine;
-use bitrouter_ai::types::{ApiProtocol, Role};
-use bitrouter_protocol::protocol::responses::{
+use bitrouter_ai::conversion::protocol::responses::{
     AssistantTurnCommitment, CausalPrefixCommitment, CausalPrefixPlan,
     decode_gateway_continuation_id, encode_gateway_continuation_id,
 };
+use bitrouter_ai::types::{ApiProtocol, Role};
 use chrono::{DateTime, SecondsFormat, TimeDelta, Utc};
 use hmac::{Hmac, KeyInit, Mac};
 use ring::aead::{AES_256_GCM, Aad, LessSafeKey, Nonce, UnboundKey};

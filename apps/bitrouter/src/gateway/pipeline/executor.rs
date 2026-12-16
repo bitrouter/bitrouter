@@ -2,7 +2,7 @@
 //! `Prompt` into an upstream call. Ships the trait, a `MockExecutor` for tests,
 //! and `HttpExecutor` — the real protocol-aware HTTP executor.
 
-use bitrouter_protocol::conversion::ReportAdmission;
+use bitrouter_ai::conversion::admission::ReportAdmission;
 use std::pin::Pin;
 use std::sync::{Mutex, RwLock};
 #[cfg(test)]
@@ -79,16 +79,16 @@ pub trait Executor: Send + Sync {
         target: &RoutingTarget,
         prompt: &Prompt,
         _stream: bool,
-    ) -> Result<bitrouter_protocol::conversion_report::ConversionReport> {
+    ) -> Result<bitrouter_ai::conversion::conversion_report::ConversionReport> {
         let model_target = target.model_target();
         let mut report = if target.api_protocol == bitrouter_ai::types::ApiProtocol::ChatCompletions
         {
-            bitrouter_protocol::conversion::chat_target_admission(
+            bitrouter_ai::conversion::admission::chat_target_admission(
                 prompt,
                 &model_target.compatibility.chat_completions,
             )
         } else {
-            bitrouter_protocol::conversion::request_admission(prompt, &target.api_protocol)
+            bitrouter_ai::conversion::admission::request_admission(prompt, &target.api_protocol)
         };
         report.issues.extend(
             crate::gateway::providers::native_agents::admission(prompt, &target.model_target())
@@ -106,7 +106,7 @@ pub trait Executor: Send + Sync {
         prompt: &Prompt,
         stream: bool,
         _ctx: &PipelineContext,
-    ) -> Result<bitrouter_protocol::conversion_report::ConversionReport> {
+    ) -> Result<bitrouter_ai::conversion::conversion_report::ConversionReport> {
         self.preflight(target, prompt, stream)
     }
 
@@ -1063,7 +1063,7 @@ impl HttpExecutor {
         stream: bool,
     ) -> Result<(
         serde_json::Value,
-        bitrouter_protocol::conversion_report::ConversionReport,
+        bitrouter_ai::conversion::conversion_report::ConversionReport,
     )> {
         crate::gateway::catalog::execution::validate_generation(target, prompt)?;
         let mut upstream = prompt.clone();
@@ -1528,7 +1528,7 @@ impl Executor for HttpExecutor {
         prompt: &Prompt,
         stream: bool,
         ctx: &PipelineContext,
-    ) -> Result<bitrouter_protocol::conversion_report::ConversionReport> {
+    ) -> Result<bitrouter_ai::conversion::conversion_report::ConversionReport> {
         let (adapter, _) = self
             .dispatch
             .lookup(&target.api_protocol)
@@ -1542,7 +1542,7 @@ impl Executor for HttpExecutor {
         target: &RoutingTarget,
         prompt: &Prompt,
         stream: bool,
-    ) -> Result<bitrouter_protocol::conversion_report::ConversionReport> {
+    ) -> Result<bitrouter_ai::conversion::conversion_report::ConversionReport> {
         crate::gateway::catalog::execution::validate_generation(target, prompt)?;
         let (client, _) = self.client_for(target, false);
         client
@@ -1753,7 +1753,7 @@ impl Executor for HttpExecutor {
         receipt::json(&mut tenant_attempt, &target.api_protocol, &json)?;
         let native_error = match target.api_protocol {
             ApiProtocol::Responses => {
-                bitrouter_protocol::protocol::responses::failed_terminal(&json)
+                bitrouter_ai::conversion::protocol::responses::failed_terminal(&json)
                     .map(|(failure, _)| crate::gateway::model::error::ModelError::from(failure))
             }
             ApiProtocol::ChatCompletions | ApiProtocol::Messages
@@ -1766,7 +1766,7 @@ impl Executor for HttpExecutor {
                 // Use the same classifier as an equivalent native error SSE record.
                 adapter
                     .stream_decoder()
-                    .decode(&bitrouter_protocol::protocol::SseEvent {
+                    .decode(&bitrouter_ai::conversion::protocol::SseEvent {
                         event: Some("error".into()),
                         data: text.clone(),
                     })
@@ -1810,7 +1810,7 @@ impl Executor for HttpExecutor {
         let stored_response = target.api_protocol == ApiProtocol::Responses
             && storage_allowed
             && json.get("store") == Some(&serde_json::Value::Bool(true));
-        let replayable = bitrouter_protocol::protocol::responses::output_replayable(&json);
+        let replayable = bitrouter_ai::conversion::protocol::responses::output_replayable(&json);
         let result =
             match ModelClient::parse_response(adapter.as_ref(), &target.api_protocol, &text) {
                 Ok(result) => result,
@@ -1870,7 +1870,7 @@ impl Executor for HttpExecutor {
             successful_authority.as_ref(),
         ) && let Some(input) = tenancy::http_continuation::Input::new(prompt, ctx)
         {
-            use bitrouter_protocol::protocol::responses;
+            use bitrouter_ai::conversion::protocol::responses;
             binding.record_http_source(
                 input,
                 attempt.clone(),

@@ -3,9 +3,9 @@
 use serde::Serialize;
 
 /// Default maximum encoded JSON response size.
-pub const DEFAULT_JSON_LIMIT: usize = bitrouter_protocol::wire::DEFAULT_JSON_LIMIT;
+pub const DEFAULT_JSON_LIMIT: usize = bitrouter_ai::conversion::wire::DEFAULT_JSON_LIMIT;
 /// Default maximum encoded SSE frame size.
-pub const DEFAULT_EVENT_LIMIT: usize = bitrouter_protocol::wire::DEFAULT_EVENT_LIMIT;
+pub const DEFAULT_EVENT_LIMIT: usize = bitrouter_ai::conversion::wire::DEFAULT_EVENT_LIMIT;
 
 /// Encoding failed before a complete output was available.
 #[derive(Debug, thiserror::Error)]
@@ -29,7 +29,7 @@ pub enum Error {
 /// # Errors
 /// Returns a bound/allocation error or a redacted serialization failure.
 pub fn json<T: Serialize + ?Sized>(value: &T, limit: usize) -> Result<Vec<u8>, Error> {
-    bitrouter_protocol::wire::json(value, limit).map_err(Into::into)
+    bitrouter_ai::conversion::wire::json(value, limit).map_err(Into::into)
 }
 
 /// Borrowed SSE framing. Data is already serialized; no payload conversion occurs.
@@ -54,24 +54,24 @@ impl Frame<'_> {
     /// Rejects field injection, excess output and failed allocations.
     pub fn encode(&self, limit: usize) -> Result<String, Error> {
         let frame = match self {
-            Self::Event { event, id, data } => bitrouter_protocol::wire::Frame::Event {
+            Self::Event { event, id, data } => bitrouter_ai::conversion::wire::Frame::Event {
                 event: *event,
                 id: *id,
                 data,
             },
-            Self::Comment(text) => bitrouter_protocol::wire::Frame::Comment(text),
+            Self::Comment(text) => bitrouter_ai::conversion::wire::Frame::Comment(text),
         };
         frame.encode(limit).map_err(Into::into)
     }
 }
 
-impl From<bitrouter_protocol::wire::Error> for Error {
-    fn from(error: bitrouter_protocol::wire::Error) -> Self {
+impl From<bitrouter_ai::conversion::wire::Error> for Error {
+    fn from(error: bitrouter_ai::conversion::wire::Error) -> Self {
         match error {
-            bitrouter_protocol::wire::Error::Limit => Self::Limit,
-            bitrouter_protocol::wire::Error::InvalidField => Self::InvalidField,
-            bitrouter_protocol::wire::Error::Serialization => Self::Serialization,
-            bitrouter_protocol::wire::Error::Allocation => Self::Allocation,
+            bitrouter_ai::conversion::wire::Error::Limit => Self::Limit,
+            bitrouter_ai::conversion::wire::Error::InvalidField => Self::InvalidField,
+            bitrouter_ai::conversion::wire::Error::Serialization => Self::Serialization,
+            bitrouter_ai::conversion::wire::Error::Allocation => Self::Allocation,
         }
     }
 }

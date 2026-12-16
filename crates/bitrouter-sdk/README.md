@@ -8,6 +8,10 @@ bitrouter-ai = "1.0.0-beta.4"
 bitrouter-sdk = "1.0.0-beta.4"
 ```
 
+The SDK in this workspace enables `bitrouter-ai/contracts` for its typed
+service clients. See the [Rust migration notes](../bitrouter-ai/README.md#migrating-rust-callers)
+when updating downstream applications to the new package layout.
+
 The default HTTP transport User-Agent reflects the selected SDK version.
 
 HTTP access to an independently running BitRouter gateway. Import request and

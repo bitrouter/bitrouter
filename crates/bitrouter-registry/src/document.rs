@@ -13,7 +13,7 @@ use serde::de::{MapAccess, SeqAccess, Visitor};
 use serde_json::Value;
 
 /// Wire revision implemented by this reader.
-pub const SPEC_REVISION: &str = "1.0.0-beta.7";
+pub const SPEC_REVISION: &str = bitrouter_ai::revision::REGISTRY_SPEC_REVISION;
 /// Promoted same-revision stream. Ordinary source PRs do not publish this branch.
 pub const DEFAULT_SOURCE_URL: &str = "https://raw.githubusercontent.com/bitrouter/bitrouter/registry-v1/dist/registry/v1/1.0.0-beta.7/registry.json";
 /// Bound applies to decoded JSON bytes, including caches and packaged data.

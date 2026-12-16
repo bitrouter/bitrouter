@@ -10,17 +10,30 @@ credential for local and hosted gateways.
 | --- | --- |
 | `apps/bitrouter` | `bitrouter` executable, native API client commands, service configuration, gateway, server-side MCP, tenant storage, telemetry and operator CLI |
 | `apps/bro` | `bro` executable, local harness, external ACP adapters and local data |
-| `crates/bitrouter-ai` | Shared public model, routing, Policy, Eval, control and tenancy DTOs |
-| `crates/bitrouter-protocol` | Embeddable Chat Completions, Responses and Messages codecs, conversion checks and stream state machines shared with the gateway |
+| `crates/bitrouter-ai` | Shared model and native wire types, BitRouter service contracts, and optional protocol conversion |
 | `crates/bitrouter-sdk` | HTTP/SSE clients for inference, control, tenancy and Eval |
-| `crates/bitrouter-cli` | Composable native API commands and execution used by `bitrouter`; independently reusable without the gateway host, not yet connected to `bro` |
 | `crates/bitrouter-registry` | Registry types and source-bound catalog handling |
 | `extensions/regex-checker` | Separately selectable request-check implementation |
 | `crates/bitrouter-update` | Product-owned release updates |
 | `helpers/bitrouter-skills` | Shared Agent Skills frontmatter and bounded inspection used by gateway MCP and local BRO |
+| `helpers/behavior-upstream` | Scripted upstream for cross-client behavior tests |
 | `helpers/dist-helper` | Contributor registry, schema and distribution tools |
+| `apps/bitrouter/tests/fixtures/sdk_consumer` | Independent SDK consumer for packaged gateway acceptance |
 | `docs/` | Plain Markdown user guides, read directly on GitHub |
 | `website/` | Static BitRouter Labs website; no commercial backend or hosted docs |
+
+## Rust package boundaries
+
+Keep the gateway and BRO as the primary products. Splitting application
+modules into crates adds CI and release coordination and invites downstream
+code to depend on internal implementation details. Follow the
+[Cargo package policy](specs/repository/README.md#cargo-packages) before
+proposing any exception.
+
+Use `bitrouter-ai/contracts` for shared service types and opt in to
+`bitrouter-ai/conversion` for in-process model protocol conversion. Applications
+use `bitrouter-sdk` for HTTP access and own their command trees. A second CLI
+can reuse the client without making command parsing part of the SDK.
 
 ## Labs website
 
@@ -112,7 +125,7 @@ env-interpolated `providers.bitrouter.api_key`. See the
 [gateway contract](specs/behavior/gateway/README.md#hosted-provider-credentials)
 for exact credential locations.
 
-The three native inference command families use `bitrouter-cli` and only their
+The three native inference command families use the HTTP SDK with their
 endpoint/key flags or `BITROUTER_ENDPOINT`/`BITROUTER_API_KEY` defaults; no local
 daemon, configuration or account state is required. Their
 [process tests](apps/bitrouter/tests/native_cli.rs) exercise the executable.

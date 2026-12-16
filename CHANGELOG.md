@@ -43,6 +43,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Rust package migration.** Move embedded protocol conversion to the optional
+  `bitrouter-ai/conversion` feature. Service types remain available by default
+  through `bitrouter-ai/contracts` for compatibility with existing SDK releases.
+  Native inference commands ship in the `bitrouter` executable. Rust CLI hosts
+  can use `bitrouter-sdk` for gateway requests and define their own commands.
+  See the [Rust migration notes](crates/bitrouter-ai/README.md#migrating-rust-callers).
 - Canonical Rust content and stream unions gain `ResponsesItem`; the Responses
   terminal stream part gains optional `incomplete_details`. Update exhaustive
   matches and terminal struct literals when upgrading. Historical serialized

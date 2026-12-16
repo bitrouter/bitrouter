@@ -3,16 +3,16 @@
 use crate::gateway::model::error::Result;
 use crate::gateway::model::target::ModelTarget;
 use async_trait::async_trait;
+use bitrouter_ai::conversion::admission::ReasoningReplay;
+use bitrouter_ai::conversion::protocol::SseEvent;
+use bitrouter_ai::conversion::protocol::{rendered_finish_reason, stash_raw_finish_reason};
+use bitrouter_ai::conversion::stream::{SseFrame, StreamError};
 use bitrouter_ai::types::{ApiProtocol, GenerateResult, Prompt, StreamPart};
-use bitrouter_protocol::conversion::ReasoningReplay;
-use bitrouter_protocol::protocol::SseEvent;
-use bitrouter_protocol::protocol::{rendered_finish_reason, stash_raw_finish_reason};
-use bitrouter_protocol::stream::{SseFrame, StreamError};
 use std::collections::HashMap;
 use std::sync::Arc;
 
 /// Core error adaptation; codec state stays in the protocol library.
-struct Decoder(Box<dyn bitrouter_protocol::protocol::StreamDecoder>);
+struct Decoder(Box<dyn bitrouter_ai::conversion::protocol::StreamDecoder>);
 impl StreamDecoder for Decoder {
     fn decode(&mut self, event: &SseEvent) -> Result<Vec<StreamPart>> {
         self.0.decode(event).map_err(Into::into)
@@ -27,7 +27,7 @@ impl StreamDecoder for Decoder {
         self.0.finish().map_err(Into::into)
     }
 }
-struct Encoder(Box<dyn bitrouter_protocol::protocol::StreamEncoder>);
+struct Encoder(Box<dyn bitrouter_ai::conversion::protocol::StreamEncoder>);
 impl StreamEncoder for Encoder {
     fn encode(&mut self, part: &StreamPart) -> Result<Vec<SseFrame>> {
         self.0.encode(part).map_err(Into::into)
@@ -47,30 +47,30 @@ macro_rules! shared_adapter {
     ($adapter:ident, $codec:path $(, $target:item)*) => {
         impl super::InboundAdapter for $adapter {
             fn parse_request(&self, body: serde_json::Value) -> crate::gateway::model::error::Result<bitrouter_ai::types::Prompt> {
-                bitrouter_protocol::protocol::InboundAdapter::parse_request(&$codec, body).map_err(Into::into)
+                bitrouter_ai::conversion::protocol::InboundAdapter::parse_request(&$codec, body).map_err(Into::into)
             }
             fn render_response(&self, result: &bitrouter_ai::types::GenerateResult, prompt: &bitrouter_ai::types::Prompt, request_id: &str) -> crate::gateway::model::error::Result<serde_json::Value> {
-                bitrouter_protocol::protocol::InboundAdapter::render_response(&$codec, result, prompt, request_id).map_err(Into::into)
+                bitrouter_ai::conversion::protocol::InboundAdapter::render_response(&$codec, result, prompt, request_id).map_err(Into::into)
             }
             fn stream_encoder(&self, request_id: &str, model: &str) -> Box<dyn super::StreamEncoder> {
-                Box::new(super::Encoder(bitrouter_protocol::protocol::InboundAdapter::stream_encoder(&$codec, request_id, model)))
+                Box::new(super::Encoder(bitrouter_ai::conversion::protocol::InboundAdapter::stream_encoder(&$codec, request_id, model)))
             }
         }
         impl super::OutboundAdapter for $adapter {
-            fn protocol(&self) -> bitrouter_ai::types::ApiProtocol { bitrouter_protocol::protocol::OutboundAdapter::protocol(&$codec) }
+            fn protocol(&self) -> bitrouter_ai::types::ApiProtocol { bitrouter_ai::conversion::protocol::OutboundAdapter::protocol(&$codec) }
             fn render_request(&self, prompt: &bitrouter_ai::types::Prompt) -> crate::gateway::model::error::Result<serde_json::Value> {
-                bitrouter_protocol::protocol::OutboundAdapter::render_request(&$codec, prompt).map_err(Into::into)
+                bitrouter_ai::conversion::protocol::OutboundAdapter::render_request(&$codec, prompt).map_err(Into::into)
             }
-            fn admission(&self, prompt: &bitrouter_ai::types::Prompt) -> bitrouter_protocol::conversion_report::ConversionReport {
-                bitrouter_protocol::protocol::OutboundAdapter::admission(&$codec, prompt)
+            fn admission(&self, prompt: &bitrouter_ai::types::Prompt) -> bitrouter_ai::conversion::conversion_report::ConversionReport {
+                bitrouter_ai::conversion::protocol::OutboundAdapter::admission(&$codec, prompt)
             }
             fn parse_response(&self, body: serde_json::Value) -> crate::gateway::model::error::Result<bitrouter_ai::types::GenerateResult> {
-                bitrouter_protocol::protocol::OutboundAdapter::parse_response(&$codec, body).map_err(Into::into)
+                bitrouter_ai::conversion::protocol::OutboundAdapter::parse_response(&$codec, body).map_err(Into::into)
             }
             fn stream_decoder(&self) -> Box<dyn super::StreamDecoder> {
-                Box::new(super::Decoder(bitrouter_protocol::protocol::OutboundAdapter::stream_decoder(&$codec)))
+                Box::new(super::Decoder(bitrouter_ai::conversion::protocol::OutboundAdapter::stream_decoder(&$codec)))
             }
-            fn supports_response_format(&self) -> bool { bitrouter_protocol::protocol::OutboundAdapter::supports_response_format(&$codec) }
+            fn supports_response_format(&self) -> bool { bitrouter_ai::conversion::protocol::OutboundAdapter::supports_response_format(&$codec) }
             $($target)*
         }
     };
@@ -152,7 +152,7 @@ pub trait OutboundAdapter: Send + Sync {
         &self,
         prompt: &Prompt,
         _replay: &ReasoningReplay,
-    ) -> bitrouter_protocol::conversion_report::ConversionReport {
+    ) -> bitrouter_ai::conversion::conversion_report::ConversionReport {
         self.admission(prompt)
     }
 
@@ -163,7 +163,7 @@ pub trait OutboundAdapter: Send + Sync {
         prompt: &Prompt,
         _target: &ModelTarget,
         replay: &ReasoningReplay,
-    ) -> bitrouter_protocol::conversion_report::ConversionReport {
+    ) -> bitrouter_ai::conversion::conversion_report::ConversionReport {
         self.admission_with(prompt, replay)
     }
 
@@ -172,13 +172,13 @@ pub trait OutboundAdapter: Send + Sync {
     fn admission(
         &self,
         prompt: &Prompt,
-    ) -> bitrouter_protocol::conversion_report::ConversionReport {
-        use bitrouter_protocol::conversion_report::{
+    ) -> bitrouter_ai::conversion::conversion_report::ConversionReport {
+        use bitrouter_ai::conversion::conversion_report::{
             ConversionDisposition, ConversionEffect, ConversionIssue, ConversionLocation,
             ConversionReason, ConversionStage,
         };
         let mut report =
-            bitrouter_protocol::conversion::request_admission(prompt, &self.protocol());
+            bitrouter_ai::conversion::admission::request_admission(prompt, &self.protocol());
         if prompt.response_format.is_some() && !self.supports_response_format() {
             report.issues.push(ConversionIssue {
                 stage: ConversionStage::RequestProjection,
@@ -214,7 +214,7 @@ pub(crate) fn target_admission(
     prompt: &Prompt,
     target: &ModelTarget,
     replay: &ReasoningReplay,
-) -> bitrouter_protocol::conversion_report::ConversionReport {
+) -> bitrouter_ai::conversion::conversion_report::ConversionReport {
     let mut report = adapter.admission_for_target(prompt, target, replay);
     report
         .issues

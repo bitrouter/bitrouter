@@ -1,3 +1,5 @@
+#![cfg(feature = "contracts")]
+
 use bitrouter_ai::tenancy::{
     profile_observation::{
         AdmissionProfileObservationRequestV1 as Request,

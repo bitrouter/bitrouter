@@ -28,14 +28,14 @@ impl super::InboundAdapter for StatelessResponsesAdapter {
         prompt: &bitrouter_ai::types::Prompt,
         request_id: &str,
     ) -> Result<serde_json::Value> {
-        bitrouter_protocol::protocol::responses::ResponsesAdapter
+        bitrouter_ai::conversion::protocol::responses::ResponsesAdapter
             .stateless_render_response(result, prompt, request_id)
             .map_err(Into::into)
     }
 
     fn stream_encoder(&self, request_id: &str, model: &str) -> Box<dyn super::StreamEncoder> {
         Box::new(super::Encoder(
-            bitrouter_protocol::protocol::responses::ResponsesAdapter
+            bitrouter_ai::conversion::protocol::responses::ResponsesAdapter
                 .stateless_stream_encoder(request_id, model),
         ))
     }
@@ -43,16 +43,16 @@ impl super::InboundAdapter for StatelessResponsesAdapter {
 
 shared_adapter!(
     ResponsesAdapter,
-    bitrouter_protocol::protocol::responses::ResponsesAdapter,
+    bitrouter_ai::conversion::protocol::responses::ResponsesAdapter,
     fn render_request_for_target(
         &self,
         prompt: &bitrouter_ai::types::Prompt,
         target: &ModelTarget,
     ) -> Result<serde_json::Value> {
-        use bitrouter_protocol::conversion::ReportAdmission;
-        use bitrouter_protocol::protocol::OutboundAdapter;
+        use bitrouter_ai::conversion::admission::ReportAdmission;
+        use bitrouter_ai::conversion::protocol::OutboundAdapter;
         crate::gateway::providers::native_agents::admission(prompt, target).require_admitted()?;
-        bitrouter_protocol::protocol::responses::ResponsesAdapter
+        bitrouter_ai::conversion::protocol::responses::ResponsesAdapter
             .render_request(prompt)
             .map_err(Into::into)
     },
@@ -60,20 +60,20 @@ shared_adapter!(
         &self,
         prompt: &bitrouter_ai::types::Prompt,
         target: &ModelTarget,
-        replay: &bitrouter_protocol::conversion::ReasoningReplay,
+        replay: &bitrouter_ai::conversion::admission::ReasoningReplay,
     ) -> Result<serde_json::Value> {
-        use bitrouter_protocol::conversion::ReportAdmission;
+        use bitrouter_ai::conversion::admission::ReportAdmission;
         crate::gateway::providers::native_agents::admission(prompt, target).require_admitted()?;
-        bitrouter_protocol::protocol::responses::ResponsesAdapter
+        bitrouter_ai::conversion::protocol::responses::ResponsesAdapter
             .render_request_with(prompt, replay)
             .map_err(Into::into)
     },
     fn admission_with(
         &self,
         prompt: &bitrouter_ai::types::Prompt,
-        replay: &bitrouter_protocol::conversion::ReasoningReplay,
-    ) -> bitrouter_protocol::conversion_report::ConversionReport {
-        bitrouter_protocol::conversion::request_admission_with(
+        replay: &bitrouter_ai::conversion::admission::ReasoningReplay,
+    ) -> bitrouter_ai::conversion::conversion_report::ConversionReport {
+        bitrouter_ai::conversion::admission::request_admission_with(
             prompt,
             &ApiProtocol::Responses,
             replay,

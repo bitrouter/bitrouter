@@ -1,4 +1,4 @@
-//! Public model wire contracts; encoding and cross-protocol adaptation are gateway code.
+//! Public model wire types for native inference APIs.
 //! Optional response/event fields retain three states: `None` is missing,
 //! `Some(None)` is JSON null, and `Some(Some(value))` is a populated field.
 

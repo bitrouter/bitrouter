@@ -1,3 +1,5 @@
+#![cfg(feature = "contracts")]
+
 use bitrouter_ai::tenancy::{
     admission::AdmissionProfile, resources::ResourcePut, validation::Validate,
 };
