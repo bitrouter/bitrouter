@@ -172,18 +172,90 @@ fn reject_response_extension(
     .require_admitted()
 }
 
+/// Refuse Messages-native tool content (server calls and results, toolset or
+/// programmatic block fields) in a result rendered for a Responses client,
+/// whose own native items the shared refusal would reject.
+pub(crate) fn reject_messages_native_output(result: &GenerateResult) -> Result<()> {
+    use crate::conversion::conversion_report::{
+        ConversionDisposition, ConversionEffect, ConversionIssue, ConversionLocation,
+        ConversionReason, ConversionReport, ConversionStage,
+    };
+    ConversionReport {
+        issues: result
+            .content
+            .iter()
+            .enumerate()
+            .filter(|(_, content)| {
+                matches!(content, crate::types::Content::ToolCall { provider_metadata, .. }
+                    | crate::types::Content::ToolResult { provider_metadata, .. }
+                    if messages::native_blocks::messages_native(provider_metadata))
+            })
+            .map(|(block, _)| ConversionIssue {
+                stage: ConversionStage::ResponseEncoding,
+                protocol: (&ApiProtocol::Responses).into(),
+                location: ConversionLocation::OutputContent { block },
+                reason: ConversionReason::ProviderToolHistoryUnrepresentable,
+                effect: ConversionEffect::TaskSemantics,
+                disposition: ConversionDisposition::FailOutput,
+            })
+            .collect(),
+        ..Default::default()
+    }
+    .require_admitted()
+}
+
+/// The stream form of [`reject_messages_native_output`].
+pub(crate) fn reject_messages_native_part(part: &StreamPart) -> Result<()> {
+    use crate::conversion::conversion_report::{
+        ConversionDisposition, ConversionEffect, ConversionIssue, ConversionLocation,
+        ConversionReason, ConversionReport, ConversionStage,
+    };
+    if !matches!(part, StreamPart::ToolCallDelta { provider_metadata, .. }
+        | StreamPart::ServerToolCall { provider_metadata, .. }
+        | StreamPart::ServerToolResult { provider_metadata, .. }
+        if messages::native_blocks::messages_native(provider_metadata))
+    {
+        return Ok(());
+    }
+    ConversionReport {
+        issues: vec![ConversionIssue {
+            stage: ConversionStage::StreamEncoding,
+            protocol: (&ApiProtocol::Responses).into(),
+            location: ConversionLocation::StreamToolCall,
+            reason: ConversionReason::ProviderToolHistoryUnrepresentable,
+            effect: ConversionEffect::TaskSemantics,
+            disposition: ConversionDisposition::FailOutput,
+        }],
+        ..Default::default()
+    }
+    .require_admitted()
+}
+
 fn foreign_agent_call(metadata: &ProviderMetadata, protocol: &ApiProtocol) -> bool {
-    *protocol != ApiProtocol::Responses
-        && provider_namespace(metadata, PROVIDER_ID_OPENAI)
-            .and_then(|fields| fields.get("type"))
+    (*protocol != ApiProtocol::Responses && responses_native_tool(metadata))
+        || (*protocol != ApiProtocol::Messages
+            && messages::native_blocks::messages_native(metadata))
+}
+
+/// Whether canonical tool content records a Responses-only native item, or a
+/// call or output bound to a program through its `caller`. Other wires refuse
+/// it rather than degrading it to an ordinary function call or result.
+pub(crate) fn responses_native_tool(metadata: &ProviderMetadata) -> bool {
+    provider_namespace(metadata, PROVIDER_ID_OPENAI).is_some_and(|fields| {
+        fields
+            .get("type")
             .and_then(serde_json::Value::as_str)
             .is_some_and(responses_native_tool_kind)
+            || fields
+                .get("caller")
+                .is_some_and(|caller| caller["type"] != "direct")
+    })
 }
 
 /// Responses-only native tool item kinds recorded in
 /// `provider_metadata["openai"]["type"]`. Other wires refuse them rather than
 /// degrading them to an ordinary function call or result.
-pub(crate) fn responses_native_tool_kind(kind: &str) -> bool {
+fn responses_native_tool_kind(kind: &str) -> bool {
     matches!(
         kind,
         "tool_search_call"
@@ -193,6 +265,16 @@ pub(crate) fn responses_native_tool_kind(kind: &str) -> bool {
             | "shell_call"
             | "shell_call_output"
             | "local_shell_call_output"
+            | "computer_call"
+            | "computer_call_output"
+            | "apply_patch_call"
+            | "apply_patch_call_output"
+            | "program"
+            | "program_output"
+            | "web_search_call"
+            | "file_search_call"
+            | "image_generation_call"
+            | "code_interpreter_call"
     )
 }
 

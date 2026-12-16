@@ -2126,6 +2126,10 @@ pub enum StreamPart {
     Source {
         /// The citation source (URL or document).
         source: Source,
+        /// Provider-specific data the source carries, such as the exact
+        /// native annotation a same-protocol encoder re-emits.
+        #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+        provider_metadata: ProviderMetadata,
     },
     /// A usage report. May arrive mid-stream (per-checkpoint) or only at the end.
     Usage {
@@ -2163,6 +2167,14 @@ pub enum StreamPart {
         id: String,
         /// Protocol that assigned `id`.
         source_protocol: ApiProtocol,
+    },
+    /// Response-level provider data observed mid-stream, merged into
+    /// [`GenerateResult::provider_metadata`] when collected — e.g. the
+    /// Anthropic code-execution `container` a client must pass back to resume
+    /// a paused turn. Encoders of other wires ignore it.
+    ResponseMetadata {
+        /// The provider-namespaced fields.
+        provider_metadata: ProviderMetadata,
     },
     /// The terminal part: generation finished.
     Finish {

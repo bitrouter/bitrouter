@@ -285,6 +285,70 @@ provider-defined tool declarations. This adds no container affinity, command
 policy or gateway-hosted execution. Verification:
 [shell item roundtrips and refusals](../../../crates/bitrouter-ai/tests/responses_shell.rs).
 
+### Other OpenAI native tool items
+
+The same opaque, type-tagged representation covers the remaining Responses
+tool items. `computer_call` (batched `actions` or legacy `action`) and
+`apply_patch_call` are client calls keyed by `call_id`, named `computer` and
+`apply_patch`. They finish a completed response with `ToolCalls`. Their
+`computer_call_output` and `apply_patch_call_output` are tool results.
+`program` and `program_output` are provider-executed and keyed by `call_id`. The
+hosted `web_search_call`, `file_search_call`, `image_generation_call` and
+`code_interpreter_call` are provider-executed calls keyed by their item `id`. A
+kind's payload (`actions`/`action`/`pending_safety_checks`, `operation`, `code`,
+`action`, `queries`, `code`/`container_id`; for outputs `output`/
+`acknowledged_safety_checks`, `status`/`output`, `result`/`status`) becomes the
+canonical arguments or JSON result. Every other native field (`outputs`,
+`results`, `result`, `fingerprint`, safety checks, …) rides in
+`provider_metadata["openai"]` (`type` and `item`). Same-wire rendering emits the
+exact native item in JSON and as whole SSE items. Only the identity and item ID
+are checked; a malformed item is refused at ingress and on output, and canonical
+content no longer matching its recorded kind is refused on render. Client items
+replay in request history without their provider item `id`. Hosted items keep
+`id` as their identity. A `function_call`, `function_call_output` or custom tool
+item retains its `caller`, so the output a client returns resumes the program
+that made the call. Real streams add `response.apply_patch_call_operation_diff.*`
+and `response.code_interpreter_call*` events; the decoder relies on the completed
+item events, and the encoder re-emits each native item whole. Responses
+annotations, including `container_file_citation` with its `container_id`,
+`file_id` and text offsets, re-render exactly in JSON and SSE, also on phased
+messages and in the final streamed message snapshot. Foreign wires refuse these items, and any call or output bound to a
+program caller, in history, responses and streams. OpenAI Chat Completions
+rejects every native tool type (`tools[].type` accepts only `function` and
+`custom`), so a native tool declaration still excludes every Chat Completions
+target. This adds
+no computer, patch or program execution, container affinity or safety-check
+policy. `mcp_list_tools`, streamed `mcp_call` and `compaction` items are not
+covered. Verification:
+[native item roundtrips and refusals](../../../crates/bitrouter-ai/tests/responses_native_items.rs).
+
+### Anthropic server tool results, block attributes and containers
+
+A Messages server tool result block (`code_execution_tool_result`,
+`bash_code_execution_tool_result`, `text_editor_code_execution_tool_result`,
+`web_fetch_tool_result`, `tool_search_tool_result` and any later
+`*_tool_result` other than `web_search_tool_result` and `mcp_tool_result`) is a
+tool result in the assistant turn. Its `content` is the JSON result and its block
+kind rides in `provider_metadata["anthropic"]["type"]`, so the same wire
+re-renders the native block in requests, responses and streams. A result without
+a call id or content is refused at ingress. A `server_tool_use` call is marked
+the same way. Fields of `tool_use`, `server_tool_use` and `tool_result` blocks
+without a canonical slot (`caller`, `toolset_name`, `status`, …) ride in
+`provider_metadata["anthropic"]["blockExtra"]` and are restored. A computer or
+browser toolset result therefore keeps the `toolset_name` Anthropic requires,
+and a programmatic call keeps its `caller`. Streams emit a `server_tool_use` as
+one server tool call when its block closes and a server result whole from its
+start frame. Web search calls and results keep their citation projection. The
+request `container` parameter is passed through on Messages targets. The
+response `container` (`{id, expires_at, skills}`) is kept in the result's
+`provider_metadata["anthropic"]["container"]` and rendered back. In SSE it is
+carried from `message_start` or `message_delta` as a `ResponseMetadata` stream
+part and re-emitted on the terminal `message_delta`, so a client can resume a
+`pause_turn` with its container. Foreign wires refuse server calls, server
+results and non-default block attributes; a `caller` of type `direct` remains
+portable. This adds no container affinity or code execution. Verification:
+[server result, attribute and container roundtrips and refusals](../../../crates/bitrouter-ai/tests/messages_native_blocks.rs).
+
 Decoders and encoders are stateful per generation. Tool identities, argument
 fragments, content ordering, trailing usage and native termination follow the
 same implementation as ordinary gateway calls. EOF without a validated

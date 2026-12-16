@@ -230,7 +230,10 @@ impl Decoder {
                                 invalid_response("GenerateContent grounding exceeds codec bound")
                             })?;
                         self.source_keys.insert(key.clone());
-                        event_parts.push(StreamPart::Source { source });
+                        event_parts.push(StreamPart::Source {
+                            source,
+                            provider_metadata: Default::default(),
+                        });
                     }
                 }
             }
@@ -556,6 +559,9 @@ impl Encoder {
             }
             StreamPart::ToolCallEnd { id, boundary } => self.boundary(id, boundary),
             StreamPart::ResponseStarted { .. } => Ok(Vec::new()),
+            // Response-level provider data of another wire has no Generate
+            // Content field.
+            StreamPart::ResponseMetadata { .. } => Ok(Vec::new()),
             StreamPart::TextStart { .. }
             | StreamPart::TextEnd { .. }
             | StreamPart::ReasoningStart { .. } => {
@@ -605,7 +611,7 @@ impl Encoder {
                     }
                 })])
             }
-            StreamPart::Source { source } => {
+            StreamPart::Source { source, .. } => {
                 self.ordered()?;
                 match source {
                     Source::Url { url, title, .. } => Ok(vec![

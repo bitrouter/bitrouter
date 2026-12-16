@@ -35,6 +35,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Native tool items round-trip on same-protocol routes.** Responses
+  `computer_call` is now a client call keyed by `call_id` that keeps its
+  actions; `computer_call_output`, `apply_patch_call(_output)`, `program`,
+  `program_output` and the `caller` on function items are admitted and
+  re-rendered natively instead of being dropped or refused with 400. Hosted
+  `web_search_call`, `file_search_call`, `image_generation_call` and
+  `code_interpreter_call` keep every native field (results, outputs, images) in
+  JSON and SSE, and annotations such as `container_file_citation` re-render
+  exactly, including on phased messages and in the final streamed snapshot.
+  Messages server tool results (code execution, bash, text editor,
+  web fetch, tool search), streamed `server_tool_use` calls, `caller` /
+  `toolset_name` block fields and the response `container` (JSON and SSE, for
+  `pause_turn` continuation) survive. Foreign targets still refuse them.
+  `StreamPart::Source` gains `provider_metadata` and `StreamPart` gains
+  `ResponseMetadata`; downstream exhaustive matches must handle them.
 - Retain native code-only `audio_too_large` parameter errors in JSON/SSE instead
   of classifying them as retryable server failures. Preserve native failed-response
   attribution, usage evidence, privacy scrubbing and callback error identity.
