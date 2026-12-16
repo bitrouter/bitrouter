@@ -362,7 +362,7 @@ Upstream connections use configured server credentials, not a downstream user's
 inference credential. Connection sharing does not confer tenant isolation.
 
 The gateway validates upstream skill names using the same
-[name cases](../bro/skill-names.json) as BRO. Local file discovery and
+[name cases](../../../apps/bitrouter/tests/fixtures/skill-names.json) as BRO. Local file discovery and
 thread selection belong to BRO. The gateway only needs upstream metadata
 to validate and namespace a skill listing.
 

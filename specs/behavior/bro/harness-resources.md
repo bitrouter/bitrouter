@@ -16,7 +16,7 @@ identity. `show`, `read`, `write` and `init` work on the selected source files.
 BRO reads local files directly. Discovery examines up to 4,096 directory entries
 and 256 skills per root. A malformed entry stays visible with a problem in
 `list` and cannot be selected. A skill's directory must match the frontmatter
-name. BRO and the gateway share [name validation cases](skill-names.json)
+name. BRO and the gateway share [name validation cases](../../../apps/bro/tests/fixtures/skill-names.json)
 covering Unicode, 1–64 characters and single interior hyphens. File reads
 are bounded to 256 KiB and must stay inside the selected directory.
 

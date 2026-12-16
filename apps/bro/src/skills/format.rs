@@ -199,9 +199,8 @@ mod tests {
 
     #[test]
     fn agent_skill_name_grammar() -> TestResult {
-        let cases: Vec<(String, bool)> = serde_json::from_str(include_str!(
-            "../../../../specs/behavior/bro/skill-names.json"
-        ))?;
+        let cases: Vec<(String, bool)> =
+            serde_json::from_str(include_str!("../../tests/fixtures/skill-names.json"))?;
         for (name, valid) in cases {
             assert_eq!(validate_skill_name(&name).is_ok(), valid, "{name:?}");
         }

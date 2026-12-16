@@ -31,7 +31,9 @@ and the independent SDK consumer declare `publish = false` and stay outside it.
 
 BRO owns local discovery, frontmatter parsing, file access and thread snapshots.
 The gateway owns MCP metadata validation and URI rewriting. Both applications
-test their private name validators against the [same cases](specs/behavior/bro/skill-names.json).
+test their private name validators against the same cases. Each Cargo archive
+includes its own fixture. [Repository tests](specs/repository/release.test.ts)
+keep the two copies in sync.
 
 Use `bitrouter-ai/contracts` for shared service types and opt in to
 `bitrouter-ai/conversion` for in-process model protocol conversion. Applications
