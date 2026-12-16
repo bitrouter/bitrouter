@@ -59,6 +59,63 @@ fn terminal() -> StreamPart {
 fn minimal() -> Value {
     json!({"contents":[{"parts":[{"text":"hello"}]}]})
 }
+
+#[test]
+fn direct_generate_content_request_refuses_persistent_options_without_clock_or_history()
+-> Result<()> {
+    let prompt = ResponsesAdapter.parse_request(json!({
+        "model":"fixture","input":"work",
+        "reasoning":{"experimental":{"persistent":{"deadline":"24h"}}}
+    }))?;
+    ensure!(GenerateContentAdapter.render_request(&prompt).is_err());
+    Ok(())
+}
+
+#[test]
+fn responses_incomplete_details_have_one_json_and_sse_projection_rule() -> Result<()> {
+    let codec = GenerateContentAdapter;
+    let prompt = request(minimal(), false)?;
+    for (details, portable) in [
+        (json!({"reason":"max_output_tokens"}), true),
+        (json!({"reason":"reasoning_deadline_exceeded"}), false),
+        (json!({"reason":"max_output_tokens","extension":7}), false),
+        (Value::Null, true),
+    ] {
+        let result = ResponsesAdapter.parse_response(json!({
+            "id":"r","status":"incomplete","output":[],
+            "incomplete_details":details,"usage":{"input_tokens":10,"output_tokens":2}
+        }))?;
+        let rendered = codec.render_response(&result, &prompt, "g");
+        ensure!(
+            rendered.is_ok() == portable,
+            "JSON portability mismatch: {details}"
+        );
+        if let Ok(rendered) = rendered {
+            ensure!(rendered["candidates"][0]["finishReason"] == "MAX_TOKENS");
+        }
+        let mut encoder = codec.stream_encoder("g", "fixture");
+        let terminal = encoder.encode(&StreamPart::ResponseCompleted {
+            id: "r".into(),
+            source_protocol: ApiProtocol::Responses,
+            status: "incomplete".into(),
+            incomplete_details: Some(details.clone()),
+            usage: None,
+            finish_reason: Some(FinishReason::Length),
+            response_output_commitment: None,
+        });
+        ensure!(
+            terminal.is_ok() == portable,
+            "SSE portability mismatch: {details}"
+        );
+        if let Ok(encoded) = terminal {
+            ensure!(
+                frames(encoded)?.last().context("terminal")?["candidates"][0]["finishReason"]
+                    == "MAX_TOKENS"
+            );
+        }
+    }
+    Ok(())
+}
 fn reply(parts: Value) -> Value {
     json!({"candidates":[{"content":{"role":"model","parts":parts},"finishReason":"STOP"}]})
 }

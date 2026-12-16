@@ -46,6 +46,13 @@ pub enum ModelError {
         /// Provider diagnostic for trusted callers.
         message: String,
     },
+    /// A validated native terminal rejected request parameters. This remains
+    /// distinct from an HTTP transport failure for receipts and native delivery.
+    #[error("model provider rejected request parameters")]
+    ProviderBadRequest {
+        /// Provider error payload, subject to the existing delivery scrubber.
+        error: serde_json::Value,
+    },
     /// A provider declined the request under its content policy.
     #[error("model provider policy violation: {message}")]
     PolicyViolation {
@@ -148,6 +155,7 @@ impl From<bitrouter_ai::conversion::error::ModelError> for ModelError {
             }
             CodecError::InvalidUsage { message } => Self::InvalidUsage { message },
             CodecError::Provider { status, message } => Self::Provider { status, message },
+            CodecError::ProviderBadRequest { error } => Self::ProviderBadRequest { error },
             CodecError::PolicyViolation { message } => Self::PolicyViolation { message },
         }
     }

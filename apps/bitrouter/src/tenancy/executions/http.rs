@@ -368,7 +368,15 @@ fn parse_native(
         )
     })?;
     if let crate::gateway::pipeline::types::PipelineInput::Generation(prompt) = &input
-        && (!prompt.tools.iter().all(client_tool)
+        && (bitrouter_ai::conversion::protocol::responses::has_persistent_reasoning(prompt)
+            || !prompt.tools.iter().all(client_tool)
+            || prompt
+                .messages
+                .iter()
+                .flat_map(|message| &message.content)
+                .any(|content| {
+                    matches!(content, bitrouter_ai::types::Content::ResponsesItem { .. })
+                })
             || crate::gateway::pipeline::file_reference::carries_provider_file(prompt))
     {
         return Err(provider_side());
@@ -859,6 +867,7 @@ fn client_tool(tool: &bitrouter_ai::types::Tool) -> bool {
 /// hosted tool cannot hide inside one.
 fn openai_client_tool(kind: &str, args: &serde_json::Value) -> bool {
     match kind {
+        "video_read" => args.get("execution").and_then(serde_json::Value::as_str) == Some("client"),
         "function"
         | "custom"
         | "local_shell"
@@ -879,9 +888,9 @@ fn openai_client_tool(kind: &str, args: &serde_json::Value) -> bool {
                     // As at the top level, a typeless named entry is a function.
                     match tool.get("type") {
                         None => tool.get("name").is_some(),
-                        Some(kind) => kind
-                            .as_str()
-                            .is_some_and(|kind| openai_client_tool(kind, tool)),
+                        Some(kind) => kind.as_str().is_some_and(|kind| {
+                            kind != "video_read" && openai_client_tool(kind, tool)
+                        }),
                     }
                 })
             }),

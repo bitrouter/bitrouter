@@ -241,7 +241,7 @@ impl HttpGateway {
         &self,
         serving: &Serving,
         path: &str,
-        body: serde_json::Value,
+        body: impl serde::Serialize,
         cancellation: &CancellationToken,
     ) -> Result<reqwest::Response> {
         let response = tokio::select! {
@@ -322,7 +322,7 @@ impl HttpGateway {
             .post(
                 &serving,
                 "/v1/decisions",
-                DecisionsCodec::render_request(request)?,
+                DecisionsCodec::render_request_json(request)?,
                 cancellation,
             )
             .await?;

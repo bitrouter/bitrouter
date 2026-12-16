@@ -13,8 +13,10 @@ fn decision_model_config_validates_bounds_without_loading_credentials()
     let decision = config
         .decision_model
         .ok_or_else(|| BitrouterError::internal("missing decision config"))?;
-    assert_eq!(decision.api_key_env, "TYPESAFE_API_KEY");
-    assert_eq!(decision.base_url, "https://api.typesafe.ai");
+    assert_eq!(
+        decision.connection()?,
+        ("https://api.openai.com/v1", "OPENAI_API_KEY")
+    );
     for settings in [
         "model: ''",
         "model: fixture\n  timeout_ms: 0",
@@ -33,6 +35,44 @@ fn decision_model_config_validates_bounds_without_loading_credentials()
     }
     Ok(())
 }
+#[test]
+fn decision_model_credentials_and_endpoint_must_be_bound_as_a_pair()
+-> crate::gateway::error::Result<()> {
+    for settings in [
+        "base_url: https://api.typesafe.ai",
+        "base_url: https://private-classifier.invalid/v1",
+        "api_key_env: TYPESAFE_API_KEY",
+        "api_key_env: PRIVATE_CLASSIFIER_KEY",
+        "base_url: https://api.openai.com/v1",
+        "api_key_env: OPENAI_API_KEY",
+    ] {
+        let yaml =
+            format!("inherit_defaults: false\ndecision_model:\n  model: fixture\n  {settings}\n");
+        assert!(
+            parse_with(&yaml, |_| None).is_err(),
+            "accepted a partial connection binding"
+        );
+    }
+    let yaml = "inherit_defaults: false\ndecision_model:\n  model: fixture\n  base_url: https://private-classifier.invalid/v1\n  api_key_env: PRIVATE_CLASSIFIER_KEY\n";
+    let config = parse_with(yaml, |_| None)?;
+    let decision = config
+        .decision_model
+        .ok_or_else(|| BitrouterError::internal("missing classifier"))?;
+    assert_eq!(
+        decision.connection()?,
+        (
+            "https://private-classifier.invalid/v1",
+            "PRIVATE_CLASSIFIER_KEY"
+        )
+    );
+    let round_trip = serde_json::to_value(&decision)
+        .map_err(|_| BitrouterError::internal("config serialization"))?;
+    let restored: decision::DecisionModelConfig = serde_json::from_value(round_trip)
+        .map_err(|_| BitrouterError::internal("config deserialization"))?;
+    assert_eq!(restored, decision);
+    Ok(())
+}
+
 use bitrouter_ai::types::{ApiProtocol, ReasoningEffort};
 
 #[test]

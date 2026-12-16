@@ -145,6 +145,9 @@ enum ProtocolArtifactKind {
 #[derive(Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 enum CanonicalContent {
+    ResponsesItem {
+        item: CanonicalJson,
+    },
     Text {
         text: String,
     },
@@ -158,6 +161,13 @@ enum CanonicalContent {
         media_type: String,
         data: serde_json::Value,
         filename: Option<String>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        input_kind: Option<&'static str>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        audio_format: Option<CanonicalJson>,
+    },
+    ResponsesVideo {
+        video: CanonicalJson,
     },
     ToolCall {
         id: String,
@@ -441,6 +451,20 @@ fn canonical_role(message_role: Role, content: &Content) -> Role {
 
 fn canonical_content(content: &Content) -> Result<CanonicalContent> {
     Ok(match content {
+        Content::ResponsesVideo { video } => {
+            let mut value = serde_json::to_value(video).context("canonicalizing native video")?;
+            if video.is_reference()
+                && let Some(fields) = value.as_object_mut()
+            {
+                fields.remove("prompt_cache_breakpoint");
+            }
+            CanonicalContent::ResponsesVideo {
+                video: CanonicalJson::from(value),
+            }
+        }
+        Content::ResponsesItem { item } => CanonicalContent::ResponsesItem {
+            item: item.clone().into(),
+        },
         Content::Text { text, .. } => CanonicalContent::Text { text: text.clone() },
         Content::ToolAddition { tool_name } => CanonicalContent::ToolAddition {
             tool_name: tool_name.clone(),
@@ -450,11 +474,21 @@ fn canonical_content(content: &Content) -> Result<CanonicalContent> {
             media_type,
             data,
             filename,
-            ..
+            provider_metadata,
         } => CanonicalContent::File {
             media_type: media_type.clone(),
             data: serde_json::to_value(data).context("canonicalizing file data")?,
             filename: filename.clone(),
+            input_kind: bitrouter_ai::protocol::responses::audio::is_input_audio(content)
+                .then_some("input_audio"),
+            audio_format: bitrouter_ai::protocol::responses::audio::is_input_audio(content)
+                .then(|| {
+                    bitrouter_ai::types::provider_namespace(provider_metadata, "openai")
+                        .and_then(|fields| fields.get("audioFormat"))
+                        .cloned()
+                        .map(CanonicalJson::from)
+                })
+                .flatten(),
         },
         Content::ToolCall {
             id,
@@ -841,6 +875,87 @@ mod tests {
             assert!(!new_digests.contains(&digest));
             new_digests.push(digest);
         }
+        Ok(())
+    }
+
+    #[test]
+    fn responses_audio_kind_and_pcm_rate_are_semantic_but_cache_hints_are_not() -> anyhow::Result<()>
+    {
+        use bitrouter_ai::conversion::protocol::{InboundAdapter, responses::ResponsesAdapter};
+        let canonicalizer = Canonicalizer::new(CorrelationKey::from_bytes(rand::random())?);
+        let baseline = ResponsesAdapter.parse_request(serde_json::json!({
+            "model":"fixture","input":[{"role":"user","content":[
+                {"type":"input_file","file_data":"data:audio/pcm;base64,AAAA"}
+            ]}]
+        }))?;
+        let old_file = super::canonical_content(&baseline.messages[0].content[0])?;
+        assert_eq!(
+            serde_json::to_string(&old_file)?,
+            r#"{"kind":"file","media_type":"audio/pcm","data":{"kind":"base64","data":"AAAA"},"filename":null}"#
+        );
+        let old_digest = canonicalizer.canonicalize(&baseline)?.full_input_digest;
+        let mut digests = Vec::new();
+        for rate in [8000, 16000, 48000] {
+            let mut prompt = ResponsesAdapter.parse_request(serde_json::json!({
+                "model":"fixture","input":[{"role":"user","content":[
+                    {"type":"input_audio","audio_url":"data:audio/pcm;base64,AAAA",
+                        "format":{"type":"audio/pcm","sample_rate":rate}}
+                ]}]
+            }))?;
+            let digest = canonicalizer.canonicalize(&prompt)?.full_input_digest;
+            assert_ne!(digest, old_digest);
+            assert!(!digests.contains(&digest));
+            digests.push(digest.clone());
+            if let Content::File {
+                provider_metadata, ..
+            } = &mut prompt.messages[0].content[0]
+            {
+                bitrouter_ai::types::set_provider_metadata(
+                    provider_metadata,
+                    "openai",
+                    "promptCacheBreakpoint",
+                    serde_json::json!({"mode":"explicit"}),
+                );
+            }
+            assert_eq!(
+                canonicalizer.canonicalize(&prompt)?.full_input_digest,
+                digest
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn hosted_video_trajectory_keeps_kind_source_and_ignores_cache_boundaries() -> anyhow::Result<()>
+    {
+        use bitrouter_ai::conversion::protocol::{InboundAdapter, responses::ResponsesAdapter};
+        let canonicalizer = Canonicalizer::new(CorrelationKey::from_bytes(rand::random())?);
+        let request = |file: &str, cache: bool| {
+            let mut part = serde_json::json!({"type":"input_video_reference","execution":"server","file_id":file});
+            if cache {
+                part["prompt_cache_breakpoint"] = serde_json::json!({"mode":"explicit"});
+            }
+            serde_json::json!({"model":"fixture","tools":[{"type":"video_read","execution":"server"}],
+                "input":[{"role":"user","content":[part]}]})
+        };
+        let baseline = ResponsesAdapter.parse_request(request("file-video", false))?;
+        let digest = canonicalizer.canonicalize(&baseline)?.full_input_digest;
+        let cached = ResponsesAdapter.parse_request(request("file-video", true))?;
+        assert_eq!(
+            canonicalizer.canonicalize(&cached)?.full_input_digest,
+            digest
+        );
+        let changed = ResponsesAdapter.parse_request(request("file-other", false))?;
+        assert_ne!(
+            canonicalizer.canonicalize(&changed)?.full_input_digest,
+            digest
+        );
+        let ordinary = ResponsesAdapter.parse_request(serde_json::json!({"model":"fixture",
+            "input":[{"role":"user","content":[{"type":"input_file","file_id":"file-video"}]}]}))?;
+        assert_ne!(
+            canonicalizer.canonicalize(&ordinary)?.full_input_digest,
+            digest
+        );
         Ok(())
     }
 

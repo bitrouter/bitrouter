@@ -540,7 +540,7 @@ interface and therefore cannot appear as separate entries.
 | --- | --- |
 | `protocol` | Required open string; names the wire format, not the vendor |
 | `operation` | Required open string; semantic operation, never inferred for unknown protocols |
-| `protocol_profile` | Optional open string selecting a precise wire dialect; required for `systemone`; unknown profile disables only that interface |
+| `protocol_profile` | Optional open string selecting a precise wire dialect; unknown profile disables only that interface |
 | `question_types` | Optional unique open string array of verified decision question types in this interface's own profile; absence means unknown |
 | `base_url` | Optional HTTPS API base; overrides provider `api_base` for this interface |
 | `input_modalities`, `output_modalities` | Optional unique string arrays; absence means unknown |
@@ -572,7 +572,7 @@ uses `gpt-6-luna` for native decisions; its ordinary LLM interfaces retain their
 own capabilities and prices. Capability is verified per provider, not inherited
 automatically by every provider serving that model.
 
-### 5.2 Different decision wire formats
+### 5.2 Decisions wire format
 
 `operation: decisions` is the routing category. `protocol` and
 `protocol_profile` select the actual request, response, errors, and usage codec:
@@ -580,17 +580,12 @@ automatically by every provider serving that model.
 | Protocol/profile | Operation | Wire contract |
 | --- | --- | --- |
 | `decisions` / `default` | `decisions` | OpenAI Decisions contract |
-| `systemone` / `vllm_systemone_v1` | `decisions` | vLLM Semantic Router System One wire |
-| `systemone` / `noulxp_http_v1` | `decisions` | NoulXP HTTP binding as documented by its serving API |
 
-The [vLLM System One endpoint](https://decision.vllm-sr.ai/docs) uses `state`
-and question/answer objects keyed by IDs; it documents `/v1/decisions` as an
-alias for that wire. An endpoint path ending in `decisions` therefore does not
-prove the OpenAI codec is appropriate. The
-[NoulXP serving API](https://systemonemodels.ai/docs/inference) documents its
-own question representation. Keep the profiles distinct unless an adapter has
-verified the relevant common subset. A similar question-type name does not
-establish interchangeable semantics.
+OpenAI Decisions is the only supported decision wire. System One support is
+retired, including the TypeSafe internal classifier. Unknown or retired protocol
+records remain passive metadata under the open-vocabulary rule; they are not
+executable and have no protocol-specific validation or conversion. An endpoint
+path ending in `decisions` is not proof of wire compatibility.
 
 A shared operation does not authorize arbitrary format conversion. Selection
 must verify an adapter/converter can preserve the specific question types,
@@ -642,12 +637,20 @@ accepts unsigned thinking history rather than requiring Anthropic signatures.
 The latter enables addition-only client tool loading through declared deferred
 tools, `tool_reference` and `tool_addition` history.
 
-For `responses`, `stateless` and `client_tool_search` are boolean flat members,
-both defaulting to false. `stateless: true` requires full-history `input`;
-`previous_response_id`, `conversation` and ID-only history reconstruction are
-not supported. The gateway MUST NOT supply a history store to emulate them.
+For `responses`, `stateless`, `client_tool_search`, `hosted_video` and
+`client_video` are boolean flat members, all defaulting to false.
+`stateless: true` requires full-history `input`; `previous_response_id`,
+`conversation` and ID-only history reconstruction are not supported. The gateway
+MUST NOT supply a history store to emulate them.
 `client_tool_search` enables client-executed `tool_search` with paired
 `tool_search_call` / `tool_search_output` history, not server-side tool search.
+`hosted_video` declares the selected interface's hosted Responses video-input
+contract; `client_video` separately declares its client-executed video contract.
+Neither flag implies the other, grants `video_input` or tool capability, or
+grants a `video` input modality: these declarations and request admission remain
+independent. These flags do not add a client tool loop, Files API or upload
+storage. Adding a field to the schema is not evidence that any particular model
+supports it.
 
 These fields apply only to the selected interface. Unknown members, unsupported
 enum values and malformed known values cannot be silently discarded when
@@ -662,6 +665,8 @@ following execution features carry these interface-level guards:
 | Messages `deferred_tool_loading: true` | `messages.deferred_tool_loading.v1` |
 | Responses `stateless: true` | `responses.stateless.v1` |
 | Responses `client_tool_search: true` | `responses.client_tool_search.v1` |
+| Responses `hosted_video: true` | `responses.hosted_video.v1` |
+| Responses `client_video: true` | `responses.client_video.v1` |
 
 Earlier readers retain the records but skip interfaces with unfamiliar guards;
 they MUST NOT reinterpret them as their default dialect. Removing a declaration
@@ -850,8 +855,7 @@ registered `id` defines which observable counter is billable. For example, a
 synthetic `answered_question` meter counts billable answered questions, not one
 request or every supplied question. Unknown refusal, partial-error, retry, or
 batched-state counting rules make that meter unavailable until implemented and
-verified. The [System One serving API](https://systemonemodels.ai/docs/inference#plans-and-limits)
-illustrates why question counts and request counts must remain distinct.
+verified. Question counts and request counts must remain distinct.
 
 Any per-question/per-input token repetition must come from the selected codec's
 documented usage contract. Do not multiply a shared input count by the number

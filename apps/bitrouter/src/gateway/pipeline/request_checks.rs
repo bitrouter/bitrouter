@@ -284,6 +284,9 @@ pub(crate) fn content_fragments(
                 continue;
             }
             match content {
+                Content::ResponsesItem { item } => {
+                    projection.push_json(role, ContentFragmentKind::Text, item)?
+                }
                 Content::Text { text, .. } => {
                     projection.push(role, ContentFragmentKind::Text, text)?
                 }
@@ -294,6 +297,31 @@ pub(crate) fn content_fragments(
                     projection.push(role, ContentFragmentKind::Reasoning, text)?
                 }
                 Content::File { .. } => {}
+                Content::ResponsesVideo { video } => {
+                    use bitrouter_ai::protocol::responses::video::{
+                        ResponsesVideoContent, VideoMetadataResult, VideoReadResult, present,
+                    };
+                    let diagnostic = match video.as_ref() {
+                        ResponsesVideoContent::MetadataOutput(output) => {
+                            match present(&output.output) {
+                                Some(VideoMetadataResult::Diagnostic(value)) => {
+                                    Some(value.as_str())
+                                }
+                                _ => None,
+                            }
+                        }
+                        ResponsesVideoContent::ReadOutput(output) => {
+                            match present(&output.output) {
+                                Some(VideoReadResult::Diagnostic(value)) => Some(value.as_str()),
+                                _ => None,
+                            }
+                        }
+                        _ => None,
+                    };
+                    if let Some(text) = diagnostic {
+                        projection.push(role, ContentFragmentKind::ToolResult, text)?;
+                    }
+                }
                 Content::ToolCall { arguments, .. } => {
                     projection.push(role, ContentFragmentKind::ToolCall, arguments)?
                 }
@@ -383,6 +411,16 @@ fn count_excluded_media(prompt: &Prompt) -> u64 {
         message.content.iter().fold(total, |count, content| {
             let excluded = match content {
                 Content::File { .. } => 1,
+                Content::ResponsesVideo { video } => {
+                    use bitrouter_ai::protocol::responses::video::{
+                        ResponsesVideoContent, VideoReadResult, present,
+                    };
+                    u64::from(
+                        matches!(video.as_ref(), ResponsesVideoContent::Reference(_))
+                            || matches!(video.as_ref(),ResponsesVideoContent::ReadOutput(output)
+                            if matches!(present(&output.output),Some(VideoReadResult::Media(_)))),
+                    )
+                }
                 Content::ToolResult {
                     output: ToolResultOutput::Content { value },
                     ..
@@ -397,6 +435,7 @@ fn count_excluded_media(prompt: &Prompt) -> u64 {
                     })
                     .count() as u64,
                 Content::Text { .. }
+                | Content::ResponsesItem { .. }
                 | Content::ToolAddition { .. }
                 | Content::Reasoning { .. }
                 | Content::ToolCall { .. }
@@ -434,6 +473,50 @@ mod tests {
             tool_choice: None,
             stream: false,
         }
+    }
+
+    #[test]
+    fn native_video_diagnostics_are_checked_but_media_remains_uncovered() -> anyhow::Result<()> {
+        let mut content = Vec::new();
+        for value in [
+            serde_json::json!({"type":"input_video_reference","execution":"server","file_id":"file-video"}),
+            serde_json::json!({"type":"video_read_call_output","id":"output","call_id":"call","execution":"server",
+                "status":"completed","output":{"frames":[{"timestamp_seconds":1.0,"image_url":"data:image/png;base64,AAAA"}]}}),
+            serde_json::json!({"type":"video_read_call_output","id":"diagnostic","call_id":"other","execution":"server",
+                "status":"completed","output":"Video interval unavailable."}),
+        ] {
+            content.push(Content::ResponsesVideo {
+                video: Box::new(serde_json::from_value(value)?),
+            });
+        }
+        let prompt = prompt_with_content(content);
+        let (fragments, coverage) = content_fragments(&prompt, 1024 * 1024)
+            .map_err(|_| anyhow::anyhow!("video coverage projection failed"))?;
+        assert_eq!(fragments.len(), 1);
+        assert_eq!(
+            fragments[0].text.as_deref(),
+            Some("Video interval unavailable.")
+        );
+        assert_eq!(coverage.excluded_media_fragments, 2);
+        Ok(())
+    }
+
+    #[test]
+    fn native_responses_items_remain_visible_to_bounded_request_checks() -> anyhow::Result<()> {
+        let item = serde_json::json!({"type":"configuration_update","reasoning":{
+            "experimental":{"persistent":{"deadline":"24h"}}
+        }});
+        let prompt = prompt_with_content(vec![Content::ResponsesItem { item: item.clone() }]);
+        let (fragments, coverage) = content_fragments(&prompt, 1024)
+            .map_err(|_| anyhow::anyhow!("native extension projection failed"))?;
+        assert_eq!(fragments.len(), 1);
+        assert_eq!(
+            fragments[0].text.as_deref(),
+            Some(item.to_string().as_str())
+        );
+        assert_eq!(coverage.excluded_media_fragments, 0);
+        assert!(content_fragments(&prompt, 1).is_err());
+        Ok(())
     }
 
     #[test]

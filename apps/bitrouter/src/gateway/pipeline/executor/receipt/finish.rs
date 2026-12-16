@@ -67,7 +67,7 @@ pub(super) fn responses(response: &Value) -> Option<Finish> {
                             matches!(
                                 item.get("type").and_then(Value::as_str),
                                 Some("function_call" | "custom_tool_call")
-                            )
+                            ) || bitrouter_ai::conversion::protocol::responses::is_client_video_call(item)
                         })
                     });
                 if tool_calls {

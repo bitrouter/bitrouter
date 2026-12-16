@@ -176,6 +176,7 @@ impl HttpExecutor {
         let mut error_scrubber = UpstreamErrorScrubber::new(None);
         error_scrubber.capture_target(target, ctx);
         error_scrubber.redactor.capture_prompt_continuity(prompt);
+        error_scrubber.redactor.capture_prompt_tool_secrets(prompt);
         let url = transport.endpoint_url(&target.model_target(), true);
         let trace_headers = ctx.take_outbound_trace_headers();
 
@@ -214,6 +215,7 @@ impl HttpExecutor {
 
                 url: &url,
                 body: &body,
+                exact_body: None,
                 target,
                 transport,
                 ctx,
@@ -489,7 +491,7 @@ impl HttpExecutor {
                                     yield Err(BitrouterError::Forbidden("tenant receipt evidence is unavailable".into()));
                                     return;
                                 }
-                                if matches!(&e, crate::gateway::model::error::ModelError::Provider { .. } | crate::gateway::model::error::ModelError::PolicyViolation { .. })
+                                if matches!(&e, crate::gateway::model::error::ModelError::Provider { .. } | crate::gateway::model::error::ModelError::ProviderBadRequest { .. } | crate::gateway::model::error::ModelError::PolicyViolation { .. })
                                     && let Err(error) = (if reported.is_none() { receipt::event(&mut tenant_attempt, &protocol, &sse) } else { Ok(()) }).and_then(|()| receipt::complete(&mut tenant_attempt, false))
                                 {
                                     drop(tenant_attempt.take());
@@ -497,7 +499,7 @@ impl HttpExecutor {
                                     return;
                                 }
                                 if let Some(execution) = &named
-                                    && matches!(&e, crate::gateway::model::error::ModelError::Provider { .. } | crate::gateway::model::error::ModelError::PolicyViolation { .. })
+                                    && matches!(&e, crate::gateway::model::error::ModelError::Provider { .. } | crate::gateway::model::error::ModelError::ProviderBadRequest { .. } | crate::gateway::model::error::ModelError::PolicyViolation { .. })
                                 {
                                     let output = match execution.check_named_delivery() {
                                         Ok(output) => output,
@@ -798,7 +800,9 @@ fn error_event_usage(
         ApiProtocol::Responses
             if matches!(
                 error,
-                ModelError::Provider { .. } | ModelError::PolicyViolation { .. }
+                ModelError::Provider { .. }
+                    | ModelError::ProviderBadRequest { .. }
+                    | ModelError::PolicyViolation { .. }
             ) && body
                 .get("type")
                 .and_then(serde_json::Value::as_str)

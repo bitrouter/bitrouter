@@ -123,6 +123,8 @@ struct SpanEntry {
     /// Kept distinct from `stream_text` so it is rendered as a separate
     /// `reasoning` block and never merged into the visible answer.
     stream_reasoning: Mutex<String>,
+    /// Small native handles observed only on this stream. Never stores media.
+    stream_identity_redactor: Mutex<crate::gateway::model::diagnostics::DiagnosticRedactor>,
 }
 
 /// In-flight per-hop span state — created on `on_hop_start`. Non-streaming
@@ -618,6 +620,7 @@ impl OtelExporter {
                 hop: None,
                 stream_text: Mutex::new(String::new()),
                 stream_reasoning: Mutex::new(String::new()),
+                stream_identity_redactor: Mutex::new(Default::default()),
             },
         );
         self.gc_expired_spans();
@@ -936,6 +939,13 @@ impl ObserveHook for OtelExporter {
                         buf.push_str(text);
                     }
                 }
+                StreamPart::ResponsesVideo { video, .. }
+                    if self.config.content_capture == ContentCaptureMode::Full =>
+                {
+                    if let Ok(mut redactor) = entry.stream_identity_redactor.lock() {
+                        redactor.capture_video_identities(video);
+                    }
+                }
                 _ => {
                     // Token usage from `StreamPart::Usage` is intentionally
                     // NOT written to the span here. The GenAI semconv does
@@ -1178,11 +1188,15 @@ impl ObserveHook for OtelExporter {
             }
 
             // Optional prompt / response content capture (off by default).
-            if self.config.content_capture == ContentCaptureMode::Full {
-                let mut redactor =
-                    crate::gateway::model::diagnostics::DiagnosticRedactor::default();
+            if self.config.content_capture == ContentCaptureMode::Full
+                && let Ok(mut redactor) = entry
+                    .stream_identity_redactor
+                    .lock()
+                    .map(|redactor| redactor.clone())
+            {
                 let input_json = ctx.generation_prompt().and_then(|prompt| {
                     redactor.capture_prompt_continuity(prompt);
+                    redactor.capture_prompt_tool_secrets(prompt);
                     captured_content_json(&prompt.messages, &redactor)
                 });
                 if let Some(json) = input_json {
@@ -1196,8 +1210,15 @@ impl ObserveHook for OtelExporter {
                         .safety_identifier
                         .as_ref()
                         .and_then(|value| value.as_deref());
-                    let input =
-                        serde_json::json!({"input": request.input, "questions": request.questions});
+                    #[derive(serde::Serialize)]
+                    struct InputCapture<'a> {
+                        input: &'a bitrouter_ai::decisions::DecisionInput,
+                        questions: &'a [bitrouter_ai::decisions::DecisionQuestion],
+                    }
+                    let input = InputCapture {
+                        input: &request.input,
+                        questions: &request.questions,
+                    };
                     if let Some(json) = captured_decision_content_json(&input, safety_identifier) {
                         span.set_attribute(KeyValue::new(
                             "bitrouter.decisions.input",
@@ -1486,26 +1507,45 @@ fn captured_content_json<T: serde::Serialize + ?Sized>(
     content: &T,
     redactor: &crate::gateway::model::diagnostics::DiagnosticRedactor,
 ) -> Option<String> {
-    let mut value = serde_json::to_value(content).ok()?;
-    redactor.scrub_value(&mut value);
-    serde_json::to_string(&value).ok()
-}
-
-fn captured_decision_content_json<T: serde::Serialize + ?Sized>(
-    content: &T,
-    safety_identifier: Option<&str>,
-) -> Option<String> {
-    fn omit_identifiers(value: &mut serde_json::Value) {
+    // Full text capture is not permission to export native media or provider
+    // handles. Sanitize only this diagnostic copy, never inference payloads.
+    fn omit_native_media(value: &mut serde_json::Value) {
         match value {
             serde_json::Value::Object(fields) => {
-                fields.remove("safety_identifier");
-                for value in fields.values_mut() {
-                    omit_identifiers(value);
+                let audio = fields.get("type").and_then(serde_json::Value::as_str) == Some("file")
+                    && fields
+                        .get("provider_metadata")
+                        .and_then(|metadata| metadata.get("openai"))
+                        .and_then(|metadata| metadata.get("inputKind"))
+                        .and_then(serde_json::Value::as_str)
+                        == Some("input_audio");
+                let kind = fields
+                    .get("type")
+                    .and_then(serde_json::Value::as_str)
+                    .filter(|kind| {
+                        matches!(
+                            *kind,
+                            "input_video_reference"
+                                | "video_metadata_call"
+                                | "video_metadata_call_output"
+                                | "video_read_call"
+                                | "video_read_call_output"
+                        )
+                    })
+                    .map(str::to_owned);
+                if audio || kind.is_some() {
+                    fields.clear();
+                    fields.insert("type".into(), kind.unwrap_or_else(|| "file".into()).into());
+                    fields.insert("redacted".into(), true.into());
+                } else {
+                    for value in fields.values_mut() {
+                        omit_native_media(value);
+                    }
                 }
             }
             serde_json::Value::Array(values) => {
                 for value in values {
-                    omit_identifiers(value);
+                    omit_native_media(value);
                 }
             }
             _ => {}
@@ -1513,13 +1553,44 @@ fn captured_decision_content_json<T: serde::Serialize + ?Sized>(
     }
 
     let mut value = serde_json::to_value(content).ok()?;
-    omit_identifiers(&mut value);
+    omit_native_media(&mut value);
+    redactor.scrub_value(&mut value);
+    serde_json::to_string(&value).ok()
+}
+
+#[cfg(test)]
+#[test]
+fn captured_decision_json_preserves_exact_evidence_and_redaction() -> anyhow::Result<()> {
+    let data = bitrouter_ai::decisions::json::JsonData::from_json(
+        r#"{
+        "safety_identifier":"opaque-native-id",
+        "echo":"opaque-native-id",
+        "id":18446744073709551617,
+        "huge":1e400
+    }"#,
+    )?;
+    let captured = captured_decision_content_json(&data, Some("opaque-native-id"))
+        .ok_or_else(|| anyhow::anyhow!("native capture omitted"))?;
+    assert!(captured.contains("18446744073709551617"));
+    assert!(captured.contains("1e400") || captured.contains("1e+400"));
+    assert!(!captured.contains("opaque-native-id"));
+    assert!(!captured.contains("\"safety_identifier\""));
+    Ok(())
+}
+
+fn captured_decision_content_json<T: serde::Serialize + ?Sized>(
+    content: &T,
+    safety_identifier: Option<&str>,
+) -> Option<String> {
+    let raw = serde_json::value::to_raw_value(content).ok()?;
     let mut redactor = crate::gateway::model::diagnostics::DiagnosticRedactor::default();
     if let Some(identifier) = safety_identifier {
         redactor.add_replacement(identifier.to_owned(), "[redacted safety identifier]".into());
     }
-    redactor.scrub_value(&mut value);
-    serde_json::to_string(&value).ok()
+    bitrouter_ai::decisions::json::redact_json(&raw, "safety_identifier", |text| {
+        redactor.scrub_text(text)
+    })
+    .ok()
 }
 
 #[cfg(test)]
@@ -3061,6 +3132,7 @@ pub(crate) mod hop_tests {
                     id: "native-final-sentinel".to_string(),
                     source_protocol: ApiProtocol::Responses,
                     status: "completed".to_string(),
+                    incomplete_details: None,
                     usage: None,
                     finish_reason: None,
                     response_output_commitment: None,
@@ -3587,6 +3659,230 @@ pub(crate) mod hop_tests {
             "expected an `exception` event in the conformance run"
         );
         assert_conforms_to_span_schema(&spans);
+    }
+
+    #[tokio::test]
+    async fn full_capture_redacts_fresh_stream_video_identities() -> anyhow::Result<()> {
+        use crate::gateway::pipeline::stream::StreamProcessor;
+        use bitrouter_ai::protocol::responses::video::VideoStreamStage;
+
+        let mut ctx = PipelineContext::new(fresh_request());
+        let (exporter, captured) = make_test_exporter_with(OtelConfig {
+            content_capture: ContentCaptureMode::Full,
+            ..Default::default()
+        });
+        let exporter = Arc::new(exporter);
+        exporter.after_phase(Phase::PreRequest, &ctx).await;
+        let mut processor =
+            StreamProcessor::new(Vec::new(), vec![exporter.clone()], ctx.stream_context());
+        let forwarded = processor
+            .process_part(StreamPart::ResponsesOutputItemStart {
+                output_index: 0,
+                id: "message-marker".into(),
+            })
+            .await?;
+        assert!(matches!(
+            forwarded.as_slice(),
+            [StreamPart::ResponsesOutputItemStart { id, .. }] if id == "message-marker"
+        ));
+        for part in [
+            StreamPart::ResponsesVideo {
+                output_index: 1,
+                stage: VideoStreamStage::Done,
+                video: serde_json::from_value(serde_json::json!({
+                    "type":"video_metadata_call","id":"metadata-stream-private",
+                    "call_id":"meta-stream-private","execution":"server",
+                    "file_id":"file-stream-private"
+                }))?,
+            },
+            StreamPart::ResponsesVideo {
+                output_index:2,stage:VideoStreamStage::Done,
+                video:serde_json::from_value(serde_json::json!({
+                    "type":"video_metadata_call","id":"client-metadata-private",
+                    "call_id":"client-call-private","execution":"client","video_id":"client-video-private"
+                }))?,
+            },
+            StreamPart::TextDelta {
+                text: "Visible answer. metadata-stream-private meta-stream-private file-stream-private client-metadata-private client-call-private client-video-private".into(),
+            },
+            StreamPart::ReasoningDelta {
+                text: "Visible reasoning. meta-stream-private client-video-private".into(),
+                source_kind: None,
+            },
+            StreamPart::Finish {
+                reason: FinishReason::Stop,
+            },
+        ] {
+            assert_eq!(processor.process_part(part).await?.len(), 1);
+        }
+        let mut result = fresh_result(&fresh_target("openai"));
+        let crate::gateway::pipeline::types::PipelineOutput::Generation(generation) =
+            &mut result.result
+        else {
+            anyhow::bail!("expected generation result");
+        };
+        generation.content.clear();
+        ctx.execution_result = Some(result);
+        exporter
+            .on_request_end(&ctx, &RequestOutcome::Completed)
+            .await;
+        exporter.provider.force_flush()?;
+        let spans = captured
+            .lock()
+            .map_err(|_| anyhow::anyhow!("capture lock unavailable"))?;
+        let root = spans
+            .iter()
+            .find(|span| span.name == "chat test-model" && span.span_kind == SpanKind::Internal)
+            .ok_or_else(|| anyhow::anyhow!("root span unavailable"))?;
+        let output = str_attr(root, "gen_ai.output.messages")
+            .ok_or_else(|| anyhow::anyhow!("streamed output unavailable"))?;
+        assert!(output.contains("Visible answer.") && output.contains("Visible reasoning."));
+        for private in [
+            "metadata-stream-private",
+            "meta-stream-private",
+            "file-stream-private",
+            "client-metadata-private",
+            "client-call-private",
+            "client-video-private",
+        ] {
+            assert!(
+                !output.contains(private),
+                "exported stream-only native handle"
+            );
+        }
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn full_capture_redacts_native_media_without_changing_payloads() -> anyhow::Result<()> {
+        let video = |value| -> anyhow::Result<Content> {
+            Ok(Content::ResponsesVideo {
+                video: serde_json::from_value(value)?,
+            })
+        };
+        let reference = video(serde_json::json!({
+            "type":"input_video_reference","execution":"server","file_id":"file-telemetry-private"
+        }))?;
+        let output = vec![
+            video(serde_json::json!({
+                "type":"video_metadata_call","id":"metadata-private","call_id":"meta-call-private",
+                "execution":"server","file_id":"file-telemetry-private"
+            }))?,
+            video(serde_json::json!({
+                "type":"video_metadata_call_output","id":"metadata-output-private",
+                "call_id":"meta-call-private","execution":"server",
+                "output":{"duration_seconds":1,"width":1,"height":1,"has_audio":true}
+            }))?,
+            video(serde_json::json!({
+                "type":"video_read_call","id":"read-private","call_id":"read-call-private",
+                "execution":"server","file_id":"file-telemetry-private","status":"completed",
+                "start_seconds":0,"end_seconds":1,"modalities":["frames","audio"],
+                "frames":{"fps":1}
+            }))?,
+            video(serde_json::json!({
+                "type":"video_read_call_output","id":"read-output-private",
+                "call_id":"read-call-private","execution":"server","status":"completed",
+                "output":{
+                    "frames":[{"timestamp_seconds":0,"image_url":"data:image/jpeg;base64,ZnJhbWUtcHJpdmF0ZQ=="}],
+                    "audio":{"start_seconds":0,"audio_url":"data:audio/pcm;base64,YXVkaW8tcHJpdmF0ZQ=="}
+                }
+            }))?,
+            Content::Text {
+                text: "Visible answer. meta-call-private file-audio-private".into(),
+                provider_metadata: Default::default(),
+            },
+        ];
+        let mut request = fresh_request();
+        let prompt = request
+            .input
+            .generation_prompt_mut()
+            .ok_or_else(|| anyhow::anyhow!("expected generation fixture"))?;
+        prompt.messages.push(Message {
+            prefix: None,
+            role: Role::User,
+            content: vec![
+                reference,
+                serde_json::from_value(serde_json::json!({
+                    "type":"file","media_type":"audio/wav",
+                    "data":{"kind":"base64","data":"YXVkaW8tcHJpdmF0ZQ=="},
+                    "provider_metadata":{"openai":{"inputKind":"input_audio"}}
+                }))?,
+                serde_json::from_value(serde_json::json!({
+                    "type":"file","media_type":"audio/*",
+                    "data":{"kind":"provider_file","id":"file-audio-private"},
+                    "provider_metadata":{"openai":{"inputKind":"input_audio"}}
+                }))?,
+                Content::Text {
+                    text: "Visible question. file-telemetry-private".into(),
+                    provider_metadata: Default::default(),
+                },
+            ],
+        });
+        prompt.messages.push(Message {
+            prefix: None,
+            role: Role::Assistant,
+            content: output.clone(),
+        });
+        let input_before = serde_json::to_value(&prompt.messages)?;
+        let output_before = serde_json::to_value(&output)?;
+        let mut result = fresh_result(&fresh_target("openai"));
+        let crate::gateway::pipeline::types::PipelineOutput::Generation(generation) =
+            &mut result.result
+        else {
+            anyhow::bail!("expected generation result");
+        };
+        generation.content = output;
+        let mut ctx = PipelineContext::new(request);
+        ctx.execution_result = Some(result);
+        let (exporter, captured) = make_test_exporter_with(OtelConfig {
+            content_capture: ContentCaptureMode::Full,
+            ..Default::default()
+        });
+        exporter.after_phase(Phase::PreRequest, &ctx).await;
+        exporter
+            .on_request_end(&ctx, &RequestOutcome::Completed)
+            .await;
+        exporter.provider.force_flush()?;
+        let spans = captured
+            .lock()
+            .map_err(|_| anyhow::anyhow!("capture lock unavailable"))?;
+        let root = spans
+            .iter()
+            .find(|span| span.name == "chat test-model" && span.span_kind == SpanKind::Internal)
+            .ok_or_else(|| anyhow::anyhow!("root span unavailable"))?;
+        for attribute in ["gen_ai.input.messages", "gen_ai.output.messages"] {
+            let recorded = str_attr(root, attribute)
+                .ok_or_else(|| anyhow::anyhow!("content attribute unavailable"))?;
+            assert!(recorded.contains("video_read_call_output"));
+            assert!(recorded.contains("\"redacted\":true"));
+            for private in [
+                "file-telemetry-private",
+                "file-audio-private",
+                "metadata-private",
+                "metadata-output-private",
+                "meta-call-private",
+                "read-output-private",
+                "read-private",
+                "read-call-private",
+                "data:image",
+                "data:audio",
+                "ZnJhbWUtcHJpdmF0ZQ==",
+                "YXVkaW8tcHJpdmF0ZQ==",
+            ] {
+                assert!(!recorded.contains(private), "exported native video data");
+            }
+        }
+        assert_eq!(
+            serde_json::to_value(&ctx.require_generation_prompt()?.messages)?,
+            input_before
+        );
+        let generation = ctx
+            .execution_result
+            .as_ref()
+            .and_then(|result| result.result.generation())
+            .ok_or_else(|| anyhow::anyhow!("generation result unavailable"))?;
+        assert_eq!(serde_json::to_value(&generation.content)?, output_before);
+        Ok(())
     }
 
     #[tokio::test]

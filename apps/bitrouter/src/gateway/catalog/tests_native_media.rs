@@ -180,6 +180,228 @@ fn configured_native_images_require_positive_support_on_the_selected_wire() -> R
 }
 
 #[test]
+fn responses_audio_requires_positive_capability_without_model_name_guesses() -> Result<()> {
+    let executor = HttpExecutor::with_defaults()?;
+    for part in [
+        json!({"type":"input_audio","file_id":"file-recording"}),
+        json!({"type":"input_audio","audio_url":"data:audio/wav;base64,AAAA"}),
+    ] {
+        let prompt = ResponsesAdapter.parse_request(json!({
+            "model":"fixture-model","input":[{"role":"user","content":[part]}]
+        }))?;
+        ensure!(
+            crate::gateway::model::capabilities::required_capabilities(&prompt)
+                == vec![Capability::AudioInput]
+        );
+        for compatibility in [json!({}), native_settings(&ApiProtocol::Responses)] {
+            for caps in [
+                None,
+                Some(json!(["file_input"])),
+                Some(json!(["audio_input"])),
+            ] {
+                let supports_audio = caps
+                    .as_ref()
+                    .is_some_and(|caps| *caps == json!(["audio_input"]));
+                let target = configured_target(
+                    &ApiProtocol::Responses,
+                    "https://example.invalid",
+                    compatibility.clone(),
+                    caps,
+                )?;
+                for stream in [false, true] {
+                    ensure!(executor.preflight(&target, &prompt, stream).is_ok() == supports_audio);
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+fn hosted_video_prompt() -> Result<Prompt> {
+    Ok(
+        ResponsesAdapter.parse_request(json!({"model":"fixture-model",
+        "tools":[{"type":"video_read","execution":"server"}],"input":[{"role":"user","content":[
+            {"type":"input_video_reference","execution":"server","file_id":"file-video"}
+        ]}]}))?,
+    )
+}
+
+#[test]
+fn hosted_video_requires_exact_compatibility_and_positive_video_input() -> Result<()> {
+    let prompt = hosted_video_prompt()?;
+    let executor = HttpExecutor::with_defaults()?;
+    for enabled in [false, true] {
+        for caps in [
+            None,
+            Some(json!(["tools", "file_input"])),
+            Some(json!(["video_input"])),
+            Some(json!(["tools", "video_input"])),
+        ] {
+            let positive = caps
+                .as_ref()
+                .is_some_and(|caps| *caps == json!(["tools", "video_input"]));
+            let target = configured_target(
+                &ApiProtocol::Responses,
+                "https://example.invalid",
+                json!({"responses":{"hosted_video":enabled}}),
+                caps,
+            )?;
+            for streamed in [false, true] {
+                ensure!(
+                    executor.preflight(&target, &prompt, streamed).is_ok() == (enabled && positive)
+                );
+            }
+        }
+    }
+    ensure!(
+        crate::gateway::model::capabilities::required_capabilities(&prompt)
+            == vec![Capability::Tools, Capability::VideoInput]
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn hosted_video_incapable_targets_never_send_even_when_streaming() -> Result<()> {
+    let server = MockServer::start().await;
+    let executor = HttpExecutor::with_defaults()?;
+    let prompt = hosted_video_prompt()?;
+    for (enabled, caps) in [
+        (false, json!(["tools", "video_input"])),
+        (true, json!(["tools"])),
+        (true, json!(["video_input"])),
+        (false, json!(["tools", "file_input"])),
+    ] {
+        let target = configured_target(
+            &ApiProtocol::Responses,
+            &server.uri(),
+            json!({"responses":{"hosted_video":enabled}}),
+            Some(caps),
+        )?;
+        let context = PipelineContext::new(PipelineRequest::new(
+            "fixture-model",
+            CallerContext::local(),
+            prompt.clone(),
+        ));
+        ensure!(executor.execute(&target, &prompt, &context).await.is_err());
+        ensure!(
+            executor
+                .execute_stream(&target, &prompt, &context)
+                .await
+                .is_err()
+        );
+    }
+    ensure!(
+        server
+            .received_requests()
+            .await
+            .context("HTTP inventory")?
+            .is_empty()
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn client_video_native_http_handoff_with_opaque_reasoning_uses_core_terminal_contract()
+-> Result<()> {
+    let server = MockServer::start().await;
+    Mock::given(method("POST")).respond_with(ResponseTemplate::new(200).set_body_json(json!({
+        "id":"response","object":"response","status":"completed","store":false,"model":"fixture-model",
+        "usage":{"input_tokens":4,"output_tokens":2,"total_tokens":6},
+        "output":[{"type":"reasoning","id":"rs_client1","summary":[],"encrypted_content":"video-opaque-1"},
+            {"type":"video_metadata_call","id":"vmc1","call_id":"meta","execution":"client","video_id":"checkout"}]
+    }))).expect(1).mount(&server).await;
+    let target = configured_target(
+        &ApiProtocol::Responses,
+        &server.uri(),
+        json!({"responses":{"client_video":true}}),
+        Some(json!(["tools", "video_input"])),
+    )?;
+    let prompt = ResponsesAdapter.parse_request(json!({"model":"fixture-model","store":false,
+        "tools":[{"type":"video_read","execution":"client"}],"input":[{"role":"user","content":[
+            {"type":"input_video_reference","execution":"client","video_id":"checkout"}]}]}))?;
+    let context = PipelineContext::new(PipelineRequest::new(
+        "fixture-model",
+        CallerContext::local(),
+        prompt.clone(),
+    ));
+    let result = HttpExecutor::with_defaults()?
+        .execute(&target, &prompt, &context)
+        .await;
+    let value = result.map_err(|error| anyhow::anyhow!("client HTTP projection: {error:?}"))?;
+    ensure!(
+        value
+            .result
+            .generation()
+            .context("generation")?
+            .finish_reason
+            == Some(bitrouter_ai::types::FinishReason::ToolCalls)
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn client_video_and_result_only_turns_require_exact_flag_and_positive_tools_video_before_send()
+-> Result<()> {
+    let server = MockServer::start().await;
+    let executor = HttpExecutor::with_defaults()?;
+    for result_only in [false, true] {
+        let mut body = json!({"model":"fixture-model","tools":[{"type":"video_read","execution":"client"}],
+            "input":[{"role":"user","content":[{"type":"input_video_reference","execution":"client","video_id":"checkout"}]}]});
+        if result_only {
+            body["store"] = true.into();
+            body["previous_response_id"] = "stored".into();
+            body["input"] = json!([{"type":"video_metadata_call_output","call_id":"meta",
+                "output":{"duration_seconds":10.0,"width":16,"height":16,"source_fps":30.0,"has_audio":false}}]);
+        }
+        let prompt = ResponsesAdapter.parse_request(body)?;
+        for enabled in [false, true] {
+            for caps in [
+                None,
+                Some(json!(["tools"])),
+                Some(json!(["video_input"])),
+                Some(json!(["tools", "video_input"])),
+            ] {
+                let supported = enabled
+                    && caps
+                        .as_ref()
+                        .is_some_and(|caps| *caps == json!(["tools", "video_input"]));
+                let target = configured_target(
+                    &ApiProtocol::Responses,
+                    &server.uri(),
+                    json!({"responses":{"client_video":enabled,"hosted_video":true}}),
+                    caps,
+                )?;
+                for stream in [false, true] {
+                    ensure!(executor.preflight(&target, &prompt, stream).is_ok() == supported);
+                }
+                if !supported {
+                    let context = PipelineContext::new(PipelineRequest::new(
+                        "fixture-model",
+                        CallerContext::local(),
+                        prompt.clone(),
+                    ));
+                    ensure!(executor.execute(&target, &prompt, &context).await.is_err());
+                    ensure!(
+                        executor
+                            .execute_stream(&target, &prompt, &context)
+                            .await
+                            .is_err()
+                    );
+                }
+            }
+        }
+    }
+    ensure!(
+        server
+            .received_requests()
+            .await
+            .context("requests")?
+            .is_empty()
+    );
+    Ok(())
+}
+
+#[test]
 fn unannotated_generic_targets_and_other_wire_settings_keep_legacy_admission() -> Result<()> {
     for protocol in [
         ApiProtocol::ChatCompletions,
@@ -408,5 +630,56 @@ async fn unsupported_configured_native_images_never_send_a_provider_request() ->
             .context("missing HTTP inventory")?
             .is_empty()
     );
+    Ok(())
+}
+
+#[tokio::test]
+async fn responses_audio_skips_incapable_routes_and_sends_one_native_request() -> Result<()> {
+    let server = MockServer::start().await;
+    let response = json!({"id":"audio-result","object":"response","status":"completed","model":"fixture-model",
+        "output":[{"type":"message","id":"msg","role":"assistant","status":"completed",
+            "content":[{"type":"output_text","text":"doorbell","annotations":[]}]}],
+        "usage":{"input_tokens":1200,"output_tokens":1,"total_tokens":1201}});
+    Mock::given(method("POST"))
+        .and(path("/responses"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(response))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let mut unsupported = configured_target(
+        &ApiProtocol::Responses,
+        &format!("{}/no-send", server.uri()),
+        json!({}),
+        Some(json!(["file_input"])),
+    )?;
+    unsupported.provider_name = "unsupported".into();
+    let mut supported = configured_target(
+        &ApiProtocol::Responses,
+        &server.uri(),
+        json!({}),
+        Some(json!(["audio_input"])),
+    )?;
+    supported.provider_name = "supported".into();
+    let table = Arc::new(StaticRoutingTable::new());
+    table.insert("fixture-model", vec![unsupported, supported]);
+    let mut builder = PipelineBuilder::new();
+    builder
+        .routing_table(table)
+        .executor(Arc::new(HttpExecutor::with_defaults()?));
+    let part = json!({"type":"input_audio","audio_url":"data:audio/wav;base64,AAAA"});
+    let prompt = ResponsesAdapter.parse_request(json!({"model":"fixture-model",
+        "input":[{"role":"user","content":[part]}]}))?;
+    let result = builder
+        .build()?
+        .execute(PipelineRequest::new(
+            "fixture-model",
+            CallerContext::local(),
+            prompt,
+        ))
+        .await?;
+    ensure!(result.result.generation().is_some());
+    let sent = server.received_requests().await.context("HTTP inventory")?;
+    ensure!(sent.len() == 1 && sent[0].url.path() == "/responses");
+    ensure!(serde_json::from_slice::<Value>(&sent[0].body)?["input"][0]["content"][0] == part);
     Ok(())
 }

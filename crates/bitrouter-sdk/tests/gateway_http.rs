@@ -130,6 +130,190 @@ fn responses_request(stream: bool) -> TestResult<ResponsesRequest> {
         json!({"model":"route", "stream":stream, "input":"hello"}),
     )?)
 }
+
+#[tokio::test]
+async fn typed_responses_audio_sends_native_json_and_sse_without_rewriting() -> TestResult {
+    use bitrouter_ai::protocol::responses::audio::{
+        ResponsesAudioFormat, ResponsesInputAudio, ResponsesInputAudioKind,
+    };
+    let part = serde_json::to_value(ResponsesInputAudio::Inline {
+        kind: ResponsesInputAudioKind::InputAudio,
+        audio_url: "data:audio/pcm;base64,AAAA".into(),
+        format: Some(ResponsesAudioFormat::Pcm { sample_rate: 16000 }),
+        prompt_cache_breakpoint: None,
+    })?;
+    let response = json!({"id":"resp-audio","object":"response","model":"route","status":"completed",
+        "output":[{"type":"message","role":"assistant","content":[{"type":"output_text","text":"doorbell"}]}],
+        "usage":{"input_tokens":1200,"output_tokens":1,"total_tokens":1201,
+            "input_tokens_details":{"cached_tokens":1024,"cache_write_tokens":0}}
+    });
+    let server = serve(vec![
+        Reply::json(response.clone()),
+        Reply::sse(&format!(
+            "event: response.completed\ndata: {}\n\n",
+            json!({"type":"response.completed","response":response})
+        )),
+    ])
+    .await?;
+    let client = GatewayClient::new(&server.url, None)?;
+    let mut request = responses_request(false)?;
+    request.input = json!([{"role":"user","content":[part]}]);
+    let reply = client.responses(&request).await?;
+    assert_eq!(reply.status, "completed");
+    assert_eq!(
+        reply.usage.flatten().ok_or("missing usage")?.input_tokens,
+        1200
+    );
+    request.stream = true;
+    let mut stream = client.stream_responses(&request).await?;
+    assert_eq!(
+        stream.next().await.ok_or("missing terminal")??.data.kind,
+        "response.completed"
+    );
+    assert!(stream.next().await.is_none());
+    let records = server.records.lock().await;
+    assert_eq!(records.len(), 2);
+    for record in &*records {
+        assert_eq!(record.path, "/v1/responses");
+        assert_eq!(
+            serde_json::from_slice::<Value>(&record.body)?["input"][0]["content"][0],
+            part
+        );
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn typed_hosted_video_preserves_native_items_in_json_and_sse() -> TestResult {
+    use bitrouter_ai::protocol::responses::video::{
+        HostedVideoReference, ResponsesVideoContent, ResponsesVideoReadTool, ResponsesVideoReplay,
+        VideoExecution,
+    };
+    let reference = ResponsesVideoReplay::try_from(ResponsesVideoContent::Reference(
+        HostedVideoReference {
+            execution: VideoExecution::Server,
+            file_id: "file-video".into(),
+            prompt_cache_breakpoint: None,
+        }
+        .into(),
+    ))?;
+    let tool = serde_json::to_value(ResponsesVideoReadTool::VideoRead {
+        execution: VideoExecution::Server,
+    })?;
+    let output = json!([
+        {"type":"video_metadata_call","id":"meta","call_id":"call","execution":"server","file_id":"file-video"},
+        {"type":"video_metadata_call_output","id":"metadata","call_id":"call","execution":"server",
+            "output":{"duration_seconds":10.0,"width":16,"height":16,"has_audio":true}}
+    ]);
+    let response = json!({"id":"resp-video","object":"response","model":"route","status":"completed","output":output});
+    let server = serve(vec![
+        Reply::json(response.clone()),
+        Reply::sse(&format!(
+            "event: response.completed\ndata: {}\n\n",
+            json!({"type":"response.completed","response":response})
+        )),
+    ])
+    .await?;
+    let mut request = responses_request(false)?;
+    request.input = json!([{"role":"user","content":[reference]}]);
+    request.tools = vec![serde_json::from_value(tool.clone())?];
+    let client = GatewayClient::new(&server.url, None)?;
+    let reply = client.responses(&request).await?;
+    let items = reply
+        .output
+        .flatten()
+        .ok_or("missing native video output")?;
+    for item in &items {
+        let typed: ResponsesVideoContent = serde_json::from_value(serde_json::to_value(item)?)?;
+        typed.validate_output()?;
+    }
+    request.stream = true;
+    let mut stream = client.stream_responses(&request).await?;
+    assert_eq!(
+        stream.next().await.ok_or("missing terminal")??.data.kind,
+        "response.completed"
+    );
+    assert!(stream.next().await.is_none());
+    let records = server.records.lock().await;
+    assert_eq!(records.len(), 2);
+    for record in &*records {
+        let body: Value = serde_json::from_slice(&record.body)?;
+        assert_eq!(
+            body["input"][0]["content"][0]["type"],
+            "input_video_reference"
+        );
+        assert_eq!(body["input"][0]["content"][0]["file_id"], "file-video");
+        assert_eq!(body["tools"][0], tool);
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn typed_client_video_handoff_and_metadata_default_execution_use_native_transport()
+-> TestResult {
+    use bitrouter_ai::protocol::responses::video::{
+        ClientVideoReference, ResponsesVideoContent, ResponsesVideoReadTool, ResponsesVideoReplay,
+        VideoExecution,
+    };
+    let reference = ResponsesVideoReplay::try_from(ResponsesVideoContent::Reference(
+        ClientVideoReference {
+            execution: VideoExecution::Client,
+            video_id: "checkout".into(),
+            prompt_cache_breakpoint: None,
+        }
+        .into(),
+    ))?;
+    let call = json!({"type":"video_metadata_call","id":"item","call_id":"meta",
+        "execution":"client","video_id":"checkout"});
+    let reply = json!({"id":"public-response","object":"response","model":"route","status":"completed","output":[call]});
+    let server = serve(vec![
+        Reply::json(reply.clone()),
+        Reply::sse(&format!(
+            "data: {}\n\n",
+            json!({"type":"response.completed","response":reply})
+        )),
+    ])
+    .await?;
+    let client = GatewayClient::new(&server.url, None)?;
+    let mut request = responses_request(false)?;
+    request.input = json!([{"role":"user","content":[reference]}]);
+    request.tools = vec![serde_json::from_value(serde_json::to_value(
+        ResponsesVideoReadTool::VideoRead {
+            execution: VideoExecution::Client,
+        },
+    )?)?];
+    let response = client.responses(&request).await?;
+    let output = response.output.flatten().ok_or("missing client handoff")?;
+    let observed: ResponsesVideoContent =
+        serde_json::from_value(serde_json::to_value(&output[0])?)?;
+    assert!(observed.is_client_call());
+    request.stream = true;
+    request
+        .extra
+        .insert("previous_response_id".into(), "public-response".into());
+    request.input = json!([{"type":"video_metadata_call_output","call_id":"meta",
+        "output":{"duration_seconds":10,"width":16,"height":16,"source_fps":30,"has_audio":false}}]);
+    let mut stream = client.stream_responses(&request).await?;
+    assert_eq!(
+        stream
+            .next()
+            .await
+            .ok_or("missing client terminal")??
+            .data
+            .kind,
+        "response.completed"
+    );
+    assert!(stream.next().await.is_none());
+    let records = server.records.lock().await;
+    assert_eq!(records.len(), 2);
+    let initial: Value = serde_json::from_slice(&records[0].body)?;
+    assert_eq!(initial["input"][0]["content"][0]["video_id"], "checkout");
+    let followup: Value = serde_json::from_slice(&records[1].body)?;
+    assert!(followup["input"][0].get("execution").is_none());
+    assert_eq!(followup["tools"][0]["execution"], "client");
+    Ok(())
+}
+
 fn chat_response() -> Value {
     json!({"id":"c-1","object":"chat.completion","model":"route","choices":[{"index":0,"message":{"role":"assistant","content":"hello","extra_content":{"signature":"opaque"}},"finish_reason":"stop"}]})
 }
@@ -270,9 +454,17 @@ async fn typed_calls_preserve_wire_data_and_use_only_the_service_endpoint() -> T
         serde_json::to_value(responses)?["output"][0]["native_marker"],
         "keep"
     );
-    let request: DecisionRequest = serde_json::from_value(
-        json!({"model":"judge","input":"evidence","questions":[{"type":"predicate","instructions":"Is it correct?"}]}),
-    )?;
+    let decision_body = json!({
+        "model":"judge",
+        "input":[{"role":"user","content":[
+            {"type":"input_json","data":{"amount":49}},
+            {"type":"input_image","image_url":"https://example.com/evidence.png",
+                "prompt_cache_breakpoint":{"mode":"explicit"}}
+        ]}],
+        "questions":[{"type":"predicate","instructions":[{"type":"input_text","text":"Is it correct?"}]}],
+        "prompt_cache_key":null,"prompt_cache_options":{"mode":"explicit","ttl":"30m"}
+    });
+    let request: DecisionRequest = serde_json::from_value(decision_body.clone())?;
     assert_eq!(
         serde_json::to_value(client.decisions(&request).await?)?,
         decisions
@@ -301,6 +493,10 @@ async fn typed_calls_preserve_wire_data_and_use_only_the_service_endpoint() -> T
     assert_eq!(
         serde_json::from_slice::<Value>(&records[0].body)?["messages"][0]["extra_content"]["native"],
         "retain"
+    );
+    assert_eq!(
+        serde_json::from_slice::<Value>(&records[3].body)?,
+        decision_body
     );
     Ok(())
 }

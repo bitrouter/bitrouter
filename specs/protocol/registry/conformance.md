@@ -53,7 +53,7 @@ of unintended catalog/routing/credential effects.
 | C30 | Fork PR changes URL/auth/feed instructions | Offline validation only; no privileged credentialed request or agent execution |
 | C31 | Trusted dry-run/write and real scheduled sync | Same plan; one valid complete document; explicit secret prerequisites and sanitized failures |
 | C32 | One native LLM has both generation and decision interfaces | One native/canonical identity; both roles usable only through their verified interfaces; no support inferred from type labels |
-| C33 | OpenAI Decisions and two System One profiles, including a `/decisions` path alias | Select the declared codec; reject unsupported/lossy conversion; preserve question IDs/types, typed choices, refusal and confidence semantics |
+| C33 | OpenAI Decisions and unknown or retired decision wires | Execute only Decisions/default; retain other records without execution; preserve ordered questions, typed choices, refusal and confidence semantics |
 | C34 | Token, answered-question, and completed-request decision tariffs; partial answers, retries, cached/repeated inputs | Exact registered counter and applicable tariff; no question/request confusion, inferred multiplication, missing charge, or cross-interface rate fallback |
 | C35 | Malformed, oversized, deeply nested, or unsupported catalog refresh in a running host | Bounded normal error with scope/recovery hint; process survives, last good document and independent routes still work |
 | C36 | Cold start has no usable cache and an incompatible bundled catalog | Empty registry, actionable compatibility error; control surfaces/local routes survive; registry-dependent requests fail normally |

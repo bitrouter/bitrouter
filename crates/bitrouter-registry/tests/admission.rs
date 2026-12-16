@@ -218,10 +218,6 @@ fn identities_profiles_effort_and_prices_are_checked_without_panics() {
             json!([{"provider_model_id":"a","status":"active","interfaces":[{"protocol":"decisions","operation":"decisions"},{"protocol":"decisions","operation":"decisions","protocol_profile":"default"}]}]),
         ),
         (
-            "missing-systemone-profile",
-            json!([{"provider_model_id":"a","status":"active","interfaces":[{"protocol":"systemone","operation":"decisions"}]}]),
-        ),
-        (
             "unverified-effort",
             json!([{"provider_model_id":"a","status":"active","interfaces":[{"protocol":"responses","operation":"generation","reasoning_effort":{"levels":["low"]}}]}]),
         ),
@@ -273,6 +269,8 @@ fn known_compatibility_types_are_validated_but_future_profiles_remain_open()
         ("messages", "deferred_tool_loading"),
         ("responses", "stateless"),
         ("responses", "client_tool_search"),
+        ("responses", "hosted_video"),
+        ("responses", "client_video"),
     ] {
         value["data"]["providers"][0]["models"][0]["interfaces"][0]["protocol"] = json!(protocol);
         value["data"]["providers"][0]["models"][0]["interfaces"][0]["compatibility"] =
@@ -329,6 +327,18 @@ fn execution_compatibility_features_require_scoped_guards() -> Result<(), Regist
             json!(true),
             "responses.client_tool_search.v1",
         ),
+        (
+            "responses",
+            "hosted_video",
+            json!(true),
+            "responses.hosted_video.v1",
+        ),
+        (
+            "responses",
+            "client_video",
+            json!(true),
+            "responses.client_video.v1",
+        ),
     ] {
         let mut value = minimal();
         let mut p = provider();
@@ -342,6 +352,51 @@ fn execution_compatibility_features_require_scoped_guards() -> Result<(), Regist
         assert!(!earlier.supports(interface));
         assert!(ReaderPolicy::default().supports(interface));
         Document::from_value(value, &ReaderPolicy::default())?;
+    }
+    Ok(())
+}
+
+#[test]
+fn video_defaults_and_feature_scope_preserve_older_readers()
+-> Result<(), Box<dyn std::error::Error>> {
+    for (field, feature) in [
+        ("hosted_video", "responses.hosted_video.v1"),
+        ("client_video", "responses.client_video.v1"),
+    ] {
+        let mut earlier = ReaderPolicy::default();
+        earlier.features.remove(feature);
+        let mut value = minimal();
+        let mut p = provider();
+        p["models"][0]["interfaces"] = json!([{"protocol":"responses","operation":"generation"}]);
+        value["data"]["providers"] = json!([p]);
+        for compatibility in [json!({}), json!({field:false})] {
+            let interface = &mut value["data"]["providers"][0]["models"][0]["interfaces"][0];
+            interface["compatibility"] = compatibility;
+            assert!(earlier.supports(interface));
+            let bytes = serde_json::to_vec(&value)?;
+            assert_eq!(Document::parse(&bytes, &earlier)?.value(), &value);
+        }
+        for invalid in [json!(null), json!("true"), json!(1), json!([]), json!({})] {
+            value["data"]["providers"][0]["models"][0]["interfaces"][0]["compatibility"] =
+                json!({field:invalid});
+            assert!(Document::from_value(value.clone(), &ReaderPolicy::default()).is_err());
+        }
+        value["data"]["providers"][0]["models"][0]["interfaces"][0]["compatibility"] =
+            json!({field:true});
+        // An ancestor guard cannot substitute for the exact interface's guard.
+        for scope in ["", "/data/providers/0", "/data/providers/0/models/0"] {
+            let mut guarded = value.clone();
+            guarded.pointer_mut(scope).ok_or("missing guard scope")?["requires"] = json!([feature]);
+            assert!(Document::from_value(guarded, &ReaderPolicy::default()).is_err());
+        }
+        value["data"]["providers"][0]["models"][0]["interfaces"][0]["requires"] = json!([feature]);
+        let admitted = Document::from_value(value.clone(), &earlier)?;
+        let interface = &admitted.providers()[0]["models"][0]["interfaces"][0];
+        assert!(!earlier.supports(interface));
+        assert!(ReaderPolicy::default().supports(interface));
+        assert_eq!(admitted.value(), &value);
+        assert!(interface.get("capabilities").is_none());
+        assert!(interface.get("input_modalities").is_none());
     }
     Ok(())
 }

@@ -1333,18 +1333,31 @@ async fn responses(
 async fn decisions(
     State(state): State<AppState>,
     headers: HeaderMap,
-    Json(body): Json<serde_json::Value>,
+    Json(body): Json<Box<serde_json::value::RawValue>>,
 ) -> Response {
-    handle(state, headers, ApiProtocol::Decisions, body).await
+    let input = DecisionsCodec::parse_request_json(body.get())
+        .map(PipelineInput::Decisions)
+        .map_err(BitrouterError::from);
+    handle_input(state, headers, ApiProtocol::Decisions, input).await
 }
 
 /// Shared handler: parse with the inbound adapter, run the pipeline, render the
 /// reply back in the same inbound protocol.
 async fn handle(
     state: AppState,
-    mut headers: HeaderMap,
+    headers: HeaderMap,
     inbound: ApiProtocol,
     body: serde_json::Value,
+) -> Response {
+    let input = parse_input(&inbound, body);
+    handle_input(state, headers, inbound, input).await
+}
+
+async fn handle_input(
+    state: AppState,
+    mut headers: HeaderMap,
+    inbound: ApiProtocol,
+    input: Result<PipelineInput>,
 ) -> Response {
     if crate::tenancy::http::retired_execution_headers(&headers) {
         return BitrouterError::bad_request("retired execution directives are no longer accepted")
@@ -1361,7 +1374,7 @@ async fn handle(
     {
         return BitrouterError::from(error).into_response();
     }
-    let input = match parse_input(&inbound, body) {
+    let input = match input {
         Ok(input) => input,
         Err(error) => return error.into_response(),
     };

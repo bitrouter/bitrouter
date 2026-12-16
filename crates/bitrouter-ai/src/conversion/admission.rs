@@ -318,6 +318,16 @@ fn request_admission_inner(
     chat_file_format: ChatFileFormat,
 ) -> ConversionReport {
     let mut report = ConversionReport::default();
+    if crate::conversion::protocol::responses::validate_hosted_video_request(prompt, protocol)
+        .is_err()
+    {
+        report.push_projection(
+            protocol,
+            ConversionLocation::GenerationOptions,
+            ConversionReason::InputContentUnrepresentable,
+            ConversionEffect::TaskSemantics,
+        );
+    }
     if crate::conversion::protocol::agent_tools::validate(prompt).is_err() {
         report.push_projection(
             protocol,
@@ -348,6 +358,31 @@ fn request_admission_inner(
             protocol,
             ConversionLocation::GenerationOptions,
             ConversionReason::ChatThinkingUnrepresentable,
+            ConversionEffect::TaskSemantics,
+        );
+    }
+    if *protocol != ApiProtocol::Responses
+        && crate::conversion::protocol::values::extra_value_for_protocol(
+            &prompt.params,
+            &ApiProtocol::Responses,
+            "prompt_cache_options",
+        )
+        .is_some_and(|value| !value.is_null())
+    {
+        report.push_projection(
+            protocol,
+            ConversionLocation::GenerationOptions,
+            ConversionReason::InputContentUnrepresentable,
+            ConversionEffect::TaskSemantics,
+        );
+    }
+    if *protocol != ApiProtocol::Responses
+        && crate::conversion::protocol::responses::has_persistent_reasoning(prompt)
+    {
+        report.push_projection(
+            protocol,
+            ConversionLocation::GenerationOptions,
+            ConversionReason::ResponsesExtensionUnrepresentable,
             ConversionEffect::TaskSemantics,
         );
     }
@@ -520,6 +555,45 @@ fn request_admission_inner(
         let mut chat_reasoning_seen = false;
         for (block, content) in entry.content.iter().enumerate() {
             let location = ConversionLocation::MessageContent { message, block };
+            if crate::protocol::responses::audio::is_input_audio(content)
+                && (*protocol != ApiProtocol::Responses
+                    || entry.role != Role::User
+                    || crate::conversion::protocol::responses::input_audio_part(content).is_none())
+            {
+                report.push_projection(
+                    protocol,
+                    location,
+                    ConversionReason::InputContentUnrepresentable,
+                    ConversionEffect::TaskSemantics,
+                );
+            }
+            if matches!(content, Content::Text { provider_metadata, .. } | Content::File { provider_metadata, .. }
+                if provider_namespace(provider_metadata, "openai").is_some_and(|fields|
+                    fields.contains_key("promptCacheBreakpoint")))
+                && *protocol != ApiProtocol::Responses
+            {
+                report.push_projection(
+                    protocol,
+                    location,
+                    ConversionReason::InputContentUnrepresentable,
+                    ConversionEffect::TaskSemantics,
+                );
+            }
+            if let Content::ResponsesItem { item } = content {
+                if *protocol != ApiProtocol::Responses
+                    || entry.role != Role::Assistant
+                    || crate::conversion::protocol::responses::validate_extension(item, false)
+                        .is_err()
+                {
+                    report.push_projection(
+                        protocol,
+                        location,
+                        ConversionReason::ResponsesExtensionUnrepresentable,
+                        ConversionEffect::TaskSemantics,
+                    );
+                }
+                continue;
+            }
             if matches!(&prompt.params.extra_protocol, Some(ApiProtocol::Custom(name)) if name == "generate_content")
                 && !matches!(protocol, ApiProtocol::Custom(name) if name == "generate_content")
                 && matches!(
@@ -810,6 +884,9 @@ fn request_admission_inner(
                         }
                     };
                     let refused = refused
+                        || matches!(value, ToolResultContentPart::Media { provider_metadata, .. }
+                            if provider_namespace(provider_metadata, "openai").is_some_and(|fields|
+                                fields.get("inputKind").and_then(serde_json::Value::as_str) == Some("input_audio")))
                         || matches!(value, ToolResultContentPart::Media {filename:Some(_),..} if *protocol != ApiProtocol::ChatCompletions || chat_file_format != ChatFileFormat::DeepseekFlat);
                     if refused {
                         let (reason, effect) = if matches!(protocol, ApiProtocol::Custom(_)) {
@@ -918,15 +995,7 @@ fn history_refusal(
         } => provider_namespace(provider_metadata, "openai")
             .and_then(|fields| fields.get("type"))
             .and_then(serde_json::Value::as_str)
-            .is_some_and(|kind| {
-                matches!(
-                    kind,
-                    "tool_search_call"
-                        | "tool_search_output"
-                        | "custom_tool_call"
-                        | "custom_tool_call_output"
-                )
-            }),
+            .is_some_and(crate::conversion::protocol::responses_native_tool_kind),
         _ => false,
     };
     if special_client && *protocol != ApiProtocol::Responses {

@@ -54,6 +54,15 @@ fn invalid_tool_lifecycle(message: &str) -> BitrouterError {
     }
 }
 
+fn native_responses_context(prompt: &Prompt) -> bool {
+    prompt
+        .messages
+        .iter()
+        .flat_map(|message| &message.content)
+        .any(|content| matches!(content, Content::ResponsesItem { .. }))
+        || bitrouter_ai::conversion::protocol::responses::has_persistent_reasoning(prompt)
+}
+
 fn cumulative_usage(
     completed: &Usage,
     had_completed: bool,
@@ -156,6 +165,7 @@ impl ServerToolLoop {
                 let mut finish: Option<FinishReason> = None;
                 let mut response_completion = None;
                 let mut turn_usage = UsageAccumulator::default();
+                let mut native_context = native_responses_context(&working);
                 if usage_unavailable {turn_usage.observe(&StreamPart::UsageUnavailable);}
 
                 // Forward narration in real time; buffer tool-call deltas;
@@ -176,6 +186,17 @@ impl ServerToolLoop {
                         }
                     };
                     match part {
+                        StreamPart::ResponsesItem { item } => {
+                            // Calls are buffered and router history is rebuilt.
+                            // Refuse this combination before effects rather than
+                            // moving or dropping native items.
+                            if !buffered.is_empty() {
+                                yield Err(invalid_tool_lifecycle("native Responses context cannot be combined with buffered tool calls"));
+                                return;
+                            }
+                            native_context = true;
+                            yield Ok(StreamPart::ResponsesItem { item });
+                        }
                         StreamPart::UsageUnavailable => {
                             usage_unavailable=true;
                             turn_usage.observe(&StreamPart::UsageUnavailable);
@@ -192,6 +213,7 @@ impl ServerToolLoop {
                             id,
                             source_protocol,
                             status,
+                            incomplete_details,
                             usage,
                             finish_reason,
                             response_output_commitment,
@@ -209,14 +231,19 @@ impl ServerToolLoop {
                                 finish = Some(FinishReason::Stop);
                             }
                             response_completion =
-                                Some((id, source_protocol, status, finish_reason, response_output_commitment));
+                                Some((id, source_protocol, status, finish_reason, incomplete_details, response_output_commitment));
                         }
                         StreamPart::ToolCallDelta {
                             id,
                             name,
                             arguments,
                             provider_metadata,
-                        } => match buffered.iter_mut().find(|b| b.id == id) {
+                        } => {
+                            if native_context {
+                                yield Err(invalid_tool_lifecycle("native Responses context cannot enter the streaming router tool loop"));
+                                return;
+                            }
+                            match buffered.iter_mut().find(|b| b.id == id) {
                             Some(b) => {
                                 if let Some(n) = name.as_deref().filter(|n| !n.is_empty()) {
                                     if !b.name.is_empty() {
@@ -239,6 +266,7 @@ impl ServerToolLoop {
                                 provider_metadata,
                                 boundaries: Vec::new(),
                             }),
+                            }
                         },
                         StreamPart::ToolCallEnd { id, boundary } => {
                             let Some(call) = buffered.iter_mut().find(|call| call.id == id) else {
@@ -266,7 +294,7 @@ impl ServerToolLoop {
                 buffered.retain(|b| !b.name.is_empty());
 
                 let can_execute = permits_tool_execution(finish.as_ref())
-                    && response_completion.as_ref().is_none_or(|(_, _, status, _, _)| status == "completed")
+                    && response_completion.as_ref().is_none_or(|(_, _, status, _, _, _)| status == "completed")
                     && buffered.iter().all(|call| call.boundaries.iter().all(|boundary| match boundary {
                         ToolCallBoundary::MessagesBlock { complete } | ToolCallBoundary::Turn { complete } => *complete,
                         ToolCallBoundary::ResponsesItem { status, .. } => {
@@ -304,7 +332,7 @@ impl ServerToolLoop {
                     if had_usage && !usage_unavailable {
                         yield Ok(StreamPart::Usage { usage: total });
                     }
-                    if let Some((id, source_protocol, status, finish_reason, response_output_commitment)) =
+                    if let Some((id, source_protocol, status, finish_reason, incomplete_details, response_output_commitment)) =
                         response_completion
                     {
                         // Preserve typed proof that this exposed terminal came
@@ -315,6 +343,7 @@ impl ServerToolLoop {
                             id,
                             source_protocol,
                             status,
+                            incomplete_details,
                             usage: None,
                             finish_reason,
                             response_output_commitment,
@@ -463,6 +492,154 @@ mod tests {
     }
 
     struct CountingTool(Arc<AtomicUsize>);
+
+    #[tokio::test]
+    async fn native_responses_context_and_tool_calls_refuse_before_effects_or_reordering()
+    -> anyhow::Result<()> {
+        use serde_json::json;
+        for name in ["search", "client_tool"] {
+            for native_first in [false, true] {
+                let calls = Arc::new(AtomicUsize::new(0));
+                let loop_ = Arc::new(ServerToolLoop::new(
+                    ToolsetRegistry::new(vec![Arc::new(CountingTool(calls.clone()))]),
+                    ServerToolLoopConfig::default(),
+                    Arc::new(AllowAll),
+                ));
+                let call = StreamPart::ToolCallDelta {
+                    id: "c".into(),
+                    name: Some(name.into()),
+                    arguments: "{}".into(),
+                    provider_metadata: Default::default(),
+                };
+                let native = StreamPart::ResponsesItem {
+                    item: json!({
+                        "type":"current_time_reminder","id":"ctr_1","current_time":"2026-12-07T14:00:00Z"
+                    }),
+                };
+                let mut script = if native_first {
+                    vec![native, call]
+                } else {
+                    vec![call, native]
+                };
+                script.push(StreamPart::Finish {
+                    reason: FinishReason::ToolCalls,
+                });
+                let upstream = Arc::new(ScriptedStream {
+                    scripts: Mutex::new(VecDeque::from([script])),
+                });
+                let mut stream = loop_
+                    .run_stream(&base_prompt(), &tool_ctx(), upstream)
+                    .await?;
+                let mut rejected = false;
+                while let Some(part) = stream.next().await {
+                    match part {
+                        Ok(part) => assert!(
+                            !part.is_terminal()
+                                && !matches!(
+                                    part,
+                                    StreamPart::ServerToolCall { .. }
+                                        | StreamPart::ToolCallDelta { .. }
+                                )
+                        ),
+                        Err(BitrouterError::UpstreamInvalidResponse { .. }) => rejected = true,
+                        Err(error) => return Err(error.into()),
+                    }
+                }
+                assert!(rejected, "{name}, native_first={native_first}");
+                assert_eq!(calls.load(Ordering::SeqCst), 0);
+            }
+        }
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn retained_native_context_refuses_router_effects_without_a_new_timing_item()
+    -> anyhow::Result<()> {
+        use serde_json::json;
+        for history in [false, true] {
+            let mut prompt = base_prompt();
+            if history {
+                prompt.messages.push(Message {
+                    role: Role::Assistant,
+                    prefix: None,
+                    content: vec![Content::ResponsesItem {
+                        item: json!({
+                            "type":"reasoning_deadline","id":"rd_1",
+                            "deadline":"2026-12-08T14:00:00Z","reason":"activated"
+                        }),
+                    }],
+                });
+            } else {
+                prompt.params.extra_protocol = Some(ApiProtocol::Responses);
+                prompt.params.extra.insert(
+                    "reasoning".into(),
+                    json!({
+                        "experimental":{"persistent":{"deadline":"24h"}}
+                    }),
+                );
+            }
+            let calls = Arc::new(AtomicUsize::new(0));
+            let loop_ = Arc::new(ServerToolLoop::new(
+                ToolsetRegistry::new(vec![Arc::new(CountingTool(calls.clone()))]),
+                ServerToolLoopConfig::default(),
+                Arc::new(AllowAll),
+            ));
+            let upstream = Arc::new(ScriptedStream {
+                scripts: Mutex::new(VecDeque::from([vec![
+                    StreamPart::ToolCallDelta {
+                        id: "c".into(),
+                        name: Some("search".into()),
+                        arguments: "{}".into(),
+                        provider_metadata: Default::default(),
+                    },
+                    StreamPart::Finish {
+                        reason: FinishReason::ToolCalls,
+                    },
+                ]])),
+            });
+            let mut stream = loop_.run_stream(&prompt, &tool_ctx(), upstream).await?;
+            let mut rejected = false;
+            while let Some(part) = stream.next().await {
+                match part {
+                    Ok(part) => assert!(
+                        !part.is_terminal() && !matches!(part, StreamPart::ServerToolCall { .. })
+                    ),
+                    Err(BitrouterError::UpstreamInvalidResponse { .. }) => rejected = true,
+                    Err(error) => return Err(error.into()),
+                }
+            }
+            assert!(rejected);
+            assert_eq!(calls.load(Ordering::SeqCst), 0);
+        }
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn native_responses_without_tool_calls_stay_ordered_through_the_stitcher()
+    -> anyhow::Result<()> {
+        let item = serde_json::json!({"type":"clock_call","id":"clock_1","call_id":"c"});
+        let script = vec![
+            StreamPart::ResponsesItem { item: item.clone() },
+            StreamPart::TextDelta {
+                text: "done".into(),
+            },
+            StreamPart::Finish {
+                reason: FinishReason::Stop,
+            },
+        ];
+        let upstream = Arc::new(ScriptedStream {
+            scripts: Mutex::new(VecDeque::from([script.clone()])),
+        });
+        let mut stream = loop_()
+            .run_stream(&base_prompt(), &tool_ctx(), upstream)
+            .await?;
+        let mut parts = Vec::new();
+        while let Some(part) = stream.next().await {
+            parts.push(part?);
+        }
+        assert_eq!(parts, script);
+        Ok(())
+    }
 
     #[async_trait]
     impl RouterToolset for CountingTool {
@@ -1133,6 +1310,7 @@ mod tests {
                     completion_tokens: 3,
                     ..Default::default()
                 }),
+                incomplete_details: None,
                 finish_reason: None,
                 response_output_commitment: None,
             },

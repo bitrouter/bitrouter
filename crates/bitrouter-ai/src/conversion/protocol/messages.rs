@@ -2334,7 +2334,9 @@ fn render_content_block_with(c: &Content, dialect: MessagesDialect) -> Option<se
         // whole reply and re-attached as a `server_tool_use` ↔
         // `web_search_tool_result` pair by `render_response` (see
         // `render_web_search_result_blocks`). Skip here.
-        Content::Source { .. } => None,
+        // Native video is refused by request/output admission before this
+        // private block renderer can run; it has no Messages approximation.
+        Content::ResponsesVideo { .. } | Content::Source { .. } => None,
         // The Anthropic Messages wire has no tool-approval handshake: it carries
         // no `mcp_approval_request` / `mcp_approval_response` block. The AI SDK's
         // Anthropic converter likewise drops a `tool-approval-response` part
@@ -2342,7 +2344,9 @@ fn render_content_block_with(c: &Content, dialect: MessagesDialect) -> Option<se
         // execution still degrades to a plain `tool_result` string on the
         // request side (`render_tool_result_content` via `render_tool_result_output`).
         // <https://github.com/vercel/ai/blob/8e650ab809ac47de5d16f26bf544a9a73b0d39a3/packages/anthropic/src/convert-to-anthropic-messages-prompt.ts>
-        Content::ToolApprovalRequest { .. } | Content::ToolApprovalResponse { .. } => None,
+        Content::ResponsesItem { .. }
+        | Content::ToolApprovalRequest { .. }
+        | Content::ToolApprovalResponse { .. } => None,
     }
 }
 
@@ -3655,6 +3659,11 @@ impl MessagesStreamEncoder {
     fn encode_part(&mut self, part: &StreamPart, frames: &mut Vec<SseFrame>) {
         self.ensure_started(frames);
         match part {
+            StreamPart::ResponsesOutputItemStart { .. } => {}
+            // The public encode boundary rejects semantic video, not framing.
+            StreamPart::ResponsesVideo { .. } => {}
+            // encode() rejects native Responses items before entering this path.
+            StreamPart::ResponsesItem { .. } => {}
             StreamPart::File { .. } => {
                 // Anthropic Messages streaming has no file-output content block;
                 // a generated file is surfaced only on the non-streaming path.

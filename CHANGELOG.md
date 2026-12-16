@@ -7,12 +7,100 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Native caller-driven Responses video reads with application IDs, typed
+  client metadata/media results, explicit one-generation turns, pinned stored
+  continuation and existing managed encrypted-reasoning provenance. Selected
+  interfaces require the separate default-false `client_video` compatibility
+  flag and positive video/tool capabilities. No gateway tool execution or
+  decoder is added; hosted and public replay authority boundaries remain.
+
+- Native Responses audio understanding for exclusive provider-file or inline
+  WAV/MP3/M4A/WebM/Ogg/PCM input, including typed public contracts, PCM sample
+  rates and explicit cache metadata. Routes require positive audio capability;
+  unsupported conversions fail before dispatch. Existing file affinity and the
+  bounded 48 MiB inference request ceiling remain unchanged.
+- Native hosted Responses video references and server `video_read`, with typed
+  metadata/read observations and stricter replay contracts, JSON/SSE ordering,
+  hook-visible payloads and authority-pinned stored continuation. Selected
+  interfaces require positive video capability plus the default-false
+  `compatibility.responses.hosted_video` opt-in. Background and compaction remain
+  unsupported in this profile; no decoder, upload proxy or tool loop is added.
+- **Native Responses extension fidelity.** The shared codec preserves persistent
+  configuration, ordered timing/clock items, input configuration updates and
+  native incomplete details across JSON and SSE. Nonportable extensions are
+  refused on foreign wires. This adds no persistent runtime or background
+  retrieval/cancellation service; provider and replay-authority checks remain.
+
+### Fixed
+
+- Retain native code-only `audio_too_large` parameter errors in JSON/SSE instead
+  of classifying them as retryable server failures. Preserve native failed-response
+  attribution, usage evidence, privacy scrubbing and callback error identity.
+- Omit the absent/null `ResponsesTool.parameters` sentinel during serialization,
+  so typed native tools do not acquire an unsupported `parameters: null` field.
+
+### Changed
+
 - **Rust package migration.** Move embedded protocol conversion to the optional
   `bitrouter-ai/conversion` feature. Service types remain available by default
   through `bitrouter-ai/contracts` for compatibility with existing SDK releases.
   Native inference commands ship in the `bitrouter` executable. Rust CLI hosts
   can use `bitrouter-sdk` for gateway requests and define their own commands.
   See the [Rust migration notes](crates/bitrouter-ai/README.md#migrating-rust-callers).
+- Canonical Rust content and stream unions gain `ResponsesItem`; the Responses
+  terminal stream part gains optional `incomplete_details`. Update exhaustive
+  matches and terminal struct literals when upgrading. Historical serialized
+  parts without the optional field retain their representation.
+- Public conversion diagnostics add `ResponsesExtensionUnrepresentable` and
+  `ResponseExtension`; update exhaustive `ConversionReason` and
+  `ConversionLocation` matches as well.
+- Bind internal Decisions endpoint and credential overrides as an explicit pair;
+  reject partial legacy configurations before reading or sending credentials.
+- Preserve arbitrary-precision JSON evidence, exclude empty native extension
+  projections from the additive-response budget, validate native usage counter
+  bounds, and disable internal classifier HTTP protocol retries explicitly.
+- **Breaking: Decisions-only decision models.** Retire the System One/TypeSafe
+  executor and wire types. Internal routing assessment now shares the public
+  OpenAI Decisions DTO and codec. `decision_model` defaults to
+  `https://api.openai.com/v1` and `OPENAI_API_KEY`; migrate existing connections
+  and policies pinned to the prior classifier digest explicitly, then restart.
+- Update Decisions to the current official contract: JSON evidence, HTTP(S)
+  images, multimodal question instructions, role-specific conversation and
+  function/custom tool history, cache controls, and 1–400 questions. Preserve
+  native answer/refusal and usage semantics and conservative cache-cost gates.
+
+### Fixed
+
+- **OpenAI `shell` tool items round-trip.** Responses `shell_call` and
+  `shell_call_output` items were silently dropped from responses and streams,
+  and refused as input. They now pass through as native items in both
+  directions, verified against live OpenAI traffic: local and hosted shell
+  (JSON and SSE), `previous_response_id` continuation, and stateless replay.
+  A call's `environment` decides whether the provider executed it. Replayed
+  shell items omit the provider item ID, which OpenAI refuses without its
+  reasoning item. `local_shell_call_output` input is admitted and re-rendered
+  natively instead of degrading to `function_call_output`. Other wires refuse
+  these items rather than degrading them. `network_policy.domain_secrets` values
+  are scrubbed from upstream error diagnostics and captured telemetry content.
+- **Responses extension audit.** Enforce source termination consistency, ordered
+  cross-kind SSE slots, stable clock correlations, unique post-hook output IDs
+  and canonical input roles. JSON and SSE share incomplete-reason portability.
+  The streaming router-tool stitcher refuses native-context tool combinations
+  before effects. Explicit null effort is retained, and debug redaction is
+  scoped to actual native payloads rather than arbitrary JSON `item` keys.
+- **Second Responses audit.** Bind visible SSE content to open owners and
+  matching close/terminal snapshots, remembering unsupported content before
+  extensions. Reject unrepresentable phased/multi-part/annotated mixed streams.
+  Reserve opening IDs before live-state changes so rejected items do not leak
+  into failure snapshots. Validate final synthesized extension objects, retain
+  checked usage on low-level projection errors, and enforce persistent-option
+  refusal independently of clock/history in shared Executions and direct
+  GenerateContent request rendering.
+- Preserve the current gateway's tool-call/content-filter finish classification
+  alongside native incomplete details, including missing/null distinctions,
+  when collecting or stitching Responses streams.
 
 ## [1.0.0-beta.5](https://github.com/bitrouter/bitrouter/compare/v1.0.0-beta.3...v1.0.0-beta.5)
 

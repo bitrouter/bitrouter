@@ -2225,6 +2225,14 @@ impl StreamEncoder for ChatStreamEncoder {
         )?;
         let mut frames = Vec::new();
         match part {
+            StreamPart::ResponsesOutputItemStart { .. } => {}
+            StreamPart::ResponsesVideo { .. } => {
+                return Err(ModelError::invalid_request(
+                    "native video has no Chat stream projection",
+                ));
+            }
+            // Shared output admission above rejects native Responses items.
+            StreamPart::ResponsesItem { .. } => {}
             StreamPart::TextDelta { text } => {
                 let mut delta = self.open_delta();
                 delta.insert("content".into(), text.clone().into());

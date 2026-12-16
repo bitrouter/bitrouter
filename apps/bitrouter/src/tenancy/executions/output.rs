@@ -293,6 +293,7 @@ impl OutputChannel {
         use crate::gateway::model::error::ModelError;
         let class = match error {
             ModelError::PolicyViolation { .. }
+            | ModelError::ProviderBadRequest { .. }
             | ModelError::Provider {
                 status: 400 | 413 | 422,
                 ..

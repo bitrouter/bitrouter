@@ -926,6 +926,7 @@ fn messages_statusless_terminal_snapshot_waits_for_response_outcome() -> Result<
             id: "resp-statusless".into(),
             source_protocol: ApiProtocol::Responses,
             status: status.into(),
+            incomplete_details: None,
             usage: Some(super::observed_fixture_usage()),
             finish_reason: None,
             response_output_commitment: None,

@@ -167,7 +167,10 @@ fn compatibility_supported(interface: &Value) -> bool {
                     | "google_extensions",
                 )
                 | (Some("messages"), "unsigned_thinking" | "deferred_tool_loading")
-                | (Some("responses"), "stateless" | "client_tool_search") => value.is_boolean(),
+                | (
+                    Some("responses"),
+                    "stateless" | "client_tool_search" | "hosted_video" | "client_video",
+                ) => value.is_boolean(),
                 _ => false,
             }
         })
@@ -462,8 +465,10 @@ mod tests {
             ),
             (
                 "responses",
-                json!({"stateless":true,"client_tool_search":true}),
+                json!({"stateless":true,"client_tool_search":true,"hosted_video":true}),
             ),
+            ("responses", json!({"client_video":true})),
+            ("responses", json!({"client_video":false})),
         ] {
             let mut interface =
                 json!({"protocol":protocol,"operation":"generation","compatibility":compatibility});
@@ -477,6 +482,14 @@ mod tests {
             json!({"protocol":"chat_completions","compatibility":{"stateless":true}}),
             json!({"protocol":"chat_completions","compatibility":{"file_format":"future"}}),
             json!({"protocol":"responses","compatibility":{"client_tool_search":"true"}}),
+            json!({"protocol":"responses","compatibility":{"hosted_video":null}}),
+            json!({"protocol":"responses","compatibility":{"hosted_video":"true"}}),
+            json!({"protocol":"messages","compatibility":{"hosted_video":true}}),
+            json!({"protocol":"chat_completions","compatibility":{"hosted_video":true}}),
+            json!({"protocol":"responses","compatibility":{"client_video":null}}),
+            json!({"protocol":"responses","compatibility":{"client_video":"true"}}),
+            json!({"protocol":"messages","compatibility":{"client_video":true}}),
+            json!({"protocol":"chat_completions","compatibility":{"client_video":true}}),
         ] {
             assert!(!compatibility_supported(&interface));
         }
@@ -506,8 +519,17 @@ mod tests {
             ),
             (
                 "responses",
-                json!({"stateless":true,"client_tool_search":true}),
-                vec!["responses.stateless.v1", "responses.client_tool_search.v1"],
+                json!({"stateless":true,"client_tool_search":true,"hosted_video":true}),
+                vec![
+                    "responses.stateless.v1",
+                    "responses.client_tool_search.v1",
+                    "responses.hosted_video.v1",
+                ],
+            ),
+            (
+                "responses",
+                json!({"client_video":true}),
+                vec!["responses.client_video.v1"],
             ),
         ] {
             let mut raw = super::super::tests::document("native");
@@ -569,6 +591,27 @@ mod tests {
         let chain = resolve_route_chain(&config, "org/model", &prefs)?;
         assert_eq!(chain[0].api_protocol, ApiProtocol::Responses);
         validate_generation(&chain[0], &prompt)?;
+        Ok(())
+    }
+
+    #[test]
+    fn retired_decision_wires_remain_metadata_and_never_become_routes() -> anyhow::Result<()> {
+        for profile in [None, Some("vllm_systemone_v1"), Some("noulxp_http_v1")] {
+            let mut raw = super::super::tests::document("legacy-decision");
+            let mut interface =
+                json!({"protocol":"systemone","operation":"decisions","question_types":["choice"]});
+            if let Some(profile) = profile {
+                interface["protocol_profile"] = json!(profile);
+            }
+            assert!(!supported(&interface, &ReaderPolicy::default()));
+            raw["data"]["providers"][0]["models"][0]["interfaces"] = json!([interface]);
+            let config = config(raw)?;
+            let prefs = RoutingPrefs {
+                operation: ModelOperation::Decisions,
+                ..Default::default()
+            };
+            assert!(resolve_route_chain(&config, "org/model", &prefs).is_err());
+        }
         Ok(())
     }
 
@@ -765,9 +808,10 @@ mod tests {
             },
         )?
         .remove(0);
-        let mut request: bitrouter_ai::decisions::DecisionRequest = serde_json::from_value(
-            json!({"model":"org/model","input":"evidence","questions":[{"type":"predicate","instructions":"is valid?"}]}),
-        )?;
+        let mut request: bitrouter_ai::decisions::DecisionRequest =
+            bitrouter_registry::json::project(
+                &json!({"model":"org/model","input":"evidence","questions":[{"type":"predicate","instructions":"is valid?"}]}),
+            )?;
         validate_decisions(&target, &request)?;
         request.input = serde_json::from_value(
             json!([{"role":"user","content":[{"type":"input_image","image_url":"data:image/png;base64,AAAA"}]}]),
@@ -929,19 +973,31 @@ pub(crate) fn validate_generation(
             ApiProtocol::Responses => {
                 target.compatibility.responses.stateless
                     || target.compatibility.responses.client_tool_search
+                    || target.compatibility.responses.hosted_video
+                    || target.compatibility.responses.client_video
             }
             _ => false,
         };
-        if native_media_contract
-            && crate::gateway::model::capabilities::required_capabilities(prompt)
-                .iter()
-                .any(|capability| {
-                    matches!(
+        let native_audio = prompt
+            .messages
+            .iter()
+            .flat_map(|message| &message.content)
+            .any(bitrouter_ai::protocol::responses::audio::is_input_audio);
+        let native_video = bitrouter_ai::conversion::protocol::responses::has_native_video(prompt);
+        if crate::gateway::model::capabilities::required_capabilities(prompt)
+            .iter()
+            .any(|capability| {
+                (native_media_contract
+                    && matches!(
                         capability,
                         bitrouter_ai::types::Capability::ImageInput
                             | bitrouter_ai::types::Capability::FileInput
-                    ) && !target.model_constraints.capabilities.contains(capability)
-                })
+                    )
+                    || native_audio && *capability == bitrouter_ai::types::Capability::AudioInput
+                    || native_video && *capability == bitrouter_ai::types::Capability::VideoInput
+                    || native_video && *capability == bitrouter_ai::types::Capability::Tools)
+                    && !target.model_constraints.capabilities.contains(capability)
+            })
         {
             use bitrouter_ai::conversion::conversion_report::{
                 ConversionEffect, ConversionLocation, ConversionReason, ConversionReport,

@@ -75,6 +75,9 @@ pub enum ConversionReason {
     NativeReasoningUnrepresentable,
     /// A custom wire has no classified native reasoning compatibility rule.
     NativeReasoningCompatibilityUnknown,
+    /// Native Responses configuration, timing or termination data has no
+    /// faithful representation on the selected wire.
+    ResponsesExtensionUnrepresentable,
     /// A selected adapter does not implement structured outputs.
     ResponseFormatUnsupported,
     /// This request renderer has no slot for a canonical history block.
@@ -243,6 +246,8 @@ pub enum ConversionLocation {
     StreamReasoning,
     /// A tool-call stream event; opaque tool IDs are intentionally absent.
     StreamToolCall,
+    /// Native response-level or atomic stream extension data.
+    ResponseExtension,
     /// A canonical provider-defined tool declaration.
     ToolDefinition {
         /// Zero-based original tool index.

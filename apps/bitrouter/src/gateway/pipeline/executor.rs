@@ -263,7 +263,7 @@ impl Executor for MockExecutor {
                 "Decisions requires a Decisions target",
             ));
         }
-        DecisionsCodec::render_request(request)?;
+        DecisionsCodec::render_request_json(request)?;
         Ok(())
     }
 
@@ -668,6 +668,7 @@ struct RequestBuildInput<'a> {
     client: &'a ModelClient,
     url: &'a str,
     body: &'a serde_json::Value,
+    exact_body: Option<&'a serde_json::value::RawValue>,
     target: &'a RoutingTarget,
     transport: &'a Arc<dyn crate::gateway::model::protocol::Transport>,
     ctx: &'a PipelineContext,
@@ -1099,6 +1100,9 @@ impl HttpExecutor {
         input.ctx.record_credential_authority(None);
         let reservation = tenancy::reserve(input.target, input.ctx)?;
         let mut request = input.client.build_request(input.url, input.body)?;
+        if let Some(body) = input.exact_body {
+            *request.body_mut() = Some(reqwest::Body::from(body.get().to_owned()));
+        }
         executions::prepare(&mut request, input.target, input.ctx.headers())?;
         let expected_url = request.url().to_string();
         forward_inbound_anthropic_beta(&mut request, input.target, input.ctx);
@@ -1267,16 +1271,28 @@ impl HttpExecutor {
         let technical = super::provider_technical::begin(ctx, target, started, false);
         let mut refreshed = false;
         loop {
-            let mut body = client.render_decision_request(&target.model_target(), request)?;
+            let exact = client.render_decision_request(&target.model_target(), request)?;
+            let mut body = bitrouter_ai::decisions::json::opaque_request(&exact)
+                .map_err(|_| BitrouterError::internal("invalid native request projection"))?;
+            let evidence = (body["input"].clone(), body["questions"].clone());
             self.shape_request_body(&mut body, target, ctx)
                 .await
                 .map_err(|error| scrubber.scrub_error(error))?;
-            DecisionsCodec::parse_request(body.clone())?;
+            if body["input"] != evidence.0 || body["questions"] != evidence.1 {
+                return Err(BitrouterError::bad_request(
+                    "Decisions authentication cannot change evidence or questions",
+                ));
+            }
+            let mut shaped = DecisionsCodec::parse_request(body.clone())?;
+            shaped.input.clone_from(&request.input);
+            shaped.questions.clone_from(&request.questions);
+            let exact = DecisionsCodec::render_request_json(&shaped)?;
             let request = self
                 .build_authenticated_request(&RequestBuildInput {
                     client: &client,
                     url: &url,
                     body: &body,
+                    exact_body: Some(&exact),
                     target,
                     transport,
                     ctx,
@@ -1562,6 +1578,7 @@ impl Executor for HttpExecutor {
         let mut error_scrubber = UpstreamErrorScrubber::new(None);
         error_scrubber.capture_target(target, ctx);
         error_scrubber.redactor.capture_prompt_continuity(prompt);
+        error_scrubber.redactor.capture_prompt_tool_secrets(prompt);
         let url = transport.endpoint_url(&target.model_target(), false);
         let trace_headers = ctx.take_outbound_trace_headers();
 
@@ -1612,6 +1629,7 @@ impl Executor for HttpExecutor {
 
                 url: &url,
                 body: &body,
+                exact_body: None,
                 target,
                 transport,
                 ctx,
@@ -1734,7 +1752,7 @@ impl Executor for HttpExecutor {
         })?;
         receipt::json(&mut tenant_attempt, &target.api_protocol, &json)?;
         let native_error = match target.api_protocol {
-            ApiProtocol::Responses if tenant_attempt.is_some() => {
+            ApiProtocol::Responses => {
                 bitrouter_ai::conversion::protocol::responses::failed_terminal(&json)
                     .map(|(failure, _)| crate::gateway::model::error::ModelError::from(failure))
             }
@@ -1760,7 +1778,9 @@ impl Executor for HttpExecutor {
             use crate::gateway::model::error::ModelError;
             let terminal = matches!(
                 failure,
-                ModelError::Provider { .. } | ModelError::PolicyViolation { .. }
+                ModelError::Provider { .. }
+                    | ModelError::ProviderBadRequest { .. }
+                    | ModelError::PolicyViolation { .. }
             );
             if matches!(failure, ModelError::InvalidUsage { .. }) {
                 receipt::invalid_usage(&mut tenant_attempt)?;
@@ -2375,6 +2395,7 @@ mod beta_forward_tests {
 
                 url: "https://api.example/v1/chat/completions",
                 body: &body,
+                exact_body: None,
                 target: &target,
                 transport,
                 ctx: &ctx,
@@ -3204,6 +3225,7 @@ fn classify_stream_decoder_error(
 ) -> BitrouterError {
     match BitrouterError::from(error) {
         error @ (BitrouterError::UpstreamPolicyViolation { .. }
+        | BitrouterError::UpstreamBadRequest { .. }
         | BitrouterError::Upstream { .. }
         | BitrouterError::UpstreamInvalidUsage { .. }
         | BitrouterError::UpstreamInvalidResponse { .. }) => error,

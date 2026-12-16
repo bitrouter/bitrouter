@@ -1,14 +1,140 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "ResponsesRequest",
-  "description": "Responses request body\n(<https://platform.openai.com/docs/api-reference/responses/create>).\n\nPublic so clients and extensions can derive an\nOpenAPI schema from the canonical wire shape without redeclaring it.\n\n`input` stays `serde_json::Value` on purpose — the Responses API accepts\neither a plain string or a heterogeneous item array (Codex multi-turn,\n#454-3), and the deeper walk happens in `parse_input` (private). Mirrors\nhow Anthropic's `system` / `content` are typed.",
+  "description": "Responses request body\n(<https://platform.openai.com/docs/api-reference/responses/create>).\n\nPublic so clients and extensions can derive an\nOpenAPI schema from the canonical wire shape without redeclaring it.\n\n`input` stays `serde_json::Value` on purpose — the Responses API accepts\neither a plain string or a heterogeneous item array (Codex multi-turn,\n#454-3), and the deeper walk happens in `parse_input` (private). Mirrors\nhow Anthropic's `system` / `content` are typed. Native audio parts have a\ntyped builder/contract in [`audio`] and are constrained in the input schema.",
   "type": "object",
   "properties": {
     "model": {
       "type": "string",
       "default": ""
     },
-    "input": true,
+    "input": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "array",
+          "items": {
+            "allOf": [
+              {
+                "if": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "pattern": "^video_"
+                    }
+                  },
+                  "required": [
+                    "type"
+                  ]
+                },
+                "then": {
+                  "$ref": "#/$defs/ResponsesVideoReplay"
+                }
+              },
+              {
+                "not": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "enum": [
+                        "input_audio",
+                        "input_video_reference"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "type"
+                  ]
+                }
+              }
+            ],
+            "if": {
+              "type": "object",
+              "properties": {
+                "content": {
+                  "type": "array"
+                }
+              },
+              "required": [
+                "content"
+              ]
+            },
+            "then": {
+              "properties": {
+                "content": {
+                  "items": {
+                    "if": {
+                      "type": "object",
+                      "properties": {
+                        "type": {
+                          "const": "input_audio"
+                        }
+                      },
+                      "required": [
+                        "type"
+                      ]
+                    },
+                    "then": {
+                      "$ref": "#/$defs/ResponsesInputAudio"
+                    },
+                    "allOf": [
+                      {
+                        "if": {
+                          "type": "object",
+                          "properties": {
+                            "type": {
+                              "const": "input_video_reference"
+                            }
+                          },
+                          "required": [
+                            "type"
+                          ]
+                        },
+                        "then": {
+                          "$ref": "#/$defs/ResponsesVideoReplay"
+                        }
+                      }
+                    ]
+                  }
+                }
+              },
+              "if": {
+                "properties": {
+                  "content": {
+                    "contains": {
+                      "type": "object",
+                      "properties": {
+                        "type": {
+                          "enum": [
+                            "input_audio",
+                            "input_video_reference"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "type"
+                      ]
+                    }
+                  }
+                }
+              },
+              "then": {
+                "properties": {
+                  "role": {
+                    "const": "user"
+                  }
+                },
+                "required": [
+                  "role"
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
     "instructions": {
       "type": [
         "string",
@@ -19,7 +145,26 @@
     "tools": {
       "type": "array",
       "items": {
-        "$ref": "#/$defs/ResponsesTool"
+        "allOf": [
+          {
+            "$ref": "#/$defs/ResponsesTool"
+          },
+          {
+            "if": {
+              "properties": {
+                "type": {
+                  "const": "video_read"
+                }
+              },
+              "required": [
+                "type"
+              ]
+            },
+            "then": {
+              "$ref": "#/$defs/ResponsesVideoReadTool"
+            }
+          }
+        ]
       }
     },
     "temperature": {
@@ -87,12 +232,1703 @@
         "null"
       ],
       "default": null
+    },
+    "prompt_cache_options": {
+      "description": "Native explicit/implicit caching options, preserved on Responses targets.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ResponsesPromptCacheOptions"
+        },
+        {
+          "type": "null"
+        }
+      ]
     }
   },
   "required": [
     "input"
   ],
+  "allOf": [
+    {
+      "if": {
+        "anyOf": [
+          {
+            "properties": {
+              "tools": {
+                "type": "array",
+                "contains": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "const": "video_read"
+                    }
+                  },
+                  "required": [
+                    "type"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "tools"
+            ]
+          },
+          {
+            "properties": {
+              "input": {
+                "type": "array",
+                "contains": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "type": {
+                          "enum": [
+                            "video_metadata_call",
+                            "video_metadata_call_output",
+                            "video_read_call",
+                            "video_read_call_output"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "type"
+                      ]
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "content": {
+                          "type": "array",
+                          "contains": {
+                            "type": "object",
+                            "properties": {
+                              "type": {
+                                "const": "input_video_reference"
+                              }
+                            },
+                            "required": [
+                              "type"
+                            ]
+                          }
+                        }
+                      },
+                      "required": [
+                        "content"
+                      ]
+                    }
+                  ]
+                }
+              }
+            },
+            "required": [
+              "input"
+            ]
+          }
+        ]
+      },
+      "then": {
+        "properties": {
+          "tools": {
+            "contains": {
+              "type": "object",
+              "properties": {
+                "type": {
+                  "const": "video_read"
+                }
+              },
+              "required": [
+                "type"
+              ]
+            },
+            "minContains": 1,
+            "maxContains": 1,
+            "items": {
+              "type": "object",
+              "properties": {
+                "type": {
+                  "enum": [
+                    "video_read",
+                    "tool_search"
+                  ]
+                },
+                "execution": {
+                  "enum": [
+                    "server",
+                    "client"
+                  ]
+                }
+              },
+              "required": [
+                "type",
+                "execution"
+              ]
+            }
+          },
+          "background": {
+            "enum": [
+              false,
+              null
+            ]
+          },
+          "context_management": {
+            "type": "null"
+          },
+          "conversation": {
+            "type": "null"
+          },
+          "multi_agent": {
+            "not": {
+              "type": "object",
+              "properties": {
+                "enabled": {
+                  "const": true
+                }
+              },
+              "required": [
+                "enabled"
+              ]
+            }
+          }
+        },
+        "required": [
+          "tools"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "tools": {
+            "contains": {
+              "properties": {
+                "type": {
+                  "const": "video_read"
+                },
+                "execution": {
+                  "const": "client"
+                }
+              },
+              "required": [
+                "type",
+                "execution"
+              ]
+            }
+          }
+        },
+        "required": [
+          "tools"
+        ]
+      },
+      "then": {
+        "properties": {
+          "tools": {
+            "items": {
+              "properties": {
+                "type": {
+                  "const": "video_read"
+                },
+                "execution": {
+                  "const": "client"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  ],
   "$defs": {
+    "ResponsesInputAudio": {
+      "description": "One native `input_audio` part, usable inside `ResponsesRequest.input`.\nExactly one source is required. Audio is supported only in user messages.\n<https://developers.openai.com/api/docs/guides/audio-understanding>",
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "$ref": "#/$defs/ResponsesInputAudioKind"
+            },
+            "file_id": {
+              "type": "string",
+              "minLength": 1
+            },
+            "format": {
+              "$ref": "#/$defs/ResponsesAudioFormat"
+            },
+            "prompt_cache_breakpoint": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/ResponsesPromptCacheBreakpoint"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "file_id"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "$ref": "#/$defs/ResponsesInputAudioKind"
+            },
+            "audio_url": {
+              "type": "string",
+              "maxLength": 52428800,
+              "pattern": "^data:audio/(wav|mpeg|mp4|webm|ogg|pcm);base64,(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{4}|[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)$"
+            },
+            "format": {
+              "$ref": "#/$defs/ResponsesAudioFormat"
+            },
+            "prompt_cache_breakpoint": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/ResponsesPromptCacheBreakpoint"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "audio_url"
+          ]
+        }
+      ],
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "audio_url": {
+                "pattern": "^data:audio/wav;"
+              }
+            },
+            "required": [
+              "audio_url"
+            ]
+          },
+          "then": {
+            "properties": {
+              "format": {
+                "properties": {
+                  "type": {
+                    "const": "audio/wav"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "audio_url": {
+                "pattern": "^data:audio/mpeg;"
+              }
+            },
+            "required": [
+              "audio_url"
+            ]
+          },
+          "then": {
+            "properties": {
+              "format": {
+                "properties": {
+                  "type": {
+                    "const": "audio/mpeg"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "audio_url": {
+                "pattern": "^data:audio/mp4;"
+              }
+            },
+            "required": [
+              "audio_url"
+            ]
+          },
+          "then": {
+            "properties": {
+              "format": {
+                "properties": {
+                  "type": {
+                    "const": "audio/mp4"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "audio_url": {
+                "pattern": "^data:audio/webm;"
+              }
+            },
+            "required": [
+              "audio_url"
+            ]
+          },
+          "then": {
+            "properties": {
+              "format": {
+                "properties": {
+                  "type": {
+                    "const": "audio/webm"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "audio_url": {
+                "pattern": "^data:audio/ogg;"
+              }
+            },
+            "required": [
+              "audio_url"
+            ]
+          },
+          "then": {
+            "properties": {
+              "format": {
+                "properties": {
+                  "type": {
+                    "const": "audio/ogg"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "audio_url": {
+                "pattern": "^data:audio/pcm;"
+              }
+            },
+            "required": [
+              "audio_url"
+            ]
+          },
+          "then": {
+            "properties": {
+              "format": {
+                "properties": {
+                  "type": {
+                    "const": "audio/pcm"
+                  }
+                }
+              }
+            },
+            "required": [
+              "format"
+            ]
+          }
+        }
+      ]
+    },
+    "ResponsesInputAudioKind": {
+      "type": "string",
+      "enum": [
+        "input_audio"
+      ]
+    },
+    "ResponsesAudioFormat": {
+      "description": "Container formats carry their own sample rate; raw PCM must be mono signed\n16-bit little-endian at the declared source rate.",
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "audio/wav"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "audio/mpeg"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "audio/mp4"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "audio/webm"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "audio/ogg"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "sample_rate": {
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 8000,
+              "maximum": 48000
+            },
+            "type": {
+              "type": "string",
+              "const": "audio/pcm"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "sample_rate"
+          ]
+        }
+      ]
+    },
+    "ResponsesPromptCacheBreakpoint": {
+      "description": "Explicit cache boundaries retain missing versus null. Lifetime is a minimum.",
+      "type": "object",
+      "properties": {
+        "mode": {
+          "$ref": "#/$defs/ResponsesExplicitCacheMode"
+        },
+        "ttl": {
+          "$ref": "#/$defs/ResponsesCacheTtl"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "mode"
+      ]
+    },
+    "ResponsesExplicitCacheMode": {
+      "type": "string",
+      "enum": [
+        "explicit"
+      ]
+    },
+    "ResponsesCacheTtl": {
+      "type": "string",
+      "enum": [
+        "30m",
+        "12h"
+      ]
+    },
+    "ResponsesVideoReplay": {
+      "description": "Strict native request item. Observations are not implicitly valid inputs.",
+      "$ref": "#/$defs/ResponsesVideoContent",
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "video_metadata_call"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1
+              },
+              "call_id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64
+              },
+              "execution": {
+                "enum": [
+                  "server",
+                  "client"
+                ]
+              }
+            },
+            "required": [
+              "id",
+              "call_id",
+              "execution"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "video_metadata_call"
+              },
+              "execution": {
+                "const": "server"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "properties": {
+              "video_id": {
+                "type": "null"
+              },
+              "file_id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64,
+                "pattern": "^file[a-zA-Z0-9_-]*$"
+              }
+            },
+            "required": [
+              "file_id"
+            ]
+          },
+          "else": {
+            "if": {
+              "properties": {
+                "type": {
+                  "const": "video_metadata_call"
+                }
+              },
+              "required": [
+                "type"
+              ]
+            },
+            "then": {
+              "properties": {
+                "file_id": {
+                  "type": "null"
+                },
+                "video_id": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 64
+                }
+              },
+              "required": [
+                "video_id"
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "video_metadata_call_output"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "properties": {
+              "call_id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64
+              },
+              "output": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 2000
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "duration_seconds": {
+                        "type": "number",
+                        "exclusiveMinimum": 0
+                      },
+                      "width": {
+                        "type": "integer",
+                        "minimum": 1
+                      },
+                      "height": {
+                        "type": "integer",
+                        "minimum": 1
+                      },
+                      "has_audio": {
+                        "type": "boolean"
+                      }
+                    },
+                    "required": [
+                      "duration_seconds",
+                      "width",
+                      "height",
+                      "has_audio"
+                    ]
+                  }
+                ]
+              },
+              "execution": {
+                "enum": [
+                  "server",
+                  "client"
+                ]
+              },
+              "id": {
+                "anyOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                ]
+              }
+            },
+            "required": [
+              "call_id",
+              "output"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "video_read_call"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1
+              },
+              "call_id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64
+              },
+              "execution": {
+                "enum": [
+                  "server",
+                  "client"
+                ]
+              },
+              "status": {
+                "const": "completed"
+              },
+              "start_seconds": {
+                "type": "number",
+                "minimum": 0
+              },
+              "end_seconds": {
+                "type": "number",
+                "minimum": 0
+              },
+              "modalities": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 2,
+                "uniqueItems": true,
+                "items": {
+                  "enum": [
+                    "frames",
+                    "audio"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "id",
+              "call_id",
+              "execution",
+              "status",
+              "start_seconds",
+              "end_seconds",
+              "modalities"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "video_read_call"
+              },
+              "execution": {
+                "const": "server"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "properties": {
+              "video_id": {
+                "type": "null"
+              },
+              "file_id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64,
+                "pattern": "^file[a-zA-Z0-9_-]*$"
+              }
+            },
+            "required": [
+              "file_id"
+            ]
+          },
+          "else": {
+            "if": {
+              "properties": {
+                "type": {
+                  "const": "video_read_call"
+                }
+              },
+              "required": [
+                "type"
+              ]
+            },
+            "then": {
+              "properties": {
+                "file_id": {
+                  "type": "null"
+                },
+                "video_id": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 64
+                }
+              },
+              "required": [
+                "video_id"
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "video_read_call"
+              },
+              "modalities": {
+                "contains": {
+                  "const": "frames"
+                }
+              }
+            },
+            "required": [
+              "type",
+              "modalities"
+            ]
+          },
+          "then": {
+            "properties": {
+              "frames": {
+                "type": "object"
+              }
+            },
+            "required": [
+              "frames"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "video_read_call_output"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "properties": {
+              "call_id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64
+              },
+              "execution": {
+                "enum": [
+                  "server",
+                  "client"
+                ]
+              },
+              "status": {
+                "const": "completed"
+              },
+              "output": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 2000
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "frames": {
+                        "anyOf": [
+                          {
+                            "type": "null"
+                          },
+                          {
+                            "type": "array",
+                            "maxItems": 16384,
+                            "items": {
+                              "properties": {
+                                "timestamp_seconds": {
+                                  "type": "number",
+                                  "minimum": 0
+                                },
+                                "image_url": {
+                                  "type": "string",
+                                  "pattern": "^\\s*data:image/(jpeg|png)(;[^;,=]+=[^;,]*)*;[Bb][Aa][Ss][Ee]64(;[^;,=]+=[^;,]*)*,\\s*[A-Za-z0-9+/]"
+                                }
+                              },
+                              "required": [
+                                "timestamp_seconds",
+                                "image_url"
+                              ]
+                            }
+                          }
+                        ]
+                      },
+                      "audio": {
+                        "anyOf": [
+                          {
+                            "type": "null"
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "start_seconds": {
+                                "type": "number",
+                                "minimum": 0
+                              },
+                              "audio_url": {
+                                "type": "string",
+                                "pattern": "^\\s*data:audio/(pcm|wav|wave|x-wav|mp4|m4a|x-m4a)(;[^;,=]+=[^;,]*)*;[Bb][Aa][Ss][Ee]64(;[^;,=]+=[^;,]*)*,\\s*[A-Za-z0-9+/]"
+                              }
+                            },
+                            "required": [
+                              "start_seconds",
+                              "audio_url"
+                            ]
+                          }
+                        ]
+                      }
+                    }
+                  }
+                ]
+              },
+              "id": {
+                "anyOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                ]
+              }
+            },
+            "required": [
+              "call_id",
+              "execution",
+              "status",
+              "output"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "video_metadata_call_output"
+              }
+            },
+            "required": [
+              "type"
+            ],
+            "not": {
+              "properties": {
+                "execution": {
+                  "const": "server"
+                }
+              },
+              "required": [
+                "execution"
+              ]
+            }
+          },
+          "then": {
+            "properties": {
+              "output": {
+                "type": "object",
+                "properties": {
+                  "source_fps": {
+                    "type": "number",
+                    "exclusiveMinimum": 0
+                  }
+                },
+                "required": [
+                  "source_fps"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "video_read_call_output"
+              },
+              "execution": {
+                "const": "server"
+              }
+            },
+            "required": [
+              "type",
+              "execution"
+            ]
+          },
+          "then": {
+            "properties": {
+              "output": {
+                "properties": {
+                  "audio": {
+                    "properties": {
+                      "audio_url": {
+                        "pattern": "^\\s*data:audio/pcm;"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "video_read_call_output"
+              },
+              "execution": {
+                "const": "client"
+              }
+            },
+            "required": [
+              "type",
+              "execution"
+            ]
+          },
+          "then": {
+            "properties": {
+              "output": {
+                "properties": {
+                  "audio": {
+                    "properties": {
+                      "audio_url": {
+                        "pattern": "^\\s*data:audio/(wav|wave|x-wav|mp4|m4a|x-m4a);"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "video_read_call_output"
+              },
+              "execution": {
+                "const": "server"
+              }
+            },
+            "required": [
+              "type",
+              "execution"
+            ]
+          },
+          "then": {
+            "properties": {
+              "output": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "object",
+                    "anyOf": [
+                      {
+                        "properties": {
+                          "audio": {
+                            "type": "object"
+                          }
+                        },
+                        "required": [
+                          "audio"
+                        ]
+                      },
+                      {
+                        "properties": {
+                          "frames": {
+                            "type": "array",
+                            "minItems": 1
+                          }
+                        },
+                        "required": [
+                          "frames"
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
+    "ResponsesVideoContent": {
+      "description": "Native content and standalone items, never projected as ordinary files.",
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "input_video_reference"
+            }
+          },
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "execution": {
+                  "$ref": "#/$defs/VideoExecution",
+                  "const": "server"
+                },
+                "file_id": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 64,
+                  "pattern": "^file[a-zA-Z0-9_-]*$"
+                },
+                "prompt_cache_breakpoint": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/$defs/ResponsesPromptCacheBreakpoint"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "type": {
+                  "const": "input_video_reference"
+                }
+              },
+              "required": [
+                "execution",
+                "file_id"
+              ]
+            },
+            {
+              "type": "object",
+              "properties": {
+                "execution": {
+                  "$ref": "#/$defs/VideoExecution",
+                  "const": "client"
+                },
+                "video_id": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 64
+                },
+                "prompt_cache_breakpoint": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/$defs/ResponsesPromptCacheBreakpoint"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "type": {
+                  "const": "input_video_reference"
+                }
+              },
+              "required": [
+                "execution",
+                "video_id"
+              ]
+            }
+          ],
+          "required": [
+            "type"
+          ]
+        },
+        {
+          "description": "Partial observations preserve absent/null fields. `validate_output` proves\nfinal output completeness; `replay` additionally proves input suitability.",
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "call_id": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "execution": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/VideoExecution"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "file_id": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "video_id": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "type": {
+              "type": "string",
+              "const": "video_metadata_call"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "call_id": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "execution": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/VideoExecution"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "output": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/VideoMetadataResult"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "type": {
+              "type": "string",
+              "const": "video_metadata_call_output"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "call_id": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "execution": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/VideoExecution"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "file_id": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "video_id": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "status": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/VideoStatus"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "start_seconds": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "format": "double"
+            },
+            "end_seconds": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "format": "double"
+            },
+            "modalities": {
+              "type": [
+                "array",
+                "null"
+              ],
+              "items": {
+                "$ref": "#/$defs/VideoModality"
+              }
+            },
+            "frames": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/VideoFrameOptions"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "compression": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "format": "double",
+              "minimum": 0,
+              "maximum": 1
+            },
+            "type": {
+              "type": "string",
+              "const": "video_read_call"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "call_id": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "execution": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/VideoExecution"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "status": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/VideoStatus"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "output": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/VideoReadResult"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "type": {
+              "type": "string",
+              "const": "video_read_call_output"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type"
+          ]
+        }
+      ]
+    },
+    "VideoExecution": {
+      "description": "Execution stays upstream or with the caller, never in the gateway.",
+      "type": "string",
+      "enum": [
+        "server",
+        "client"
+      ]
+    },
+    "VideoMetadataResult": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/VideoMetadata"
+        },
+        {
+          "type": "string"
+        }
+      ]
+    },
+    "VideoMetadata": {
+      "type": "object",
+      "properties": {
+        "duration_seconds": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double"
+        },
+        "width": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0
+        },
+        "height": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0
+        },
+        "has_audio": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "source_fps": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double"
+        }
+      },
+      "additionalProperties": false
+    },
+    "VideoStatus": {
+      "type": "string",
+      "enum": [
+        "in_progress",
+        "completed",
+        "incomplete"
+      ]
+    },
+    "VideoModality": {
+      "type": "string",
+      "enum": [
+        "frames",
+        "audio"
+      ]
+    },
+    "VideoFrameOptions": {
+      "type": "object",
+      "properties": {
+        "fps": {
+          "type": "number",
+          "format": "double",
+          "exclusiveMinimum": 0
+        },
+        "crop": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/VideoCrop"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "size": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/VideoSize"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "fps"
+      ]
+    },
+    "VideoCrop": {
+      "type": "object",
+      "properties": {
+        "x": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "y": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "width": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 1
+        },
+        "height": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 1
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "x",
+        "y",
+        "width",
+        "height"
+      ]
+    },
+    "VideoSize": {
+      "type": "object",
+      "properties": {
+        "width": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 1
+        },
+        "height": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 1
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "width",
+        "height"
+      ]
+    },
+    "VideoReadResult": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/VideoMedia"
+        },
+        {
+          "type": "string"
+        }
+      ]
+    },
+    "VideoMedia": {
+      "type": "object",
+      "properties": {
+        "frames": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "$ref": "#/$defs/VideoFrame"
+          }
+        },
+        "audio": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/VideoAudio"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "VideoFrame": {
+      "type": "object",
+      "properties": {
+        "timestamp_seconds": {
+          "type": "number",
+          "format": "double",
+          "minimum": 0
+        },
+        "image_url": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "timestamp_seconds"
+      ]
+    },
+    "VideoAudio": {
+      "type": "object",
+      "properties": {
+        "start_seconds": {
+          "type": "number",
+          "format": "double",
+          "minimum": 0
+        },
+        "audio_url": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "start_seconds"
+      ]
+    },
     "ResponsesTool": {
       "description": "One element of [`ResponsesRequest`]'s `tools` array.\n\nResponses uses one flat array for both kinds of tool:\n- a **function** tool — `{type:\"function\", name, description?, parameters, strict?}`;\n- a **provider-defined** server tool — `{type:\"web_search_preview\"|…, …config}`\n  (`code_interpreter`, `file_search`, `image_generation`, `computer_use_preview`).\n\n`kind` (`type`) discriminates the two; for a server tool the configuration\nkeys ride in `extra` so they are preserved verbatim into the canonical\n`Tool::ProviderDefined.args`.\n<https://platform.openai.com/docs/api-reference/responses/create#responses-create-tools>",
       "type": "object",
@@ -119,7 +1955,7 @@
           "default": null
         },
         "parameters": {
-          "default": null
+          "description": "Null is the DTO's absent-schema sentinel, not a native tool parameter.\nOmitting it keeps provider tools (including video_read) valid on the wire."
         },
         "strict": {
           "description": "OpenAI strict-mode flag (V3 `strict`) on a function tool. Captured so it\nis not lost across the canonical boundary.",
@@ -130,6 +1966,27 @@
           "default": null
         }
       }
+    },
+    "ResponsesVideoReadTool": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "execution": {
+              "$ref": "#/$defs/VideoExecution"
+            },
+            "type": {
+              "type": "string",
+              "const": "video_read"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "execution"
+          ]
+        }
+      ]
     },
     "ResponsesReasoningConfig": {
       "description": "`reasoning` knob on [`ResponsesRequest`]. `effort` is promoted to the\ncanonical slot; sibling fields such as `summary` round-trip via `extra`.",
@@ -270,6 +2127,35 @@
             "schema"
           ]
         }
+      ]
+    },
+    "ResponsesPromptCacheOptions": {
+      "description": "Native request-level explicit caching options. Provider cache support,\nretention and breakpoint-count limits remain upstream obligations.",
+      "type": "object",
+      "properties": {
+        "mode": {
+          "$ref": "#/$defs/ResponsesCacheMode"
+        },
+        "ttl": {
+          "$ref": "#/$defs/ResponsesCacheTtl"
+        },
+        "prewarm": {
+          "type": "boolean"
+        },
+        "comparison_response_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "additionalProperties": true
+    },
+    "ResponsesCacheMode": {
+      "type": "string",
+      "enum": [
+        "implicit",
+        "explicit"
       ]
     }
   }

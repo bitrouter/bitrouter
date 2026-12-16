@@ -78,6 +78,8 @@ impl Default for ReaderPolicy {
                 "messages.deferred_tool_loading.v1",
                 "responses.stateless.v1",
                 "responses.client_tool_search.v1",
+                "responses.hosted_video.v1",
+                "responses.client_video.v1",
             ]
             .into_iter()
             .map(str::to_owned)
@@ -541,14 +543,6 @@ fn validate_semantics(value: &Value) -> Result<(), RegistryError> {
                         "Duplicate protocol/operation/profile triple",
                     ));
                 }
-                if interface["protocol"] == "systemone"
-                    && interface.get("protocol_profile").is_none()
-                {
-                    return Err(RegistryError::invalid(
-                        &at,
-                        "System One requires an explicit wire profile",
-                    ));
-                }
                 if let Some(effort) = interface.get("reasoning_effort") {
                     if !array(&interface["capabilities"])
                         .iter()
@@ -627,6 +621,18 @@ fn validate_interface_features(interface: &Value, path: &str) -> Result<(), Regi
             "client_tool_search",
             Value::Bool(true),
             "responses.client_tool_search.v1",
+        ),
+        (
+            "responses",
+            "hosted_video",
+            Value::Bool(true),
+            "responses.hosted_video.v1",
+        ),
+        (
+            "responses",
+            "client_video",
+            Value::Bool(true),
+            "responses.client_video.v1",
         ),
     ] {
         if protocol == wire

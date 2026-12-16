@@ -3,7 +3,7 @@
 #[path = "model_support/conversion.rs"]
 mod conversion;
 #[path = "../../tests/support/decision.rs"]
-mod decision;
+pub(crate) mod decision;
 #[cfg(any(unix, feature = "mcp"))]
 #[path = "../../tests/support/example_binary.rs"]
 mod example_binary;

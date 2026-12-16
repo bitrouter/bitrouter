@@ -3382,9 +3382,8 @@ fn messages_stream_error_preserves_provider_status() -> crate::gateway::model::e
 
 #[test]
 fn responses_stream_error_preserves_provider_status() -> crate::gateway::model::error::Result<()> {
-    // Responses `response.failed` likewise — `error.type` decides
-    // `Provider.status` so the fallback policy can tell "client did
-    // something wrong" (4xx, don't retry) from "upstream broke" (5xx).
+    // A native parameter rejection retains its structured payload and maps
+    // to HTTP 400, so fallback still distinguishes it from an upstream fault.
     let adapter = adapter_for(ApiProtocol::Responses)?;
     let mut decoder = adapter.stream_decoder();
     let result = decoder.decode(&SseEvent {
@@ -3402,9 +3401,17 @@ fn responses_stream_error_preserves_provider_status() -> crate::gateway::model::
     assert!(
         matches!(
             &result,
-            Err(crate::gateway::model::error::ModelError::Provider { status: 400, .. })
+            Err(crate::gateway::model::error::ModelError::ProviderBadRequest { error })
+                if *error == serde_json::json!({"type":"invalid_request_error","message":"nope"})
         ),
-        "expected provider status 400, got {result:?}"
+        "expected native parameter rejection, got {result:?}"
+    );
+    assert_eq!(
+        result
+            .err()
+            .map(crate::gateway::error::BitrouterError::from)
+            .map(|error| error.status()),
+        Some(400),
     );
 
     // Error text alone does not establish a terminal provider response.
@@ -4806,6 +4813,7 @@ fn responses_stream_keeps_gateway_id_across_native_lifecycle()
                     reasoning_tokens: 0,
                     ..Default::default()
                 }),
+                incomplete_details: None,
                 finish_reason: None,
                 response_output_commitment: None,
             })
@@ -4850,6 +4858,7 @@ fn responses_stream_keeps_gateway_id_across_native_lifecycle()
                     id: provider_id.clone(),
                     source_protocol: ApiProtocol::Responses,
                     status: status.to_string(),
+                    incomplete_details: None,
                     usage: None,
                     finish_reason: None,
                     response_output_commitment: None,
@@ -5012,6 +5021,7 @@ fn responses_stream_uses_gateway_id_without_native_start()
             id: "provider-terminal-only".to_string(),
             source_protocol: ApiProtocol::Responses,
             status: "completed".to_string(),
+            incomplete_details: None,
             usage: None,
             finish_reason: None,
             response_output_commitment: None,

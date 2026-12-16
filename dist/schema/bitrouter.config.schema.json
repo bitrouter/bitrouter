@@ -522,14 +522,18 @@
       "description": "An optional `decision_model:` block enables SDK routing assessment.\nNative orchestrator context and skill selection do not invoke this backend.",
       "properties": {
         "api_key_env": {
-          "default": "TYPESAFE_API_KEY",
-          "description": "Environment variable containing the API credential.",
-          "type": "string"
+          "description": "Credential environment variable, explicitly bound to `base_url`.",
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "base_url": {
-          "default": "https://api.typesafe.ai",
-          "description": "TypeSafe API root; a compatible local endpoint can be used for testing.",
-          "type": "string"
+          "description": "Decisions API base including its prefix. Set together with `api_key_env`;\nomitting both selects `https://api.openai.com/v1` and `OPENAI_API_KEY`.",
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "max_response_bytes": {
           "default": 1048576,
@@ -539,7 +543,7 @@
           "type": "integer"
         },
         "model": {
-          "description": "Decision model name or alias from TypeSafe's authenticated model list.",
+          "description": "Native Decisions model name, currently `gpt-6-luna` on OpenAI.",
           "type": "string"
         },
         "policy": {
@@ -2042,6 +2046,14 @@
         "client_tool_search": {
           "default": false,
           "description": "Honor client-executed tool_search calls and loaded definitions.",
+          "type": "boolean"
+        },
+        "client_video": {
+          "description": "Accept client-executed Responses video; does not grant video capability.",
+          "type": "boolean"
+        },
+        "hosted_video": {
+          "description": "Accept hosted Responses video input; does not grant video capability.",
           "type": "boolean"
         },
         "stateless": {

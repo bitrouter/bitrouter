@@ -86,6 +86,22 @@ pub(crate) fn reject_unrepresentable_native_reasoning(
     protocol: &ApiProtocol,
 ) -> Result<()> {
     reject_google_continuity(result, protocol)?;
+    let details = provider_namespace(&result.provider_metadata, PROVIDER_ID_OPENAI)
+        .and_then(|fields| fields.get("incompleteDetails"));
+    if matches!(
+        result.finish_reason,
+        Some(FinishReason::Length | FinishReason::ContentFilter)
+    ) && details.is_some_and(|details| {
+        responses::incomplete_details_require_native_for_finish(
+            details,
+            result.finish_reason.as_ref(),
+        )
+    }) {
+        return reject_response_extension(
+            protocol,
+            crate::conversion::conversion_report::ConversionStage::ResponseEncoding,
+        );
+    }
     use crate::conversion::conversion_report::{
         ConversionDisposition, ConversionEffect, ConversionIssue, ConversionLocation,
         ConversionReason, ConversionReport, ConversionStage,
@@ -109,14 +125,18 @@ pub(crate) fn reject_unrepresentable_native_reasoning(
                 | crate::types::Content::ToolResult {
                     provider_metadata, ..
                 } => foreign_agent_call(provider_metadata, protocol),
-                crate::types::Content::ToolAddition { .. } => true,
+                crate::types::Content::ToolAddition { .. }
+                | crate::types::Content::ResponsesItem { .. } => true,
+                crate::types::Content::ResponsesVideo { .. } => *protocol != ApiProtocol::Responses,
                 _ => false,
             })
             .map(|(block, content)| ConversionIssue {
                 stage: ConversionStage::ResponseEncoding,
                 protocol: protocol.into(),
                 location: ConversionLocation::OutputContent { block },
-                reason: if matches!(content, crate::types::Content::Reasoning { .. }) {
+                reason: if matches!(content, crate::types::Content::ResponsesItem { .. }) {
+                    ConversionReason::ResponsesExtensionUnrepresentable
+                } else if matches!(content, crate::types::Content::Reasoning { .. }) {
                     ConversionReason::NativeReasoningUnrepresentable
                 } else {
                     ConversionReason::ProviderToolHistoryUnrepresentable
@@ -130,20 +150,50 @@ pub(crate) fn reject_unrepresentable_native_reasoning(
     .require_admitted()
 }
 
+fn reject_response_extension(
+    protocol: &ApiProtocol,
+    stage: crate::conversion::conversion_report::ConversionStage,
+) -> Result<()> {
+    use crate::conversion::conversion_report::{
+        ConversionDisposition, ConversionEffect, ConversionIssue, ConversionLocation,
+        ConversionReason, ConversionReport,
+    };
+    ConversionReport {
+        issues: vec![ConversionIssue {
+            stage,
+            protocol: protocol.into(),
+            location: ConversionLocation::ResponseExtension,
+            reason: ConversionReason::ResponsesExtensionUnrepresentable,
+            effect: ConversionEffect::TaskSemantics,
+            disposition: ConversionDisposition::FailOutput,
+        }],
+        ..Default::default()
+    }
+    .require_admitted()
+}
+
 fn foreign_agent_call(metadata: &ProviderMetadata, protocol: &ApiProtocol) -> bool {
     *protocol != ApiProtocol::Responses
         && provider_namespace(metadata, PROVIDER_ID_OPENAI)
             .and_then(|fields| fields.get("type"))
             .and_then(serde_json::Value::as_str)
-            .is_some_and(|kind| {
-                matches!(
-                    kind,
-                    "tool_search_call"
-                        | "tool_search_output"
-                        | "custom_tool_call"
-                        | "custom_tool_call_output"
-                )
-            })
+            .is_some_and(responses_native_tool_kind)
+}
+
+/// Responses-only native tool item kinds recorded in
+/// `provider_metadata["openai"]["type"]`. Other wires refuse them rather than
+/// degrading them to an ordinary function call or result.
+pub(crate) fn responses_native_tool_kind(kind: &str) -> bool {
+    matches!(
+        kind,
+        "tool_search_call"
+            | "tool_search_output"
+            | "custom_tool_call"
+            | "custom_tool_call_output"
+            | "shell_call"
+            | "shell_call_output"
+            | "local_shell_call_output"
+    )
 }
 
 pub(crate) fn reject_unrepresentable_native_reasoning_part(
@@ -151,11 +201,21 @@ pub(crate) fn reject_unrepresentable_native_reasoning_part(
     protocol: &ApiProtocol,
 ) -> Result<()> {
     reject_google_continuity_part(part, protocol)?;
+    if matches!(part, StreamPart::ResponsesItem { .. })
+        || matches!(part, StreamPart::ResponseCompleted { status, finish_reason, incomplete_details: Some(details), .. }
+            if status == "incomplete" && responses::incomplete_details_require_native_for_finish(details,finish_reason.as_ref()))
+    {
+        return reject_response_extension(
+            protocol,
+            crate::conversion::conversion_report::ConversionStage::StreamEncoding,
+        );
+    }
     use crate::conversion::conversion_report::{
         ConversionDisposition, ConversionEffect, ConversionIssue, ConversionLocation,
         ConversionReason, ConversionReport, ConversionStage,
     };
-    if matches!(part, StreamPart::ToolCallDelta { provider_metadata, .. }
+    if (*protocol != ApiProtocol::Responses && matches!(part, StreamPart::ResponsesVideo { .. }))
+        || matches!(part, StreamPart::ToolCallDelta { provider_metadata, .. }
         | StreamPart::ServerToolCall { provider_metadata, .. }
         | StreamPart::ServerToolResult { provider_metadata, .. }
         if foreign_agent_call(provider_metadata, protocol))

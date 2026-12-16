@@ -30,11 +30,36 @@ The placeholder selects an explicitly configured native target. There is no new
 CLI command, listen port or default model. The `bitrouter route` preview continues to
 describe generation routing; confirm the actual native hop in settled requests.
 
-Native input supports text and inline image parts. Image URLs must be inline
-base64 data URLs. Questions retain their order and typed values, including
-boolean choices. `safety_identifier` is forwarded on the native wire and excluded
-from request-check text and telemetry content. Streaming, conversation
-continuation and generation tool options are unsupported.
+Native input supports text or ordered conversation history: user, developer,
+system and assistant messages, function/custom tool calls and matching outputs.
+User messages accept text, images and `input_json`; developer/system messages
+accept input text, assistant messages output text/refusals, and tool outputs
+text/images. Calls and outputs are evidence, never executed by Decisions.
+
+Images may be base64 data URLs or HTTP(S) URLs, passed to the upstream provider
+without a local fetch. Instructions accept text or text/image/JSON parts. JSON
+parts contain an object or an array of objects, bounded to 32 container levels,
+10,000 values and 256 KiB compact JSON. A request has 1–400 questions and at most
+128 images across evidence and questions. Choices have 2–255 distinct typed
+values; score rubrics have 2–10 levels. The HTTP body ceiling remains 16 MiB.
+JSON numbers retain arbitrary precision through forwarding and textual checks.
+For SDK callers, decode raw JSON into `DecisionRequest` or build
+`bitrouter_ai::decisions::json::JsonData::from_json` directly. Do not first parse
+precise evidence into ordinary `serde_json::Value`, which may already round it.
+Empty response extension maps do not count toward the additive-field budget.
+Native usage counters outside 0–2,147,483,647 are unknown, not billing evidence.
+
+`prompt_cache_key`, `prompt_cache_options` (`mode: implicit|explicit`, `ttl: 30m`)
+and explicit `prompt_cache_breakpoint` markers on shared text/images are forwarded.
+Question parts cannot mark cache boundaries. Cache controls, `safety_identifier`
+and image URLs are excluded from request-check text; JSON, historical tool
+content and assistant evidence are included. Questions retain order and typed
+values, including boolean choices. Streaming, files/audio, server-managed
+continuation and generation tool-execution options remain unsupported.
+
+System One is no longer supported. The internal Policy classifier also uses
+Decisions, not a second wire; see [model-only routing](adaptive-routing.md) for
+configuration and migration.
 
 The router filters by operation before selecting a wire. Generation uses the
 existing generation protocols; Decisions requires an explicitly advertised

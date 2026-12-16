@@ -108,6 +108,183 @@ Chat usage on malformed output. A raw object projection is not evidence of a
 successful response. Failed, pending or unidentified Responses bodies cannot
 enter the documented successful conversion path.
 
+Responses user messages also retain native `input_audio` file IDs or inline
+data URLs, their exact input kind, optional container/PCM format and explicit
+cache boundaries. Raw PCM requires an integer source rate in 8,000–48,000 Hz.
+This is native understanding, not Chat audio conversion or transcription.
+Audio on other roles or in tool output, remote URLs, ambiguous sources and
+unsupported cross-wire projections fail closed. Core additionally requires
+positive audio capability and preserves file-account affinity. See the
+[audio contract](file-inputs.md#native-responses-audio-understanding) for formats,
+HTTP/provider limits, caching and compatibility. Existing output, continuation
+and encrypted-reasoning authority are unchanged.
+
+Hosted video uses the closed `Content::ResponsesVideo` family and typed
+`StreamPart::ResponsesVideo` snapshots. Native structural item-start markers
+carry retained output positions in source order, not output or replay authority.
+Ordinary omitted built-ins are excluded from dense positions; video with
+unrepresented work or unresolvable index gaps fails closed. Markers create no extra
+wire event and do not make foreign nonvideo conversion fail. JSON/SSE retains
+all four metadata/read call/result kinds, partial openings and terminal-only
+snapshots. The stricter replay grammar requires completed paired hosted work,
+usable inline media and the original reference; missing source details/URLs
+remain non-replayable observations rather than fabricated input.
+The [hosted video contract](file-inputs.md#native-hosted-responses-video) owns
+capability/compatibility, affinity, bounds and lifecycle exclusions. Indexed
+video-turn commitments preserve original output order and detect post-hook
+changes, while historical nonvideo commitments remain unchanged. Native
+code-only `audio_too_large` failures retain HTTP 400 and their structured code
+on JSON and SSE paths; a native failed response is not successful output.
+
+Client execution extends that same closed family with exclusive application
+IDs, required client metadata FPS and inline WAV/M4A results. Client metadata
+result execution may be omitted; read observations normalize only replay copies
+when their source proves the mode. Stored result-only input is representable,
+not independently authorized: runtime must resolve the existing pinned parent.
+Unstored public opaque reasoning remains unproven, while managed full history
+uses existing producing-target provenance. Every submission invokes one
+generation; pending client video calls classify as tool handoffs without
+rewriting native `completed` status. See
+[client video](file-inputs.md#native-client-responses-video).
+
+Video with persistent reasoning, native timing/clock history or mixed
+timing/clock output is currently unsupported. JSON and SSE refuse that
+combination; neither native family may restore or hide the other's work.
+
+### Native Responses persistent-reasoning extensions
+
+The native Responses codec retains `reasoning.experimental.persistent` through
+the existing reasoning extras, and retains the provider-defined `clock` tool.
+It does not validate provider/model support, deadline values, required tools or
+effort mutual exclusion, and never invents an effort or a deadline.
+An explicitly null `reasoning.effort` remains null on a native codec roundtrip;
+a canonical hook setting a real effort takes precedence.
+Persistent options have no faithful foreign-wire projection and are refused
+even when no clock tool was declared.
+
+`Content::ResponsesItem` carries ordered `reasoning_deadline`,
+`current_time_reminder`, `clock_call`, `clock_call_output` and input-only
+`configuration_update` objects. Known payload and identity fields are
+structurally checked; extra fields and missing/null values are retained.
+The native item itself is hook-visible and authoritative, not an output
+snapshot that can restore content removed by a hook. Configuration updates
+are limited to `type` and object-valued `reasoning`; values inside that
+configuration remain upstream-defined. This does not open a raw configuration
+channel for additional tool declarations or instructions. Timing/clock item
+extensions remain native data. Unknown input item types remain refused.
+These standalone items use the canonical assistant role at ingress. A hook
+changing that role is refused before request rendering rather than silently
+erased. Missing/null timing item IDs are a compatibility tolerance, not a
+claim that the OpenAI service accepts such histories.
+
+SSE carries timing/clock items atomically as `StreamPart::ResponsesItem` after
+their `output_item.done`. Opening identity/index, completion and terminal
+snapshots must agree. Unsupported overlap is refused rather than reordering
+content. Extension-bearing streams require ordered, uniquely owned
+output slots across all item kinds; terminal slots must match the emitted
+opening order and identities. Clock `call_id` values supplied at opening cannot
+change at completion. Non-null output item IDs are unique across item kinds,
+including post-hook JSON and SSE output; the clock call and its output may
+share a `call_id`, not an item ID.
+Every content-producing event must identify its open owner and output/part
+position. Ordinary message and reasoning text is accumulated by lane and must
+match the done projection; every output slot must close and its complete
+snapshot must agree with the terminal. Unowned content, unsupported overlap,
+invalid data and ignored content kinds seen before the first extension are
+remembered and prevent later success.
+
+The mixed SSE path currently admits single-part, unphased plain-text messages
+and single-part reasoning text/summary lanes. Phased messages, annotations,
+refusals, multi-part lanes and other unrepresentable content are refused rather
+than normalized into different content. This restriction does not change
+legacy-only stream admission or the existing JSON phase/reasoning handling.
+Encoder identities are reserved before an opening changes live state, so
+rejected items cannot reappear in `response.failed` output. Final JSON wire
+items are validated regardless of their canonical variant; a generic hosted
+tool named `clock` cannot synthesize a clock call without its correlation.
+Encoders reconstruct their own sequence numbers and output
+indices; native item IDs and payloads survive. Terminal output is reconstructed
+from post-hook content, never copied over it from the provider's snapshot.
+These items cannot establish visible-history detach or replay authority.
+
+Responses `incomplete_details`, including `reasoning_deadline_exceeded`, is
+retained in full results and stream terminals. The canonical finish is
+`ContentFilter` for `content_filter` and otherwise `Length` for incomplete
+responses, but same-wire rendering retains the native reason
+instead of claiming token exhaustion. A finish/status hook that changes the
+terminal away from incomplete cannot restore stale non-null details. Ordinary
+`max_output_tokens` and unextended `content_filter` retain their faithful
+foreign-wire length/refusal projections;
+other non-null details and native extension items fail foreign output encoding.
+Non-null details on a source status other than incomplete are contradictory
+and are rejected before hooks, retaining independently valid usage. Foreign
+JSON/SSE rendering uses one portability predicate, including the internal
+GenerateContent adapter.
+Source-finish metadata distinguishes an observed missing native detail from a
+synthetic foreign-wire finish. Stream collection and tool stitching carry both
+the classified finish and native details; a changed finish cannot restore a
+stale, differently classified detail.
+The low-level Responses projection retains independently checked usage on
+output errors too, without establishing the complete-body terminal contract.
+Direct GenerateContent request rendering refuses persistent options even when
+no clock or history is supplied; selected-target admission is not its only gate.
+
+This is codec fidelity only. It adds no persistent task runtime, clock execution,
+deadline accounting/renewal, background retrieval/cancellation HTTP routes,
+queued/in-progress success handling or WebSocket steering. Existing credential,
+hosted-tool admission and encrypted-reasoning authority checks still apply.
+Shared-credential Executions refuse persistent settings and native extension
+history before dispatch, independently of clock declarations or background mode;
+preserving a configuration update does not admit provider-side work on a shared
+upstream account.
+The existing streaming router-tool stitcher cannot retain native positions in
+its buffered-call history. It refuses tool calls combined with persistent
+settings or native history/output before running router tools, rather than
+moving items on hand-back or dropping them on continuation. Native output
+without tool calls can still pass through in order. This adds no new tool loop.
+Provider support and long-running transport behavior remain the embedding
+application's responsibility. Verification:
+[native extension roundtrips and refusals](../../../crates/bitrouter-ai/tests/responses_extensions.rs)
+and [second-audit ownership and failure-custody regressions](../../../crates/bitrouter-ai/tests/responses_extensions_review2.rs).
+
+### OpenAI shell tool items
+
+The `shell` tool declaration is a provider-defined `openai.shell` tool; its
+environment and network policy are retained verbatim and it excludes foreign
+targets. A `shell_call` is a tool call named `shell` whose arguments are the
+native `action`. `shell_call_output` and legacy `local_shell_call_output` are
+tool results. The item kind and the remaining native fields ride in
+`provider_metadata["openai"]` (`type` and `item`), so same-wire rendering emits
+the native item, never `function_call` or `function_call_output`. This also
+applies to an output whose call is absent because the client continues with
+`previous_response_id`. Commands and outcomes are not modeled. Only call
+identity, item ID, status and the payload shape (`action` object, `output`
+array or string) are checked. Malformed items are refused at ingress and on
+output.
+
+A `shell_call` names where it runs: a hosted call carries
+`environment: {"type":"container_reference","container_id":…}` and a local call
+`environment: null`. That field decides provider-executed versus client
+execution. Only when it is absent does a `shell_call` answered by a
+`shell_call_output` in the same JSON response count as provider-executed. A
+client call finishes the completed response with `ToolCalls`. SSE also carries
+`response.shell_call_command.*` and `response.shell_call_output_content.*`
+events. The decoder does not depend on them; it uses the completed item events,
+and the encoder re-emits each shell item whole. A streamed call without
+`environment` is held until the next output item opens. If that item is its
+`shell_call_output`, the call and output stream as server tool parts. Otherwise,
+or at the terminal, the call streams as one whole client call with no argument
+delta lane. Replayed shell items in request history render natively, hosted
+calls included, without the provider item `id`. OpenAI refuses an id-bearing
+replay whose reasoning item is absent, and reasoning is never replayed with its
+id. The OpenAI service no longer accepts `local_shell_call_output` input; it is
+rendered for upstreams that still do. Foreign wires refuse shell history and
+stream parts rather than degrading them. The host's upstream-error and
+telemetry content redactor scrubs `network_policy.domain_secrets[].value` from
+provider-defined tool declarations. This adds no container affinity, command
+policy or gateway-hosted execution. Verification:
+[shell item roundtrips, live captures and refusals](../../../crates/bitrouter-ai/tests/responses_shell.rs).
+
 Decoders and encoders are stateful per generation. Tool identities, argument
 fragments, content ordering, trailing usage and native termination follow the
 same implementation as ordinary gateway calls. EOF without a validated
@@ -137,6 +314,8 @@ they do not introduce unrestricted JSON passthrough or make provider-specific
 semantics portable. Older stored message roles and absent/default compatibility
 fields retain their representation. New Rust enum variants and optional fields
 require downstream exhaustive matches and struct literals to be updated.
+This includes `ConversionReason::ResponsesExtensionUnrepresentable` and
+`ConversionLocation::ResponseExtension` as well as content/stream variants.
 
 Developer instructions retain their native `developer` role on Chat Completions
 and Responses. This is distinct from `system`: a provider may interpret the two
@@ -157,6 +336,9 @@ Coverage: [standalone public codecs](../../../crates/bitrouter-ai/tests/public_c
 [native agent review regressions](../../../crates/bitrouter-ai/tests/deepseek_agents_review.rs),
 [direction and canonical-authority regressions](../../../crates/bitrouter-ai/tests/deepseek_agents_residuals.rs),
 [native developer roles](../../../crates/bitrouter-ai/tests/developer_roles.rs),
+[native Responses audio](../../../crates/bitrouter-ai/tests/responses_audio.rs),
+[hosted video JSON/SSE and replay](../../../crates/bitrouter-ai/tests/responses_video.rs),
+[client video handoffs and replay](../../../crates/bitrouter-ai/tests/responses_video/client.rs),
 [stateless Responses presentation](../../../crates/bitrouter-ai/tests/stateless_responses.rs),
 [native codec regressions](../../../crates/bitrouter-ai/src/conversion/protocol/),
 and [Core conversion matrix](../../../apps/bitrouter/src/gateway/model/protocol/tests.rs).

@@ -146,6 +146,12 @@ For example, send the following body to `PUT /v1beta/executions/ex_781` with
     `computer_use_preview`, a Responses `shell` whose `environment.type` is
     `local`, and a Responses `namespace` whose nested `tools`, at any depth,
     are all forwarded tools (an empty or absent `tools` qualifies);
+  - a top-level Responses `video_read` with explicit `execution: client`,
+    under the closed [client video profile](../../behavior/gateway/file-inputs.md#native-client-responses-video):
+    one client declaration, exclusive application references, client-only
+    typed history and inline frame/audio results. This does not allow nested
+    video declarations, hosted video/files or other server work. The selected
+    interface separately needs `client_video` and positive tools/video input;
   - Messages `bash_<date>`, `text_editor_<date>`, `computer_<date>`,
     `computer_toolset_<date>`, `memory_<date>` and `browser_toolset_<date>`,
     where `<date>` is exactly eight digits (e.g. `bash_20250124`), so a
@@ -189,6 +195,12 @@ For example, send the following body to `PUT /v1beta/executions/ex_781` with
   `temperature`, `top_p`, `top_k`, `stop_sequences`, `thinking`,
   `context_management`, `output_config`, `output_format`, `cache_control`,
   `stream` and `metadata`.
+- A Responses `reasoning.experimental.persistent` setting and native
+  timing/clock/configuration-update history require a tenant-owned (BYOK)
+  provider credential. Shared-credential submissions fail before dispatch with
+  `422 unsupported_input`, even with plain text input, no `clock` tool and
+  omitted, false or null `background`. An upstream requirement for the clock
+  declaration is not an authorization check at this boundary.
 - A provider file reference fails before dispatch with `422
   unsupported_input`: a Responses `input_file` or `input_image` with `file_id`,
   a Messages content `source` of type `file`, a Chat Completions `file` part
@@ -228,6 +240,16 @@ For example, send the following body to `PUT /v1beta/executions/ex_781` with
   the submission and does not appear in the receipt. An ordered fallback to
   another credential, model or protocol therefore drops an item that the first
   target sent. The request identity uses the submitted body.
+- Client video uses that same reasoning provenance without another proof format.
+  Each caller-submitted metadata/read result starts one new execution and one
+  generation. Full ordered replay with proven ciphertext is not a stored
+  continuation: `previous_response_id`, conversation hydration, hosted tools and
+  provider-file admission remain excluded. Pending client video calls can occur
+  in native `status: completed`; receipts classify them as `tool_calls` without
+  rewriting native output status. Missing/unproven reasoning retains the
+  preceding drop/refusal rules. `compatibility.responses.stateless` still
+  forbids ciphertext, including proven content; ordinary HTTP `store: false`
+  does not enable that separate dialect.
 - Core forwards only these Messages `anthropic-beta` values:
   `interleaved-thinking-2025-05-14`, `fine-grained-tool-streaming-2025-05-14`,
   `token-efficient-tools-2025-02-19`, `output-128k-2025-02-19`,
@@ -691,6 +713,11 @@ grants permission to submit a second ID.
 | Upstream stream broken, or abandoned at the progress floor, after the send | `failed` attempt and execution with incomplete usage and a classified `failure`; a crash with an unresolved send stays `unknown` |
 | Restart, downgrade or a later beta reading persisted facts | Read the exact supported revision or fail visibly; never reinterpret or reroute old work |
 | Earlier service or client with only native/ordered APIs | Its existing endpoints retain their original contracts; encountering an unsupported beta route/version is an explicit capability failure |
+
+Client video verification: [JSON/SSE client handoffs, receipts and proven replay](../../../apps/bitrouter/src/tenancy/tests/execution/receipts/named/client_video.rs)
+and [public stored continuation](../../../apps/bitrouter/src/tenancy/tests/execution/http_continuation/client_video.rs)
+exercise explicit three-generation workflows, pending completed responses,
+unknown/foreign reasoning and refused hosted/provider objects.
 
 Project ID: `executions`
 

@@ -66,7 +66,7 @@ accepted, so further checks cannot restart grace or reintroduce the recommendati
 
 The mixed language/decision offer retains one native and canonical identity, with
 separate interfaces and rates. The judge illustrates `decisions/default` and two
-`systemone` profiles. Its metered rates and counter names are hypothetical; an
+unknown future wire profiles. Its metered rates and counter names are hypothetical; an
 implementation lacking their codec/counter rules retains the records but cannot
 invoke or price them. Matching operation names do not authorize lossy conversion.
 

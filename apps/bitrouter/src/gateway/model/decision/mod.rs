@@ -3,15 +3,16 @@
 //! The caller owns durable intent/result commits and authority checks. Executors
 //! never retry: a lost response may already have been billed by the provider.
 
+pub mod openai;
 pub mod types;
-pub mod typesafe;
 
 use std::sync::Arc;
 
 use async_trait::async_trait;
 use tokio_util::sync::CancellationToken;
 
-use self::types::{DecisionError, DecisionRequest, DecisionResponse};
+use self::types::DecisionError;
+use bitrouter_ai::decisions::{DecisionRequest, DecisionResult};
 
 /// One cancellable decision attempt. A validated response retains provider usage.
 #[async_trait]
@@ -21,7 +22,7 @@ pub trait DecisionExecutor: Send + Sync {
         &self,
         request: &DecisionRequest,
         cancellation: &CancellationToken,
-    ) -> Result<DecisionResponse, DecisionError>;
+    ) -> Result<DecisionResult, DecisionError>;
 }
 
 /// Host-injected decision backend and its explicit model binding.

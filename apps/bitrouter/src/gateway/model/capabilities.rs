@@ -45,6 +45,7 @@ pub(crate) fn required_capabilities(prompt: &Prompt) -> Vec<Capability> {
         };
         match content {
             Content::File { media_type, .. } => add_media(media_type),
+            Content::ResponsesVideo { .. } => add_media("video/*"),
             Content::ToolResult {
                 output: ToolResultOutput::Content { value },
                 ..
@@ -62,6 +63,11 @@ pub(crate) fn required_capabilities(prompt: &Prompt) -> Vec<Capability> {
             }
             _ => {}
         }
+    }
+    if bitrouter_ai::conversion::protocol::responses::has_native_video(prompt)
+        && !caps.contains(&Capability::VideoInput)
+    {
+        caps.push(Capability::VideoInput);
     }
     // Output modalities: from the requested response modalities.
     for modality in &prompt.params.response_modalities {
