@@ -12,6 +12,8 @@
 //! `response.code_interpreter_call*` events around the generic item events; and
 //! `gpt-5.x` messages carry a `phase` beside their citations.
 
+#![cfg(feature = "conversion")]
+
 use anyhow::{Result, anyhow, ensure};
 use bitrouter_ai::conversion::conversion_report::ConversionDisposition;
 use bitrouter_ai::conversion::error::ModelError;

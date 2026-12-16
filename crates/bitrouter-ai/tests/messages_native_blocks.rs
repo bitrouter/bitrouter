@@ -3,6 +3,8 @@
 //! round trips as opaque, type-tagged data. Fixtures follow the documented block
 //! shapes in <https://platform.claude.com/docs/en/api/messages/create>.
 
+#![cfg(feature = "conversion")]
+
 use anyhow::{Result, anyhow, ensure};
 use bitrouter_ai::conversion::conversion_report::ConversionDisposition;
 use bitrouter_ai::conversion::error::ModelError;
