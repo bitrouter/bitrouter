@@ -1,0 +1,611 @@
+# Hosted sandbox tools (proposed)
+
+> **Status: proposed, not shipped.** Nothing on this page describes current
+> behavior. Today the gateway only round-trips these tools' items between a
+> client and the same vendor; see
+> [OpenAI shell tool items](protocol-codecs.md#openai-shell-tool-items) and
+> [Anthropic server tool results](protocol-codecs.md#anthropic-server-tool-results-block-attributes-and-containers).
+> Those sections state that they add no container affinity or gateway-hosted
+> execution. This proposal adds exactly that.
+
+## Summary
+
+A client asks for a vendor-hosted sandbox tool. The gateway runs it in a
+sandbox the operator supplies (bring your own sandbox, BYO) instead of the
+vendor's container. To the client the tool still looks hosted: it sees native
+hosted items and a container id it can reuse. To the upstream model the tool
+looks client-executed. The gateway runs the tool loop between them.
+
+Why: the executor, not the model vendor, decides where a hosted tool can run.
+An OpenAI container has no exec API (`/v1/containers` offers CRUD and files
+only), so only OpenAI models can drive it. An Anthropic container likewise
+only serves Claude. With a BYO executor, any routable model can serve a hosted
+tool request, and the gateway can schedule inference and execution together.
+Sandbox time is not spent while inference or the harness is pending.
+
+## Scope
+
+The first version emulates two client-facing tools:
+
+| Client protocol | Client declares | Sub-tools the client sees |
+| --- | --- | --- |
+| Responses | `shell` with `environment.type` `container_auto` or `container_reference` | `shell_call`, `shell_call_output` |
+| Messages | `code_execution_20260120` or later | `bash_code_execution`, `text_editor_code_execution` |
+
+Out of scope for the first version, each refused as listed under
+[Refusals](#refusals):
+
+- `code_interpreter` (needs a stateful kernel and the container files API).
+- Files: `container_upload`, `file_id` outputs, `/mnt/data` artifacts, container
+  file endpoints and the Files API. These are planned next.
+- Hosted shell `skills`, `network_policy` allowlists, `domain_secrets`,
+  `file_ids` and `memory_limit`.
+- Client-facing hosted `apply_patch`. A client that declares `apply_patch`
+  owns it as a client tool (see [Rendering](#rendering)).
+- Programmatic tool calling, `multi_agent`, `background` and WebSocket mode.
+- Sharing one container between the two client protocols.
+
+### Deployment scope
+
+The first version serves a single-owner deployment. One operator owns the
+configuration, the sandbox, the upstream credentials and the cost. Such a
+deployment can still have many callers, virtual keys and the users they were
+issued to, and containers are isolated between them (see
+[Container identity](#container-identity)).
+
+A hosted multi-tenant service does not offer these tools to its tenants. The
+tenant pipeline installs no server tool loop, and the
+[Executions contract](../../protocol/executions/README.md#submit-and-return-native-output)
+keeps refusing Responses container `shell`, Messages `code_execution_*` and
+`bitrouter:` server tools with `422 unsupported_input`. This proposal does not
+change that contract.
+
+A tenant that wants hosted sandbox tools runs its own BitRouter as the outer
+Core of the [two-Core arrangement](../streaming-tool-loop/README.md). The outer
+Core owns the sandbox and the tool loop. It reaches the hosted service as a
+provider through Executions, with one execution for each upstream turn. Every
+tool the outer Core injects (see [Upstream dialects](#upstream-dialects)) is a
+client tool that Executions forwards: function tools, Responses `shell` with
+`environment: local` and `apply_patch`, and Messages `bash_<date>` and
+`text_editor_<date>`. Each turn is therefore an ordinary execution with its
+own receipt.
+
+Serving hosted sandbox tools directly to tenants is a separate feature. It
+needs all of the following, reviewed together:
+
+- A tenant-published sandbox resource on the Control plane, so that the tenant
+  rather than the operator owns the sandbox, its cost and its risk.
+- An Executions revision whose receipt records several upstream turns and
+  sandbox seconds for one execution.
+- For every other tool the router orchestrates (web search, web fetch, MCP,
+  Fusion, advisor), an answer to the same three questions: whose resource it
+  uses, how its cost is receipted, and how its state is isolated between
+  tenants.
+
+Enabling tenancy in the outer Core does not by itself answer them.
+
+## State ownership
+
+The gateway owns exactly the server-side state the native API owns. The
+harness owns everything else: the workspace, `environment: local` shells,
+client function tools, approvals and memory.
+
+| State | Owner | Lifetime |
+| --- | --- | --- |
+| Container record: id, owner, client protocol, driver handle, lifecycle state, expiry | Gateway, durable | Until destroyed |
+| Sandbox contents: files, processes, shell sessions | Sandbox driver | Container lifetime |
+| Stored responses (`store: true`, `previous_response_id`) | Gateway, as for any Responses call | Existing retention |
+| Upstream-side transcript | Not stored; rebuilt from client history (see [Reversible rendering](#reversible-rendering)) | None |
+| In-flight loop checkpoint: which calls ran and their results | Gateway, in memory | One request |
+
+A `store: false` request stores no conversation content. The container record
+is metadata, not content.
+
+## Executor selection
+
+For each request that declares an in-scope hosted tool, the gateway decides
+before dispatch:
+
+1. A sandbox is configured for the caller: **emulate**. The client tool is
+   replaced by upstream dialect tools and the gateway executes the calls. This
+   applies even when the target's vendor could host the tool, so routing stays
+   free.
+2. Otherwise, if the target's vendor hosts the tool natively (OpenAI target
+   for `shell`, Anthropic target for `code_execution`): **delegate**, the
+   existing same-vendor passthrough.
+3. Otherwise: refuse with 400 before dispatch, naming the missing sandbox
+   configuration.
+
+A container reference pins the executor. A gateway container id (see
+[Container identity](#container-identity)) can only continue through
+emulation. Any other id can only continue through delegation to its vendor.
+Routing and fallback exclude targets that cannot honor the pinned executor
+instead of failing over to a different executor.
+
+## Container identity
+
+- Gateway container ids keep the native shape and carry a gateway marker:
+  `cntr_br…` for Responses and `container_br…` for Messages. The remainder is
+  at least 128 random bits.
+- A container is bound to its owner and to one client protocol. The owner is
+  the creating caller's user, the user a virtual key was issued to
+  (`bitrouter key sign --user`). The record stores a keyed HMAC of the user id,
+  made with the per-home continuation key under a domain of its own. Responses
+  continuations bind their owner the same way, so a request that carries both
+  `previous_response_id` and a container reference resolves both under one
+  owner.
+- Every key of the owner can reach the container, so rotating a key keeps it.
+  The vendors scope containers the same way, to a group of keys rather than
+  one key: Anthropic to the API key's workspace, OpenAI apparently to the
+  project (its documentation does not say).
+- The `bro launch` attribution tag is never used for ownership. It is
+  attribution, not authentication.
+- With `server.skip_auth`, every request is the synthesized `local` caller.
+  All local callers therefore share one owner, and one `bro launch` session can
+  reach another's container if it knows the id. Ids are unguessable, but this
+  is not an isolation boundary. An operator who needs isolation between
+  callers turns `skip_auth` off.
+- An id that does not exist, belongs to another scope or belongs to the other
+  protocol returns the same not-found error. The response does not reveal
+  whether the id exists.
+
+## Lifecycle
+
+| State | Processes | Files | Cost while in state |
+| --- | --- | --- | --- |
+| Running | Kept | Kept | Full |
+| Suspended (memory snapshot) | Kept | Kept | Driver-dependent, low |
+| Archived (filesystem snapshot) | **Lost** | Kept | Very low |
+| Destroyed | Lost | Lost | None |
+
+- Create on `container_auto`, or on a Messages request without `container`.
+- When a response finishes with no pending sandbox work, suspend the container
+  (archive it if the driver cannot suspend).
+- When a request references a container, resume it concurrently with the first
+  upstream inference. Block only the first tool execution on the resume.
+- Destroy after an idle TTL that is refreshed on each use. Defaults follow the
+  measured vendor behavior: 20 minutes for Responses and 1 hour for Messages.
+  Messages responses report `container.expires_at` from the TTL.
+- Archiving loses background processes. A driver that lacks suspend must state
+  this in its documentation.
+- The Docker driver maps Suspended to `docker pause`: processes are frozen and
+  stop using CPU, but their memory stays in RAM and does not survive a host
+  restart. Archived maps to `docker stop` and Destroyed to container removal.
+  The driver does not use the experimental CRIU `docker checkpoint`.
+
+Anthropic appears to snapshot its own hosted VMs between calls (see
+[Evidence](#evidence)). Suspend is a first-tier driver capability, not an
+optimization.
+
+### Container registry
+
+Container records live in a new gateway database table. A new table needs a
+store-format bump, following the template of the
+`tenancy_reasoning_provenance` change. The existing `gateway_request_records`
+key-value store does not fit: it has no delete, no expiry index and no query
+across owners, and the reaper needs all three. Each record keeps the
+container id, owner HMAC, client protocol, driver handle, lifecycle state,
+expiry and accumulated seconds per state (see [Metering](#metering)).
+
+A background reaper suspends, archives and destroys containers on schedule.
+It is owned by the assembled application and stopped in its shared shutdown
+path, so custom hosts stop it too.
+
+## Request flow
+
+1. Admit the request. Check the [refusals](#refusals) and select the executor.
+2. Resolve the container: create it, or look it up and check its scope and
+   protocol. Start the resume in the background.
+3. Rebuild the upstream-side history from the client history (see
+   [Reversible rendering](#reversible-rendering)).
+4. Remove the client's hosted tool declaration and inject the target's
+   upstream dialect tools. Enter the existing server tool loop.
+5. For each upstream call: execute it in the sandbox, stream the rendered
+   native client items, and feed the result back upstream.
+6. When the model stops calling sandbox tools, finish the client response with
+   summed usage, the container id and, for Messages, `container.expires_at`.
+   Suspend the container.
+
+### Required tool loop changes
+
+The loop reuses `server_tools::loop_controller` (iteration cap, consecutive
+error cap, usage summing). It was built for router-owned function tools, and
+these behaviors must change before this proposal can ship:
+
+1. **Native calls are executable.** The streaming loop hands back every call
+   that carries provider metadata, so a GPT local `shell_call` or
+   `apply_patch_call` never runs. Ownership must decide execution, in the
+   streaming and non-streaming paths alike.
+2. **Continuation keeps the whole assistant turn.** The streaming loop
+   rebuilds the assistant turn from text and metadata-free calls, dropping
+   reasoning and native metadata. It must append the turn as received, as the
+   non-streaming path already does. This likely also affects today's router
+   tools with thinking models.
+3. **Results carry their native kind.** A toolset must be able to mark a
+   result as `shell_call_output` or a Messages server result kind.
+4. **Caller-visible parts render natively.** Router calls and results
+   currently render as MCP items. With native metadata, the existing encoders
+   emit hosted items.
+5. **Non-streaming responses keep every round.** Today only the last upstream
+   turn reaches the client. Rendered items from earlier rounds must be
+   included in order.
+6. **Dialect injection depends on the candidate.** Tools are injected once,
+   before the fallback chain runs. Injection must move to per-candidate
+   admission, so each target gets its own dialect. Admission must also tell a
+   vendor's own model from a compatible third-party API on the same protocol.
+7. **Limits and concurrency.** The tool context gains the client protocol,
+   request id and event bus. Timeouts and budgets become per toolset; the
+   current 30 s tool timeout and 120 s budget would kill sandbox commands.
+   Parallel calls in one turn run concurrently.
+
+The stitcher's refusal of native Responses context (see
+[protocol codecs](protocol-codecs.md#native-responses-persistent-reasoning-extensions))
+covers only timing and persistent-reasoning items. It is not the blocker.
+
+## Upstream dialects
+
+The gateway gives each upstream model the tools it was trained on.
+
+| Target | Injected tools | Shell semantics |
+| --- | --- | --- |
+| OpenAI model on Responses | Native `shell` with `environment: local`, and native `apply_patch` | Fresh shell per command; the commands in one call run concurrently |
+| Claude on Messages | Native `bash_20250124` and `text_editor_20250728` | Persistent shell session per container, with `restart` |
+| Other model on a Responses-compatible API | Function tool `shell` with the native `action` schema | As for the native `shell` |
+| Other model on a Messages-compatible API | Function tools `bash` and `str_replace_based_edit_tool` with the Anthropic input schemas | As for Claude |
+| Other model on Chat Completions | As for a Messages-compatible API by default; a model's configuration can select the `shell` form | As selected |
+
+Native tool types are expanded by the vendor's API and were trained into the
+vendor's own models, so only those models receive them. Every other model
+receives function tools that copy a native shape. OpenAI's shell guide states
+that `shell` is not available on Chat Completions and names no substitute.
+Chat Completions targets are mostly open models trained for Claude Code-style
+`bash` and editor tools, hence the default.
+
+A client tool whose name collides with an injected tool name is refused with
+400.
+
+## Execution semantics
+
+**Commands.** Each Responses command and each `bash_code_execution`-rendered
+call runs in a fresh shell, in its own process group. The process group is
+killed when the command finishes. Processes that detach (for example with
+`setsid`) survive until the container is archived or destroyed. When the group
+outlives the command, the kill waits 0.3 seconds, so a job the command started
+just before it exited can finish detaching; without the wait, no such job
+survived in testing. Both vendors
+behave this way (see [Evidence](#evidence)). The working directory matches the
+client protocol's vendor: `/mnt/data` for Responses and `/` for Messages. The
+shell is `bash` when the image has it and `sh` otherwise. Stdin is
+`/dev/null`, and each stream goes to a file under `/tmp/.bitrouter/out`. The
+gateway enforces the timeout by killing the group from a second `exec`,
+because stopping the driver's client does not stop a command inside the
+sandbox. A client that disconnects mid-command gets the same kill.
+
+**Persistent session.** For the Claude `bash` dialect, the driver keeps one
+long-lived shell per container. Each command is written to a script file and
+sourced, so the working directory, environment and background jobs persist.
+Its streams go to files as for a one-shot command, and a marker line on the
+shell's stdout reports completion. Commands in one session run one at a time.
+A timeout kills the shell with its jobs (processes detached with `setsid`
+survive), and the next command starts a new shell. `exit` reports its status
+and ends the shell. `restart` replaces the shell. A suspend keeps the session;
+an archive loses it, and the next call starts a new one.
+
+**Concurrency.** Parallel tool calls in one upstream turn run concurrently.
+Within one `shell_call`, the commands run concurrently and each has its own
+outcome. `apply_patch` and `text_editor` calls run in item order relative to
+the shell calls around them.
+
+**Timeouts.** A null `timeout_ms` uses a configured default (proposed: 120 s).
+A model-supplied `timeout_ms` is capped by a configured maximum, as OpenAI's
+shell guide advises executors to enforce their own timeout. On expiry, the
+command is killed and its outcome is `{"type":"timeout"}`, with the output
+captured so far. `bash_code_execution` has no timeout outcome, so a timed-out
+call reports `return_code` 124, the partial output and a stderr note. A
+non-zero exit keeps its full output. When the upstream call carries
+`max_output_length`, the `shell_call_output` echoes it, as the shell guide
+requires.
+
+**Output caps.** An upstream call that sets `max_output_length` uses it.
+Otherwise a configured cap applies (proposed: 30,000 characters per stream).
+Over the cap, the gateway keeps the first half and the last half of the
+budget, like Codex's `HeadTailBuffer`, and replaces the middle with one marker
+line. The full output is written to `/tmp/.bitrouter/out/<call id>.<stream>`
+inside the sandbox, and the marker names the omitted size and that path, so
+the model can read the middle with `grep` or `sed`. The path is derived from
+the call id, so rendering stays reversible. The file lives as long as the
+container. Capture keeps at most 1 MiB in gateway memory per stream; the file
+receives everything.
+
+Anthropic does not truncate: a 2 MB stdout cost 905k input tokens in testing.
+Diverging from vendor behavior here is deliberate, because the operator pays
+for both the sandbox and the tokens.
+
+**Edits.** `text_editor` commands (`view`, `create`, `str_replace`, `insert`)
+and V4A `apply_patch` operations run in the gateway through the driver's file
+read and write operations. The sandbox image needs nothing installed for them.
+The V4A parser is copied from Codex's `codex-rs/apply-patch` (`parser.rs`,
+`seek_sequence.rs` and, if needed, `file_update.rs`, with their tests) into a
+gateway module. Codex and BitRouter are both Apache-2.0; the copied files keep
+their copyright header and note the changes. Codex's crate is not on
+crates.io, and a Git dependency would pull in its exec server and tree-sitter,
+which the gateway does not need. The gateway may also place `apply_patch` and
+`str_replace_based_edit_tool` helpers under `/tmp/.bitrouter/bin`, so a
+rendered heredoc command can be rerun by hand. Rendering does not depend on
+them.
+
+**No re-execution.** A command that started is never run again. If the
+upstream fails after an execution, the loop keeps its in-memory checkpoint. A
+retry or fallback continues from the recorded results instead of repeating
+side effects.
+
+## Rendering
+
+Rendered items follow the vendor's hosted shapes exactly, as measured.
+
+### Responses clients
+
+| Upstream call | Client sees |
+| --- | --- |
+| GPT `shell_call` (local) | The same `shell_call` with `environment: {"type":"container_reference","container_id":…}`, then its `shell_call_output` |
+| GPT `apply_patch_call` | A `shell_call` whose single command is `apply_patch <<'EOF'`…`EOF` containing the V4A patch, then a `shell_call_output` with the apply result as stdout and exit 0 (success) or 1 (failure) |
+| Claude `bash` | `shell_call` with `commands: [command]`. Its result is rendered as `stdout`, `stderr` and `outcome` |
+| Claude `text_editor`, generic edit tool | `shell_call` running `str_replace_based_edit_tool <<'EOF'`…`EOF` with the canonical JSON input |
+
+The gateway never emits a hosted `apply_patch_call`. Both Agents SDKs fail on
+one: without a client `ApplyPatchTool` the run raises `ModelBehaviorError`,
+and with one the SDK applies the patch locally a second time (see
+[Evidence](#evidence)). The heredoc form works in both.
+
+A finished response never contains a `shell_call_output` with status
+`in_progress`. The JS Agents SDK treats one as pending and sends another
+request.
+
+### Messages clients
+
+| Upstream call | Client sees |
+| --- | --- |
+| Claude `bash` | `server_tool_use` `bash_code_execution` with `{command}`, then `bash_code_execution_tool_result` with `{type: bash_code_execution_result, stdout, stderr, return_code, content: []}` |
+| Claude `text_editor` | `server_tool_use` `text_editor_code_execution` with the same input, then the measured result type (`create_result {is_file_update}`, `view_result {file_type, content, num_lines, start_line, total_lines}`, `str_replace_result {old_start, old_lines, new_start, new_lines, lines}`, or `text_editor_code_execution_tool_result_error {error_code, error_message}`) |
+| GPT `shell_call` with *n* commands | *n* `bash_code_execution` call/result pairs |
+| GPT `apply_patch_call` | `bash_code_execution` running the `apply_patch` heredoc |
+
+`server_tool_use` carries `caller: {"type":"direct"}`. A `bash` `restart` is
+rendered as a `bash_code_execution` command that consists of a fixed restart
+marker comment.
+
+### Rejected alternative
+
+Decomposing a V4A patch into `text_editor_code_execution` blocks (create, one
+`str_replace` per hunk, delete as `rm`) looks more native to Messages clients.
+It is lossy, though: hunk anchors and `move_to` cannot be recovered from
+`old_str`/`new_str`. Replay would need the original patch stored somewhere.
+The heredoc form is lossless and matches the Responses rendering.
+
+### Streaming
+
+- A call is emitted when its upstream call completes. Its result is emitted
+  whole, like the vendor does for hosted results.
+- While a command runs, the gateway's existing SSE comment keepalive keeps
+  the stream open for both protocols.
+- A Messages stream carries the container in its terminal `message_delta`, as
+  the existing encoder does.
+
+## Reversible rendering
+
+Clients replay what they saw. The upstream must receive exactly what it
+originally produced, or thinking-block history checks, prompt caching and
+encrypted reasoning all break. The gateway does this without storing
+transcripts. Rendering is a pure, versioned function, and every rendered item
+can be mapped back:
+
+- **Call ids** encode the rendering version and the upstream call id, plus
+  the command index for split Responses commands. Same-vendor native cells
+  keep the upstream id unchanged.
+- **Inputs** are carried verbatim or in a framing (the heredoc) that the
+  inverse parses exactly.
+- **Tool results** the upstream saw are produced by a fixed formatter from
+  stdout, stderr and the exit status. The client-visible result holds exactly
+  those values.
+- **Turn structure.** Messages collapses the upstream's alternating
+  assistant and user turns into one assistant message. The inverse splits it
+  after each rendered result block.
+- **Thinking and reasoning** blocks pass through untouched. A `store: false`
+  Responses client must request `reasoning.encrypted_content`, as with
+  OpenAI directly.
+
+The gateway rejects replayed history whose rendering version it does not know,
+and history it cannot invert. It never guesses. Property tests check that
+inverting a rendering returns the original.
+
+## Refusals
+
+Refused with 400 before dispatch:
+
+- An in-scope hosted tool with no sandbox configured and no same-vendor
+  target.
+- An allowlist `network_policy`, any `domain_secrets`, `skills`, `file_ids`
+  or `memory_limit`.
+- A request that expects no network when the sandbox declares
+  `network: open`, unless `allow_network_mismatch` is set (see
+  [Network](#network)).
+- `container_upload` blocks, and file inputs addressed to the container.
+- `code_interpreter`; `background: true` or `multi_agent` with an emulated
+  tool; programmatic tool calling against an emulated tool.
+- A client tool whose name collides with an injected dialect tool.
+- Replayed history that cannot be inverted.
+
+Unknown, foreign-scope and wrong-protocol container ids return the same
+not-found error.
+
+## Sandbox drivers
+
+| Capability | Required | Used for |
+| --- | --- | --- |
+| `exec`: command to stdout, stderr and exit status, with timeout and process-group kill | Yes | All shells |
+| File read and write | Yes | Edits, `apply_patch` |
+| Interactive process with stdin | Yes | Claude persistent `bash` session |
+| Memory suspend and resume | No | Pausing during inference and between requests |
+| Filesystem snapshot | No | Archive |
+
+Docker ships first: it is local and runs in CI. A cloud driver with
+memory-preserving suspend follows. A fake driver backs the unit tests. The
+driver interface is also the base for the isolation tier in
+[issue #735](https://github.com/bitrouter/bitrouter/issues/735).
+
+A driver provides the lifecycle operations and two shell primitives: run a
+POSIX `sh` script to completion, and keep one running with piped stdin and
+stdout. Process groups, timeouts, output capture, the persistent session and
+file access are POSIX shell scripts built on those primitives, so every
+driver shares them. The sandbox image needs `/bin/sh`, `setsid`, `head`,
+`tail`, `wc`, `cat`, `mkdir` and `dirname`, which Debian, Ubuntu and Alpine
+base images include. An image without `setsid` is refused when a command runs.
+
+The Docker driver runs the `docker` command-line client as a child process
+that is killed when dropped, and adds no dependency. `exec`, `pause`,
+`unpause`, `stop`, `start` and `rm` map to client commands, and the
+persistent session is `docker exec -i` with a shell. Containers start with
+`--init`, the label `bitrouter.sandbox=1` and a `/bin/sh` idle loop as
+entrypoint, so the owner's image needs no long-running entrypoint of its own.
+The owner's `docker run` options pass through unchanged. A Docker-compatible
+client such as Podman's also works. The driver lives in the gateway
+application, not a new package.
+
+## Sandbox ownership
+
+The sandbox belongs to its owner, the operator who brings it. The owner
+configures the image, the user commands run as, resources, isolation and
+egress. The gateway passes those settings to the driver and does not choose
+them. For example, whether commands run as root is the owner's decision.
+
+The gateway is responsible only for what it adds as a router:
+
+- Caller isolation. Container ids are unguessable and bound to their owner, so
+  one user cannot reach another user's sandbox (see
+  [Container identity](#container-identity) for the `skip_auth` case).
+- No escalation. The gateway never adds privileges, devices or host mounts
+  that the owner did not configure.
+- Credentials. Sandbox provider credentials stay in the gateway and are never
+  exposed inside the sandbox.
+- Audit. The gateway has no audit log today. Each executed command emits a
+  span event whose command text follows the existing content capture setting,
+  which is off by default. An opt-in JSONL recorder, like the routing decision
+  log, records full commands when the operator enables it.
+- Contract fidelity. When the client API exposes an environment property as a
+  request field, the gateway must not claim to honor it unless the configured
+  sandbox does (see [Network](#network)).
+
+### Network
+
+Network access is the one environment property both client APIs expose.
+OpenAI disables container networking unless the client sends an allowlist
+`network_policy`. Anthropic containers have no internet. A request therefore
+expects no network when it declares `code_execution`, or `shell` with no
+`network_policy` or with `{"type":"disabled"}`.
+
+The owner must declare the sandbox's actual egress as `network: none` or
+`network: open`. The field has no default. When the owner declares `open`, a
+request that expects no network is refused with 400 before dispatch, naming
+the setting. The owner can accept these requests anyway by setting
+`allow_network_mismatch: true`; the gateway then serves them on the open
+network. Allowlist policies stay refused (see [Refusals](#refusals)).
+
+## Metering
+
+Token usage is summed across loop iterations, as the server tool loop already
+does. The gateway records no non-token cost today. Sandbox time is
+accumulated per container state on the container record, which leaves the
+request metering table unchanged. The native usage fields carry no sandbox
+time.
+
+## Configuration sketch
+
+Non-normative. The configuration specification gets the normative version when
+the feature is implemented.
+
+```yaml
+server_tools:
+  sandbox:
+    driver: docker            # docker | <cloud driver>
+    image: bitrouter/sandbox:latest
+    responses_idle_ttl_secs: 1200
+    messages_idle_ttl_secs: 3600
+    command_timeout_secs: 120
+    command_timeout_max_secs: 600
+    output_cap: 30000         # characters per stream when the call sets none
+    network: none             # required: none | open, the sandbox's real egress
+    allow_network_mismatch: false
+    # Image, user, resources, isolation and egress are the owner's settings,
+    # passed through to the driver unchanged.
+```
+
+Durations use integer `*_secs` fields, like the rest of the configuration.
+The section rejects unknown fields. Today `server_tools` silently ignores
+them, so an older binary would start without the sandbox and then refuse or
+delegate. `server_tools` changes need a restart; `bitrouter reload` does not
+apply them. Adding the section bumps the configuration contract revision and
+regenerates the schema.
+
+The [BitRouter skill](../../../skills/bitrouter/SKILL.md) is updated in the same
+change as the CLI and configuration surface.
+
+## Evidence
+
+The measurements behind this proposal are below. Raw captures are not
+committed, following repository policy.
+
+**OpenAI hosted `shell`** (2026-12-15, gpt-5.4-mini):
+
+- Each command runs in a fresh `/bin/bash -c` with cwd `/mnt/data`. `cd`,
+  environment and functions do not carry over.
+- Commands in one call run concurrently. A failure does not stop the others.
+- Files and detached processes persist across calls and requests.
+- The model sends `timeout_ms: null`.
+- One completed response had a `shell_call_output` with status `in_progress`.
+
+**Anthropic `code_execution_20260521`** (2026-12-16, claude-haiku-5-5):
+
+- Each `bash_code_execution` call runs in a fresh bash with cwd `/`,
+  `HOME=/root`, as root.
+- Parallel calls run concurrently.
+- The call's process group is killed when it ends. `setsid` processes survive
+  across requests.
+- There is no output truncation.
+- `expires_at` is about one hour after the last use.
+- The kernel is Firecracker. After a gap, uptime read 0 min and process
+  elapsed times were frozen, which is consistent with memory snapshot and
+  restore.
+- One `text_editor` `view` returned a spurious `unavailable` error.
+
+**Agents SDKs** (2026-12-16, openai-agents 0.27.0 and @openai/agents 0.23.2,
+against a fake Responses server):
+
+- Hosted `shell_call` plus `shell_call_output`: no client execution and no
+  extra request.
+- `apply_patch_call` without a client tool: `ModelBehaviorError`.
+- `apply_patch_call` with a client tool: applied locally, the gateway's output
+  discarded, and another request sent.
+- The heredoc `shell_call` was accepted in every case.
+- An `in_progress` output caused the JS SDK to send another request.
+
+## Verification plan
+
+- Rendering: property tests check that inverting a rendering returns the
+  original, for every cell of the client × upstream matrix. Ingress tests cover
+  every refusal.
+- Execution: the fake driver covers the loop, concurrency, timeouts, output
+  caps and the no-re-execution rule. Docker integration tests cover process
+  groups, detached processes, timeouts, output spill, persistent sessions,
+  file access, suspend and archive. They are ignored in ordinary test runs;
+  the gateway CI job runs them against `debian:bookworm-slim`.
+- Clients: the [streaming tool loop](../streaming-tool-loop/README.md)
+  real-client harness runs the JS Agents SDK and the Anthropic SDK against
+  emulated containers.
+- Ownership: tests check that another user's key, the other client protocol
+  and an unknown id all get the same not-found error, and that a rotated key
+  of the owner still reaches the container.
+- Two-Core: the two-Core suite runs an outer Core with an emulated container
+  against an inner Core through Executions. Every turn is admitted with no
+  `422 unsupported_input` and leaves its own receipt. This checks the
+  [Deployment scope](#deployment-scope) claim that the injected tools are all
+  forwarded client tools; it has not been run yet.
