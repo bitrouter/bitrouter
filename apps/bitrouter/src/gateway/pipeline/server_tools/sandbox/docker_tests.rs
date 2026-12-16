@@ -313,6 +313,8 @@ async fn suspend_keeps_processes_and_archive_keeps_only_files() -> TestResult {
     assert_eq!(outcome, exited(0, "kept\n", ""));
 
     container.driver.destroy(container.handle()).await?;
+    // Destroying a container that is already gone succeeds.
+    container.driver.destroy(container.handle()).await?;
     assert!(matches!(
         container.exec("call_4", "true").await,
         Err(SandboxError::Unavailable(_))

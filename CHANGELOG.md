@@ -58,6 +58,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Gateway stores gain the sandbox container registry.** The new
+  `sandbox_containers` table records each hosted sandbox container's owner,
+  protocol, driver handle, lifecycle state, expiry and accumulated seconds per
+  state for the [hosted sandbox tools](specs/behavior/gateway/hosted-sandbox-tools.md#container-registry).
+  The SQLite, PostgreSQL and MySQL store formats move to
+  `m20261216_000015_gateway_sqlite_sandbox`,
+  `m20261216_000016_gateway_postgres_sandbox` and
+  `m20261216_000017_gateway_mysql_sandbox`; the previous formats upgrade in
+  place, and an older binary cannot open an upgraded store. MySQL creates the
+  table before it advances the marker, so an interrupted upgrade retries.
 - **Breaking for Rust hosts.** Retire `bitrouter-guardrails`, the gateway's
   `guardrails` feature and the regex checker example. Register a host-owned
   callback through [native request checks](specs/behavior/gateway/extensions.md).

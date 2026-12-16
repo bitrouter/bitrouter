@@ -134,6 +134,11 @@ pub struct Assembled {
     /// Durable publisher shared by request settlement and startup/shutdown drains.
     #[cfg(feature = "eval-publication")]
     pub(crate) trajectory_outbox_publisher: Option<TrajectoryOutboxPublisher>,
+    /// Hosted sandbox containers and their reaper, when `server_tools.sandbox`
+    /// is configured. The reaper stops in the shared shutdown path.
+    #[cfg(feature = "server-tools")]
+    pub(crate) sandbox:
+        Option<Arc<crate::gateway::pipeline::server_tools::sandbox::registry::SandboxRuntime>>,
     /// Concrete handle on the routing table. The pipeline above also
     /// holds the same `Arc` (via `&dyn RoutingTable`), but reload code
     /// needs the concrete type to call
@@ -555,19 +560,21 @@ async fn assemble_app(
             .clone()
             .context("local credential manager is unavailable")?,
     )?;
-    let (continuation_registry, continuation_runtime) = if tenancy_enabled {
-        (None, None)
+    // The per-home operator key behind continuation and sandbox container
+    // owners. Tenancy uses its own authority instead.
+    let operator_keys = if tenancy_enabled {
+        None
     } else {
-        let continuation_keys = {
-            let runtime_home = match config_path.and_then(std::path::Path::parent) {
-                Some(home) => home.to_path_buf(),
-                None => std::env::current_dir().context("resolve continuation key home")?,
-            };
-            ContinuationKeySource::lazy(runtime_home)
+        let runtime_home = match config_path.and_then(std::path::Path::parent) {
+            Some(home) => home.to_path_buf(),
+            None => std::env::current_dir().context("resolve continuation key home")?,
         };
+        Some(ContinuationKeySource::lazy(runtime_home))
+    };
+    let (continuation_registry, continuation_runtime) = if let Some(keys) = &operator_keys {
         let continuation_registry = ContinuationRegistry::new(
             db.clone(),
-            continuation_keys,
+            keys.clone(),
             config.continuation.retention_days,
             config.continuation.prune_batch_size,
         )?;
@@ -585,6 +592,22 @@ async fn assemble_app(
             auth_appliers.clone(),
         );
         (Some(continuation_registry), Some(continuation_runtime))
+    } else {
+        (None, None)
+    };
+    // Hosted sandbox containers. Configuration rejects a sandbox under
+    // tenancy, so the operator key is present whenever one is configured.
+    #[cfg(feature = "server-tools")]
+    let sandbox = match (&config.server_tools.sandbox, &operator_keys) {
+        (Some(settings), Some(keys)) => Some(Arc::new(
+            crate::gateway::pipeline::server_tools::sandbox::registry::SandboxRuntime::start(
+                db.clone(),
+                keys.clone(),
+                settings,
+            )
+            .await,
+        )),
+        _ => None,
     };
     // A SQLite database file holds SHA-256 hashes of every virtual key,
     // plus the metering audit trail. On Unix, tighten the file
@@ -1281,6 +1304,8 @@ async fn assemble_app(
         response_observer: response_observer_for_tests,
         #[cfg(feature = "eval-publication")]
         trajectory_outbox_publisher,
+        #[cfg(feature = "server-tools")]
+        sandbox,
         routing_table: routing_table_for_reload,
         upstream_executor: executor_for_reload,
         observe: observe_provider,

@@ -179,17 +179,27 @@ optimization.
 
 ### Container registry
 
-Container records live in a new gateway database table. A new table needs a
-store-format bump, following the template of the
-`tenancy_reasoning_provenance` change. The existing `gateway_request_records`
-key-value store does not fit: it has no delete, no expiry index and no query
-across owners, and the reaper needs all three. Each record keeps the
-container id, owner HMAC, client protocol, driver handle, lifecycle state,
-expiry and accumulated seconds per state (see [Metering](#metering)).
+Container records live in the `sandbox_containers` gateway table on SQLite,
+PostgreSQL and MySQL, added with a store-format bump. The existing
+`gateway_request_records` key-value store does not fit: it has no delete, no
+expiry index and no query across owners, and the reaper needs all three. Each
+record keeps the container id, owner HMAC, client protocol, driver and its
+handle, lifecycle state with the time it was entered, last use, expiry and
+the seconds spent in each state (see [Metering](#metering)).
 
-A background reaper suspends, archives and destroys containers on schedule.
-It is owned by the assembled application and stopped in its shared shutdown
-path, so custom hosts stop it too.
+A request holds a lease on each container it uses. Releasing the last lease
+suspends the container and restarts its idle clock; if the suspend fails, the
+container stays running with the restarted clock. A destroyed container keeps
+its record, as a tombstone with its accumulated seconds, for 30 days.
+
+A background reaper runs every minute. It destroys containers whose idle time
+ran out and that no request leases, and deletes expired tombstones. Destroying
+a container that is already gone counts as success. At startup the registry
+suspends containers a previous process left running, since no request can be
+using them. The reaper is owned by the assembled application and stopped in
+its shared shutdown path, so custom hosts stop it too; containers stay
+suspended for the next process. Configuration rejects a sandbox when tenancy
+is enabled.
 
 ## Request flow
 

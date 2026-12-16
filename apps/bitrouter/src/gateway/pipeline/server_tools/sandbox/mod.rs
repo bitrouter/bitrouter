@@ -12,7 +12,10 @@ pub mod docker;
 pub mod driver;
 pub mod exec;
 pub mod output;
+pub mod registry;
 mod session;
 
 #[cfg(test)]
 mod docker_tests;
+#[cfg(test)]
+mod fake;

@@ -185,7 +185,16 @@ impl SandboxDriver for DockerDriver {
         self.client(&[verb, sandbox.as_str()]).await.map(drop)
     }
 
+    /// Idempotent: a container that is already gone counts as destroyed, so
+    /// one removed by hand does not stay recorded forever.
     async fn destroy(&self, sandbox: &SandboxHandle) -> Result<()> {
-        self.client(&["rm", "-f", sandbox.as_str()]).await.map(drop)
+        match self.client(&["rm", "-f", sandbox.as_str()]).await {
+            Err(SandboxError::Unavailable(message))
+                if message.to_ascii_lowercase().contains("no such container") =>
+            {
+                Ok(())
+            }
+            result => result.map(drop),
+        }
     }
 }

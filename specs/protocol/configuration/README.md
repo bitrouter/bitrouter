@@ -397,8 +397,9 @@ data/configuration/key copy, never a downgraded new store.
   a missing or unknown `network`, an unknown driver `kind`, zero durations or
   output cap, a `command_timeout_max_secs` below `command_timeout_secs`, an
   empty image or client, and `run_args` that set `--entrypoint`, `--rm` or
-  `--name`. Omitted durations and cap take the documented defaults. Changing
-  the mapping requires a restart.
+  `--name`. It also rejects enabled tenancy: hosted sandbox tools serve
+  single-owner deployments. Omitted durations and cap take the documented
+  defaults. Changing the mapping requires a restart.
 - A valid restart preserves imported and managed resources when the import
   path is omitted. Retained encrypted resources fail
   closed with a missing or wrong wrapping key; restart does not generate one.

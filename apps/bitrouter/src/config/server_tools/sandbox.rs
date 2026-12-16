@@ -221,6 +221,16 @@ mod tests {
     }
 
     #[test]
+    fn tenancy_deployments_cannot_configure_a_sandbox() {
+        let yaml = format!("tenancy: {{enabled: true}}\n{}", config(MINIMAL));
+        let error = match crate::config::parse_with(&yaml, |_| None) {
+            Ok(_) => String::new(),
+            Err(error) => error.to_string(),
+        };
+        assert!(error.contains("single-owner"), "{error}");
+    }
+
+    #[test]
     fn network_has_no_default() {
         let error = rejection("driver: {kind: docker, image: sandbox:latest}");
         assert!(error.contains("network"), "{error}");

@@ -59,7 +59,7 @@ fn column(backend: DatabaseBackend, value: &Column) -> Result<String> {
     Ok(sql)
 }
 
-fn table(backend: DatabaseBackend, value: &Table) -> Result<String> {
+fn table(backend: DatabaseBackend, value: &Table, inline_indexes: bool) -> Result<String> {
     let mut parts = value
         .columns
         .iter()
@@ -99,6 +99,16 @@ fn table(backend: DatabaseBackend, value: &Table) -> Result<String> {
         };
         parts.push(format!("CHECK {expression}"));
     }
+    if inline_indexes {
+        for index in &value.indexes {
+            parts.push(format!(
+                "{}INDEX {} ({})",
+                if index.unique { "UNIQUE " } else { "" },
+                identifier(backend, &index.name),
+                index_columns(backend, index)
+            ));
+        }
+    }
     let mut sql = format!(
         "CREATE TABLE {} ({})",
         identifier(backend, &value.name),
@@ -110,8 +120,8 @@ fn table(backend: DatabaseBackend, value: &Table) -> Result<String> {
     Ok(sql)
 }
 
-fn index(backend: DatabaseBackend, table: &Table, value: &Index) -> String {
-    let columns = value
+fn index_columns(backend: DatabaseBackend, value: &Index) -> String {
+    value
         .columns
         .iter()
         .map(|name| {
@@ -124,13 +134,28 @@ fn index(backend: DatabaseBackend, table: &Table, value: &Index) -> String {
             sql
         })
         .collect::<Vec<_>>()
-        .join(", ");
+        .join(", ")
+}
+
+fn index(backend: DatabaseBackend, table: &Table, value: &Index) -> String {
     format!(
-        "CREATE {}INDEX {} ON {} ({columns})",
+        "CREATE {}INDEX {} ON {} ({})",
         if value.unique { "UNIQUE " } else { "" },
         identifier(backend, &value.name),
-        identifier(backend, &table.name)
+        identifier(backend, &table.name),
+        index_columns(backend, value)
     )
+}
+
+/// Render one table for a later upgrade. MySQL commits each DDL statement on
+/// its own, so its indexes are declared inline in the one atomic CREATE TABLE.
+pub(super) fn table_statements(backend: DatabaseBackend, value: &Table) -> Result<Vec<String>> {
+    if backend == DatabaseBackend::MySql {
+        return Ok(vec![table(backend, value, true)?]);
+    }
+    let mut result = vec![table(backend, value, false)?];
+    result.extend(value.indexes.iter().map(|item| index(backend, value, item)));
+    Ok(result)
 }
 
 pub(super) fn statements(backend: DatabaseBackend, mut tables: Vec<Table>) -> Result<Vec<String>> {
@@ -151,7 +176,7 @@ pub(super) fn statements(backend: DatabaseBackend, mut tables: Vec<Table>) -> Re
             installed.insert(value.name.clone()),
             "duplicate current table"
         );
-        result.push(table(backend, &value)?);
+        result.push(table(backend, &value, false)?);
         result.extend(
             value
                 .indexes
