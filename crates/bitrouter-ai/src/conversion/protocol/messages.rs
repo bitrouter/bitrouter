@@ -10,6 +10,8 @@
 //! - #416: mixed text + tool_use blocks keep their order and never 502.
 //! - #422: inbound `ping` events are ignored, not treated as errors.
 
+pub(crate) mod native_blocks;
+
 use crate::conversion::admission::ReportAdmission;
 use crate::conversion::protocol::values::{
     extra_value_for_protocol, extras_for_protocol, render_tool_result_output, synthesize_source_id,
@@ -160,6 +162,13 @@ fn parse_cache_control(value: &serde_json::Value) -> ProviderMetadata {
         );
     }
     meta
+}
+
+/// A tool block's `cache_control` breakpoint and its fields outside `known`.
+fn tool_block_metadata(block: &serde_json::Value, known: &[&str]) -> ProviderMetadata {
+    let mut metadata = parse_cache_control(block);
+    native_blocks::keep_extra(&mut metadata, block, known);
+    metadata
 }
 
 /// The Anthropic `cache_control` object carried in `provider_metadata`, if any —
@@ -797,7 +806,10 @@ fn parse_content_with(value: &serde_json::Value, dialect: MessagesDialect) -> Re
                         // Neither block is a runtime MCP (`dynamic`) tool call.
                         dynamic: false,
                         // Preserve a block-level `cache_control` breakpoint.
-                        provider_metadata: parse_cache_control(block),
+                        provider_metadata: tool_block_metadata(
+                            block,
+                            &native_blocks::TOOL_USE_FIELDS,
+                        ),
                     }),
                     // Anthropic `mcp_tool_use` block `{id, name, input, server_name}`
                     // — a provider-executed remote MCP tool call (the beta MCP
@@ -849,7 +861,10 @@ fn parse_content_with(value: &serde_json::Value, dialect: MessagesDialect) -> Re
                         // An ordinary `tool_result` is not an MCP inline result.
                         dynamic: false,
                         // Preserve a block-level `cache_control` breakpoint.
-                        provider_metadata: parse_cache_control(block),
+                        provider_metadata: tool_block_metadata(
+                            block,
+                            &native_blocks::TOOL_RESULT_FIELDS,
+                        ),
                     }),
                     // Anthropic `mcp_tool_result` block `{tool_use_id, content,
                     // is_error}` — the inline result of an `mcp_tool_use` call. It
@@ -905,6 +920,12 @@ fn parse_content_with(value: &serde_json::Value, dialect: MessagesDialect) -> Re
                                 provider_metadata: parse_cache_control(block),
                             });
                         }
+                    }
+                    // A server tool result replayed in the assistant turn. One
+                    // without a call id or content yields no part, which request
+                    // ingress admission refuses.
+                    kind if native_blocks::is_server_result(kind) => {
+                        out.extend(native_blocks::parse_server_result(block));
                     }
                     // Shared output parsing remains forward compatible. Request
                     // ingress admission refuses this omission before conversion.
@@ -1298,9 +1319,12 @@ impl InboundAdapter for MessagesDialect {
             // `mcp_tool_result` block rather than a request-side `tool_result`.
             // <https://github.com/vercel/ai/blob/8e650ab809ac47de5d16f26bf544a9a73b0d39a3/packages/anthropic/src/convert-to-anthropic-messages-prompt.ts>
             let parsed = parse_content_with(&m.content, *self)?;
-            let (tool_results, rest): (Vec<_>, Vec<_>) = parsed
-                .into_iter()
-                .partition(|c| matches!(c, Content::ToolResult { dynamic: false, .. }));
+            let (tool_results, rest): (Vec<_>, Vec<_>) = parsed.into_iter().partition(|c| {
+                // Server tool results stay in the assistant turn, like MCP
+                // results, after the server call they answer.
+                matches!(c, Content::ToolResult { dynamic: false, provider_metadata, .. }
+                        if native_blocks::server_result_kind(provider_metadata).is_none())
+            });
             if !tool_results.is_empty() {
                 messages.push(Message {
                     prefix: None,
@@ -1461,6 +1485,12 @@ impl InboundAdapter for MessagesDialect {
         if let Some(details) = &result.stop_details {
             body.insert("stop_details".into(), render_stop_details(details));
         }
+        if let Some(container) =
+            provider_namespace(&result.provider_metadata, PROVIDER_ID_ANTHROPIC)
+                .and_then(|fields| fields.get(native_blocks::CONTAINER))
+        {
+            body.insert("container".into(), container.clone());
+        }
         Ok(serde_json::Value::Object(body))
     }
 
@@ -1478,6 +1508,7 @@ impl InboundAdapter for MessagesDialect {
             pending_usage: None,
             usage_unavailable: false,
             tool_tail: DeferredToolTail::default(),
+            pending_container: None,
         })
     }
 }
@@ -1709,7 +1740,7 @@ impl OutboundAdapter for MessagesDialect {
                     provider_executed: kind == "server_tool_use",
                     // Neither block is a runtime MCP (`dynamic`) tool call.
                     dynamic: false,
-                    provider_metadata: parse_cache_control(block),
+                    provider_metadata: tool_block_metadata(block, &native_blocks::TOOL_USE_FIELDS),
                 }),
                 // An `mcp_tool_use` block — a provider-executed remote MCP tool
                 // call on the response side; same mapping as the request parse
@@ -1759,6 +1790,16 @@ impl OutboundAdapter for MessagesDialect {
                 Some("web_search_tool_result") => {
                     content.extend(parse_messages_block_sources(block, &mut source_index));
                 }
+                // Other server tool results (code execution, web fetch, tool
+                // search, …) keep their native block.
+                Some(kind) if native_blocks::is_server_result(kind) => {
+                    content.push(native_blocks::parse_server_result(block).ok_or_else(|| {
+                        ModelError::InvalidResponse {
+                            message: "invalid Messages server tool result block".into(),
+                            usage: None,
+                        }
+                    })?);
+                }
                 _ => {}
             }
         }
@@ -1796,6 +1837,17 @@ impl OutboundAdapter for MessagesDialect {
             finish_reason.as_ref(),
             finish_to_stop_reason,
         );
+        // The code-execution `container` (`{id, expires_at, skills}`): a client
+        // resumes a `pause_turn` or reuses its files by passing `container.id`.
+        // <https://platform.claude.com/docs/en/agents-and-tools/tool-use/code-execution-tool>
+        if let Some(container) = body.get("container").filter(|value| !value.is_null()) {
+            set_provider_metadata(
+                &mut provider_metadata,
+                PROVIDER_ID_ANTHROPIC,
+                native_blocks::CONTAINER,
+                container.clone(),
+            );
+        }
         Ok(GenerateResult {
             content,
             usage,
@@ -2241,7 +2293,18 @@ fn render_content_block_with(c: &Content, dialect: MessagesDialect) -> Option<se
                 "type": block_type, "id": id, "name": name, "input": input,
             });
             apply_cache_control(&mut block, provider_metadata);
+            native_blocks::apply_extra(&mut block, provider_metadata);
             Some(block)
+        }
+        // A server tool result re-emits its native block in the assistant turn.
+        Content::ToolResult {
+            call_id,
+            output,
+            dynamic: false,
+            provider_metadata,
+            ..
+        } if native_blocks::server_result_kind(provider_metadata).is_some() => {
+            native_blocks::render_server_result(call_id, output, provider_metadata)
         }
         // A `dynamic` MCP tool result is part of the assistant turn — it follows
         // its `mcp_tool_use` call as an `mcp_tool_result` block (rather than a
@@ -2440,6 +2503,7 @@ fn render_message_with(m: &Message, dialect: MessagesDialect) -> serde_json::Val
                     }
                     // Restore a `tool_result`-level `cache_control` breakpoint.
                     apply_cache_control(&mut block, provider_metadata);
+                    native_blocks::apply_extra(&mut block, provider_metadata);
                     Some(block)
                 }
                 _ => None,
@@ -2613,6 +2677,8 @@ fn parse_usage_retains_provider_payload_and_origin() {
 #[derive(Default)]
 struct MessagesStreamDecoder {
     block_thinking: HashMap<usize, String>,
+    /// Open `server_tool_use` blocks, by wire index, accumulating their input.
+    server_calls: HashMap<usize, ServerCall>,
     /// Open native client-tool blocks, by their wire index.
     block_tool_ids: HashMap<usize, String>,
     seen_tool_ids: HashSet<String>,
@@ -2638,6 +2704,27 @@ struct MessagesStreamDecoder {
     usage_snapshots: super::usage::Snapshots,
 }
 
+/// A streamed `server_tool_use` block: its input arrives as `input_json_delta`
+/// fragments and the whole call is emitted when the block closes.
+struct ServerCall {
+    id: String,
+    name: String,
+    input: String,
+    provider_metadata: ProviderMetadata,
+}
+
+/// Carry a Messages `container` as response-level stream metadata.
+fn container_part(container: &serde_json::Value) -> StreamPart {
+    let mut provider_metadata = ProviderMetadata::new();
+    set_provider_metadata(
+        &mut provider_metadata,
+        PROVIDER_ID_ANTHROPIC,
+        native_blocks::CONTAINER,
+        container.clone(),
+    );
+    StreamPart::ResponseMetadata { provider_metadata }
+}
+
 enum ToolMessageEnd {
     Open,
     Reason(FinishReason),
@@ -2650,6 +2737,8 @@ enum BlockKind {
     Thinking,
     ToolUse,
     ServerToolUse,
+    /// A whole server tool result, emitted on its start frame.
+    ServerToolResult,
 }
 
 impl MessagesStreamDecoder {
@@ -2775,6 +2864,12 @@ impl StreamDecoder for MessagesStreamDecoder {
                         parts.push(StreamPart::Usage { usage });
                     }
                 }
+                if let Some(container) = json["message"]
+                    .get("container")
+                    .filter(|container| !container.is_null())
+                {
+                    parts.push(container_part(container));
+                }
             }
             "content_block_start" => {
                 let wire_index = messages_block_index(&json);
@@ -2802,20 +2897,32 @@ impl StreamDecoder for MessagesStreamDecoder {
                 {
                     let mut idx = 0usize;
                     for content in parse_messages_block_sources(block, &mut idx) {
-                        if let Content::Source { source, .. } = content {
-                            parts.push(StreamPart::Source { source });
+                        if let Content::Source {
+                            source,
+                            provider_metadata,
+                        } = content
+                        {
+                            parts.push(StreamPart::Source {
+                                source,
+                                provider_metadata,
+                            });
                         }
                     }
                     return Ok(parts);
                 }
-                // Provider-executed arguments never become client call deltas.
-                // Web search results still surface as sources. Streamed native
-                // MCP calls and results have no complete canonical projection.
+                // Provider-executed arguments never become client call deltas:
+                // a `server_tool_use` is emitted whole when its block closes and
+                // a server tool result whole on its start frame. Web search calls
+                // and results still surface as sources. Streamed native MCP calls
+                // and results have no complete canonical projection.
                 // <https://platform.claude.com/docs/en/agents-and-tools/mcp-connector>
                 let kind = match block.and_then(|b| b.get("type")).and_then(|t| t.as_str()) {
                     Some("thinking") | Some("redacted_thinking") => BlockKind::Thinking,
                     Some("tool_use") => BlockKind::ToolUse,
                     Some("server_tool_use" | "mcp_tool_use") => BlockKind::ServerToolUse,
+                    Some(kind) if native_blocks::is_server_result(kind) => {
+                        BlockKind::ServerToolResult
+                    }
                     _ => BlockKind::Text,
                 };
                 if kind == BlockKind::ToolUse
@@ -2853,7 +2960,65 @@ impl StreamDecoder for MessagesStreamDecoder {
                             }
                         }
                     }
-                    BlockKind::ServerToolUse => {}
+                    BlockKind::ServerToolResult => {
+                        let result = block
+                            .and_then(native_blocks::parse_server_result)
+                            .and_then(|content| match content {
+                                Content::ToolResult {
+                                    call_id,
+                                    tool_name,
+                                    output,
+                                    provider_metadata,
+                                    ..
+                                } => Some(StreamPart::ServerToolResult {
+                                    call_id,
+                                    tool_name,
+                                    output,
+                                    dynamic: false,
+                                    provider_metadata,
+                                }),
+                                _ => None,
+                            })
+                            .ok_or_else(|| {
+                                invalid_tool_stream("invalid Messages server tool result block")
+                            })?;
+                        parts.push(result);
+                    }
+                    BlockKind::ServerToolUse => {
+                        if let Some(block) = block.filter(|block| {
+                            block["type"] == "server_tool_use" && block["name"] != "web_search"
+                        }) {
+                            let required = |key: &str| {
+                                block[key]
+                                    .as_str()
+                                    .filter(|value| !value.is_empty())
+                                    .map(str::to_owned)
+                                    .ok_or_else(|| {
+                                        invalid_tool_stream(
+                                            "Messages server tool block has no identity",
+                                        )
+                                    })
+                            };
+                            let input = match block.get("input") {
+                                Some(serde_json::Value::Object(input)) if !input.is_empty() => {
+                                    serde_json::Value::Object(input.clone()).to_string()
+                                }
+                                _ => String::new(),
+                            };
+                            self.server_calls.insert(
+                                index,
+                                ServerCall {
+                                    id: required("id")?,
+                                    name: required("name")?,
+                                    input,
+                                    provider_metadata: tool_block_metadata(
+                                        block,
+                                        &native_blocks::TOOL_USE_FIELDS,
+                                    ),
+                                },
+                            );
+                        }
+                    }
                     BlockKind::ToolUse => {
                         let tool_id = block
                             .and_then(|b| b.get("id"))
@@ -2895,7 +3060,11 @@ impl StreamDecoder for MessagesStreamDecoder {
                             id: tool_id.to_owned(),
                             name: Some(name.to_owned()),
                             arguments,
-                            provider_metadata: Default::default(),
+                            provider_metadata: block
+                                .map(|block| {
+                                    tool_block_metadata(block, &native_blocks::TOOL_USE_FIELDS)
+                                })
+                                .unwrap_or_default(),
                         });
                     }
                 }
@@ -2932,6 +3101,14 @@ impl StreamDecoder for MessagesStreamDecoder {
                         if wire_index.and_then(|index| self.block_kinds.get(&index))
                             == Some(&BlockKind::ServerToolUse)
                         {
+                            if let Some(call) =
+                                wire_index.and_then(|index| self.server_calls.get_mut(&index))
+                                && let Some(fragment) = delta
+                                    .and_then(|d| d.get("partial_json"))
+                                    .and_then(|v| v.as_str())
+                            {
+                                call.input.push_str(fragment);
+                            }
                             return Ok(parts);
                         }
                         let id = wire_index
@@ -3004,10 +3181,32 @@ impl StreamDecoder for MessagesStreamDecoder {
                             parts.push(messages_tool_end(id, true));
                         }
                     }
+                    Some(BlockKind::ServerToolUse) => {
+                        if let Some(call) = self.server_calls.remove(&index) {
+                            parts.push(StreamPart::ServerToolCall {
+                                id: call.id,
+                                name: call.name,
+                                arguments: if call.input.is_empty() {
+                                    "{}".into()
+                                } else {
+                                    call.input
+                                },
+                                server_name: None,
+                                dynamic: false,
+                                provider_metadata: call.provider_metadata,
+                            });
+                        }
+                    }
                     _ => {}
                 }
             }
             "message_delta" => {
+                if let Some(container) = json["delta"]
+                    .get("container")
+                    .filter(|container| !container.is_null())
+                {
+                    parts.push(container_part(container));
+                }
                 // `message_delta.usage` carries the cumulative final counts
                 // (<https://docs.anthropic.com/en/api/messages-streaming>).
                 // Messages emits its wire-level `input_tokens` (the
@@ -3223,6 +3422,9 @@ struct MessagesStreamEncoder {
     pending_usage: Option<Usage>,
     usage_unavailable: bool,
     tool_tail: DeferredToolTail,
+    /// The code-execution `container` of a Messages upstream, emitted on the
+    /// terminal `message_delta` where Anthropic reports it.
+    pending_container: Option<serde_json::Value>,
 }
 
 /// Messages emits serial content blocks. Release the ready prefix in source
@@ -3598,11 +3800,15 @@ impl MessagesStreamEncoder {
         }
         self.flush_pending_sources(frames);
         self.close_block(frames);
+        let mut delta = serde_json::json!({ "stop_reason": stop_reason });
+        if let Some(container) = self.pending_container.take() {
+            delta["container"] = container;
+        }
         frames.push(Self::ev(
             "message_delta",
             serde_json::json!({
                 "type": "message_delta",
-                "delta": { "stop_reason": stop_reason },
+                "delta": delta,
                 "usage": usage.as_ref().map(render_usage),
             }),
         ));
@@ -3664,6 +3870,14 @@ impl MessagesStreamEncoder {
             StreamPart::ResponsesVideo { .. } => {}
             // encode() rejects native Responses items before entering this path.
             StreamPart::ResponsesItem { .. } => {}
+            StreamPart::ResponseMetadata { provider_metadata } => {
+                if let Some(container) =
+                    provider_namespace(provider_metadata, PROVIDER_ID_ANTHROPIC)
+                        .and_then(|fields| fields.get(native_blocks::CONTAINER))
+                {
+                    self.pending_container = Some(container.clone());
+                }
+            }
             StreamPart::File { .. } => {
                 // Anthropic Messages streaming has no file-output content block;
                 // a generated file is surfaced only on the non-streaming path.
@@ -3720,7 +3934,7 @@ impl MessagesStreamEncoder {
                 id,
                 name,
                 arguments,
-                ..
+                provider_metadata,
             } => {
                 self.pending_reasoning = None;
                 if let Some(name) = name.as_deref().filter(|n| !n.is_empty()) {
@@ -3733,12 +3947,16 @@ impl MessagesStreamEncoder {
                     // call into one empty-named `tool_use` block per delta.
                     self.close_block(frames);
                     self.ensure_block_open(frames, EncoderBlockKind::ToolUse);
+                    let mut content_block = serde_json::json!({
+                        "type": "tool_use", "id": id, "name": name, "input": {},
+                    });
+                    native_blocks::apply_extra(&mut content_block, provider_metadata);
                     frames.push(Self::ev(
                         "content_block_start",
                         serde_json::json!({
                             "type": "content_block_start",
                             "index": self.block_index,
-                            "content_block": { "type": "tool_use", "id": id, "name": name, "input": {} },
+                            "content_block": content_block,
                         }),
                     ));
                 }
@@ -3764,7 +3982,7 @@ impl MessagesStreamEncoder {
                 arguments,
                 server_name,
                 dynamic,
-                ..
+                provider_metadata,
             } => {
                 self.close_block(frames);
                 // Open with an empty input; the arguments stream as an
@@ -3775,9 +3993,13 @@ impl MessagesStreamEncoder {
                         "type": "mcp_tool_use",
                         "id": id, "name": name, "server_name": server, "input": {},
                     }),
-                    _ => serde_json::json!({
-                        "type": "server_tool_use", "id": id, "name": name, "input": {},
-                    }),
+                    _ => {
+                        let mut block = serde_json::json!({
+                            "type": "server_tool_use", "id": id, "name": name, "input": {},
+                        });
+                        native_blocks::apply_extra(&mut block, provider_metadata);
+                        block
+                    }
                 };
                 frames.push(Self::ev(
                     "content_block_start",
@@ -3803,23 +4025,32 @@ impl MessagesStreamEncoder {
                 ));
                 self.block_index += 1;
             }
-            // The matching result, rendered as a whole `mcp_tool_result` block.
+            // The matching result, rendered as a whole block: a native server tool
+            // result as itself, any other as `mcp_tool_result`.
             StreamPart::ServerToolResult {
-                call_id, output, ..
+                call_id,
+                output,
+                provider_metadata,
+                ..
             } => {
                 self.close_block(frames);
-                let (content, is_error) = server_tool_result_content(output);
+                let content_block =
+                    native_blocks::render_server_result(call_id, output, provider_metadata)
+                        .unwrap_or_else(|| {
+                            let (content, is_error) = server_tool_result_content(output);
+                            serde_json::json!({
+                                "type": "mcp_tool_result",
+                                "tool_use_id": call_id,
+                                "is_error": is_error,
+                                "content": content,
+                            })
+                        });
                 frames.push(Self::ev(
                     "content_block_start",
                     serde_json::json!({
                         "type": "content_block_start",
                         "index": self.block_index,
-                        "content_block": {
-                            "type": "mcp_tool_result",
-                            "tool_use_id": call_id,
-                            "is_error": is_error,
-                            "content": content,
-                        },
+                        "content_block": content_block,
                     }),
                 ));
                 frames.push(Self::ev(
@@ -3828,7 +4059,7 @@ impl MessagesStreamEncoder {
                 ));
                 self.block_index += 1;
             }
-            StreamPart::Source { source } => {
+            StreamPart::Source { source, .. } => {
                 self.pending_reasoning = None;
                 // Buffer a streamed citation as a `web_search_result` entry; all
                 // entries flush together as one collapsed `server_tool_use` ↔
@@ -3949,7 +4180,9 @@ impl StreamEncoder for MessagesStreamEncoder {
                 self.tool_tail.end(id, boundary)?;
                 None
             }
-            StreamPart::Usage { .. } | StreamPart::UsageUnavailable => {
+            StreamPart::Usage { .. }
+            | StreamPart::UsageUnavailable
+            | StreamPart::ResponseMetadata { .. } => {
                 self.encode_part(part, &mut frames);
                 return Ok(frames);
             }

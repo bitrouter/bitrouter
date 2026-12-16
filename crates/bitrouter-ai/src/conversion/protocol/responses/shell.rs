@@ -9,19 +9,17 @@
 //! not modeled: they are upstream semantics, not gateway semantics.
 //! <https://developers.openai.com/api/docs/guides/tools-shell>
 
+use super::native_items::NATIVE_ITEM;
 use super::{RESPONSES_LOCAL_SHELL_TOOL, render_responses_tool_output};
 use crate::conversion::error::{ModelError, Result};
 use crate::conversion::protocol::PROVIDER_ID_OPENAI;
 use crate::types::{
-    Content, ProviderMetadata, StreamPart, ToolCallBoundary, ToolResultOutput, provider_namespace,
-    set_provider_metadata,
+    Content, ProviderMetadata, ToolResultOutput, provider_namespace, set_provider_metadata,
 };
 use serde_json::{Map, Value};
 
 /// Canonical tool name of a `shell_call`; matches the declaration's type.
 pub(super) const SHELL_TOOL: &str = "shell";
-/// `provider_metadata["openai"]` key holding the residual native fields.
-const NATIVE_ITEM: &str = "item";
 
 /// Whether `kind` is a native shell item this module owns.
 pub(super) fn is_item(kind: &str) -> bool {
@@ -146,72 +144,6 @@ pub(super) fn has_client_call(output: &[Value]) -> bool {
     output
         .iter()
         .any(|item| item["type"] == "shell_call" && !hosted_in(item, output))
-}
-
-/// Stream parts for a completed `shell_call`: a whole server tool call when the
-/// provider ran it, otherwise a whole client call closed by its item boundary.
-pub(super) fn stream_call(call: Content, hosted: bool) -> Vec<StreamPart> {
-    let Content::ToolCall {
-        id,
-        name,
-        arguments,
-        provider_metadata,
-        ..
-    } = call
-    else {
-        return Vec::new();
-    };
-    if hosted {
-        return vec![StreamPart::ServerToolCall {
-            id,
-            name,
-            arguments,
-            server_name: None,
-            dynamic: false,
-            provider_metadata,
-        }];
-    }
-    let status = provider_namespace(&provider_metadata, PROVIDER_ID_OPENAI)
-        .and_then(|fields| fields.get(NATIVE_ITEM))
-        .and_then(|item| item.get("status"))
-        .and_then(Value::as_str)
-        .map(str::to_owned);
-    vec![
-        StreamPart::ToolCallDelta {
-            id: id.clone(),
-            name: Some(name),
-            arguments,
-            provider_metadata,
-        },
-        StreamPart::ToolCallEnd {
-            id,
-            boundary: ToolCallBoundary::ResponsesItem {
-                status,
-                terminal_only: false,
-            },
-        },
-    ]
-}
-
-/// Stream part for a completed `shell_call_output`, which the provider produced.
-pub(super) fn stream_output(output: Content) -> Option<StreamPart> {
-    let Content::ToolResult {
-        call_id,
-        tool_name,
-        output,
-        provider_metadata,
-        ..
-    } = output
-    else {
-        return None;
-    };
-    Some(StreamPart::ServerToolResult {
-        call_id,
-        tool_name,
-        output,
-        dynamic: false,
-        provider_metadata,
-    })
 }
 
 /// Whether canonical content or a stream part carries a native `shell_call`.

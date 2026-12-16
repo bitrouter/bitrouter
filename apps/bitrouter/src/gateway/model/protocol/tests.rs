@@ -7579,7 +7579,7 @@ fn responses_parse_response_marks_server_tools_provider_executed()
     // its code / container survive as the call input
     let ci_input: serde_json::Value = serde_json::from_str(calls[3].2).unwrap();
     assert_eq!(ci_input["code"], "print(1)");
-    assert_eq!(ci_input["containerId"], "cntr_1");
+    assert_eq!(ci_input["container_id"], "cntr_1");
     Ok(())
 }
 
@@ -7677,10 +7677,9 @@ fn responses_render_response_reproduces_server_tool_item()
     Ok(())
 }
 
-/// `image_generation_call` and `computer_call` output items are parsed as
-/// provider-executed tool calls (no echoed input, matching the AI SDK), and they
-/// round-trip: `render_response` reproduces each as its native `<name>_call`
-/// item keyed by `id`.
+/// An `image_generation_call` output item parses as a provider-executed call
+/// keyed by `id`, and a `computer_call` as a client call keyed by `call_id`;
+/// both round-trip: `render_response` reproduces each native item exactly.
 #[test]
 fn responses_parses_and_reproduces_image_and_computer_calls()
 -> crate::gateway::model::error::Result<()> {
@@ -7690,7 +7689,7 @@ fn responses_parses_and_reproduces_image_and_computer_calls()
         "status": "completed",
         "output": [
             { "type": "image_generation_call", "id": "ig_1", "result": "BASE64..." },
-            { "type": "computer_call", "id": "cu_1", "status": "completed" }
+            { "type": "computer_call", "id": "cu_1", "call_id": "call_cu", "status": "completed" }
         ]
     });
     let result = adapter.parse_response(body).unwrap();
@@ -7709,8 +7708,8 @@ fn responses_parses_and_reproduces_image_and_computer_calls()
         .collect();
     assert_eq!(
         calls,
-        vec![("image_generation", true, "{}"), ("computer", true, "{}"),],
-        "image_generation_call/computer_call parse as provider-executed server tools"
+        vec![("image_generation", true, "{}"), ("computer", false, "{}"),],
+        "image_generation_call is provider-executed; computer_call awaits the client"
     );
 
     // Live, not dead: each parsed call is consumed by the reproduction site,
@@ -7729,6 +7728,8 @@ fn responses_parses_and_reproduces_image_and_computer_calls()
         .find(|i| i["type"] == "computer_call")
         .expect("computer_call reproduced");
     assert_eq!(cu["id"], "cu_1");
+    assert_eq!(cu["call_id"], "call_cu");
+    assert_eq!(ig["result"], "BASE64...");
     assert!(
         output.iter().all(|i| i["type"] != "function_call"),
         "provider-executed calls must not render as function_call: {rendered}"
@@ -8721,14 +8722,19 @@ fn chat_completions_streams_and_reencodes_source() {
     let src = parts
         .iter()
         .find_map(|p| match p {
-            StreamPart::Source { source } => Some(source.clone()),
+            StreamPart::Source { source, .. } => Some(source.clone()),
             _ => None,
         })
         .expect("decoded a StreamPart::Source from delta.annotations");
 
     // Re-encode the decoded source: it reappears as a `delta.annotations` chunk.
     let mut encoder = adapter.stream_encoder("chatcmpl-1", "m");
-    let frames = encoder.encode(&StreamPart::Source { source: src }).unwrap();
+    let frames = encoder
+        .encode(&StreamPart::Source {
+            source: src,
+            provider_metadata: Default::default(),
+        })
+        .unwrap();
     let frame = frames
         .first()
         .expect("encoder emitted a frame for the source");
@@ -8767,7 +8773,7 @@ fn messages_streams_and_reencodes_source() -> crate::gateway::model::error::Resu
     let src = parts
         .iter()
         .find_map(|p| match p {
-            StreamPart::Source { source } => Some(source.clone()),
+            StreamPart::Source { source, .. } => Some(source.clone()),
             _ => None,
         })
         .expect("decoded a StreamPart::Source from a streamed web_search_tool_result");
@@ -8784,7 +8790,12 @@ fn messages_streams_and_reencodes_source() -> crate::gateway::model::error::Resu
     // terminal. The `Source` part alone emits no result block (it is buffered);
     // the terminal `Finish` triggers the flush.
     let mut encoder = adapter.stream_encoder("msg_1", "m");
-    let buffered = encoder.encode(&StreamPart::Source { source: src }).unwrap();
+    let buffered = encoder
+        .encode(&StreamPart::Source {
+            source: src,
+            provider_metadata: Default::default(),
+        })
+        .unwrap();
     assert!(
         !buffered.iter().any(|f| match f {
             SseFrame::Event { data, .. } => {
@@ -8869,7 +8880,7 @@ fn responses_streams_and_reencodes_annotation() {
     let src = parts
         .iter()
         .find_map(|p| match p {
-            StreamPart::Source { source } => Some(source.clone()),
+            StreamPart::Source { source, .. } => Some(source.clone()),
             _ => None,
         })
         .expect("decoded a StreamPart::Source from response.output_text.annotation.added");
@@ -8884,7 +8895,12 @@ fn responses_streams_and_reencodes_annotation() {
     // Re-encode the decoded source: it reappears as a
     // `response.output_text.annotation.added` event with the same citation.
     let mut encoder = adapter.stream_encoder("resp_1", "m");
-    let frames = encoder.encode(&StreamPart::Source { source: src }).unwrap();
+    let frames = encoder
+        .encode(&StreamPart::Source {
+            source: src,
+            provider_metadata: Default::default(),
+        })
+        .unwrap();
     let ann = frames
         .iter()
         .find_map(|f| match f {

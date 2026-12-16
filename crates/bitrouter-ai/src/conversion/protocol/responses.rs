@@ -17,6 +17,7 @@
 //!   argument deltas are not duplicated.
 
 mod extensions;
+mod native_items;
 mod shell;
 
 use crate::conversion::admission::{ReasoningReplay, ReportAdmission};
@@ -980,6 +981,7 @@ impl StreamingAssistantTurnCommitment {
             | StreamPart::Usage { .. }
             | StreamPart::UsageUnavailable
             | StreamPart::ResponseStarted { .. }
+            | StreamPart::ResponseMetadata { .. }
             | StreamPart::Finish { .. }
             | StreamPart::ResponseCompleted { .. } => {}
         }
@@ -1169,6 +1171,7 @@ mod assistant_turn_commitment_tests {
                 url: "https://example.test/evidence".into(),
                 title: Some("evidence".into()),
             },
+            provider_metadata: ProviderMetadata::new(),
         });
         assert_eq!(streamed.finish(), None);
     }
@@ -1459,6 +1462,13 @@ const RESPONSES_LOCAL_SHELL_TOOL: &str = "local_shell";
 /// reproduces the original item id (mirrors the AI SDK `itemId` key).
 /// <https://platform.openai.com/docs/api-reference/responses/object>
 const RESPONSES_ITEM_ID: &str = "itemId";
+
+/// `provider_metadata["openai"]` key and wire field naming the program that
+/// made a function or custom tool call.
+const CALLER: &str = "caller";
+/// `provider_metadata["openai"]` key holding the exact Responses annotation a
+/// canonical [`Source`] was lifted from.
+const NATIVE_ANNOTATION: &str = "responsesAnnotation";
 /// The discriminator the AI SDK stamps on an `mcp_call`'s lowered tool-result
 /// body (`{ type: 'call', serverLabel, name, arguments, output?, error? }`). The
 /// Responses encoder recognises it to recombine a dynamic `ToolCall` + its
@@ -1995,16 +2005,33 @@ fn parse_responses_annotations(
             }
             _ => continue,
         };
+        // The canonical source drops native identity (`file_id`, `container_id`,
+        // text offsets); keep the exact annotation for the same wire.
+        let mut provider_metadata = ProviderMetadata::new();
+        set_provider_metadata(
+            &mut provider_metadata,
+            PROVIDER_ID_OPENAI,
+            NATIVE_ANNOTATION,
+            ann.clone(),
+        );
         out.push(Content::Source {
             source,
-            provider_metadata: ProviderMetadata::new(),
+            provider_metadata,
         });
         *next_index += 1;
     }
     out
 }
 
-fn render_source_annotation(source: &Source) -> serde_json::Value {
+/// Render a canonical source as a Responses annotation, restoring the exact
+/// native annotation a Responses upstream produced.
+fn render_source_annotation(source: &Source, metadata: &ProviderMetadata) -> serde_json::Value {
+    if let Some(annotation) = provider_namespace(metadata, PROVIDER_ID_OPENAI)
+        .and_then(|fields| fields.get(NATIVE_ANNOTATION))
+        .filter(|annotation| annotation["type"].is_string())
+    {
+        return annotation.clone();
+    }
     match source {
         Source::Url { url, title, .. } => {
             let mut ann = serde_json::Map::new();
@@ -2032,6 +2059,12 @@ fn render_source_annotation(source: &Source) -> serde_json::Value {
 /// retain their namespace even when multiple scopes use the same tool name.
 fn client_tool_metadata(item: &serde_json::Value) -> ProviderMetadata {
     let mut metadata = ProviderMetadata::new();
+    // `caller` names the program that made a call; the client must echo it
+    // on the paired output so the provider resumes that program.
+    // <https://developers.openai.com/api/docs/guides/tools-programmatic-tool-calling>
+    if let Some(caller) = item.get("caller").filter(|caller| !caller.is_null()) {
+        set_provider_metadata(&mut metadata, PROVIDER_ID_OPENAI, CALLER, caller.clone());
+    }
     for key in ["namespace", "type"] {
         if let Some(value) = item.get(key).filter(|value| value.is_string()) {
             if key == "type"
@@ -2294,6 +2327,11 @@ fn client_call_item(
         provider_namespace(metadata, PROVIDER_ID_OPENAI).and_then(|fields| fields.get("namespace"))
     {
         item["namespace"] = namespace.clone();
+    }
+    if let Some(caller) =
+        provider_namespace(metadata, PROVIDER_ID_OPENAI).and_then(|fields| fields.get(CALLER))
+    {
+        item[CALLER] = caller.clone();
     }
     if custom
         && let Some(identity) =
@@ -2741,6 +2779,23 @@ fn parse_input(value: &serde_json::Value) -> Result<Vec<Message>> {
                             }],
                         });
                     }
+                    // Other native tool items replayed into the request: client
+                    // outputs are tool results, calls and hosted outputs are
+                    // assistant history. None is re-executed here.
+                    Some(kind) if native_items::is_item(kind) => {
+                        let content = native_items::parse(item).ok_or_else(|| {
+                            ModelError::invalid_request("invalid native tool item")
+                        })?;
+                        messages.push(Message {
+                            prefix: None,
+                            role: if native_items::is_assistant_item(kind) {
+                                Role::Assistant
+                            } else {
+                                Role::Tool
+                            },
+                            content: vec![content],
+                        });
+                    }
                     // Native shell items replayed into the request. A replayed
                     // `shell_call` is history, never re-executed here; both
                     // hosted and local calls re-render as native input items.
@@ -2852,6 +2907,7 @@ fn terminal_finish(response: &serde_json::Value) -> Option<FinishReason> {
                         Some("function_call" | "custom_tool_call")
                     ) || is_client_video_call(item)
                 }) || shell::has_client_call(items)
+                    || native_items::has_client_call(items)
             });
             Some(if has_call {
                 FinishReason::ToolCalls
@@ -3033,6 +3089,16 @@ fn ingress_admission(
             }
             Some(kind) if shell::is_item(kind) => {
                 if shell::parse(value, false).is_none() {
+                    report.push_ingress(
+                        &ApiProtocol::Responses,
+                        ConversionLocation::InputItem { item },
+                        ConversionReason::UnclassifiedInputItem,
+                        ConversionEffect::TaskSemantics,
+                    );
+                }
+            }
+            Some(kind) if native_items::is_item(kind) => {
+                if native_items::parse(value).is_none() {
                     report.push_ingress(
                         &ApiProtocol::Responses,
                         ConversionLocation::InputItem { item },
@@ -3249,6 +3315,7 @@ impl InboundAdapter for ResponsesAdapter {
         request_id: &str,
     ) -> Result<serde_json::Value> {
         crate::conversion::protocol::reject_google_continuity(result, &ApiProtocol::Responses)?;
+        crate::conversion::protocol::reject_messages_native_output(result)?;
         let output = render_output_items(result)?;
         let response_id = encode_gateway_continuation_id(request_id)?;
         let (status, incomplete_reason) = terminal_fields(result.finish_reason.as_ref());
@@ -3592,69 +3659,19 @@ impl OutboundAdapter for ResponsesAdapter {
                         }
                         content.push(search_content(item)?);
                     }
-                    // OpenAI Responses built-in (server-side) tools surface as their
-                    // own output-item types rather than `function_call`. The SDK
-                    // exposes each as a provider-executed tool call keyed by item
-                    // `id`, with a synthetic tool name and the call's distinguishing
-                    // input, matching the AI SDK reference mapping. These must be
-                    // marked `provider_executed` so they are not re-sent as client
-                    // `function_call` items on a later turn. `image_generation_call`
-                    // and `computer_call` join the no-echoed-input group: the AI SDK
-                    // emits an empty input for both (`'{}'` and `''` respectively)
-                    // and surfaces their payload only via a *separate* tool-result
-                    // (the generated image / the computer-use status). The flat
-                    // `ToolCall` cannot carry that result, so — exactly as for
-                    // `web_search_call`/`file_search_call` — only the call itself is
-                    // modeled here; it round-trips via `render_output_items`, which
-                    // re-emits `<name>_call` keyed by `id`.
-                    // <https://github.com/vercel/ai/blob/8e650ab809ac47de5d16f26bf544a9a73b0d39a3/packages/openai/src/responses/openai-responses-language-model.ts>
-                    Some(
-                        server_tool @ ("web_search_call"
-                        | "file_search_call"
-                        | "image_generation_call"
-                        | "computer_call"),
-                    ) => {
-                        content.push(Content::ToolCall {
-                            id: item
-                                .get("id")
-                                .and_then(|i| i.as_str())
-                                .unwrap_or_default()
-                                .to_string(),
-                            name: server_tool.trim_end_matches("_call").to_string(),
-                            // The Responses API does not echo these tools' query
-                            // arguments on the output item, so the SDK reference
-                            // emits an empty input object.
-                            arguments: "{}".to_string(),
-                            provider_executed: true,
-                            // OpenAI's built-in server tools are not runtime MCP tools.
-                            dynamic: false,
-                            provider_metadata: ProviderMetadata::new(),
-                        });
-                    }
-                    Some("code_interpreter_call") => {
-                        // `code_interpreter_call` does carry its `code` and
-                        // `container_id`; preserve them as the call input (matching
-                        // the AI SDK `{ code, containerId }` shape).
-                        let mut input = serde_json::Map::new();
-                        if let Some(code) = item.get("code").and_then(|c| c.as_str()) {
-                            input.insert("code".into(), code.into());
-                        }
-                        if let Some(container) = item.get("container_id").and_then(|c| c.as_str()) {
-                            input.insert("containerId".into(), container.into());
-                        }
-                        content.push(Content::ToolCall {
-                            id: item
-                                .get("id")
-                                .and_then(|i| i.as_str())
-                                .unwrap_or_default()
-                                .to_string(),
-                            name: "code_interpreter".to_string(),
-                            arguments: serde_json::Value::Object(input).to_string(),
-                            provider_executed: true,
-                            // `code_interpreter` is a built-in server tool, not MCP.
-                            dynamic: false,
-                            provider_metadata: ProviderMetadata::new(),
-                        });
+                    // Native tool items (`computer_call`, `apply_patch_call`,
+                    // `program` / `program_output` and the hosted `web_search_call`,
+                    // `file_search_call`, `image_generation_call` and
+                    // `code_interpreter_call`) keep every native field, so the
+                    // same wire re-renders them exactly. Client calls are keyed by
+                    // `call_id` and await the client; hosted calls report work the
+                    // provider already did.
+                    Some(kind) if native_items::is_item(kind) => {
+                        content.push(
+                            native_items::parse(item).ok_or_else(|| {
+                                invalid_responses_tool("invalid native tool item")
+                            })?,
+                        );
                     }
                     // OpenAI Responses `mcp_approval_request {id, server_label, name,
                     // arguments, approval_request_id?}` — a provider-executed MCP tool
@@ -4033,9 +4050,9 @@ fn render_message_items(m: &Message, replay: &ReasoningReplay) -> Result<Vec<ser
             continue;
         }
         let item_start = items.len();
-        // Native shell items replay as themselves, hosted calls included, so a
-        // replayed `shell_call_output` is never orphaned from its call.
-        if let Some(item) = shell::render_input(c)? {
+        // Native shell and other native tool items replay as themselves, hosted
+        // calls included, so a replayed output is never orphaned from its call.
+        if let Some(item) = shell::render_input(c)?.or(native_items::render_input(c)?) {
             if !text_parts.is_empty() {
                 items.push(serde_json::json!({"type":"message","role":role_str(m.role),
                     "content":std::mem::take(&mut text_parts)}));
@@ -4238,6 +4255,11 @@ fn render_message_items(m: &Message, replay: &ReasoningReplay) -> Result<Vec<ser
                         "call_id": call_id,
                         "output": output_value,
                     });
+                    if let Some(caller) = provider_namespace(provider_metadata, PROVIDER_ID_OPENAI)
+                        .and_then(|fields| fields.get(CALLER))
+                    {
+                        item[CALLER] = caller.clone();
+                    }
                     if item["type"] == "custom_tool_call_output" {
                         if let Some(fields) =
                             provider_namespace(provider_metadata, PROVIDER_ID_OPENAI)
@@ -4545,13 +4567,19 @@ fn flush_output_text(
 }
 
 /// Render a canonical result into Responses `output` items.
+/// Re-render canonical content recorded from a native shell or other native
+/// tool item; `None` for any other content.
+fn render_native_item(content: &Content) -> Result<Option<serde_json::Value>> {
+    Ok(shell::render(content)?.or(native_items::render(content)?))
+}
+
 fn render_output_items(result: &GenerateResult) -> Result<Vec<serde_json::Value>> {
     video::validate_content_family(&result.content)?;
     let mut items = Vec::new();
     let mut text = String::new();
     let mut annotations = Vec::new();
     for c in &result.content {
-        if let Some(item) = shell::render(c)? {
+        if let Some(item) = render_native_item(c)? {
             flush_output_text(&mut items, &mut text, &mut annotations);
             items.push(item);
             continue;
@@ -4586,7 +4614,28 @@ fn render_output_items(result: &GenerateResult) -> Result<Vec<serde_json::Value>
                         .map_err(|_| video::invalid("cannot serialize native video output"))?,
                 );
             }
-            Content::Source { source, .. } => annotations.push(render_source_annotation(source)),
+            Content::Source {
+                source,
+                provider_metadata,
+            } => {
+                let annotation = render_source_annotation(source, provider_metadata);
+                // A citation that follows a phased message item annotates that
+                // item, which was already rendered whole.
+                match items.last_mut() {
+                    Some(item)
+                        if text.is_empty()
+                            && item["type"] == "message"
+                            && item.get("phase").is_some() =>
+                    {
+                        let part = &mut item["content"][0];
+                        match part["annotations"].as_array_mut() {
+                            Some(existing) => existing.push(annotation),
+                            None => part["annotations"] = serde_json::json!([annotation]),
+                        }
+                    }
+                    _ => annotations.push(annotation),
+                }
+            }
             Content::Reasoning {
                 text: reasoning,
                 native,
@@ -5038,7 +5087,7 @@ impl ResponsesStreamDecoder {
             .flat_map(|call| {
                 let hosted =
                     matches!(&call, Content::ToolCall { id, .. } if answered == Some(id.as_str()));
-                shell::stream_call(call, hosted)
+                native_items::stream_call(call, hosted)
             })
             .collect()
     }
@@ -5554,8 +5603,15 @@ impl StreamDecoder for ResponsesStreamDecoder {
                 if let Some(annotation) = json.get("annotation") {
                     let arr = serde_json::Value::Array(vec![annotation.clone()]);
                     for content in parse_responses_annotations(Some(&arr), &mut self.source_index) {
-                        if let Content::Source { source, .. } = content {
-                            parts.push(StreamPart::Source { source });
+                        if let Content::Source {
+                            source,
+                            provider_metadata,
+                        } = content
+                        {
+                            parts.push(StreamPart::Source {
+                                source,
+                                provider_metadata,
+                            });
                         }
                     }
                 }
@@ -5658,16 +5714,23 @@ impl StreamDecoder for ResponsesStreamDecoder {
                             let call = shell::parse(item, declared.unwrap_or(false))
                                 .ok_or_else(|| invalid_responses_tool("invalid shell call item"))?;
                             match declared {
-                                Some(hosted) => parts.extend(shell::stream_call(call, hosted)),
+                                Some(hosted) => {
+                                    parts.extend(native_items::stream_call(call, hosted))
+                                }
                                 None => self.pending_shell_calls.push(call),
                             }
                         }
+                        kind if native_items::is_item(kind) => {
+                            parts.extend(native_items::stream_parts(item).ok_or_else(|| {
+                                invalid_responses_tool("invalid native tool item")
+                            })?);
+                        }
                         "shell_call_output" => {
                             let output = shell::parse(item, false)
-                                .and_then(shell::stream_output)
+                                .and_then(native_items::stream_output)
                                 .ok_or_else(|| {
-                                invalid_responses_tool("invalid shell call output item")
-                            })?;
+                                    invalid_responses_tool("invalid shell call output item")
+                                })?;
                             parts.push(output);
                         }
                         "tool_search_output" => {
@@ -6113,6 +6176,8 @@ struct ItemState {
     /// final envelope carries the full body, matching the
     /// non-streaming Responses object.
     accumulated_text: String,
+    /// Annotations emitted for this item, repeated in its final snapshot.
+    annotations: Vec<serde_json::Value>,
 }
 
 struct ReasoningItemState {
@@ -6427,6 +6492,7 @@ impl ResponsesStreamEncoder {
             item_id,
             output_index,
             accumulated_text: String::new(),
+            annotations: Vec::new(),
         });
         Ok(())
     }
@@ -6442,6 +6508,10 @@ impl ResponsesStreamEncoder {
             return;
         };
         let final_text = state.accumulated_text;
+        let mut part = serde_json::json!({ "type": "output_text", "text": final_text });
+        if !state.annotations.is_empty() {
+            part["annotations"] = state.annotations.into();
+        }
         if complete {
             frames.push(self.ev(
                 "response.output_text.done",
@@ -6458,7 +6528,7 @@ impl ResponsesStreamEncoder {
                     "item_id": state.item_id,
                     "output_index": state.output_index,
                     "content_index": 0,
-                    "part": { "type": "output_text", "text": final_text },
+                    "part": part.clone(),
                 }),
             ));
         }
@@ -6466,7 +6536,7 @@ impl ResponsesStreamEncoder {
             "type": "message",
             "id": state.item_id,
             "role": "assistant",
-            "content": [{ "type": "output_text", "text": final_text }],
+            "content": [part],
             "status": if complete { "completed" } else { "incomplete" },
         });
         if complete {
@@ -6545,9 +6615,10 @@ impl ResponsesStreamEncoder {
         Ok(())
     }
 
-    /// Open a client `shell_call`. Its whole `action` arrives with the opening
-    /// delta, so the complete native item is rendered once, here.
-    fn open_shell_call(
+    /// Open a native client call (`shell_call`, `computer_call`,
+    /// `apply_patch_call`). Its whole payload arrives with the opening delta, so
+    /// the complete native item is rendered once, here.
+    fn open_native_call(
         &mut self,
         frames: &mut Vec<SseFrame>,
         call_id: &str,
@@ -6555,7 +6626,7 @@ impl ResponsesStreamEncoder {
         arguments: &str,
         metadata: &ProviderMetadata,
     ) -> Result<()> {
-        let item = shell::render(&Content::ToolCall {
+        let item = render_native_item(&Content::ToolCall {
             id: call_id.to_owned(),
             name: name.to_owned(),
             arguments: arguments.to_owned(),
@@ -6563,7 +6634,7 @@ impl ResponsesStreamEncoder {
             dynamic: false,
             provider_metadata: metadata.clone(),
         })?
-        .ok_or_else(|| invalid_responses_tool("invalid shell call"))?;
+        .ok_or_else(|| invalid_responses_tool("invalid native client call"))?;
         extensions::record_output_id(&mut self.output_ids, &item)?;
         self.close_reasoning_item(frames);
         self.close_text_item(frames);
@@ -6797,6 +6868,7 @@ impl ResponsesStreamEncoder {
 impl StreamEncoder for ResponsesStreamEncoder {
     fn encode(&mut self, part: &StreamPart) -> Result<Vec<SseFrame>> {
         crate::conversion::protocol::reject_google_continuity_part(part, &ApiProtocol::Responses)?;
+        crate::conversion::protocol::reject_messages_native_part(part)?;
         self.video_items.observe_family(part);
         let mut frames = Vec::new();
         self.ensure_created(&mut frames)?;
@@ -6951,8 +7023,10 @@ impl StreamEncoder for ResponsesStreamEncoder {
                             usage: None,
                         });
                     }
-                    if shell::is_call(provider_metadata) {
-                        self.open_shell_call(&mut frames, id, name, arguments, provider_metadata)?;
+                    if shell::is_call(provider_metadata)
+                        || native_items::is_client_call(provider_metadata)
+                    {
+                        self.open_native_call(&mut frames, id, name, arguments, provider_metadata)?;
                         return Ok(frames);
                     }
                     self.open_tool_item(&mut frames, id, name, arguments, provider_metadata)?;
@@ -7013,9 +7087,12 @@ impl StreamEncoder for ResponsesStreamEncoder {
                 provider_metadata,
                 dynamic,
             } => {
-                // A hosted `shell_call` re-emits its native item.
-                if shell::is_call(provider_metadata) {
-                    let item = shell::render(&Content::ToolCall {
+                // A hosted `shell_call` or other hosted native call re-emits its
+                // native item.
+                if shell::is_call(provider_metadata)
+                    || native_items::kind(provider_metadata).is_some()
+                {
+                    let item = render_native_item(&Content::ToolCall {
                         id: id.clone(),
                         name: name.clone(),
                         arguments: arguments.clone(),
@@ -7023,7 +7100,7 @@ impl StreamEncoder for ResponsesStreamEncoder {
                         dynamic: *dynamic,
                         provider_metadata: provider_metadata.clone(),
                     })?
-                    .ok_or_else(|| invalid_responses_tool("invalid shell call"))?;
+                    .ok_or_else(|| invalid_responses_tool("invalid native call"))?;
                     self.emit_whole_item(&mut frames, item)?;
                     return Ok(frames);
                 }
@@ -7062,16 +7139,19 @@ impl StreamEncoder for ResponsesStreamEncoder {
                 tool_name,
                 dynamic,
             } => {
-                // A hosted `shell_call_output` re-emits its native item.
-                if shell::kind(provider_metadata).is_some() {
-                    let item = shell::render(&Content::ToolResult {
+                // A hosted `shell_call_output` or other native output re-emits
+                // its native item.
+                if shell::kind(provider_metadata).is_some()
+                    || native_items::kind(provider_metadata).is_some()
+                {
+                    let item = render_native_item(&Content::ToolResult {
                         call_id: call_id.clone(),
                         tool_name: tool_name.clone(),
                         output: output.clone(),
                         dynamic: *dynamic,
                         provider_metadata: provider_metadata.clone(),
                     })?
-                    .ok_or_else(|| invalid_responses_tool("invalid shell call output"))?;
+                    .ok_or_else(|| invalid_responses_tool("invalid native output"))?;
                     self.emit_whole_item(&mut frames, item)?;
                     return Ok(frames);
                 }
@@ -7131,7 +7211,10 @@ impl StreamEncoder for ResponsesStreamEncoder {
                 ));
                 self.output_items.insert(output_index, item);
             }
-            StreamPart::Source { source } => {
+            StreamPart::Source {
+                source,
+                provider_metadata,
+            } => {
                 // A citation is a `response.output_text.annotation.added` event
                 // that mutates an `output_text` item. Ensure a text item is open
                 // (a cross-protocol source may arrive before any text delta), so
@@ -7140,11 +7223,12 @@ impl StreamEncoder for ResponsesStreamEncoder {
                 // the non-streaming `render_responses_annotations`.
                 // <https://platform.openai.com/docs/api-reference/responses-streaming/response/output_text/annotation_added>
                 self.open_text_item(&mut frames)?;
-                if let Some(state) = self.text_item.as_ref() {
+                if let Some(state) = self.text_item.as_mut() {
                     let (item_id, output_index) = (state.item_id.clone(), state.output_index);
+                    let annotation = render_source_annotation(source, provider_metadata);
+                    state.annotations.push(annotation.clone());
                     let annotation_index = self.annotation_index;
                     self.annotation_index += 1;
-                    let annotation = render_source_annotation(source);
                     frames.push(self.ev(
                         "response.output_text.annotation.added",
                         serde_json::json!({
@@ -7170,6 +7254,9 @@ impl StreamEncoder for ResponsesStreamEncoder {
                 // Provider response identity is request-local continuation
                 // metadata. The public lifecycle remains on the gateway id.
             }
+            // Response-level provider data of another wire (an Anthropic
+            // container) has no Responses field.
+            StreamPart::ResponseMetadata { .. } => {}
             StreamPart::Finish { reason } => {
                 self.video_items.require_closed()?;
                 // A bare `Finish` (e.g. inbound was Chat Completions / Messages /

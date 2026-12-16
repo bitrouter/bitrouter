@@ -975,8 +975,11 @@ fn history_refusal(
     use ConversionReason as Reason;
     if *protocol == ApiProtocol::Responses
         && matches!(content, Content::ToolCall { provider_metadata, .. } | Content::ToolResult { provider_metadata, .. }
-            if crate::conversion::protocol::responses::server_search_metadata(provider_metadata))
+            if crate::conversion::protocol::responses::server_search_metadata(provider_metadata)
+                || crate::conversion::protocol::responses_native_tool(provider_metadata))
     {
+        // Native items replay as themselves on their own wire, hosted calls
+        // included.
         return None;
     }
     if matches!(content, Content::ToolAddition { .. }) {
@@ -992,14 +995,32 @@ fn history_refusal(
         }
         | Content::ToolResult {
             provider_metadata, ..
-        } => provider_namespace(provider_metadata, "openai")
-            .and_then(|fields| fields.get("type"))
-            .and_then(serde_json::Value::as_str)
-            .is_some_and(crate::conversion::protocol::responses_native_tool_kind),
+        } => crate::conversion::protocol::responses_native_tool(provider_metadata),
         _ => false,
     };
     if special_client && *protocol != ApiProtocol::Responses {
         return Some((Reason::HistoryContentUnrepresentable, TaskSemantics));
+    }
+    if let Content::ToolCall {
+        provider_metadata, ..
+    }
+    | Content::ToolResult {
+        provider_metadata, ..
+    } = content
+        && crate::conversion::protocol::messages::native_blocks::messages_native(provider_metadata)
+    {
+        if *protocol != ApiProtocol::Messages {
+            return Some((Reason::HistoryContentUnrepresentable, TaskSemantics));
+        }
+        // A server tool result belongs to the assistant turn of its call.
+        if crate::conversion::protocol::messages::native_blocks::server_result_kind(
+            provider_metadata,
+        )
+        .is_some()
+        {
+            return (role == Role::Tool)
+                .then_some((Reason::HistoryContentUnrepresentable, TaskSemantics));
+        }
     }
     if let Content::ToolCall { arguments, .. } = content
         && matches!(protocol, ApiProtocol::Messages)
