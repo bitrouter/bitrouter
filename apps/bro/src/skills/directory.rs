@@ -1,6 +1,6 @@
 //! Direct file operations in a selected local skill directory.
+use super::{discovery, files, format};
 use anyhow::{Context, Result, ensure};
-use bitrouter_skills as format;
 use serde::Serialize;
 use std::path::PathBuf;
 
@@ -38,18 +38,19 @@ impl ScopeArgs {
             if !root.try_exists()? {
                 continue;
             }
-            for found in format::discover_bounded(&root)? {
+            for found in discovery::discover_bounded(&root)? {
                 let directory = found.dir.canonicalize()?;
                 if !seen.insert(directory.clone()) {
                     continue;
                 }
+                let problem = found.problem();
                 rows.push(Row {
                     name: found.name(),
                     description: found.description().into(),
                     directory_id: Some(super::directory_id(&directory)),
                     directory,
-                    valid: found.problem().is_none(),
-                    problem: found.problem(),
+                    valid: problem.is_none(),
+                    problem,
                 });
             }
         }
@@ -106,8 +107,8 @@ pub struct FileReport {
     pub content: String,
 }
 pub fn read(row: &Row, reference: &str) -> Result<FileReport> {
-    let path = row.directory.join(bitrouter_skills::relative(reference)?);
-    let bytes = bitrouter_skills::read_regular(&row.directory, &path, 256 * 1024)?;
+    let path = row.directory.join(files::relative(reference)?);
+    let bytes = files::read_regular(&row.directory, &path, 256 * 1024)?;
     Ok(FileReport {
         operation: "read",
         directory: row.directory.clone(),
@@ -117,7 +118,7 @@ pub fn read(row: &Row, reference: &str) -> Result<FileReport> {
 }
 pub fn write(row: &Row, reference: &str, content: &str) -> Result<WriteReport> {
     ensure!(content.len() <= 256 * 1024, "skill file exceeds 256 KiB");
-    let relative = bitrouter_skills::relative(reference)?;
+    let relative = files::relative(reference)?;
     let path = row.directory.join(relative);
     let parent = path.parent().context("skill file parent")?;
     ensure!(

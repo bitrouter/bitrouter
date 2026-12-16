@@ -31,6 +31,8 @@ Use `bitrouter policy` for routing-policy source and publication. Use `bitrouter
 
 OSS has no `cloud` or root `login`/`logout`/`whoami`/`api` commands, no hosted `providers login/logout bitrouter` aliases, and no `init --cloud-login`/`init --api-key` or interactive Cloud sign-in step. General upstream-provider login/logout and gateway-local policy, requests, keys and tenancy commands remain. Do not invent a downstream replacement command.
 
+Only custom hosts can register [native request checks](references/request-checks.md). The official binary does not ship a regex checker.
+
 ## Call a gateway API
 
 Set `BITROUTER_ENDPOINT` and `BITROUTER_API_KEY` for the selected gateway. For hosted inference use `https://api.bitrouter.ai/v1` and a Console API key. The endpoint defaults to `http://127.0.0.1:4356`; an unavailable target fails without starting a daemon or falling back. Calls require no local gateway config or saved account credentials and do not read them.
@@ -62,6 +64,8 @@ Replace `provider/model` with a model shown by `bitrouter models`. Use the IDs r
 Create a child with `bro agent create PARENT_UUID CHILD_UUID`. Choose the child UUID once and reuse it on retry. Queue a turn with `bro agent delegate PARENT_UUID CHILD_UUID --request-id KEY 'task'`. Use the returned turn ID with `bro agent wake PARENT_UUID CHILD_UUID TURN_ID`, `bro agent wait PARENT_UUID CHILD_UUID TURN_ID` or `bro agent cancel PARENT_UUID CHILD_UUID TURN_ID`. Wake runs the local worker in the foreground. Child turns use the parent's workspace permissions and the ordinary workspace admission fence.
 
 For model-directed delegation, create a thread with `bro thread create --managed` or run `bro task run PROMPT --managed`. Each `spawn_agent` call assigns a fresh read-only child to the current workspace. Calls in one batch run concurrently. The parent receives each conclusion through its tool call. The root checkpoint retains child histories, including gateway receipts. A tree admits 32 agents including the root, four levels of children, four concurrent model requests and 128 model attempts per turn.
+
+Inspect [local Agent Skills](references/cli.md#local-agent-skills) with `bro skills list`. Select a skill with `--skill NAME` on `bro task run` or `bro thread create`. The thread retains the selected text even if the file later changes.
 
 ## Prompt an ACP adapter
 

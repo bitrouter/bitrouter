@@ -3,6 +3,7 @@ import { rustChecks } from "./crates";
 import { env, setOutput, tasks } from "./process";
 
 const crossProduct = new Set([
+  "specs/behavior/bro/skill-names.json",
   "apps/bro/Cargo.toml",
   ...["main", "gateway", "runner", "tree", "acp", "acp/serve"].map(
     (s) => "apps/bro/src/" + s + ".rs",
@@ -38,14 +39,11 @@ export function selection(paths: string[] | null) {
       gateway = registry = true;
     } else if (/^(?:dist\/)?registry\//.test(path)) registry = true;
     else if (path.startsWith("specs/protocol/")) shared = true;
+    else if (crossProduct.has(path) || path.startsWith("apps/bro/src/acp/serve/"))
+      bro = gateway = true;
     else if (path.startsWith("specs/behavior/bro/")) bro = true;
     else if (path.startsWith("specs/behavior/")) gateway = true;
     else if (path.startsWith("specs/") || rootDocs.has(path)) continue;
-    else if (
-      crossProduct.has(path) ||
-      path.startsWith("apps/bro/src/acp/serve/")
-    )
-      bro = gateway = true;
     else if (path.startsWith("apps/bro/")) bro = true;
     else if (
       /^(?:helpers\/behavior-upstream|apps\/bitrouter|templates)\//.test(path)

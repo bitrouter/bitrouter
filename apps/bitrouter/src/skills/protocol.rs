@@ -1,6 +1,5 @@
 //! Application validation and namespace policy for MCP skills.
 //! MCP wire records live in `crate::skills::wire`.
-//! Skill-name validation uses the shared `bitrouter-skills` format.
 //!
 //! The gateway prefixes skill URIs with the member label without changing
 //! frontmatter or content digests. Direct routes retain upstream URI schemes.
@@ -118,7 +117,18 @@ pub fn strip_label(label: &str, uri: &str) -> Option<String> {
 
 /// Shared Agent Skills name grammar: Unicode characters, not UTF-8 bytes.
 #[cfg(any(feature = "mcp", test))]
-use bitrouter_skills::valid_agent_skill_name;
+fn valid_agent_skill_name(name: &str) -> bool {
+    (1..=64).contains(&name.chars().count())
+        && name.chars().all(|c| {
+            c == '-'
+                || (c.is_alphanumeric()
+                    && !c.is_uppercase()
+                    && c.to_lowercase().eq(std::iter::once(c)))
+        })
+        && !name.starts_with('-')
+        && !name.ends_with('-')
+        && !name.contains("--")
+}
 
 /// Validate absolute URI/IRI syntax without interpreting its scheme or
 /// resolving an authority. Syntax alone does not identify or activate a skill.
@@ -449,14 +459,18 @@ mod tests {
     }
 
     #[test]
-    fn unicode_names_use_character_limits_and_keep_encoded_uri_identity()
-    -> Result<(), Box<dyn std::error::Error>> {
-        for name in ["审阅", "révision-٢", &"é".repeat(64)] {
-            assert!(valid_agent_skill_name(name));
+    fn agent_skill_name_grammar() -> Result<(), Box<dyn std::error::Error>> {
+        let cases: Vec<(String, bool)> = serde_json::from_str(include_str!(
+            "../../../../specs/behavior/bro/skill-names.json"
+        ))?;
+        for (name, valid) in cases {
+            assert_eq!(valid_agent_skill_name(&name), valid, "{name:?}");
         }
-        for name in ["É", "ǅ", "𝐀", "review--check", "审阅-😀", &"é".repeat(65)] {
-            assert!(!valid_agent_skill_name(name));
-        }
+        Ok(())
+    }
+
+    #[test]
+    fn unicode_names_keep_encoded_uri_identity() -> Result<(), Box<dyn std::error::Error>> {
         let uri = "skill://%E5%AE%A1%E9%98%85/SKILL.md";
         let skill: SkillEntry = serde_json::from_value(serde_json::json!({
             "uri":uri,"frontmatter":{"name":"审阅","description":"unicode workflow","custom":"unchanged"},

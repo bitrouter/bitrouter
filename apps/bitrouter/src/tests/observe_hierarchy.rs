@@ -194,7 +194,7 @@ async fn e2e_otel_native_server_span_parents_chat_under_a_hostile_log_filter() {
         .mount(&otlp_collector)
         .await;
 
-    // ── minimal config with OTel wired, auth + policy + guardrails off.
+    // ── minimal config with OTel wired, auth + policy off.
     //    Metric export is off (nested `otel:` block — the only form that
     //    carries the knob) so the collector receives only trace bodies. ──
     let otlp_traces = format!("{}/v1/traces", otlp_collector.uri());

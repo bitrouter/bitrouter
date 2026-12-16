@@ -108,9 +108,7 @@ static NEXT_DELIVERY_ATTEMPT_ID: AtomicU64 = AtomicU64::new(1);
 /// `Arc<T>` keyed by `T`'s `TypeId`, so cloning the map is a handful of
 /// refcount bumps — cheap enough to copy from the [`PipelineContext`] into the
 /// per-stream [`StreamContext`]. This is the typed counterpart to the JSON
-/// `metadata` channel: it carries an *already-built* per-request value (e.g. a
-/// compiled guardrail rule set) that a request hook resolves and a later
-/// stream observer reads without re-parsing.
+/// `metadata` channel. A stream observer can reuse a value prepared by a request hook.
 #[derive(Clone, Default)]
 struct Extensions(http::Extensions);
 
@@ -807,8 +805,7 @@ impl PipelineContext {
             terminal_assistant_turn_commitment: None,
             response_id: None,
             events: EventBus::new(),
-            // Refcount-bump copy: a value a pre-request hook deposited (e.g. the
-            // resolved guardrail rule set) rides along into the stream stage.
+            // Share request-local values with stream observers.
             extensions: self.extensions.clone(),
         }
     }

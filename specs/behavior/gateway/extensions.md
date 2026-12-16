@@ -1,9 +1,8 @@
 # Compiled extensions and request checks
 
-Serialized router
-and checker configuration belongs to the
-[configuration spec](../../protocol/configuration/README.md); operator setup and
-custom-host registration are in the [request-check guide](../../../skills/bitrouter/references/guardrails.md).
+The [configuration spec](../../protocol/configuration/README.md) defines router and
+checker configuration. The [request-check guide](../../../skills/bitrouter/references/request-checks.md)
+covers operator setup and custom-host registration.
 
 ## Author and host ownership
 
@@ -18,10 +17,11 @@ not contain custom registrations.
 Use `bitrouter::host::serve_with_extensions` to share foreground service startup,
 control endpoints, configuration baseline, reload and shutdown. Use
 `assemble::build_app_with_extensions` when the embedding host owns its own
-lifecycle. The [runnable custom host](../../../apps/bitrouter/examples/native_regex_checker.rs)
-and [regex checker implementation](../../../extensions/regex-checker/matcher/src/lib.rs) show the current
-API. A configured ID/revision must match a registration even if unbound; valid
-unconfigured registrations remain inactive and produce a sorted diagnostic.
+lifecycle. The [independent host test](../../../apps/bitrouter/tests/embedding.rs)
+and [HTTP regressions](../../../apps/bitrouter/src/tests/request_checks.rs)
+show how a host binds callbacks to routers. Each configured ID and revision
+must match a registration even if unbound. Valid unconfigured registrations
+remain inactive and produce a sorted diagnostic.
 Duplicate or invalid registration poisons activation even if its immediate error
 is ignored.
 
@@ -31,6 +31,16 @@ startup-bound code/rules or bindings requires its explicit restart. An official
 CLI restart must not replace a custom executable and silently lose its
 registrations. Global pipeline and output-hook assembly are private application
 implementation details; the public registration API supports input-only checks.
+
+## Migrating custom hosts
+
+The optional `guardrails` Cargo feature, bundled regex matcher and example host
+have been retired. Remove the feature from builds. Supply a host-owned callback
+for each configured checker and update the revision in code and configuration
+together. Deploy both changes in one restart. Roll back the host and its
+configuration together. The gateway continues to reject the retired
+`plugins.bitrouter-guardrails` key and fails activation for missing callbacks.
+Existing hosts using the generic API need no configuration change.
 
 ## Request entry and checking
 

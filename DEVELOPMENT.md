@@ -8,14 +8,12 @@ credential for local and hosted gateways.
 
 | Component | Responsibility |
 | --- | --- |
-| `apps/bitrouter` | `bitrouter` executable, native API client commands, service configuration, gateway, server-side MCP, tenant storage, telemetry and operator CLI |
-| `apps/bro` | `bro` executable, local harness, external ACP adapters and local data |
+| `apps/bitrouter` | `bitrouter` executable, native API client commands, service configuration, gateway, native request-check registration, server-side MCP and Skills relay, tenant storage, telemetry and operator CLI |
+| `apps/bro` | `bro` executable, local harness, local Agent Skills, external ACP adapters and local data |
 | `crates/bitrouter-ai` | Shared model and native wire types, BitRouter service contracts, and optional protocol conversion |
 | `crates/bitrouter-sdk` | HTTP/SSE clients for inference, control, tenancy and Eval |
 | `crates/bitrouter-registry` | Registry types and source-bound catalog handling |
-| `extensions/regex-checker` | Separately selectable request-check implementation |
 | `crates/bitrouter-update` | Product-owned release updates |
-| `helpers/bitrouter-skills` | Shared Agent Skills frontmatter and bounded inspection used by gateway MCP and local BRO |
 | `helpers/behavior-upstream` | Scripted upstream for cross-client behavior tests |
 | `helpers/dist-helper` | Contributor registry, schema and distribution tools |
 | `apps/bitrouter/tests/fixtures/sdk_consumer` | Independent SDK consumer for packaged gateway acceptance |
@@ -24,11 +22,16 @@ credential for local and hosted gateways.
 
 ## Rust package boundaries
 
-Keep the gateway and BRO as the primary products. Splitting application
-modules into crates adds CI and release coordination and invites downstream
-code to depend on internal implementation details. Follow the
-[Cargo package policy](specs/repository/README.md#cargo-packages) before
-proposing any exception.
+Keep the gateway and BRO as the primary products. The crates.io inventory
+covers both applications and the four published libraries. Publishing another
+package adds release coordination and a downstream compatibility commitment.
+Follow the [Cargo package policy](specs/repository/README.md#cargo-packages)
+before proposing a new publication. Private build tools, the behavior upstream
+and the independent SDK consumer declare `publish = false` and stay outside it.
+
+BRO owns local discovery, frontmatter parsing, file access and thread snapshots.
+The gateway owns MCP metadata validation and URI rewriting. Both applications
+test their private name validators against the [same cases](specs/behavior/bro/skill-names.json).
 
 Use `bitrouter-ai/contracts` for shared service types and opt in to
 `bitrouter-ai/conversion` for in-process model protocol conversion. Applications

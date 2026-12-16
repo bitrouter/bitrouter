@@ -22,6 +22,10 @@ test("CI selection covers both sides of product moves and falls back on an unkno
     shared: false,
     gateway: false,
   });
+  expect(selection(["specs/behavior/bro/skill-names.json"])).toMatchObject({
+    bro: true,
+    gateway: true,
+  });
   expect(selection(["apps/bro/src/gateway.rs"])).toMatchObject({
     bro: true,
     gateway: true,

@@ -25,7 +25,6 @@ http2 = ["axum/http2", "reqwest/http2", "bitrouter-sdk/http2", "dep:h2"]
 eval-publication = []
 mcp = ["dep:rmcp", "dep:process-wrap"]
 server-tools = ["mcp"]
-guardrails = ["dep:bitrouter-guardrails"]
 db-postgres = ["sea-orm/sqlx-postgres", "sea-orm-migration/sqlx-postgres"]
 db-mysql = ["sea-orm/sqlx-mysql", "sea-orm-migration/sqlx-mysql"]
 
@@ -56,7 +55,6 @@ otel-grpc = [
 ]
 
 [dependencies]
-bitrouter-skills.workspace = true
 bitrouter-update.workspace = true
 registry-json.workspace = true
 bitrouter-registry.workspace = true
@@ -83,7 +81,6 @@ tracing-opentelemetry = { workspace = true, optional = true }
 process-wrap = { workspace = true, optional = true, features = ["tokio1", "process-group", "job-object", "kill-on-drop"] }
 rmcp = { workspace = true, optional = true }
 regex.workspace = true
-bitrouter-guardrails = { workspace = true, optional = true }
 bitrouter-ai = { workspace = true, features = ["contracts", "conversion", "schema"] }
 chrono.workspace = true
 sha2.workspace = true
@@ -150,7 +147,6 @@ tonic = { workspace = true, features = ["server", "router"] }
 tokio-stream = { workspace = true, features = ["net"] }
 tokio-tungstenite = "0.29"
 rmcp.workspace = true
-bitrouter-guardrails = { path = "../../extensions/regex-checker/matcher" }
 tokio = { workspace = true, features = ["full", "test-util"] }
 wiremock = "0.6"
 futures.workspace = true
@@ -174,7 +170,3 @@ portable-pty = "0.9"
 name = "observe_overhead"
 harness = false
 required-features = ["otel-http"]
-
-[[example]]
-name = "native_regex_checker"
-required-features = ["guardrails"]

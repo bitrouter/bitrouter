@@ -7,7 +7,7 @@ use std::path::{Component, Path, PathBuf};
 use anyhow::{Result, ensure};
 
 /// Validate a portable relative material name.
-pub fn relative(path: &str) -> Result<PathBuf> {
+pub(super) fn relative(path: &str) -> Result<PathBuf> {
     ensure!(
         !path.is_empty() && !path.contains(['\\', '\0', ':']),
         "invalid bundle path"
@@ -28,7 +28,7 @@ pub fn relative(path: &str) -> Result<PathBuf> {
 }
 
 /// Read a bounded regular file inside its selected directory.
-pub fn read_regular(root: &Path, path: &Path, limit: u64) -> Result<Vec<u8>> {
+pub(super) fn read_regular(root: &Path, path: &Path, limit: u64) -> Result<Vec<u8>> {
     let before = std::fs::symlink_metadata(path)?;
     ensure!(
         before.is_file() && !before.is_symlink(),

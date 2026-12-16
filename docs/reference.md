@@ -18,6 +18,7 @@ Documentation on `main` can be newer than your released binary.
 - [OpenAI and Anthropic client setup](clients.md).
 - [Protocol specifications](../specs/protocol/README.md).
 - [Gateway behavior](../specs/behavior/gateway/README.md).
+- [Native request checks for custom hosts](../skills/bitrouter/references/request-checks.md).
 - [Public Rust SDK](../crates/bitrouter-sdk/README.md).
 
 ## Coding-agent integrations
@@ -33,3 +34,7 @@ requirements; not every client accepts every model.
 
 BRO is optional. Its task, thread and ACP operations are documented in the
 [shipped Agent Skill](../skills/bitrouter/SKILL.md) and CLI reference.
+Use `bro skills list` to inspect local directories. Pass `--skill NAME` when
+creating a task or thread to retain the selected instructions for that thread.
+[Gateway MCP Skills](../specs/behavior/gateway/README.md#negotiation-and-skills)
+are served by configured upstreams and do not select local BRO skills.

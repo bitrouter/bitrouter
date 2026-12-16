@@ -4,13 +4,13 @@ Beta extensions are Rust code linked into a custom host and registered at startu
 The official `bitrouter` binary has no custom request-check registrations.
 Configuration selects compiled callbacks; it cannot install extension code.
 
-`regex-checker` is an extension implementing the request-check capability. Its
-Cargo library remains `bitrouter-guardrails`. It matches supplied regex rules;
-it is not a comprehensive PII detector. The common entry is
+Register each callback through
 `bitrouter::gateway::extensions::registry::ExtensionApi::request_check(id, revision, callback)`.
-The foreground host calls `bitrouter::host::serve_with_extensions`; see the runnable
-`apps/bitrouter/examples/native_regex_checker.rs` example in the source repository.
-No separate extension API or checker-protocol crate is required.
+The foreground host calls `bitrouter::host::serve_with_extensions`.
+Custom hosts that previously selected the `guardrails` feature must remove it
+and supply their own callbacks. The bundled regex matcher has been retired.
+The gateway continues to reject `plugins.bitrouter-guardrails`.
+
 The shared entry runs inference, the local management socket and optional remote
 control with the same configuration baseline, reload and shutdown as
 `bitrouter serve`. Use `assemble::build_app_with_extensions` only when owning a separate
@@ -40,13 +40,13 @@ checks:
       max_input_bytes: 262144
 ```
 
-Restart the same custom executable after editing bindings. The example is a
-foreground process, not a complete `bitrouter` CLI: official `bitrouter restart` would launch
-the official binary without your registrations. Use your custom invocation or
-service manager to restart, and explicitly target its config/socket for `bitrouter`
-management status and `stop`. Clients select `model: bitrouter/<id>`; direct
-model requests do not inherit checks. Use `bitrouter config validate` before starting;
-activation additionally checks compiled registrations.
+Restart the same custom executable after editing bindings. The official
+`bitrouter restart` command launches the official binary without custom
+registrations. Use the custom invocation or service manager to restart.
+Explicitly target its configuration or socket for status and stop commands.
+Select `model: bitrouter/<id>` to apply that router's checks. Direct model
+requests do not inherit them. Run `bitrouter config validate` before starting.
+Activation additionally checks compiled registrations.
 The default gateway rejects Native declarations without corresponding registrations.
 Missing or mismatched configured registrations fail activation even when unbound.
 Valid unconfigured registrations remain inactive with a sorted startup diagnostic;
@@ -58,22 +58,12 @@ bounded native-invocation tracing do not include request content or matched
 text. Deny, timeout, invalid results and oversized input prevent model dispatch.
 An allow result does not mean upstream generation or delivery succeeded.
 
-## Rules and protection boundary
+## Coverage and limits
 
-Request checks support input block rules. For example:
-
-```yaml
-scope: input
-rules:
-  - name: restricted-token
-    pattern: '(?i)restricted-token'
-    action: block
-```
-
-The custom host loads and validates its rules and passes the matcher callback
-into registration. The example demonstrates that assembly. Changing linked code
-requires rebuilding the host; changing startup-loaded rules requires restarting
-and using a revision that identifies the intended code/rules combination.
+A callback receives bounded text fragments and coverage details at router
+entry. It can allow a request or deny it with a short reason code.
+Rebuild the host when linked code changes. Give changed callbacks and rules
+a new revision and update the corresponding checker declaration on restart.
 
 Media bytes, generated output, later tool turns, nested calls and harness activity
 outside the router entry are not inspected. Revision and binding digests are
@@ -90,10 +80,4 @@ application; AI contains shared wire DTOs and the SDK contains HTTP clients.
 
 The public host API exposes input request-check registration. Global pipeline
 and stream/output hooks are private application implementation details, so a
-custom host cannot install them through the published registration API. The
-matcher's redaction primitives alone do not activate output protection.
-
-The matcher library owns `config` and `rules` without a gateway or SDK dependency.
-The gateway adapter converts matcher results into callback values. The official
-gateway rejects `plugins.bitrouter-guardrails` configuration; use the custom-host
-registration above for router-bound input checks.
+custom host cannot install them through the published registration API.
