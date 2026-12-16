@@ -284,7 +284,7 @@ stream parts rather than degrading them. The host's upstream-error and
 telemetry content redactor scrubs `network_policy.domain_secrets[].value` from
 provider-defined tool declarations. This adds no container affinity, command
 policy or gateway-hosted execution. Verification:
-[shell item roundtrips, live captures and refusals](../../../crates/bitrouter-protocol/tests/responses_shell.rs).
+[shell item roundtrips and refusals](../../../crates/bitrouter-protocol/tests/responses_shell.rs).
 
 Decoders and encoders are stateful per generation. Tool identities, argument
 fragments, content ordering, trailing usage and native termination follow the

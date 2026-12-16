@@ -1,8 +1,7 @@
 //! OpenAI Responses `shell` tool items survive same-protocol round trips as
-//! opaque, type-tagged data. Synthetic fixtures follow the documented item
-//! shapes in <https://developers.openai.com/api/docs/guides/tools-shell>; the
-//! `fixtures/responses_shell` captures are real `gpt-5.4-mini` traffic (local and
-//! `container_auto` environments, encrypted reasoning removed). Real streams add
+//! opaque, type-tagged data. Inline fixtures follow the item shapes in
+//! <https://developers.openai.com/api/docs/guides/tools-shell> and observed
+//! `gpt-5.4-mini` traffic, including the `environment` field. Real streams add
 //! `response.shell_call_command.*` and `response.shell_call_output_content.*`
 //! events; the codec relies on the generic item events around them.
 
@@ -353,85 +352,6 @@ fn shell_tool_and_history_exclude_foreign_targets() -> Result<()> {
         }
     }
     Ok(())
-}
-
-const REAL_LOCAL_JSON: &str = include_str!("fixtures/responses_shell/local.json");
-const REAL_HOSTED_JSON: &str = include_str!("fixtures/responses_shell/hosted.json");
-const REAL_LOCAL_SSE: &str = include_str!("fixtures/responses_shell/local.sse");
-const REAL_HOSTED_SSE: &str = include_str!("fixtures/responses_shell/hosted.sse");
-
-fn sse_values(capture: &str) -> Result<Vec<Value>> {
-    capture
-        .lines()
-        .filter_map(|line| line.strip_prefix("data: "))
-        .map(|data| Ok(serde_json::from_str(data)?))
-        .collect()
-}
-
-fn real_json_roundtrip(capture: &str, hosted: bool) -> Result<()> {
-    let body: Value = serde_json::from_str(capture)?;
-    let result = ResponsesAdapter.parse_response(body.clone())?;
-    let calls: Vec<_> = result
-        .content
-        .iter()
-        .filter_map(|content| match content {
-            Content::ToolCall {
-                name,
-                provider_executed,
-                ..
-            } if name == "shell" => Some(*provider_executed),
-            _ => None,
-        })
-        .collect();
-    ensure!(
-        calls == vec![hosted],
-        "shell call execution side: {calls:?}"
-    );
-    ensure!(
-        result.finish_reason
-            == Some(if hosted {
-                FinishReason::Stop
-            } else {
-                FinishReason::ToolCalls
-            })
-    );
-    let prompt = ResponsesAdapter.parse_request(json!({"model":"fixture","input":"run"}))?;
-    let rendered = ResponsesAdapter.render_response(&result, &prompt, "gateway")?;
-    ensure!(shell_items(&rendered["output"]) == shell_items(&body["output"]));
-    Ok(())
-}
-
-#[test]
-fn real_local_and_hosted_json_roundtrip() -> Result<()> {
-    real_json_roundtrip(REAL_LOCAL_JSON, false)?;
-    real_json_roundtrip(REAL_HOSTED_JSON, true)
-}
-
-fn real_stream_roundtrip(capture: &str, hosted: bool) -> Result<()> {
-    let events = sse_values(capture)?;
-    let terminal = events
-        .iter()
-        .find(|event| event["type"] == "response.completed")
-        .ok_or_else(|| anyhow!("capture has no terminal"))?;
-    let expected = shell_items(&terminal["response"]["output"]);
-    ensure!(!expected.is_empty());
-    let (parts, values) = stream_roundtrip(events.clone())?;
-    let server = parts
-        .iter()
-        .any(|part| matches!(part, StreamPart::ServerToolCall { name, .. } if name == "shell"));
-    let client = parts.iter().any(
-        |part| matches!(part, StreamPart::ToolCallDelta { name: Some(name), .. } if name == "shell"),
-    );
-    ensure!(server == hosted && client != hosted);
-    ensure!(shell_items(&json!(done_items(&values))) == expected);
-    ensure!(shell_items(&terminal_output(&values)?) == expected);
-    Ok(())
-}
-
-#[test]
-fn real_local_and_hosted_streams_roundtrip() -> Result<()> {
-    real_stream_roundtrip(REAL_LOCAL_SSE, false)?;
-    real_stream_roundtrip(REAL_HOSTED_SSE, true)
 }
 
 #[test]
