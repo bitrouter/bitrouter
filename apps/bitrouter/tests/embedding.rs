@@ -9,6 +9,39 @@ use bitrouter::config::{
 use bitrouter_ai::types::ReasoningEffort;
 use serde_json::json;
 
+#[tokio::test]
+async fn independent_host_can_supply_a_required_native_checker() -> Result<()> {
+    use bitrouter::assemble::build_app_with_extensions;
+    use bitrouter::gateway::extensions::registry::ExtensionApi;
+    use bitrouter::gateway::extensions::request_check::{Callback, Decision};
+    use std::sync::Arc;
+
+    fn register(api: &mut ExtensionApi) -> Result<()> {
+        let callback: Arc<Callback> = Arc::new(|_| Decision::Allow);
+        api.request_check("company", "company-v1", callback)?;
+        Ok(())
+    }
+
+    let config = bitrouter::config::parse(
+        r#"inherit_defaults: false
+database:
+  url: 'sqlite::memory:'
+checkers:
+  company:
+    native:
+      revision: company-v1
+"#,
+    )?;
+    let missing = build_app_with_extensions(&config, None, |_| Ok(()))
+        .await
+        .err()
+        .context("host accepted a missing checker")?;
+    assert!(format!("{missing:#}").contains("is not registered"));
+    let host = build_app_with_extensions(&config, None, register).await?;
+    host.shutdown().await?;
+    Ok(())
+}
+
 #[test]
 fn configuration_fields_can_be_constructed_without_runtime_modules() -> Result<()> {
     let mut model: ProviderModel = serde_json::from_value(json!({"id": "fixture"}))?;

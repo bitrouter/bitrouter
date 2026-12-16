@@ -455,10 +455,8 @@ dependencies = [
  "axum-test",
  "base64 0.22.1",
  "bitrouter-ai",
- "bitrouter-guardrails",
  "bitrouter-registry",
  "bitrouter-sdk",
- "bitrouter-skills",
  "bitrouter-update",
  "bytes",
  "chrono",
@@ -567,7 +565,6 @@ dependencies = [
  "atomicwrites",
  "bitrouter-ai",
  "bitrouter-sdk",
- "bitrouter-skills",
  "bitrouter-update",
  "clap",
  "futures",
@@ -585,23 +582,12 @@ dependencies = [
  "sha2 0.11.0",
  "similar",
  "tempfile",
+ "thiserror 2.0.18",
  "tokio",
  "tokio-util",
  "url",
  "uuid",
  "windows-sys 0.61.2",
-]
-
-[[package]]
-name = "bitrouter-guardrails"
-version = "1.0.0-beta.5"
-dependencies = [
- "futures",
- "regex",
- "schemars 1.2.1",
- "serde",
- "serde_json",
- "tokio",
 ]
 
 [[package]]
@@ -653,18 +639,6 @@ dependencies = [
  "tokio",
  "url",
  "uuid",
-]
-
-[[package]]
-name = "bitrouter-skills"
-version = "1.0.0-beta.5"
-dependencies = [
- "anyhow",
- "rustix 1.1.4",
- "serde",
- "serde-saphyr",
- "serde_json",
- "thiserror 2.0.18",
 ]
 
 [[package]]

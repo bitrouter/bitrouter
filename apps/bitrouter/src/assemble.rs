@@ -246,11 +246,8 @@ pub(crate) fn otel_status(exporter: &OtelExporter) -> ObserveStatusPayload {
 /// `Config::plugins` is an unvalidated `HashMap<String, Value>` and
 /// `dist/schema/bitrouter.config.schema.json` declares it
 /// `additionalProperties: true`, so **an unrecognised id is silently
-/// ignored** — neither the parser nor the schema will say a word. A typo like
-/// `plugins.bitrouter-guardrail` (singular) drops the operator's declared
-/// block / redact patterns and the process starts anyway. This list is what
-/// [`unknown_plugin_ids`] reports against, and it is the only thing standing
-/// between that class of typo and a silent misconfiguration.
+/// ignored**. Report unknown IDs so operators can correct typos. The retired
+/// `bitrouter-guardrails` ID still fails validation explicitly.
 ///
 /// This list is derived from the call sites by
 /// `known_plugin_ids_cover_every_reader`, which scans this file's own source.
@@ -2645,10 +2642,7 @@ mod otel_config_tests {
 
     #[test]
     fn a_typoed_guardrails_id_is_reported() {
-        // The sharpest case, and the reason the guard is not telemetry-specific:
-        // `bitrouter-guardrail` (singular) parses fine, wires nothing, and
-        // drops the operator's declared block / redact patterns. Silent before
-        // this list existed.
+        // Only the exact retired spelling fails validation. A typo must still be reported.
         let mut config = Config::default();
         config.plugins.insert(
             "bitrouter-guardrail".to_string(),

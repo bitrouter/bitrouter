@@ -6,36 +6,38 @@ The same rules run in the independent `repository-hygiene` job. Tracked files mu
 
 ## Cargo packages
 
-**Do not add a Cargo package.** BitRouter ships the gateway and BRO. We keep
-the Rust API small so application internals can evolve without creating more
-downstream compatibility obligations. Each package adds build and test work.
-Published packages also require coordinated releases and migration support.
+**Do not add a crates.io package.** BitRouter ships the gateway and BRO.
+Keeping the published Rust API small lets application internals evolve
+without new downstream compatibility, release and migration obligations.
 
 Use a module in the [owning package](../../DEVELOPMENT.md) for organization
 and a Cargo feature for optional dependencies. Keep shared types and optional
 conversion in `bitrouter-ai`, HTTP clients in `bitrouter-sdk`, and command
 parsing and execution in the application that owns the CLI.
 
-The [inventory](cargo-packages.json) identifies each maintained package by its
-manifest path and Cargo name. The [check](cargo-packages.ts) reads every
-tracked `Cargo.toml` from the candidate Git tree, including unpublished
-helpers, excluded directories and independent test workspaces. The root
-workspace stays virtual. A removal does not authorize a replacement.
-Remove a listed package's entry when retiring its manifest. Normal dependency
-updates, modules, features and targets in existing packages remain allowed.
+The [inventory](cargo-packages.json) identifies crates.io packages by exact
+manifest path and Cargo name. The [check](cargo-packages.ts) examines every
+tracked Cargo manifest, including excluded directories and independent workspaces.
+The root workspace stays virtual. A versioned package allows crates.io by
+default. A package with neither a version nor a publication setting is private. Set
+[`publish = false`](https://doc.rust-lang.org/cargo/reference/manifest.html#the-publish-field)
+on private helpers and test fixtures. A registry list that excludes
+`crates-io` is also outside the inventory. Workspace publication settings apply
+only to packages that opt into inheritance. Unresolved settings never exempt
+a package. Private tools still participate in their normal build and test jobs.
 
-`bitrouter-guardrails` and `bitrouter-skills` stay outside the inventory while
-their responsibilities are under review. Either can be removed without an
-inventory change. Each may remain only under its existing name and path in
-the base tree. Adding it back after removal requires the normal review.
+Enabling publication of a private package requires the same approval as
+introducing a new public package. A removal does not authorize a replacement.
+Remove the entry when deleting a public package or disabling its publication.
+An older inventory entry for a private helper grants no permission to publish it.
 
 Treat this as a standing architecture decision. Never expand the inventory
 or weaken the check to unblock a feature. An exception needs explicit human
 maintainer approval in a separate policy PR. Identify the consumer, explain
 why an existing module or feature cannot meet its needs, and document who
 will maintain compatibility, tests and releases. Merge that decision before
-introducing the package. Both the base and candidate inventories must allow
-the exact path and name of a new package.
+introducing or enabling the publication. Both the base and candidate
+inventories must allow the exact path and name of a new crates.io package.
 
 ## Documentation roles
 

@@ -419,16 +419,19 @@ fn native_config(config: &mut config::Config, id: &str, revision: &str) {
     );
 }
 
-#[cfg(feature = "guardrails")]
 #[tokio::test]
-async fn regex_extensions_preserve_decisions_and_router_bindings() -> Result<()> {
-    use crate::gateway::extensions::guardrails::checker;
-    use bitrouter_guardrails::config::InputGuardrailConfig;
-
-    let rules: InputGuardrailConfig = serde_json::from_value(json!({
-        "scope": "input", "rules": [{"name": "secret", "pattern": "secret-\\n[0-9]+", "action": "block"}]
-    }))?;
-    let callback = checker::callback(rules.compile()?);
+async fn native_callback_sees_ordered_fragments_on_each_bound_router() -> Result<()> {
+    let callback: Arc<Callback> = Arc::new(|input| {
+        if input.content.windows(2).any(|pair| {
+            pair[0].text.as_deref() == Some("secret-") && pair[1].text.as_deref() == Some("1234")
+        }) {
+            Decision::Deny {
+                reason_code: "fixture.denied".into(),
+            }
+        } else {
+            Decision::Allow
+        }
+    });
     let upstream = MockServer::start().await;
     mount_upstream(&upstream).await;
     let mut config = configuration(&upstream.uri(), 5_000)?;
@@ -440,8 +443,7 @@ async fn regex_extensions_preserve_decisions_and_router_bindings() -> Result<()>
     .await?;
     let server = gateway(&assembled)?;
     for router in ["coding", "restricted"] {
-        for (text, denied) in [("ordinary input", false), ("secret-", true)] {
-            // Matching across fragments uses the same newline boundary in both adapters.
+        for (text, denied) in [("secret-1234", false), ("secret-", true)] {
             let mut body = request(router);
             body["messages"] = json!([
                 {"role": "user", "content": text}, {"role": "user", "content": "1234"}

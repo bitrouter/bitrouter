@@ -14,11 +14,13 @@ Read the [repository rules](specs/repository/README.md), review the staged diff 
 - Read the workspace architecture guide in [workspace architecture](DEVELOPMENT.md)
 - Check existing issues and pull requests before opening a new one
 
-Keep changes in an existing Cargo package. New crates increase CI and release
-work and can turn internal code into a public API we must support. Use modules
-for organization and features for optional dependencies. If you need an
-exception, follow the [package policy](specs/repository/README.md#cargo-packages)
-before implementing it. A feature PR cannot grant its own exception.
+Keep the crates.io package list small. Publishing application internals adds
+release work and a public Rust API we must support. Use modules for organization
+and features for optional dependencies. Mark private helpers and fixtures
+`publish = false` to keep them outside the publication inventory. Before adding
+a publishable crate or making a private one public, request an
+exception under the [package policy](specs/repository/README.md#cargo-packages).
+A feature PR cannot grant its own exception.
 
 ## Reporting Bugs
 

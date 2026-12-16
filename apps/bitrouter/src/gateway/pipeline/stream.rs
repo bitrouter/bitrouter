@@ -94,10 +94,7 @@ impl StreamInterest {
             StreamPart::ToolCallDelta { .. } => Self::TOOL_CALL_DELTA,
             StreamPart::ResponsesVideo { .. } => Self::NATIVE_VIDEO,
             StreamPart::Usage { .. } | StreamPart::UsageUnavailable => Self::USAGE,
-            // Block-lifecycle markers carry no text and gate no hook — a hook
-            // interested in `TextDelta` / `ReasoningDelta` (e.g. the guardrail
-            // matcher) acts on the deltas themselves; the start/end frames pass
-            // through unfiltered so the framing is never disturbed.
+            // Delta hooks leave the enclosing start and end frames intact.
             StreamPart::TextStart { .. }
             | StreamPart::TextEnd { .. }
             | StreamPart::ReasoningStart { .. }

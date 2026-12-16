@@ -1,11 +1,11 @@
 {
-  "apps/bitrouter/Cargo.toml": "bitrouter",
-  "apps/bitrouter/tests/fixtures/sdk_consumer/Cargo.toml": "bitrouter-packaged-sdk-consumer",
-  "apps/bro/Cargo.toml": "bitrouter-bro",
-  "crates/bitrouter-ai/Cargo.toml": "bitrouter-ai",
-  "crates/bitrouter-registry/Cargo.toml": "bitrouter-registry",
-  "crates/bitrouter-sdk/Cargo.toml": "bitrouter-sdk",
-  "crates/bitrouter-update/Cargo.toml": "bitrouter-update",
-  "helpers/behavior-upstream/Cargo.toml": "bitrouter-behavior-upstream",
-  "helpers/dist-helper/Cargo.toml": "dist-helper"
+  "registry": "crates-io",
+  "packages": {
+    "apps/bitrouter/Cargo.toml": "bitrouter",
+    "apps/bro/Cargo.toml": "bitrouter-bro",
+    "crates/bitrouter-ai/Cargo.toml": "bitrouter-ai",
+    "crates/bitrouter-registry/Cargo.toml": "bitrouter-registry",
+    "crates/bitrouter-sdk/Cargo.toml": "bitrouter-sdk",
+    "crates/bitrouter-update/Cargo.toml": "bitrouter-update"
+  }
 }

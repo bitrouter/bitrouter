@@ -4,15 +4,16 @@
 
 Read [the repository rules](specs/repository/README.md), review the staged diff against them and run `bun run test:repository`. See [DEVELOPMENT.md](DEVELOPMENT.md) for the architecture.
 
-## Keep the existing Cargo packages
+## Keep the crates.io package list small
 
-**Do not add a crate**, including private helpers and standalone test packages.
-BitRouter is application-first. Each extra package expands the build and test
-matrix, and public APIs commit us to downstream compatibility. Use a module
-in the owning package or a feature for optional dependencies.
+**Do not add a crates.io package or enable publication of a private package.**
+BitRouter is application-first. Each published package adds release work and
+commits us to downstream compatibility. Prefer an application module or a
+feature in the owning package. Private helpers and test fixtures with
+`publish = false` stay outside this inventory and still run in CI.
 
 Never expand the inventory, relax its tests or bypass the check to finish a task.
-If a package boundary is essential, explain why existing owners cannot serve
+If a public package is essential, explain why existing owners cannot serve
 the consumer and follow the [exception process](specs/repository/README.md#cargo-packages).
 An implementation request alone does not authorize changing this rule.
 

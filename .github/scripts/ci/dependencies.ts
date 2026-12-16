@@ -107,8 +107,8 @@ function gateway() {
   ]) {
     reject(
       tree("bitrouter", flags, "normal,build,dev"),
-      /^(bitrouter-bro|agent-client-protocol\S*) v/,
-      "service build or test closure includes BRO/ACP",
+      /^(bitrouter-(bro|skills|guardrails)|agent-client-protocol\S*) v/,
+      "service build or test closure includes BRO, ACP or a retired package",
     );
   }
 }
@@ -140,29 +140,18 @@ function libraries() {
     );
     withoutConversion("bitrouter-sdk", flags);
   }
-  reject(
-    tree("bitrouter-guardrails", all),
-    /^(bitrouter(-sdk)?|axum|opentelemetry\S*) v/,
-    "matcher depends on its host",
-  );
 }
 tasks({
   "check-profiles": checkProfiles,
   production,
   gateway,
   libraries,
-  matcher: () =>
-    reject(
-      tree("bitrouter"),
-      /^bitrouter-guardrails v/,
-      "default service links the optional matcher",
-    ),
   bro: () => {
     withoutConversion("bitrouter-bro", all);
     reject(
       tree("bitrouter-bro", all, "normal,build,dev"),
-      /^(bitrouter|bitrouter-registry|bitrouter-guardrails|sea-orm(-\S*)?|sqlx-(postgres|mysql)|axum|rmcp) v/,
-      "BRO builds gateway implementation dependencies",
+      /^(bitrouter|bitrouter-(registry|skills|guardrails)|sea-orm(-\S*)?|sqlx-(postgres|mysql)|axum|rmcp) v/,
+      "BRO builds gateway implementation dependencies or a retired package",
     );
   },
   yaml: () =>
@@ -202,7 +191,6 @@ tasks({
       ["bitrouter-ai", all],
       ["bitrouter-sdk", []],
       ["bitrouter-sdk", all],
-      ["bitrouter-guardrails", all],
     ] as const)
       run("cargo", ["check", "--locked", "--all-targets", "-p", pkg, ...flags]);
   },

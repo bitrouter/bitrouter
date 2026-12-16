@@ -160,7 +160,7 @@ jobs:
         - profile: minimal
           production-features: '["", "http2", "eval-publication,otel-http"]'
         - profile: default
-          production-features: '["eval-publication", "guardrails", "mcp,server-tools,otel-http,db-postgres,db-mysql"]'
+          production-features: '["eval-publication", "mcp,server-tools,otel-http,db-postgres,db-mysql"]'
         - profile: databases
           production-features: '["db-postgres", "db-postgres,http2", "db-mysql"]'
         - profile: grpc
@@ -182,9 +182,6 @@ jobs:
     - name: Check production and all test targets for each release feature set
       if: needs.changes.result == 'skipped'
       run: bun .github/scripts/ci/dependencies.ts check-profiles
-    - name: Check the default gateway matcher dependency
-      if: needs.changes.outputs.gateway-build == 'true' && matrix.profile == 'default'
-      run: bun .github/scripts/ci/dependencies.ts matcher
     - name: Check isolated production feature closures
       if: needs.changes.outputs.gateway-build == 'true'
       env:

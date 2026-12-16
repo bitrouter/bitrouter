@@ -1642,7 +1642,7 @@ impl Pipeline {
                 .map_err(EntryPreparationFailure::route)?;
         } else {
             // Checked routers resolve preparation rewrites and defaults before
-            // local policy/guardrail hooks. The effective selector is then
+            // local policy hooks. The effective selector is then
             // immutable: changing it here would either mix two sets of
             // defaults or check content for a route that will not be served.
             binding = self

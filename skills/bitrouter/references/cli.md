@@ -14,6 +14,9 @@ Use `bitrouter build-info` or `bro build-info` to identify the installed build.
 | Inspect or install BRO's local gateway companion | `bro core status`, `bro core install`, `bro core update` |
 | Verify a native task after model completion | `bro task run PROMPT --workspace PATH --check COMMAND` |
 | Run a native local task | `bro task run PROMPT --workspace PATH` |
+| Inspect local Agent Skills | `bro skills list`, `bro skills show NAME`, `bro skills read NAME --file PATH` |
+| Create or edit a local skill | `bro skills init NAME`, `bro skills write NAME --from FILE` |
+| Identify the skills supplied to a turn | `bro skills explain --thread ID --turn TURN` |
 | Inspect and operate a local thread | `bro thread list`, `bro thread history ID`, `bro thread pending ID`, `bro thread resume ID --turn TURN` |
 | Connect an ACP manager over stdio | `bro acp serve AGENT` runs a catalog adapter with the gateway binding. `bro acp serve --agent NAME --direct --config agents.yaml` runs a configured local adapter. |
 | Serve the native worker over ACP stdio | `bro acp serve` opens durable local sessions. Use `bro acp --workspace PATH serve --read-only` to restrict the workspace and tools. `--model MODEL` selects the gateway model. |
@@ -30,6 +33,19 @@ Set the provider's `api_base.executions` to the remote Core URL and bind a
 remote tenant key to that provider. Set `api_base.deployment` to pin a
 published deployment. Read the remote receipt using the native response's
 `bitrouter-execution-id` and an authorized credential. [Provider example](../../../specs/behavior/gateway/README.md#executions-upstream)
+
+## Local Agent Skills
+
+Use `bro skills list` in the project, or choose `--global` or `--root PATH` for
+a different scope. Resolve duplicate names with a narrower root or the exact
+directory ID. Check the selected directory before writing. Both `read` and
+`write` default to `SKILL.md`. BRO operates on local files without an install
+index. Use `npx skills` for acquisition.
+
+Repeat `--skill NAME` on `bro task run PROMPT` or `bro thread create` to
+select project skills. A thread keeps the selected instructions and their
+digests across restarts. Start another thread to pick up edits. Listing
+skills through a gateway MCP upstream does not load them into a BRO thread.
 
 ## Native inference client
 

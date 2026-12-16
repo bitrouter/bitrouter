@@ -1,5 +1,8 @@
 //! Local Agent Skills. A directory operation never opens a gateway or a thread store.
 mod directory;
+mod discovery;
+mod files;
+mod format;
 
 use anyhow::{Context, Result, ensure};
 use clap::Subcommand;
@@ -117,7 +120,7 @@ pub(crate) fn run(action: Action, data_dir: Option<PathBuf>) -> Result<()> {
             )?)
         }
         Action::Init { name, output } => {
-            bitrouter_skills::validate_skill_name(&name)?;
+            format::validate_skill_name(&name)?;
             let path = std::path::absolute(
                 output.unwrap_or_else(|| PathBuf::from(&name).join("SKILL.md")),
             )?;
@@ -148,7 +151,7 @@ fn publish(root: &Path, path: &Path, content: &str, new: bool) -> Result<()> {
     match fs::symlink_metadata(path) {
         Ok(_) => {
             ensure!(!new, "skill already exists");
-            bitrouter_skills::read_regular(root, path, 256 * 1024)?;
+            files::read_regular(root, path, 256 * 1024)?;
         }
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => (),
         Err(e) => return Err(e.into()),
@@ -250,7 +253,7 @@ pub(crate) fn validate(skills: &[Selection]) -> Result<()> {
             hex::encode(Sha256::digest(skill.content.as_bytes())) == skill.sha256,
             "skill checkpoint digest mismatch"
         );
-        let fm = bitrouter_skills::parse_frontmatter(&skill.content)?;
+        let fm = format::parse_frontmatter(&skill.content)?;
         fm.validate()?;
         ensure!(fm.name == skill.name, "skill name changed");
     }
@@ -263,5 +266,35 @@ impl Selection {
     }
     fn identity(&self) -> serde_json::Value {
         json!({"name":self.name,"directory_id":self.directory_id,"sha256":self.sha256})
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn frozen_skill_checks_both_digest_and_frontmatter_without_source_files() -> Result<()> {
+        let root = tempfile::tempdir()?;
+        let dir = root.path().join("skills/review");
+        fs::create_dir_all(&dir)?;
+        fs::write(
+            dir.join("SKILL.md"),
+            "---\nname: review\ndescription: review code\n---\noriginal",
+        )?;
+        let mut skills = select(root.path(), &["review".into()])?;
+        root.close()?;
+        validate(&skills)?;
+        ensure!(
+            skills[0].message()["content"]
+                .as_str()
+                .is_some_and(|msg| msg.ends_with("original"))
+        );
+        skills[0].content.push_str("-changed");
+        ensure!(validate(&skills).is_err());
+        skills[0].sha256 = hex::encode(Sha256::digest(skills[0].content.as_bytes()));
+        skills[0].name = "other".into();
+        ensure!(validate(&skills).is_err());
+        Ok(())
     }
 }

@@ -58,6 +58,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Breaking for Rust hosts.** Retire `bitrouter-guardrails`, the gateway's
+  `guardrails` feature and the regex checker example. Register a host-owned
+  callback through [native request checks](specs/behavior/gateway/extensions.md).
+  The official gateway continues to reject `plugins.bitrouter-guardrails`.
+- Retire `bitrouter-skills`. BRO keeps local skill discovery, editing and
+  frozen thread selections. Gateway MCP Skills relay and the distributed
+  Agent Skills remain available. Neither application exposes a replacement
+  Rust helper API.
 - **Rust package migration.** Move embedded protocol conversion to the optional
   `bitrouter-ai/conversion` feature. Service types remain available by default
   through `bitrouter-ai/contracts` for compatibility with existing SDK releases.

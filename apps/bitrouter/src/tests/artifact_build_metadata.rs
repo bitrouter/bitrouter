@@ -71,7 +71,7 @@ fn only_the_manifest_default_closure_is_full_and_all_features_are_custom()
     let all = features.keys().map(String::as_str).collect::<Vec<_>>();
     let all = selection(MANIFEST, &all)?;
     assert_eq!(all.profile, "Custom");
-    assert!(all.features.contains(&"guardrails".to_owned()));
+    assert!(!features.contains_key("guardrails"));
     assert!(all.features.contains(&"otel-grpc".to_owned()));
     assert!(
         !all.features
@@ -171,7 +171,6 @@ fn generated_identity_agrees_with_compiled_capabilities() -> Result<(), Box<dyn 
         ("eval-publication", cfg!(feature = "eval-publication")),
         ("mcp", cfg!(feature = "mcp")),
         ("server-tools", cfg!(feature = "server-tools")),
-        ("guardrails", cfg!(feature = "guardrails")),
         ("otel-http", cfg!(feature = "otel-http")),
         ("otel-grpc", cfg!(feature = "otel-grpc")),
         ("db-postgres", cfg!(feature = "db-postgres")),

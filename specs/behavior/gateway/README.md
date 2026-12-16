@@ -361,6 +361,11 @@ existence of cached content; listing a skill does not authorize execution.
 Upstream connections use configured server credentials, not a downstream user's
 inference credential. Connection sharing does not confer tenant isolation.
 
+The gateway validates upstream skill names using the same
+[name cases](../../../apps/bitrouter/tests/fixtures/skill-names.json) as BRO. Local file discovery and
+thread selection belong to BRO. The gateway only needs upstream metadata
+to validate and namespace a skill listing.
+
 Schemas and bounded skills representations are in the [wire types](../../../apps/bitrouter/src/skills/wire.rs).
 The protocol is evolving; callers must use discovered capabilities, tolerate
 unknown optional response fields, reject unsupported required behavior and
@@ -398,6 +403,8 @@ The [streaming tool loop](../streaming-tool-loop/README.md) exercises native ext
 Coverage: [terminal delivery and attachment recovery](../../../apps/bitrouter/src/gateway/pipeline/executor/executions/tests.rs),
 [explicit Chat prefix target admission and fallback](../../../apps/bitrouter/src/gateway/pipeline/tests_deepseek_prefix.rs),
 [native Chat prefix/control fidelity](../../../crates/bitrouter-ai/tests/deepseek_chat.rs),
+[MCP skill relay](../../../apps/bitrouter/src/tests/mcp_skills_gateway.rs),
+[native request checks](../../../apps/bitrouter/src/tests/request_checks.rs),
 [native CLI execution](../../../apps/bitrouter/tests/native_cli.rs),
 [native executable calls and removed-Cloud-command rejection](../../../apps/bitrouter/tests/native_cli.rs),
 [hosted credential storage and origins](../../../apps/bitrouter/src/cloud/account/manager.rs),

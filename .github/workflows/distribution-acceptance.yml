@@ -54,7 +54,6 @@ jobs:
         - eval-publication
         - mcp
         - server-tools
-        - guardrails
         - otel-http
         - otel-grpc
         - otel-http,otel-grpc
@@ -351,11 +350,10 @@ jobs:
         cargo test --locked -p bitrouter-ai --no-default-features
         cargo test --locked -p bitrouter-ai --no-default-features --features contracts
         cargo test --locked -p bitrouter-ai --no-default-features --features conversion
-        cargo test --locked -p bitrouter-ai -p bitrouter-sdk -p bitrouter-registry -p bitrouter-guardrails --all-features
+        cargo test --locked -p bitrouter-ai -p bitrouter-sdk -p bitrouter-registry --all-features
     - name: inspect isolated production dependency closures
       run: |
         bun .github/scripts/ci/dependencies.ts libraries
-        bun .github/scripts/ci/dependencies.ts matcher
     - name: check the independent public SDK consumer
       run: |
         cargo check --locked \
