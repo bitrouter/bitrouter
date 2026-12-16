@@ -1,0 +1,246 @@
+//! V4A `apply_patch`, run by the gateway through a sandbox's file operations.
+//! The sandbox image needs nothing installed for it.
+//!
+//! The parser, matcher and replacement logic are copied from Codex's
+//! `codex-rs/apply-patch`; each file names its source and its changes.
+//! [`apply_patch`] follows `apply_patch`, `apply_hunks_to_files` and
+//! `print_summary` in openai/codex `codex-rs/apply-patch/src/lib.rs` at
+//! dea51a32737c50287a7e211404691d1c3fce285b (Apache-2.0), with these changes:
+//!
+//! - Files are read, written and deleted through [`PatchFiles`], and paths are
+//!   POSIX paths inside the sandbox. A relative path resolves against the
+//!   working directory.
+//! - The result is an exit code with the text Codex writes to stdout and
+//!   stderr. A failure inside the sandbox other than a refusal is an error.
+//! - A failure message ends with the reason the file operation failed.
+//! - The applied-change delta and the symlink option are gone.
+//! - A move onto its own source path keeps the file, where Codex deleted it.
+
+mod file_update;
+mod parser;
+mod seek_sequence;
+mod text_file;
+
+#[cfg(test)]
+mod tests;
+
+use async_trait::async_trait;
+
+use super::driver::{Result, SandboxError};
+use super::edit::resolve;
+use super::exec::{EDIT_FILE_LIMIT, FileRead, Sandbox};
+use parser::Hunk;
+
+/// The file operations a patch needs.
+#[async_trait]
+pub trait PatchFiles: Send + Sync {
+    /// Read the file at `path`.
+    async fn read(&self, path: &str) -> Result<FileRead>;
+
+    /// Write `contents` to `path`, creating its directory.
+    async fn write(&self, path: &str, contents: Vec<u8>) -> Result<()>;
+
+    /// Remove the file at `path`. `Ok(false)` when nothing exists there; a
+    /// directory is [`SandboxError::Refused`].
+    async fn delete(&self, path: &str) -> Result<bool>;
+}
+
+#[async_trait]
+impl PatchFiles for Sandbox {
+    async fn read(&self, path: &str) -> Result<FileRead> {
+        self.read_file(path, EDIT_FILE_LIMIT).await
+    }
+
+    async fn write(&self, path: &str, contents: Vec<u8>) -> Result<()> {
+        self.write_file(path, contents).await
+    }
+
+    async fn delete(&self, path: &str) -> Result<bool> {
+        self.delete_file(path).await
+    }
+}
+
+/// How a patch ended, as Codex's `apply_patch` command reports it.
+#[derive(Debug, PartialEq, Eq)]
+pub struct PatchOutcome {
+    /// 0 when every hunk applied, otherwise 1.
+    pub exit_code: i32,
+    /// The summary of the changed files on success.
+    pub stdout: String,
+    /// Why the patch failed.
+    pub stderr: String,
+}
+
+impl PatchOutcome {
+    fn failure(message: &str) -> Self {
+        Self {
+            exit_code: 1,
+            stdout: String::new(),
+            stderr: format!("{message}\n"),
+        }
+    }
+}
+
+/// Parse the V4A `patch` and apply its hunks in order to `files`. Relative
+/// paths resolve against `cwd`.
+///
+/// A patch that does not parse or a hunk that does not apply ends with exit
+/// code 1 and the reason on stderr; the hunks before it stay applied. A
+/// refusal inside the sandbox, such as a permission error, is such a failure.
+/// Any other sandbox failure is an error.
+pub async fn apply_patch(files: &impl PatchFiles, cwd: &str, patch: &str) -> Result<PatchOutcome> {
+    let hunks = match parser::parse_patch(patch) {
+        Ok(hunks) => hunks,
+        Err(error) => return Ok(PatchOutcome::failure(&error.to_string())),
+    };
+    match apply_hunks(files, cwd, &hunks).await {
+        Ok(affected) => Ok(PatchOutcome {
+            exit_code: 0,
+            stdout: affected.summary(),
+            stderr: String::new(),
+        }),
+        Err(Failure::Rejected(message)) => Ok(PatchOutcome::failure(&message)),
+        Err(Failure::Sandbox(error)) => Err(error),
+    }
+}
+
+/// Why applying the hunks stopped.
+enum Failure {
+    /// A hunk does not apply, for the reason given.
+    Rejected(String),
+    /// The sandbox failed.
+    Sandbox(SandboxError),
+}
+
+/// The files a patch changed, with their paths as the patch spells them.
+#[derive(Default)]
+struct AffectedPaths {
+    added: Vec<String>,
+    modified: Vec<String>,
+    deleted: Vec<String>,
+}
+
+impl AffectedPaths {
+    /// Codex's `print_summary` output.
+    fn summary(&self) -> String {
+        let changes = self
+            .added
+            .iter()
+            .map(|path| ("A", path))
+            .chain(self.modified.iter().map(|path| ("M", path)))
+            .chain(self.deleted.iter().map(|path| ("D", path)));
+        let mut summary = String::from("Success. Updated the following files:\n");
+        for (kind, path) in changes {
+            summary.push_str(kind);
+            summary.push(' ');
+            summary.push_str(path);
+            summary.push('\n');
+        }
+        summary
+    }
+}
+
+async fn apply_hunks(
+    files: &impl PatchFiles,
+    cwd: &str,
+    hunks: &[Hunk],
+) -> std::result::Result<AffectedPaths, Failure> {
+    if hunks.is_empty() {
+        return Err(Failure::Rejected("No files were modified.".to_owned()));
+    }
+
+    let mut affected = AffectedPaths::default();
+    for hunk in hunks {
+        match hunk {
+            Hunk::Add { path, contents } => {
+                write(files, &resolve(cwd, path), contents.clone()).await?;
+                affected.added.push(path.clone());
+            }
+            Hunk::Delete { path } => {
+                let target = resolve(cwd, path);
+                remove(files, &target, format!("Failed to delete file {target}")).await?;
+                affected.deleted.push(path.clone());
+            }
+            Hunk::Update {
+                path,
+                move_path,
+                chunks,
+            } => {
+                let source = resolve(cwd, path);
+                let original = read_text(files, &source).await?;
+                let new_contents = file_update::derive_new_contents(&original, &source, chunks)
+                    .map_err(Failure::Rejected)?;
+                match move_path {
+                    Some(destination) => {
+                        let target = resolve(cwd, destination);
+                        write(files, &target, new_contents).await?;
+                        if target != source {
+                            remove(
+                                files,
+                                &source,
+                                format!("Failed to remove original {source}"),
+                            )
+                            .await?;
+                        }
+                        affected.modified.push(destination.clone());
+                    }
+                    None => {
+                        write(files, &source, new_contents).await?;
+                        affected.modified.push(path.clone());
+                    }
+                }
+            }
+        }
+    }
+    Ok(affected)
+}
+
+/// The text of the file to update at `path`.
+async fn read_text(files: &impl PatchFiles, path: &str) -> std::result::Result<String, Failure> {
+    let context = format!("Failed to read file to update {path}");
+    let reason = match files.read(path).await {
+        Ok(FileRead::Contents(bytes)) => match String::from_utf8(bytes) {
+            Ok(text) => return Ok(text),
+            Err(_) => "stream did not contain valid UTF-8".to_owned(),
+        },
+        Ok(FileRead::Missing) => "No such file or directory".to_owned(),
+        Ok(FileRead::TooLarge { size }) => format!("the file is too large ({size} bytes)"),
+        Err(error) => return Err(sandbox_failure(context, error)),
+    };
+    Err(Failure::Rejected(format!("{context}: {reason}")))
+}
+
+async fn write(
+    files: &impl PatchFiles,
+    path: &str,
+    contents: String,
+) -> std::result::Result<(), Failure> {
+    files
+        .write(path, contents.into_bytes())
+        .await
+        .map_err(|error| sandbox_failure(format!("Failed to write file {path}"), error))
+}
+
+/// Remove the file at `path`; a missing file fails with `context`.
+async fn remove(
+    files: &impl PatchFiles,
+    path: &str,
+    context: String,
+) -> std::result::Result<(), Failure> {
+    match files.delete(path).await {
+        Ok(true) => Ok(()),
+        Ok(false) => Err(Failure::Rejected(format!(
+            "{context}: No such file or directory"
+        ))),
+        Err(error) => Err(sandbox_failure(context, error)),
+    }
+}
+
+/// A refusal inside the sandbox fails the hunk with `context` and the
+/// sandbox's reason; any other sandbox error ends the patch.
+fn sandbox_failure(context: String, error: SandboxError) -> Failure {
+    match error {
+        SandboxError::Refused(reason) => Failure::Rejected(format!("{context}: {reason}")),
+        error => Failure::Sandbox(error),
+    }
+}

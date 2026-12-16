@@ -10,8 +10,10 @@
 
 pub mod docker;
 pub mod driver;
+pub mod edit;
 pub mod exec;
 pub mod output;
+pub mod patch;
 pub mod registry;
 mod session;
 

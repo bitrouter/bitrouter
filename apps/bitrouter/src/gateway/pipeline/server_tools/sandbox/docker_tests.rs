@@ -321,3 +321,165 @@ async fn suspend_keeps_processes_and_archive_keeps_only_files() -> TestResult {
     ));
     Ok(())
 }
+
+#[tokio::test]
+#[ignore = "requires a Docker daemon"]
+async fn the_text_editor_edits_files_through_the_sandbox() -> TestResult {
+    use super::edit::{EditCommand, EditErrorCode, EditOutcome, run};
+
+    let container = Container::start().await?;
+    let command = |input: serde_json::Value| EditCommand::from_input(&input);
+    let edit = |input: serde_json::Value| {
+        let sandbox = &container.sandbox;
+        async move {
+            let command = command(input).map_err(|error| error.message)?;
+            run(sandbox, "/tmp", &command)
+                .await
+                .map_err(|error| error.to_string())
+        }
+    };
+
+    let created = edit(serde_json::json!({
+        "command": "create", "path": "work/ed.txt", "file_text": "alpha\nbeta\ngamma\n"
+    }))
+    .await?;
+    assert_eq!(
+        created,
+        EditOutcome::Created {
+            is_file_update: false
+        }
+    );
+    let replaced = edit(serde_json::json!({
+        "command": "str_replace", "path": "/tmp/work/ed.txt", "old_str": "beta", "new_str": "BETA"
+    }))
+    .await?;
+    assert!(
+        matches!(replaced, EditOutcome::Edited(hunk) if hunk.lines == [" alpha", "-beta", "+BETA", " gamma"])
+    );
+    edit(serde_json::json!({
+        "command": "insert", "path": "/tmp/work/ed.txt", "insert_line": 3, "insert_text": "delta"
+    }))
+    .await?;
+    let viewed = edit(serde_json::json!({"command": "view", "path": "/tmp/work/ed.txt"})).await?;
+    assert!(
+        matches!(&viewed, EditOutcome::View(view) if view.content == "alpha\nBETA\ngamma\ndelta\n" && view.total_lines == 5),
+        "{viewed:?}"
+    );
+    let overwritten = edit(serde_json::json!({
+        "command": "create", "path": "/tmp/work/ed.txt", "file_text": "new\n"
+    }))
+    .await?;
+    assert_eq!(
+        overwritten,
+        EditOutcome::Created {
+            is_file_update: true
+        }
+    );
+    let listing = edit(serde_json::json!({"command": "view", "path": "/tmp/work"})).await?;
+    assert!(
+        matches!(&listing, EditOutcome::View(view) if view.content.contains("/tmp/work/ed.txt")),
+        "{listing:?}"
+    );
+    let missing = edit(serde_json::json!({"command": "view", "path": "/tmp/absent"})).await?;
+    assert!(
+        matches!(missing, EditOutcome::Failed(error) if error.code == EditErrorCode::FileNotFound)
+    );
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires a Docker daemon"]
+async fn apply_patch_changes_files_through_the_sandbox() -> TestResult {
+    use super::patch::{PatchOutcome, apply_patch};
+
+    let container = Container::start().await?;
+    let sandbox = &container.sandbox;
+    let read = move |path: &'static str| sandbox.read_file(path, 1024);
+    sandbox
+        .write_file(
+            "/tmp/work/update.py",
+            b"def f():\n    return 1\n\ndef g():\n    return 1\n".to_vec(),
+        )
+        .await?;
+    sandbox
+        .write_file("/tmp/work/old.txt", b"move me\n".to_vec())
+        .await?;
+    sandbox
+        .write_file("/tmp/work/gone.txt", b"bye\n".to_vec())
+        .await?;
+
+    let patch = r"*** Begin Patch
+*** Add File: new/added.txt
++added
+*** Update File: update.py
+@@ def g():
+-    return 1
++    return 2
+*** Update File: old.txt
+*** Move to: moved/new.txt
+@@
+-move me
++moved
+*** Delete File: gone.txt
+*** End Patch";
+    assert_eq!(
+        apply_patch(sandbox, "/tmp/work", patch).await?,
+        PatchOutcome {
+            exit_code: 0,
+            stdout: "Success. Updated the following files:\nA new/added.txt\nM update.py\n\
+                     M moved/new.txt\nD gone.txt\n"
+                .to_owned(),
+            stderr: String::new(),
+        }
+    );
+    assert_eq!(
+        read("/tmp/work/new/added.txt").await?,
+        FileRead::Contents(b"added\n".to_vec())
+    );
+    assert_eq!(
+        read("/tmp/work/update.py").await?,
+        FileRead::Contents(b"def f():\n    return 1\n\ndef g():\n    return 2\n".to_vec())
+    );
+    assert_eq!(
+        read("/tmp/work/moved/new.txt").await?,
+        FileRead::Contents(b"moved\n".to_vec())
+    );
+    assert_eq!(read("/tmp/work/old.txt").await?, FileRead::Missing);
+    assert_eq!(read("/tmp/work/gone.txt").await?, FileRead::Missing);
+
+    // A failing hunk stops the patch; the hunks before it stay applied.
+    let failing = "*** Begin Patch\n*** Add File: first.txt\n+first\n\
+                   *** Delete File: absent.txt\n*** Add File: never.txt\n+never\n*** End Patch";
+    assert_eq!(
+        apply_patch(sandbox, "/tmp/work", failing).await?,
+        PatchOutcome {
+            exit_code: 1,
+            stdout: String::new(),
+            stderr: "Failed to delete file /tmp/work/absent.txt: No such file or directory\n"
+                .to_owned(),
+        }
+    );
+    // The sandbox refuses to delete a directory, which fails the hunk.
+    let directory = "*** Begin Patch\n*** Delete File: new\n*** End Patch";
+    assert_eq!(
+        apply_patch(sandbox, "/tmp/work", directory).await?,
+        PatchOutcome {
+            exit_code: 1,
+            stdout: String::new(),
+            stderr: "Failed to delete file /tmp/work/new: /tmp/work/new is a directory\n"
+                .to_owned(),
+        }
+    );
+    let listing = container
+        .exec("list", "cd /tmp/work && find . -type f | sort")
+        .await?;
+    assert_eq!(
+        listing,
+        exited(
+            0,
+            "./first.txt\n./moved/new.txt\n./new/added.txt\n./update.py\n",
+            ""
+        )
+    );
+    Ok(())
+}

@@ -97,6 +97,41 @@ echo "$z"
 exit 0
 "#;
 
+/// `$1` path. Removes a file; a directory is refused.
+const DELETE_FILE: &str = r#"[ -e "$1" ] || [ -L "$1" ] || exit 96
+[ -d "$1" ] && { echo "$1 is a directory" >&2; exit 97; }
+rm -f "$1" || exit 97
+exit 0
+"#;
+
+/// `$1` path. Prints `file`, `directory`, `other` or `missing`.
+const PATH_KIND: &str = r#"if [ -d "$1" ]; then echo directory
+elif [ -f "$1" ]; then echo file
+elif [ -e "$1" ]; then echo other
+else echo missing; fi
+"#;
+
+/// `$1` directory. Lists it two levels deep without hidden entries, as
+/// Anthropic's reference text editor does.
+const LIST_DIRECTORY: &str = r#"find "$1" -maxdepth 2 -not -path '*/.*' 2>/dev/null | sort
+"#;
+
+/// Largest file the edit tools read, in bytes.
+pub const EDIT_FILE_LIMIT: u64 = 10 * 1024 * 1024;
+
+/// What a path names inside a sandbox.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PathKind {
+    /// A regular file.
+    File,
+    /// A directory.
+    Directory,
+    /// Something else, such as a device.
+    Other,
+    /// Nothing.
+    Missing,
+}
+
 /// One command to run.
 #[derive(Debug, Clone)]
 pub struct ExecRequest<'a> {
@@ -299,6 +334,58 @@ impl Sandbox {
             )));
         }
         Ok(FileRead::Contents(rest.to_vec()))
+    }
+
+    /// Remove the file at `path`. `Ok(false)` when nothing exists there.
+    pub async fn delete_file(&self, path: &str) -> Result<bool> {
+        let run = run_control(
+            self.driver.as_ref(),
+            &self.handle,
+            DELETE_FILE,
+            &[path],
+            None,
+        )
+        .await?;
+        match run.status {
+            Some(0) => Ok(true),
+            Some(MISSING) => Ok(false),
+            Some(REFUSED) => Err(SandboxError::Refused(stderr_text(&run))),
+            _ => Err(SandboxError::Unavailable(stderr_text(&run))),
+        }
+    }
+
+    /// What `path` names.
+    pub async fn path_kind(&self, path: &str) -> Result<PathKind> {
+        let run = run_control(self.driver.as_ref(), &self.handle, PATH_KIND, &[path], None).await?;
+        if run.status != Some(0) {
+            return Err(SandboxError::Unavailable(stderr_text(&run)));
+        }
+        match String::from_utf8_lossy(&run.stdout).trim() {
+            "file" => Ok(PathKind::File),
+            "directory" => Ok(PathKind::Directory),
+            "other" => Ok(PathKind::Other),
+            "missing" => Ok(PathKind::Missing),
+            other => Err(SandboxError::Protocol(format!(
+                "unexpected path kind {other:?}"
+            ))),
+        }
+    }
+
+    /// The entries of the directory `path`, two levels deep, without hidden
+    /// ones, one per line.
+    pub async fn list_directory(&self, path: &str) -> Result<String> {
+        let run = run_control(
+            self.driver.as_ref(),
+            &self.handle,
+            LIST_DIRECTORY,
+            &[path],
+            None,
+        )
+        .await?;
+        if run.status != Some(0) {
+            return Err(SandboxError::Unavailable(stderr_text(&run)));
+        }
+        Ok(String::from_utf8_lossy(&run.stdout).into_owned())
     }
 
     /// Write `contents` to `path`, creating its directory.

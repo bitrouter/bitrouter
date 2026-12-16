@@ -332,12 +332,30 @@ Diverging from vendor behavior here is deliberate, because the operator pays
 for both the sandbox and the tokens.
 
 **Edits.** `text_editor` commands (`view`, `create`, `str_replace`, `insert`)
-and V4A `apply_patch` operations run in the gateway through the driver's file
-read and write operations. The sandbox image needs nothing installed for them.
-The V4A parser is copied from Codex's `codex-rs/apply-patch` (`parser.rs`,
-`seek_sequence.rs` and, if needed, `file_update.rs`, with their tests) into a
-gateway module. Codex and BitRouter are both Apache-2.0; the copied files keep
-their copyright header and note the changes. Codex's crate is not on
+and V4A `apply_patch` operations run in the gateway through the sandbox's file
+operations (read, write, delete, path kind and a two-level directory listing).
+The sandbox image needs nothing installed for them. Files over 10 MiB or not
+UTF-8 are refused. The editor follows the measured hosted results: `view`
+returns the text with its line counts, where lines are the pieces between
+`\n`; `str_replace` and `insert` return one unified diff hunk with three lines
+of context; `create` reports whether it overwrote a file. Failures use the
+hosted codes `file_not_found` and `invalid_tool_input`, and unknown input
+fields are ignored. Relative paths resolve against the working directory.
+
+The V4A parser is copied from Codex's `codex-rs/apply-patch`: `parser.rs`
+from the last revision before its streaming parser (`7b3de63`), which is
+self-contained, and `seek_sequence.rs`, the line-ending-preserving
+`text_file.rs` and the replacement logic from `dea51a3`, with their tests.
+Codex and BitRouter are both Apache-2.0; each copied file names its source
+and notes the changes. Marker lines ignore trailing whitespace, as in Codex
+today. `apply_patch` behaves like Codex's: the patch may be wrapped in a
+heredoc; relative paths resolve against the working directory; hunks apply
+in order and keep each file's line endings; the first failing hunk stops the
+patch with exit 1 and its message on stderr, and earlier hunks stay applied;
+success is exit 0 with Codex's summary (`Success. Updated the following
+files:`, then `A`, `M` and `D` lines). Two differences: the `*** Environment
+ID:` preamble, which selects among several execution environments, is
+refused, and a move onto its own path keeps the file instead of deleting it. Codex's crate is not on
 crates.io, and a Git dependency would pull in its exec server and tree-sitter,
 which the gateway does not need. The gateway may also place `apply_patch` and
 `str_replace_based_edit_tool` helpers under `/tmp/.bitrouter/bin`, so a
