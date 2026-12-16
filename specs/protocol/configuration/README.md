@@ -1,6 +1,6 @@
 # BitRouter configuration formats
 
-Status: **accepted, `configuration/1.0.0-beta.8`**.
+Status: **accepted, `configuration/1.0.0-beta.9`**.
 
 Beta.6 removes shared gateway and its separate Operator listener. Single-instance
 tenant authority and PostgreSQL remain supported. A former shared configuration
@@ -393,6 +393,12 @@ data/configuration/key copy, never a downgraded new store.
   listed origins. Core checks the current list before every send, so removing
   a name or an origin fails later sends without revoking revisions. Changing
   the list requires a restart.
+- `server_tools.sandbox` rejects unknown keys in the mapping and its driver,
+  a missing or unknown `network`, an unknown driver `kind`, zero durations or
+  output cap, a `command_timeout_max_secs` below `command_timeout_secs`, an
+  empty image or client, and `run_args` that set `--entrypoint`, `--rm` or
+  `--name`. Omitted durations and cap take the documented defaults. Changing
+  the mapping requires a restart.
 - A valid restart preserves imported and managed resources when the import
   path is omitted. Retained encrypted resources fail
   closed with a missing or wrong wrapping key; restart does not generate one.
@@ -408,6 +414,14 @@ Project ID: `configuration`
 Coverage: [Rust contract checks](../../../apps/bitrouter/src/config/schema.rs).
 
 ## Version compatibility
+
+Beta.9 adds the optional `server_tools.sandbox` mapping, which names the
+operator's own sandbox for [hosted sandbox tools](../../behavior/gateway/hosted-sandbox-tools.md).
+Omission keeps those tools on same-vendor delegation. The mapping is closed
+and requires `driver` and `network`, which has no default. `server_tools`
+itself stays open, so a beta.8 binary ignores the mapping and delegates or
+refuses hosted sandbox tools instead of running them in the sandbox. Remove
+the mapping before starting a beta.8 binary where that difference matters.
 
 Beta.8 adds the optional tenancy mapping `secret_env` for operator-pool
 credentials read from the Core environment. Omission keeps it empty, so no

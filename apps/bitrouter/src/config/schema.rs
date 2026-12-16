@@ -142,6 +142,35 @@ mod tests {
     }
 
     #[test]
+    fn sandbox_schema_is_closed_and_requires_its_driver_and_network() -> anyhow::Result<()> {
+        let schema: serde_json::Value = serde_json::from_str(&render()?)?;
+        let sandbox = &schema["$defs"]["SandboxSettings"];
+        assert_eq!(sandbox["additionalProperties"], false);
+        let required: Vec<&str> = sandbox["required"]
+            .as_array()
+            .map(|items| items.iter().filter_map(|item| item.as_str()).collect())
+            .unwrap_or_default();
+        assert_eq!(required, ["driver", "network"]);
+        for field in [
+            "responses_idle_ttl_secs",
+            "messages_idle_ttl_secs",
+            "command_timeout_secs",
+            "command_timeout_max_secs",
+            "output_cap",
+        ] {
+            assert_eq!(
+                sandbox["properties"][field]["minimum"].as_f64(),
+                Some(1.0),
+                "{field}"
+            );
+        }
+        let server_tools = &schema["$defs"]["ServerToolsConfig"];
+        assert!(server_tools["properties"]["sandbox"].is_object());
+        assert_ne!(server_tools["additionalProperties"], false);
+        Ok(())
+    }
+
+    #[test]
     fn rendered_schema_is_key_sorted_everywhere() -> anyhow::Result<()> {
         // Guards the `sort_value` call in `render`.
         //

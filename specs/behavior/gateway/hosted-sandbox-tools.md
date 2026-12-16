@@ -518,16 +518,19 @@ accumulated per container state on the container record, which leaves the
 request metering table unchanged. The native usage fields carry no sandbox
 time.
 
-## Configuration sketch
+## Configuration
 
-Non-normative. The configuration specification gets the normative version when
-the feature is implemented.
+The [configuration specification](../../protocol/configuration/README.md) and
+its generated schema are normative (`configuration/1.0.0-beta.9`). An example:
 
 ```yaml
 server_tools:
   sandbox:
-    driver: docker            # docker | <cloud driver>
-    image: bitrouter/sandbox:latest
+    driver:
+      kind: docker            # the only driver so far
+      image: bitrouter/sandbox:latest
+      cli: docker             # or podman
+      run_args: [--network, none, --memory, 2g]   # the owner's docker run options
     responses_idle_ttl_secs: 1200
     messages_idle_ttl_secs: 3600
     command_timeout_secs: 120
@@ -535,16 +538,16 @@ server_tools:
     output_cap: 30000         # characters per stream when the call sets none
     network: none             # required: none | open, the sandbox's real egress
     allow_network_mismatch: false
-    # Image, user, resources, isolation and egress are the owner's settings,
-    # passed through to the driver unchanged.
 ```
 
-Durations use integer `*_secs` fields, like the rest of the configuration.
-The section rejects unknown fields. Today `server_tools` silently ignores
-them, so an older binary would start without the sandbox and then refuse or
-delegate. `server_tools` changes need a restart; `bitrouter reload` does not
-apply them. Adding the section bumps the configuration contract revision and
-regenerates the schema.
+The image, user, resources, isolation and egress are the owner's settings,
+passed through to the driver unchanged; `network` declares the resulting
+egress. Durations use integer `*_secs` fields, like the rest of the
+configuration. The mapping and its driver reject unknown fields. `server_tools`
+itself stays open, so an older binary starts without the sandbox and then
+refuses or delegates. `run_args` must not set `--entrypoint`, `--rm` or
+`--name`, which the driver needs for its container lifecycle. `server_tools`
+changes need a restart; `bitrouter reload` does not apply them.
 
 The [BitRouter skill](../../../skills/bitrouter/SKILL.md) is updated in the same
 change as the CLI and configuration surface.
