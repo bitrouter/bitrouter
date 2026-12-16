@@ -23,9 +23,11 @@ pub(super) fn is_item(value: &Value) -> bool {
 /// builtins keep their existing nonvideo omission behavior, not a raw fallback.
 fn projected_item(value: &Value) -> bool {
     is_item(value)
-        || value["type"]
-            .as_str()
-            .is_some_and(|kind| super::extensions::is_item(kind) || super::shell::is_item(kind))
+        || value["type"].as_str().is_some_and(|kind| {
+            super::extensions::is_item(kind)
+                || super::shell::is_item(kind)
+                || super::native_items::is_item(kind)
+        })
         || matches!(
             value["type"].as_str(),
             Some(
@@ -162,6 +164,7 @@ fn part_family(part: &StreamPart) -> Option<OutputFamily> {
         | StreamPart::Usage { .. }
         | StreamPart::UsageUnavailable
         | StreamPart::ResponseStarted { .. }
+        | StreamPart::ResponseMetadata { .. }
         | StreamPart::ResponseCompleted { .. }
         | StreamPart::Finish { .. } => return None,
     })
@@ -1056,6 +1059,7 @@ impl VideoTurnCommitment {
             StreamPart::Usage { .. }
             | StreamPart::UsageUnavailable
             | StreamPart::ResponseStarted { .. }
+            | StreamPart::ResponseMetadata { .. }
             | StreamPart::ResponseCompleted { .. }
             | StreamPart::Finish { .. } => {}
             _ => self.valid = false,

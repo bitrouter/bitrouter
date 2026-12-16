@@ -285,9 +285,12 @@ where
                 filename: None,
                 provider_metadata: Default::default(),
             }),
-            StreamPart::Source { source } => content.push(Content::Source {
+            StreamPart::Source {
                 source,
-                provider_metadata: Default::default(),
+                provider_metadata,
+            } => content.push(Content::Source {
+                source,
+                provider_metadata,
             }),
             StreamPart::Usage { usage: reported } => {
                 if !usage_unavailable {
@@ -299,6 +302,20 @@ where
                 usage = None;
             }
             StreamPart::ResponseStarted { id, .. } => response_id = Some(id),
+            StreamPart::ResponseMetadata {
+                provider_metadata: observed,
+            } => {
+                for (namespace, fields) in observed {
+                    for (key, value) in fields.as_object().into_iter().flatten() {
+                        set_provider_metadata(
+                            &mut provider_metadata,
+                            &namespace,
+                            key,
+                            value.clone(),
+                        );
+                    }
+                }
+            }
             StreamPart::Finish { reason } => finish_reason = Some(reason),
             StreamPart::ResponseCompleted {
                 id,

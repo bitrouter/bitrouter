@@ -794,12 +794,8 @@ fn video_and_server_discovery_compose_their_semantic_commitments() -> Result<()>
 
 #[test]
 fn omitted_nonvideo_builtins_leave_dense_message_events_and_terminal_output() -> Result<()> {
-    for kind in [
-        "web_search_call",
-        "mcp_list_tools",
-        "mcp_call",
-        "file_search_call",
-    ] {
+    // Hosted search calls are re-emitted natively (see `responses_native_items`).
+    for kind in ["mcp_list_tools", "mcp_call"] {
         let omitted = json!({"type":kind,"id":"omitted","status":"completed"});
         let events = vec![
             event("response.output_item.added", 0, omitted.clone()),
@@ -836,7 +832,7 @@ fn omitted_nonvideo_builtins_leave_dense_message_events_and_terminal_output() ->
 
 #[test]
 fn video_and_unrepresented_items_or_unknown_holes_never_release_success() -> Result<()> {
-    let omitted = json!({"type":"web_search_call","id":"omitted","status":"completed"});
+    let omitted = json!({"type":"mcp_list_tools","id":"omitted","server_label":"docs","tools":[]});
     ensure!(
         ResponsesAdapter
             .parse_response(response(vec![omitted.clone(), items()[0].clone()]))

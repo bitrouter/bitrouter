@@ -2069,8 +2069,15 @@ impl StreamDecoder for ChatStreamDecoder {
                     // synthesized from the url + this chunk's annotation index.
                     // <https://github.com/vercel/ai/blob/8e650ab809ac47de5d16f26bf544a9a73b0d39a3/packages/openai/src/chat/openai-chat-language-model.ts>
                     for content in parse_chat_annotations(delta.get("annotations")) {
-                        if let Content::Source { source, .. } = content {
-                            parts.push(StreamPart::Source { source });
+                        if let Content::Source {
+                            source,
+                            provider_metadata,
+                        } = content
+                        {
+                            parts.push(StreamPart::Source {
+                                source,
+                                provider_metadata,
+                            });
                         }
                     }
                 }
@@ -2347,7 +2354,7 @@ impl StreamEncoder for ChatStreamEncoder {
                 // are a flat run on one `choices[0].delta`), so block-lifecycle
                 // markers have no native frame and re-encode to nothing.
             }
-            StreamPart::Source { source } => {
+            StreamPart::Source { source, .. } => {
                 // Re-attach a streamed citation as a `delta.annotations[]`
                 // `url_citation` chunk — the location the decoder reads. Only a
                 // URL source has a Chat representation; a document citation is
@@ -2376,6 +2383,8 @@ impl StreamEncoder for ChatStreamEncoder {
                 // `open_delta`, so the role marker still rides the first real
                 // content chunk even when `ResponseStarted` arrives first.
             }
+            // Response-level provider data of another wire has no Chat field.
+            StreamPart::ResponseMetadata { .. } => {}
             StreamPart::Finish { reason } => {
                 let delta = self.open_delta();
                 let reason_str = finish_reason_str(reason);
