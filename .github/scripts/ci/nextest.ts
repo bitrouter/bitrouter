@@ -169,6 +169,15 @@ tasks({
       "-E",
       "binary(=product_process)",
     ]),
+  sandbox: () =>
+    suite("service", [
+      "--test-threads",
+      "4",
+      "--run-ignored",
+      "only",
+      "-E",
+      "kind(lib) & test(/server_tools::sandbox::docker_tests::/)",
+    ]),
   postgres: () => database("postgres"),
   mysql: () => database("mysql"),
 });

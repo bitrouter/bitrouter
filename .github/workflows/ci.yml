@@ -403,6 +403,11 @@ jobs:
     - name: Run gateway routing through the BRO harness
       if: "!cancelled() && steps.sandbox.outcome == 'success'"
       run: bun .github/scripts/ci/nextest.ts routing
+    - name: Verify sandbox execution against Docker
+      if: "!cancelled() && steps.archives.outcome == 'success'"
+      env:
+        BITROUTER_TEST_SANDBOX_IMAGE: debian:bookworm-slim
+      run: bun .github/scripts/ci/nextest.ts sandbox
     - name: Verify gateway behavior against PostgreSQL
       if: "!cancelled() && steps.archives.outcome == 'success'"
       run: bun .github/scripts/ci/nextest.ts postgres
