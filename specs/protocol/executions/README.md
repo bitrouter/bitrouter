@@ -250,6 +250,24 @@ For example, send the following body to `PUT /v1beta/executions/ex_781` with
   preceding drop/refusal rules. `compatibility.responses.stateless` still
   forbids ciphertext, including proven content; ordinary HTTP `store: false`
   does not enable that separate dialect.
+- A Messages submission names `anthropic-version` `2023-06-01` or
+  `2026-10-21` at most once. An absent header means `2023-06-01`. Another
+  value, or more than one, fails before dispatch with `422 unsupported_input`.
+  On `2026-10-21` the native body must also meet the request rules that version
+  adds. These inputs fail before dispatch with `422 invalid_native_input`:
+  - a `temperature`, `top_p` or `top_k` other than `null`, even at its default
+    value;
+  - a `document` block directly in an `assistant` message;
+  - a `text` block with non-empty `citations` in a `user` message, directly
+    or in a `search_result`, including a `search_result` inside a
+    `tool_result`.
+
+  These rules only add refusals. An admitted `2026-10-21` request therefore
+  means the same under `2023-06-01`, and Core forwards `2023-06-01` for both
+  versions, which every Messages upstream accepts. A deployment's
+  `generation_defaults` can still fill the temperature that such a request
+  omits. The request identity uses the submitted value. See the
+  [Anthropic migration guide](https://platform.claude.com/docs/en/api/migration-2026-10-21).
 - Core forwards only these Messages `anthropic-beta` values:
   `interleaved-thinking-2025-05-14`, `fine-grained-tool-streaming-2025-05-14`,
   `token-efficient-tools-2025-02-19`, `output-128k-2025-02-19`,
@@ -721,4 +739,4 @@ unknown/foreign reasoning and refused hosted/provider objects.
 
 Project ID: `executions`
 
-Coverage: [nine protocol pairs across buffered and streaming requests](../../../apps/bitrouter/src/tenancy/tests/execution/receipts/named/conversion.rs), [native transport extraction and recovery](../../../apps/bitrouter/src/gateway/pipeline/executor/executions/tests.rs), [HTTP SDK contract](../../../crates/bitrouter-sdk/tests/executions_http.rs), [admission fingerprint compatibility](../../../apps/bitrouter/src/tenancy/executions/wire.rs), [gateway delivery and restart recovery](../../../apps/bitrouter/src/tenancy/tests/execution/receipts/named.rs), [output and failure evidence with pre-upgrade recovery](../../../apps/bitrouter/src/tenancy/tests/execution/receipts/named/attribution.rs), [forwarded client tools](../../../apps/bitrouter/src/tenancy/tests/execution/receipts/named/tools.rs), [reasoning replay to its producing credential](../../../apps/bitrouter/src/tenancy/tests/execution/receipts/named/reasoning.rs), [reasoning provenance storage and per-target projection](../../../apps/bitrouter/src/tenancy/executions/provenance/tests.rs), [beta.3 usage counts](../../../apps/bitrouter/src/tenancy/tests/execution/receipts/named/usage.rs), [usage count consistency](../../../apps/bitrouter/src/tenancy/executions/projection.rs), [caller cancel](../../../apps/bitrouter/src/tenancy/tests/execution/receipts/named/cancel.rs), [delegated recovery by an audit reader](../../../apps/bitrouter/src/tenancy/tests/execution/receipts/named/delegated.rs), and [a Control-published singleton target](../../../apps/bitrouter/src/tenancy/tests/resources/pinned_attribution.rs).
+Coverage: [nine protocol pairs across buffered and streaming requests](../../../apps/bitrouter/src/tenancy/tests/execution/receipts/named/conversion.rs), [native transport extraction and recovery](../../../apps/bitrouter/src/gateway/pipeline/executor/executions/tests.rs), [HTTP SDK contract](../../../crates/bitrouter-sdk/tests/executions_http.rs), [admission fingerprint compatibility](../../../apps/bitrouter/src/tenancy/executions/wire.rs), [gateway delivery and restart recovery](../../../apps/bitrouter/src/tenancy/tests/execution/receipts/named.rs), [output and failure evidence with pre-upgrade recovery](../../../apps/bitrouter/src/tenancy/tests/execution/receipts/named/attribution.rs), [forwarded client tools](../../../apps/bitrouter/src/tenancy/tests/execution/receipts/named/tools.rs), [reasoning replay to its producing credential](../../../apps/bitrouter/src/tenancy/tests/execution/receipts/named/reasoning.rs), [reasoning provenance storage and per-target projection](../../../apps/bitrouter/src/tenancy/executions/provenance/tests.rs), [beta.3 usage counts](../../../apps/bitrouter/src/tenancy/tests/execution/receipts/named/usage.rs), [usage count consistency](../../../apps/bitrouter/src/tenancy/executions/projection.rs), [caller cancel](../../../apps/bitrouter/src/tenancy/tests/execution/receipts/named/cancel.rs), [delegated recovery by an audit reader](../../../apps/bitrouter/src/tenancy/tests/execution/receipts/named/delegated.rs), [direct PUT admission and Messages versions](../../../apps/bitrouter/src/tenancy/tests/execution/receipts/named/admission.rs), and [a Control-published singleton target](../../../apps/bitrouter/src/tenancy/tests/resources/pinned_attribution.rs).

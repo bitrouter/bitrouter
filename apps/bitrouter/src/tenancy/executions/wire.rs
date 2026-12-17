@@ -103,14 +103,103 @@ const FORWARDED_BETAS: [&str; 11] = [
     "computer-use-2025-11-24",
 ];
 
-/// The request identity keeps the raw `anthropic-beta` values; only the
-/// forwarded copy is filtered, so a later allowlist change cannot change the
-/// identity of an admitted execution.
+/// The Messages API version Core's codec speaks.
+const MESSAGES_VERSION: &str = "2023-06-01";
+
+/// The `anthropic-version` values a Messages submission may name. An absent
+/// header means `2023-06-01`. `2026-10-21` only adds request refusals, so a
+/// request that passes them means the same under `2023-06-01`.
+/// <https://platform.claude.com/docs/en/api/migration-2026-10-21>
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum MessagesVersion {
+    V2023_06_01,
+    V2026_10_21,
+}
+
+impl MessagesVersion {
+    /// `None` for another value or more than one value.
+    pub(super) fn of(headers: &HeaderMap) -> Option<Self> {
+        let mut values = headers.get_all("anthropic-version").iter();
+        let version = match values.next().map(|value| value.to_str().map(str::trim)) {
+            None | Some(Ok(MESSAGES_VERSION)) => Self::V2023_06_01,
+            Some(Ok("2026-10-21")) => Self::V2026_10_21,
+            Some(_) => return None,
+        };
+        values.next().is_none().then_some(version)
+    }
+
+    /// Whether the native body meets this version's request rules.
+    /// `2026-10-21` refuses non-null `temperature`, `top_p` and `top_k`, a
+    /// `document` block directly in an `assistant` message, and cited user text.
+    pub(super) fn admits(self, body: &serde_json::Value) -> bool {
+        if self == Self::V2023_06_01 {
+            return true;
+        }
+        let sampling = ["temperature", "top_p", "top_k"]
+            .iter()
+            .any(|name| body.get(name).is_some_and(|value| !value.is_null()));
+        !sampling
+            && blocks(body, "messages").all(|message| {
+                match message.get("role").and_then(serde_json::Value::as_str) {
+                    Some("assistant") => {
+                        !blocks(message, "content").any(|block| kind(block) == "document")
+                    }
+                    Some("user") => !blocks(message, "content").any(cited_user_text),
+                    _ => true,
+                }
+            })
+    }
+}
+
+fn blocks<'a>(
+    value: &'a serde_json::Value,
+    member: &str,
+) -> impl Iterator<Item = &'a serde_json::Value> {
+    value
+        .get(member)
+        .and_then(serde_json::Value::as_array)
+        .into_iter()
+        .flatten()
+}
+
+fn kind(block: &serde_json::Value) -> &str {
+    block
+        .get("type")
+        .and_then(serde_json::Value::as_str)
+        .unwrap_or_default()
+}
+
+/// A `text` block with non-empty `citations`, directly in a user message or
+/// in a `search_result`, including one inside a `tool_result`.
+fn cited_user_text(block: &serde_json::Value) -> bool {
+    fn cited(block: &serde_json::Value) -> bool {
+        kind(block) == "text"
+            && block
+                .get("citations")
+                .and_then(serde_json::Value::as_array)
+                .is_some_and(|citations| !citations.is_empty())
+    }
+    fn search_result(block: &serde_json::Value) -> bool {
+        kind(block) == "search_result" && blocks(block, "content").any(cited)
+    }
+    cited(block)
+        || search_result(block)
+        || (kind(block) == "tool_result" && blocks(block, "content").any(search_result))
+}
+
+/// The request identity keeps the raw `anthropic-version` and `anthropic-beta`
+/// values. Only the forwarded copy changes, so a later allowlist change cannot
+/// change the identity of an admitted execution. Every admitted version means
+/// the same as `2023-06-01` once its rules pass. The forwarded copy therefore
+/// names that version, which every Messages upstream accepts.
 pub(super) fn native_headers(headers: &HeaderMap, protocol: Protocol) -> HeaderMap {
     let mut result = HeaderMap::new();
     if protocol == Protocol::Messages {
-        for value in headers.get_all("anthropic-version") {
-            result.append("anthropic-version", value.clone());
+        if headers.contains_key("anthropic-version") {
+            result.insert(
+                "anthropic-version",
+                HeaderValue::from_static(MESSAGES_VERSION),
+            );
         }
         for value in headers.get_all("anthropic-beta") {
             let betas = value
@@ -263,6 +352,98 @@ mod tests {
         };
         assert_ne!(identity(&claude_code)?, identity(&filtered)?);
         Ok(())
+    }
+
+    #[test]
+    fn admits_two_messages_versions_and_forwards_the_codec_version() -> anyhow::Result<()> {
+        let headers = |values: &[&str]| -> anyhow::Result<HeaderMap> {
+            let mut headers = HeaderMap::new();
+            for value in values {
+                headers.append("anthropic-version", value.parse()?);
+            }
+            Ok(headers)
+        };
+        for (values, version) in [
+            (&[][..], Some(MessagesVersion::V2023_06_01)),
+            (&["2023-06-01"][..], Some(MessagesVersion::V2023_06_01)),
+            (&[" 2026-10-21 "][..], Some(MessagesVersion::V2026_10_21)),
+            (&["2027-01-01"][..], None),
+            (&["2023-06-01", "2023-06-01"][..], None),
+        ] {
+            assert_eq!(
+                MessagesVersion::of(&headers(values)?),
+                version,
+                "{values:?}"
+            );
+        }
+        let current = headers(&["2026-10-21"])?;
+        let forwarded = native_headers(&current, Protocol::Messages);
+        assert_eq!(
+            forwarded
+                .get_all("anthropic-version")
+                .iter()
+                .collect::<Vec<_>>(),
+            ["2023-06-01"]
+        );
+        assert!(native_headers(&HeaderMap::new(), Protocol::Messages).is_empty());
+
+        let body = br#"{"spec_version":"executions/1.0.0-beta.4","input":{"protocol":"messages","body":{"model":"m"}}}"#;
+        let identity = |headers: &HeaderMap| -> anyhow::Result<Fingerprint> {
+            Ok(submission(body, headers)
+                .map_err(|_| anyhow::anyhow!("invalid submission"))?
+                .fingerprint)
+        };
+        assert_ne!(identity(&current)?, identity(&headers(&["2023-06-01"])?)?);
+        Ok(())
+    }
+
+    #[test]
+    fn version_2026_10_21_refuses_only_its_new_request_shapes() {
+        use serde_json::json;
+        let text = json!({"type":"text","text":"t"});
+        let cited = json!({"type":"text","text":"t","citations":[{"type":"char_location"}]});
+        let uncited = json!({"type":"text","text":"t","citations":[]});
+        let search = |text: &serde_json::Value| json!({"type":"search_result","source":"s","title":"t","content":[text],"citations":{"enabled":true}});
+        let document = json!({"type":"document","source":{"type":"text","media_type":"text/plain","data":"d"}});
+        let user = |block: serde_json::Value| json!({"role":"user","content":[block]});
+        let assistant = |block: serde_json::Value| json!({"role":"assistant","content":[block]});
+        let request = |messages: Vec<serde_json::Value>| json!({"model":"m","messages":messages});
+        let mut sampled = request(vec![user(text.clone())]);
+        sampled["top_k"] = json!(5);
+        let mut null_sampling = request(vec![user(text.clone())]);
+        null_sampling["temperature"] = serde_json::Value::Null;
+        let mut default_sampling = request(vec![user(text.clone())]);
+        default_sampling["temperature"] = json!(1);
+        let tool_result = |block: serde_json::Value| json!({"type":"tool_result","tool_use_id":"toolu_1","content":[block]});
+        let fetched = json!({"type":"web_fetch_tool_result","tool_use_id":"srvtoolu_1",
+            "content":{"type":"web_fetch_result","url":"u","content":document.clone()}});
+        for (body, admitted) in [
+            (request(vec![user(text.clone())]), true),
+            (
+                json!({"model":"m","messages":[{"role":"user","content":"hi"}]}),
+                true,
+            ),
+            (null_sampling, true),
+            (sampled, false),
+            (default_sampling, false),
+            (request(vec![assistant(document.clone())]), false),
+            (request(vec![user(document.clone())]), true),
+            (request(vec![assistant(fetched)]), true),
+            (request(vec![user(cited.clone())]), false),
+            (request(vec![user(uncited)]), true),
+            (request(vec![assistant(cited.clone())]), true),
+            (request(vec![user(search(&cited))]), false),
+            (request(vec![user(search(&text))]), true),
+            (request(vec![user(tool_result(search(&cited)))]), false),
+            (request(vec![user(tool_result(cited.clone()))]), true),
+        ] {
+            assert!(MessagesVersion::V2023_06_01.admits(&body), "{body}");
+            assert_eq!(
+                MessagesVersion::V2026_10_21.admits(&body),
+                admitted,
+                "{body}"
+            );
+        }
     }
 
     #[test]

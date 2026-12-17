@@ -177,6 +177,12 @@ the remote PUT and recovery GET with its configured upstream tenant key.
 
 Each native request to this provider sends one named PUT with the rendered
 native body. Client-side tool results return in a new generation with a new ID.
+A Messages PUT carries the client's `anthropic-version`, or `2023-06-01` when
+the client sends none. The inner Core applies that version's
+[request rules](../../protocol/executions/README.md#submit-and-return-native-output)
+to the rendered body. So on `2026-10-21`, a `temperature`, `top_p` or `top_k`
+that this gateway adds, for example from route defaults, fails the hop with
+`422 invalid_native_input`.
 The adapter extracts native data, event names and IDs, and hands them to the
 ordinary inference pipeline for accounting and downstream rendering. The
 client's message IDs and chunk boundaries can therefore differ from the

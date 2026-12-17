@@ -136,6 +136,15 @@ fn invalid() -> Rejection {
     )
 }
 
+/// A native body that its protocol, or its Messages version, does not admit.
+fn invalid_native() -> Rejection {
+    Rejection(
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "invalid_native_input",
+        "Invalid native inference request.",
+    )
+}
+
 fn unavailable() -> Rejection {
     Rejection(
         StatusCode::SERVICE_UNAVAILABLE,
@@ -314,16 +323,11 @@ fn parse_native(
     headers: &HeaderMap,
 ) -> Result<crate::gateway::pipeline::types::PipelineInput, Rejection> {
     let protocol = submission.input.protocol;
-    if protocol == bitrouter_ai::executions::Protocol::Messages {
-        let mut versions = headers.get_all("anthropic-version").iter();
-        if versions
-            .next()
-            .is_some_and(|value| value.to_str().ok().map(str::trim) != Some("2023-06-01"))
-            || versions.next().is_some()
-        {
-            return Err(ErrorCode::CapabilityMismatch.into());
-        }
-    }
+    let version = if protocol == bitrouter_ai::executions::Protocol::Messages {
+        Some(wire::MessagesVersion::of(headers).ok_or(ErrorCode::CapabilityMismatch)?)
+    } else {
+        None
+    };
     let (inbound, _) = protocols(protocol);
     let mut value: serde_json::Value =
         serde_json::from_str(submission.input.body.as_json()).map_err(|_| invalid())?;
@@ -338,6 +342,9 @@ fn parse_native(
 
     if crate::tenancy::http::retired_execution_body(&value) {
         return Err(invalid());
+    }
+    if version.is_some_and(|version| !version.admits(&value)) {
+        return Err(invalid_native());
     }
     // Client tools are forwarded to the provider; Core runs no tool loop, so a
     // tool call ends the execution. Background Responses are refused: the
@@ -360,13 +367,7 @@ fn parse_native(
     if !members_forwarded(protocol, &value) || stored_reasoning(protocol, &value) {
         return Err(provider_side());
     }
-    let input = crate::gateway::http::parse_input(&inbound, value).map_err(|_| {
-        Rejection(
-            StatusCode::UNPROCESSABLE_ENTITY,
-            "invalid_native_input",
-            "Invalid native inference request.",
-        )
-    })?;
+    let input = crate::gateway::http::parse_input(&inbound, value).map_err(|_| invalid_native())?;
     if let crate::gateway::pipeline::types::PipelineInput::Generation(prompt) = &input
         && (bitrouter_ai::conversion::protocol::responses::has_persistent_reasoning(prompt)
             || !prompt.tools.iter().all(client_tool)
