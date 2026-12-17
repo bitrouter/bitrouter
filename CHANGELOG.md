@@ -9,6 +9,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Native client tool dialect flags.** The default-false compatibility opt-ins
+  `responses.client_shell` (local-environment `shell` and `apply_patch`) and
+  `messages.client_bash_editor` (`bash_20250124` and `text_editor_20250728`)
+  declare which native client tools a selected target accepts, for the
+  proposed [hosted sandbox tools](specs/behavior/gateway/hosted-sandbox-tools.md#upstream-dialects).
+  Registry declarations require `responses.client_shell.v1` or
+  `messages.client_bash_editor.v1`. The published catalog does not set them
+  yet: earlier readers skip any interface that carries them, which would drop
+  every Anthropic offer's only interface, so first-party offers turn them on
+  after a release that reads them has shipped. Configured providers can opt in
+  now. The flags grant no tool capability and change no admission or
+  passthrough; writers omit them when false.
 - Native caller-driven Responses video reads with application IDs, typed
   client metadata/media results, explicit one-generation turns, pinned stored
   continuation and existing managed encrypted-reasoning provenance. Selected

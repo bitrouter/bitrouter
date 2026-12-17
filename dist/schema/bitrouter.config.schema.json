@@ -1170,6 +1170,10 @@
     "MessagesCompatibility": {
       "description": "Explicit selected-target Messages capabilities; never replay proof.",
       "properties": {
+        "client_bash_editor": {
+          "description": "Accept client tools `bash_20250124` and `text_editor_20250728`; does\nnot grant tool capability.",
+          "type": "boolean"
+        },
         "deferred_tool_loading": {
           "default": false,
           "description": "Honor deferred declarations and chronological loading records.",
@@ -2043,6 +2047,10 @@
     "ResponsesCompatibility": {
       "description": "Explicit selected-target Responses capabilities.",
       "properties": {
+        "client_shell": {
+          "description": "Accept native `shell` with a local environment and `apply_patch`, and\nemit their client calls; does not grant tool capability.",
+          "type": "boolean"
+        },
         "client_tool_search": {
           "default": false,
           "description": "Honor client-executed tool_search calls and loaded definitions.",

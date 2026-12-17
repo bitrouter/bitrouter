@@ -110,15 +110,15 @@ before dispatch:
    replaced by upstream dialect tools and the gateway executes the calls. This
    applies even when the target's vendor could host the tool, so routing stays
    free.
-2. Otherwise, if the target's vendor hosts the tool natively (OpenAI target
-   for `shell`, Anthropic target for `code_execution`): **delegate**, the
-   existing same-vendor passthrough.
-3. Otherwise: refuse with 400 before dispatch, naming the missing sandbox
-   configuration.
+2. Otherwise: **delegate** through the existing passthrough. Admission sends
+   the declaration only to targets of the same protocol (Responses for
+   `shell`, Messages for `code_execution`) and refuses with 400 when none
+   remains. The first version adds no vendor check: a compatible third-party
+   API on that protocol still receives the declaration, as it does today.
 
 A container reference pins the executor. A gateway container id (see
 [Container identity](#container-identity)) can only continue through
-emulation. Any other id can only continue through delegation to its vendor.
+emulation. Any other id can only continue through delegation.
 Routing and fallback exclude targets that cannot honor the pinned executor
 instead of failing over to a different executor.
 
@@ -270,18 +270,26 @@ The gateway gives each upstream model the tools it was trained on.
 
 | Target | Injected tools | Shell semantics |
 | --- | --- | --- |
-| OpenAI model on Responses | Native `shell` with `environment: local`, and native `apply_patch` | Fresh shell per command; the commands in one call run concurrently |
-| Claude on Messages | Native `bash_20250124` and `text_editor_20250728` | Persistent shell session per container, with `restart` |
-| Other model on a Responses-compatible API | Function tool `shell` with the native `action` schema | As for the native `shell` |
-| Other model on a Messages-compatible API | Function tools `bash` and `str_replace_based_edit_tool` with the Anthropic input schemas | As for Claude |
-| Other model on Chat Completions | As for a Messages-compatible API by default; a model's configuration can select the `shell` form | As selected |
+| Responses target with `client_shell` | Native `shell` with `environment: local`, and native `apply_patch` | Fresh shell per command; the commands in one call run concurrently |
+| Messages target with `client_bash_editor` | Native `bash_20250124` and `text_editor_20250728` | Persistent shell session per container, with `restart` |
+| Other Responses target | Function tool `shell` with the native `action` schema | As for the native `shell` |
+| Other Messages target | Function tools `bash` and `str_replace_based_edit_tool` with the Anthropic input schemas | As for Claude |
+| Chat Completions target | As for another Messages target | As for Claude |
 
 Native tool types are expanded by the vendor's API and were trained into the
-vendor's own models, so only those models receive them. Every other model
-receives function tools that copy a native shape. OpenAI's shell guide states
+vendor's own models, so only those models receive them. Which targets those
+are is declared, never inferred from a provider name or host: the per-model
+compatibility flags `responses.client_shell` and `messages.client_bash_editor`
+(see the [configuration](../../protocol/configuration/README.md) and
+[registry](../../protocol/registry/README.md) specifications). The published
+registry does not set them yet, because earlier readers would drop the flagged
+interfaces; until it does, registry targets receive function tools and
+configured providers opt in. Every other target receives function tools that
+copy a native shape. OpenAI's shell guide states
 that `shell` is not available on Chat Completions and names no substitute.
 Chat Completions targets are mostly open models trained for Claude Code-style
-`bash` and editor tools, hence the default.
+`bash` and editor tools, hence the Messages shape. A per-model choice of the
+`shell` form for Chat Completions is not part of the first version.
 
 A client tool whose name collides with an injected tool name is refused with
 400.
@@ -462,8 +470,8 @@ inverting a rendering returns the original.
 
 Refused with 400 before dispatch:
 
-- An in-scope hosted tool with no sandbox configured and no same-vendor
-  target.
+- An in-scope hosted tool with no sandbox configured and no target of its
+  protocol.
 - An allowlist `network_policy`, any `domain_secrets`, `skills`, `file_ids`
   or `memory_limit`.
 - A request that expects no network when the sandbox declares

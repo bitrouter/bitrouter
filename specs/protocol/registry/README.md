@@ -631,14 +631,18 @@ message's typed `prefix` marker, not an endpoint rewrite. `file_format` selects
 the target's file-block grammar, not its supported media or storage authority;
 the default remains `openai_nested`.
 
-For `messages`, `unsigned_thinking` and `deferred_tool_loading` are boolean flat
-members, both defaulting to false. The former selects a wire contract that
-accepts unsigned thinking history rather than requiring Anthropic signatures.
-The latter enables addition-only client tool loading through declared deferred
-tools, `tool_reference` and `tool_addition` history.
+For `messages`, `unsigned_thinking`, `deferred_tool_loading` and
+`client_bash_editor` are boolean flat members, all defaulting to false.
+`unsigned_thinking` selects a wire contract that accepts unsigned thinking
+history rather than requiring Anthropic signatures. `deferred_tool_loading`
+enables addition-only client tool loading through declared deferred tools,
+`tool_reference` and `tool_addition` history. `client_bash_editor` declares
+that the interface accepts Anthropic's client tools `bash_20250124` and
+`text_editor_20250728` (`str_replace_based_edit_tool`).
 
-For `responses`, `stateless`, `client_tool_search`, `hosted_video` and
-`client_video` are boolean flat members, all defaulting to false.
+For `responses`, `stateless`, `client_tool_search`, `hosted_video`,
+`client_video` and `client_shell` are boolean flat members, all defaulting to
+false.
 `stateless: true` requires full-history `input`; `previous_response_id`,
 `conversation` and ID-only history reconstruction are not supported. The gateway
 MUST NOT supply a history store to emulate them.
@@ -652,6 +656,24 @@ independent. These flags do not add a client tool loop, Files API or upload
 storage. Adding a field to the schema is not evidence that any particular model
 supports it.
 
+`client_shell` declares that the interface accepts client-executed native
+`shell` declarations with `environment: {type: "local"}` and native
+`apply_patch` declarations, and emits `shell_call` and `apply_patch_call` items
+for them. It and `client_bash_editor` describe which native client tool shapes
+the selected model accepts; the proposed
+[hosted sandbox tools](../../behavior/gateway/hosted-sandbox-tools.md#upstream-dialects)
+would read them to choose an upstream tool dialect. Neither grants tool
+capability or admits or refuses a request by itself. They apply to the
+first-party interfaces of OpenAI and Anthropic, per OpenAI's [GPT-5.1 developer notes](https://openai.com/index/gpt-5-1-for-developers/)
+and [apply_patch guide](https://developers.openai.com/api/docs/guides/tools-apply-patch)
+(GPT-5.1 and later on Responses) and Anthropic's
+[text editor tool](https://platform.claude.com/docs/en/agents-and-tools/tool-use/text-editor-tool)
+(`text_editor_20250728` for Claude 4 and later); a service that merely accepts
+the same wire keeps them false. The maintained sources do not declare them
+yet: an earlier reader skips every interface that carries either flag, which
+would remove the only interface of each Anthropic offer, so the sources add
+them only after a release that reads them has shipped.
+
 These fields apply only to the selected interface. Unknown members, unsupported
 enum values and malformed known values cannot be silently discarded when
 deciding whether an interface is executable. Non-default declarations of the
@@ -663,10 +685,12 @@ following execution features carry these interface-level guards:
 | Chat `file_format: deepseek_flat` | `chat_completions.file_format.v1` |
 | Messages `unsigned_thinking: true` | `messages.unsigned_thinking.v1` |
 | Messages `deferred_tool_loading: true` | `messages.deferred_tool_loading.v1` |
+| Messages `client_bash_editor: true` | `messages.client_bash_editor.v1` |
 | Responses `stateless: true` | `responses.stateless.v1` |
 | Responses `client_tool_search: true` | `responses.client_tool_search.v1` |
 | Responses `hosted_video: true` | `responses.hosted_video.v1` |
 | Responses `client_video: true` | `responses.client_video.v1` |
+| Responses `client_shell: true` | `responses.client_shell.v1` |
 
 Earlier readers retain the records but skip interfaces with unfamiliar guards;
 they MUST NOT reinterpret them as their default dialect. Removing a declaration
