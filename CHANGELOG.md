@@ -18,10 +18,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   trained on; containers are suspended between calls and destroyed after an
   idle TTL. `max_containers`, `max_containers_per_user` and
   `max_concurrent_commands` bound the containers and the commands running at
-  once. Replayed history is inverted to exactly what the upstream
-  produced, without stored transcripts. Configuration with a sandbox is
-  rejected under tenancy. See the [guide](docs/hosted-sandbox-tools.md) and
-  the [specification](specs/behavior/gateway/hosted-sandbox-tools.md).
+  once; every read from the sandbox is bounded, and text editor views keep
+  `output_cap`. Commands of any length run, and a `bash` command that ends
+  its shell reports the shell's exit status. Replayed history is inverted
+  to exactly what the upstream produced, without stored transcripts.
+  Configuration with a sandbox is rejected under tenancy. See the
+  [guide](docs/hosted-sandbox-tools.md) and the [specification](specs/behavior/gateway/hosted-sandbox-tools.md).
 - **Native client tool dialect flags.** The default-false compatibility opt-ins
   `responses.client_shell` (local-environment `shell` and `apply_patch`) and
   `messages.client_bash_editor` (`bash_20250124` and `text_editor_20250728`)

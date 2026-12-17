@@ -120,6 +120,11 @@ impl PatchFiles for MemoryFiles {
         }
         Ok(self.lock().remove(path).is_some())
     }
+
+    /// Files in memory have no links.
+    async fn same_file(&self, _: &str, _: &str) -> Result<bool> {
+        Ok(false)
+    }
 }
 
 fn wrap_patch(body: &str) -> String {
@@ -460,6 +465,37 @@ async fn a_move_onto_its_own_path_keeps_the_file() -> Result<()> {
         sandbox.snapshot(),
         files(&[("/mnt/data/same.txt", "new\n")])
     );
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_move_onto_an_alias_of_its_own_path_keeps_the_file() -> Result<()> {
+    for destination in [
+        "same.txt",
+        "./same.txt",
+        "/mnt/data//same.txt",
+        "sub/../same.txt",
+    ] {
+        let sandbox = MemoryFiles::new(&[("/mnt/data/same.txt", b"old\n")]);
+        let patch = wrap_patch(&format!(
+            "*** Update File: same.txt\n*** Move to: {destination}\n@@\n-old\n+new"
+        ));
+
+        let outcome = apply_patch(&sandbox, CWD, &patch).await?;
+
+        assert_eq!(
+            outcome,
+            success(&format!(
+                "Success. Updated the following files:\nM {destination}\n"
+            )),
+            "{destination}"
+        );
+        assert_eq!(
+            sandbox.snapshot(),
+            files(&[("/mnt/data/same.txt", "new\n")]),
+            "{destination}"
+        );
+    }
     Ok(())
 }
 

@@ -15,6 +15,8 @@ use super::exec::{EDIT_FILE_LIMIT, FileRead, PathKind, Sandbox};
 
 /// Lines of context around an edit's hunk.
 const CONTEXT_LINES: usize = 3;
+/// Lines a failed `str_replace` lists when `old_str` occurs on several.
+const LISTED_LINES: usize = 10;
 
 /// One text editor command, as the tool input carries it.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -173,12 +175,14 @@ pub struct View {
     pub directory: bool,
 }
 
-/// Run `command` in `sandbox`. Relative paths resolve against `cwd`. Driver
-/// failures are errors; everything about the file itself is an outcome.
+/// Run `command` in `sandbox`. Relative paths resolve against `cwd`, and a
+/// `view` shows at most `cap` characters (see [`capped`]). Driver failures
+/// are errors; everything about the file itself is an outcome.
 pub async fn run(
     sandbox: &Sandbox,
     cwd: &str,
     command: &EditCommand,
+    cap: usize,
 ) -> Result<EditOutcome, SandboxError> {
     let outcome = match command {
         EditCommand::View { path, view_range } => {
@@ -189,19 +193,24 @@ pub async fn run(
                     "view_range is not allowed when path points to a directory",
                 )),
                 PathKind::Directory => {
-                    let listing = sandbox.list_directory(&path).await?;
-                    view(&listing, None).map(|view| {
-                        EditOutcome::View(View {
+                    let listing = sandbox.list_directory(&path, cap).await?;
+                    view(&listing.text, None).map(|view| {
+                        let view = View {
                             directory: true,
+                            total_lines: listing.entries.saturating_add(1),
                             ..view
-                        })
+                        };
+                        EditOutcome::View(capped(view, cap, listing.bytes))
                     })
                 }
                 PathKind::Other => Err(EditError::invalid(format!(
                     "{path} is not a regular file or directory"
                 ))),
                 PathKind::File => match read_text(sandbox, &path).await? {
-                    Ok(text) => view(&text, *view_range).map(EditOutcome::View),
+                    Ok(text) => view(&text, *view_range).map(|view| {
+                        let total = view.content.len() as u64;
+                        EditOutcome::View(capped(view, cap, total))
+                    }),
                     Err(error) => Err(error),
                 },
             }
@@ -337,32 +346,93 @@ fn view(text: &str, range: Option<(i64, i64)>) -> Result<View, EditError> {
     })
 }
 
+/// `view` showing at most `cap` characters, where its content is the first
+/// bytes of a text `total` bytes long: a file's lines, or a directory
+/// listing fetched in part.
+///
+/// Anthropic's reference editor keeps the start of a long view, so a view
+/// past the cap keeps its whole lines from the start, or only the start of
+/// its first line when that alone is longer. One marker line follows, which
+/// `num_lines` does not count, naming the bytes left out.
+fn capped(view: View, cap: usize, total: u64) -> View {
+    let content = view.content.as_str();
+    let head = content
+        .char_indices()
+        .nth(cap)
+        .map_or(content, |(end, _)| &content[..end]);
+    if head.len() == content.len() && content.len() as u64 >= total {
+        return view;
+    }
+    let kept = if content[head.len()..].starts_with('\n') {
+        head
+    } else {
+        head.rfind('\n').map_or(head, |end| &head[..end])
+    };
+    let omitted = total.saturating_sub(kept.len() as u64);
+    let more = if view.directory {
+        "view a subdirectory to see more"
+    } else {
+        "use view_range to see more"
+    };
+    let num_lines = kept.split('\n').count() as u64;
+    let content = format!("{kept}\n[... {omitted} bytes omitted; {more} ...]");
+    View {
+        content,
+        num_lines,
+        ..view
+    }
+}
+
 /// Replace the single occurrence of `old` with `new`.
 fn replace(text: &str, old: &str, new: &str, path: &str) -> Result<(String, Hunk), EditError> {
     if old.is_empty() {
         return Err(EditError::invalid("old_str must not be empty"));
     }
-    let occurrences: Vec<usize> = text.match_indices(old).map(|(at, _)| at).collect();
-    match occurrences.as_slice() {
-        [] => Err(EditError::invalid(format!(
+    let mut occurrences = text.match_indices(old).map(|(at, _)| at);
+    let Some(first) = occurrences.next() else {
+        return Err(EditError::invalid(format!(
             "No replacement was performed, old_str did not appear verbatim in {path}."
-        ))),
-        [at] => {
-            let changed = format!("{}{new}{}", &text[..*at], &text[at + old.len()..]);
-            let hunk = hunk(text, &changed);
-            Ok((changed, hunk))
+        )));
+    };
+    let Some(second) = occurrences.next() else {
+        let changed = format!("{}{new}{}", &text[..first], &text[first + old.len()..]);
+        let hunk = hunk(text, &changed);
+        return Ok((changed, hunk));
+    };
+    Err(EditError::invalid(format!(
+        "No replacement was performed. Multiple occurrences of old_str in lines {}. \
+         Please ensure it is unique.",
+        occurrence_lines(text, [first, second].into_iter().chain(occurrences))
+    )))
+}
+
+/// The lines, 1-based, on which the occurrences starting at the ascending
+/// byte offsets `starts` begin: the first [`LISTED_LINES`] of them, then how
+/// many more there are. One pass over `text`, however many occurrences.
+fn occurrence_lines(text: &str, starts: impl Iterator<Item = usize>) -> String {
+    let (mut listed, mut more) = (Vec::new(), 0_usize);
+    let (mut line, mut last, mut scanned) = (1, 0, 0);
+    for start in starts {
+        line += text.as_bytes()[scanned..start]
+            .iter()
+            .filter(|&&byte| byte == b'\n')
+            .count();
+        scanned = start;
+        if line == last {
+            continue;
         }
-        many => {
-            let lines: Vec<String> = many
-                .iter()
-                .map(|at| (text[..*at].matches('\n').count() + 1).to_string())
-                .collect();
-            Err(EditError::invalid(format!(
-                "No replacement was performed. Multiple occurrences of old_str in lines {}. \
-                 Please ensure it is unique.",
-                lines.join(", ")
-            )))
+        last = line;
+        if listed.len() < LISTED_LINES {
+            listed.push(line.to_string());
+        } else {
+            more += 1;
         }
+    }
+    let listed = listed.join(", ");
+    if more == 0 {
+        listed
+    } else {
+        format!("{listed} and {more} more")
     }
 }
 
@@ -489,6 +559,48 @@ mod tests {
     }
 
     #[test]
+    fn views_past_the_cap_keep_whole_lines_from_the_start() -> Result<(), EditError> {
+        let file = view("alpha\nbeta\ngamma\n", None)?;
+        assert_eq!(capped(file.clone(), 17, 17), file);
+        let cut = capped(file.clone(), 12, 17);
+        assert_eq!(
+            (cut.content.as_str(), cut.num_lines, cut.total_lines),
+            (
+                "alpha\nbeta\n[... 7 bytes omitted; use view_range to see more ...]",
+                2,
+                4
+            )
+        );
+        assert_eq!(
+            capped(file, 9, 17).content,
+            "alpha\n[... 12 bytes omitted; use view_range to see more ...]"
+        );
+        // A first line longer than the cap keeps its start.
+        let long = capped(view("abcdefgh\nij", None)?, 3, 11);
+        assert_eq!(
+            (long.content.as_str(), long.num_lines),
+            (
+                "abc\n[... 8 bytes omitted; use view_range to see more ...]",
+                1
+            )
+        );
+        // A listing fetched in part drops the entry the fetch cut.
+        let listing = View {
+            directory: true,
+            ..view("/d\n/d/a\n/d/b", None)?
+        };
+        let listing = capped(listing, 100, 40);
+        assert_eq!(
+            (listing.content.as_str(), listing.num_lines),
+            (
+                "/d\n/d/a\n[... 33 bytes omitted; view a subdirectory to see more ...]",
+                2
+            )
+        );
+        Ok(())
+    }
+
+    #[test]
     fn a_replacement_reports_the_measured_hunk() -> Result<(), EditError> {
         let (changed, hunk) = replace("alpha\nbeta\ngamma\n", "beta", "BETA", "/tmp/ed.txt")?;
         assert_eq!(changed, "alpha\nBETA\ngamma\n");
@@ -530,6 +642,26 @@ mod tests {
         let repeated = replace("x\ny\nx\n", "x", "z", "/f").err();
         assert!(repeated.is_some_and(|error| error.message.contains("lines 1, 3")));
         assert!(replace("a", "", "b", "/f").is_err());
+    }
+
+    #[test]
+    fn many_occurrences_list_ten_lines_and_count_the_rest() {
+        let text = format!("{}\n", "a".repeat(99)).repeat(4_000);
+        let started = std::time::Instant::now();
+        let error = replace(&text, "a", "b", "/f").err();
+        assert!(
+            started.elapsed() < std::time::Duration::from_secs(2),
+            "{:?}",
+            started.elapsed()
+        );
+        assert_eq!(
+            error.map(|error| error.message),
+            Some(
+                "No replacement was performed. Multiple occurrences of old_str in lines \
+                 1, 2, 3, 4, 5, 6, 7, 8, 9, 10 and 3990 more. Please ensure it is unique."
+                    .to_owned()
+            )
+        );
     }
 
     #[test]

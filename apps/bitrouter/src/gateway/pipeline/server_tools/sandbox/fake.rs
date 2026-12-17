@@ -7,6 +7,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::Duration;
 
 use async_trait::async_trait;
+use tokio::io::AsyncReadExt;
 
 use super::driver::{
     Dormancy, Result, SandboxDriver, SandboxError, SandboxHandle, ShellProcess, ShellRun,
@@ -24,12 +25,17 @@ pub(super) enum Commands {
     /// A command, and a persistent shell, never finish. A kill takes a
     /// moment, then is recorded as `kill`.
     Stalled,
+    /// Scripts run as under [`Commands::Quick`], but a persistent shell
+    /// writes [`FLOOD`] bytes without a line break, then ends.
+    Flooding,
 }
 
 /// How long a [`Commands::Quick`] command runs.
 const QUICK: Duration = Duration::from_millis(20);
 /// How long a kill takes under [`Commands::Stalled`].
 const KILL_TIME: Duration = Duration::from_millis(100);
+/// What a [`Commands::Flooding`] shell writes.
+const FLOOD: u64 = 64 * 1024 * 1024;
 
 /// Records `create`, `suspend`, `resume`, `archive` and `destroy` calls.
 /// Each handle appears as `fake-N`, numbered in the order the fake first
@@ -133,8 +139,8 @@ impl FakeDriver {
 
     async fn quick(&self, args: &[&str]) -> ShellRun {
         match args.len() {
-            // A command: `$1` root, `$2` name, `$3` cwd, `$4` command.
-            4 => {
+            // A command: `$1` root, `$2` name, `$3` cwd.
+            3 => {
                 let now = self.running.fetch_add(1, Ordering::SeqCst) + 1;
                 self.most_running.fetch_max(now, Ordering::SeqCst);
                 tokio::time::sleep(QUICK).await;
@@ -149,7 +155,7 @@ impl FakeDriver {
 
     async fn stalled(&self, sandbox: &SandboxHandle, args: &[&str], stdin: bool) -> ShellRun {
         match args {
-            [_, _, _, _] => std::future::pending().await,
+            [_, _, _] => std::future::pending().await,
             [pid_file] if !stdin && pid_file.ends_with(".pid") => {
                 tokio::time::sleep(KILL_TIME).await;
                 self.record("kill", sandbox, "");
@@ -185,12 +191,13 @@ impl SandboxDriver for FakeDriver {
         _script: &str,
         args: &[&str],
         stdin: Option<Vec<u8>>,
+        _limit: usize,
     ) -> Result<ShellRun> {
         match self.commands {
             Commands::Refused => Err(SandboxError::Unavailable(
                 "the fake driver runs no commands".into(),
             )),
-            Commands::Quick => Ok(self.quick(args).await),
+            Commands::Quick | Commands::Flooding => Ok(self.quick(args).await),
             Commands::Stalled => Ok(self.stalled(sandbox, args, stdin.is_some()).await),
         }
     }
@@ -201,19 +208,26 @@ impl SandboxDriver for FakeDriver {
         _script: &str,
         _args: &[&str],
     ) -> Result<ShellProcess> {
-        if self.commands != Commands::Stalled {
-            return Err(SandboxError::Unavailable(
+        match self.commands {
+            // A shell that reads its commands and never answers.
+            Commands::Stalled => {
+                let (stdin, shell_in) = tokio::io::duplex(1 << 16);
+                let (shell_out, stdout) = tokio::io::duplex(1 << 16);
+                Ok(ShellProcess {
+                    stdin: Box::pin(stdin),
+                    stdout: Box::pin(stdout),
+                    owner: Box::new((shell_in, shell_out)),
+                })
+            }
+            Commands::Flooding => Ok(ShellProcess {
+                stdin: Box::pin(tokio::io::sink()),
+                stdout: Box::pin(tokio::io::repeat(b'x').take(FLOOD)),
+                owner: Box::new(()),
+            }),
+            Commands::Refused | Commands::Quick => Err(SandboxError::Unavailable(
                 "the fake driver runs no commands".into(),
-            ));
+            )),
         }
-        // A shell that reads its commands and never answers.
-        let (stdin, shell_in) = tokio::io::duplex(1 << 16);
-        let (shell_out, stdout) = tokio::io::duplex(1 << 16);
-        Ok(ShellProcess {
-            stdin: Box::pin(stdin),
-            stdout: Box::pin(stdout),
-            owner: Box::new((shell_in, shell_out)),
-        })
     }
 
     async fn suspend(&self, sandbox: &SandboxHandle) -> Result<()> {

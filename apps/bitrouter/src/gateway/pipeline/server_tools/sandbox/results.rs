@@ -22,7 +22,8 @@
 //!   patch's stdout and stderr and exited with its exit code.
 //! - An editor `view` of a file: ``Here's the result of running `cat -n` on
 //!   PATH:`` and the lines, each as its number right-aligned in six columns,
-//!   a tab and the line, numbered from the first line shown. A directory:
+//!   a tab and the line, numbered from the first line shown; the marker line
+//!   of a view past the output cap follows them unnumbered. A directory:
 //!   `Here's the files and directories up to 2 levels deep in PATH, excluding
 //!   hidden items:` and the listing. `create`: `File created successfully at:
 //!   PATH`, or `overwritten` for an existing file. `str_replace` and `insert`:
@@ -252,12 +253,16 @@ fn view_text(path: &str, view: &View) -> String {
             view.content
         );
     }
-    let numbered: Vec<String> = view
-        .content
-        .split('\n')
+    // The shown lines are numbered; a truncation marker after them is not.
+    let mut lines = view.content.split('\n');
+    let shown = usize::try_from(view.num_lines).unwrap_or(usize::MAX);
+    let mut numbered: Vec<String> = lines
+        .by_ref()
+        .take(shown)
         .zip(view.start_line..)
         .map(|(line, number)| format!("{number:6}\t{line}"))
         .collect();
+    numbered.extend(lines.map(str::to_owned));
     format!(
         "Here's the result of running `cat -n` on {path}:\n{}",
         numbered.join("\n")

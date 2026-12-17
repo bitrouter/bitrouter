@@ -402,8 +402,14 @@ behave this way (see [Evidence](#evidence)). The working directory matches the
 client protocol's vendor: `/mnt/data` for Responses and `/` for Messages. A
 new Responses container gets `/mnt/data` with `mkdir -p`; an image whose user
 may not create it must provide it, or its commands fail to enter it. The
-shell is `bash` when the image has it and `sh` otherwise. Stdin is
-`/dev/null`, and each stream goes to a file under `/tmp/.bitrouter/out`, named
+command reaches the sandbox on the wrapper's stdin and is written to a
+script file under `/tmp/.bitrouter/run`, removed when the command ends, so
+its length is not bound by the kernel's limit on one argument (128 KiB on
+Linux) and its text is never interpolated into a script. The shell, `bash`
+when the image has it and `sh` otherwise, runs that file, so `$0` and
+bash's error messages name the file where OpenAI's `bash -c` says `bash`.
+Stdin is `/dev/null`, and each stream goes to a file under
+`/tmp/.bitrouter/out`, named
 after the upstream call id, with the command index for the commands of a
 `shell` call (`<call id>-<index>`). The
 gateway enforces the timeout by killing the group from a second `exec`,
@@ -414,13 +420,19 @@ suspended until those kills have finished.
 
 **Persistent session.** For the Claude `bash` dialect, the driver keeps one
 long-lived shell per container. Each command is written to a script file and
-sourced, so the working directory, environment and background jobs persist.
-Its streams go to files as for a one-shot command, and a marker line on the
-shell's stdout reports completion. Commands in one session run one at a time.
-A timeout kills the shell with its jobs (processes detached with `setsid`
-survive), and the next command starts a new shell. `exit` reports its status
-and ends the shell. `restart` replaces the shell. A suspend keeps the session;
-an archive loses it, and the next call starts a new one.
+sourced, so the working directory, environment, traps and background jobs
+persist. Its streams go to files as for a one-shot command, and a marker line
+on the shell's stdout reports completion. A small wrapper runs the shell and,
+when the shell ends, prints its exit status on that stdout. Commands in one
+session run one at a time. A timeout kills the shell with its jobs (processes
+detached with `setsid` survive), and the next command starts a new shell. A
+command that ends the shell, with `exit`, `exec`, a failure under `set -e` or
+its own `EXIT` trap, ran: it reports the shell's exit status and the output
+captured, its jobs are killed, and the next command starts a new shell in the
+call's working directory. Only a shell that disappears without a status, as
+when its process group is killed, fails the call. `restart` replaces the
+shell. A suspend keeps the session; an archive loses it, and the next call
+starts a new one.
 
 **Concurrency.** Parallel tool calls in one upstream turn run concurrently.
 Within one `shell_call`, the commands run concurrently and each has its own
@@ -434,7 +446,13 @@ them.
 
 **Timeouts.** A null `timeout_ms` uses `command_timeout_secs` (default 120 s).
 A model-supplied `timeout_ms` is capped by a configured maximum, as OpenAI's
-shell guide advises executors to enforce their own timeout. A `bash` command
+shell guide advises executors to enforce their own timeout. A `timeout_ms`
+of 0 is invalid input: the call fails before it runs, with a result the
+model reads, and the model can resend it with null or a positive value.
+OpenAI defines `timeout_ms` only as an optional timeout in milliseconds, and
+the guide's example executors apply their default only when the value is
+missing, so zero is not a request for the default; taken literally it
+would kill every command before it starts. A `bash` command
 uses the default. The loop gives a sandbox call the maximum plus 60 seconds,
 to kill a timed-out command and read its output, and starts no round of
 sandbox calls after 30 minutes. On expiry, the
@@ -455,7 +473,20 @@ size and that path, so
 the model can read the middle with `grep` or `sed`. The path is derived from
 the call id, so rendering stays reversible. The file lives as long as the
 container. Capture keeps at most 1 MiB in gateway memory per stream; the file
-receives everything.
+receives everything. A text editor `view` keeps `output_cap` too (see Edits).
+
+**Output bounds.** Code in the sandbox can also write to the driver's own
+streams, for example to `/proc/$PPID/fd/1` from a command or to the
+persistent shell's stdout, which the gateway reads. Every read from the
+driver is therefore bounded per stream: 64 KiB beyond the bytes a script
+fetches, which is up to 2 MiB of command output, a file of up to 10 MiB for
+an edit, or a directory listing of up to 1 MiB, and 64 KiB for a command's
+wrapper, which fetches nothing. The persistent shell's stdout is read up to
+64 KiB per command; the gateway's own marker line takes under 64 bytes.
+Past a bound, the driver's client is killed and the call fails with a
+sandbox protocol error the model reads. A one-shot command is then killed
+like an abandoned one, and a session is killed with its jobs, so the next
+command starts a new shell.
 
 Anthropic does not truncate: a 2 MB stdout cost 905k input tokens in testing.
 Diverging from vendor behavior here is deliberate, because the operator pays
@@ -470,7 +501,25 @@ returns the text with its line counts, where lines are the pieces between
 `\n`; `str_replace` and `insert` return one unified diff hunk with three lines
 of context; `create` reports whether it overwrote a file. Failures use the
 hosted codes `file_not_found` and `invalid_tool_input`, and unknown input
-fields are ignored. Relative paths resolve against the working directory.
+fields are ignored. Relative paths resolve against the working directory. A
+`str_replace` whose `old_str` occurs more than once fails, naming the first
+ten lines it occurs on and how many more (`Multiple occurrences of old_str in
+lines 1, 2, …, 10 and 3990 more.`); the lines are counted in one pass over
+the file, however many occurrences it has.
+
+A `view` keeps at most `output_cap` characters of its content. Anthropic's
+reference editor, whose text the editor follows, keeps the start of a long
+view, and so does the gateway: whole lines from the first one shown, or only
+the start of the first line when that alone is longer, then one marker line,
+`[... N bytes omitted; use view_range to see more ...]` for a file or `[... N
+bytes omitted; view a subdirectory to see more ...]` for a directory, where N
+counts the bytes after the kept text. `num_lines` counts the kept lines, not
+the marker, and `total_lines` stays the whole file's or listing's count, so
+the model can view the rest by range. The line numbers stay right because
+the end of the view, not its middle, is left out; shell output's head and
+tail halves would misnumber the tail. A directory listing is fetched up to
+the bytes the cap can take, at most 1 MiB, with the whole listing's entry
+and byte counts.
 
 The V4A parser is copied from Codex's `codex-rs/apply-patch`: `parser.rs`
 from the last revision before its streaming parser (`7b3de63`), which is
@@ -485,7 +534,16 @@ patch with exit 1 and its message on stderr, and earlier hunks stay applied;
 success is exit 0 with Codex's summary (`Success. Updated the following
 files:`, then `A`, `M` and `D` lines). Two differences: the `*** Environment
 ID:` preamble, which selects among several execution environments, is
-refused, and a move onto its own path keeps the file instead of deleting it. Codex's crate is not on
+refused, and a move onto its own path keeps the file instead of deleting it.
+The destination counts as the source's own path when it is the same path
+once `.`, `..` and repeated slashes are resolved, so `./a.txt` and
+`sub/../a.txt` name `a.txt`, or when the sandbox's `test -ef` reports the
+same file, as for a symbolic link to the source. `..` is resolved
+lexically: when `dir` is a symbolic link, `dir/../a.txt` still counts as
+`a.txt`, and the file is updated in place. A hard link to the source also
+counts as the source, so both names stay, where Codex removed the source. A
+shell without `-ef` reports no link, and the move behaves as in Codex.
+Codex's crate is not on
 crates.io, and a Git dependency would pull in its exec server and tree-sitter,
 which the gateway does not need. The gateway may also place `apply_patch` and
 `str_replace_based_edit_tool` helpers under `/tmp/.bitrouter/bin`, so a
@@ -528,7 +586,8 @@ line (1-based) before their text. A `bash` restart reads
 
 The editor text follows Anthropic's reference editor. A file `view` reads
 ``Here's the result of running `cat -n` on PATH:`` and the shown lines, each
-as its line number right-aligned in six columns, a tab and the line. A
+as its line number right-aligned in six columns, a tab and the line; the
+marker line of a capped view follows them unnumbered. A
 directory `view` reads `Here's the files and directories up to 2 levels deep
 in PATH, excluding hidden items:` and the listing. `create` reads
 `File created successfully at: PATH`, or `overwritten` for an existing file.
@@ -775,7 +834,10 @@ driver interface is also the base for the isolation tier in
 
 A driver provides the lifecycle operations and two shell primitives: run a
 POSIX `sh` script to completion, and keep one running with piped stdin and
-stdout. Process groups, timeouts, output capture, the persistent session and
+stdout. A run takes a limit on the bytes read of each output stream; past
+it, the driver kills its client at once and fails with a protocol error
+(see Output bounds). The caller of a kept-running script bounds what it
+reads. Process groups, timeouts, output capture, the persistent session and
 file access are POSIX shell scripts built on those primitives, so every
 driver shares them. The sandbox image needs `/bin/sh`, `setsid`, `head`,
 `tail`, `wc`, `cat`, `mkdir` and `dirname`, which Debian, Ubuntu and Alpine
@@ -864,7 +926,7 @@ server_tools:
     messages_idle_ttl_secs: 3600
     command_timeout_secs: 120
     command_timeout_max_secs: 600
-    output_cap: 30000         # characters per stream when the call sets none
+    output_cap: 30000         # characters per stream, and per editor view, when the call sets none
     max_containers: 32        # containers at once, until destroyed
     max_containers_per_user: 8
     max_concurrent_commands: 8   # one-shot commands at once in one container
@@ -932,10 +994,16 @@ against a fake Responses server):
   original, for every cell of the client × upstream matrix. Ingress tests cover
   every refusal.
 - Execution: the fake driver covers the loop, concurrency, timeouts, output
-  caps and the no-re-execution rule. Docker integration tests cover process
-  groups, detached processes, timeouts, output spill, persistent sessions,
-  file access, suspend and archive. They are ignored in ordinary test runs;
-  the gateway CI job runs them against `debian:bookworm-slim`.
+  caps, a flooded session stdout, a capped file `view` and the
+  no-re-execution rule; unit tests cover the bounded driver read, the
+  `str_replace` line listing, a zero `timeout_ms` and patch moves onto
+  aliases of the source. Docker integration tests cover process
+  groups, detached processes, timeouts, output spill, persistent sessions
+  and commands that end them, commands past the argument length limit,
+  output past the driver's read bounds, capped file and directory views,
+  patch moves onto links, file access, suspend and archive. They are ignored
+  in ordinary test runs; the gateway CI job runs them against
+  `debian:bookworm-slim`.
 - Lifecycle: the fake driver covers abandoned calls, releases and
   creations, the kill of abandoned commands before a suspend, driver calls
   that never return, background recovery, containers a previous process left

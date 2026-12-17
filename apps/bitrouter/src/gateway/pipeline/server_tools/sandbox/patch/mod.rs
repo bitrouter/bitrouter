@@ -14,7 +14,9 @@
 //!   stderr. A failure inside the sandbox other than a refusal is an error.
 //! - A failure message ends with the reason the file operation failed.
 //! - The applied-change delta and the symlink option are gone.
-//! - A move onto its own source path keeps the file, where Codex deleted it.
+//! - A move onto its own source path keeps the file, where Codex deleted it:
+//!   paths are compared with `.`, `..` and repeated slashes resolved, and
+//!   the sandbox reports a destination that is a link to the source.
 
 mod file_update;
 mod parser;
@@ -43,6 +45,10 @@ pub trait PatchFiles: Send + Sync {
     /// Remove the file at `path`. `Ok(false)` when nothing exists there; a
     /// directory is [`SandboxError::Refused`].
     async fn delete(&self, path: &str) -> Result<bool>;
+
+    /// Whether `path` and `other` both exist and are the same file, as when
+    /// one is a link to the other.
+    async fn same_file(&self, path: &str, other: &str) -> Result<bool>;
 }
 
 #[async_trait]
@@ -57,6 +63,10 @@ impl PatchFiles for Sandbox {
 
     async fn delete(&self, path: &str) -> Result<bool> {
         self.delete_file(path).await
+    }
+
+    async fn same_file(&self, path: &str, other: &str) -> Result<bool> {
+        Sandbox::same_file(self, path, other).await
     }
 }
 
@@ -173,8 +183,10 @@ async fn apply_hunks(
                 match move_path {
                     Some(destination) => {
                         let target = resolve(cwd, destination);
-                        write(files, &target, new_contents).await?;
-                        if target != source {
+                        if same_file(files, &source, &target).await? {
+                            write(files, &source, new_contents).await?;
+                        } else {
+                            write(files, &target, new_contents).await?;
                             remove(
                                 files,
                                 &source,
@@ -193,6 +205,37 @@ async fn apply_hunks(
         }
     }
     Ok(affected)
+}
+
+/// Whether the absolute paths `source` and `target` name the same file:
+/// the same path once `.`, `..` and repeated slashes are resolved, or, as
+/// the sandbox reports, a link to it.
+async fn same_file(
+    files: &impl PatchFiles,
+    source: &str,
+    target: &str,
+) -> std::result::Result<bool, Failure> {
+    if normalize(source) == normalize(target) {
+        return Ok(true);
+    }
+    files.same_file(source, target).await.map_err(|error| {
+        sandbox_failure(format!("Failed to compare {target} with {source}"), error)
+    })
+}
+
+/// The absolute `path` with `.`, `..` and repeated slashes resolved.
+fn normalize(path: &str) -> String {
+    let mut parts: Vec<&str> = Vec::new();
+    for part in path.split('/') {
+        match part {
+            "" | "." => {}
+            ".." => {
+                parts.pop();
+            }
+            part => parts.push(part),
+        }
+    }
+    format!("/{}", parts.join("/"))
 }
 
 /// The text of the file to update at `path`.

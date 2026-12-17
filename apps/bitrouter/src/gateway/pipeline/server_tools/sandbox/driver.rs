@@ -59,9 +59,10 @@ pub struct ShellRun {
     /// signal. A client error and the script's own exit status share this
     /// value, so scripts report outcomes on stdout or with reserved codes.
     pub status: Option<i32>,
-    /// Everything the script wrote to stdout.
+    /// What the script wrote to stdout, at most the run's limit.
     pub stdout: Vec<u8>,
-    /// Everything the script (or the driver's client) wrote to stderr.
+    /// What the script (or the driver's client) wrote to stderr, at most
+    /// the run's limit.
     pub stderr: Vec<u8>,
 }
 
@@ -88,17 +89,22 @@ pub trait SandboxDriver: Send + Sync {
     async fn create(&self, sandbox: &SandboxHandle) -> Result<()>;
 
     /// Run `script` with `args` to completion. `stdin`, when given, is
-    /// written to the script's stdin and then closed.
+    /// written to the script's stdin and then closed. At most `limit` bytes
+    /// of each output stream are read: when the script writes more, the
+    /// driver stops its client at once and fails with
+    /// [`SandboxError::Protocol`], so code inside the sandbox cannot fill
+    /// the gateway's memory.
     async fn run(
         &self,
         sandbox: &SandboxHandle,
         script: &str,
         args: &[&str],
         stdin: Option<Vec<u8>>,
+        limit: usize,
     ) -> Result<ShellRun>;
 
     /// Start `script` with `args` and keep it running with piped stdin and
-    /// stdout. Its stderr is discarded.
+    /// stdout. Its stderr is discarded. The caller bounds what it reads.
     async fn spawn(
         &self,
         sandbox: &SandboxHandle,

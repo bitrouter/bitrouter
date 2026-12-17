@@ -456,7 +456,7 @@ server_tools:
     messages_idle_ttl_secs: 3600
     command_timeout_secs: 120
     command_timeout_max_secs: 600
-    output_cap: 30000           # characters per stream when the model sets no limit
+    output_cap: 30000           # characters per stream (and per editor view) when the model sets no limit
     max_containers: 32          # containers at once, until destroyed
     max_containers_per_user: 8
     max_concurrent_commands: 8  # commands at once in one container; the rest wait
@@ -465,7 +465,7 @@ server_tools:
 - Rejected when `tenancy.enabled: true` (single-owner deployments only). Needs a restart, not `bitrouter reload`.
 - Each model gets its trained dialect: native `shell` + `apply_patch` where the model sets `compatibility.responses.client_shell: true`, native `bash` + text editor where it sets `compatibility.messages.client_bash_editor: true`, function tools of the same shapes otherwise. The published registry does not set these flags yet; opt in on configured models that really implement the native tools.
 - Containers are suspended (`docker pause`) between calls, archived (`docker stop`) if suspend fails, and destroyed after the idle TTL. A container belongs to the creating user and one protocol; with `server.skip_auth: true` all local callers share one owner.
-- Beyond `max_containers_per_user` or `max_containers`, a call that needs a new container fails with a tool result naming the limit (no HTTP error). Docker containers are named `bitrouter-<container id>`; BitRouter only removes containers it recorded.
+- Beyond `max_containers_per_user` or `max_containers`, a call that needs a new container fails with a tool result naming the limit (no HTTP error). `timeout_ms: 0` is invalid input; a sandbox that writes more than the gateway's read bounds into its own streams fails the call. Docker containers are named `bitrouter-<container id>`; BitRouter only removes containers it recorded.
 - Refused with 400: allowlist `network_policy`, `domain_secrets`, `skills`, `file_ids`, `memory_limit`, `container_upload`, `code_interpreter`, `background`, `multi_agent`, `conversation`, programmatic tool calling, client tools named `shell` / `apply_patch` / `bash` / `str_replace_based_edit_tool`, a no-network request on an `open` sandbox without `allow_network_mismatch`, and replayed history that cannot be inverted. Unknown, foreign or wrong-protocol container ids get 404. `previous_response_id` works.
 
 See the [user guide](../../../docs/hosted-sandbox-tools.md) and the [spec](../../../specs/behavior/gateway/hosted-sandbox-tools.md).

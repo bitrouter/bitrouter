@@ -64,9 +64,9 @@ server_tools:
 | `allow_network_mismatch` | `false` | Serve requests that expect no network on an `open` sandbox anyway. |
 | `responses_idle_ttl_secs` | `1200` | Idle seconds before a Responses container is destroyed. |
 | `messages_idle_ttl_secs` | `3600` | Idle seconds before a Messages container is destroyed. |
-| `command_timeout_secs` | `120` | A command's timeout when the model sets none. |
+| `command_timeout_secs` | `120` | A command's timeout when the model sets none (`timeout_ms: null`). A `timeout_ms` of 0 fails the call as invalid input. |
 | `command_timeout_max_secs` | `600` | The longest timeout a model may set. |
-| `output_cap` | `30000` | Characters kept of each output stream when the model sets no limit. Longer output keeps its first and last halves; the whole output stays in the sandbox under `/tmp/.bitrouter/out`. |
+| `output_cap` | `30000` | Characters kept of each output stream when the model sets no limit. Longer output keeps its first and last halves; the whole output stays in the sandbox under `/tmp/.bitrouter/out`. A text editor `view` keeps this many characters from its start and says how much it left out. |
 | `max_containers` | `32` | Containers that may exist at once, suspended and archived ones included, until the reaper destroys them. |
 | `max_containers_per_user` | `8` | Containers one user may have at once. |
 | `max_concurrent_commands` | `8` | Commands that run at once in one container. Further commands wait for a slot; each one's timeout starts when it starts. |
@@ -80,6 +80,12 @@ an `open` sandbox BitRouter refuses these requests unless you set
 
 `server_tools` changes need a restart; `bitrouter reload` does not apply
 them. Container records live in the gateway database.
+
+BitRouter bounds what it reads from the sandbox: at most 1 MiB of each
+output stream, a 10 MiB file for an edit and 1 MiB of a directory listing,
+plus 64 KiB. Code that writes more into BitRouter's own streams, for example
+to its parent shell's stdout, fails the call with a sandbox error and is
+killed; its output files in the sandbox are unaffected.
 
 A sandbox is for a single-owner deployment. Configuration with a sandbox is
 rejected when `tenancy.enabled` is true; a tenant that wants hosted sandbox

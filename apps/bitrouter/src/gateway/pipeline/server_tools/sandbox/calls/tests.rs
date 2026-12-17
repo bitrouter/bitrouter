@@ -1,15 +1,18 @@
 use std::collections::BTreeMap;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
+use anyhow::ensure;
 use async_trait::async_trait;
 use serde_json::json;
 
 use super::*;
-use crate::gateway::pipeline::server_tools::sandbox::driver::Result as SandboxResult;
+use crate::gateway::pipeline::server_tools::sandbox::driver::{
+    Dormancy, Result as SandboxResult, SandboxDriver, SandboxHandle, ShellProcess, ShellRun,
+};
 use crate::gateway::pipeline::server_tools::sandbox::edit::EditErrorCode;
 use crate::gateway::pipeline::server_tools::sandbox::exec::FileRead;
 use crate::gateway::pipeline::server_tools::sandbox::patch::{PatchFiles, PatchOutcome};
-use bitrouter_ai::types::ProviderMetadata;
+use bitrouter_ai::types::{ProviderMetadata, ToolResultOutput};
 
 type TestResult = anyhow::Result<()>;
 
@@ -220,6 +223,11 @@ impl PatchFiles for MemoryFiles {
             .remove(path)
             .is_some())
     }
+
+    /// Files in memory have no links.
+    async fn same_file(&self, _: &str, _: &str) -> SandboxResult<bool> {
+        Ok(false)
+    }
 }
 
 #[tokio::test]
@@ -318,5 +326,109 @@ fn limits_come_from_the_settings() -> TestResult {
             output_cap: 77,
         }
     );
+    Ok(())
+}
+
+#[test]
+fn a_zero_timeout_is_invalid_input() {
+    for kind in [CallKind::NativeShell, CallKind::FunctionShell] {
+        let parsed = parse(
+            kind,
+            json!({"commands": ["echo hi"], "timeout_ms": 0, "max_output_length": null}),
+        );
+        assert!(
+            matches!(&parsed, Err(message) if message.contains("timeout_ms")),
+            "{kind:?}: {parsed:?}"
+        );
+    }
+}
+
+/// A sandbox holding one regular file: every path names it.
+struct OneFile(Vec<u8>);
+
+#[async_trait]
+impl SandboxDriver for OneFile {
+    async fn create(&self, _: &SandboxHandle) -> SandboxResult<()> {
+        Ok(())
+    }
+
+    async fn run(
+        &self,
+        _: &SandboxHandle,
+        _: &str,
+        args: &[&str],
+        _: Option<Vec<u8>>,
+        _: usize,
+    ) -> SandboxResult<ShellRun> {
+        let stdout = match args {
+            // The path's kind.
+            [_] => b"file\n".to_vec(),
+            // The file's length, then its bytes.
+            [_, _] => {
+                let mut reply = format!("{}\n", self.0.len()).into_bytes();
+                reply.extend_from_slice(&self.0);
+                reply
+            }
+            _ => return Err(SandboxError::Unavailable("unexpected script".into())),
+        };
+        Ok(ShellRun {
+            status: Some(0),
+            stdout,
+            stderr: Vec::new(),
+        })
+    }
+
+    async fn spawn(&self, _: &SandboxHandle, _: &str, _: &[&str]) -> SandboxResult<ShellProcess> {
+        Err(SandboxError::Unavailable("no shell".into()))
+    }
+
+    async fn suspend(&self, _: &SandboxHandle) -> SandboxResult<()> {
+        Ok(())
+    }
+
+    async fn archive(&self, _: &SandboxHandle) -> SandboxResult<()> {
+        Ok(())
+    }
+
+    async fn resume(&self, _: &SandboxHandle, _: Dormancy) -> SandboxResult<()> {
+        Ok(())
+    }
+
+    async fn destroy(&self, _: &SandboxHandle) -> SandboxResult<()> {
+        Ok(())
+    }
+}
+
+#[tokio::test]
+async fn a_file_view_keeps_the_output_cap() -> TestResult {
+    let limits = CallLimits {
+        output_cap: 100,
+        ..limits()
+    };
+    let lines = "xxxxxxxxx\n".repeat(100_000);
+    let one_line = "y".repeat(6_000_000);
+    for (file, shown, total) in [
+        (lines.as_str(), "     1\txxxxxxxxx\n", 100_001),
+        (one_line.as_str(), "     1\tyyyyyyyyyy", 1),
+    ] {
+        let sandbox = Sandbox::new(
+            Arc::new(OneFile(file.as_bytes().to_vec())),
+            SandboxHandle::new("one-file"),
+            1,
+        );
+        let call = parse(
+            CallKind::Editor,
+            json!({"command": "view", "path": "/big.txt"}),
+        )
+        .map_err(anyhow::Error::msg)?;
+        let execution = call.run(&sandbox, "call_1", "/", &limits).await?;
+        let ToolResultOutput::Text { value: text } = &execution.output else {
+            anyhow::bail!("not a text result: {:?}", execution.output);
+        };
+        ensure!(text.chars().count() < 1_000, "{} characters", text.len());
+        ensure!(text.contains(shown), "{text}");
+        let detail = execution.detail.unwrap_or_default();
+        ensure!(detail["total_lines"] == total, "{detail}");
+    }
     Ok(())
 }

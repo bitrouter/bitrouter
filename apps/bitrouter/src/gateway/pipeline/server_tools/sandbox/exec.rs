@@ -1,6 +1,8 @@
 //! Command execution in a sandbox, built from shell scripts over a driver.
 //!
-//! Each command runs in a fresh shell (`bash` when the image has it, else
+//! Each command is written to a script file under [`ROOT`] through the
+//! wrapper's stdin, so its length is not bound by the kernel's limit on one
+//! argument, and runs in a fresh shell (`bash` when the image has it, else
 //! `sh`) in its own process group, with stdin from `/dev/null` and its streams
 //! written to files under [`ROOT`]. The group is killed when the command ends;
 //! processes that detach with `setsid` survive. When the group outlives the
@@ -10,7 +12,9 @@
 //! stop the command inside the sandbox; for the same reason a command whose
 //! caller stops waiting is killed in the background, and `Sandbox::settle`
 //! waits for those kills. A sandbox runs a bounded number of one-shot
-//! commands at once; the others wait for a slot.
+//! commands at once; the others wait for a slot. Every script's output is
+//! read up to a bound, [`REPLY_SLACK`] beyond the bytes it fetches: past it
+//! the driver kills its client and the script fails.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -28,6 +32,11 @@ pub const ROOT: &str = "/tmp/.bitrouter";
 
 /// Longest a control script (kill, read, file access) may take.
 const CONTROL_TIMEOUT: Duration = Duration::from_secs(30);
+/// Bytes a script may write to a stream on top of what it fetches, for its
+/// header and error messages. A script that fetches nothing, a command
+/// wrapper included, may write this much; the driver fails a script that
+/// writes more, so code in the sandbox cannot fill the gateway's memory.
+const REPLY_SLACK: usize = 64 * 1024;
 /// How long a killed command's wrapper gets to record its exit status.
 const KILL_GRACE: Duration = Duration::from_secs(5);
 /// Exit status of a script whose operation the sandbox refused.
@@ -39,19 +48,22 @@ const NO_SETSID: i32 = 95;
 /// Exit status the shell reports for a command killed by `SIGKILL`.
 const KILLED: i32 = 128 + 9;
 
-/// `$1` root, `$2` name, `$3` working directory, `$4` command.
+/// `$1` root, `$2` name, `$3` working directory; the command on stdin. The
+/// command goes to a script file, so its length is not bound by the kernel's
+/// limit on one argument.
 const START: &str = r#"r=$1 n=$2
 mkdir -p "$r/out" "$r/run" || exit 97
 command -v setsid >/dev/null 2>&1 || exit 95
 rm -f "$r/run/$n.rc"
-setsid sh -c 'cd "$1" || exit; if command -v bash >/dev/null 2>&1; then exec bash -c "$2"; fi; exec sh -c "$2"' sh "$3" "$4" </dev/null >"$r/out/$n.stdout" 2>"$r/out/$n.stderr" &
+cat >"$r/run/$n.sh" || exit 97
+setsid sh -c 'cd "$1" || exit; if command -v bash >/dev/null 2>&1; then exec bash "$2"; fi; exec sh "$2"' sh "$3" "$r/run/$n.sh" </dev/null >"$r/out/$n.stdout" 2>"$r/out/$n.stderr" &
 p=$!
 echo "$p" >"$r/run/$n.pid"
 wait "$p"
 s=$?
 if kill -0 -"$p" 2>/dev/null; then sleep 0.3; kill -KILL -"$p" 2>/dev/null; fi
 echo "$s" >"$r/run/$n.rc"
-rm -f "$r/run/$n.pid"
+rm -f "$r/run/$n.pid" "$r/run/$n.sh"
 exit 0
 "#;
 
@@ -109,6 +121,10 @@ rm -f "$1" || exit 97
 exit 0
 "#;
 
+/// `$1` and `$2` paths. Succeeds when both exist and are the same file.
+const SAME_FILE: &str = r#"[ "$1" -ef "$2" ]
+"#;
+
 /// `$1` path. Prints `file`, `directory`, `other` or `missing`.
 const PATH_KIND: &str = r#"if [ -d "$1" ]; then echo directory
 elif [ -f "$1" ]; then echo file
@@ -116,9 +132,12 @@ elif [ -e "$1" ]; then echo other
 else echo missing; fi
 "#;
 
-/// `$1` directory. Lists it two levels deep without hidden entries, as
-/// Anthropic's reference text editor does.
-const LIST_DIRECTORY: &str = r#"find "$1" -maxdepth 2 -not -path '*/.*' 2>/dev/null | sort
+/// `$1` directory, `$2` limit. Lists it two levels deep without hidden
+/// entries, as Anthropic's reference text editor does: prints the whole
+/// listing's line and byte counts, then its first bytes up to the limit.
+const LIST_DIRECTORY: &str = r#"c=$(find "$1" -maxdepth 2 -not -path '*/.*' 2>/dev/null | wc -lc)
+echo $c
+find "$1" -maxdepth 2 -not -path '*/.*' 2>/dev/null | sort | head -c "$2"
 "#;
 
 /// Largest file the edit tools read, in bytes.
@@ -174,6 +193,18 @@ pub struct ExecOutcome {
     pub stderr: String,
 }
 
+/// A directory listing, whole or cut short.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Listing {
+    /// The listing's first bytes: all of it, or as much as was fetched,
+    /// which can end inside an entry.
+    pub text: String,
+    /// Entries in the whole listing.
+    pub entries: u64,
+    /// Bytes in the whole listing.
+    pub bytes: u64,
+}
+
 /// A file read from a sandbox.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum FileRead {
@@ -222,13 +253,19 @@ impl Sandbox {
         let name = file_stem(request.name);
         let pid_file = format!("{ROOT}/run/{name}.pid");
         let mut abandoned = KillOnDrop::new(&self.driver, &self.handle, &pid_file, &self.cleanups);
-        let args = [ROOT, name.as_str(), request.cwd, request.command];
-        let run = self.driver.run(&self.handle, START, &args, None);
+        let args = [ROOT, name.as_str(), request.cwd];
+        let command = request.command.as_bytes().to_vec();
+        let run = self
+            .driver
+            .run(&self.handle, START, &args, Some(command), REPLY_SLACK);
         tokio::pin!(run);
         let deadline_passed = tokio::select! {
             finished = &mut run => {
+                // When the driver fails, as on output past its limit, the
+                // command may still run: `abandoned` stays armed to kill it.
+                let finished = finished?;
                 abandoned.disarm();
-                check_start(finished?)?;
+                check_start(finished)?;
                 false
             }
             () = tokio::time::sleep(request.timeout) => {
@@ -266,7 +303,9 @@ impl Sandbox {
     /// Run `request` in the sandbox's persistent shell, which keeps its
     /// working directory, environment and background jobs between commands.
     /// Commands in the session run one at a time. A timeout kills the session
-    /// with its jobs; the next command starts a new one in `request.cwd`.
+    /// with its jobs; the next command starts a new one in `request.cwd`. So
+    /// does a command that ends the shell, as with `exit` or `exec`; it
+    /// reports the shell's exit status.
     pub async fn session_exec(&self, request: &ExecRequest<'_>) -> Result<ExecOutcome> {
         let name = file_stem(request.name);
         let mut slot = self.session.lock().await;
@@ -288,9 +327,10 @@ impl Sandbox {
             request.output_cap,
         )
         .await?;
+        // A command that ended the shell ran: it reports the shell's status.
         let status = match (ending, read.status) {
             (Ending::TimedOut, _) => ExecStatus::TimedOut,
-            (_, Some(status)) => ExecStatus::Exited(status),
+            (_, Some(status)) | (Ending::Ended(status), None) => ExecStatus::Exited(status),
             (_, None) => {
                 return Err(SandboxError::Unavailable(
                     "the persistent shell ended without an exit status".into(),
@@ -334,6 +374,7 @@ impl Sandbox {
             READ_FILE,
             &[path, &limit_arg],
             None,
+            reply_limit(limit),
         )
         .await?;
         match run.status {
@@ -364,6 +405,7 @@ impl Sandbox {
             DELETE_FILE,
             &[path],
             None,
+            REPLY_SLACK,
         )
         .await?;
         match run.status {
@@ -374,9 +416,33 @@ impl Sandbox {
         }
     }
 
+    /// Whether `path` and `other` both exist and are the same file, as when
+    /// one is a link to the other. A shell whose `test` lacks `-ef` reports
+    /// that they are not.
+    pub async fn same_file(&self, path: &str, other: &str) -> Result<bool> {
+        let run = run_control(
+            self.driver.as_ref(),
+            &self.handle,
+            SAME_FILE,
+            &[path, other],
+            None,
+            REPLY_SLACK,
+        )
+        .await?;
+        Ok(run.status == Some(0))
+    }
+
     /// What `path` names.
     pub async fn path_kind(&self, path: &str) -> Result<PathKind> {
-        let run = run_control(self.driver.as_ref(), &self.handle, PATH_KIND, &[path], None).await?;
+        let run = run_control(
+            self.driver.as_ref(),
+            &self.handle,
+            PATH_KIND,
+            &[path],
+            None,
+            REPLY_SLACK,
+        )
+        .await?;
         if run.status != Some(0) {
             return Err(SandboxError::Unavailable(stderr_text(&run)));
         }
@@ -392,20 +458,35 @@ impl Sandbox {
     }
 
     /// The entries of the directory `path`, two levels deep, without hidden
-    /// ones, one per line.
-    pub async fn list_directory(&self, path: &str) -> Result<String> {
+    /// ones, one per line. At most the bytes that `cap` characters can take
+    /// are fetched, as for command output.
+    pub async fn list_directory(&self, path: &str, cap: usize) -> Result<Listing> {
+        let fetch = FetchPlan::for_cap(cap).whole();
         let run = run_control(
             self.driver.as_ref(),
             &self.handle,
             LIST_DIRECTORY,
-            &[path],
+            &[path, &fetch.to_string()],
             None,
+            reply_limit(fetch),
         )
         .await?;
         if run.status != Some(0) {
             return Err(SandboxError::Unavailable(stderr_text(&run)));
         }
-        Ok(String::from_utf8_lossy(&run.stdout).into_owned())
+        let (header, fetched) = split_header(&run.stdout)?;
+        let mut fields = header.split_whitespace();
+        let (Some(entries), Some(bytes), None) = (fields.next(), fields.next(), fields.next())
+        else {
+            return Err(SandboxError::Protocol(format!(
+                "malformed listing header {header:?}"
+            )));
+        };
+        Ok(Listing {
+            text: String::from_utf8_lossy(fetched).into_owned(),
+            entries: parse_field(entries, "entry count")?,
+            bytes: parse_field(bytes, "listing length")?,
+        })
     }
 
     /// Write `contents` to `path`, creating its directory.
@@ -439,7 +520,15 @@ pub(super) async fn write_file(
     path: &str,
     contents: Vec<u8>,
 ) -> Result<()> {
-    let run = run_control(driver, sandbox, WRITE_FILE, &[path], Some(contents)).await?;
+    let run = run_control(
+        driver,
+        sandbox,
+        WRITE_FILE,
+        &[path],
+        Some(contents),
+        REPLY_SLACK,
+    )
+    .await?;
     match run.status {
         Some(0) => Ok(()),
         Some(REFUSED) => Err(SandboxError::Refused(stderr_text(&run))),
@@ -453,7 +542,7 @@ pub(super) async fn kill(
     sandbox: &SandboxHandle,
     pid_file: &str,
 ) -> Result<()> {
-    let run = run_control(driver, sandbox, KILL, &[pid_file], None).await?;
+    let run = run_control(driver, sandbox, KILL, &[pid_file], None, REPLY_SLACK).await?;
     match run.status {
         Some(0) => Ok(()),
         _ => Err(SandboxError::Unavailable(stderr_text(&run))),
@@ -488,6 +577,7 @@ pub(super) async fn read_outputs(
         READ,
         &[ROOT, name, &whole, &end, &keep],
         None,
+        reply_limit(plan.whole().saturating_mul(2)),
     )
     .await?;
     if run.status != Some(0) {
@@ -597,17 +687,25 @@ fn check_start(run: ShellRun) -> Result<()> {
     }
 }
 
-/// Run a short control script, bounded by [`CONTROL_TIMEOUT`].
+/// Run a short control script, bounded by [`CONTROL_TIMEOUT`], reading at
+/// most `limit` bytes of each of its streams.
 async fn run_control(
     driver: &dyn SandboxDriver,
     sandbox: &SandboxHandle,
     script: &str,
     args: &[&str],
     stdin: Option<Vec<u8>>,
+    limit: usize,
 ) -> Result<ShellRun> {
-    tokio::time::timeout(CONTROL_TIMEOUT, driver.run(sandbox, script, args, stdin))
+    let run = driver.run(sandbox, script, args, stdin, limit);
+    tokio::time::timeout(CONTROL_TIMEOUT, run)
         .await
         .map_err(|_| SandboxError::Unavailable("sandbox control script timed out".into()))?
+}
+
+/// The output limit of a script that fetches up to `fetched` bytes.
+fn reply_limit(fetched: u64) -> usize {
+    usize::try_from(fetched).map_or(usize::MAX, |fetched| fetched.saturating_add(REPLY_SLACK))
 }
 
 fn stderr_text(run: &ShellRun) -> String {
@@ -680,7 +778,30 @@ impl Drop for KillOnDrop {
 
 #[cfg(test)]
 mod tests {
+    use super::super::fake::{Commands, FakeDriver};
     use super::*;
+
+    #[tokio::test]
+    async fn a_shell_flooding_its_protocol_stream_fails_the_command() {
+        let sandbox = Sandbox::new(
+            Arc::new(FakeDriver::with_commands(Commands::Flooding)),
+            SandboxHandle::new("flooded"),
+            1,
+        );
+        let outcome = sandbox
+            .session_exec(&ExecRequest {
+                name: "call_1",
+                command: "cat /dev/zero >&9",
+                cwd: "/",
+                timeout: Duration::from_secs(60),
+                output_cap: 100,
+            })
+            .await;
+        assert!(
+            matches!(&outcome, Err(SandboxError::Protocol(message)) if message.contains("persistent shell")),
+            "{outcome:?}"
+        );
+    }
 
     #[test]
     fn safe_names_are_kept_and_others_hashed() {

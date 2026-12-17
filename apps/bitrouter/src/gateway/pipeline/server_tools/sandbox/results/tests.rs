@@ -216,6 +216,22 @@ fn an_editor_view_numbers_lines_from_the_first_one_shown() {
 }
 
 #[test]
+fn the_marker_of_a_capped_view_is_not_numbered() {
+    let capped = EditOutcome::View(View {
+        content: "alpha\nbeta\n[... 90 bytes omitted; use view_range to see more ...]".into(),
+        num_lines: 2,
+        start_line: 1,
+        total_lines: 40,
+        directory: false,
+    });
+    assert_eq!(
+        text(&editor("/tmp/a.txt", &capped)),
+        "Here's the result of running `cat -n` on /tmp/a.txt:\n     1\talpha\n     2\tbeta\n\
+         [... 90 bytes omitted; use view_range to see more ...]"
+    );
+}
+
+#[test]
 fn editor_changes_confirm_in_one_line_with_their_hunk() {
     let created = editor(
         "/a",

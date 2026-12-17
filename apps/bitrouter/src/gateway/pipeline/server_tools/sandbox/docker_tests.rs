@@ -342,7 +342,7 @@ async fn the_text_editor_edits_files_through_the_sandbox() -> TestResult {
         let sandbox = &container.sandbox;
         async move {
             let command = command(input).map_err(|error| error.message)?;
-            run(sandbox, "/tmp", &command)
+            run(sandbox, "/tmp", &command, 30_000)
                 .await
                 .map_err(|error| error.to_string())
         }
@@ -1987,5 +1987,151 @@ async fn a_container_whose_state_changed_behind_the_registry_still_resumes() -> 
         .await?;
     assert_eq!(text(&read), "data\n");
     assert!(hosted.paused(&id).await?);
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "requires a Docker daemon"]
+async fn output_past_the_driver_bound_fails_the_command_and_kills_it() -> TestResult {
+    let container = Container::start().await?;
+    for (name, session, command) in [
+        (
+            "flood_1",
+            false,
+            "head -c 600000000 /dev/zero >/proc/$PPID/fd/1; echo ok",
+        ),
+        ("flood_2", true, "head -c 600000000 /dev/zero >&9; echo ok"),
+    ] {
+        let started = Instant::now();
+        let outcome = if session {
+            container.session(name, command).await
+        } else {
+            container.exec(name, command).await
+        };
+        assert!(
+            matches!(&outcome, Err(SandboxError::Protocol(_))),
+            "{name}: {outcome:?}"
+        );
+        assert!(
+            started.elapsed() < Duration::from_secs(10),
+            "{name}: {:?}",
+            started.elapsed()
+        );
+        container.sandbox.settle().await;
+        assert_eq!(
+            container.count("head -c 600000000 /dev/zero").await?,
+            0,
+            "{name}"
+        );
+    }
+    let outcome = container.session("after", "echo again").await?;
+    assert_eq!(outcome, exited(0, "again\n", ""));
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires a Docker daemon"]
+async fn a_command_past_the_argument_length_limit_runs() -> TestResult {
+    let container = Container::start().await?;
+    let body = "x".repeat(140_000);
+    let command = format!("cat >/tmp/big <<'EOF'\n{body}\nEOF\nwc -c </tmp/big");
+    let outcome = container.exec("big", &command).await?;
+    assert_eq!(outcome, exited(0, "140001\n", ""));
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires a Docker daemon"]
+async fn commands_that_end_the_session_report_their_status() -> TestResult {
+    let container = Container::start().await?;
+    let outcome = container
+        .session("call_1", "trap 'echo bye' EXIT; echo hi; exit 3")
+        .await?;
+    assert_eq!(outcome, exited(3, "hi\nbye\n", ""));
+    let outcome = container
+        .session("call_2", "cd /tmp; exec sh -c 'echo replaced; exit 4'")
+        .await?;
+    assert_eq!(outcome, exited(4, "replaced\n", ""));
+    let outcome = container
+        .session("call_3", "set -e; false; echo never")
+        .await?;
+    assert_eq!(outcome, exited(1, "", ""));
+    let outcome = container.session("call_4", "pwd").await?;
+    assert_eq!(outcome, exited(0, "/\n", ""));
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires a Docker daemon"]
+async fn views_keep_the_output_cap() -> TestResult {
+    use super::calls::{CallKind, CallLimits, SandboxCall};
+
+    let container = Container::start().await?;
+    container
+        .exec(
+            "setup",
+            "head -c 6000000 /dev/zero | tr '\\0' 'a' >/tmp/log; \
+             mkdir -p /tmp/d && cd /tmp/d && seq 1 60000 | xargs touch",
+        )
+        .await?;
+    let limits = CallLimits {
+        default_timeout: Duration::from_secs(20),
+        max_timeout: Duration::from_secs(20),
+        output_cap: 30_000,
+    };
+    for (path, shown) in [
+        ("/tmp/log", "     1\taaaa"),
+        ("/tmp/d", "/tmp/d\n/tmp/d/1\n"),
+    ] {
+        let input = serde_json::json!({"command": "view", "path": path}).to_string();
+        let call = SandboxCall::parse(CallKind::Editor, &input)?;
+        let execution = call.run(&container.sandbox, "view", "/", &limits).await?;
+        let text = text(&execution);
+        assert!(
+            text.chars().count() < 31_000,
+            "{path}: {} characters",
+            text.chars().count()
+        );
+        assert!(
+            text.contains(shown),
+            "{path}: {}",
+            &text[..200.min(text.len())]
+        );
+    }
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires a Docker daemon"]
+async fn a_patch_move_onto_an_alias_of_its_source_keeps_the_file() -> TestResult {
+    use super::patch::apply_patch;
+
+    let container = Container::start().await?;
+    let sandbox = &container.sandbox;
+    container
+        .exec(
+            "setup",
+            "mkdir -p /tmp/w/sub && ln -s a.txt /tmp/w/link.txt",
+        )
+        .await?;
+    for (index, destination) in ["./a.txt", "sub/../a.txt", "link.txt"]
+        .into_iter()
+        .enumerate()
+    {
+        sandbox
+            .write_file("/tmp/w/a.txt", b"one\n".to_vec())
+            .await?;
+        let patch = format!(
+            "*** Begin Patch\n*** Update File: a.txt\n*** Move to: {destination}\n\
+             @@\n-one\n+ONE {index}\n*** End Patch\n"
+        );
+        let outcome = apply_patch(sandbox, "/tmp/w", &patch).await?;
+        assert_eq!(outcome.exit_code, 0, "{destination}: {outcome:?}");
+        assert_eq!(
+            sandbox.read_file("/tmp/w/a.txt", 1024).await?,
+            FileRead::Contents(format!("ONE {index}\n").into_bytes()),
+            "{destination}"
+        );
+    }
     Ok(())
 }

@@ -10,7 +10,7 @@
 use std::process::Stdio;
 
 use async_trait::async_trait;
-use tokio::io::AsyncWriteExt;
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt};
 use tokio::process::Command;
 
 use super::driver::{
@@ -22,6 +22,10 @@ pub const LABEL: &str = "bitrouter.sandbox=1";
 
 /// PID 1's child: idles until `docker stop` sends `SIGTERM`.
 const KEEPALIVE: &str = r#"trap "exit 0" TERM; while :; do sleep 3600 & wait $!; done"#;
+
+/// Most bytes kept of each output stream of a lifecycle command, such as
+/// `docker run` or `docker pause`.
+const CLIENT_OUTPUT_LIMIT: usize = 1024 * 1024;
 
 /// Drives sandboxes through a Docker-compatible command-line client.
 #[derive(Debug, Clone)]
@@ -51,19 +55,67 @@ impl DockerDriver {
 
     /// Run the client with `args` and return its trimmed stdout.
     async fn client(&self, args: &[&str]) -> Result<String> {
-        let output = self
-            .command()
-            .args(args)
-            .stdin(Stdio::null())
-            .output()
-            .await
-            .map_err(|error| self.unreachable(error))?;
-        if !output.status.success() {
+        let mut command = self.command();
+        command.args(args);
+        let output = self.output(command, None, CLIENT_OUTPUT_LIMIT).await?;
+        if output.status != Some(0) {
             return Err(SandboxError::Unavailable(
                 String::from_utf8_lossy(&output.stderr).trim().to_owned(),
             ));
         }
         Ok(String::from_utf8_lossy(&output.stdout).trim().to_owned())
+    }
+
+    /// Run `command` to completion, writing `stdin` to it and reading at
+    /// most `limit` bytes of each output stream.
+    async fn output(
+        &self,
+        mut command: Command,
+        stdin: Option<Vec<u8>>,
+        limit: usize,
+    ) -> Result<ShellRun> {
+        command
+            .stdin(if stdin.is_some() {
+                Stdio::piped()
+            } else {
+                Stdio::null()
+            })
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        let mut child = command.spawn().map_err(|error| self.unreachable(error))?;
+        let (writer, stdout, stderr) =
+            (child.stdin.take(), child.stdout.take(), child.stderr.take());
+        // A failed write is reported once the output is read, with the
+        // client's stderr.
+        let feed = async move {
+            let fed = async {
+                if let (Some(mut writer), Some(bytes)) = (writer, stdin) {
+                    writer.write_all(&bytes).await?;
+                    writer.shutdown().await?;
+                }
+                Ok::<_, std::io::Error>(())
+            };
+            Ok::<_, SandboxError>(fed.await)
+        };
+        // A stream past the limit ends the run at once: returning drops
+        // `child`, which kills the client.
+        let (fed, stdout, stderr) = tokio::try_join!(
+            feed,
+            read_bounded(stdout, limit, "stdout"),
+            read_bounded(stderr, limit, "stderr"),
+        )?;
+        let status = child.wait().await?;
+        if let Err(error) = fed {
+            return Err(SandboxError::Unavailable(format!(
+                "failed to write to the sandbox: {error}; {}",
+                String::from_utf8_lossy(&stderr).trim()
+            )));
+        }
+        Ok(ShellRun {
+            status: status.code(),
+            stdout,
+            stderr,
+        })
     }
 
     fn unreachable(&self, error: std::io::Error) -> SandboxError {
@@ -108,38 +160,10 @@ impl SandboxDriver for DockerDriver {
         script: &str,
         args: &[&str],
         stdin: Option<Vec<u8>>,
+        limit: usize,
     ) -> Result<ShellRun> {
-        let mut command = self.exec_command(sandbox, script, args, stdin.is_some());
-        command
-            .stdin(if stdin.is_some() {
-                Stdio::piped()
-            } else {
-                Stdio::null()
-            })
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped());
-        let mut child = command.spawn().map_err(|error| self.unreachable(error))?;
-        let writer = child.stdin.take();
-        let feed = async move {
-            if let (Some(mut writer), Some(bytes)) = (writer, stdin) {
-                writer.write_all(&bytes).await?;
-                writer.shutdown().await?;
-            }
-            Ok::<_, std::io::Error>(())
-        };
-        let (fed, output) = tokio::join!(feed, child.wait_with_output());
-        let output = output?;
-        if let Err(error) = fed {
-            return Err(SandboxError::Unavailable(format!(
-                "failed to write to the sandbox: {error}; {}",
-                String::from_utf8_lossy(&output.stderr).trim()
-            )));
-        }
-        Ok(ShellRun {
-            status: output.status.code(),
-            stdout: output.stdout,
-            stderr: output.stderr,
-        })
+        let command = self.exec_command(sandbox, script, args, stdin.is_some());
+        self.output(command, stdin, limit).await
     }
 
     async fn spawn(
@@ -214,5 +238,48 @@ impl SandboxDriver for DockerDriver {
             }
             result => result.map(drop),
         }
+    }
+}
+
+/// Read `stream` (named `name`) to its end, failing as soon as it holds more
+/// than `limit` bytes.
+async fn read_bounded(
+    stream: Option<impl AsyncRead + Unpin>,
+    limit: usize,
+    name: &str,
+) -> Result<Vec<u8>> {
+    let mut bytes = Vec::new();
+    if let Some(stream) = stream {
+        stream
+            .take((limit as u64).saturating_add(1))
+            .read_to_end(&mut bytes)
+            .await?;
+    }
+    if bytes.len() > limit {
+        return Err(SandboxError::Protocol(format!(
+            "the sandbox wrote more than {limit} bytes to {name}"
+        )));
+    }
+    Ok(bytes)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn reads_stop_one_byte_past_the_limit() -> Result<()> {
+        let within = read_bounded(Some(&b"abcd"[..]), 4, "stdout").await?;
+        assert_eq!(within, b"abcd");
+        let past = read_bounded(Some(tokio::io::repeat(b'x')), 4, "stdout").await;
+        assert!(
+            matches!(&past, Err(SandboxError::Protocol(message)) if message.contains("more than 4 bytes to stdout")),
+            "{past:?}"
+        );
+        assert_eq!(
+            read_bounded(None::<&[u8]>, 4, "stderr").await?,
+            Vec::<u8>::new()
+        );
+        Ok(())
     }
 }

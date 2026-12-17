@@ -250,6 +250,11 @@ impl SandboxCall {
                 if action.commands.is_empty() {
                     return Err("`commands` must not be empty".to_owned());
                 }
+                // A zero timeout would kill every command before it runs;
+                // null asks for the default.
+                if action.timeout_ms == Some(0) {
+                    return Err("`timeout_ms` must be positive or null".to_owned());
+                }
                 Self::Shell {
                     action,
                     native: kind == CallKind::NativeShell,
@@ -321,7 +326,7 @@ impl SandboxCall {
                 Ok(results::bash_restart())
             }
             Self::Edit(Ok(command)) => {
-                let outcome = edit::run(sandbox, cwd, command).await?;
+                let outcome = edit::run(sandbox, cwd, command, limits.output_cap).await?;
                 Ok(results::editor(&resolve(cwd, command.path()), &outcome))
             }
             Self::Edit(Err(error)) => Ok(results::editor_error(error)),
