@@ -2374,6 +2374,27 @@
           "$ref": "#/$defs/SandboxDriverSettings",
           "description": "The sandbox provider and the owner's settings for it."
         },
+        "max_concurrent_commands": {
+          "default": 8,
+          "description": "Commands that run at once in one container. Further commands, of one\n`shell` call or of parallel calls, wait for a slot.",
+          "format": "uint32",
+          "minimum": 1,
+          "type": "integer"
+        },
+        "max_containers": {
+          "default": 32,
+          "description": "Containers that may exist at once, in any state until destroyed. A\ncall that needs a new container beyond the limit fails with a tool\nresult that says so.",
+          "format": "uint32",
+          "minimum": 1,
+          "type": "integer"
+        },
+        "max_containers_per_user": {
+          "default": 8,
+          "description": "Containers one user may have at once, counted like `max_containers`.",
+          "format": "uint32",
+          "minimum": 1,
+          "type": "integer"
+        },
         "messages_idle_ttl_secs": {
           "default": 3600,
           "description": "Idle seconds before a Messages container is destroyed. Each use\nrestarts the clock.",

@@ -7,12 +7,17 @@
 //! command, the kill waits 0.3 s, so a job the command just started can
 //! finish detaching (without the wait none survived in testing). The gateway
 //! enforces the timeout itself, because stopping the driver's client does not
-//! stop the command inside the sandbox.
+//! stop the command inside the sandbox; for the same reason a command whose
+//! caller stops waiting is killed in the background, and `Sandbox::settle`
+//! waits for those kills. A sandbox runs a bounded number of one-shot
+//! commands at once; the others wait for a slot.
 
 use std::sync::Arc;
 use std::time::Duration;
 
 use sha2::{Digest, Sha256};
+use tokio::sync::Semaphore;
+use tokio_util::task::TaskTracker;
 
 use super::driver::{Result, SandboxDriver, SandboxError, SandboxHandle, ShellRun};
 use super::output::{FetchPlan, Fetched, Stream, render};
@@ -188,23 +193,35 @@ pub struct Sandbox {
     driver: Arc<dyn SandboxDriver>,
     handle: SandboxHandle,
     session: tokio::sync::Mutex<Option<Session>>,
+    /// A slot for each one-shot command that may run at once.
+    commands: Semaphore,
+    /// Kills of the commands and shells whose callers stopped waiting.
+    cleanups: TaskTracker,
 }
 
 impl Sandbox {
-    /// Operate the sandbox `handle` through `driver`.
-    pub fn new(driver: Arc<dyn SandboxDriver>, handle: SandboxHandle) -> Self {
+    /// Operate the sandbox `handle` through `driver`, running at most
+    /// `max_commands` one-shot commands at once.
+    pub fn new(driver: Arc<dyn SandboxDriver>, handle: SandboxHandle, max_commands: usize) -> Self {
         Self {
             driver,
             handle,
             session: tokio::sync::Mutex::new(None),
+            commands: Semaphore::new(max_commands.clamp(1, Semaphore::MAX_PERMITS)),
+            cleanups: TaskTracker::new(),
         }
     }
 
-    /// Run `request` in a fresh shell in its own process group.
+    /// Run `request` in a fresh shell in its own process group. It waits for
+    /// a command slot first, and its timeout starts once it has one.
     pub async fn exec(&self, request: &ExecRequest<'_>) -> Result<ExecOutcome> {
+        let _slot =
+            self.commands.acquire().await.map_err(|_| {
+                SandboxError::Unavailable("the sandbox runs no more commands".into())
+            })?;
         let name = file_stem(request.name);
         let pid_file = format!("{ROOT}/run/{name}.pid");
-        let mut abandoned = KillOnDrop::new(&self.driver, &self.handle, &pid_file);
+        let mut abandoned = KillOnDrop::new(&self.driver, &self.handle, &pid_file, &self.cleanups);
         let args = [ROOT, name.as_str(), request.cwd, request.command];
         let run = self.driver.run(&self.handle, START, &args, None);
         tokio::pin!(run);
@@ -300,6 +317,14 @@ impl Sandbox {
         }
     }
 
+    /// Wait until every command and shell abandoned so far, for example
+    /// when its client disconnected, has been killed.
+    pub(super) async fn settle(&self) {
+        self.cleanups.close();
+        self.cleanups.wait().await;
+        self.cleanups.reopen();
+    }
+
     /// Read the file at `path` if it is at most `limit` bytes long.
     pub async fn read_file(&self, path: &str, limit: u64) -> Result<FileRead> {
         let limit_arg = limit.to_string();
@@ -389,7 +414,13 @@ impl Sandbox {
     }
 
     async fn start_session(&self, cwd: &str) -> Result<Session> {
-        Session::start(self.driver.clone(), self.handle.clone(), cwd).await
+        Session::start(
+            self.driver.clone(),
+            self.handle.clone(),
+            cwd,
+            self.cleanups.clone(),
+        )
+        .await
     }
 }
 
@@ -604,15 +635,24 @@ pub(super) fn file_stem(name: &str) -> String {
 }
 
 /// Kills a started command's process group if its caller stops waiting,
-/// for example when the client disconnects.
+/// for example when the client disconnects. The kill runs in the
+/// background, tracked in `cleanups` so the container is not suspended
+/// before it finishes (see [`Sandbox::settle`]).
 struct KillOnDrop {
     target: Option<(Arc<dyn SandboxDriver>, SandboxHandle, String)>,
+    cleanups: TaskTracker,
 }
 
 impl KillOnDrop {
-    fn new(driver: &Arc<dyn SandboxDriver>, sandbox: &SandboxHandle, pid_file: &str) -> Self {
+    fn new(
+        driver: &Arc<dyn SandboxDriver>,
+        sandbox: &SandboxHandle,
+        pid_file: &str,
+        cleanups: &TaskTracker,
+    ) -> Self {
         Self {
             target: Some((driver.clone(), sandbox.clone(), pid_file.to_owned())),
+            cleanups: cleanups.clone(),
         }
     }
 
@@ -626,11 +666,14 @@ impl Drop for KillOnDrop {
         if let Some((driver, sandbox, pid_file)) = self.target.take()
             && let Ok(runtime) = tokio::runtime::Handle::try_current()
         {
-            runtime.spawn(async move {
-                if let Err(error) = kill(driver.as_ref(), &sandbox, &pid_file).await {
-                    tracing::warn!(%error, "failed to kill an abandoned sandbox command");
-                }
-            });
+            self.cleanups.spawn_on(
+                async move {
+                    if let Err(error) = kill(driver.as_ref(), &sandbox, &pid_file).await {
+                        tracing::warn!(%error, "failed to kill an abandoned sandbox command");
+                    }
+                },
+                &runtime,
+            );
         }
     }
 }

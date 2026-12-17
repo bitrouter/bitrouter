@@ -49,6 +49,9 @@ server_tools:
     command_timeout_secs: 120
     command_timeout_max_secs: 600
     output_cap: 30000
+    max_containers: 32
+    max_containers_per_user: 8
+    max_concurrent_commands: 8
 ```
 
 | Field | Default | Meaning |
@@ -64,6 +67,9 @@ server_tools:
 | `command_timeout_secs` | `120` | A command's timeout when the model sets none. |
 | `command_timeout_max_secs` | `600` | The longest timeout a model may set. |
 | `output_cap` | `30000` | Characters kept of each output stream when the model sets no limit. Longer output keeps its first and last halves; the whole output stays in the sandbox under `/tmp/.bitrouter/out`. |
+| `max_containers` | `32` | Containers that may exist at once, suspended and archived ones included, until the reaper destroys them. |
+| `max_containers_per_user` | `8` | Containers one user may have at once. |
+| `max_concurrent_commands` | `8` | Commands that run at once in one container. Further commands wait for a slot; each one's timeout starts when it starts. |
 
 The image, user, resources, isolation and egress are yours to choose.
 BitRouter adds no privileges, devices or mounts. Whether commands run as
@@ -121,7 +127,20 @@ ones, so its history remains valid.
 - Each use restarts the idle clock. A reaper destroys containers idle for
   their TTL, and keeps a record of each destroyed container for 30 days.
   Messages responses report the expiry as `container.expires_at`.
-- At startup BitRouter suspends containers a previous run left running.
+- When a user already has `max_containers_per_user` containers, or the
+  gateway has `max_containers`, a call that needs a new container fails
+  with a tool result that names the limit. The model reads it like any
+  other failed call; the request itself goes on. Raise the limits if your
+  clients start a new container for every request, or have them reuse the
+  container id.
+- If a client disconnects while a command runs, BitRouter kills the command
+  before it suspends the container.
+- At startup BitRouter suspends, in the background, containers a previous
+  run left running. Containers are named `bitrouter-` and their id, and
+  BitRouter only ever removes containers it recorded, so several gateways
+  can share one Docker daemon. Give each gateway its own database.
+- After a host or Docker restart, a suspended container has stopped. Its
+  next call starts it again: files are kept, processes are not.
 
 A container belongs to the user that created it, and to one client protocol.
 Every key of that user can reach it. Any other user, the other protocol or a

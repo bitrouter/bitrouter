@@ -12,12 +12,22 @@
 //! The reaper destroys containers whose idle time ran out and keeps their
 //! records, with the seconds spent in each state, for
 //! [`TOMBSTONE_RETENTION_SECS`].
+//!
+//! Each container has a lock of its own, which its lifecycle operations
+//! hold; no operation waits for another container. Every driver call is
+//! bounded by a timeout, and lifecycle operations run to completion even when
+//! the caller stops waiting, so a disconnecting client cannot leave a record
+//! out of step with its container.
 
 use std::collections::HashMap;
+use std::future::Future;
 use std::sync::Arc;
 use std::time::Duration;
 
-use sea_orm::{ActiveValue::Set, ColumnTrait, DatabaseConnection, EntityTrait, QueryFilter};
+use sea_orm::{
+    ActiveValue::Set, ColumnTrait, DatabaseConnection, EntityTrait, PaginatorTrait, QueryFilter,
+};
+use tokio::sync::{Mutex, OwnedMutexGuard};
 use tokio_util::sync::CancellationToken;
 
 use super::docker::DockerDriver;
@@ -32,6 +42,10 @@ use bitrouter_ai::types::ApiProtocol;
 const OWNER_DOMAIN: &[u8] = b"bitrouter.sandbox.owner.v1";
 /// How long preparing a new container's working directory may take.
 const PREPARE_TIMEOUT: Duration = Duration::from_secs(30);
+/// How long creating a container may take, including pulling its image.
+const CREATE_TIMEOUT: Duration = Duration::from_secs(10 * 60);
+/// How long any other driver lifecycle operation may take.
+const LIFECYCLE_TIMEOUT: Duration = Duration::from_secs(60);
 /// How long the records of destroyed containers are kept.
 pub const TOMBSTONE_RETENTION_SECS: i64 = 30 * 24 * 60 * 60;
 /// How often the reaper runs.
@@ -163,6 +177,10 @@ pub enum RegistryError {
     /// No live container with this id belongs to the caller and protocol.
     #[error("container not found")]
     NotFound,
+    /// A new container would exceed a configured limit. The message says
+    /// which, for the model to read.
+    #[error("{0}")]
+    Limit(String),
     /// The sandbox driver failed.
     #[error(transparent)]
     Sandbox(#[from] SandboxError),
@@ -175,13 +193,31 @@ pub enum RegistryError {
     /// A record changed underneath the registry or holds an unknown value.
     #[error("container record conflict: {0}")]
     Corrupt(String),
+    /// A container operation stopped before it finished, for example when
+    /// the runtime shut down.
+    #[error("container operation interrupted: {0}")]
+    Interrupted(String),
 }
 
-/// One live container: the sandbox with its persistent session, and how many
-/// requests use it.
-struct Live {
-    sandbox: Arc<Sandbox>,
+/// What this process knows of one container. The mutex around it is the
+/// container's lock.
+#[derive(Default)]
+struct Slot {
+    /// The sandbox with its persistent session, once this process created
+    /// or resumed the container.
+    sandbox: Option<Arc<Sandbox>>,
+    /// How many calls use the container.
     leases: usize,
+}
+
+/// A container's lock and what it guards.
+type Entry = Arc<Mutex<Slot>>;
+
+/// Bounds on driver lifecycle operations.
+#[derive(Debug, Clone, Copy)]
+struct Timeouts {
+    create: Duration,
+    lifecycle: Duration,
 }
 
 /// Container records and the live sandboxes behind them.
@@ -192,7 +228,16 @@ pub struct ContainerRegistry {
     keys: ContinuationKeySource,
     responses_ttl: i64,
     messages_ttl: i64,
-    live: tokio::sync::Mutex<HashMap<String, Live>>,
+    max_containers: u64,
+    max_containers_per_user: u64,
+    max_concurrent_commands: usize,
+    timeouts: Timeouts,
+    /// The containers this process knows, each behind its own lock. This
+    /// map's own lock is never held across an await.
+    entries: std::sync::Mutex<HashMap<String, Entry>>,
+    /// Serializes the limit check and the record of each new container, so
+    /// concurrent creations cannot exceed the limits.
+    admission: Mutex<()>,
 }
 
 impl ContainerRegistry {
@@ -211,7 +256,16 @@ impl ContainerRegistry {
             keys,
             responses_ttl: i64::try_from(settings.responses_idle_ttl_secs).unwrap_or(i64::MAX),
             messages_ttl: i64::try_from(settings.messages_idle_ttl_secs).unwrap_or(i64::MAX),
-            live: tokio::sync::Mutex::new(HashMap::new()),
+            max_containers: u64::from(settings.max_containers),
+            max_containers_per_user: u64::from(settings.max_containers_per_user),
+            max_concurrent_commands: usize::try_from(settings.max_concurrent_commands)
+                .unwrap_or(usize::MAX),
+            timeouts: Timeouts {
+                create: CREATE_TIMEOUT,
+                lifecycle: LIFECYCLE_TIMEOUT,
+            },
+            entries: std::sync::Mutex::new(HashMap::new()),
+            admission: Mutex::new(()),
         }
     }
 
@@ -236,10 +290,11 @@ impl ContainerRegistry {
 
     /// Lease the container `id` that the gateway minted for a request (see
     /// [`ClientProtocol::mint_id`]), creating it for `caller` when no
-    /// container has the id yet. Creation happens under the registry lock, so
+    /// container has the id yet. Creation holds the container's lock, so
     /// concurrent calls of one request create one container. An existing
     /// container is leased as by [`Self::acquire`]. An id that is not a
-    /// gateway id of `protocol` returns [`RegistryError::NotFound`].
+    /// gateway id of `protocol` returns [`RegistryError::NotFound`], and a
+    /// new container beyond a configured limit [`RegistryError::Limit`].
     pub async fn acquire_or_create(
         self: &Arc<Self>,
         id: &str,
@@ -251,21 +306,8 @@ impl ContainerRegistry {
             return Err(RegistryError::NotFound);
         }
         let owner = self.owner(caller)?;
-        let mut live = self.live.lock().await;
-        match entity::Entity::find_by_id(id.to_owned())
-            .one(&self.db)
-            .await?
-        {
-            Some(record) => {
-                self.lease_record(&mut live, record, &owner, protocol, now)
-                    .await
-            }
-            None => {
-                let lease = self.create(&mut live, id, owner, protocol, now).await?;
-                prepare(lease.sandbox(), protocol).await;
-                Ok(lease)
-            }
-        }
+        let (registry, id) = (self.clone(), id.to_owned());
+        detached(registry.lease_or_create(id, owner, protocol, now, true)).await
     }
 
     /// Lease the container `id` for `caller`, resuming it if it is dormant.
@@ -279,13 +321,15 @@ impl ContainerRegistry {
         now: i64,
     ) -> Result<Lease, RegistryError> {
         let owner = self.owner(caller)?;
-        let mut live = self.live.lock().await;
-        let record = entity::Entity::find_by_id(id.to_owned())
-            .one(&self.db)
+        if !self
+            .find(id)
             .await?
-            .ok_or(RegistryError::NotFound)?;
-        self.lease_record(&mut live, record, &owner, protocol, now)
-            .await
+            .is_some_and(|record| reachable(&record, &owner, protocol))
+        {
+            return Err(RegistryError::NotFound);
+        }
+        let (registry, id) = (self.clone(), id.to_owned());
+        detached(registry.lease_or_create(id, owner, protocol, now, false)).await
     }
 
     /// When the container `id` of `caller` and `protocol` expires, in seconds
@@ -298,27 +342,56 @@ impl ContainerRegistry {
         protocol: ClientProtocol,
     ) -> Result<Option<i64>, RegistryError> {
         let owner = self.owner(caller)?;
-        Ok(entity::Entity::find_by_id(id.to_owned())
-            .one(&self.db)
+        Ok(self
+            .find(id)
             .await?
             .filter(|record| reachable(record, &owner, protocol))
             .map(|record| record.expires_at))
     }
 
-    /// Create a container with the id `id` for `owner`, record it and lease
-    /// it. The caller holds the registry lock as `live`.
+    /// Lease the container `id` under its lock, creating it when `create`
+    /// allows and no record has the id.
+    async fn lease_or_create(
+        self: Arc<Self>,
+        id: String,
+        owner: String,
+        protocol: ClientProtocol,
+        now: i64,
+        create: bool,
+    ) -> Result<Lease, RegistryError> {
+        let mut slot = self.lock(&id).await;
+        let leased = match self.find(&id).await {
+            Ok(Some(record)) => {
+                self.lease_record(&mut slot, record, &owner, protocol, now)
+                    .await
+            }
+            Ok(None) if create => self.create(&mut slot, &id, owner, protocol, now).await,
+            Ok(None) => Err(RegistryError::NotFound),
+            Err(error) => Err(error),
+        };
+        if leased.is_err() {
+            self.forget_unused(&id, &slot);
+        }
+        leased
+    }
+
+    /// Create the container `id` for `owner` and lease it. The record is
+    /// written before the driver creates the container under the handle it
+    /// names, so a creation that fails, times out or is cut short by a
+    /// restart leaves a record, and the container can be found and destroyed
+    /// by its handle. The caller holds the container's lock as `slot`.
     async fn create(
         self: &Arc<Self>,
-        live: &mut HashMap<String, Live>,
+        slot: &mut Slot,
         id: &str,
         owner: String,
         protocol: ClientProtocol,
         now: i64,
     ) -> Result<Lease, RegistryError> {
-        let handle = self.driver.create().await?;
+        let handle = SandboxHandle::new(format!("bitrouter-{id}"));
         let record = entity::ActiveModel {
             id: Set(id.to_owned()),
-            owner: Set(owner),
+            owner: Set(owner.clone()),
             protocol: Set(protocol.as_str().to_owned()),
             driver: Set(self.driver_name.to_owned()),
             handle: Set(handle.as_str().to_owned()),
@@ -331,24 +404,71 @@ impl ContainerRegistry {
             suspended_secs: Set(0),
             archived_secs: Set(0),
         };
-        if let Err(error) = entity::Entity::insert(record)
-            .exec_without_returning(&self.db)
-            .await
-        {
-            if let Err(cleanup) = self.driver.destroy(&handle).await {
-                tracing::warn!(%cleanup, "failed to remove an unrecorded sandbox container");
-            }
+        self.admit(record, &owner).await?;
+        if let Err(error) = bounded(self.timeouts.create, self.driver.create(&handle)).await {
+            self.abandon_creation(id, &handle).await;
             return Err(error.into());
         }
-        Ok(self.lease(live, id.to_owned(), handle))
+        let sandbox = self.sandbox(handle);
+        slot.sandbox = Some(sandbox.clone());
+        prepare(&sandbox, protocol).await;
+        Ok(self.lease(slot, id.to_owned(), sandbox))
+    }
+
+    /// Record a new container unless it would exceed the configured limits:
+    /// `max_containers_per_user` for `owner`, then `max_containers`. Every
+    /// container counts until it is destroyed.
+    async fn admit(&self, record: entity::ActiveModel, owner: &str) -> Result<(), RegistryError> {
+        let _admission = self.admission.lock().await;
+        let live =
+            || entity::Entity::find().filter(entity::Column::State.ne(State::Destroyed.as_str()));
+        let owned = live()
+            .filter(entity::Column::Owner.eq(owner))
+            .count(&self.db)
+            .await?;
+        if owned >= self.max_containers_per_user {
+            return Err(RegistryError::Limit(format!(
+                "sandbox container limit reached: this user already has {owned} containers \
+                 (max_containers_per_user). Reuse an existing container, or wait until an idle \
+                 one expires."
+            )));
+        }
+        let all = live().count(&self.db).await?;
+        if all >= self.max_containers {
+            return Err(RegistryError::Limit(format!(
+                "sandbox container limit reached: the gateway already has {all} containers \
+                 (max_containers). Wait until an idle one expires."
+            )));
+        }
+        entity::Entity::insert(record)
+            .exec_without_returning(&self.db)
+            .await?;
+        Ok(())
+    }
+
+    /// Remove whatever a failed creation made, and its record, so a later
+    /// call can create the container again. When the removal fails too, the
+    /// record stays, and the reaper destroys the container once its idle
+    /// time runs out.
+    async fn abandon_creation(&self, id: &str, handle: &SandboxHandle) {
+        if let Err(error) = bounded(self.timeouts.lifecycle, self.driver.destroy(handle)).await {
+            tracing::warn!(%error, "failed to remove a sandbox container whose creation failed");
+            return;
+        }
+        if let Err(error) = entity::Entity::delete_by_id(id.to_owned())
+            .exec(&self.db)
+            .await
+        {
+            tracing::warn!(%error, "failed to delete the record of a sandbox container whose creation failed");
+        }
     }
 
     /// Lease the container of `record` if it belongs to `owner` and
     /// `protocol` and is not destroyed, resuming it if it is dormant. The
-    /// caller holds the registry lock as `live`.
+    /// caller holds the container's lock as `slot`.
     async fn lease_record(
         self: &Arc<Self>,
-        live: &mut HashMap<String, Live>,
+        slot: &mut Slot,
         record: entity::Model,
         owner: &str,
         protocol: ClientProtocol,
@@ -359,33 +479,47 @@ impl ContainerRegistry {
         }
         let handle = SandboxHandle::new(record.handle.clone());
         let dormancy = match State::parse(&record.state)? {
-            State::Running | State::Destroyed => None,
             State::Suspended => Some(Dormancy::Suspended),
             State::Archived => Some(Dormancy::Archived),
+            // A previous process left it running, and it may have stopped
+            // since, for example in a host restart. Resuming brings it to
+            // running from whatever state it is actually in.
+            State::Running if slot.sandbox.is_none() => Some(Dormancy::Archived),
+            State::Running | State::Destroyed => None,
         };
         if let Some(dormancy) = dormancy {
-            self.driver.resume(&handle, dormancy).await?;
+            bounded(
+                self.timeouts.lifecycle,
+                self.driver.resume(&handle, dormancy),
+            )
+            .await?;
             self.transition(&record, State::Running, now, false).await?;
         }
-        Ok(self.lease(live, record.id, handle))
+        let sandbox = slot
+            .sandbox
+            .get_or_insert_with(|| self.sandbox(handle))
+            .clone();
+        Ok(self.lease(slot, record.id, sandbox))
     }
 
-    /// End one lease. The last lease puts the container to rest (see
-    /// [`Self::rest`]) and restarts its idle clock.
+    /// End one lease. The last lease waits until the commands its calls
+    /// abandoned are killed, then puts the container to rest (see
+    /// [`Self::rest`]) and restarts its idle clock. A suspend would freeze
+    /// an abandoned command, and the next resume would let it run on.
     async fn release(&self, id: &str, now: i64) -> Result<(), RegistryError> {
-        let mut live = self.live.lock().await;
-        let Some(entry) = live.get_mut(id) else {
+        let Some(entry) = self.entries().get(id).cloned() else {
             return Ok(());
         };
-        entry.leases = entry.leases.saturating_sub(1);
-        if entry.leases > 0 {
+        let mut slot = entry.lock().await;
+        slot.leases = slot.leases.saturating_sub(1);
+        if slot.leases > 0 {
             return Ok(());
         }
-        let sandbox = entry.sandbox.clone();
-        let record = entity::Entity::find_by_id(id.to_owned())
-            .one(&self.db)
-            .await?
-            .ok_or(RegistryError::NotFound)?;
+        let Some(sandbox) = slot.sandbox.clone() else {
+            return Ok(());
+        };
+        sandbox.settle().await;
+        let record = self.find(id).await?.ok_or(RegistryError::NotFound)?;
         if State::parse(&record.state)? != State::Running {
             return Ok(());
         }
@@ -401,7 +535,7 @@ impl ContainerRegistry {
     /// new one. The state the container is left in: still running when it
     /// can be neither suspended nor archived, until the reaper destroys it.
     async fn rest(&self, handle: &SandboxHandle, sandbox: Option<&Sandbox>) -> State {
-        let suspend = match self.driver.suspend(handle).await {
+        let suspend = match bounded(self.timeouts.lifecycle, self.driver.suspend(handle)).await {
             Ok(()) => return State::Suspended,
             Err(error) => error,
         };
@@ -410,7 +544,7 @@ impl ContainerRegistry {
         {
             tracing::warn!(%error, "failed to end the session of a sandbox container to archive");
         }
-        match self.driver.archive(handle).await {
+        match bounded(self.timeouts.lifecycle, self.driver.archive(handle)).await {
             Ok(()) => {
                 tracing::warn!(%suspend, "archived a sandbox container that could not be suspended");
                 State::Archived
@@ -428,28 +562,20 @@ impl ContainerRegistry {
 
     /// Destroy containers whose idle time ran out and that no request uses,
     /// then drop records destroyed more than [`TOMBSTONE_RETENTION_SECS`] ago.
+    /// A container whose lock is held is in use and waits for a later sweep.
     pub async fn sweep(&self, now: i64) -> Result<(), RegistryError> {
-        let mut live = self.live.lock().await;
         let expired = entity::Entity::find()
             .filter(entity::Column::State.ne(State::Destroyed.as_str()))
             .filter(entity::Column::ExpiresAt.lte(now))
             .all(&self.db)
             .await?;
         for record in expired {
-            if live.get(&record.id).is_some_and(|entry| entry.leases > 0) {
+            let Some(mut slot) = self.try_lock(&record.id) else {
                 continue;
-            }
-            if let Err(error) = self
-                .driver
-                .destroy(&SandboxHandle::new(record.handle.clone()))
-                .await
-            {
-                tracing::warn!(%error, "failed to destroy an expired sandbox container");
-                continue;
-            }
-            live.remove(&record.id);
-            self.transition(&record, State::Destroyed, now, false)
-                .await?;
+            };
+            let reaped = self.reap(&mut slot, &record.id, now).await;
+            self.forget_unused(&record.id, &slot);
+            reaped?;
         }
         entity::Entity::delete_many()
             .filter(entity::Column::State.eq(State::Destroyed.as_str()))
@@ -459,37 +585,96 @@ impl ContainerRegistry {
         Ok(())
     }
 
-    /// After a restart no request uses any container: put the ones left
-    /// running to rest (see [`Self::rest`]), then sweep.
+    /// Destroy the container `id` if no call uses it and its idle time ran
+    /// out by `now`. The caller holds the container's lock as `slot`.
+    async fn reap(&self, slot: &mut Slot, id: &str, now: i64) -> Result<(), RegistryError> {
+        if slot.leases > 0 {
+            return Ok(());
+        }
+        // A call may have used the container since the sweep listed it.
+        let Some(record) = self.find(id).await? else {
+            return Ok(());
+        };
+        if record.state == State::Destroyed.as_str() || record.expires_at > now {
+            return Ok(());
+        }
+        let handle = SandboxHandle::new(record.handle.clone());
+        if let Err(error) = bounded(self.timeouts.lifecycle, self.driver.destroy(&handle)).await {
+            tracing::warn!(%error, "failed to destroy an expired sandbox container");
+            return Ok(());
+        }
+        slot.sandbox = None;
+        self.transition(&record, State::Destroyed, now, false).await
+    }
+
+    /// After a restart no request uses the containers a previous process
+    /// left running: put them to rest (see [`Self::rest`]), then sweep. A
+    /// container this process already uses is skipped.
     pub async fn recover(&self, now: i64) -> Result<(), RegistryError> {
-        {
-            let _live = self.live.lock().await;
-            let running = entity::Entity::find()
-                .filter(entity::Column::State.eq(State::Running.as_str()))
-                .all(&self.db)
-                .await?;
-            for record in running {
-                let next = self
-                    .rest(&SandboxHandle::new(record.handle.clone()), None)
-                    .await;
-                if next != State::Running {
-                    self.transition(&record, next, now, false).await?;
-                }
-            }
+        let running = entity::Entity::find()
+            .filter(entity::Column::State.eq(State::Running.as_str()))
+            .all(&self.db)
+            .await?;
+        for record in running {
+            let Some(slot) = self.try_lock(&record.id) else {
+                continue;
+            };
+            let rested = self.rest_unused(&slot, &record.id, now).await;
+            self.forget_unused(&record.id, &slot);
+            rested?;
         }
         self.sweep(now).await
     }
 
-    /// Run [`Self::sweep`] every minute until stopped.
+    /// Put the container `id` to rest if no call uses it and it is recorded
+    /// as running. The caller holds the container's lock as `slot`.
+    async fn rest_unused(&self, slot: &Slot, id: &str, now: i64) -> Result<(), RegistryError> {
+        if slot.leases > 0 {
+            return Ok(());
+        }
+        let Some(record) = self
+            .find(id)
+            .await?
+            .filter(|record| record.state == State::Running.as_str())
+        else {
+            return Ok(());
+        };
+        let next = self
+            .rest(
+                &SandboxHandle::new(record.handle.clone()),
+                slot.sandbox.as_deref(),
+            )
+            .await;
+        if next == State::Running {
+            return Ok(());
+        }
+        self.transition(&record, next, now, false).await
+    }
+
+    /// In the background, recover the containers a previous process left
+    /// running (see [`Self::recover`]), then sweep every minute, until
+    /// stopped. Startup never waits for the sandbox driver.
     pub fn spawn_reaper(self: &Arc<Self>) -> Reaper {
         let cancel = CancellationToken::new();
         let (registry, stop) = (self.clone(), cancel.clone());
         let task = tokio::spawn(async move {
+            tokio::select! {
+                () = stop.cancelled() => return,
+                recovered = registry.recover(unix_now()) => {
+                    if let Err(error) = recovered {
+                        tracing::warn!(%error, "sandbox container recovery failed");
+                    }
+                }
+            }
             loop {
                 tokio::select! {
                     () = stop.cancelled() => break,
-                    () = tokio::time::sleep(REAP_INTERVAL) => {
-                        if let Err(error) = registry.sweep(unix_now()).await {
+                    () = tokio::time::sleep(REAP_INTERVAL) => {}
+                }
+                tokio::select! {
+                    () = stop.cancelled() => break,
+                    swept = registry.sweep(unix_now()) => {
+                        if let Err(error) = swept {
                             tracing::warn!(%error, "sandbox container sweep failed");
                         }
                     }
@@ -502,20 +687,80 @@ impl ContainerRegistry {
         }
     }
 
-    fn lease(
-        self: &Arc<Self>,
-        live: &mut HashMap<String, Live>,
-        id: String,
-        handle: SandboxHandle,
-    ) -> Lease {
-        let entry = live.entry(id.clone()).or_insert_with(|| Live {
-            sandbox: Arc::new(Sandbox::new(self.driver.clone(), handle)),
-            leases: 0,
-        });
-        entry.leases += 1;
+    /// The record of the container `id`.
+    async fn find(&self, id: &str) -> Result<Option<entity::Model>, RegistryError> {
+        Ok(entity::Entity::find_by_id(id.to_owned())
+            .one(&self.db)
+            .await?)
+    }
+
+    fn entries(&self) -> std::sync::MutexGuard<'_, HashMap<String, Entry>> {
+        self.entries
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    /// The entry of the container `id`, added if this process does not know
+    /// it yet.
+    fn entry(&self, id: &str) -> Entry {
+        self.entries().entry(id.to_owned()).or_default().clone()
+    }
+
+    /// Whether `entry` is still the entry of the container `id`: one that
+    /// was forgotten while a task waited for its lock is not.
+    fn is_current(&self, id: &str, entry: &Entry) -> bool {
+        self.entries()
+            .get(id)
+            .is_some_and(|current| Arc::ptr_eq(current, entry))
+    }
+
+    /// Take the lock of the container `id`.
+    async fn lock(&self, id: &str) -> OwnedMutexGuard<Slot> {
+        loop {
+            let entry = self.entry(id);
+            let slot = entry.clone().lock_owned().await;
+            if self.is_current(id, &entry) {
+                return slot;
+            }
+        }
+    }
+
+    /// Take the lock of the container `id` unless an operation or a call
+    /// holds it.
+    fn try_lock(&self, id: &str) -> Option<OwnedMutexGuard<Slot>> {
+        let entry = self.entry(id);
+        let slot = entry.clone().try_lock_owned().ok()?;
+        self.is_current(id, &entry).then_some(slot)
+    }
+
+    /// Forget the container `id` when this process holds nothing of it, so
+    /// the entries do not grow with every id ever looked up.
+    fn forget_unused(&self, id: &str, slot: &OwnedMutexGuard<Slot>) {
+        if slot.sandbox.is_some() || slot.leases > 0 {
+            return;
+        }
+        let mut entries = self.entries();
+        if entries
+            .get(id)
+            .is_some_and(|current| Arc::ptr_eq(current, OwnedMutexGuard::mutex(slot)))
+        {
+            entries.remove(id);
+        }
+    }
+
+    fn sandbox(&self, handle: SandboxHandle) -> Arc<Sandbox> {
+        Arc::new(Sandbox::new(
+            self.driver.clone(),
+            handle,
+            self.max_concurrent_commands,
+        ))
+    }
+
+    fn lease(self: &Arc<Self>, slot: &mut Slot, id: String, sandbox: Arc<Sandbox>) -> Lease {
+        slot.leases += 1;
         Lease {
             registry: self.clone(),
-            sandbox: entry.sandbox.clone(),
+            sandbox,
             id,
             released: false,
         }
@@ -591,11 +836,46 @@ impl ContainerRegistry {
     }
 }
 
+#[cfg(test)]
+impl ContainerRegistry {
+    /// Bound driver lifecycle operations by `lifecycle`, and creation by
+    /// `create`, instead of the production timeouts.
+    pub(super) fn with_timeouts(mut self, create: Duration, lifecycle: Duration) -> Self {
+        self.timeouts = Timeouts { create, lifecycle };
+        self
+    }
+}
+
 /// Whether `record` is a live container of `owner` and `protocol`.
 fn reachable(record: &entity::Model, owner: &str, protocol: ClientProtocol) -> bool {
     record.owner == owner
         && record.protocol == protocol.as_str()
         && record.state != State::Destroyed.as_str()
+}
+
+/// Run a driver operation for at most `limit`. Dropping a Docker client
+/// command kills it.
+async fn bounded<T>(
+    limit: Duration,
+    operation: impl Future<Output = Result<T, SandboxError>>,
+) -> Result<T, SandboxError> {
+    tokio::time::timeout(limit, operation).await.map_err(|_| {
+        SandboxError::Unavailable(format!(
+            "the sandbox driver did not finish within {} s",
+            limit.as_secs()
+        ))
+    })?
+}
+
+/// Run a container operation to completion even if its caller stops
+/// waiting, for example because the client disconnected: an operation cut
+/// short would leave the record out of step with the container.
+async fn detached<T: Send + 'static>(
+    operation: impl Future<Output = Result<T, RegistryError>> + Send + 'static,
+) -> Result<T, RegistryError> {
+    tokio::spawn(operation)
+        .await
+        .map_err(|error| RegistryError::Interrupted(error.to_string()))?
 }
 
 /// A request's use of one container. Call [`Lease::release`] when the
@@ -621,10 +901,12 @@ impl Lease {
         &self.sandbox
     }
 
-    /// End the lease at `now`.
+    /// End the lease at `now`. The release finishes even if the caller
+    /// stops waiting for it.
     pub async fn release(mut self, now: i64) -> Result<(), RegistryError> {
         self.released = true;
-        self.registry.release(&self.id, now).await
+        let (registry, id) = (self.registry.clone(), std::mem::take(&mut self.id));
+        detached(async move { registry.release(&id, now).await }).await
     }
 }
 
@@ -651,7 +933,9 @@ pub struct Reaper {
 }
 
 impl Reaper {
-    /// Stop the reaper and wait for a sweep in progress to finish.
+    /// Stop the reaper. A recovery or sweep in progress is abandoned, with
+    /// its driver call; a later resume starts that container from the state
+    /// it is actually in.
     pub async fn stop(&self) {
         self.cancel.cancel();
         let task = self
@@ -674,17 +958,15 @@ pub struct SandboxRuntime {
 }
 
 impl SandboxRuntime {
-    /// Build the registry, suspend containers a previous process left
-    /// running, and start the reaper.
-    pub(crate) async fn start(
+    /// Build the registry and start its reaper, which first puts to rest
+    /// the containers a previous process left running. Neither waits for
+    /// the sandbox driver.
+    pub(crate) fn start(
         db: DatabaseConnection,
         keys: ContinuationKeySource,
         settings: &SandboxSettings,
     ) -> Self {
         let registry = Arc::new(ContainerRegistry::from_settings(db, keys, settings));
-        if let Err(error) = registry.recover(unix_now()).await {
-            tracing::warn!(%error, "sandbox container recovery failed");
-        }
         let reaper = registry.spawn_reaper();
         Self { registry, reaper }
     }

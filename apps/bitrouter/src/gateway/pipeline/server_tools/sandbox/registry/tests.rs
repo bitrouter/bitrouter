@@ -94,10 +94,11 @@ async fn a_minted_id_is_created_once_even_by_concurrent_calls() -> TestResult {
     assert_eq!((first.id(), second.id()), (id.as_str(), id.as_str()));
     assert!(Arc::ptr_eq(first.sandbox(), second.sandbox()));
     assert_eq!(driver.calls(), ["create fake-0"]);
+    // The driver created it under a handle the registry chose and recorded.
     let record = stored(&registry, &id).await?;
     assert_eq!(
-        (record.handle.as_str(), record.state.as_str()),
-        ("fake-0", "running")
+        (record.handle, record.state.as_str()),
+        (format!("bitrouter-{id}"), "running")
     );
 
     // Both calls share one lease count: the second release suspends.
@@ -184,9 +185,9 @@ async fn a_created_container_is_recorded_running_for_its_owner_and_protocol() ->
         (
             record.protocol.as_str(),
             record.driver.as_str(),
-            record.handle.as_str()
+            record.handle.clone()
         ),
-        ("messages", "fake", "fake-0")
+        ("messages", "fake", format!("bitrouter-{}", messages.id()))
     );
     assert_eq!(record.state, "running");
     assert_eq!(
@@ -392,5 +393,304 @@ async fn recovery_archives_containers_it_cannot_suspend() -> TestResult {
     assert_eq!(record.state, "archived");
     assert_eq!(record.running_secs, 30);
     assert_eq!(driver.calls(), ["suspend fake-0", "archive fake-0"]);
+    Ok(())
+}
+
+/// Wait up to three seconds for the container `id` to be recorded in
+/// `state`, as background work settles.
+async fn settles_in(registry: &ContainerRegistry, id: &str, state: &str) -> anyhow::Result<bool> {
+    for _ in 0..150 {
+        if record(registry, id)
+            .await?
+            .is_some_and(|record| record.state == state)
+        {
+            return Ok(true);
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    Ok(false)
+}
+
+/// A registry over a new database and fake driver, with `settings` added
+/// to the minimal sandbox section.
+async fn registry_with(
+    settings: &str,
+) -> anyhow::Result<(Arc<ContainerRegistry>, Arc<FakeDriver>)> {
+    let keys = ContinuationKeySource::fixed(ContinuationKey::from_bytes([7; 32])?);
+    let settings: SandboxSettings = serde_saphyr::from_str(&format!(
+        "driver: {{kind: docker, image: unused}}\nnetwork: none\n{settings}"
+    ))?;
+    let driver = Arc::new(FakeDriver::default());
+    let registry =
+        ContainerRegistry::new(database().await?, driver.clone(), "fake", keys, &settings);
+    Ok((Arc::new(registry), driver))
+}
+
+#[tokio::test]
+async fn a_release_the_client_abandons_still_puts_its_container_to_rest() -> TestResult {
+    let (registry, driver) = registry().await?;
+    driver.slow_suspend(Duration::from_millis(100));
+    let first = create(&registry, ClientProtocol::Messages).await?;
+    let second = create(&registry, ClientProtocol::Messages).await?;
+    let (first_id, second_id) = (first.id().to_owned(), second.id().to_owned());
+    // The second release suspends its container while the first is
+    // abandoned, waiting or suspending.
+    let other = tokio::spawn(second.release(T0));
+    tokio::time::sleep(Duration::from_millis(20)).await;
+    let abandoned = tokio::time::timeout(Duration::from_millis(20), first.release(T0))
+        .await
+        .is_err();
+    assert!(abandoned);
+    other.await??;
+    assert!(settles_in(&registry, &first_id, "suspended").await?);
+    registry.sweep(T0 + MESSAGES_TTL).await?;
+    for id in [&first_id, &second_id] {
+        assert_eq!(stored(&registry, id).await?.state, "destroyed", "{id}");
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_wedged_container_holds_up_no_other_container() -> TestResult {
+    let (registry, driver) = registry().await?;
+    driver.wedge_suspend();
+    // Its release now hangs in suspend, in the background.
+    drop(create(&registry, ClientProtocol::Messages).await?);
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    let other = tokio::time::timeout(
+        Duration::from_secs(2),
+        registry.acquire_or_create(
+            &ClientProtocol::Messages.mint_id(),
+            &bob(),
+            ClientProtocol::Messages,
+            T0,
+        ),
+    )
+    .await;
+    assert!(matches!(other, Ok(Ok(_))), "another container was held up");
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_driver_call_that_never_returns_times_out() -> TestResult {
+    let (registry, driver) = registry().await?;
+    let registry = Arc::new(
+        Arc::into_inner(registry)
+            .ok_or_else(|| anyhow::anyhow!("the registry is shared"))?
+            .with_timeouts(Duration::from_secs(1), Duration::from_millis(200)),
+    );
+    driver.wedge_suspend();
+    let lease = create(&registry, ClientProtocol::Messages).await?;
+    let id = lease.id().to_owned();
+    let released = tokio::time::timeout(Duration::from_secs(2), lease.release(T0 + 10)).await;
+    assert!(matches!(released, Ok(Ok(()))), "{released:?}");
+    // The suspend gave up, so the container was archived instead.
+    assert_eq!(stored(&registry, &id).await?.state, "archived");
+    assert_eq!(
+        driver.calls(),
+        ["create fake-0", "suspend fake-0", "archive fake-0"]
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn recovery_runs_in_the_background_and_the_reaper_stops_at_once() -> TestResult {
+    let db = database().await?;
+    let before = registry_over(db.clone(), Arc::new(FakeDriver::default()))?;
+    let lease = create(&before, ClientProtocol::Messages).await?;
+    // The process ends without releasing.
+    std::mem::forget(lease);
+
+    let driver = Arc::new(FakeDriver::default());
+    driver.wedge_suspend();
+    let after = registry_over(db, driver.clone())?;
+    let reaper = after.spawn_reaper();
+    // Recovery is wedged in the background, suspending the old container.
+    for _ in 0..150 {
+        if !driver.calls().is_empty() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert_eq!(driver.calls(), ["suspend fake-0"]);
+    // Calls on other containers proceed meanwhile.
+    let other = tokio::time::timeout(
+        Duration::from_secs(2),
+        after.acquire_or_create(
+            &ClientProtocol::Messages.mint_id(),
+            &bob(),
+            ClientProtocol::Messages,
+            T0,
+        ),
+    )
+    .await;
+    assert!(matches!(other, Ok(Ok(_))), "recovery held up a call");
+    assert!(
+        tokio::time::timeout(Duration::from_secs(2), reaper.stop())
+            .await
+            .is_ok(),
+        "stopping waited for recovery"
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_container_a_previous_process_left_running_resumes_from_its_actual_state() -> TestResult {
+    let db = database().await?;
+    let before = registry_over(db.clone(), Arc::new(FakeDriver::default()))?;
+    let lease = create(&before, ClientProtocol::Messages).await?;
+    let id = lease.id().to_owned();
+    std::mem::forget(lease);
+
+    // It may have stopped since, for example in a host restart, so the
+    // first call resumes it before using it.
+    let driver = Arc::new(FakeDriver::default());
+    let after = registry_over(db, driver.clone())?;
+    let lease = after
+        .acquire(&id, &alice(), ClientProtocol::Messages, T0 + 30)
+        .await?;
+    lease.release(T0 + 40).await?;
+    assert_eq!(driver.calls(), ["resume fake-0 Archived", "suspend fake-0"]);
+    assert_eq!(stored(&after, &id).await?.running_secs, 40);
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_creation_the_client_abandons_is_recorded_first_and_finishes() -> TestResult {
+    let (registry, driver) = registry().await?;
+    driver.slow_create(Duration::from_millis(200));
+    let id = ClientProtocol::Messages.mint_id();
+    let abandoned = tokio::time::timeout(
+        Duration::from_millis(20),
+        registry.acquire_or_create(&id, &alice(), ClientProtocol::Messages, T0),
+    )
+    .await
+    .is_err();
+    assert!(abandoned);
+    // The record names the container before the driver creates it.
+    assert_eq!(
+        stored(&registry, &id).await?.handle,
+        format!("bitrouter-{id}")
+    );
+    // The creation finishes; its lease, which no call received, is
+    // released.
+    assert!(settles_in(&registry, &id, "suspended").await?);
+    assert_eq!(driver.calls(), ["create fake-0", "suspend fake-0"]);
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_failed_creation_removes_what_it_made_and_a_later_call_creates_it_again() -> TestResult {
+    let (registry, driver) = registry().await?;
+    driver.fail_next_create();
+    let (id, alice) = (ClientProtocol::Messages.mint_id(), alice());
+    let acquire = || registry.acquire_or_create(&id, &alice, ClientProtocol::Messages, T0);
+    assert!(matches!(acquire().await, Err(RegistryError::Sandbox(_))));
+    assert_eq!(driver.calls(), ["create fake-0", "destroy fake-0"]);
+    assert!(record(&registry, &id).await?.is_none());
+
+    acquire().await?.release(T0).await?;
+    assert_eq!(stored(&registry, &id).await?.state, "suspended");
+    assert_eq!(
+        driver.calls(),
+        [
+            "create fake-0",
+            "destroy fake-0",
+            "create fake-0",
+            "suspend fake-0"
+        ]
+    );
+    Ok(())
+}
+
+fn limit(result: Result<Lease, RegistryError>, setting: &str) -> bool {
+    matches!(result, Err(RegistryError::Limit(message)) if message.contains(setting))
+}
+
+#[tokio::test]
+async fn a_user_at_the_container_limit_gets_no_new_container() -> TestResult {
+    let (registry, _driver) = registry().await?;
+    let mut ids = Vec::new();
+    for _ in 0..8 {
+        let lease = create(&registry, ClientProtocol::Messages).await?;
+        ids.push(lease.id().to_owned());
+        lease.release(T0).await?;
+    }
+    assert!(limit(
+        create(&registry, ClientProtocol::Responses).await,
+        "max_containers_per_user"
+    ));
+    // Existing containers still serve, and other users still get new ones.
+    registry
+        .acquire(&ids[0], &alice(), ClientProtocol::Messages, T0)
+        .await?
+        .release(T0)
+        .await?;
+    registry
+        .acquire_or_create(
+            &ClientProtocol::Messages.mint_id(),
+            &bob(),
+            ClientProtocol::Messages,
+            T0,
+        )
+        .await?
+        .release(T0)
+        .await?;
+    // A destroyed container no longer counts.
+    registry.sweep(T0 + MESSAGES_TTL).await?;
+    create(&registry, ClientProtocol::Messages)
+        .await?
+        .release(T0 + MESSAGES_TTL)
+        .await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn the_gateway_limit_counts_every_user() -> TestResult {
+    let (registry, _driver) = registry_with("max_containers: 2\n").await?;
+    let new = |caller: CallerContext| {
+        let registry = registry.clone();
+        async move {
+            registry
+                .acquire_or_create(
+                    &ClientProtocol::Messages.mint_id(),
+                    &caller,
+                    ClientProtocol::Messages,
+                    T0,
+                )
+                .await
+        }
+    };
+    let _first = new(alice()).await?;
+    let _second = new(bob()).await?;
+    assert!(limit(
+        new(CallerContext::new("key-4", "carol")).await,
+        "max_containers"
+    ));
+    Ok(())
+}
+
+#[tokio::test]
+async fn concurrent_creations_stay_within_the_limit() -> TestResult {
+    let (registry, driver) = registry_with("max_containers_per_user: 3\n").await?;
+    let creations = (0..10).map(|_| create(&registry, ClientProtocol::Messages));
+    let results = futures::future::join_all(creations).await;
+    let created = results.iter().filter(|result| result.is_ok()).count();
+    assert_eq!(created, 3);
+    assert!(
+        results
+            .into_iter()
+            .filter(|result| result.is_err())
+            .all(|result| limit(result, "max_containers_per_user"))
+    );
+    let creates = driver.calls();
+    assert_eq!(
+        creates
+            .iter()
+            .filter(|call| call.starts_with("create"))
+            .count(),
+        3,
+        "{creates:?}"
+    );
     Ok(())
 }

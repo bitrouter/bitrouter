@@ -336,7 +336,9 @@ impl SandboxToolset {
 
     /// Lease the plan's container for one call: create it on the first call
     /// when the gateway minted its id, otherwise look up the client's
-    /// reference. Every miss is the same not-found error.
+    /// reference. Every miss is the same not-found error. A new container
+    /// beyond a configured limit fails the call with the limit's message,
+    /// which the loop returns to the model as the call's result.
     async fn lease(&self, plan: &SandboxPlan, caller: &CallerContext) -> Result<Lease> {
         let now = unix_now();
         let lease = if plan.minted {
@@ -350,6 +352,7 @@ impl SandboxToolset {
         };
         lease.map_err(|error| match error {
             RegistryError::NotFound => container_not_found(&plan.container_id),
+            RegistryError::Limit(message) => BitrouterError::Forbidden(message),
             error => BitrouterError::internal(error),
         })
     }
@@ -423,6 +426,9 @@ impl RouterToolset for SandboxToolset {
         }
         let lease = self.lease(&plan, ctx.caller()).await?;
         let cwd = plan.protocol.working_directory();
+        // If this future is dropped mid-call, the call's commands are
+        // dropped before the lease, so their kills are tracked by the time
+        // the lease's release waits for them.
         let result = request
             .run(lease.sandbox(), &call.id, cwd, &self.limits)
             .await;

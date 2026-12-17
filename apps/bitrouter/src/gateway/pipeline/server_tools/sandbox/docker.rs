@@ -1,10 +1,11 @@
 //! The Docker driver: drives sandboxes with the `docker` command-line client.
 //!
 //! A Docker-compatible client such as Podman's also works. Each sandbox is a
-//! container kept alive by a small `/bin/sh` loop under `--init`, so the
-//! owner's image needs no long-running entrypoint of its own. Suspend maps to
-//! `docker pause` (processes frozen, memory kept in RAM, lost on a host
-//! restart), archive to `docker stop`, and destroy to `docker rm`.
+//! container named by its handle and kept alive by a small `/bin/sh` loop
+//! under `--init`, so the owner's image needs no long-running entrypoint of
+//! its own. Suspend maps to `docker pause` (processes frozen, memory kept in
+//! RAM, lost on a host restart), archive to `docker stop`, and destroy to
+//! `docker rm`.
 
 use std::process::Stdio;
 
@@ -91,17 +92,14 @@ impl DockerDriver {
 
 #[async_trait]
 impl SandboxDriver for DockerDriver {
-    async fn create(&self) -> Result<SandboxHandle> {
+    /// The handle becomes the container's name, which every later command
+    /// uses.
+    async fn create(&self, sandbox: &SandboxHandle) -> Result<()> {
         let mut args = vec!["run", "-d", "--init", "--label", LABEL];
+        args.extend(["--name", sandbox.as_str()]);
         args.extend(self.run_args.iter().map(String::as_str));
         args.extend(["--entrypoint", "/bin/sh", &self.image, "-c", KEEPALIVE]);
-        let id = self.client(&args).await?;
-        if id.is_empty() || !id.bytes().all(|byte| byte.is_ascii_hexdigit()) {
-            return Err(SandboxError::Protocol(format!(
-                "unexpected container id {id:?}"
-            )));
-        }
-        Ok(SandboxHandle::new(id))
+        self.client(&args).await.map(drop)
     }
 
     async fn run(
@@ -177,10 +175,30 @@ impl SandboxDriver for DockerDriver {
         self.client(&["stop", sandbox.as_str()]).await.map(drop)
     }
 
+    /// `unpause` a suspended container and `start` an archived one. When
+    /// that fails, the recorded state is out of date: a host or daemon
+    /// restart stops paused containers, and an interrupted operation can
+    /// leave one running or paused. The container is then brought to running
+    /// from the status Docker reports.
     async fn resume(&self, sandbox: &SandboxHandle, from: Dormancy) -> Result<()> {
         let verb = match from {
             Dormancy::Suspended => "unpause",
             Dormancy::Archived => "start",
+        };
+        let Err(error) = self.client(&[verb, sandbox.as_str()]).await else {
+            return Ok(());
+        };
+        let Ok(status) = self
+            .client(&["inspect", "--format", "{{.State.Status}}", sandbox.as_str()])
+            .await
+        else {
+            return Err(error);
+        };
+        let verb = match status.as_str() {
+            "running" => return Ok(()),
+            "paused" => "unpause",
+            "created" | "exited" => "start",
+            _ => return Err(error),
         };
         self.client(&[verb, sandbox.as_str()]).await.map(drop)
     }

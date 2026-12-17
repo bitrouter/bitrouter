@@ -30,8 +30,12 @@ impl Container {
             image,
             vec!["--label".to_owned(), label.clone()],
         ));
-        let handle = driver.create().await?;
-        let sandbox = Sandbox::new(driver.clone(), handle);
+        let handle = SandboxHandle::new(format!(
+            "bitrouter-test-{}",
+            hex::encode(rand::random::<[u8; 8]>())
+        ));
+        driver.create(&handle).await?;
+        let sandbox = Sandbox::new(driver.clone(), handle, 8);
         Ok(Self { driver, sandbox })
     }
 
@@ -1811,5 +1815,177 @@ async fn a_responses_client_replays_claude_bash_calls_as_the_upstream_turn() -> 
         ])
     );
     assert_eq!(looped_wire[2]["content"][0]["tool_use_id"], "toolu_01A");
+    Ok(())
+}
+
+/// Wait up to `limit` for `check` to hold.
+async fn eventually<F, Fut>(
+    limit: Duration,
+    mut check: F,
+) -> Result<bool, Box<dyn std::error::Error>>
+where
+    F: FnMut() -> Fut,
+    Fut: std::future::Future<Output = Result<bool, Box<dyn std::error::Error>>>,
+{
+    let started = Instant::now();
+    while started.elapsed() < limit {
+        if check().await? {
+            return Ok(true);
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    Ok(false)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "requires a Docker daemon"]
+async fn an_abandoned_command_does_not_outlive_its_call() -> TestResult {
+    use super::registry::ClientProtocol;
+    use serde_json::json;
+
+    let mut hosted = Hosted::start().await?;
+    let ctx = hosted.context(ClientProtocol::Messages)?;
+    let id = hosted.ids[0].clone();
+    hosted
+        .call(&ctx, "warm", "bash", json!({"command": "true"}), None)
+        .await?;
+    for (name, arguments, command_line) in [
+        ("bash", json!({"command": "exec sleep 4321"}), "sleep 4321"),
+        (
+            "shell",
+            json!({"commands": ["exec sleep 4322"], "timeout_ms": null, "max_output_length": null}),
+            "sleep 4322",
+        ),
+    ] {
+        // The client disconnects while the command runs.
+        let abandoned = tokio::time::timeout(
+            Duration::from_secs(2),
+            hosted.call(&ctx, &format!("call_{name}"), name, arguments, None),
+        )
+        .await
+        .is_err();
+        assert!(abandoned, "{name} finished");
+        assert!(
+            eventually(Duration::from_secs(15), || hosted.paused(&id)).await?,
+            "{name}: the container was not suspended"
+        );
+        let probe = format!(
+            "for p in /proc/[0-9]*; do tr '\\0' ' ' <\"$p/cmdline\" 2>/dev/null; echo; done | grep -cx '{command_line} ' || true"
+        );
+        let running = hosted
+            .call(&ctx, "probe", "bash", json!({ "command": probe }), None)
+            .await?;
+        assert_eq!(text(&running), "0\n", "{name} still runs");
+    }
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "requires a Docker daemon"]
+async fn abandoned_creations_leave_no_unrecorded_container() -> TestResult {
+    use super::registry::ClientProtocol;
+    use sea_orm::EntityTrait;
+    use serde_json::json;
+
+    let mut hosted = Hosted::start().await?;
+    // Abandon calls at delays that span a container's creation.
+    for delay in (20..700).step_by(40) {
+        let ctx = hosted.context(ClientProtocol::Messages)?;
+        let _ = tokio::time::timeout(
+            Duration::from_millis(delay),
+            hosted.call(&ctx, "call_1", "bash", json!({"command": "true"}), None),
+        )
+        .await;
+    }
+    // Every container is recorded once background work has settled: each
+    // abandoned call's container is suspended after its lease ends.
+    let unrecorded = || async {
+        let listed = std::process::Command::new("docker")
+            .args([
+                "ps",
+                "-a",
+                "--no-trunc",
+                "--filter",
+                &format!("label={}", hosted.label),
+                "--format",
+                "{{.ID}} {{.Names}}",
+            ])
+            .output()?;
+        let records = super::registry::entity::Entity::find()
+            .all(&hosted.db)
+            .await?;
+        let settled = records.iter().all(|record| record.state == "suspended");
+        let handles: Vec<String> = records.into_iter().map(|record| record.handle).collect();
+        let unrecorded: Vec<String> = String::from_utf8_lossy(&listed.stdout)
+            .lines()
+            .filter(|line| {
+                !line
+                    .split(' ')
+                    .any(|name| handles.iter().any(|handle| handle == name))
+            })
+            .map(str::to_owned)
+            .collect();
+        Ok::<_, Box<dyn std::error::Error>>((settled, unrecorded))
+    };
+    eventually(Duration::from_secs(20), || async {
+        let (settled, unrecorded) = unrecorded().await?;
+        Ok(settled && unrecorded.is_empty())
+    })
+    .await?;
+    assert_eq!(unrecorded().await?, (true, Vec::<String>::new()));
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires a Docker daemon"]
+async fn a_container_whose_state_changed_behind_the_registry_still_resumes() -> TestResult {
+    use super::registry::ClientProtocol;
+    use serde_json::json;
+
+    let mut hosted = Hosted::start().await?;
+    let ctx = hosted.context(ClientProtocol::Messages)?;
+    let id = hosted.ids[0].clone();
+    hosted
+        .call(
+            &ctx,
+            "call_1",
+            "bash",
+            json!({"command": "echo data > /tmp/keep"}),
+            None,
+        )
+        .await?;
+    let handle = hosted.record(&id).await?.handle;
+    let docker = |verb: &str| {
+        std::process::Command::new("docker")
+            .args([verb, handle.as_str()])
+            .output()
+    };
+    // A host or Docker restart stops the suspended container.
+    docker("unpause")?;
+    docker("stop")?;
+    let read = hosted
+        .call(
+            &ctx,
+            "call_2",
+            "bash",
+            json!({"command": "cat /tmp/keep"}),
+            None,
+        )
+        .await?;
+    assert_eq!(text(&read), "data\n");
+    assert_eq!(hosted.record(&id).await?.state, "suspended");
+    // A resume the registry did not record leaves it running.
+    docker("unpause")?;
+    let read = hosted
+        .call(
+            &ctx,
+            "call_3",
+            "bash",
+            json!({"command": "cat /tmp/keep"}),
+            None,
+        )
+        .await?;
+    assert_eq!(text(&read), "data\n");
+    assert!(hosted.paused(&id).await?);
     Ok(())
 }

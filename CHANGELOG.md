@@ -16,7 +16,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   routed model can serve them. Clients see the hosted items and a reusable
   container id; each upstream model gets the native or function tools it was
   trained on; containers are suspended between calls and destroyed after an
-  idle TTL. Replayed history is inverted to exactly what the upstream
+  idle TTL. `max_containers`, `max_containers_per_user` and
+  `max_concurrent_commands` bound the containers and the commands running at
+  once. Replayed history is inverted to exactly what the upstream
   produced, without stored transcripts. Configuration with a sandbox is
   rejected under tenancy. See the [guide](docs/hosted-sandbox-tools.md) and
   the [specification](specs/behavior/gateway/hosted-sandbox-tools.md).

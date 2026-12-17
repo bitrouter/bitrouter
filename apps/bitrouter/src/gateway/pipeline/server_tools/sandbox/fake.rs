@@ -1,7 +1,10 @@
-//! A test driver that records lifecycle calls and runs no commands.
+//! A test driver that records lifecycle calls. By default it runs no
+//! commands; [`Commands`] selects other answers to scripts.
 
+use std::collections::HashMap;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::time::Duration;
 
 use async_trait::async_trait;
 
@@ -9,16 +12,52 @@ use super::driver::{
     Dormancy, Result, SandboxDriver, SandboxError, SandboxHandle, ShellProcess, ShellRun,
 };
 
+/// How the fake answers the scripts it is asked to run.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(super) enum Commands {
+    /// Every script fails.
+    #[default]
+    Refused,
+    /// A command takes a moment and exits 0 without output; every other
+    /// script succeeds.
+    Quick,
+    /// A command, and a persistent shell, never finish. A kill takes a
+    /// moment, then is recorded as `kill`.
+    Stalled,
+}
+
+/// How long a [`Commands::Quick`] command runs.
+const QUICK: Duration = Duration::from_millis(20);
+/// How long a kill takes under [`Commands::Stalled`].
+const KILL_TIME: Duration = Duration::from_millis(100);
+
 /// Records `create`, `suspend`, `resume`, `archive` and `destroy` calls.
+/// Each handle appears as `fake-N`, numbered in the order the fake first
+/// saw it.
 #[derive(Default)]
 pub(super) struct FakeDriver {
     calls: Mutex<Vec<String>>,
-    created: AtomicUsize,
+    aliases: Mutex<HashMap<String, String>>,
     failing_suspend: AtomicBool,
     failing_archive: AtomicBool,
+    failing_create: AtomicBool,
+    wedged_suspend: AtomicBool,
+    create_delay: Mutex<Duration>,
+    suspend_delay: Mutex<Duration>,
+    commands: Commands,
+    running: AtomicUsize,
+    most_running: AtomicUsize,
 }
 
 impl FakeDriver {
+    /// A fake that answers scripts as `commands` says.
+    pub(super) fn with_commands(commands: Commands) -> Self {
+        Self {
+            commands,
+            ..Self::default()
+        }
+    }
+
     /// Every lifecycle call so far, as `verb handle`.
     pub(super) fn calls(&self) -> Vec<String> {
         self.calls
@@ -37,32 +76,123 @@ impl FakeDriver {
         self.failing_archive.store(true, Ordering::SeqCst);
     }
 
-    fn record(&self, call: String) {
+    /// Make the next `create` fail after it made the container, as a client
+    /// that is killed mid-way can.
+    pub(super) fn fail_next_create(&self) {
+        self.failing_create.store(true, Ordering::SeqCst);
+    }
+
+    /// Make every later `suspend` never return, like a wedged daemon.
+    pub(super) fn wedge_suspend(&self) {
+        self.wedged_suspend.store(true, Ordering::SeqCst);
+    }
+
+    /// Make every later `create` return `delay` after it made the container.
+    pub(super) fn slow_create(&self, delay: Duration) {
+        *self
+            .create_delay
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = delay;
+    }
+
+    /// Make every later `suspend` take `delay`.
+    pub(super) fn slow_suspend(&self, delay: Duration) {
+        *self
+            .suspend_delay
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = delay;
+    }
+
+    /// The most [`Commands::Quick`] commands that ran at once.
+    pub(super) fn most_running(&self) -> usize {
+        self.most_running.load(Ordering::SeqCst)
+    }
+
+    /// Record `verb` on `sandbox`, by its alias, with `detail` after it.
+    fn record(&self, verb: &str, sandbox: &SandboxHandle, detail: &str) {
+        let alias = {
+            let mut aliases = self
+                .aliases
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            let next = format!("fake-{}", aliases.len());
+            aliases
+                .entry(sandbox.as_str().to_owned())
+                .or_insert(next)
+                .clone()
+        };
         self.calls
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .push(call);
+            .push(format!("{verb} {alias}{detail}"));
+    }
+
+    fn delay(slot: &Mutex<Duration>) -> Duration {
+        *slot.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    async fn quick(&self, args: &[&str]) -> ShellRun {
+        match args.len() {
+            // A command: `$1` root, `$2` name, `$3` cwd, `$4` command.
+            4 => {
+                let now = self.running.fetch_add(1, Ordering::SeqCst) + 1;
+                self.most_running.fetch_max(now, Ordering::SeqCst);
+                tokio::time::sleep(QUICK).await;
+                self.running.fetch_sub(1, Ordering::SeqCst);
+                succeeded(Vec::new())
+            }
+            // Reading a command's outputs: status 0 and two empty streams.
+            5 => succeeded(b"0 0 0\n".to_vec()),
+            _ => succeeded(Vec::new()),
+        }
+    }
+
+    async fn stalled(&self, sandbox: &SandboxHandle, args: &[&str], stdin: bool) -> ShellRun {
+        match args {
+            [_, _, _, _] => std::future::pending().await,
+            [pid_file] if !stdin && pid_file.ends_with(".pid") => {
+                tokio::time::sleep(KILL_TIME).await;
+                self.record("kill", sandbox, "");
+                succeeded(Vec::new())
+            }
+            _ => succeeded(Vec::new()),
+        }
+    }
+}
+
+fn succeeded(stdout: Vec<u8>) -> ShellRun {
+    ShellRun {
+        status: Some(0),
+        stdout,
+        stderr: Vec::new(),
     }
 }
 
 #[async_trait]
 impl SandboxDriver for FakeDriver {
-    async fn create(&self) -> Result<SandboxHandle> {
-        let handle = format!("fake-{}", self.created.fetch_add(1, Ordering::SeqCst));
-        self.record(format!("create {handle}"));
-        Ok(SandboxHandle::new(handle))
+    async fn create(&self, sandbox: &SandboxHandle) -> Result<()> {
+        self.record("create", sandbox, "");
+        tokio::time::sleep(Self::delay(&self.create_delay)).await;
+        if self.failing_create.swap(false, Ordering::SeqCst) {
+            return Err(SandboxError::Unavailable("create failed".into()));
+        }
+        Ok(())
     }
 
     async fn run(
         &self,
-        _sandbox: &SandboxHandle,
+        sandbox: &SandboxHandle,
         _script: &str,
-        _args: &[&str],
-        _stdin: Option<Vec<u8>>,
+        args: &[&str],
+        stdin: Option<Vec<u8>>,
     ) -> Result<ShellRun> {
-        Err(SandboxError::Unavailable(
-            "the fake driver runs no commands".into(),
-        ))
+        match self.commands {
+            Commands::Refused => Err(SandboxError::Unavailable(
+                "the fake driver runs no commands".into(),
+            )),
+            Commands::Quick => Ok(self.quick(args).await),
+            Commands::Stalled => Ok(self.stalled(sandbox, args, stdin.is_some()).await),
+        }
     }
 
     async fn spawn(
@@ -71,13 +201,27 @@ impl SandboxDriver for FakeDriver {
         _script: &str,
         _args: &[&str],
     ) -> Result<ShellProcess> {
-        Err(SandboxError::Unavailable(
-            "the fake driver runs no commands".into(),
-        ))
+        if self.commands != Commands::Stalled {
+            return Err(SandboxError::Unavailable(
+                "the fake driver runs no commands".into(),
+            ));
+        }
+        // A shell that reads its commands and never answers.
+        let (stdin, shell_in) = tokio::io::duplex(1 << 16);
+        let (shell_out, stdout) = tokio::io::duplex(1 << 16);
+        Ok(ShellProcess {
+            stdin: Box::pin(stdin),
+            stdout: Box::pin(stdout),
+            owner: Box::new((shell_in, shell_out)),
+        })
     }
 
     async fn suspend(&self, sandbox: &SandboxHandle) -> Result<()> {
-        self.record(format!("suspend {}", sandbox.as_str()));
+        self.record("suspend", sandbox, "");
+        if self.wedged_suspend.load(Ordering::SeqCst) {
+            std::future::pending::<()>().await;
+        }
+        tokio::time::sleep(Self::delay(&self.suspend_delay)).await;
         if self.failing_suspend.load(Ordering::SeqCst) {
             return Err(SandboxError::Unavailable("suspend failed".into()));
         }
@@ -85,7 +229,7 @@ impl SandboxDriver for FakeDriver {
     }
 
     async fn archive(&self, sandbox: &SandboxHandle) -> Result<()> {
-        self.record(format!("archive {}", sandbox.as_str()));
+        self.record("archive", sandbox, "");
         if self.failing_archive.load(Ordering::SeqCst) {
             return Err(SandboxError::Unavailable("archive failed".into()));
         }
@@ -93,12 +237,12 @@ impl SandboxDriver for FakeDriver {
     }
 
     async fn resume(&self, sandbox: &SandboxHandle, from: Dormancy) -> Result<()> {
-        self.record(format!("resume {} {from:?}", sandbox.as_str()));
+        self.record("resume", sandbox, &format!(" {from:?}"));
         Ok(())
     }
 
     async fn destroy(&self, sandbox: &SandboxHandle) -> Result<()> {
-        self.record(format!("destroy {}", sandbox.as_str()));
+        self.record("destroy", sandbox, "");
         Ok(())
     }
 }

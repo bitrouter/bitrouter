@@ -604,9 +604,11 @@ async fn assemble_app(
     // tenancy, so the operator key is present whenever one is configured.
     #[cfg(feature = "server-tools")]
     let sandbox = match (&config.server_tools.sandbox, &operator_keys) {
-        (Some(settings), Some(keys)) => Some(Arc::new(
-            SandboxRuntime::start(db.clone(), keys.clone(), settings).await,
-        )),
+        (Some(settings), Some(keys)) => Some(Arc::new(SandboxRuntime::start(
+            db.clone(),
+            keys.clone(),
+            settings,
+        ))),
         _ => None,
     };
     // A SQLite database file holds SHA-256 hashes of every virtual key,
@@ -2869,7 +2871,7 @@ mod server_tools_tests {
         let db = crate::db::connect("sqlite::memory:").await?;
         crate::db::run_migrations(&db).await?;
         let keys = ContinuationKeySource::fixed(ContinuationKey::from_bytes([7; 32])?);
-        let runtime = Arc::new(SandboxRuntime::start(db, keys, &settings).await);
+        let runtime = Arc::new(SandboxRuntime::start(db, keys, &settings));
         let mut config = Config::default();
         config.server_tools.sandbox = Some(settings);
         // Without the runtime (no sandbox) nothing serves the sandbox tools.

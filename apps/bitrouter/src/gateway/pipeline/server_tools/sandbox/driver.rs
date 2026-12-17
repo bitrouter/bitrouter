@@ -82,8 +82,10 @@ pub struct ShellProcess {
 /// and so on and are never interpolated into the script text.
 #[async_trait]
 pub trait SandboxDriver: Send + Sync {
-    /// Create and start a new sandbox.
-    async fn create(&self) -> Result<SandboxHandle>;
+    /// Create and start a new sandbox that `sandbox` names. The registry
+    /// chooses and records the handle first, so a sandbox whose creation
+    /// failed or never returned can still be destroyed by it.
+    async fn create(&self, sandbox: &SandboxHandle) -> Result<()>;
 
     /// Run `script` with `args` to completion. `stdin`, when given, is
     /// written to the script's stdin and then closed.
@@ -110,9 +112,14 @@ pub trait SandboxDriver: Send + Sync {
     /// Stop the sandbox, keeping only its files.
     async fn archive(&self, sandbox: &SandboxHandle) -> Result<()>;
 
-    /// Make a dormant sandbox runnable again.
+    /// Make a dormant sandbox runnable again. `from` is the state the
+    /// registry recorded, which can be out of date: a host restart stops a
+    /// suspended sandbox, and an interrupted operation can leave one
+    /// running. Resume from the state the sandbox is actually in, and
+    /// succeed if it already runs.
     async fn resume(&self, sandbox: &SandboxHandle, from: Dormancy) -> Result<()>;
 
-    /// Remove the sandbox and everything in it.
+    /// Remove the sandbox and everything in it. A sandbox that does not
+    /// exist counts as removed.
     async fn destroy(&self, sandbox: &SandboxHandle) -> Result<()>;
 }

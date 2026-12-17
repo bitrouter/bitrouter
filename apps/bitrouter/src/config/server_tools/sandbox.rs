@@ -16,6 +16,12 @@ pub const DEFAULT_COMMAND_TIMEOUT_SECS: u64 = 120;
 pub const DEFAULT_COMMAND_TIMEOUT_MAX_SECS: u64 = 600;
 /// Characters kept of each output stream when the call sets no limit.
 pub const DEFAULT_OUTPUT_CAP: u32 = 30_000;
+/// Containers that may exist at once.
+pub const DEFAULT_MAX_CONTAINERS: u32 = 32;
+/// Containers one user may have at once.
+pub const DEFAULT_MAX_CONTAINERS_PER_USER: u32 = 8;
+/// Commands that may run at once in one container.
+pub const DEFAULT_MAX_CONCURRENT_COMMANDS: u32 = 8;
 
 /// `docker run` options that would break the driver's container lifecycle:
 /// it supplies its own entrypoint, keeps stopped containers for archive and
@@ -60,6 +66,21 @@ pub struct SandboxSettings {
     #[serde(default = "default_output_cap")]
     #[schemars(range(min = 1))]
     pub output_cap: u32,
+    /// Containers that may exist at once, in any state until destroyed. A
+    /// call that needs a new container beyond the limit fails with a tool
+    /// result that says so.
+    #[serde(default = "default_max_containers")]
+    #[schemars(range(min = 1))]
+    pub max_containers: u32,
+    /// Containers one user may have at once, counted like `max_containers`.
+    #[serde(default = "default_max_containers_per_user")]
+    #[schemars(range(min = 1))]
+    pub max_containers_per_user: u32,
+    /// Commands that run at once in one container. Further commands, of one
+    /// `shell` call or of parallel calls, wait for a slot.
+    #[serde(default = "default_max_concurrent_commands")]
+    #[schemars(range(min = 1))]
+    pub max_concurrent_commands: u32,
 }
 
 /// The sandbox provider.
@@ -101,6 +122,15 @@ impl SandboxSettings {
             ("command_timeout_secs", self.command_timeout_secs),
             ("command_timeout_max_secs", self.command_timeout_max_secs),
             ("output_cap", u64::from(self.output_cap)),
+            ("max_containers", u64::from(self.max_containers)),
+            (
+                "max_containers_per_user",
+                u64::from(self.max_containers_per_user),
+            ),
+            (
+                "max_concurrent_commands",
+                u64::from(self.max_concurrent_commands),
+            ),
         ] {
             if value == 0 {
                 return Err(format!("{name} must be positive"));
@@ -161,6 +191,18 @@ fn default_output_cap() -> u32 {
     DEFAULT_OUTPUT_CAP
 }
 
+fn default_max_containers() -> u32 {
+    DEFAULT_MAX_CONTAINERS
+}
+
+fn default_max_containers_per_user() -> u32 {
+    DEFAULT_MAX_CONTAINERS_PER_USER
+}
+
+fn default_max_concurrent_commands() -> u32 {
+    DEFAULT_MAX_CONCURRENT_COMMANDS
+}
+
 fn default_docker_cli() -> String {
     "docker".to_owned()
 }
@@ -206,6 +248,9 @@ mod tests {
                 command_timeout_secs: 120,
                 command_timeout_max_secs: 600,
                 output_cap: 30_000,
+                max_containers: 32,
+                max_containers_per_user: 8,
+                max_concurrent_commands: 8,
             }
         );
         let parsed = crate::config::parse_with(&config(MINIMAL), |_| None)?;
@@ -256,6 +301,15 @@ mod tests {
                 "responses_idle_ttl_secs must be positive",
             ),
             ("output_cap: 0", "output_cap must be positive"),
+            ("max_containers: 0", "max_containers must be positive"),
+            (
+                "max_containers_per_user: 0",
+                "max_containers_per_user must be positive",
+            ),
+            (
+                "max_concurrent_commands: 0",
+                "max_concurrent_commands must be positive",
+            ),
             (
                 "command_timeout_secs: 300\ncommand_timeout_max_secs: 200",
                 "command_timeout_max_secs must be at least command_timeout_secs",

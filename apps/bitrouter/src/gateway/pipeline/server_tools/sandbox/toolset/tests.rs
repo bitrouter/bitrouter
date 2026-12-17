@@ -1198,3 +1198,140 @@ async fn replayed_responses_items_reach_each_target_in_its_dialect() -> TestResu
     }
     Ok(())
 }
+
+/// A toolset over `driver` and an in-memory registry database.
+async fn executing_over(driver: Arc<FakeDriver>) -> anyhow::Result<SandboxToolset> {
+    let db = crate::db::connect("sqlite::memory:").await?;
+    crate::db::run_migrations(&db).await?;
+    let settings = settings()?;
+    let registry = ContainerRegistry::new(db, driver, "fake", keys()?, &settings);
+    Ok(SandboxToolset::new(Arc::new(registry), &settings))
+}
+
+/// On several workers, a release could otherwise suspend the container while
+/// the abandoned command's kill is still pending.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_abandoned_command_is_killed_before_its_container_is_suspended() -> TestResult {
+    use super::super::fake::Commands;
+
+    for call in [
+        router_call(
+            "call_1",
+            "shell",
+            json!({"commands": ["sleep 600"], "timeout_ms": null, "max_output_length": null}),
+            ProviderMetadata::new(),
+        ),
+        router_call(
+            "call_1",
+            "bash",
+            json!({"command": "sleep 600"}),
+            ProviderMetadata::new(),
+        ),
+    ] {
+        let driver = Arc::new(FakeDriver::with_commands(Commands::Stalled));
+        let toolset = executing_over(driver.clone()).await?;
+        let ctx = ctx(plan(ClientProtocol::Messages))?;
+        // The client disconnects while the command runs.
+        let abandoned =
+            tokio::time::timeout(Duration::from_millis(300), toolset.execute(&call, &ctx))
+                .await
+                .is_err();
+        ensure!(abandoned, "{} finished", call.name);
+        for _ in 0..150 {
+            if driver
+                .calls()
+                .iter()
+                .any(|line| line.starts_with("suspend"))
+            {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        let calls = driver.calls();
+        let position = |verb: &str| calls.iter().position(|line| line.starts_with(verb));
+        ensure!(
+            matches!((position("kill"), position("suspend")), (Some(kill), Some(suspend)) if kill < suspend),
+            "{}: {calls:?}",
+            call.name
+        );
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_call_runs_all_its_commands_but_only_some_at_once() -> TestResult {
+    use super::super::fake::Commands;
+
+    let driver = Arc::new(FakeDriver::with_commands(Commands::Quick));
+    let toolset = executing_over(driver.clone()).await?;
+    let ctx = ctx(plan(ClientProtocol::Messages))?;
+    let commands: Vec<String> = (0..12).map(|index| format!("echo {index}")).collect();
+    let call = router_call(
+        "call_1",
+        "shell",
+        json!({"commands": commands, "timeout_ms": null, "max_output_length": null}),
+        ProviderMetadata::new(),
+    );
+    let execution = toolset.execute(&call, &ctx).await?;
+    let detail = execution.detail.unwrap_or_default();
+    assert_eq!(
+        detail["commands"].as_array().map(Vec::len),
+        Some(12),
+        "{detail}"
+    );
+    assert_eq!(driver.most_running(), 8);
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_call_beyond_the_container_limit_fails_with_a_result_the_model_reads() -> TestResult {
+    let db = crate::db::connect("sqlite::memory:").await?;
+    crate::db::run_migrations(&db).await?;
+    let settings: SandboxSettings = serde_saphyr::from_str(
+        "driver: {kind: docker, image: unused}\nnetwork: none\nmax_containers_per_user: 1\n",
+    )?;
+    let registry = ContainerRegistry::new(
+        db,
+        Arc::new(FakeDriver::default()),
+        "fake",
+        keys()?,
+        &settings,
+    );
+    let loop_ = ServerToolLoop::new(
+        ToolsetRegistry::new(vec![Arc::new(SandboxToolset::new(
+            Arc::new(registry),
+            &settings,
+        ))]),
+        ServerToolLoopConfig::default(),
+        Arc::new(AllowAll),
+    );
+    let call = router_call(
+        "call_1",
+        "shell",
+        json!({"commands": ["ls"], "timeout_ms": null, "max_output_length": null}),
+        openai(json!({"type": "shell_call", "item": {}})),
+    );
+    // The first request's container fills the user's limit.
+    let calls = std::slice::from_ref(&call);
+    loop_
+        .execute_round(calls, &ctx(plan(ClientProtocol::Responses))?)
+        .await;
+    let results = loop_
+        .execute_round(calls, &ctx(plan(ClientProtocol::Responses))?)
+        .await;
+    let [(execution, failed)] = results.as_slice() else {
+        anyhow::bail!("expected one result, got {results:?}");
+    };
+    ensure!(*failed);
+    let ToolResultOutput::Json { value } = &execution.output else {
+        anyhow::bail!("expected a shell_call_output, got {:?}", execution.output);
+    };
+    let stderr = value[0]["stderr"].as_str().unwrap_or_default();
+    ensure!(
+        stderr.contains("sandbox container limit reached")
+            && stderr.contains("max_containers_per_user"),
+        "{stderr}"
+    );
+    assert_eq!(value[0]["outcome"], json!({"type": "exit", "exit_code": 1}));
+    Ok(())
+}

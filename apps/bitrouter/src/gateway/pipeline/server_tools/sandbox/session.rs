@@ -13,6 +13,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncWrite, AsyncWriteExt, BufReader};
+use tokio_util::task::TaskTracker;
 
 use super::driver::{Result, SandboxDriver, SandboxHandle};
 use super::exec::{ROOT, kill, write_file};
@@ -50,14 +51,19 @@ pub(super) struct Session {
     stdout: BufReader<Pin<Box<dyn AsyncRead + Send>>>,
     _owner: Box<dyn Send>,
     killed: bool,
+    /// Where a kill runs when the session is dropped unkilled.
+    cleanups: TaskTracker,
 }
 
 impl Session {
-    /// Start a shell in `cwd`, or in `/` when `cwd` does not exist.
+    /// Start a shell in `cwd`, or in `/` when `cwd` does not exist. Dropping
+    /// the session unkilled, as when its caller stops waiting, kills the
+    /// shell in the background, tracked in `cleanups`.
     pub(super) async fn start(
         driver: Arc<dyn SandboxDriver>,
         handle: SandboxHandle,
         cwd: &str,
+        cleanups: TaskTracker,
     ) -> Result<Self> {
         let pid_file = format!("{ROOT}/run/session-{}.pid", nonce());
         let process = driver
@@ -71,6 +77,7 @@ impl Session {
             stdout: BufReader::new(process.stdout),
             _owner: process.owner,
             killed: false,
+            cleanups,
         })
     }
 
@@ -137,10 +144,12 @@ impl Session {
         }
     }
 
-    /// Kill the shell's process group.
+    /// Kill the shell's process group. A kill cut short is retried when the
+    /// session is dropped.
     pub(super) async fn kill(&mut self) -> Result<()> {
+        let killed = kill(self.driver.as_ref(), &self.handle, &self.pid_file).await;
         self.killed = true;
-        kill(self.driver.as_ref(), &self.handle, &self.pid_file).await
+        killed
     }
 }
 
@@ -155,11 +164,14 @@ impl Drop for Session {
             std::mem::take(&mut self.pid_file),
         );
         if let Ok(runtime) = tokio::runtime::Handle::try_current() {
-            runtime.spawn(async move {
-                if let Err(error) = kill(driver.as_ref(), &handle, &pid_file).await {
-                    tracing::warn!(%error, "failed to kill an abandoned sandbox shell");
-                }
-            });
+            self.cleanups.spawn_on(
+                async move {
+                    if let Err(error) = kill(driver.as_ref(), &handle, &pid_file).await {
+                        tracing::warn!(%error, "failed to kill an abandoned sandbox shell");
+                    }
+                },
+                &runtime,
+            );
         }
     }
 }

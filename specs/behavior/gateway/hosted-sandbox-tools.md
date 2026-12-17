@@ -176,12 +176,24 @@ instead of failing over to a different executor.
   new container's id at admission and create the container when the
   request's first sandbox call runs. A request that never calls a sandbox
   tool creates no container.
+- A new container is refused when its owner already has
+  `max_containers_per_user` containers (default 8) or the gateway has
+  `max_containers` (default 32). Every container counts until it is
+  destroyed. The call that needed it fails with a result that names the
+  limit, as any call that cannot run does (see
+  [Upstream results](#upstream-results)); the request is not refused.
 - Each sandbox call leases its container while it runs. When the last lease
   ends, suspend the container, or archive it if the driver cannot suspend
   it. A container is therefore suspended between the calls of one request
   too, while the upstream model or the harness is working.
+- A call that is abandoned, for example because its client disconnected,
+  still ends its lease, and the commands it started are killed before the
+  container is suspended. A suspend would freeze them, and the next resume
+  would let them run on with no timeout.
 - A call on a dormant container resumes it first. Concurrent calls share one
-  resume.
+  resume. Resuming starts from the state the container is actually in, which
+  can differ from its record: a host or Docker restart stops a suspended
+  container, which then resumes from its files like an archived one.
 - Destroy after an idle TTL that is refreshed on each use. Defaults follow the
   measured vendor behavior: 20 minutes for Responses and 1 hour for Messages.
   Messages responses report `container.expires_at` from the TTL.
@@ -206,24 +218,51 @@ record keeps the container id, owner HMAC, client protocol, driver and its
 handle, lifecycle state with the time it was entered, last use, expiry and
 the seconds spent in each state (see [Metering](#metering)).
 
+Each container has a lock of its own. Its lifecycle operations (create,
+resume, suspend, archive and destroy) hold it, so they never wait for
+another container. Every driver lifecycle operation has a timeout: 10
+minutes to create a container, which may pull its image, and 60 seconds for
+the others. Creating, resuming and releasing run to completion even when the
+call that started them is abandoned, so a disconnecting client cannot leave
+a record out of step with its container.
+
 A sandbox call holds a lease on its container while it runs; concurrent calls
 share the lease count. The first call of a request with a minted id creates
-the container and its record under the registry lock, so concurrent calls
-create one container. A client-referenced id is only looked up. Releasing the
-last lease suspends the container and restarts its idle clock. If the
-suspend fails, the registry ends the persistent session and archives the
-container; if that fails too, the container stays running with the
-restarted clock. A destroyed container keeps its record, as a tombstone
-with its accumulated seconds, for 30 days.
+the container and its record under the container's lock, so concurrent calls
+create one container. A client-referenced id is only looked up. The limit
+check and the new record happen under one registry-wide lock, which no driver
+operation holds, so concurrent creations cannot exceed the limits.
+
+The record is written before the driver creates the container, under a
+handle the registry chooses: `bitrouter-` and the container id, the Docker
+container's name. A creation that fails or times out removes whatever it
+made by that handle, and its record, so a later call can create the
+container again; if the removal fails as well, the record stays until the
+reaper destroys the container. A creation cut short by a restart leaves a
+recorded container, which the next process treats like any other. The
+gateway therefore never has to find unrecorded containers, and it never
+removes a container it did not record, such as another gateway's on the same
+Docker daemon.
+
+Releasing the last lease first waits for the kills of abandoned commands,
+then suspends the container and restarts its idle clock. If the suspend
+fails, the registry ends the persistent session and archives the container;
+if that fails too, the container stays running with the restarted clock. A
+destroyed container keeps its record, as a tombstone with its accumulated
+seconds, for 30 days.
 
 A background reaper runs every minute. It destroys containers whose idle time
-ran out and that no request leases, and deletes expired tombstones. Destroying
-a container that is already gone counts as success. At startup the registry
-suspends, or else archives, containers a previous process left running,
-since no request can be using them. The reaper is owned by the assembled
+ran out and that no request leases, and deletes expired tombstones. A
+container whose lock is held is in use and waits for a later sweep.
+Destroying a container that is already gone counts as success. When it
+starts, the reaper first suspends, or else archives, containers a previous
+process left running, since no request can be using them. Startup does not
+wait for this: a request may use such a container first, and resuming it
+starts from its actual state. The reaper is owned by the assembled
 application and stopped in its shared shutdown path, so custom hosts stop it
-too; containers stay suspended for the next process. Configuration rejects a
-sandbox when tenancy is enabled.
+too; stopping abandons a recovery or sweep in progress, and containers stay
+suspended for the next process. One gateway process owns a database's
+containers. Configuration rejects a sandbox when tenancy is enabled.
 
 ## Request flow
 
@@ -369,7 +408,9 @@ after the upstream call id, with the command index for the commands of a
 `shell` call (`<call id>-<index>`). The
 gateway enforces the timeout by killing the group from a second `exec`,
 because stopping the driver's client does not stop a command inside the
-sandbox. A client that disconnects mid-command gets the same kill.
+sandbox. A client that disconnects mid-command gets the same kill, and so
+does the persistent shell of an abandoned `bash` call; the container is not
+suspended until those kills have finished.
 
 **Persistent session.** For the Claude `bash` dialect, the driver keeps one
 long-lived shell per container. Each command is written to a script file and
@@ -383,8 +424,13 @@ an archive loses it, and the next call starts a new one.
 
 **Concurrency.** Parallel tool calls in one upstream turn run concurrently.
 Within one `shell_call`, the commands run concurrently and each has its own
-outcome. `apply_patch` and `text_editor` calls run in item order relative to
-the shell calls around them.
+outcome. At most `max_concurrent_commands` one-shot commands (default 8) run
+at once in one container, across all its calls; the others wait for a slot
+and all of them run. A command's timeout starts when it starts. The loop's
+limit for the whole call still applies (see Timeouts), so a call with more
+long commands than slots can run out of time. `apply_patch` and
+`text_editor` calls run in item order relative to the shell calls around
+them.
 
 **Timeouts.** A null `timeout_ms` uses `command_timeout_secs` (default 120 s).
 A model-supplied `timeout_ms` is capped by a configured maximum, as OpenAI's
@@ -490,7 +536,8 @@ in PATH, excluding hidden items:` and the listing. `create` reads
 unified diff hunk. PATH is resolved against the working directory.
 
 A call the loop cannot run, because its input is invalid, its container is
-not found, the sandbox fails, it times out or the approval policy denies it,
+not found, a new container would exceed a limit, the sandbox fails, it times
+out or the approval policy denies it,
 still gets a well-formed result: for a native `shell_call` a
 `shell_call_output` with one command that exited 1 with the reason on stderr,
 for a native `apply_patch_call` a `failed` `apply_patch_call_output`, and for
@@ -734,12 +781,21 @@ driver shares them. The sandbox image needs `/bin/sh`, `setsid`, `head`,
 `tail`, `wc`, `cat`, `mkdir` and `dirname`, which Debian, Ubuntu and Alpine
 base images include. An image without `setsid` is refused when a command runs.
 
+A driver creates a sandbox under the handle the registry chose and recorded,
+and destroys one by handle, counting a missing sandbox as destroyed. Resume
+receives the recorded dormant state but must start from the sandbox's actual
+state, which a restart or an interrupted operation can change, and succeed
+if the sandbox already runs.
+
 The Docker driver runs the `docker` command-line client as a child process
 that is killed when dropped, and adds no dependency. `exec`, `pause`,
 `unpause`, `stop`, `start` and `rm` map to client commands, and the
 persistent session is `docker exec -i` with a shell. Containers start with
-`--init`, the label `bitrouter.sandbox=1` and a `/bin/sh` idle loop as
-entrypoint, so the owner's image needs no long-running entrypoint of its own.
+`--init`, the handle as `--name`, the label `bitrouter.sandbox=1` and a
+`/bin/sh` idle loop as entrypoint, so the owner's image needs no
+long-running entrypoint of its own. When `unpause` or `start` fails, resume
+reads the container's status with `docker inspect` and unpauses a paused
+container, starts a created or exited one, and accepts a running one.
 The owner's `docker run` options pass through unchanged. A Docker-compatible
 client such as Podman's also works. The driver lives in the gateway
 application, not a new package.
@@ -809,6 +865,9 @@ server_tools:
     command_timeout_secs: 120
     command_timeout_max_secs: 600
     output_cap: 30000         # characters per stream when the call sets none
+    max_containers: 32        # containers at once, until destroyed
+    max_containers_per_user: 8
+    max_concurrent_commands: 8   # one-shot commands at once in one container
     network: none             # required: none | open, the sandbox's real egress
     allow_network_mismatch: false
 ```
@@ -816,11 +875,14 @@ server_tools:
 The image, user, resources, isolation and egress are the owner's settings,
 passed through to the driver unchanged; `network` declares the resulting
 egress. Durations use integer `*_secs` fields, like the rest of the
-configuration. The mapping and its driver reject unknown fields. `server_tools`
-itself stays open, so an older binary starts without the sandbox and then
-refuses or delegates. `run_args` must not set `--entrypoint`, `--rm` or
-`--name`, which the driver needs for its container lifecycle. `server_tools`
-changes need a restart; `bitrouter reload` does not apply them.
+configuration. The limits bound what one deployment's callers can make the
+gateway host hold: containers, whose memory a suspend keeps, and `docker
+exec` client processes. The mapping and its driver reject unknown fields.
+`server_tools` itself stays open, so an older binary starts without the
+sandbox and then refuses or delegates. `run_args` must not set
+`--entrypoint`, `--rm` or `--name`, which the driver needs for its container
+lifecycle. `server_tools` changes need a restart; `bitrouter reload` does
+not apply them.
 
 The [BitRouter skill](../../../skills/bitrouter/SKILL.md) is updated in the same
 change as the CLI and configuration surface.
@@ -874,6 +936,13 @@ against a fake Responses server):
   groups, detached processes, timeouts, output spill, persistent sessions,
   file access, suspend and archive. They are ignored in ordinary test runs;
   the gateway CI job runs them against `debian:bookworm-slim`.
+- Lifecycle: the fake driver covers abandoned calls, releases and
+  creations, the kill of abandoned commands before a suspend, driver calls
+  that never return, background recovery, containers a previous process left
+  running, failed creations, and the container and command limits, including
+  concurrent creations at a limit. Docker integration tests cover abandoned
+  commands and creations, and containers stopped or resumed behind the
+  registry's back.
 - Clients: the
   [SDK client suite](../streaming-tool-loop/sandbox-clients.test.ts) runs
   the JS Agents SDK (`@openai/agents`, a `container_auto` `shellTool`) and

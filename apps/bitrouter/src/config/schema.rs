@@ -180,6 +180,9 @@ mod tests {
             "command_timeout_secs",
             "command_timeout_max_secs",
             "output_cap",
+            "max_containers",
+            "max_containers_per_user",
+            "max_concurrent_commands",
         ] {
             assert_eq!(
                 sandbox["properties"][field]["minimum"].as_f64(),
