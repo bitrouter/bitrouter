@@ -85,6 +85,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   turn numbers its output from zero. The loop now forwards native output
   positions only for the first turn up to its first call, so later turns and
   parallel calls are numbered densely by the client encoder.
+- **Executions receipts classify native client calls as `tool_calls`.** A
+  completed Responses output ending in a client `shell_call`, `apply_patch_call`
+  or `computer_call` was receipted with `finish_reason: stop`, unlike the
+  codec's own finish; it now records `tool_calls`. `bitrouter-ai` gains
+  `conversion::protocol::responses::has_client_call`.
 
 ### Changed
 
