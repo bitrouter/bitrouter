@@ -12,8 +12,9 @@ use crate::gateway::caller::CallerContext;
 use crate::gateway::error::Result;
 use crate::gateway::extensions::plugin::PluginId;
 use crate::gateway::pipeline::context::PipelineContext;
+use crate::gateway::pipeline::types::RoutingTarget;
 use bitrouter_ai::types::{
-    ApiProtocol, Content, ProviderMetadata, StreamPart, Tool, ToolResultOutput,
+    ApiProtocol, Content, Prompt, ProviderMetadata, StreamPart, Tool, ToolResultOutput,
 };
 
 /// An owned, cheap-to-clone snapshot of the per-request context handed to a
@@ -265,6 +266,20 @@ pub trait RouterToolset: Send + Sync {
         false
     }
 
+    /// Adapt one fallback candidate's copy of a loop turn's prompt to
+    /// `target`, such as replacing the injected tools with the target's own
+    /// dialect. `false` means `target` cannot serve the request, and the
+    /// candidate is excluded like an admission refusal. The default keeps the
+    /// prompt and every target.
+    fn adapt_for_target(
+        &self,
+        _prompt: &mut Prompt,
+        _target: &RoutingTarget,
+        _ctx: &ToolContext,
+    ) -> Result<bool> {
+        Ok(true)
+    }
+
     /// The MCP server backing this set, when applicable. Lets the loop label a
     /// router tool call with its server so a framing encoder can reproduce the
     /// native `mcp_tool_use` block. Default `None` (e.g. an in-process set).
@@ -340,6 +355,22 @@ impl ToolsetRegistry {
         self.sets
             .iter()
             .find(|set| set.owns_call(name, provider_metadata))
+    }
+
+    /// Let every set adapt a candidate's prompt to `target`; `false` when any
+    /// set excludes the target.
+    pub fn adapt_for_target(
+        &self,
+        prompt: &mut Prompt,
+        target: &RoutingTarget,
+        ctx: &ToolContext,
+    ) -> Result<bool> {
+        for set in &self.sets {
+            if !set.adapt_for_target(prompt, target, ctx)? {
+                return Ok(false);
+            }
+        }
+        Ok(true)
     }
 }
 

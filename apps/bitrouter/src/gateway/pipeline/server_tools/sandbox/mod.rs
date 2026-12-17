@@ -7,6 +7,10 @@
 //! scripts, so every driver gets the same process groups, timeouts, output
 //! capture and persistent session. The sandbox image needs only `/bin/sh`,
 //! `setsid` and the usual `head`, `tail`, `wc`, `cat`, `mkdir` and `dirname`.
+//!
+//! [`selection`] decides before routing whether the gateway emulates a
+//! request's hosted tool, and [`toolset`] gives each upstream target its
+//! dialect of the tools inside the server tool loop.
 
 pub mod docker;
 pub mod driver;
@@ -15,7 +19,9 @@ pub mod exec;
 pub mod output;
 pub mod patch;
 pub mod registry;
+pub mod selection;
 mod session;
+pub mod toolset;
 
 #[cfg(test)]
 mod docker_tests;

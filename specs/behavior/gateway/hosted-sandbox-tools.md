@@ -203,13 +203,18 @@ is enabled.
 
 ## Request flow
 
-1. Admit the request. Check the [refusals](#refusals) and select the executor.
+1. Admit the request. After authentication and before routing, select the
+   executor and check the [refusals](#refusals) that need no container
+   lookup.
 2. Resolve the container: create it, or look it up and check its scope and
    protocol. Start the resume in the background.
 3. Rebuild the upstream-side history from the client history (see
    [Reversible rendering](#reversible-rendering)).
-4. Remove the client's hosted tool declaration and inject the target's
-   upstream dialect tools. Enter the existing server tool loop.
+4. Enter the existing server tool loop. It advertises the function form of
+   every dialect tool, which removes the client's hosted `shell` declaration.
+   Each fallback candidate of a turn gets the target's upstream dialect tools
+   in their place, without any remaining hosted declaration or the Messages
+   `container` (see [Upstream dialects](#upstream-dialects)).
 5. For each upstream call: execute it in the sandbox, stream the rendered
    native client items, and feed the result back upstream.
 6. When the model stops calling sandbox tools, finish the client response with
@@ -247,10 +252,16 @@ paths alike:
    call renders natively reaches the client in order, with each call replaced
    by its rendered call and result. Other earlier rounds stay out, as before,
    so a client never receives a default router call without its result.
-6. **Dialect injection depends on the candidate.** Tools are injected once,
-   before the fallback chain runs. Injection must move to per-candidate
-   admission, so each target gets its own dialect. Admission must also tell a
-   vendor's own model from a compatible third-party API on the same protocol.
+6. **Dialect injection depends on the candidate.** The loop advertises a
+   toolset's tools once per request. Before each fallback candidate of a turn
+   is admitted, a toolset may adapt that candidate's copy of the turn's prompt
+   to the target, for example by replacing the advertised tools with the
+   target's dialect, or exclude the target. Admission and dispatch both use
+   the adapted copy; the turn's prompt and the other candidates are
+   unchanged. An excluded target is skipped like a target that admission
+   refuses, so a chain that excludes every target ends in the same 400. The
+   compatibility flags tell a vendor's own model from a compatible third-party
+   API on the same protocol (see [Upstream dialects](#upstream-dialects)).
 7. **Limits and concurrency.** The tool context carries the client protocol
    and the request id. A toolset can set its own call timeout and round
    budget; the loop's 30 s and 120 s would kill sandbox commands. The calls
@@ -274,7 +285,7 @@ The gateway gives each upstream model the tools it was trained on.
 | Messages target with `client_bash_editor` | Native `bash_20250124` and `text_editor_20250728` | Persistent shell session per container, with `restart` |
 | Other Responses target | Function tool `shell` with the native `action` schema | As for the native `shell` |
 | Other Messages target | Function tools `bash` and `str_replace_based_edit_tool` with the Anthropic input schemas | As for Claude |
-| Chat Completions target | As for another Messages target | As for Claude |
+| Chat Completions or custom-protocol target | As for another Messages target | As for Claude |
 
 Native tool types are expanded by the vendor's API and were trained into the
 vendor's own models, so only those models receive them. Which targets those
@@ -293,6 +304,18 @@ Chat Completions targets are mostly open models trained for Claude Code-style
 
 A client tool whose name collides with an injected tool name is refused with
 400.
+
+The dialect is chosen per fallback candidate and pinned within a request
+without stored state. A turn's sandbox calls stay in the history the next
+turn sends upstream, and only a target of the same dialect can replay them.
+So before adapting a candidate, the gateway scans the history for earlier
+sandbox calls: a native `shell_call` or `apply_patch_call` requires the native
+OpenAI dialect, a function `shell` or `apply_patch` call the function `shell`
+dialect, and a `bash` or `str_replace_based_edit_tool` call one of the two
+`bash` dialects. Native Anthropic and function `bash` calls look the same in
+history, so either dialect continues the other. A `shell_call` that names a
+container ran in a hosted container and pins nothing. A target of another
+dialect is excluded (see [Tool loop](#tool-loop) item 6).
 
 ## Execution semantics
 

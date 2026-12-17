@@ -62,7 +62,8 @@ pub(crate) mod entity {
 
 /// The client protocol a container serves. A container never crosses
 /// protocols.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum ClientProtocol {
     /// OpenAI Responses: `shell` with a container environment.
     Responses,
@@ -84,6 +85,12 @@ impl ClientProtocol {
             Self::Responses => "cntr_br",
             Self::Messages => "container_br",
         }
+    }
+
+    /// Whether `id` has the shape of a gateway container id of this
+    /// protocol. Says nothing about whether the container exists.
+    pub(crate) fn is_gateway_id(self, id: &str) -> bool {
+        id.starts_with(self.id_prefix())
     }
 }
 

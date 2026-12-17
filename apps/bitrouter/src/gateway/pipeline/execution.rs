@@ -2171,20 +2171,33 @@ impl Pipeline {
             if target.api_protocol.operation() != ctx.operation() {
                 continue;
             }
-            match input {
+            // A server tool loop turn: this candidate gets its own adapted
+            // copy of the prompt, for admission and execution alike.
+            #[cfg(feature = "server-tools")]
+            let adapted;
+            let input = match input {
                 #[cfg(feature = "server-tools")]
                 ExecutionInput::Generation(prompt) => {
+                    let Some(candidate) = self
+                        .adapt_candidate(target, prompt, ctx, &mut excluded)
+                        .await?
+                    else {
+                        continue;
+                    };
+                    adapted = candidate;
                     if !self
-                        .admit_candidate(target, prompt, false, ctx, &mut excluded)
+                        .admit_candidate(target, &adapted, false, ctx, &mut excluded)
                         .await?
                     {
                         continue;
                     }
+                    ExecutionInput::Generation(&adapted)
                 }
                 ExecutionInput::Decisions(request) => {
                     self.executor.preflight_decisions(target, request)?;
+                    ExecutionInput::Decisions(request)
                 }
-            }
+            };
             self.wait_before_fallback(errors.len()).await;
             let reached = match ctx.extension::<crate::tenancy::execution::TenantExecution>() {
                 Some(execution) => execution.reached_hop(attempt_index, target),
@@ -2409,14 +2422,29 @@ impl Pipeline {
         let mut errors = Vec::new();
         let mut excluded = bitrouter_ai::conversion::conversion_report::ConversionReport::default();
         for (attempt_index, target) in chain.iter().enumerate() {
+            let prompt = ctx.require_generation_prompt()?;
+            // A server tool loop turn: this candidate gets its own adapted
+            // copy of the prompt, for admission and execution alike.
+            #[cfg(feature = "server-tools")]
+            let adapted;
+            #[cfg(feature = "server-tools")]
+            let prompt = if ctx
+                .extension::<super::server_tools::stream::ProviderToolTurn>()
+                .is_some()
+            {
+                let Some(candidate) = self
+                    .adapt_candidate(target, prompt, ctx, &mut excluded)
+                    .await?
+                else {
+                    continue;
+                };
+                adapted = candidate;
+                &adapted
+            } else {
+                prompt
+            };
             let admitted = self
-                .admit_candidate(
-                    target,
-                    ctx.require_generation_prompt()?,
-                    true,
-                    ctx,
-                    &mut excluded,
-                )
+                .admit_candidate(target, prompt, true, ctx, &mut excluded)
                 .await?;
             if !admitted {
                 continue;
@@ -2433,11 +2461,7 @@ impl Pipeline {
             self.observe_hop_start(ctx, target).await;
             let outcome = match reached {
                 Err(error) => Err(error),
-                Ok(()) => {
-                    self.executor
-                        .execute_stream(target, ctx.require_generation_prompt()?, ctx)
-                        .await
-                }
+                Ok(()) => self.executor.execute_stream(target, prompt, ctx).await,
             };
             match &outcome {
                 Ok(_) => {
@@ -2499,6 +2523,49 @@ impl Pipeline {
             return Err(BitrouterError::Incompatible { report: excluded });
         }
         Err(aggregate_fallback_errors(errors))
+    }
+
+    /// The prompt one candidate of a server tool loop turn receives: the
+    /// loop's toolsets adapt a copy of `prompt` to `target`, such as with the
+    /// target's own tool dialect. `None` excludes the target, recorded like an
+    /// admission refusal, so a chain that excludes every target still ends in
+    /// the same 400. Other candidates and the context prompt keep theirs.
+    #[cfg(feature = "server-tools")]
+    async fn adapt_candidate(
+        &self,
+        target: &RoutingTarget,
+        prompt: &Prompt,
+        ctx: &PipelineContext,
+        excluded: &mut bitrouter_ai::conversion::conversion_report::ConversionReport,
+    ) -> Result<Option<Prompt>> {
+        use bitrouter_ai::conversion::conversion_report::{
+            ConversionEffect, ConversionLocation, ConversionReason, ConversionReport,
+        };
+
+        let mut adapted = prompt.clone();
+        let Some(server_loop) = &self.server_tool_loop else {
+            return Ok(Some(adapted));
+        };
+        if server_loop.adapt_for_target(&mut adapted, target, &ToolContext::from_pipeline(ctx))? {
+            return Ok(Some(adapted));
+        }
+        // The only exclusion today: earlier tool calls in this request's
+        // history belong to another target's tool dialect.
+        let mut report = ConversionReport::default();
+        report.push_projection(
+            &target.api_protocol,
+            ConversionLocation::Operation,
+            ConversionReason::ProviderToolHistoryUnrepresentable,
+            ConversionEffect::TaskSemantics,
+        );
+        self.admit_assessment(
+            Err(BitrouterError::Incompatible { report }),
+            target,
+            ctx,
+            excluded,
+        )
+        .await?;
+        Ok(None)
     }
 
     /// Share the executor's conversion contract without invoking failure policy

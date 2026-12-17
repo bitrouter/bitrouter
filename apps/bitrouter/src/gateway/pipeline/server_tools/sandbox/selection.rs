@@ -1,0 +1,256 @@
+//! Executor selection for hosted sandbox tools, decided before routing.
+//!
+//! See `specs/behavior/gateway/hosted-sandbox-tools.md`. With a sandbox
+//! configured, [`SandboxSelectionHook`] looks at each request that declares an
+//! in-scope hosted tool: Responses `shell` with a container environment, or
+//! Messages `code_execution_20260120` or later. A gateway container id pins
+//! emulation and any other container id pins delegation, which is the existing
+//! same-protocol passthrough. Without a reference the sandbox emulates. An
+//! emulated request is checked for the refusals that need no container lookup,
+//! and its [`SandboxPlan`] is stashed in the request metadata for
+//! [`super::toolset::SandboxToolset`]. Without a sandbox the hook is not
+//! installed and every request delegates.
+
+use std::sync::OnceLock;
+
+use async_trait::async_trait;
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+use super::registry::ClientProtocol;
+use super::toolset::DIALECT_TOOLS;
+use crate::config::server_tools::sandbox::{SandboxNetwork, SandboxSettings};
+use crate::gateway::error::{BitrouterError, Result};
+use crate::gateway::extensions::plugin::PluginId;
+use crate::gateway::pipeline::context::PipelineContext;
+use crate::gateway::pipeline::hooks::{HookDecision, PreRequestHook};
+use crate::gateway::pipeline::server_tools::loop_controller::tool_tail;
+use crate::gateway::pipeline::server_tools::toolset::ToolContext;
+use bitrouter_ai::conversion::protocol::values::extra_value_for_protocol;
+use bitrouter_ai::types::{ApiProtocol, Prompt, Tool, provider_namespace};
+
+/// Canonical id prefix of Anthropic's `code_execution` tool versions.
+const CODE_EXECUTION_PREFIX: &str = "anthropic.code_execution_";
+/// The first `code_execution` version the gateway emulates.
+const FIRST_CODE_EXECUTION: &str = "20260120";
+
+/// Plugin id under which the [`SandboxPlan`] of an emulated request is
+/// stashed on the request context.
+pub fn sandbox_plan_plugin_id() -> &'static PluginId {
+    static ID: OnceLock<PluginId> = OnceLock::new();
+    ID.get_or_init(|| PluginId::new("bitrouter:sandbox-plan"))
+}
+
+/// How the gateway emulates a request's hosted sandbox tool.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SandboxPlan {
+    /// The client protocol of the hosted tool, which its container serves.
+    pub protocol: ClientProtocol,
+    /// The gateway container the request references; `None` creates one.
+    pub container_id: Option<String>,
+}
+
+impl SandboxPlan {
+    /// The plan of this request, when the gateway emulates its hosted tool.
+    pub fn from_context(ctx: &ToolContext) -> Option<Self> {
+        ctx.get_metadata(sandbox_plan_plugin_id())
+            .and_then(|value| serde_json::from_value(value.clone()).ok())
+    }
+}
+
+/// The client protocol of an in-scope hosted sandbox declaration.
+fn hosted_protocol(tool: &Tool) -> Option<ClientProtocol> {
+    let Tool::ProviderDefined { id, args, .. } = tool else {
+        return None;
+    };
+    if id == "openai.shell" {
+        return matches!(
+            args["environment"]["type"].as_str(),
+            Some("container_auto" | "container_reference")
+        )
+        .then_some(ClientProtocol::Responses);
+    }
+    let version = id.strip_prefix(CODE_EXECUTION_PREFIX)?;
+    (version.len() == FIRST_CODE_EXECUTION.len()
+        && version.bytes().all(|byte| byte.is_ascii_digit())
+        && version >= FIRST_CODE_EXECUTION)
+        .then_some(ClientProtocol::Messages)
+}
+
+/// Whether an emulated request drops `tool` before dispatch: a `shell` with a
+/// container environment, or any `code_execution` version.
+pub(super) fn hosted_declaration(tool: &Tool) -> bool {
+    hosted_protocol(tool).is_some()
+        || matches!(tool, Tool::ProviderDefined { id, .. } if id.starts_with(CODE_EXECUTION_PREFIX))
+}
+
+/// Whether a request field is set: neither absent, null nor an empty list.
+fn present(value: &Value) -> bool {
+    !value.is_null() && value.as_array().is_none_or(|items| !items.is_empty())
+}
+
+fn refused(reason: impl std::fmt::Display) -> Result<()> {
+    Err(BitrouterError::bad_request(format!(
+        "hosted sandbox tool refused: {reason}"
+    )))
+}
+
+/// Selects the executor of in-scope hosted sandbox tools when a sandbox is
+/// configured. Installed only with a sandbox.
+pub struct SandboxSelectionHook {
+    network: SandboxNetwork,
+    allow_network_mismatch: bool,
+}
+
+impl SandboxSelectionHook {
+    /// A hook for the configured sandbox.
+    pub fn new(settings: &SandboxSettings) -> Self {
+        Self {
+            network: settings.network,
+            allow_network_mismatch: settings.allow_network_mismatch,
+        }
+    }
+
+    /// The plan for `prompt`: `None` delegates (no in-scope declaration, or a
+    /// container id the gateway did not issue), and an error refuses.
+    fn select(&self, prompt: &Prompt) -> Result<Option<SandboxPlan>> {
+        let Some((declaration, protocol)) = prompt
+            .tools
+            .iter()
+            .find_map(|tool| hosted_protocol(tool).map(|protocol| (tool, protocol)))
+        else {
+            return Ok(None);
+        };
+        // Only a `shell` declaration has an environment.
+        let environment = match declaration {
+            Tool::ProviderDefined { args, .. } => args.get("environment"),
+            Tool::Function { .. } => None,
+        };
+        let container =
+            extra_value_for_protocol(&prompt.params, &ApiProtocol::Messages, "container")
+                .filter(|_| protocol == ClientProtocol::Messages);
+        let reference = match protocol {
+            ClientProtocol::Responses => environment
+                .filter(|environment| environment["type"] == "container_reference")
+                .map(|environment| environment["container_id"].as_str().unwrap_or_default()),
+            ClientProtocol::Messages => {
+                container.and_then(|container| container.as_str().or(container["id"].as_str()))
+            }
+        };
+        if reference.is_some_and(|id| !protocol.is_gateway_id(id)) {
+            return Ok(None);
+        }
+        self.refuse(prompt, environment, container)?;
+        Ok(Some(SandboxPlan {
+            protocol,
+            container_id: reference.map(str::to_owned),
+        }))
+    }
+
+    /// The refusals of an emulated request that need no container lookup.
+    fn refuse(
+        &self,
+        prompt: &Prompt,
+        environment: Option<&Value>,
+        container: Option<&Value>,
+    ) -> Result<()> {
+        if let Some(environment) = environment {
+            let policy = &environment["network_policy"];
+            if !policy.is_null() && policy["type"] != "disabled" {
+                return refused("an allowlist `network_policy` is not supported");
+            }
+            if present(&policy["domain_secrets"]) {
+                return refused("`domain_secrets` are not supported");
+            }
+            for field in ["domain_secrets", "skills", "file_ids", "memory_limit"] {
+                if present(&environment[field]) {
+                    return refused(format!(
+                        "the shell environment's `{field}` is not supported"
+                    ));
+                }
+            }
+        }
+        if container.is_some_and(|container| present(&container["skills"])) {
+            return refused("container `skills` are not supported");
+        }
+        // Every emulated request expects no network: `code_execution` has
+        // none, and a `shell` with an allowlist was refused above.
+        if self.network == SandboxNetwork::Open && !self.allow_network_mismatch {
+            return refused(
+                "the request expects no network, but the sandbox declares `network: open`; \
+                 set `server_tools.sandbox.allow_network_mismatch` to serve it anyway",
+            );
+        }
+        if prompt.tools.iter().any(|tool| {
+            matches!(tool, Tool::ProviderDefined { id, .. } if tool_tail(id) == "code_interpreter")
+        }) {
+            return refused("`code_interpreter` cannot run beside an emulated sandbox");
+        }
+        let responses =
+            |key| extra_value_for_protocol(&prompt.params, &ApiProtocol::Responses, key);
+        if responses("background").is_some_and(|value| !value.is_null() && *value != false) {
+            return refused("`background` mode is not supported");
+        }
+        if responses("multi_agent").and_then(|value| value.get("enabled"))
+            == Some(&Value::Bool(true))
+        {
+            return refused("`multi_agent` is not supported");
+        }
+        if prompt.tools.iter().any(programmatic) {
+            return refused("programmatic tool calling is not supported");
+        }
+        if let Some(tool) = prompt.tools.iter().find(|tool| collides(tool)) {
+            return refused(format!(
+                "the client tool `{}` collides with a tool the gateway injects",
+                tool.name()
+            ));
+        }
+        Ok(())
+    }
+}
+
+/// A Messages client function that code execution may call.
+fn programmatic(tool: &Tool) -> bool {
+    let Tool::Function {
+        provider_metadata, ..
+    } = tool
+    else {
+        return false;
+    };
+    provider_namespace(provider_metadata, "anthropic")
+        .and_then(|fields| fields.get("toolExtra"))
+        .and_then(|extra| extra.get("allowed_callers"))
+        .and_then(Value::as_array)
+        .is_some_and(|callers| callers.iter().any(|caller| caller != "direct"))
+}
+
+/// A client tool named like an injected dialect tool. A provider-defined
+/// declaration matches by its tail name, as the loop strips such
+/// declarations of advertised tools.
+fn collides(tool: &Tool) -> bool {
+    let name = match tool {
+        Tool::Function { name, .. } => name.as_str(),
+        Tool::ProviderDefined { name, .. } => tool_tail(name),
+    };
+    hosted_protocol(tool).is_none() && DIALECT_TOOLS.contains(&name)
+}
+
+#[async_trait]
+impl PreRequestHook for SandboxSelectionHook {
+    async fn revalidate_context(&self, _ctx: &PipelineContext) -> Result<HookDecision> {
+        // History removal changes neither the declarations nor the parameters
+        // the plan depends on.
+        Ok(HookDecision::Allow)
+    }
+
+    async fn check(&self, ctx: &mut PipelineContext) -> Result<HookDecision> {
+        if let Some(plan) = self.select(ctx.require_generation_prompt()?)? {
+            let value = serde_json::to_value(&plan).map_err(BitrouterError::internal)?;
+            ctx.set_metadata(sandbox_plan_plugin_id(), value);
+        }
+        Ok(HookDecision::Allow)
+    }
+}
+
+#[cfg(test)]
+mod tests;

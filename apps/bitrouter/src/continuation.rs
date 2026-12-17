@@ -244,6 +244,7 @@ impl ContinuationKeySource {
     /// Hex HMAC-SHA256 of `fields` under `domain`, keyed by this home's
     /// continuation key. Other gateway records derive owner identities from
     /// the same key, each under a domain of its own.
+    #[cfg(feature = "server-tools")]
     pub(crate) fn identity(&self, domain: &[u8], fields: &[&str]) -> Result<String> {
         Ok(hex::encode(hmac_bytes(
             &self.load()?.secret,

@@ -14,7 +14,7 @@ use super::classify::{RouterCall, TurnDisposition, classify_turn, permits_tool_e
 use super::config::ServerToolLoopConfig;
 use super::toolset::{RenderedItem, ToolContext, ToolExecution, ToolsetRegistry};
 use crate::gateway::error::{BitrouterError, Result};
-use crate::gateway::pipeline::types::ExecutionResult;
+use crate::gateway::pipeline::types::{ExecutionResult, RoutingTarget};
 use bitrouter_ai::types::{
     Content, FinishReason, Message, Prompt, ProviderMetadata, Role, ServerToolCall, ServerToolKind,
     ServerToolStatus, Tool, ToolChoice, ToolResultOutput, Usage, UsageOrigin,
@@ -111,6 +111,18 @@ impl ServerToolLoop {
             .unwrap_or_default()
     }
 
+    /// Adapt one fallback candidate's copy of a turn's prompt to `target`
+    /// (see [`super::toolset::RouterToolset::adapt_for_target`]). `false`
+    /// excludes the candidate.
+    pub(crate) fn adapt_for_target(
+        &self,
+        prompt: &mut Prompt,
+        target: &RoutingTarget,
+        ctx: &ToolContext,
+    ) -> Result<bool> {
+        self.registry.adapt_for_target(prompt, target, ctx)
+    }
+
     /// Whether a round of `calls` may still start after `elapsed`: each
     /// call's toolset may set its own budget, and the largest applies.
     pub(crate) fn within_budget(&self, calls: &[RouterCall], elapsed: Duration) -> bool {
@@ -165,7 +177,7 @@ impl ServerToolLoop {
         });
         for tool in &injected {
             if working.tools.iter().any(|t| t.name() == tool.name()) {
-                return Err(BitrouterError::Internal(format!(
+                return Err(BitrouterError::bad_request(format!(
                     "router tool name collides with a caller tool: {}",
                     tool.name()
                 )));
@@ -434,7 +446,7 @@ fn prepend(content: &mut Vec<Content>, kept: &mut Vec<Content>) {
 /// segment. Matches a `bitrouter:fusion` declaration against the advertised
 /// bare `fusion`, while leaving an unrelated provider tail (e.g.
 /// `web_search_20250305`) distinct from `web_search`.
-fn tool_tail(name: &str) -> &str {
+pub(super) fn tool_tail(name: &str) -> &str {
     name.rsplit([':', '.']).next().unwrap_or(name)
 }
 
@@ -931,6 +943,27 @@ mod tests {
         assert!(
             matches!(&working.tools[0], Tool::ProviderDefined { name, .. } if name == "search")
         );
+    }
+
+    #[tokio::test]
+    async fn inject_refuses_a_caller_function_named_like_a_router_tool() {
+        // A caller function cannot share a name with an advertised router
+        // tool: the request is malformed, so it is refused with 400.
+        let loop_ = loop_with(&["search"], false, ServerToolLoopConfig::default());
+        let mut base = base_prompt();
+        base.tools.push(Tool::Function {
+            name: "search".to_string(),
+            description: None,
+            parameters: serde_json::json!({ "type": "object" }),
+            strict: None,
+            provider_metadata: ProviderMetadata::new(),
+        });
+        let error = loop_.inject(&base, &tool_ctx()).await.err();
+        assert!(
+            matches!(&error, Some(BitrouterError::BadRequest { message }) if message.contains("search")),
+            "{error:?}"
+        );
+        assert_eq!(error.map(|error| error.status()), Some(400));
     }
 
     #[tokio::test]
