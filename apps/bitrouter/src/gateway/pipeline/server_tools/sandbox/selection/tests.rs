@@ -1,8 +1,10 @@
 use anyhow::anyhow;
 use serde_json::json;
 
+use super::super::fake::FakeDriver;
+use super::super::registry::unix_now;
 use super::*;
-use crate::gateway::caller::CallerContext;
+use crate::continuation::{ContinuationKey, ContinuationKeySource};
 use crate::gateway::pipeline::types::PipelineRequest;
 use bitrouter_ai::types::{GenerationParams, Message, ProviderMetadata, Role};
 
@@ -15,8 +17,46 @@ fn settings(network: &str, allow_network_mismatch: bool) -> anyhow::Result<Sandb
     ))?)
 }
 
-fn hook() -> anyhow::Result<SandboxSelectionHook> {
-    Ok(SandboxSelectionHook::new(&settings("none", false)?))
+/// A hook over a registry that holds the containers `cntr_br00ff` (Responses)
+/// and `container_br00ff` (Messages) of the local caller.
+async fn hook_with(
+    network: &str,
+    allow_network_mismatch: bool,
+) -> anyhow::Result<SandboxSelectionHook> {
+    let settings = settings(network, allow_network_mismatch)?;
+    let (registry, _) = registry(&settings).await?;
+    for (id, protocol) in [
+        ("cntr_br00ff", ClientProtocol::Responses),
+        ("container_br00ff", ClientProtocol::Messages),
+    ] {
+        registry
+            .acquire_or_create(id, &CallerContext::local(), protocol, unix_now())
+            .await?
+            .release(unix_now())
+            .await?;
+    }
+    Ok(SandboxSelectionHook::new(&settings, registry))
+}
+
+async fn hook() -> anyhow::Result<SandboxSelectionHook> {
+    hook_with("none", false).await
+}
+
+/// A registry over the fake driver and an in-memory database.
+async fn registry(
+    settings: &SandboxSettings,
+) -> anyhow::Result<(Arc<ContainerRegistry>, sea_orm::DatabaseConnection)> {
+    let db = crate::db::connect("sqlite::memory:").await?;
+    crate::db::run_migrations(&db).await?;
+    let keys = ContinuationKeySource::fixed(ContinuationKey::from_bytes([7; 32])?);
+    let registry = ContainerRegistry::new(
+        db.clone(),
+        Arc::new(FakeDriver::default()),
+        "fake",
+        keys,
+        settings,
+    );
+    Ok((Arc::new(registry), db))
 }
 
 fn declared(id: &str, name: &str, args: Value) -> Tool {
@@ -124,7 +164,7 @@ fn emulated(protocol: ClientProtocol, container_id: Option<&str>) -> Option<Emul
 
 #[tokio::test]
 async fn a_new_container_gets_a_minted_id_per_request() -> TestResult {
-    let hook = hook()?;
+    let hook = hook().await?;
     let auto = || prompt(vec![shell(json!({"type": "container_auto"}))]);
     let missing = || anyhow!("no plan");
     let first = stashed(&hook, auto()).await?.ok_or_else(missing)?;
@@ -154,7 +194,7 @@ async fn a_new_container_gets_a_minted_id_per_request() -> TestResult {
 
 #[tokio::test]
 async fn emulates_a_container_shell() -> TestResult {
-    let hook = hook()?;
+    let hook = hook().await?;
     let auto = prompt(vec![shell(json!({"type": "container_auto"}))]);
     assert_eq!(
         plan(&hook, auto).await?,
@@ -183,7 +223,7 @@ async fn emulates_a_container_shell() -> TestResult {
 
 #[tokio::test]
 async fn emulates_code_execution_from_its_first_version() -> TestResult {
-    let hook = hook()?;
+    let hook = hook().await?;
     for version in ["20260120", "20260521"] {
         assert_eq!(
             plan(&hook, prompt(vec![code_execution(version)])).await?,
@@ -210,7 +250,7 @@ async fn emulates_code_execution_from_its_first_version() -> TestResult {
 async fn delegates_a_container_the_gateway_did_not_issue() -> TestResult {
     // A refusal that would apply to an emulated request does not apply to a
     // delegated one: the vendor decides.
-    let hook = SandboxSelectionHook::new(&settings("open", false)?);
+    let hook = hook_with("open", false).await?;
     for id in ["cntr_abc123", "container_br00ff", ""] {
         let request = prompt(vec![shell(json!({
             "type": "container_reference",
@@ -234,7 +274,7 @@ async fn delegates_a_container_the_gateway_did_not_issue() -> TestResult {
 #[tokio::test]
 async fn leaves_out_of_scope_declarations_alone() -> TestResult {
     // Nothing here is emulated, so not even an open network refuses it.
-    let hook = SandboxSelectionHook::new(&settings("open", false)?);
+    let hook = hook_with("open", false).await?;
     for tools in [
         vec![shell(json!({"type": "local"}))],
         vec![declared("openai.shell", "shell", json!({}))],
@@ -253,7 +293,7 @@ async fn leaves_out_of_scope_declarations_alone() -> TestResult {
 
 #[tokio::test]
 async fn refuses_shell_environments_the_sandbox_cannot_honor() -> TestResult {
-    let hook = hook()?;
+    let hook = hook().await?;
     for (environment, reason) in [
         (
             json!({"type": "container_auto", "network_policy": {"type": "allowlist", "allowed_domains": ["a.com"]}}),
@@ -296,7 +336,7 @@ async fn refuses_shell_environments_the_sandbox_cannot_honor() -> TestResult {
 
 #[tokio::test]
 async fn refuses_a_network_mismatch_unless_allowed() -> TestResult {
-    let open = SandboxSelectionHook::new(&settings("open", false)?);
+    let open = hook_with("open", false).await?;
     for tools in [
         vec![shell(json!({"type": "container_auto"}))],
         vec![shell(
@@ -308,7 +348,7 @@ async fn refuses_a_network_mismatch_unless_allowed() -> TestResult {
         assert!(message.contains("network: open"), "{message}");
         assert!(message.contains("allow_network_mismatch"), "{message}");
     }
-    let allowed = SandboxSelectionHook::new(&settings("open", true)?);
+    let allowed = hook_with("open", true).await?;
     assert_eq!(
         plan(&allowed, prompt(vec![code_execution("20260120")])).await?,
         emulated(ClientProtocol::Messages, None)
@@ -318,7 +358,7 @@ async fn refuses_a_network_mismatch_unless_allowed() -> TestResult {
 
 #[tokio::test]
 async fn refuses_features_an_emulated_sandbox_cannot_serve() -> TestResult {
-    let hook = hook()?;
+    let hook = hook().await?;
     let container_shell = || shell(json!({"type": "container_auto"}));
     let mut programmatic_tool = function("lookup");
     if let Tool::Function {
@@ -380,7 +420,7 @@ async fn refuses_features_an_emulated_sandbox_cannot_serve() -> TestResult {
 
 #[tokio::test]
 async fn refuses_a_client_tool_named_like_an_injected_tool() -> TestResult {
-    let hook = hook()?;
+    let hook = hook().await?;
     for (tools, name) in [
         (
             vec![
@@ -424,5 +464,180 @@ async fn refuses_a_client_tool_named_like_an_injected_tool() -> TestResult {
             "{name}: {message}"
         );
     }
+    Ok(())
+}
+
+/// Run the hook for `caller` and read back the plan it stashed.
+async fn check_as(
+    hook: &SandboxSelectionHook,
+    caller: CallerContext,
+    prompt: Prompt,
+) -> Result<Option<SandboxPlan>> {
+    let mut ctx = PipelineContext::new(PipelineRequest::new("m", caller, prompt));
+    hook.check(&mut ctx).await?;
+    Ok(SandboxPlan::from_context(&ToolContext::from_pipeline(&ctx)))
+}
+
+fn messages_reference(id: &str) -> Prompt {
+    with_extra(
+        prompt(vec![code_execution("20260120")]),
+        ApiProtocol::Messages,
+        "container",
+        json!(id),
+    )
+}
+
+#[tokio::test]
+async fn a_reference_that_does_not_resolve_is_not_found_before_routing() -> TestResult {
+    use super::super::registry::entity;
+    use sea_orm::ActiveValue::Set;
+    use sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
+
+    let settings = settings("none", false)?;
+    let (registry, db) = registry(&settings).await?;
+    let hook = SandboxSelectionHook::new(&settings, registry.clone());
+    let alice = CallerContext::new("key-a", "alice");
+    for id in ["container_br01", "container_br02", "container_br03"] {
+        registry
+            .acquire_or_create(id, &alice, ClientProtocol::Messages, unix_now())
+            .await?
+            .release(unix_now())
+            .await?;
+    }
+    // One is destroyed, and one is recorded for the other protocol.
+    for (id, change) in [
+        (
+            "container_br02",
+            entity::ActiveModel {
+                state: Set("destroyed".to_owned()),
+                ..Default::default()
+            },
+        ),
+        (
+            "container_br03",
+            entity::ActiveModel {
+                protocol: Set("responses".to_owned()),
+                ..Default::default()
+            },
+        ),
+    ] {
+        entity::Entity::update_many()
+            .set(change)
+            .filter(entity::Column::Id.eq(id))
+            .exec(&db)
+            .await?;
+    }
+    for (label, caller, id) in [
+        ("unknown", alice.clone(), "container_br99"),
+        (
+            "foreign",
+            CallerContext::new("key-b", "bob"),
+            "container_br01",
+        ),
+        ("destroyed", alice.clone(), "container_br02"),
+        ("wrong protocol", alice.clone(), "container_br03"),
+    ] {
+        match check_as(&hook, caller, messages_reference(id)).await {
+            Err(error @ BitrouterError::NotFound(_)) => {
+                assert_eq!(error.status(), 404, "{label}");
+                // Every miss reads alike.
+                assert_eq!(
+                    error.to_string(),
+                    container_not_found(id).to_string(),
+                    "{label}"
+                );
+            }
+            other => anyhow::bail!("{label}: expected not found, got {other:?}"),
+        }
+    }
+    // The owner reaches its container with any of its keys.
+    assert_eq!(
+        check_as(
+            &hook,
+            CallerContext::new("key-a2", "alice"),
+            messages_reference("container_br01")
+        )
+        .await?,
+        Some(SandboxPlan {
+            protocol: ClientProtocol::Messages,
+            container_id: "container_br01".to_owned(),
+            minted: false,
+        })
+    );
+    // A Responses reference resolves alike.
+    let shell_reference = prompt(vec![shell(
+        json!({"type": "container_reference", "container_id": "cntr_br99"}),
+    )]);
+    assert!(matches!(
+        check_as(&hook, alice, shell_reference).await,
+        Err(BitrouterError::NotFound(_))
+    ));
+    Ok(())
+}
+
+/// A request replaying one rendered `bash` call and its result after
+/// declaring `tools`.
+fn replaying(tools: Vec<Tool>) -> anyhow::Result<Prompt> {
+    use crate::gateway::pipeline::server_tools::classify::RouterCall;
+    use crate::gateway::pipeline::server_tools::toolset::RenderedItem;
+
+    let call = RouterCall {
+        id: "toolu_1".to_owned(),
+        name: "bash".to_owned(),
+        arguments: json!({"command": "ls"}).to_string(),
+        provider_metadata: ProviderMetadata::new(),
+    };
+    let execution = super::super::results::bash(&super::super::exec::ExecOutcome {
+        status: super::super::exec::ExecStatus::Exited(0),
+        stdout: "a\n".to_owned(),
+        stderr: String::new(),
+    });
+    let mut content: Vec<bitrouter_ai::types::Content> =
+        super::super::rendering::messages_calls(&call)
+            .ok_or_else(|| anyhow!("no rendering"))?
+            .into_iter()
+            .map(RenderedItem::into_content)
+            .collect();
+    content.extend(
+        super::super::rendering::messages_results(&call, &execution)
+            .into_iter()
+            .map(RenderedItem::into_content),
+    );
+    let mut request = prompt(tools);
+    request.messages.push(Message {
+        role: Role::Assistant,
+        content,
+        prefix: None,
+    });
+    request.messages.push(Message::text(Role::User, "next"));
+    Ok(request)
+}
+
+#[tokio::test]
+async fn replayed_rendered_items_need_an_emulated_tool_and_history_that_inverts() -> TestResult {
+    let hook = hook().await?;
+    assert_eq!(
+        plan(&hook, replaying(vec![code_execution("20260120")])?).await?,
+        emulated(ClientProtocol::Messages, None)
+    );
+    // Without the declaration, or delegated to the vendor's container, the
+    // rendered items cannot reach the upstream.
+    let undeclared = refusal(&hook, replaying(Vec::new())?).await?;
+    assert!(undeclared.contains("gateway-rendered"), "{undeclared}");
+    let delegated = with_extra(
+        replaying(vec![code_execution("20260120")])?,
+        ApiProtocol::Messages,
+        "container",
+        json!("container_011abc"),
+    );
+    let message = refusal(&hook, delegated).await?;
+    assert!(message.contains("gateway-rendered"), "{message}");
+    // A rendered call without its result does not invert.
+    let mut broken = replaying(vec![code_execution("20260120")])?;
+    if let Some(assistant) = broken.messages.get_mut(1) {
+        assistant.content.truncate(1);
+    }
+    let message = refusal(&hook, broken).await?;
+    assert!(message.contains("history cannot be inverted"), "{message}");
     Ok(())
 }

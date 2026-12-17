@@ -15,6 +15,7 @@ use crate::gateway::pipeline::context::PipelineContext;
 use crate::gateway::pipeline::types::RoutingTarget;
 use bitrouter_ai::types::{
     ApiProtocol, Content, Prompt, ProviderMetadata, StreamPart, Tool, ToolResultOutput,
+    set_provider_metadata,
 };
 
 /// An owned, cheap-to-clone snapshot of the per-request context handed to a
@@ -259,6 +260,13 @@ pub trait RouterToolset: Send + Sync {
         Vec::new()
     }
 
+    /// Response-level provider metadata this set adds to the client response
+    /// when the loop finishes, such as the container its calls ran in. The
+    /// default adds nothing.
+    async fn response_metadata(&self, _ctx: &ToolContext) -> ProviderMetadata {
+        ProviderMetadata::new()
+    }
+
     /// Bounds for this set's calls.
     fn limits(&self) -> ToolLimits {
         ToolLimits::default()
@@ -325,6 +333,24 @@ pub fn native_call(provider_metadata: &ProviderMetadata) -> bool {
     openai || anthropic
 }
 
+/// Merge `from` into `into` field by field within each provider namespace,
+/// as a stream's response metadata parts are collected. A field of `from`
+/// wins.
+pub fn merge_metadata(into: &mut ProviderMetadata, from: ProviderMetadata) {
+    for (namespace, fields) in from {
+        match fields {
+            serde_json::Value::Object(fields) => {
+                for (key, value) in fields {
+                    set_provider_metadata(into, &namespace, &key, value);
+                }
+            }
+            other => {
+                into.insert(namespace, other);
+            }
+        }
+    }
+}
+
 /// Composes several [`RouterToolset`]s: aggregates their advertised tools and
 /// routes an intercepted call to the owning set.
 pub struct ToolsetRegistry {
@@ -360,6 +386,15 @@ impl ToolsetRegistry {
         self.sets
             .iter()
             .find(|set| set.owns_call(name, provider_metadata))
+    }
+
+    /// Every set's response metadata, merged per provider namespace.
+    pub async fn response_metadata(&self, ctx: &ToolContext) -> ProviderMetadata {
+        let mut merged = ProviderMetadata::new();
+        for set in &self.sets {
+            merge_metadata(&mut merged, set.response_metadata(ctx).await);
+        }
+        merged
     }
 
     /// Let every set adapt a candidate's prompt to `target`; `false` when any

@@ -559,3 +559,118 @@ async fn a_streamed_gemini_signed_router_call_runs() -> TestResult {
     );
     Ok(())
 }
+
+/// Reports a container as response metadata, and owns no tools.
+struct Container;
+
+#[async_trait]
+impl RouterToolset for Container {
+    async fn list_tools(&self, _ctx: &ToolContext) -> Result<Vec<Tool>> {
+        Ok(Vec::new())
+    }
+    async fn call_tool(&self, _: &str, _: &str, _: &ToolContext) -> Result<ToolResultOutput> {
+        Err(BitrouterError::internal("Container owns no tools"))
+    }
+    fn owns(&self, _name: &str) -> bool {
+        false
+    }
+    async fn response_metadata(&self, _ctx: &ToolContext) -> ProviderMetadata {
+        metadata(
+            "anthropic",
+            serde_json::json!({"container": {"id": "container_br1", "expires_at": "2026-12-16T06:21:40Z"}}),
+        )
+    }
+}
+
+#[tokio::test]
+async fn a_rendered_round_shows_its_calls_then_their_results() -> TestResult {
+    let tool_loop = tool_loop(vec![Arc::new(NativeShell)], ServerToolLoopConfig::default());
+    let upstream = Scripted::new(vec![
+        turn(
+            vec![
+                text("running"),
+                call("c1", "shell", shell_call_metadata()),
+                call("c2", "shell", shell_call_metadata()),
+            ],
+            FinishReason::ToolCalls,
+        ),
+        turn(vec![text("done")], FinishReason::Stop),
+    ]);
+    let outcome = tool_loop
+        .run_with_provenance(&prompt(), &context(), &upstream)
+        .await?;
+    let shape: Vec<String> = content(&outcome.result)
+        .iter()
+        .map(|block| match block {
+            Content::Text { text, .. } => text.clone(),
+            Content::ToolCall { id, .. } => format!("call {id}"),
+            Content::ToolResult { call_id, .. } => format!("result {call_id}"),
+            other => format!("{other:?}"),
+        })
+        .collect();
+    assert_eq!(
+        shape,
+        [
+            "running",
+            "call hosted-c1",
+            "call hosted-c2",
+            "result hosted-c1",
+            "result hosted-c2",
+            "done"
+        ]
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn response_metadata_reaches_the_result_and_precedes_the_stream_terminal() -> TestResult {
+    let sets =
+        || -> Vec<Arc<dyn RouterToolset>> { vec![Arc::new(NativeShell), Arc::new(Container)] };
+    let tool_loop_ = tool_loop(sets(), ServerToolLoopConfig::default());
+    let mut answer = turn(vec![text("done")], FinishReason::Stop);
+    if let Some(generation) = answer.result.generation_mut() {
+        generation.provider_metadata = metadata("anthropic", serde_json::json!({"other": 1}));
+    }
+    let upstream = Scripted::new(vec![answer]);
+    let outcome = tool_loop_
+        .run_with_provenance(&prompt(), &context(), &upstream)
+        .await?;
+    let provider_metadata = outcome
+        .result
+        .result
+        .generation()
+        .map(|generation| generation.provider_metadata.clone())
+        .unwrap_or_default();
+    // Merged field by field: the upstream's own fields stay.
+    assert_eq!(
+        provider_metadata["anthropic"],
+        serde_json::json!({
+            "other": 1,
+            "container": {"id": "container_br1", "expires_at": "2026-12-16T06:21:40Z"}
+        })
+    );
+
+    let (parts, _) = stream_turns(
+        tool_loop(sets(), ServerToolLoopConfig::default()),
+        vec![
+            streamed_call("shell", shell_call_metadata()),
+            streamed_answer(),
+        ],
+    )
+    .await?;
+    let metadata_at: Vec<usize> = parts
+        .iter()
+        .enumerate()
+        .filter_map(|(index, part)| {
+            matches!(part, StreamPart::ResponseMetadata { .. }).then_some(index)
+        })
+        .collect();
+    assert_eq!(metadata_at, [parts.len() - 2], "{parts:?}");
+    assert!(matches!(
+        parts.last(),
+        Some(StreamPart::Finish {
+            reason: FinishReason::Stop
+        })
+    ));
+    Ok(())
+}

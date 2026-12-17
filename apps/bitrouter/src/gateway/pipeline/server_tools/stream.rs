@@ -2,8 +2,9 @@
 //! caller-visible [`StreamPart`] stream. Router tool calls are intercepted
 //! (their raw fragments and call boundaries suppressed), executed, and re-emitted as
 //! `ServerToolCall` + `ServerToolResult` parts; intermediate terminals are
-//! suppressed; received usage is published as cumulative snapshots; and a single terminal
-//! `Finish` closes the merged stream. Keep-alive during tool execution is the
+//! suppressed; received usage is published as cumulative snapshots; the
+//! toolsets' response metadata, such as a container, precedes the terminal; and
+//! a single terminal `Finish` closes the merged stream. Keep-alive during tool execution is the
 //! SSE layer's job (a gap in this part stream), not a `StreamPart`.
 
 #[cfg(test)]
@@ -113,6 +114,14 @@ fn merge_error_usage(
 }
 
 impl ServerToolLoop {
+    /// The toolsets' response metadata as the part a stream carries before
+    /// its terminal, when there is any.
+    async fn response_metadata_part(&self, ctx: &ToolContext) -> Option<StreamPart> {
+        let provider_metadata = self.response_metadata(ctx).await;
+        (!provider_metadata.is_empty())
+            .then_some(StreamPart::ResponseMetadata { provider_metadata })
+    }
+
     /// Run the loop over streaming upstream turns, returning one merged stream.
     /// Mirrors [`ServerToolLoop::run_with_provenance`] but for the streaming path.
     pub async fn run_stream(
@@ -335,6 +344,9 @@ impl ServerToolLoop {
                             }
                         }
                     }
+                    if let Some(part) = loop_.response_metadata_part(&ctx).await {
+                        yield Ok(part);
+                    }
                     if had_usage && !usage_unavailable {
                         yield Ok(StreamPart::Usage { usage: total });
                     }
@@ -366,6 +378,9 @@ impl ServerToolLoop {
                 if rounds >= loop_.config().max_iterations
                     || !loop_.within_budget(&router, start.elapsed())
                 {
+                    if let Some(part) = loop_.response_metadata_part(&ctx).await {
+                        yield Ok(part);
+                    }
                     if had_usage && !usage_unavailable {
                         yield Ok(StreamPart::Usage { usage: total });
                     }
@@ -457,6 +472,9 @@ impl ServerToolLoop {
                 rounds += 1;
                 consecutive_errors = if round_error { consecutive_errors + 1 } else { 0 };
                 if consecutive_errors >= loop_.config().max_consecutive_errors {
+                    if let Some(part) = loop_.response_metadata_part(&ctx).await {
+                        yield Ok(part);
+                    }
                     if had_usage && !usage_unavailable {
                         yield Ok(StreamPart::Usage { usage: total });
                     }

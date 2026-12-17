@@ -92,6 +92,13 @@ impl EditErrorCode {
             Self::FileNotFound => "file_not_found",
         }
     }
+
+    /// The code with the hosted wire value `value`.
+    pub fn parse(value: &str) -> Option<Self> {
+        [Self::InvalidToolInput, Self::FileNotFound]
+            .into_iter()
+            .find(|code| code.as_str() == value)
+    }
 }
 
 /// A failed command, reported to the model.

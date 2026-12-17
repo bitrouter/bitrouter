@@ -279,6 +279,23 @@ impl ContainerRegistry {
             .await
     }
 
+    /// When the container `id` of `caller` and `protocol` expires, in seconds
+    /// since the Unix epoch. `None` for every id [`Self::acquire`] does not
+    /// find: unknown, foreign, wrong-protocol and destroyed.
+    pub async fn expiry(
+        &self,
+        id: &str,
+        caller: &CallerContext,
+        protocol: ClientProtocol,
+    ) -> Result<Option<i64>, RegistryError> {
+        let owner = self.owner(caller)?;
+        Ok(entity::Entity::find_by_id(id.to_owned())
+            .one(&self.db)
+            .await?
+            .filter(|record| reachable(record, &owner, protocol))
+            .map(|record| record.expires_at))
+    }
+
     /// Create a container with the id `id` for `owner`, record it and lease
     /// it. The caller holds the registry lock as `live`.
     async fn create(
@@ -328,10 +345,7 @@ impl ContainerRegistry {
         protocol: ClientProtocol,
         now: i64,
     ) -> Result<Lease, RegistryError> {
-        if record.owner != owner
-            || record.protocol != protocol.as_str()
-            || record.state == State::Destroyed.as_str()
-        {
+        if !reachable(&record, owner, protocol) {
             return Err(RegistryError::NotFound);
         }
         let handle = SandboxHandle::new(record.handle.clone());
@@ -550,6 +564,13 @@ impl ContainerRegistry {
         }
         Ok(())
     }
+}
+
+/// Whether `record` is a live container of `owner` and `protocol`.
+fn reachable(record: &entity::Model, owner: &str, protocol: ClientProtocol) -> bool {
+    record.owner == owner
+        && record.protocol == protocol.as_str()
+        && record.state != State::Destroyed.as_str()
 }
 
 /// A request's use of one container. Call [`Lease::release`] when the

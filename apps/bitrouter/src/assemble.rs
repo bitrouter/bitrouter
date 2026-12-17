@@ -928,8 +928,8 @@ async fn assemble_app(
     #[cfg(feature = "server-tools")]
     let sandbox_selection = sandbox
         .as_ref()
-        .and(config.server_tools.sandbox.as_ref())
-        .map(SandboxSelectionHook::new);
+        .zip(config.server_tools.sandbox.as_ref())
+        .map(|(runtime, settings)| SandboxSelectionHook::new(settings, runtime.registry().clone()));
 
     let policy_decision_recorder =
         crate::gateway::routing::decision_log::PolicyDecisionJsonlRecorder::from_env()

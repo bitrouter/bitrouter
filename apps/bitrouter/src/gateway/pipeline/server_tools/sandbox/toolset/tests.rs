@@ -792,6 +792,109 @@ fn failed_calls_keep_their_dialect_shape() -> TestResult {
     let failed = toolset.failed(&function, timed_out());
     assert_eq!(failed.output, timed_out());
     assert!(failed.provider_metadata.is_empty());
+    // A denial is an error result with its reason, like any other failure.
+    let denied = ToolResultOutput::ExecutionDenied {
+        reason: Some("denied by approval policy".to_owned()),
+    };
+    assert_eq!(
+        toolset.failed(&function, denied).output,
+        ToolResultOutput::ErrorText {
+            value: "denied by approval policy".to_owned()
+        }
+    );
+    Ok(())
+}
+
+/// A failed sandbox call leaves an error result in the loop's history. Every
+/// target of its dialect still admits the next turn: Messages with the error
+/// status, the others with the same text and no status.
+#[tokio::test]
+async fn a_failed_call_keeps_every_target_of_its_dialect() -> TestResult {
+    use bitrouter_ai::conversion::admission::request_admission;
+
+    let ctx = ctx(plan(ClientProtocol::Responses))?;
+    let working = working(&responses_request(), &ctx).await?;
+    let error = || ToolResultOutput::ErrorText {
+        value: "tool 'bash' timed out".to_owned(),
+    };
+    let gemini = target(
+        ApiProtocol::Custom("generate_content".to_owned()),
+        false,
+        false,
+    );
+    for (name, target, status) in [
+        ("shell", target(ApiProtocol::Responses, false, false), false),
+        (
+            "bash",
+            target(ApiProtocol::ChatCompletions, false, false),
+            false,
+        ),
+        ("bash", gemini, false),
+        ("bash", target(ApiProtocol::Messages, false, false), true),
+        ("bash", target(ApiProtocol::Messages, false, true), true),
+    ] {
+        let mut prompt = working.clone();
+        prompt.messages.push(Message {
+            prefix: None,
+            role: Role::Assistant,
+            content: vec![call(name, ProviderMetadata::new(), false)],
+        });
+        prompt.messages.push(Message {
+            prefix: None,
+            role: Role::Tool,
+            content: vec![Content::ToolResult {
+                call_id: format!("call-{name}"),
+                tool_name: Some(name.to_owned()),
+                output: error(),
+                dynamic: false,
+                provider_metadata: ProviderMetadata::new(),
+            }],
+        });
+        let adapted = adapted(&prompt, &target, &ctx)?;
+        let output = adapted
+            .messages
+            .iter()
+            .flat_map(|message| &message.content)
+            .find_map(|content| match content {
+                Content::ToolResult { output, .. } => Some(output.clone()),
+                _ => None,
+            });
+        let expected = if status {
+            error()
+        } else {
+            ToolResultOutput::Text {
+                value: "tool 'bash' timed out".to_owned(),
+            }
+        };
+        assert_eq!(output, Some(expected), "{target:?}");
+        let report = request_admission(&adapted, &target.api_protocol);
+        assert!(report.issues.is_empty(), "{target:?}: {report:?}");
+    }
+
+    // A client tool's error result keeps its status: admission decides it.
+    let mut prompt = working.clone();
+    prompt.messages.push(Message {
+        prefix: None,
+        role: Role::Assistant,
+        content: vec![call("lookup", ProviderMetadata::new(), false)],
+    });
+    prompt.messages.push(Message {
+        prefix: None,
+        role: Role::Tool,
+        content: vec![Content::ToolResult {
+            call_id: "call-lookup".to_owned(),
+            tool_name: Some("lookup".to_owned()),
+            output: error(),
+            dynamic: false,
+            provider_metadata: ProviderMetadata::new(),
+        }],
+    });
+    let adapted = adapted(
+        &prompt,
+        &target(ApiProtocol::ChatCompletions, false, false),
+        &ctx,
+    )?;
+    assert_eq!(adapted.messages, prompt.messages);
     Ok(())
 }
 
@@ -825,6 +928,135 @@ fn calls_get_room_for_their_commands_and_edits_run_alone() -> TestResult {
         ),
     ] {
         assert_eq!(toolset.exclusive(&call), exclusive, "{call:?}");
+    }
+    Ok(())
+}
+
+fn ran(stdout: &str) -> ToolExecution {
+    results::bash(&super::super::exec::ExecOutcome {
+        status: super::super::exec::ExecStatus::Exited(0),
+        stdout: stdout.to_owned(),
+        stderr: String::new(),
+    })
+}
+
+#[test]
+fn only_a_messages_client_sees_hosted_blocks() -> TestResult {
+    let toolset = dialects()?;
+    let call = bash("call_1");
+    let execution = ran("ok\n");
+    let messages = ctx(plan(ClientProtocol::Messages))?;
+    let rendered = toolset
+        .render_call(&call, &messages)
+        .ok_or_else(|| anyhow::anyhow!("no rendering"))?;
+    assert!(
+        matches!(&rendered[..], [RenderedItem::Call { id, name, provider_metadata, .. }]
+            if id.starts_with("srvtoolu_br1_")
+                && name == "bash_code_execution"
+                && provider_metadata["anthropic"]["blockExtra"]["caller"]["type"] == "direct"),
+        "{rendered:?}"
+    );
+    let results = toolset.render_result(&call, &execution, &messages);
+    assert!(
+        matches!(&results[..], [RenderedItem::Result { provider_metadata, .. }]
+            if provider_metadata["anthropic"]["type"] == "bash_code_execution_tool_result"),
+        "{results:?}"
+    );
+    // A Responses client keeps the default router items for now, and a
+    // request without a plan renders nothing.
+    for other in [ctx(plan(ClientProtocol::Responses))?, ctx(None)?] {
+        assert!(toolset.render_call(&call, &other).is_none());
+        assert!(toolset.render_result(&call, &execution, &other).is_empty());
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_messages_response_reports_its_container_once_it_exists() -> TestResult {
+    let (toolset, _driver, _db) = executing().await?;
+    let messages_plan = plan(ClientProtocol::Messages);
+    let id = messages_plan
+        .as_ref()
+        .map(|plan| plan.container_id.clone())
+        .unwrap_or_default();
+    let messages = ctx(messages_plan)?;
+    // A minted id that no call created reports nothing.
+    assert!(toolset.response_metadata(&messages).await.is_empty());
+    // The fake driver runs no commands, but the call creates the container.
+    assert!(toolset.execute(&bash("call_1"), &messages).await.is_err());
+    let metadata = toolset.response_metadata(&messages).await;
+    let container = &metadata["anthropic"]["container"];
+    assert_eq!(container["id"], json!(id));
+    let expires_at = container["expires_at"]
+        .as_str()
+        .ok_or_else(|| anyhow::anyhow!("no expiry in {metadata:?}"))?;
+    let expires_at = chrono::DateTime::parse_from_rfc3339(expires_at)?;
+    // The default Messages idle TTL is an hour.
+    let remaining = expires_at.timestamp() - unix_now();
+    assert!((3500..=3600).contains(&remaining), "{remaining}");
+    assert_eq!(metadata.len(), 1);
+
+    // A Responses container is not reported this way.
+    let responses = ctx(plan(ClientProtocol::Responses))?;
+    assert!(toolset.execute(&bash("call_2"), &responses).await.is_err());
+    assert!(toolset.response_metadata(&responses).await.is_empty());
+    Ok(())
+}
+
+#[tokio::test]
+async fn replayed_rendered_calls_reach_each_target_in_its_dialect() -> TestResult {
+    let ctx = ctx(plan(ClientProtocol::Messages))?;
+    let call = router_call(
+        "toolu_1",
+        "bash",
+        json!({"command": "ls"}),
+        ProviderMetadata::from([(
+            "anthropic".to_owned(),
+            json!({"blockExtra": {"caller": {"type": "direct"}}}),
+        )]),
+    );
+    let mut content: Vec<Content> = super::super::rendering::messages_calls(&call)
+        .ok_or_else(|| anyhow::anyhow!("no rendering"))?
+        .into_iter()
+        .map(RenderedItem::into_content)
+        .collect();
+    content.extend(
+        super::super::rendering::messages_results(&call, &ran("a\n"))
+            .into_iter()
+            .map(RenderedItem::into_content),
+    );
+    let mut request = messages_request();
+    request.messages.push(Message {
+        prefix: None,
+        role: Role::Assistant,
+        content,
+    });
+    let working = working(&request, &ctx).await?;
+    for ((label, target), expected) in targets()
+        .into_iter()
+        .zip(["shell", "shell", "bash", "bash", "bash"])
+    {
+        let adapted = adapted(&working, &target, &ctx)?;
+        let calls: Vec<(&str, &str)> = adapted
+            .messages
+            .iter()
+            .flat_map(|message| &message.content)
+            .filter_map(|content| match content {
+                Content::ToolCall {
+                    id,
+                    name,
+                    provider_executed: false,
+                    ..
+                } => Some((id.as_str(), name.as_str())),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(calls, [("toolu_1", expected)], "{label}");
+        assert_eq!(
+            adapted.messages.len(),
+            working.messages.len() + 1,
+            "{label}: the turn splits into the call and its result"
+        );
     }
     Ok(())
 }

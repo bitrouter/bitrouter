@@ -10,7 +10,7 @@
 
 use std::time::Duration;
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 use super::driver::SandboxError;
 use super::edit::{self, EditCommand, EditError, resolve};
@@ -22,8 +22,10 @@ use crate::config::server_tools::sandbox::SandboxSettings;
 use crate::gateway::pipeline::server_tools::classify::RouterCall;
 use crate::gateway::pipeline::server_tools::toolset::ToolExecution;
 
-/// The dialect of an upstream sandbox call.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// The dialect of an upstream sandbox call. Rendered call ids record it in
+/// snake case.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub(super) enum CallKind {
     /// OpenAI's native `shell_call`.
     NativeShell,
@@ -63,6 +65,16 @@ impl CallKind {
             self,
             Self::NativeApplyPatch | Self::FunctionApplyPatch | Self::Editor
         )
+    }
+
+    /// The tool name of a call of this kind.
+    pub(super) fn tool(self) -> &'static str {
+        match self {
+            Self::NativeShell | Self::FunctionShell => SHELL_TOOL,
+            Self::NativeApplyPatch | Self::FunctionApplyPatch => APPLY_PATCH_TOOL,
+            Self::Bash => BASH_TOOL,
+            Self::Editor => EDITOR_TOOL,
+        }
     }
 }
 
@@ -132,24 +144,53 @@ pub(super) enum PatchOperation {
     },
 }
 
+/// Each `apply_patch_call` operation `type` with its V4A file section.
+pub(super) const PATCH_SECTIONS: [(&str, &str); 3] = [
+    ("create_file", "Add File"),
+    ("update_file", "Update File"),
+    ("delete_file", "Delete File"),
+];
+
+/// A diff without its final line ending, and that ending: `\r\n`, `\n` or
+/// nothing.
+pub(super) fn split_diff(diff: &str) -> (&str, &str) {
+    for ending in ["\r\n", "\n"] {
+        if let Some(body) = diff.strip_suffix(ending) {
+            return (body, ending);
+        }
+    }
+    (diff, "")
+}
+
 impl PatchOperation {
+    /// The operation of an `apply_patch_call`'s `arguments`.
+    pub(super) fn of_native(arguments: &str) -> Result<Self, String> {
+        Ok(parse_json::<NativePatch>(arguments)?.operation)
+    }
+
+    /// The operation's `type`, path and diff.
+    pub(super) fn parts(&self) -> (&'static str, &str, Option<&str>) {
+        match self {
+            Self::Create { path, diff } => ("create_file", path, Some(diff)),
+            Self::Update { path, diff } => ("update_file", path, Some(diff)),
+            Self::Delete { path } => ("delete_file", path, None),
+        }
+    }
+
     /// The operation as a whole V4A patch. A path spanning lines would
     /// smuggle in other sections, so it is refused.
     pub(super) fn to_v4a(&self) -> Result<String, String> {
-        let (section, path, diff) = match self {
-            Self::Create { path, diff } => ("Add File", path, Some(diff)),
-            Self::Update { path, diff } => ("Update File", path, Some(diff)),
-            Self::Delete { path } => ("Delete File", path, None),
-        };
+        let (kind, path, diff) = self.parts();
+        let section = PATCH_SECTIONS
+            .iter()
+            .find_map(|(operation, section)| (*operation == kind).then_some(*section))
+            .ok_or_else(|| format!("unknown operation {kind}"))?;
         if path.trim().is_empty() || path.contains(['\n', '\r']) {
             return Err(format!("invalid path {path:?}"));
         }
         let mut patch = format!("*** Begin Patch\n*** {section}: {path}\n");
         if let Some(diff) = diff {
-            let body = diff
-                .strip_suffix("\r\n")
-                .or_else(|| diff.strip_suffix('\n'))
-                .unwrap_or(diff);
+            let (body, _) = split_diff(diff);
             if !body.is_empty() {
                 patch.push_str(body);
                 patch.push('\n');
@@ -215,7 +256,7 @@ impl SandboxCall {
                 }
             }
             CallKind::NativeApplyPatch => Self::ApplyPatch {
-                patch: parse_json::<NativePatch>(arguments)?.operation.to_v4a()?,
+                patch: PatchOperation::of_native(arguments)?.to_v4a()?,
                 native: true,
             },
             CallKind::FunctionApplyPatch => Self::ApplyPatch {

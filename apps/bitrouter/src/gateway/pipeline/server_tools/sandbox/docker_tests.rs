@@ -494,6 +494,8 @@ async fn apply_patch_changes_files_through_the_sandbox() -> TestResult {
 /// the registry created is removed when the test ends, even on failure.
 struct Hosted {
     toolset: super::toolset::SandboxToolset,
+    registry: Arc<super::registry::ContainerRegistry>,
+    settings: crate::config::server_tools::sandbox::SandboxSettings,
     db: sea_orm::DatabaseConnection,
     label: String,
     ids: Vec<String>,
@@ -519,10 +521,17 @@ impl Hosted {
             image,
             vec!["--label".to_owned(), label.clone()],
         ));
-        let registry =
-            super::registry::ContainerRegistry::new(db.clone(), driver, "docker", keys, &settings);
+        let registry = Arc::new(super::registry::ContainerRegistry::new(
+            db.clone(),
+            driver,
+            "docker",
+            keys,
+            &settings,
+        ));
         Ok(Self {
-            toolset: super::toolset::SandboxToolset::new(Arc::new(registry), &settings),
+            toolset: super::toolset::SandboxToolset::new(registry.clone(), &settings),
+            registry,
+            settings,
             db,
             label,
             ids: Vec::new(),
@@ -869,5 +878,353 @@ async fn responses_calls_run_native_shell_and_patches_in_mnt_data() -> TestResul
     assert_eq!(json_output(&listing)[0]["stdout"], "alpha\nBETA\nextra\n");
     assert_eq!(hosted.record(&id).await?.state, "suspended");
     assert!(hosted.paused(&id).await?);
+    Ok(())
+}
+
+/// Records the prompt of every upstream turn, then answers from a script.
+struct RecordingUpstream {
+    script: crate::gateway::pipeline::executor::MockExecutor,
+    prompts: std::sync::Mutex<Vec<bitrouter_ai::types::Prompt>>,
+}
+
+impl RecordingUpstream {
+    fn record(&self, prompt: &bitrouter_ai::types::Prompt) {
+        self.prompts
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .push(prompt.clone());
+    }
+
+    fn prompts(&self) -> Vec<bitrouter_ai::types::Prompt> {
+        self.prompts
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone()
+    }
+}
+
+#[async_trait::async_trait]
+impl crate::gateway::pipeline::executor::Executor for RecordingUpstream {
+    async fn execute(
+        &self,
+        target: &crate::gateway::pipeline::types::RoutingTarget,
+        prompt: &bitrouter_ai::types::Prompt,
+        ctx: &crate::gateway::pipeline::context::PipelineContext,
+    ) -> crate::gateway::error::Result<crate::gateway::pipeline::types::ExecutionResult> {
+        self.record(prompt);
+        self.script.execute(target, prompt, ctx).await
+    }
+
+    async fn execute_stream(
+        &self,
+        target: &crate::gateway::pipeline::types::RoutingTarget,
+        prompt: &bitrouter_ai::types::Prompt,
+        ctx: &crate::gateway::pipeline::context::PipelineContext,
+    ) -> crate::gateway::error::Result<crate::gateway::pipeline::executor::StreamPartStream> {
+        self.record(prompt);
+        self.script.execute_stream(target, prompt, ctx).await
+    }
+}
+
+/// A Claude model with the native `bash` and editor tools.
+fn claude_target() -> crate::gateway::pipeline::types::RoutingTarget {
+    use bitrouter_ai::types::{ApiProtocol, MessagesCompatibility, ModelCompatibility};
+
+    crate::gateway::pipeline::types::RoutingTarget {
+        executions: None,
+        registry: None,
+        provider_name: "anthropic".to_owned(),
+        service_id: "claude-haiku-5-5".to_owned(),
+        api_base: "https://example.invalid".to_owned(),
+        api_key: "k".to_owned(),
+        api_protocol: ApiProtocol::Messages,
+        compatibility: ModelCompatibility {
+            messages: MessagesCompatibility {
+                client_bash_editor: true,
+                ..Default::default()
+            },
+            ..Default::default()
+        },
+        chat_token_limit_field: None,
+        chat_supports_store: None,
+        chat_supports_stream_options: None,
+        chat_google_extensions: false,
+        reasoning_effort: None,
+        model_constraints: Default::default(),
+        account_label: None,
+        api_key_override: None,
+        api_base_override: None,
+        auth_scheme: Default::default(),
+        headers: Vec::new(),
+    }
+}
+
+/// A Messages client declares `code_execution` through the real pipeline,
+/// over a scripted Claude upstream with the native `bash` tool. The client
+/// sees the hosted blocks and its container; replaying that response reaches
+/// the upstream as its own `tool_use` and `tool_result`; a stream carries the
+/// same blocks and the container in its terminal delta.
+#[tokio::test]
+#[ignore = "requires a Docker daemon"]
+async fn a_messages_client_sees_hosted_blocks_and_replays_them_unchanged() -> TestResult {
+    use crate::gateway::caller::CallerContext;
+    use crate::gateway::pipeline::builder::PipelineBuilder;
+    use crate::gateway::pipeline::executor::{MockExecutor, MockResponse};
+    use crate::gateway::pipeline::routing::StaticRoutingTable;
+    use crate::gateway::pipeline::server_tools::approval::AllowAll;
+    use crate::gateway::pipeline::server_tools::config::ServerToolLoopConfig;
+    use crate::gateway::pipeline::server_tools::loop_controller::ServerToolLoop;
+    use crate::gateway::pipeline::server_tools::toolset::ToolsetRegistry;
+    use crate::gateway::pipeline::types::PipelineRequest;
+    use bitrouter_ai::conversion::protocol::messages::MessagesAdapter;
+    use bitrouter_ai::conversion::protocol::{InboundAdapter, OutboundAdapter};
+    use bitrouter_ai::conversion::stream::SseFrame;
+    use bitrouter_ai::types::{
+        FinishReason, ProviderMetadata, StreamPart, ToolCallBoundary, Usage,
+    };
+    use futures::StreamExt;
+    use serde_json::{Value, json};
+
+    let hosted = Hosted::start().await?;
+    let upstream_turn = |content: Value, stop_reason: &str| {
+        MessagesAdapter.parse_response(json!({
+            "id": "msg_up",
+            "type": "message",
+            "role": "assistant",
+            "model": "claude-haiku-5-5",
+            "content": content,
+            "stop_reason": stop_reason,
+            "usage": {"input_tokens": 10, "output_tokens": 5}
+        }))
+    };
+    let direct = ProviderMetadata::from([(
+        "anthropic".to_owned(),
+        json!({"blockExtra": {"caller": {"type": "direct"}}}),
+    )]);
+    let usage = || StreamPart::Usage {
+        usage: Usage {
+            prompt_tokens: 10,
+            completion_tokens: 5,
+            ..Default::default()
+        },
+    };
+    let script = vec![
+        MockResponse::Generate(upstream_turn(
+            json!([
+                {"type": "text", "text": "Running it."},
+                {
+                    "type": "tool_use",
+                    "id": "toolu_01A",
+                    "name": "bash",
+                    "input": {"command": "echo hi; echo oops >&2"},
+                    "caller": {"type": "direct"}
+                }
+            ]),
+            "tool_use",
+        )?),
+        MockResponse::Generate(upstream_turn(
+            json!([{"type": "text", "text": "done"}]),
+            "end_turn",
+        )?),
+        MockResponse::Generate(upstream_turn(
+            json!([{"type": "text", "text": "bye"}]),
+            "end_turn",
+        )?),
+        MockResponse::Stream(vec![
+            StreamPart::ToolCallDelta {
+                id: "toolu_02B".to_owned(),
+                name: Some("bash".to_owned()),
+                arguments: "{\"command\":\"echo again\"}".to_owned(),
+                provider_metadata: direct,
+            },
+            StreamPart::ToolCallEnd {
+                id: "toolu_02B".to_owned(),
+                boundary: ToolCallBoundary::MessagesBlock { complete: true },
+            },
+            usage(),
+            StreamPart::Finish {
+                reason: FinishReason::ToolCalls,
+            },
+        ]),
+        MockResponse::Stream(vec![
+            StreamPart::TextDelta {
+                text: "ok".to_owned(),
+            },
+            usage(),
+            StreamPart::Finish {
+                reason: FinishReason::Stop,
+            },
+        ]),
+    ];
+    let upstream = Arc::new(RecordingUpstream {
+        script: MockExecutor::new(script),
+        prompts: std::sync::Mutex::new(Vec::new()),
+    });
+    let routes = Arc::new(StaticRoutingTable::new());
+    routes.insert("test-model", vec![claude_target()]);
+    let mut builder = PipelineBuilder::new();
+    builder
+        .routing_table(routes)
+        .executor(upstream.clone())
+        .pre_resolution_hook(super::selection::SandboxSelectionHook::new(
+            &hosted.settings,
+            hosted.registry.clone(),
+        ))
+        .server_tool_loop(Arc::new(ServerToolLoop::new(
+            ToolsetRegistry::new(vec![Arc::new(super::toolset::SandboxToolset::new(
+                hosted.registry.clone(),
+                &hosted.settings,
+            ))]),
+            ServerToolLoopConfig::default(),
+            Arc::new(AllowAll),
+        )));
+    let pipeline = Arc::new(builder.build()?);
+    let alice = CallerContext::new("key-1", "alice");
+    let tools = json!([{"type": "code_execution_20260120", "name": "code_execution"}]);
+
+    // The first request: the upstream calls `bash`, then answers.
+    let first = MessagesAdapter.parse_request(json!({
+        "model": "test-model",
+        "max_tokens": 1024,
+        "tools": tools,
+        "messages": [{"role": "user", "content": "Run it."}]
+    }))?;
+    let response = pipeline
+        .execute(PipelineRequest::new(
+            "test-model",
+            alice.clone(),
+            first.clone(),
+        ))
+        .await?;
+    let generation = response
+        .result
+        .generation()
+        .ok_or("the response is not a generation")?;
+    let client = MessagesAdapter.render_response(generation, &first, "msg_1")?;
+    let content = client["content"].as_array().ok_or("no content")?;
+    let [said, call, result, answered] = content.as_slice() else {
+        return Err(format!("unexpected content {content:?}").into());
+    };
+    assert_eq!(said, &json!({"type": "text", "text": "Running it."}));
+    assert_eq!(answered, &json!({"type": "text", "text": "done"}));
+    let id = call["id"].as_str().ok_or("no call id")?;
+    assert!(id.starts_with("srvtoolu_br1_"), "{id}");
+    assert_eq!(
+        call,
+        &json!({
+            "type": "server_tool_use",
+            "id": id,
+            "name": "bash_code_execution",
+            "input": {"command": "echo hi; echo oops >&2"},
+            "caller": {"type": "direct"}
+        })
+    );
+    assert_eq!(
+        result,
+        &json!({
+            "type": "bash_code_execution_tool_result",
+            "tool_use_id": id,
+            "content": {
+                "type": "bash_code_execution_result",
+                "stdout": "hi\n",
+                "stderr": "oops\n",
+                "return_code": 0,
+                "content": []
+            }
+        })
+    );
+    let container = client["container"]["id"].as_str().ok_or("no container")?;
+    assert!(container.starts_with("container_br"), "{container}");
+    let expires_at = client["container"]["expires_at"]
+        .as_str()
+        .ok_or("no expiry")?;
+    chrono::DateTime::parse_from_rfc3339(expires_at)?;
+    assert_eq!(hosted.record(container).await?.state, "suspended");
+
+    // The client replays the response with its container.
+    let second = MessagesAdapter.parse_request(json!({
+        "model": "test-model",
+        "max_tokens": 1024,
+        "tools": tools,
+        "container": container,
+        "messages": [
+            {"role": "user", "content": "Run it."},
+            {"role": "assistant", "content": content},
+            {"role": "user", "content": "Thanks."}
+        ]
+    }))?;
+    let reply = pipeline
+        .execute(PipelineRequest::new("test-model", alice.clone(), second))
+        .await?;
+    assert!(reply.result.generation().is_some());
+    let prompts = upstream.prompts();
+    let [_, looped, replayed] = prompts.as_slice() else {
+        return Err(format!("expected three upstream turns, got {}", prompts.len()).into());
+    };
+    // The replay reaches the upstream exactly as the loop fed it back.
+    assert_eq!(replayed.messages.get(..3), looped.messages.get(..3));
+    let wire = |prompt| -> Result<Value, Box<dyn std::error::Error>> {
+        let body = MessagesAdapter.render_request(prompt)?;
+        Ok(json!(body["messages"].as_array().map(|messages| {
+            messages.iter().take(3).cloned().collect::<Vec<_>>()
+        })))
+    };
+    let looped_wire = wire(looped)?;
+    assert_eq!(wire(replayed)?, looped_wire);
+    assert_eq!(
+        looped_wire[1]["content"][1],
+        json!({
+            "type": "tool_use",
+            "id": "toolu_01A",
+            "name": "bash",
+            "input": {"command": "echo hi; echo oops >&2"},
+            "caller": {"type": "direct"}
+        })
+    );
+    assert_eq!(looped_wire[2]["content"][0]["tool_use_id"], "toolu_01A");
+
+    // A stream on the same container carries whole blocks and the
+    // container in its terminal delta.
+    let mut streamed = MessagesAdapter.parse_request(json!({
+        "model": "test-model",
+        "max_tokens": 1024,
+        "stream": true,
+        "tools": tools,
+        "container": container,
+        "messages": [{"role": "user", "content": "Run it again."}]
+    }))?;
+    streamed.stream = true;
+    let mut stream = pipeline
+        .execute_stream(PipelineRequest::new("test-model", alice, streamed))
+        .await?;
+    let mut encoder = MessagesAdapter.stream_encoder("msg_2", "test-model");
+    let mut frames = Vec::new();
+    while let Some(part) = stream.next().await {
+        frames.extend(encoder.encode(&part?)?);
+    }
+    frames.extend(encoder.finish()?);
+    let events: Vec<Value> = frames
+        .iter()
+        .filter_map(|frame| match frame {
+            SseFrame::Event { data, .. } => serde_json::from_str(data).ok(),
+            SseFrame::Comment(_) => None,
+        })
+        .collect();
+    let blocks: Vec<&Value> = events
+        .iter()
+        .filter(|event| event["type"] == "content_block_start")
+        .map(|event| &event["content_block"])
+        .collect();
+    let [call, result, ..] = blocks.as_slice() else {
+        return Err(format!("unexpected blocks {blocks:?}").into());
+    };
+    assert_eq!(call["name"], "bash_code_execution");
+    assert_eq!(result["tool_use_id"], call["id"]);
+    assert_eq!(result["content"]["stdout"], "again\n");
+    let terminal = events
+        .iter()
+        .find(|event| event["type"] == "message_delta")
+        .ok_or("no message_delta")?;
+    assert_eq!(terminal["delta"]["container"]["id"], container);
     Ok(())
 }

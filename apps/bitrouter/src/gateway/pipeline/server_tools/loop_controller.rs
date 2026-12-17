@@ -12,7 +12,7 @@ use async_trait::async_trait;
 use super::approval::ApprovalPolicy;
 use super::classify::{RouterCall, TurnDisposition, classify_turn, permits_tool_execution};
 use super::config::ServerToolLoopConfig;
-use super::toolset::{RenderedItem, ToolContext, ToolExecution, ToolsetRegistry};
+use super::toolset::{RenderedItem, ToolContext, ToolExecution, ToolsetRegistry, merge_metadata};
 use crate::gateway::error::{BitrouterError, Result};
 use crate::gateway::pipeline::types::{ExecutionResult, RoutingTarget};
 use bitrouter_ai::types::{
@@ -192,8 +192,27 @@ impl ServerToolLoop {
     ///
     /// Only the last upstream turn reaches the client, except that a round in
     /// which every call renders natively is kept and prepended in order, with
-    /// each call replaced by its rendered call and result.
+    /// its calls rendered (see [`Self::rendered_round`]). The toolsets'
+    /// response metadata is merged into the result, per provider namespace.
     pub(crate) async fn run_with_provenance(
+        &self,
+        base: &Prompt,
+        ctx: &ToolContext,
+        upstream: &dyn UpstreamTurn,
+    ) -> Result<ServerToolLoopOutcome> {
+        let mut outcome = self.run_rounds(base, ctx, upstream).await?;
+        let metadata = self.response_metadata(ctx).await;
+        if !metadata.is_empty() {
+            let generation = outcome.result.result.generation_mut().ok_or_else(|| {
+                BitrouterError::internal("server tool loop requires a generation result")
+            })?;
+            merge_metadata(&mut generation.provider_metadata, metadata);
+        }
+        Ok(outcome)
+    }
+
+    /// The rounds of [`Self::run_with_provenance`].
+    async fn run_rounds(
         &self,
         base: &Prompt,
         ctx: &ToolContext,
@@ -312,8 +331,9 @@ impl ServerToolLoop {
         }
     }
 
-    /// A round's content as the client sees it: each executed call replaced
-    /// by its rendered call and result.
+    /// A round's content as the client sees it, as a stream shows it: each
+    /// executed call replaced by its rendered calls, then every rendered
+    /// result in call order.
     fn rendered_round(
         &self,
         content: &[Content],
@@ -323,16 +343,21 @@ impl ServerToolLoop {
         ctx: &ToolContext,
     ) -> Vec<Content> {
         let mut rendered: HashMap<&str, Vec<Content>> = HashMap::new();
+        let mut results = Vec::new();
         for ((call, rendering), (execution, _)) in calls.iter().zip(renderings).zip(executions) {
             let items = rendering
                 .unwrap_or_default()
                 .into_iter()
-                .chain(self.render_result(call, execution, ctx))
                 .map(RenderedItem::into_content)
                 .collect();
             rendered.insert(call.id.as_str(), items);
+            results.extend(
+                self.render_result(call, execution, ctx)
+                    .into_iter()
+                    .map(RenderedItem::into_content),
+            );
         }
-        let mut round = Vec::with_capacity(content.len());
+        let mut round = Vec::with_capacity(content.len() + results.len());
         for block in content {
             match block {
                 Content::ToolCall { id, .. } if rendered.contains_key(id.as_str()) => {
@@ -341,7 +366,14 @@ impl ServerToolLoop {
                 other => round.push(other.clone()),
             }
         }
+        round.extend(results);
         round
+    }
+
+    /// Response-level provider metadata every toolset adds to the client
+    /// response, such as a container its calls ran in.
+    pub(crate) async fn response_metadata(&self, ctx: &ToolContext) -> ProviderMetadata {
+        self.registry.response_metadata(ctx).await
     }
 
     /// Execute one router-owned call: the approval gate, then the owning

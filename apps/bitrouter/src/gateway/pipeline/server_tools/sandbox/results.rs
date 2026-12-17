@@ -29,6 +29,9 @@
 //!   `The file PATH has been edited:` and the unified diff hunk. A failure is
 //!   an error result with its message. PATH is resolved against the working
 //!   directory.
+//! - A call the loop could not run (its input is invalid, its container is
+//!   not found, the sandbox failed, it timed out or it was denied): an error
+//!   result with the reason.
 //!
 //! Each result also carries its outcome as [`ToolExecution::detail`], for
 //! rendering the call to the client:
@@ -177,10 +180,13 @@ pub(super) fn failed_native_apply_patch(message: &str) -> ToolExecution {
     }
 }
 
-/// Any other call the loop could not run: `output` as the loop made it.
-pub(super) fn failed(output: ToolResultOutput, message: &str) -> ToolExecution {
+/// Any other call the loop could not run: an error result with `message`,
+/// whether the call failed, timed out or was denied.
+pub(super) fn failed(message: &str) -> ToolExecution {
     ToolExecution {
-        output,
+        output: ToolResultOutput::ErrorText {
+            value: message.to_owned(),
+        },
         provider_metadata: ProviderMetadata::new(),
         detail: Some(failed_detail(message)),
     }

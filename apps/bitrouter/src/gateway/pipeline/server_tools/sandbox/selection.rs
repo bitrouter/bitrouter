@@ -7,20 +7,23 @@
 //! emulation and any other container id pins delegation, which is the existing
 //! same-protocol passthrough. Without a reference the sandbox emulates in a
 //! new container, whose id is minted here. An emulated request is checked for
-//! the refusals that need no container lookup, and its [`SandboxPlan`] is
-//! stashed in the request metadata for
-//! [`super::toolset::SandboxToolset`]. Without a sandbox the hook is not
-//! installed and every request delegates.
+//! the refusals, a referenced container is looked up, and the [`SandboxPlan`]
+//! is stashed in the request metadata for [`super::toolset::SandboxToolset`].
+//! A request that replays gateway-rendered items must be emulated, and its
+//! history must invert (see [`super::history`]). Without a sandbox the hook is
+//! not installed and every request delegates.
 
-use std::sync::OnceLock;
+use std::sync::{Arc, OnceLock};
 
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use super::registry::ClientProtocol;
+use super::history;
+use super::registry::{ClientProtocol, ContainerRegistry};
 use super::toolset::DIALECT_TOOLS;
 use crate::config::server_tools::sandbox::{SandboxNetwork, SandboxSettings};
+use crate::gateway::caller::CallerContext;
 use crate::gateway::error::{BitrouterError, Result};
 use crate::gateway::extensions::plugin::PluginId;
 use crate::gateway::pipeline::context::PipelineContext;
@@ -100,19 +103,60 @@ fn refused(reason: impl std::fmt::Display) -> Result<()> {
     )))
 }
 
+/// The error for a container id that does not resolve, whichever way it
+/// misses: unknown, foreign, of the other protocol or destroyed.
+pub(super) fn container_not_found(id: &str) -> BitrouterError {
+    BitrouterError::NotFound(format!("container {id}"))
+}
+
+/// Refuse replayed gateway-rendered items that cannot reach the upstream:
+/// in a request that does not emulate the hosted tool, or in history that
+/// cannot be inverted.
+fn check_history(prompt: &Prompt, emulated: bool) -> Result<()> {
+    if !history::replays_rendered(prompt) {
+        return Ok(());
+    }
+    if !emulated {
+        return refused(
+            "the history replays gateway-rendered sandbox items, but the request does not \
+             declare the hosted sandbox tool with a gateway container",
+        );
+    }
+    history::check(prompt)
+}
+
 /// Selects the executor of in-scope hosted sandbox tools when a sandbox is
 /// configured. Installed only with a sandbox.
 pub struct SandboxSelectionHook {
     network: SandboxNetwork,
     allow_network_mismatch: bool,
+    registry: Arc<ContainerRegistry>,
 }
 
 impl SandboxSelectionHook {
-    /// A hook for the configured sandbox.
-    pub fn new(settings: &SandboxSettings) -> Self {
+    /// A hook for the configured sandbox, whose containers `registry` holds.
+    pub fn new(settings: &SandboxSettings, registry: Arc<ContainerRegistry>) -> Self {
         Self {
             network: settings.network,
             allow_network_mismatch: settings.allow_network_mismatch,
+            registry,
+        }
+    }
+
+    /// Refuse a referenced container that does not resolve for `caller`
+    /// before routing, with the same not-found error for every miss.
+    async fn check_reference(&self, plan: &SandboxPlan, caller: &CallerContext) -> Result<()> {
+        if plan.minted {
+            return Ok(());
+        }
+        match self
+            .registry
+            .expiry(&plan.container_id, caller, plan.protocol)
+            .await
+        {
+            Ok(Some(_)) => Ok(()),
+            Ok(None) => Err(container_not_found(&plan.container_id)),
+            Err(error) => Err(BitrouterError::internal(error)),
         }
     }
 
@@ -252,14 +296,20 @@ fn collides(tool: &Tool) -> bool {
 
 #[async_trait]
 impl PreRequestHook for SandboxSelectionHook {
-    async fn revalidate_context(&self, _ctx: &PipelineContext) -> Result<HookDecision> {
+    async fn revalidate_context(&self, ctx: &PipelineContext) -> Result<HookDecision> {
         // History removal changes neither the declarations nor the parameters
-        // the plan depends on.
+        // the plan depends on, but the remaining history must still invert.
+        let emulated = ctx.metadata().contains_key(sandbox_plan_plugin_id());
+        check_history(ctx.require_generation_prompt()?, emulated)?;
         Ok(HookDecision::Allow)
     }
 
     async fn check(&self, ctx: &mut PipelineContext) -> Result<HookDecision> {
-        if let Some(plan) = self.select(ctx.require_generation_prompt()?)? {
+        let prompt = ctx.require_generation_prompt()?;
+        let plan = self.select(prompt)?;
+        check_history(prompt, plan.is_some())?;
+        if let Some(plan) = plan {
+            self.check_reference(&plan, ctx.caller()).await?;
             let value = serde_json::to_value(&plan).map_err(BitrouterError::internal)?;
             ctx.set_metadata(sandbox_plan_plugin_id(), value);
         }

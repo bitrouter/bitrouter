@@ -11,8 +11,11 @@
 //!
 //! Each call leases the request's container while it runs (see
 //! [`super::registry`]) and returns its result in the dialect of the call
-//! (see [`super::results`]).
+//! (see [`super::results`]). A Messages client sees each call as hosted
+//! blocks ([`super::rendering`]) and the container in the response; its
+//! replayed history is inverted for each candidate ([`super::history`]).
 
+use std::collections::HashSet;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -20,15 +23,17 @@ use async_trait::async_trait;
 use serde_json::{Value, json};
 
 use super::calls::{CallKind, CallLimits, SandboxCall, ShellAction};
-use super::registry::{ContainerRegistry, Lease, RegistryError, unix_now};
+use super::history;
+use super::registry::{ClientProtocol, ContainerRegistry, Lease, RegistryError, unix_now};
+use super::rendering;
 use super::results;
-use super::selection::{SandboxPlan, hosted_declaration};
+use super::selection::{SandboxPlan, container_not_found, hosted_declaration};
 use crate::config::server_tools::sandbox::SandboxSettings;
 use crate::gateway::caller::CallerContext;
 use crate::gateway::error::{BitrouterError, Result};
 use crate::gateway::pipeline::server_tools::classify::RouterCall;
 use crate::gateway::pipeline::server_tools::toolset::{
-    RouterToolset, ToolContext, ToolExecution, ToolLimits, native_call,
+    RenderedItem, RouterToolset, ToolContext, ToolExecution, ToolLimits, native_call,
 };
 use crate::gateway::pipeline::types::RoutingTarget;
 use bitrouter_ai::types::{ApiProtocol, Content, Prompt, ProviderMetadata, Tool, ToolResultOutput};
@@ -64,9 +69,12 @@ enum Dialect {
 /// The shape a dialect's calls leave in history. Native Anthropic and
 /// function `bash` calls are alike: plain calls by name.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum History {
+pub(super) enum History {
+    /// Native `shell_call` and `apply_patch_call` items.
     OpenAiNative,
+    /// Function `shell` and `apply_patch` calls.
     FunctionShell,
+    /// `bash` and `str_replace_based_edit_tool` calls.
     Bash,
 }
 
@@ -271,6 +279,39 @@ fn call_history(content: &Content) -> Option<History> {
     }
 }
 
+/// Send the results of sandbox calls without their error status, as the
+/// same text. Only Messages carries the status of a tool result: Chat
+/// Completions and Responses send the text alone, and GenerateContent cannot
+/// send an error result at all. Results of other tools keep their status.
+fn clear_error_status(prompt: &mut Prompt) {
+    let calls: HashSet<String> = prompt
+        .messages
+        .iter()
+        .flat_map(|message| &message.content)
+        .filter(|content| call_history(content).is_some())
+        .filter_map(|content| match content {
+            Content::ToolCall { id, .. } => Some(id.clone()),
+            _ => None,
+        })
+        .collect();
+    for content in prompt
+        .messages
+        .iter_mut()
+        .flat_map(|message| &mut message.content)
+    {
+        if let Content::ToolResult {
+            call_id, output, ..
+        } = content
+            && calls.contains(call_id.as_str())
+            && let ToolResultOutput::ErrorText { value } = output
+        {
+            *output = ToolResultOutput::Text {
+                value: std::mem::take(value),
+            };
+        }
+    }
+}
+
 /// Serves emulated hosted sandbox tools to the upstream model and runs their
 /// calls in the request's container.
 pub struct SandboxToolset {
@@ -303,16 +344,15 @@ impl SandboxToolset {
                 .await
         };
         lease.map_err(|error| match error {
-            RegistryError::NotFound => {
-                BitrouterError::NotFound(format!("container {}", plan.container_id))
-            }
+            RegistryError::NotFound => container_not_found(&plan.container_id),
             error => BitrouterError::internal(error),
         })
     }
 }
 
-/// The text of a result the loop made for a call it could not run.
-fn failure_message(output: &ToolResultOutput) -> String {
+/// The text of a result, such as one the loop made for a call it could not
+/// run.
+pub(super) fn result_text(output: &ToolResultOutput) -> String {
     match output {
         ToolResultOutput::Text { value } | ToolResultOutput::ErrorText { value } => value.clone(),
         ToolResultOutput::ExecutionDenied { reason } => reason
@@ -383,15 +423,68 @@ impl RouterToolset for SandboxToolset {
     /// history stays valid: a `shell_call_output` with the reason on stderr,
     /// or a `failed` `apply_patch_call_output`.
     fn failed(&self, call: &RouterCall, output: ToolResultOutput) -> ToolExecution {
-        let message = failure_message(&output);
+        let message = result_text(&output);
         match CallKind::of(call) {
             Some(CallKind::NativeShell) => results::failed_native_shell(
                 &message,
                 ShellAction::max_output_length_of(&call.arguments),
             ),
             Some(CallKind::NativeApplyPatch) => results::failed_native_apply_patch(&message),
-            _ => results::failed(output, &message),
+            _ => results::failed(&message),
         }
+    }
+
+    /// A Messages client sees hosted `server_tool_use` blocks. A Responses
+    /// client sees the default router items.
+    fn render_call(&self, call: &RouterCall, ctx: &ToolContext) -> Option<Vec<RenderedItem>> {
+        SandboxPlan::from_context(ctx)
+            .filter(|plan| plan.protocol == ClientProtocol::Messages)
+            .and_then(|_| rendering::messages_calls(call))
+    }
+
+    fn render_result(
+        &self,
+        call: &RouterCall,
+        execution: &ToolExecution,
+        ctx: &ToolContext,
+    ) -> Vec<RenderedItem> {
+        match SandboxPlan::from_context(ctx) {
+            Some(plan) if plan.protocol == ClientProtocol::Messages => {
+                rendering::messages_results(call, execution)
+            }
+            _ => Vec::new(),
+        }
+    }
+
+    /// The Messages `container`, once it exists: its id and when it expires.
+    /// A minted id that no call created reports nothing.
+    async fn response_metadata(&self, ctx: &ToolContext) -> ProviderMetadata {
+        let Some(plan) =
+            SandboxPlan::from_context(ctx).filter(|plan| plan.protocol == ClientProtocol::Messages)
+        else {
+            return ProviderMetadata::new();
+        };
+        let expiry = match self
+            .registry
+            .expiry(&plan.container_id, ctx.caller(), plan.protocol)
+            .await
+        {
+            Ok(expiry) => expiry,
+            Err(error) => {
+                tracing::warn!(%error, "failed to read a sandbox container's expiry");
+                None
+            }
+        };
+        let Some(expires_at) = expiry.and_then(|seconds| {
+            chrono::DateTime::from_timestamp(seconds, 0)
+                .map(|time| time.to_rfc3339_opts(chrono::SecondsFormat::Secs, true))
+        }) else {
+            return ProviderMetadata::new();
+        };
+        ProviderMetadata::from([(
+            "anthropic".to_owned(),
+            json!({"container": {"id": plan.container_id, "expires_at": expires_at}}),
+        )])
     }
 
     /// Commands enforce their own timeouts, so a call may run a little
@@ -426,7 +519,9 @@ impl RouterToolset for SandboxToolset {
 
     /// Give `target` its dialect in place of the portable tools, and drop the
     /// hosted declarations and the Messages `container`. `false` when earlier
-    /// sandbox calls in the history used another dialect.
+    /// sandbox calls of this request used another dialect. Rendered items the
+    /// client replays become upstream calls and results in the target's
+    /// dialect.
     fn adapt_for_target(
         &self,
         prompt: &mut Prompt,
@@ -445,6 +540,10 @@ impl RouterToolset for SandboxToolset {
             .any(|history| history != dialect.history())
         {
             return Ok(false);
+        }
+        history::invert(prompt, dialect.history())?;
+        if target.api_protocol != ApiProtocol::Messages {
+            clear_error_status(prompt);
         }
         // A request with `tool_choice: none` was not given the portable
         // tools, and gets no dialect either.

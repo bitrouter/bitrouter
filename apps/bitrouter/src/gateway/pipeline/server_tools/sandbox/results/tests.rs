@@ -324,11 +324,13 @@ fn failures_keep_native_results_well_formed() {
         json!({"type": "apply_patch_call_output"})
     );
 
-    let denied = ToolResultOutput::ExecutionDenied {
-        reason: Some("denied".to_owned()),
-    };
-    let other = failed(denied.clone(), "denied");
-    assert_eq!(other.output, denied);
+    let other = failed("denied");
+    assert_eq!(
+        other.output,
+        ToolResultOutput::ErrorText {
+            value: "denied".to_owned()
+        }
+    );
     assert!(other.provider_metadata.is_empty());
 }
 

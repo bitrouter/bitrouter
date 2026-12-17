@@ -193,11 +193,11 @@ fn sandbox_pipeline(
         keys,
         &settings,
     ));
-    let toolset = SandboxToolset::new(registry, &settings);
+    let toolset = SandboxToolset::new(registry.clone(), &settings);
     let rt = Arc::new(StaticRoutingTable::new());
     rt.insert("test-model", chain);
     Ok(pipeline_with(rt, executor, |b| {
-        b.pre_resolution_hook(SandboxSelectionHook::new(&settings))
+        b.pre_resolution_hook(SandboxSelectionHook::new(&settings, registry))
             .server_tool_loop(Arc::new(ServerToolLoop::new(
                 ToolsetRegistry::new(vec![Arc::new(toolset)]),
                 ServerToolLoopConfig::default(),

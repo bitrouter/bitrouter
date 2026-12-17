@@ -145,10 +145,13 @@ instead of failing over to a different executor.
   reach another's container if it knows the id. Ids are unguessable, but this
   is not an isolation boundary. An operator who needs isolation between
   callers turns `skip_auth` off.
-- An id that does not exist, belongs to another scope or belongs to the other
-  protocol returns the same not-found error. The response does not reveal
-  whether the id exists. A sandbox call on such an id fails with this error
-  as its result (see [Upstream results](#upstream-results)).
+- A referenced gateway id that does not exist, belongs to another scope,
+  belongs to the other protocol or was destroyed is refused at admission,
+  before routing, with the same `404 not_found` error (`container <id>`).
+  The response does not reveal which case applies. A container that stops
+  resolving later in the request, for example because the reaper destroyed
+  it, fails each sandbox call on it with this error as its result (see
+  [Upstream results](#upstream-results)).
 
 ## Lifecycle
 
@@ -214,11 +217,11 @@ is enabled.
 ## Request flow
 
 1. Admit the request. After authentication and before routing, select the
-   executor and check the [refusals](#refusals) that need no container
-   lookup.
-2. Mint the id of a new container, or keep the referenced gateway id. The
-   container is created, or looked up and checked for scope and protocol,
-   when the first sandbox call runs.
+   executor and check the [refusals](#refusals), including replayed history
+   that cannot be inverted.
+2. Mint the id of a new container, or look up the referenced gateway id and
+   check its scope, protocol and liveness. A new container is created when
+   the first sandbox call runs.
 3. Rebuild the upstream-side history from the client history (see
    [Reversible rendering](#reversible-rendering)).
 4. Enter the existing server tool loop. It advertises the function form of
@@ -261,9 +264,10 @@ paths alike:
    its result as items in the client's protocol; the encoders then emit hosted
    items. Calls without a rendering keep the default router (MCP) items.
 5. **Non-streaming responses keep rendered rounds.** A round in which every
-   call renders natively reaches the client in order, with each call replaced
-   by its rendered call and result. Other earlier rounds stay out, as before,
-   so a client never receives a default router call without its result.
+   call renders natively reaches the client in order, as a stream shows it:
+   each call replaced by its rendered calls, then every rendered result in
+   call order. Other earlier rounds stay out, as before, so a client never
+   receives a default router call without its result.
 6. **Dialect injection depends on the candidate.** The loop advertises a
    toolset's tools once per request. Before each fallback candidate of a turn
    is admitted, a toolset may adapt that candidate's copy of the turn's prompt
@@ -282,6 +286,11 @@ paths alike:
    finished and before any later one starts, which keeps edits in order
    relative to the commands around them. In a stream, a round's calls are
    surfaced first and their results after it finishes.
+8. **Toolsets add response metadata.** When the loop finishes, each toolset
+   may add provider-namespaced response metadata, such as the Messages
+   `container`. The non-streaming loop merges it into the final result field
+   by field within each namespace; the streaming loop sends it as one
+   response metadata part before the terminal part.
 
 The stitcher's refusal of native Responses context (see
 [protocol codecs](protocol-codecs.md#native-responses-persistent-reasoning-extensions))
@@ -473,7 +482,12 @@ not found, the sandbox fails, it times out or the approval policy denies it,
 still gets a well-formed result: for a native `shell_call` a
 `shell_call_output` with one command that exited 1 with the reason on stderr,
 for a native `apply_patch_call` a `failed` `apply_patch_call_output`, and for
-the other dialects the loop's error text. An editor input that does not parse
+the other dialects an error result with the loop's error text, a denial's
+reason included. Only a Messages target receives an error result's status.
+Other targets receive the same text without it: Chat Completions and
+Responses would send the text alone, and GenerateContent cannot send an
+error result at all, so a failed call never excludes a target of its
+dialect. An editor input that does not parse
 is the hosted `invalid_tool_input` failure. An input that does not fit the
 call's schema fails before its container is created or resumed.
 
@@ -506,14 +520,23 @@ request.
 
 | Upstream call | Client sees |
 | --- | --- |
-| Claude `bash` | `server_tool_use` `bash_code_execution` with `{command}`, then `bash_code_execution_tool_result` with `{type: bash_code_execution_result, stdout, stderr, return_code, content: []}` |
-| Claude `text_editor` | `server_tool_use` `text_editor_code_execution` with the same input, then the measured result type (`create_result {is_file_update}`, `view_result {file_type, content, num_lines, start_line, total_lines}`, `str_replace_result {old_start, old_lines, new_start, new_lines, lines}`, or `text_editor_code_execution_tool_result_error {error_code, error_message}`) |
-| GPT `shell_call` with *n* commands | *n* `bash_code_execution` call/result pairs |
-| GPT `apply_patch_call` | `bash_code_execution` running the `apply_patch` heredoc |
+| Native or function `bash` | `server_tool_use` `bash_code_execution` with `{command}`, then `bash_code_execution_tool_result` with `{type: bash_code_execution_result, stdout, stderr, return_code, content: []}` |
+| Native or function `str_replace_based_edit_tool` | `server_tool_use` `text_editor_code_execution` with the same input, then `text_editor_code_execution_tool_result` with the measured result type (`text_editor_code_execution_create_result {is_file_update}`, `…_view_result {file_type, content, num_lines, start_line, total_lines}`, `…_str_replace_result {old_start, old_lines, new_start, new_lines, lines}` for `str_replace` and `insert`, or `text_editor_code_execution_tool_result_error {error_code, error_message}`) |
+| Native or function `shell` with *n* commands | *n* `bash_code_execution` calls, then their *n* results |
+| Native or function `apply_patch` | `bash_code_execution` running `apply_patch <<'EOF'`, the V4A patch and `EOF`, then a result with the patch's stdout, stderr and exit code |
 
 `server_tool_use` carries `caller: {"type":"direct"}`. A `bash` `restart` is
-rendered as a `bash_code_execution` command that consists of a fixed restart
-marker comment.
+rendered as the command `# bitrouter: restart the bash session`, and its
+result is empty with `return_code` 0. A timed-out command reports
+`return_code` 124 and its partial output, and its stderr ends with a
+`[timed out]` line. A call the loop could not run reports
+`bash_code_execution_tool_result_error` or
+`text_editor_code_execution_tool_result_error` with `error_code`
+`unavailable` and the reason as `error_message`; the measured bash error has
+no `error_message`, which the gateway adds. A call whose input the rendering
+cannot show (a restart, or an input it could not run with) shows an empty
+command or input. The calls of a round come first, then their results, as
+the vendor emits parallel calls.
 
 ### Rejected alternative
 
@@ -529,8 +552,12 @@ The heredoc form is lossless and matches the Responses rendering.
   whole, like the vendor does for hosted results.
 - While a command runs, the gateway's existing SSE comment keepalive keeps
   the stream open for both protocols.
-- A Messages stream carries the container in its terminal `message_delta`, as
-  the existing encoder does.
+- A Messages response carries the container as `{id, expires_at}`, with
+  `expires_at` in RFC 3339, once the container exists: when a call created
+  it or the request referenced it. A minted id that no call created is not
+  reported. A Messages stream carries it in its terminal `message_delta`
+  (`delta.container`), as measured; the gateway's `message_start` omits the
+  `container: null` the vendor sends.
 
 ## Reversible rendering
 
@@ -540,24 +567,59 @@ encrypted reasoning all break. The gateway does this without storing
 transcripts. Rendering is a pure, versioned function, and every rendered item
 can be mapped back:
 
-- **Call ids** encode the rendering version and the upstream call id, plus
-  the command index for split Responses commands. Same-vendor native cells
-  keep the upstream id unchanged.
-- **Inputs** are carried verbatim or in a framing (the heredoc) that the
-  inverse parses exactly.
-- **Tool results** the upstream saw are produced by a fixed formatter from
-  stdout, stderr and the exit status. The client-visible result holds exactly
-  those values.
+- **Call ids** are self-contained. A Messages call id is `srvtoolu_br1_`
+  followed by compact JSON, base64url-encoded without padding. `br1` is the
+  rendering version. The JSON carries everything the inverse needs that the
+  client does not see:
+
+  | Field | Carries | Present |
+  | --- | --- | --- |
+  | `c` | The upstream call id | Always |
+  | `k` | The upstream dialect: `native_shell`, `function_shell`, `native_apply_patch`, `function_apply_patch`, `bash` (native or function) or `editor` | Always |
+  | `i`, `n` | The command index and count | For a `shell` call with several commands |
+  | `a` | The raw arguments | When the rendering cannot show the input: a restart, or an input the call could not run with |
+  | `x` | The input with each shown value replaced by `null` in place | When the shown values alone, in their usual order, do not rebuild the input, such as a `shell` call's `timeout_ms` and `max_output_length` |
+  | `e` | The line ending a heredoc dropped from a function patch or a native diff | When it is not `\n` |
+  | `m` | The upstream call's provider metadata, such as a native `shell_call`'s `status` and `environment` or a thought signature, without the OpenAI item `id` | When not empty |
+
+- **Inputs** are carried verbatim, or in a framing (the heredoc) that the
+  inverse parses exactly. A native `apply_patch_call` shows as the
+  one-operation V4A patch of its operation. The rebuilt arguments are the
+  input object serialized compactly, with the original key order.
+- **Tool results** the upstream saw are produced by the fixed formatter of
+  [Upstream results](#upstream-results) from the values the client sees:
+  stdout, stderr and the exit status, a timeout (`return_code` 124 with the
+  `[timed out]` stderr line), a patch's result, an editor outcome, or a
+  failure's message. A command that really exits 124 with that last stderr
+  line reads back as a timeout.
 - **Turn structure.** Messages collapses the upstream's alternating
-  assistant and user turns into one assistant message. The inverse splits it
-  after each rendered result block.
+  assistant and tool turns into one assistant message. The inverse splits it
+  after each run of rendered result blocks: the blocks before the run, with
+  each upstream call in place of its first rendered call, form the assistant
+  turn, and the results form the tool turn. Every rendered call needs its
+  result in the same run.
 - **Thinking and reasoning** blocks pass through untouched. A `store: false`
   Responses client must request `reasoning.encrypted_content`, as with
   OpenAI directly.
 
-The gateway rejects replayed history whose rendering version it does not know,
-and history it cannot invert. It never guesses. Property tests check that
-inverting a rendering returns the original.
+The inverse runs for each fallback candidate before its admission. When the
+candidate speaks the original dialect (by the history dialects of
+[Upstream dialects](#upstream-dialects)), it receives exactly the call id,
+name, input object, provider metadata and result the upstream produced and
+saw. Otherwise the call is converted to the candidate's dialect: its
+commands (a `shell` call's commands, a `bash` command, the `apply_patch`
+heredoc, the restart marker, or a `str_replace_based_edit_tool` heredoc of
+an editor input) become one native or function `shell` call, or one `bash`
+call each with the ids `<id>_<index>` when there are several. Their results
+come from the same formatter; an editor command reads as a command that
+printed its text or failed with its message. A `shell` call keeps its
+`timeout_ms` and `max_output_length`. The in-request dialect pinning applies
+only to calls the upstream made in the current request.
+
+The gateway refuses, with 400, replayed history with an unknown rendering
+version, an id that does not decode, a rendered call without its result and
+any other history it cannot invert. It never guesses. Property tests check
+that inverting a rendering returns the original for every upstream dialect.
 
 ## Refusals
 
@@ -574,11 +636,15 @@ Refused with 400 before dispatch:
 - `code_interpreter`; `background: true` or `multi_agent` with an emulated
   tool; programmatic tool calling against an emulated tool.
 - A client tool whose name collides with an injected dialect tool.
-- Replayed history that cannot be inverted.
+- Replayed gateway-rendered items in a request that does not emulate a
+  hosted sandbox tool: one without the declaration, or one whose container
+  reference the gateway did not issue.
+- Replayed history that cannot be inverted (see
+  [Reversible rendering](#reversible-rendering)).
 
-Unknown, foreign-scope and wrong-protocol container ids are not refused
-before dispatch. Every sandbox call on one fails with the same not-found
-error.
+Unknown, foreign-scope, wrong-protocol and destroyed gateway container ids
+are refused before routing with `404 not_found`, after the 400 refusals (see
+[Container identity](#container-identity)).
 
 ## Sandbox drivers
 

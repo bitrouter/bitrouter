@@ -12,16 +12,20 @@
 //! request's hosted tool, and [`toolset`] gives each upstream target its
 //! dialect of the tools inside the server tool loop. It runs each call
 //! (`calls`) in a container leased from [`registry`] and shapes the result
-//! for the upstream (`results`).
+//! for the upstream (`results`). A Messages client sees each call as hosted
+//! blocks with self-contained ids (`rendering`), and its replayed history is
+//! turned back into upstream calls and results (`history`).
 
 mod calls;
 pub mod docker;
 pub mod driver;
 pub mod edit;
 pub mod exec;
+mod history;
 pub mod output;
 pub mod patch;
 pub mod registry;
+mod rendering;
 mod results;
 pub mod selection;
 mod session;
