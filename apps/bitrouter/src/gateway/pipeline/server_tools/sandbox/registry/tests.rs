@@ -270,9 +270,43 @@ async fn the_last_release_suspends_and_restarts_the_idle_clock() -> TestResult {
 }
 
 #[tokio::test]
-async fn a_failed_suspend_keeps_the_container_running_with_a_fresh_clock() -> TestResult {
+async fn a_container_that_cannot_be_suspended_is_archived_and_resumed_from_its_files() -> TestResult
+{
     let (registry, driver) = registry().await?;
     driver.fail_suspend();
+    let lease = create(&registry, ClientProtocol::Messages).await?;
+    let id = lease.id().to_owned();
+    lease.release(T0 + 10).await?;
+    let record = stored(&registry, &id).await?;
+    assert_eq!(record.state, "archived");
+    assert_eq!(record.running_secs, 10);
+    assert_eq!(record.expires_at, T0 + 10 + MESSAGES_TTL);
+
+    let lease = registry
+        .acquire(&id, &alice(), ClientProtocol::Messages, T0 + 40)
+        .await?;
+    let record = stored(&registry, &id).await?;
+    assert_eq!(record.state, "running");
+    assert_eq!(record.archived_secs, 30);
+    assert_eq!(
+        driver.calls(),
+        [
+            "create fake-0",
+            "suspend fake-0",
+            "archive fake-0",
+            "resume fake-0 Archived"
+        ]
+    );
+    lease.release(T0 + 50).await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_container_that_can_be_neither_suspended_nor_archived_keeps_running_with_a_fresh_clock()
+-> TestResult {
+    let (registry, driver) = registry().await?;
+    driver.fail_suspend();
+    driver.fail_archive();
     let lease = create(&registry, ClientProtocol::Messages).await?;
     let id = lease.id().to_owned();
     lease.release(T0 + 10).await?;
@@ -339,5 +373,24 @@ async fn recovery_suspends_containers_a_previous_process_left_running() -> TestR
     assert_eq!(record.state, "suspended");
     assert_eq!(record.running_secs, 30);
     assert_eq!(driver.calls(), ["suspend fake-0"]);
+    Ok(())
+}
+
+#[tokio::test]
+async fn recovery_archives_containers_it_cannot_suspend() -> TestResult {
+    let db = database().await?;
+    let before = registry_over(db.clone(), Arc::new(FakeDriver::default()))?;
+    let lease = create(&before, ClientProtocol::Responses).await?;
+    let id = lease.id().to_owned();
+    std::mem::forget(lease);
+
+    let driver = Arc::new(FakeDriver::default());
+    driver.fail_suspend();
+    let after = registry_over(db, driver.clone())?;
+    after.recover(T0 + 30).await?;
+    let record = stored(&after, &id).await?;
+    assert_eq!(record.state, "archived");
+    assert_eq!(record.running_secs, 30);
+    assert_eq!(driver.calls(), ["suspend fake-0", "archive fake-0"]);
     Ok(())
 }

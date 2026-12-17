@@ -112,17 +112,33 @@ pub(super) fn container_not_found(id: &str) -> BitrouterError {
 /// Refuse replayed gateway-rendered items that cannot reach the upstream:
 /// in a request that does not emulate the hosted tool, or in history that
 /// cannot be inverted.
-fn check_history(prompt: &Prompt, emulated: bool) -> Result<()> {
+fn check_history(prompt: &Prompt, plan: Option<&SandboxPlan>) -> Result<()> {
     if !history::replays_rendered(prompt) {
         return Ok(());
     }
-    if !emulated {
+    let Some(plan) = plan else {
         return refused(
             "the history replays gateway-rendered sandbox items, but the request does not \
              declare the hosted sandbox tool with a gateway container",
         );
-    }
-    history::check(prompt)
+    };
+    history::check(prompt, plan.protocol)
+}
+
+/// The plan the hook stashed on `ctx`, if the request is emulated.
+fn stashed_plan(ctx: &PipelineContext) -> Option<SandboxPlan> {
+    ctx.metadata()
+        .get(sandbox_plan_plugin_id())
+        .and_then(|value| serde_json::from_value(value.clone()).ok())
+}
+
+/// Whether `id` has the shape of a gateway container id of either protocol.
+/// A reference of the other protocol's shape still pins emulation, and is
+/// then not found.
+fn gateway_id(id: &str) -> bool {
+    [ClientProtocol::Responses, ClientProtocol::Messages]
+        .into_iter()
+        .any(|protocol| protocol.is_gateway_id(id))
 }
 
 /// Selects the executor of in-scope hosted sandbox tools when a sandbox is
@@ -186,7 +202,7 @@ impl SandboxSelectionHook {
                 container.and_then(|container| container.as_str().or(container["id"].as_str()))
             }
         };
-        if reference.is_some_and(|id| !protocol.is_gateway_id(id)) {
+        if reference.is_some_and(|id| !gateway_id(id)) {
             return Ok(None);
         }
         self.refuse(prompt, environment, container)?;
@@ -255,6 +271,14 @@ impl SandboxSelectionHook {
         {
             return refused("`multi_agent` is not supported");
         }
+        // The tool loop sends each upstream turn with the whole history so
+        // far, which a stored conversation would append again.
+        if responses("conversation").is_some_and(|value| !value.is_null()) {
+            return refused(
+                "`conversation` is not supported; replay the history or use \
+                 `previous_response_id`",
+            );
+        }
         if prompt.tools.iter().any(programmatic) {
             return refused("programmatic tool calling is not supported");
         }
@@ -299,15 +323,14 @@ impl PreRequestHook for SandboxSelectionHook {
     async fn revalidate_context(&self, ctx: &PipelineContext) -> Result<HookDecision> {
         // History removal changes neither the declarations nor the parameters
         // the plan depends on, but the remaining history must still invert.
-        let emulated = ctx.metadata().contains_key(sandbox_plan_plugin_id());
-        check_history(ctx.require_generation_prompt()?, emulated)?;
+        check_history(ctx.require_generation_prompt()?, stashed_plan(ctx).as_ref())?;
         Ok(HookDecision::Allow)
     }
 
     async fn check(&self, ctx: &mut PipelineContext) -> Result<HookDecision> {
         let prompt = ctx.require_generation_prompt()?;
         let plan = self.select(prompt)?;
-        check_history(prompt, plan.is_some())?;
+        check_history(prompt, plan.as_ref())?;
         if let Some(plan) = plan {
             self.check_reference(&plan, ctx.caller()).await?;
             let value = serde_json::to_value(&plan).map_err(BitrouterError::internal)?;

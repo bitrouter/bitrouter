@@ -101,6 +101,16 @@ client function tools, approvals and memory.
 A `store: false` request stores no conversation content. The container record
 is metadata, not content.
 
+A Responses client may continue with `previous_response_id` instead of
+replaying its history. The gateway keeps no transcript for it: as for any
+Responses call, the continuation registry maps the gateway's response id to
+the native response id of the final upstream round, and only a Responses
+target publishes one. Each loop turn sends the whole history so far, so that
+upstream response holds the complete upstream-side transcript in the
+target's own dialect. The continuation pins that exact target, so the
+dialect cannot change. `conversation` is refused (see [Refusals](#refusals)):
+a stored conversation would append each turn's resent history again.
+
 ## Executor selection
 
 For each request that declares an in-scope hosted tool, the gateway decides
@@ -167,9 +177,9 @@ instead of failing over to a different executor.
   request's first sandbox call runs. A request that never calls a sandbox
   tool creates no container.
 - Each sandbox call leases its container while it runs. When the last lease
-  ends, suspend the container (archive it if the driver cannot suspend). A
-  container is therefore suspended between the calls of one request too,
-  while the upstream model or the harness is working.
+  ends, suspend the container, or archive it if the driver cannot suspend
+  it. A container is therefore suspended between the calls of one request
+  too, while the upstream model or the harness is working.
 - A call on a dormant container resumes it first. Concurrent calls share one
   resume.
 - Destroy after an idle TTL that is refreshed on each use. Defaults follow the
@@ -200,19 +210,20 @@ A sandbox call holds a lease on its container while it runs; concurrent calls
 share the lease count. The first call of a request with a minted id creates
 the container and its record under the registry lock, so concurrent calls
 create one container. A client-referenced id is only looked up. Releasing the
-last lease suspends the container and restarts its idle clock; if the
-suspend fails, the container stays running with the restarted clock. A
-destroyed container keeps its record, as a tombstone with its accumulated
-seconds, for 30 days.
+last lease suspends the container and restarts its idle clock. If the
+suspend fails, the registry ends the persistent session and archives the
+container; if that fails too, the container stays running with the
+restarted clock. A destroyed container keeps its record, as a tombstone
+with its accumulated seconds, for 30 days.
 
 A background reaper runs every minute. It destroys containers whose idle time
 ran out and that no request leases, and deletes expired tombstones. Destroying
 a container that is already gone counts as success. At startup the registry
-suspends containers a previous process left running, since no request can be
-using them. The reaper is owned by the assembled application and stopped in
-its shared shutdown path, so custom hosts stop it too; containers stay
-suspended for the next process. Configuration rejects a sandbox when tenancy
-is enabled.
+suspends, or else archives, containers a previous process left running,
+since no request can be using them. The reaper is owned by the assembled
+application and stopped in its shared shutdown path, so custom hosts stop it
+too; containers stay suspended for the next process. Configuration rejects a
+sandbox when tenancy is enabled.
 
 ## Request flow
 
@@ -278,8 +289,9 @@ paths alike:
    refuses, so a chain that excludes every target ends in the same 400. The
    compatibility flags tell a vendor's own model from a compatible third-party
    API on the same protocol (see [Upstream dialects](#upstream-dialects)).
-7. **Limits and concurrency.** The tool context carries the client protocol
-   and the request id. A toolset can set its own call timeout and round
+7. **Limits and concurrency.** The tool context carries the client protocol,
+   which selects the rendering, and the request id, from which rendered
+   Responses item ids derive. A toolset can set its own call timeout and round
    budget; the loop's 30 s and 120 s would kill sandbox commands. The calls
    of one turn run concurrently, and results keep call order. A toolset can
    mark a call exclusive: it runs after every earlier call of the turn has
@@ -500,12 +512,32 @@ Rendered items follow the vendor's hosted shapes exactly, as measured.
 
 ### Responses clients
 
-| Upstream call | Client sees |
-| --- | --- |
-| GPT `shell_call` (local) | The same `shell_call` with `environment: {"type":"container_reference","container_id":…}`, then its `shell_call_output` |
-| GPT `apply_patch_call` | A `shell_call` whose single command is `apply_patch <<'EOF'`…`EOF` containing the V4A patch, then a `shell_call_output` with the apply result as stdout and exit 0 (success) or 1 (failure) |
-| Claude `bash` | `shell_call` with `commands: [command]`. Its result is rendered as `stdout`, `stderr` and `outcome` |
-| Claude `text_editor`, generic edit tool | `shell_call` running `str_replace_based_edit_tool <<'EOF'`…`EOF` with the canonical JSON input |
+Each upstream call becomes one provider-executed `shell_call` with
+`status: completed` and `environment:
+{"type":"container_reference","container_id":…}` naming the request's
+container, then one `shell_call_output` with `status: completed` and one
+`{stdout, stderr, outcome}` for each of the call's commands. `outcome` is
+`{"type":"exit","exit_code":N}` or `{"type":"timeout"}`. The action always
+carries `commands`, `timeout_ms` and `max_output_length`, the limits as null
+unless the upstream call set them.
+
+| Upstream call | `shell_call` commands | `shell_call_output` |
+| --- | --- | --- |
+| GPT `shell_call` (local) or function `shell` | The same commands, `timeout_ms` and `max_output_length` | One entry per command, and the call's `max_output_length` when it set one |
+| GPT `apply_patch_call` or function `apply_patch` | `apply_patch <<'EOF'`, the V4A patch and `EOF` | The patch's stdout and stderr, exit 0 (success) or 1 (failure) |
+| Native or function `bash` | `[command]`; a `restart` runs the restart marker (see [Messages clients](#messages-clients)) | The command's outcome; a restart prints nothing and exits 0 |
+| Native or function `str_replace_based_edit_tool` | `str_replace_based_edit_tool <<'EOF'`, the input as compact JSON in its original key order, and `EOF` | The editor text (see [Upstream results](#upstream-results)) on stdout with exit 0, or the failure's message on stderr with exit 1 |
+
+A call the loop could not run shows one entry that exited 1, with the
+reason, a new line and `[not run]` on stderr, whatever its command count.
+The last line tells it apart from a command that exited 1 with the same
+stderr, which the upstream saw as a different result; a command that really
+exits 1 with no stdout and that last stderr line reads back as a call that
+did not run. A call whose input the rendering cannot show shows an empty
+command, as for Messages clients.
+
+The calls of a round come first, then their outputs. Responses has no
+response-level container field, so the response itself names no container.
 
 The gateway never emits a hosted `apply_patch_call`. Both Agents SDKs fail on
 one: without a client `ApplyPatchTool` the run raises `ModelBehaviorError`,
@@ -515,6 +547,16 @@ and with one the SDK applies the patch locally a second time (see
 A finished response never contains a `shell_call_output` with status
 `in_progress`. The JS Agents SDK treats one as pending and sends another
 request.
+
+Item ids carry the gateway marker after OpenAI's prefix: `sh_br` for a
+`shell_call` and `sho_br` for its output, then 32 hex digits of a SHA-256
+digest of the request id and the rendered call id. They are unique within a
+response whenever the call ids are, which pairing a call with its output
+needs anyway, and across responses because request ids are. The inverse
+never reads them.
+
+Rendering keys on the client's protocol: a request that does not come from a
+client of its hosted tool's protocol keeps the default router items.
 
 ### Messages clients
 
@@ -550,6 +592,11 @@ The heredoc form is lossless and matches the Responses rendering.
 
 - A call is emitted when its upstream call completes. Its result is emitted
   whole, like the vendor does for hosted results.
+- A Responses stream emits each `shell_call` and `shell_call_output` as one
+  `response.output_item.added`, whose copy of the item has `status:
+  in_progress` as the vendor's stream opens items, and one
+  `response.output_item.done` with the finished item. The terminal
+  `response.completed` lists the finished items; none is `in_progress`.
 - While a command runs, the gateway's existing SSE comment keepalive keeps
   the stream open for both protocols.
 - A Messages response carries the container as `{id, expires_at}`, with
@@ -567,18 +614,22 @@ encrypted reasoning all break. The gateway does this without storing
 transcripts. Rendering is a pure, versioned function, and every rendered item
 can be mapped back:
 
-- **Call ids** are self-contained. A Messages call id is `srvtoolu_br1_`
-  followed by compact JSON, base64url-encoded without padding. `br1` is the
-  rendering version. The JSON carries everything the inverse needs that the
-  client does not see:
+- **Call ids** are self-contained. A rendered call id is the vendor's call id
+  shape with the gateway marker, then compact JSON, base64url-encoded without
+  padding: `srvtoolu_br1_` for a Messages `server_tool_use` and `call_br1_`
+  for a Responses `shell_call`'s `call_id`. `br1` is the rendering version,
+  shared by both protocols. Neither prefix collides with a vendor id:
+  Anthropic's continue `srvtoolu_01`, and OpenAI's have no `_` after
+  `call_`. An id rendered for one protocol does not decode for the other. The
+  JSON carries everything the inverse needs that the client does not see:
 
   | Field | Carries | Present |
   | --- | --- | --- |
   | `c` | The upstream call id | Always |
   | `k` | The upstream dialect: `native_shell`, `function_shell`, `native_apply_patch`, `function_apply_patch`, `bash` (native or function) or `editor` | Always |
-  | `i`, `n` | The command index and count | For a `shell` call with several commands |
+  | `i`, `n` | The command index and count | For a Messages rendering of a `shell` call with several commands; a Responses `shell_call` shows every command |
   | `a` | The raw arguments | When the rendering cannot show the input: a restart, or an input the call could not run with |
-  | `x` | The input with each shown value replaced by `null` in place | When the shown values alone, in their usual order, do not rebuild the input, such as a `shell` call's `timeout_ms` and `max_output_length` |
+  | `x` | The input with each shown value it has replaced by `null` in place | When the shown values alone, in their usual order, do not rebuild the input, such as a `shell` call's `timeout_ms` and `max_output_length` for a Messages client, or a limit a Responses client sees as null that the input left out |
   | `e` | The line ending a heredoc dropped from a function patch or a native diff | When it is not `\n` |
   | `m` | The upstream call's provider metadata, such as a native `shell_call`'s `status` and `environment` or a thought signature, without the OpenAI item `id` | When not empty |
 
@@ -589,15 +640,22 @@ can be mapped back:
 - **Tool results** the upstream saw are produced by the fixed formatter of
   [Upstream results](#upstream-results) from the values the client sees:
   stdout, stderr and the exit status, a timeout (`return_code` 124 with the
-  `[timed out]` stderr line), a patch's result, an editor outcome, or a
-  failure's message. A command that really exits 124 with that last stderr
-  line reads back as a timeout.
+  `[timed out]` stderr line for a Messages client, the `timeout` outcome for
+  a Responses client), a patch's result, an editor outcome or its text, or a
+  failure's message (an `unavailable` error, or the `[not run]` stderr line).
+  A Messages command that really exits 124 with that last stderr line reads
+  back as a timeout.
 - **Turn structure.** Messages collapses the upstream's alternating
   assistant and tool turns into one assistant message. The inverse splits it
   after each run of rendered result blocks: the blocks before the run, with
   each upstream call in place of its first rendered call, form the assistant
   turn, and the results form the tool turn. Every rendered call needs its
-  result in the same run.
+  result in the same run. A Responses client replays each item as an input
+  item of its own instead. The inverse joins each run of assistant items
+  that holds rendered calls, such as reasoning, text and the calls, into one
+  assistant turn, and the run of tool items right after it into its tool
+  turn: the upstream results in call order, then any other tool item. Every
+  rendered call needs its output in that run.
 - **Thinking and reasoning** blocks pass through untouched. A `store: false`
   Responses client must request `reasoning.encrypted_content`, as with
   OpenAI directly.
@@ -617,9 +675,11 @@ printed its text or failed with its message. A `shell` call keeps its
 only to calls the upstream made in the current request.
 
 The gateway refuses, with 400, replayed history with an unknown rendering
-version, an id that does not decode, a rendered call without its result and
-any other history it cannot invert. It never guesses. Property tests check
-that inverting a rendering returns the original for every upstream dialect.
+version, an id that does not decode, an item rendered for the other client
+protocol, a rendered call without its result and any other history it
+cannot invert. It never guesses. Property tests check that inverting a
+rendering returns the original for every upstream dialect and both client
+protocols, and that both protocols convert a call alike.
 
 ## Refusals
 
@@ -633,8 +693,10 @@ Refused with 400 before dispatch:
   `network: open`, unless `allow_network_mismatch` is set (see
   [Network](#network)).
 - `container_upload` blocks, and file inputs addressed to the container.
-- `code_interpreter`; `background: true` or `multi_agent` with an emulated
-  tool; programmatic tool calling against an emulated tool.
+- `code_interpreter`; `background: true`, `multi_agent` or `conversation`
+  with an emulated tool; programmatic tool calling against an emulated tool.
+  A `previous_response_id` is not refused (see
+  [State ownership](#state-ownership)).
 - A client tool whose name collides with an injected dialect tool.
 - Replayed gateway-rendered items in a request that does not emulate a
   hosted sandbox tool: one without the declaration, or one whose container
@@ -644,7 +706,10 @@ Refused with 400 before dispatch:
 
 Unknown, foreign-scope, wrong-protocol and destroyed gateway container ids
 are refused before routing with `404 not_found`, after the 400 refusals (see
-[Container identity](#container-identity)).
+[Container identity](#container-identity)). A gateway id of the other
+protocol's shape, such as `container_br…` in a Responses
+`container_reference`, is such a reference rather than a vendor id to
+delegate.
 
 ## Sandbox drivers
 

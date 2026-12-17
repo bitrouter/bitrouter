@@ -26,6 +26,7 @@ use super::exec::{ExecRequest, ExecStatus, Sandbox};
 use crate::config::server_tools::sandbox::{SandboxDriverSettings, SandboxSettings};
 use crate::continuation::ContinuationKeySource;
 use crate::gateway::caller::CallerContext;
+use bitrouter_ai::types::ApiProtocol;
 
 /// HMAC domain of container owners.
 const OWNER_DOMAIN: &[u8] = b"bitrouter.sandbox.owner.v1";
@@ -106,6 +107,14 @@ impl ClientProtocol {
             self.id_prefix(),
             hex::encode(rand::random::<[u8; 16]>())
         )
+    }
+
+    /// The API protocol a client of this protocol speaks.
+    pub(crate) fn api_protocol(self) -> ApiProtocol {
+        match self {
+            Self::Responses => ApiProtocol::Responses,
+            Self::Messages => ApiProtocol::Messages,
+        }
     }
 
     /// The working directory of the vendor's hosted tool, where relative
@@ -361,9 +370,8 @@ impl ContainerRegistry {
         Ok(self.lease(live, record.id, handle))
     }
 
-    /// End one lease. The last lease suspends the container and restarts its
-    /// idle clock. A failed suspend leaves the container running until the
-    /// reaper destroys it.
+    /// End one lease. The last lease puts the container to rest (see
+    /// [`Self::rest`]) and restarts its idle clock.
     async fn release(&self, id: &str, now: i64) -> Result<(), RegistryError> {
         let mut live = self.live.lock().await;
         let Some(entry) = live.get_mut(id) else {
@@ -373,6 +381,7 @@ impl ContainerRegistry {
         if entry.leases > 0 {
             return Ok(());
         }
+        let sandbox = entry.sandbox.clone();
         let record = entity::Entity::find_by_id(id.to_owned())
             .one(&self.db)
             .await?
@@ -380,18 +389,41 @@ impl ContainerRegistry {
         if State::parse(&record.state)? != State::Running {
             return Ok(());
         }
-        let next = match self
-            .driver
-            .suspend(&SandboxHandle::new(record.handle.clone()))
-            .await
+        let next = self
+            .rest(&SandboxHandle::new(record.handle.clone()), Some(&sandbox))
+            .await;
+        self.transition(&record, next, now, true).await
+    }
+
+    /// Put an idle container to rest: suspend it, or archive it when the
+    /// driver cannot suspend it. An archive loses the persistent session, so
+    /// the live `sandbox`, if any, ends it first and its next command starts a
+    /// new one. The state the container is left in: still running when it
+    /// can be neither suspended nor archived, until the reaper destroys it.
+    async fn rest(&self, handle: &SandboxHandle, sandbox: Option<&Sandbox>) -> State {
+        let suspend = match self.driver.suspend(handle).await {
+            Ok(()) => return State::Suspended,
+            Err(error) => error,
+        };
+        if let Some(sandbox) = sandbox
+            && let Err(error) = sandbox.restart_session().await
         {
-            Ok(()) => State::Suspended,
-            Err(error) => {
-                tracing::warn!(%error, "failed to suspend an idle sandbox container");
+            tracing::warn!(%error, "failed to end the session of a sandbox container to archive");
+        }
+        match self.driver.archive(handle).await {
+            Ok(()) => {
+                tracing::warn!(%suspend, "archived a sandbox container that could not be suspended");
+                State::Archived
+            }
+            Err(archive) => {
+                tracing::warn!(
+                    %suspend,
+                    %archive,
+                    "failed to suspend or archive an idle sandbox container"
+                );
                 State::Running
             }
-        };
-        self.transition(&record, next, now, true).await
+        }
     }
 
     /// Destroy containers whose idle time ran out and that no request uses,
@@ -427,8 +459,8 @@ impl ContainerRegistry {
         Ok(())
     }
 
-    /// After a restart no request uses any container: suspend the ones left
-    /// running, then sweep.
+    /// After a restart no request uses any container: put the ones left
+    /// running to rest (see [`Self::rest`]), then sweep.
     pub async fn recover(&self, now: i64) -> Result<(), RegistryError> {
         {
             let _live = self.live.lock().await;
@@ -437,18 +469,11 @@ impl ContainerRegistry {
                 .all(&self.db)
                 .await?;
             for record in running {
-                match self
-                    .driver
-                    .suspend(&SandboxHandle::new(record.handle.clone()))
-                    .await
-                {
-                    Ok(()) => {
-                        self.transition(&record, State::Suspended, now, false)
-                            .await?;
-                    }
-                    Err(error) => {
-                        tracing::warn!(%error, "failed to suspend a sandbox container after restart");
-                    }
+                let next = self
+                    .rest(&SandboxHandle::new(record.handle.clone()), None)
+                    .await;
+                if next != State::Running {
+                    self.transition(&record, next, now, false).await?;
                 }
             }
         }
@@ -582,12 +607,15 @@ pub struct Lease {
     released: bool,
 }
 
+#[cfg(test)]
 impl Lease {
     /// The gateway container id the client sees.
     pub fn id(&self) -> &str {
         &self.id
     }
+}
 
+impl Lease {
     /// The sandbox to run commands in.
     pub fn sandbox(&self) -> &Arc<Sandbox> {
         &self.sandbox

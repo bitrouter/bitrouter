@@ -15,6 +15,7 @@ pub(super) struct FakeDriver {
     calls: Mutex<Vec<String>>,
     created: AtomicUsize,
     failing_suspend: AtomicBool,
+    failing_archive: AtomicBool,
 }
 
 impl FakeDriver {
@@ -29,6 +30,11 @@ impl FakeDriver {
     /// Make every later `suspend` fail.
     pub(super) fn fail_suspend(&self) {
         self.failing_suspend.store(true, Ordering::SeqCst);
+    }
+
+    /// Make every later `archive` fail.
+    pub(super) fn fail_archive(&self) {
+        self.failing_archive.store(true, Ordering::SeqCst);
     }
 
     fn record(&self, call: String) {
@@ -80,6 +86,9 @@ impl SandboxDriver for FakeDriver {
 
     async fn archive(&self, sandbox: &SandboxHandle) -> Result<()> {
         self.record(format!("archive {}", sandbox.as_str()));
+        if self.failing_archive.load(Ordering::SeqCst) {
+            return Err(SandboxError::Unavailable("archive failed".into()));
+        }
         Ok(())
     }
 

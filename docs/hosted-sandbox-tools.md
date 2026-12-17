@@ -1,0 +1,154 @@
+# Hosted sandbox tools
+
+OpenAI's Responses `shell` tool with a container environment and Anthropic's
+Messages `code_execution` tool run commands in a container the vendor hosts.
+With a sandbox configured, BitRouter runs these tools in a sandbox you bring
+instead. Clients keep sending the hosted tool and see hosted items, but any
+routed model can serve the request: BitRouter gives the model ordinary client
+tools, runs each call in your sandbox and loops until the model answers.
+
+This feature is new. Its
+[specification](../specs/behavior/gateway/hosted-sandbox-tools.md) stays
+marked proposed until it has been verified against real client SDKs.
+
+## What clients see
+
+| Client | Declares | Sees |
+| --- | --- | --- |
+| Responses | `{"type": "shell", "environment": {"type": "container_auto"}}`, or `container_reference` with a container id | `shell_call` items naming the container, each followed by a completed `shell_call_output` |
+| Messages | `{"type": "code_execution_20260120", "name": "code_execution"}` or a later version | `bash_code_execution` and `text_editor_code_execution` blocks, and `container` with `expires_at` in the response |
+
+Gateway container ids look like the vendor's with a marker: `cntr_br…` for
+Responses and `container_br…` for Messages. Reuse the id to keep working in
+the same container, as with the vendor. A file edit or patch the model makes
+shows as a command, such as `apply_patch <<'EOF'` with the patch, so the
+client never has to apply anything itself.
+
+Clients can replay the response as history. BitRouter turns the replayed
+items back into what the model originally produced, so a later turn may be
+served by the same model or another one. Responses clients may also continue
+with `previous_response_id`; the next turn then stays on the model that
+served the last one.
+
+Without a sandbox configured, BitRouter forwards these tools to targets of
+the same protocol, as before.
+
+## Configure a Docker sandbox
+
+```yaml
+server_tools:
+  sandbox:
+    driver:
+      kind: docker            # the only driver so far
+      image: debian:bookworm-slim
+      cli: docker             # or podman
+      run_args: [--network, none, --memory, 2g, --user, "1000:1000"]
+    network: none             # required: none | open, the sandbox's real egress
+    allow_network_mismatch: false
+    responses_idle_ttl_secs: 1200
+    messages_idle_ttl_secs: 3600
+    command_timeout_secs: 120
+    command_timeout_max_secs: 600
+    output_cap: 30000
+```
+
+| Field | Default | Meaning |
+| --- | --- | --- |
+| `driver.kind` | — | `docker`, any Docker-compatible command-line client. |
+| `driver.image` | — | The image containers start from. It needs `/bin/sh`, `setsid`, `head`, `tail`, `wc`, `cat`, `mkdir` and `dirname`; Debian, Ubuntu and Alpine base images have them. |
+| `driver.cli` | `docker` | The client to run, such as `podman`. |
+| `driver.run_args` | none | Your `docker run` options: user, resources, network and isolation. They pass through unchanged; `--entrypoint`, `--rm` and `--name` are reserved. |
+| `network` | — | The egress your `run_args` give the sandbox. Required. |
+| `allow_network_mismatch` | `false` | Serve requests that expect no network on an `open` sandbox anyway. |
+| `responses_idle_ttl_secs` | `1200` | Idle seconds before a Responses container is destroyed. |
+| `messages_idle_ttl_secs` | `3600` | Idle seconds before a Messages container is destroyed. |
+| `command_timeout_secs` | `120` | A command's timeout when the model sets none. |
+| `command_timeout_max_secs` | `600` | The longest timeout a model may set. |
+| `output_cap` | `30000` | Characters kept of each output stream when the model sets no limit. Longer output keeps its first and last halves; the whole output stays in the sandbox under `/tmp/.bitrouter/out`. |
+
+The image, user, resources, isolation and egress are yours to choose.
+BitRouter adds no privileges, devices or mounts. Whether commands run as
+root, for example, is your decision. `network` must state the egress you
+actually configured: both vendors' hosted containers have no network, so on
+an `open` sandbox BitRouter refuses these requests unless you set
+`allow_network_mismatch: true`.
+
+`server_tools` changes need a restart; `bitrouter reload` does not apply
+them. Container records live in the gateway database.
+
+A sandbox is for a single-owner deployment. Configuration with a sandbox is
+rejected when `tenancy.enabled` is true; a tenant that wants hosted sandbox
+tools runs its own BitRouter in front of the tenant service.
+
+## Choose the tools each model gets
+
+Each model receives the tools it was trained on. Two per-model compatibility
+flags declare the native ones:
+
+- `responses.client_shell`: a Responses model with OpenAI's native `shell`
+  (local environment) and `apply_patch`, such as GPT models on OpenAI.
+- `messages.client_bash_editor`: a Messages model with Anthropic's native
+  `bash_20250124` and `text_editor_20250728`, such as Claude models on
+  Anthropic.
+
+Every other model receives function tools with the same input shapes: a
+`shell` function on Responses targets, and `bash` and
+`str_replace_based_edit_tool` functions elsewhere. The published registry
+does not set these flags yet, so catalog models get the function tools. Set
+a flag on a model you configure yourself, and only where that model really
+implements the native tool:
+
+```yaml
+providers:
+  openai:
+    models:
+      - id: gpt-5.4-mini
+        compatibility:
+          responses:
+            client_shell: true
+```
+
+A request's later turns stay on models with the same tools as its earlier
+ones, so its history remains valid.
+
+## Container lifecycle
+
+- A new container is created by the request's first sandbox call. A request
+  that never calls one creates none.
+- Between calls, including while the model is thinking, the container is
+  suspended (`docker pause`): processes are frozen and keep their memory. If
+  it cannot be suspended, it is archived (`docker stop`), which keeps files
+  but ends processes.
+- Each use restarts the idle clock. A reaper destroys containers idle for
+  their TTL, and keeps a record of each destroyed container for 30 days.
+  Messages responses report the expiry as `container.expires_at`.
+- At startup BitRouter suspends containers a previous run left running.
+
+A container belongs to the user that created it, and to one client protocol.
+Every key of that user can reach it. Any other user, the other protocol or a
+destroyed container gets `404 not_found`.
+
+With `server.skip_auth: true`, every request is the same local caller, so all
+callers share one owner: anyone who knows a container id can use it. Ids are
+unguessable, but this is not isolation. Turn `skip_auth` off when callers must
+not reach each other's containers.
+
+## Refusals
+
+Requests with an emulated tool are refused with `400` before any model runs
+when they use:
+
+- an allowlist `network_policy`, `domain_secrets`, `skills`, `file_ids` or
+  `memory_limit` on the shell environment, or container `skills`;
+- a request that expects no network on a `network: open` sandbox, unless
+  `allow_network_mismatch` is set;
+- `container_upload` blocks or files addressed to the container;
+- `code_interpreter`, `background: true`, `multi_agent` or `conversation`,
+  or programmatic tool calling;
+- a client tool named `shell`, `apply_patch`, `bash` or
+  `str_replace_based_edit_tool`;
+- replayed sandbox items without the hosted tool declared with a gateway
+  container, or history that has been changed so it cannot be turned back
+  into what the model produced.
+
+Use the full history or `previous_response_id` instead of `conversation`.

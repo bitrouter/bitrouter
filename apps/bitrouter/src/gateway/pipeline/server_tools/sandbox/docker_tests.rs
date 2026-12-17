@@ -959,6 +959,84 @@ fn claude_target() -> crate::gateway::pipeline::types::RoutingTarget {
     }
 }
 
+/// A pipeline request from a client of `protocol`, as the HTTP server stamps
+/// it.
+fn client_request(
+    protocol: bitrouter_ai::types::ApiProtocol,
+    caller: crate::gateway::caller::CallerContext,
+    prompt: bitrouter_ai::types::Prompt,
+) -> crate::gateway::pipeline::types::PipelineRequest {
+    let mut request =
+        crate::gateway::pipeline::types::PipelineRequest::new("test-model", caller, prompt);
+    request.inbound_protocol = Some(protocol);
+    request
+}
+
+/// A GPT model with the native `shell` and `apply_patch` tools.
+fn gpt_target() -> crate::gateway::pipeline::types::RoutingTarget {
+    use bitrouter_ai::types::{ApiProtocol, ModelCompatibility, ResponsesCompatibility};
+
+    let mut target = claude_target();
+    target.provider_name = "openai".to_owned();
+    target.service_id = "gpt-5.4-mini".to_owned();
+    target.api_protocol = ApiProtocol::Responses;
+    target.compatibility = ModelCompatibility {
+        responses: ResponsesCompatibility {
+            client_shell: true,
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    target
+}
+
+/// A pipeline that emulates hosted sandbox tools in the containers of
+/// `hosted`, with `target` as its only model, answering from `script`. The
+/// recording upstream keeps the prompt of each turn.
+fn emulating(
+    hosted: &Hosted,
+    target: crate::gateway::pipeline::types::RoutingTarget,
+    script: Vec<crate::gateway::pipeline::executor::MockResponse>,
+) -> Result<
+    (
+        Arc<crate::gateway::pipeline::execution::Pipeline>,
+        Arc<RecordingUpstream>,
+    ),
+    Box<dyn std::error::Error>,
+> {
+    use crate::gateway::pipeline::builder::PipelineBuilder;
+    use crate::gateway::pipeline::executor::MockExecutor;
+    use crate::gateway::pipeline::routing::StaticRoutingTable;
+    use crate::gateway::pipeline::server_tools::approval::AllowAll;
+    use crate::gateway::pipeline::server_tools::config::ServerToolLoopConfig;
+    use crate::gateway::pipeline::server_tools::loop_controller::ServerToolLoop;
+    use crate::gateway::pipeline::server_tools::toolset::ToolsetRegistry;
+
+    let upstream = Arc::new(RecordingUpstream {
+        script: MockExecutor::new(script),
+        prompts: std::sync::Mutex::new(Vec::new()),
+    });
+    let routes = Arc::new(StaticRoutingTable::new());
+    routes.insert("test-model", vec![target]);
+    let mut builder = PipelineBuilder::new();
+    builder
+        .routing_table(routes)
+        .executor(upstream.clone())
+        .pre_resolution_hook(super::selection::SandboxSelectionHook::new(
+            &hosted.settings,
+            hosted.registry.clone(),
+        ))
+        .server_tool_loop(Arc::new(ServerToolLoop::new(
+            ToolsetRegistry::new(vec![Arc::new(super::toolset::SandboxToolset::new(
+                hosted.registry.clone(),
+                &hosted.settings,
+            ))]),
+            ServerToolLoopConfig::default(),
+            Arc::new(AllowAll),
+        )));
+    Ok((Arc::new(builder.build()?), upstream))
+}
+
 /// A Messages client declares `code_execution` through the real pipeline,
 /// over a scripted Claude upstream with the native `bash` tool. The client
 /// sees the hosted blocks and its container; replaying that response reaches
@@ -975,12 +1053,11 @@ async fn a_messages_client_sees_hosted_blocks_and_replays_them_unchanged() -> Te
     use crate::gateway::pipeline::server_tools::config::ServerToolLoopConfig;
     use crate::gateway::pipeline::server_tools::loop_controller::ServerToolLoop;
     use crate::gateway::pipeline::server_tools::toolset::ToolsetRegistry;
-    use crate::gateway::pipeline::types::PipelineRequest;
     use bitrouter_ai::conversion::protocol::messages::MessagesAdapter;
     use bitrouter_ai::conversion::protocol::{InboundAdapter, OutboundAdapter};
     use bitrouter_ai::conversion::stream::SseFrame;
     use bitrouter_ai::types::{
-        FinishReason, ProviderMetadata, StreamPart, ToolCallBoundary, Usage,
+        ApiProtocol, FinishReason, ProviderMetadata, StreamPart, ToolCallBoundary, Usage,
     };
     use futures::StreamExt;
     use serde_json::{Value, json};
@@ -1090,8 +1167,8 @@ async fn a_messages_client_sees_hosted_blocks_and_replays_them_unchanged() -> Te
         "messages": [{"role": "user", "content": "Run it."}]
     }))?;
     let response = pipeline
-        .execute(PipelineRequest::new(
-            "test-model",
+        .execute(client_request(
+            ApiProtocol::Messages,
             alice.clone(),
             first.clone(),
         ))
@@ -1154,7 +1231,7 @@ async fn a_messages_client_sees_hosted_blocks_and_replays_them_unchanged() -> Te
         ]
     }))?;
     let reply = pipeline
-        .execute(PipelineRequest::new("test-model", alice.clone(), second))
+        .execute(client_request(ApiProtocol::Messages, alice.clone(), second))
         .await?;
     assert!(reply.result.generation().is_some());
     let prompts = upstream.prompts();
@@ -1195,7 +1272,7 @@ async fn a_messages_client_sees_hosted_blocks_and_replays_them_unchanged() -> Te
     }))?;
     streamed.stream = true;
     let mut stream = pipeline
-        .execute_stream(PipelineRequest::new("test-model", alice, streamed))
+        .execute_stream(client_request(ApiProtocol::Messages, alice, streamed))
         .await?;
     let mut encoder = MessagesAdapter.stream_encoder("msg_2", "test-model");
     let mut frames = Vec::new();
@@ -1226,5 +1303,513 @@ async fn a_messages_client_sees_hosted_blocks_and_replays_them_unchanged() -> Te
         .find(|event| event["type"] == "message_delta")
         .ok_or("no message_delta")?;
     assert_eq!(terminal["delta"]["container"]["id"], container);
+    Ok(())
+}
+
+/// The `data` of every event frame, parsed.
+fn sse_events(frames: &[bitrouter_ai::conversion::stream::SseFrame]) -> Vec<serde_json::Value> {
+    use bitrouter_ai::conversion::stream::SseFrame;
+
+    frames
+        .iter()
+        .filter_map(|frame| match frame {
+            SseFrame::Event { data, .. } => serde_json::from_str(data).ok(),
+            SseFrame::Comment(_) => None,
+        })
+        .collect()
+}
+
+/// A Responses client declares a container `shell` through the real
+/// pipeline, over a scripted GPT upstream with the native `shell` and
+/// `apply_patch` tools. The client sees one hosted `shell_call` and one
+/// completed `shell_call_output` for each upstream call, each naming its
+/// container; replaying the response reaches the upstream as its own native
+/// items; a stream carries the same whole items and none is in progress.
+#[tokio::test]
+#[ignore = "requires a Docker daemon"]
+async fn a_responses_client_sees_hosted_shell_items_and_replays_them_unchanged() -> TestResult {
+    use crate::gateway::caller::CallerContext;
+    use crate::gateway::pipeline::executor::MockResponse;
+    use bitrouter_ai::conversion::protocol::responses::ResponsesAdapter;
+    use bitrouter_ai::conversion::protocol::{InboundAdapter, OutboundAdapter, SseEvent};
+    use bitrouter_ai::types::{ApiProtocol, FinishReason, StreamPart, Usage};
+    use futures::StreamExt;
+    use serde_json::{Value, json};
+
+    let hosted = Hosted::start().await?;
+    let usage = json!({"input_tokens": 10, "output_tokens": 5, "total_tokens": 15});
+    let upstream_turn = |output: Value| {
+        ResponsesAdapter.parse_response(json!({
+            "id": "resp_up",
+            "status": "completed",
+            "output": output,
+            "usage": usage
+        }))
+    };
+    let message = |text: &str| {
+        json!({
+            "type": "message",
+            "id": "msg_up",
+            "role": "assistant",
+            "status": "completed",
+            "content": [{"type": "output_text", "text": text, "annotations": []}]
+        })
+    };
+    let shell_call = json!({
+        "type": "shell_call",
+        "id": "sh_up1",
+        "call_id": "call_sh1",
+        "status": "completed",
+        "action": {
+            "commands": ["pwd; echo hi", "echo oops >&2; exit 3"],
+            "timeout_ms": null,
+            "max_output_length": 4096
+        }
+    });
+    let patch_call = json!({
+        "type": "apply_patch_call",
+        "id": "apc_up1",
+        "call_id": "call_ap1",
+        "status": "completed",
+        "operation": {"type": "create_file", "path": "notes.txt", "diff": "+alpha\n"}
+    });
+    // The streamed turn calls `shell` once more, as OpenAI streams a local
+    // `shell_call`.
+    let streamed_call = |status: &str| {
+        json!({
+            "type": "shell_call",
+            "id": "sh_up2",
+            "call_id": "call_sh2",
+            "status": status,
+            "action": {"commands": ["cat notes.txt"], "timeout_ms": null, "max_output_length": null}
+        })
+    };
+    let mut decoder = ResponsesAdapter.stream_decoder();
+    let mut tool_turn = Vec::new();
+    for event in [
+        json!({"type": "response.created", "response": {"id": "resp_up2", "status": "in_progress"}}),
+        json!({"type": "response.output_item.added", "output_index": 0, "item": streamed_call("in_progress")}),
+        json!({"type": "response.output_item.done", "output_index": 0, "item": streamed_call("completed")}),
+        json!({"type": "response.completed", "response": {
+            "id": "resp_up2", "status": "completed", "output": [streamed_call("completed")], "usage": usage
+        }}),
+    ] {
+        tool_turn.extend(decoder.decode(&SseEvent {
+            event: event["type"].as_str().map(str::to_owned),
+            data: event.to_string(),
+        })?);
+    }
+    tool_turn.extend(decoder.finish()?);
+    let script = vec![
+        MockResponse::Generate(upstream_turn(json!([shell_call, patch_call]))?),
+        MockResponse::Generate(upstream_turn(json!([message("done")]))?),
+        MockResponse::Generate(upstream_turn(json!([message("bye")]))?),
+        MockResponse::Stream(tool_turn),
+        MockResponse::Stream(vec![
+            StreamPart::TextDelta {
+                text: "ok".to_owned(),
+            },
+            StreamPart::Usage {
+                usage: Usage {
+                    prompt_tokens: 10,
+                    completion_tokens: 5,
+                    ..Default::default()
+                },
+            },
+            StreamPart::Finish {
+                reason: FinishReason::Stop,
+            },
+        ]),
+    ];
+    let (pipeline, upstream) = emulating(&hosted, gpt_target(), script)?;
+    let alice = CallerContext::new("key-1", "alice");
+
+    // The first request: the upstream calls `shell` and `apply_patch` in one
+    // turn, then answers.
+    let first = ResponsesAdapter.parse_request(json!({
+        "model": "test-model",
+        "tools": [{"type": "shell", "environment": {"type": "container_auto"}}],
+        "input": [{"role": "user", "content": "Run it."}]
+    }))?;
+    let response = pipeline
+        .execute(client_request(
+            ApiProtocol::Responses,
+            alice.clone(),
+            first.clone(),
+        ))
+        .await?;
+    let generation = response
+        .result
+        .generation()
+        .ok_or("the response is not a generation")?;
+    let client = ResponsesAdapter.render_response(generation, &first, "gateway")?;
+    assert_eq!(client["status"], "completed");
+    let output = client["output"].as_array().ok_or("no output")?;
+    let [shell, patch, shell_output, patch_output, answered] = output.as_slice() else {
+        return Err(format!("unexpected output {output:?}").into());
+    };
+    let container = shell["environment"]["container_id"]
+        .as_str()
+        .ok_or("no container")?;
+    assert!(container.starts_with("cntr_br"), "{container}");
+    assert_eq!(hosted.record(container).await?.state, "suspended");
+    let environment = json!({"type": "container_reference", "container_id": container});
+    let (shell_id, patch_id) = (
+        shell["call_id"].as_str().ok_or("no call id")?,
+        patch["call_id"].as_str().ok_or("no call id")?,
+    );
+    assert!(shell_id.starts_with("call_br1_") && patch_id.starts_with("call_br1_"));
+    assert_eq!(
+        shell,
+        &json!({
+            "id": shell["id"],
+            "status": "completed",
+            "environment": environment,
+            "type": "shell_call",
+            "call_id": shell_id,
+            "action": {
+                "commands": ["pwd; echo hi", "echo oops >&2; exit 3"],
+                "timeout_ms": null,
+                "max_output_length": 4096
+            }
+        })
+    );
+    assert_eq!(
+        patch,
+        &json!({
+            "id": patch["id"],
+            "status": "completed",
+            "environment": environment,
+            "type": "shell_call",
+            "call_id": patch_id,
+            "action": {
+                "commands": ["apply_patch <<'EOF'\n*** Begin Patch\n*** Add File: notes.txt\n+alpha\n*** End Patch\nEOF"],
+                "timeout_ms": null,
+                "max_output_length": null
+            }
+        })
+    );
+    assert_eq!(
+        shell_output,
+        &json!({
+            "id": shell_output["id"],
+            "status": "completed",
+            "max_output_length": 4096,
+            "type": "shell_call_output",
+            "call_id": shell_id,
+            "output": [
+                {"stdout": "/mnt/data\nhi\n", "stderr": "", "outcome": {"type": "exit", "exit_code": 0}},
+                {"stdout": "", "stderr": "oops\n", "outcome": {"type": "exit", "exit_code": 3}}
+            ]
+        })
+    );
+    assert_eq!(
+        patch_output,
+        &json!({
+            "id": patch_output["id"],
+            "status": "completed",
+            "type": "shell_call_output",
+            "call_id": patch_id,
+            "output": [{
+                "stdout": "Success. Updated the following files:\nA notes.txt\n",
+                "stderr": "",
+                "outcome": {"type": "exit", "exit_code": 0}
+            }]
+        })
+    );
+    let ids: Vec<&str> = output
+        .iter()
+        .filter_map(|item| item["id"].as_str())
+        .collect();
+    let marked = |prefix: &str, id: &str| {
+        id.strip_prefix(prefix)
+            .is_some_and(|digest| digest.len() == 32)
+    };
+    assert!(
+        ids.get(..2)
+            .is_some_and(|calls| calls.iter().all(|id| marked("sh_br", id)))
+    );
+    assert!(
+        ids.get(2..4)
+            .is_some_and(|outputs| outputs.iter().all(|id| marked("sho_br", id)))
+    );
+    assert_eq!(
+        ids.iter().collect::<std::collections::HashSet<_>>().len(),
+        ids.len()
+    );
+    assert_eq!(answered["type"], "message");
+    assert!(output.iter().all(|item| item["status"] != "in_progress"));
+
+    // The client replays the output with a reference to its container.
+    let reference = json!([{"type": "shell", "environment": environment}]);
+    let mut input = vec![json!({"role": "user", "content": "Run it."})];
+    input.extend(output.iter().cloned());
+    input.push(json!({"role": "user", "content": "Thanks."}));
+    let second = ResponsesAdapter.parse_request(json!({
+        "model": "test-model",
+        "tools": reference,
+        "input": input
+    }))?;
+    let reply = pipeline
+        .execute(client_request(
+            ApiProtocol::Responses,
+            alice.clone(),
+            second,
+        ))
+        .await?;
+    assert!(reply.result.generation().is_some());
+    let prompts = upstream.prompts();
+    let [_, looped, replayed] = prompts.as_slice() else {
+        return Err(format!("expected three upstream turns, got {}", prompts.len()).into());
+    };
+    // The replay reaches the upstream exactly as the loop fed it back.
+    let wire = |prompt| -> Result<Vec<Value>, Box<dyn std::error::Error>> {
+        let body = ResponsesAdapter.render_request(prompt)?;
+        Ok(body["input"]
+            .as_array()
+            .map(|items| items.iter().take(5).cloned().collect())
+            .unwrap_or_default())
+    };
+    let looped_wire = wire(looped)?;
+    assert_eq!(wire(replayed)?, looped_wire);
+    assert_eq!(
+        looped_wire.get(1..),
+        Some(
+            &[
+                json!({
+                    "status": "completed",
+                    "type": "shell_call",
+                    "call_id": "call_sh1",
+                    "action": {
+                        "commands": ["pwd; echo hi", "echo oops >&2; exit 3"],
+                        "timeout_ms": null,
+                        "max_output_length": 4096
+                    }
+                }),
+                json!({
+                    "status": "completed",
+                    "type": "apply_patch_call",
+                    "call_id": "call_ap1",
+                    "operation": {"type": "create_file", "path": "notes.txt", "diff": "+alpha\n"}
+                }),
+                json!({
+                    "status": "completed",
+                    "max_output_length": 4096,
+                    "type": "shell_call_output",
+                    "call_id": "call_sh1",
+                    "output": [
+                        {"stdout": "/mnt/data\nhi\n", "stderr": "", "outcome": {"type": "exit", "exit_code": 0}},
+                        {"stdout": "", "stderr": "oops\n", "outcome": {"type": "exit", "exit_code": 3}}
+                    ]
+                }),
+                json!({
+                    "type": "apply_patch_call_output",
+                    "call_id": "call_ap1",
+                    "status": "completed",
+                    "output": "Success. Updated the following files:\nA notes.txt\n"
+                }),
+            ][..]
+        ),
+        "{looped_wire:?}"
+    );
+
+    // A stream on the same container carries whole, completed items.
+    let mut streamed = ResponsesAdapter.parse_request(json!({
+        "model": "test-model",
+        "stream": true,
+        "tools": reference,
+        "input": "Show it."
+    }))?;
+    streamed.stream = true;
+    let mut stream = pipeline
+        .execute_stream(client_request(ApiProtocol::Responses, alice, streamed))
+        .await?;
+    let mut encoder = ResponsesAdapter.stream_encoder("gateway", "test-model");
+    let mut frames = Vec::new();
+    while let Some(part) = stream.next().await {
+        frames.extend(encoder.encode(&part?)?);
+    }
+    frames.extend(encoder.finish()?);
+    let events = sse_events(&frames);
+    let done: Vec<&Value> = events
+        .iter()
+        .filter(|event| event["type"] == "response.output_item.done")
+        .map(|event| &event["item"])
+        .collect();
+    let [call, call_output, ..] = done.as_slice() else {
+        return Err(format!("unexpected items {done:?}").into());
+    };
+    assert_eq!(call["type"], "shell_call");
+    assert_eq!(call["status"], "completed");
+    assert_eq!(call["environment"], environment);
+    assert_eq!(call["action"]["commands"], json!(["cat notes.txt"]));
+    assert_eq!(call_output["type"], "shell_call_output");
+    assert_eq!(call_output["call_id"], call["call_id"]);
+    assert_eq!(call_output["status"], "completed");
+    assert_eq!(
+        call_output["output"],
+        json!([{"stdout": "alpha\n", "stderr": "", "outcome": {"type": "exit", "exit_code": 0}}])
+    );
+    let terminal = events
+        .iter()
+        .find(|event| event["type"] == "response.completed")
+        .ok_or("no response.completed")?;
+    let terminal_output = terminal["response"]["output"]
+        .as_array()
+        .ok_or("no terminal output")?;
+    assert_eq!(
+        terminal_output.get(..2),
+        Some(&[(*call).clone(), (*call_output).clone()][..])
+    );
+    assert!(
+        terminal_output
+            .iter()
+            .chain(done.iter().copied())
+            .all(|item| item["status"] != "in_progress"),
+        "{terminal_output:?}"
+    );
+    Ok(())
+}
+
+/// A Responses client over a scripted Claude upstream with the native `bash`
+/// tool. The client sees the `bash` command as a hosted `shell_call`; the
+/// text before it, the call and the output arrive as separate items, and the
+/// replay joins them back into the upstream's own assistant turn and tool
+/// result.
+#[tokio::test]
+#[ignore = "requires a Docker daemon"]
+async fn a_responses_client_replays_claude_bash_calls_as_the_upstream_turn() -> TestResult {
+    use crate::gateway::caller::CallerContext;
+    use crate::gateway::pipeline::executor::MockResponse;
+    use bitrouter_ai::conversion::protocol::messages::MessagesAdapter;
+    use bitrouter_ai::conversion::protocol::responses::ResponsesAdapter;
+    use bitrouter_ai::conversion::protocol::{InboundAdapter, OutboundAdapter};
+    use bitrouter_ai::types::ApiProtocol;
+    use serde_json::{Value, json};
+
+    let hosted = Hosted::start().await?;
+    let upstream_turn = |content: Value, stop_reason: &str| {
+        MessagesAdapter.parse_response(json!({
+            "id": "msg_up",
+            "type": "message",
+            "role": "assistant",
+            "model": "claude-haiku-5-5",
+            "content": content,
+            "stop_reason": stop_reason,
+            "usage": {"input_tokens": 10, "output_tokens": 5}
+        }))
+    };
+    let script = vec![
+        MockResponse::Generate(upstream_turn(
+            json!([
+                {"type": "text", "text": "Running it."},
+                {
+                    "type": "tool_use",
+                    "id": "toolu_01A",
+                    "name": "bash",
+                    "input": {"command": "pwd; echo hi; echo oops >&2"},
+                    "caller": {"type": "direct"}
+                }
+            ]),
+            "tool_use",
+        )?),
+        MockResponse::Generate(upstream_turn(
+            json!([{"type": "text", "text": "done"}]),
+            "end_turn",
+        )?),
+        MockResponse::Generate(upstream_turn(
+            json!([{"type": "text", "text": "bye"}]),
+            "end_turn",
+        )?),
+    ];
+    let (pipeline, upstream) = emulating(&hosted, claude_target(), script)?;
+    let alice = CallerContext::new("key-1", "alice");
+    let first = ResponsesAdapter.parse_request(json!({
+        "model": "test-model",
+        "tools": [{"type": "shell", "environment": {"type": "container_auto"}}],
+        "input": [{"role": "user", "content": "Run it."}]
+    }))?;
+    let response = pipeline
+        .execute(client_request(
+            ApiProtocol::Responses,
+            alice.clone(),
+            first.clone(),
+        ))
+        .await?;
+    let generation = response
+        .result
+        .generation()
+        .ok_or("the response is not a generation")?;
+    let client = ResponsesAdapter.render_response(generation, &first, "gateway")?;
+    let output = client["output"].as_array().ok_or("no output")?;
+    let [said, call, result, answered] = output.as_slice() else {
+        return Err(format!("unexpected output {output:?}").into());
+    };
+    assert_eq!(said["content"][0]["text"], "Running it.");
+    assert_eq!(answered["content"][0]["text"], "done");
+    let container = call["environment"]["container_id"]
+        .as_str()
+        .ok_or("no container")?;
+    let call_id = call["call_id"].as_str().ok_or("no call id")?;
+    assert!(call_id.starts_with("call_br1_"), "{call_id}");
+    // The session starts in `/mnt/data`, the working directory of a
+    // Responses container, whatever the upstream dialect.
+    assert_eq!(
+        call["action"],
+        json!({"commands": ["pwd; echo hi; echo oops >&2"], "timeout_ms": null, "max_output_length": null})
+    );
+    assert_eq!(
+        result,
+        &json!({
+            "id": result["id"],
+            "status": "completed",
+            "type": "shell_call_output",
+            "call_id": call_id,
+            "output": [{
+                "stdout": "/mnt/data\nhi\n",
+                "stderr": "oops\n",
+                "outcome": {"type": "exit", "exit_code": 0}
+            }]
+        })
+    );
+
+    let mut input = vec![json!({"role": "user", "content": "Run it."})];
+    input.extend(output.iter().cloned());
+    input.push(json!({"role": "user", "content": "Thanks."}));
+    let second = ResponsesAdapter.parse_request(json!({
+        "model": "test-model",
+        "tools": [{"type": "shell", "environment": {"type": "container_reference", "container_id": container}}],
+        "input": input
+    }))?;
+    let reply = pipeline
+        .execute(client_request(ApiProtocol::Responses, alice, second))
+        .await?;
+    assert!(reply.result.generation().is_some());
+    let prompts = upstream.prompts();
+    let [_, looped, replayed] = prompts.as_slice() else {
+        return Err(format!("expected three upstream turns, got {}", prompts.len()).into());
+    };
+    let wire = |prompt| -> Result<Value, Box<dyn std::error::Error>> {
+        let body = MessagesAdapter.render_request(prompt)?;
+        Ok(json!(body["messages"].as_array().map(|messages| {
+            messages.iter().take(3).cloned().collect::<Vec<_>>()
+        })))
+    };
+    let looped_wire = wire(looped)?;
+    assert_eq!(wire(replayed)?, looped_wire);
+    assert_eq!(
+        looped_wire[1]["content"],
+        json!([
+            {"type": "text", "text": "Running it."},
+            {
+                "type": "tool_use",
+                "id": "toolu_01A",
+                "name": "bash",
+                "input": {"command": "pwd; echo hi; echo oops >&2"},
+                "caller": {"type": "direct"}
+            }
+        ])
+    );
+    assert_eq!(looped_wire[2]["content"][0]["tool_use_id"], "toolu_01A");
     Ok(())
 }

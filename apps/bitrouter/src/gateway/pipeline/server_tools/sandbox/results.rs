@@ -153,6 +153,19 @@ pub(super) fn editor_error(error: &EditError) -> ToolExecution {
     }
 }
 
+/// The result [`editor`] gave the upstream, from what a Responses client saw
+/// of it: the editor text, or the failure's message.
+pub(super) fn editor_text(text: Result<&str, &str>) -> ToolExecution {
+    ToolExecution::plain(match text {
+        Ok(text) => ToolResultOutput::Text {
+            value: text.to_owned(),
+        },
+        Err(message) => ToolResultOutput::ErrorText {
+            value: message.to_owned(),
+        },
+    })
+}
+
 /// A native `shell_call` the loop could not run: a valid `shell_call_output`
 /// with one command that failed with `message` on stderr.
 pub(super) fn failed_native_shell(message: &str, max_output_length: Option<u64>) -> ToolExecution {
@@ -270,7 +283,7 @@ fn outcome_json(status: ExecStatus) -> Value {
 }
 
 /// One command's entry of a `shell_call_output`.
-fn command_json(outcome: &ExecOutcome) -> Value {
+pub(super) fn command_json(outcome: &ExecOutcome) -> Value {
     json!({
         "stdout": outcome.stdout,
         "stderr": outcome.stderr,

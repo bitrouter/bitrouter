@@ -200,11 +200,6 @@ impl Sandbox {
         }
     }
 
-    /// The driver's identity for this sandbox.
-    pub fn handle(&self) -> &SandboxHandle {
-        &self.handle
-    }
-
     /// Run `request` in a fresh shell in its own process group.
     pub async fn exec(&self, request: &ExecRequest<'_>) -> Result<ExecOutcome> {
         let name = file_stem(request.name);
@@ -395,6 +390,14 @@ impl Sandbox {
 
     async fn start_session(&self, cwd: &str) -> Result<Session> {
         Session::start(self.driver.clone(), self.handle.clone(), cwd).await
+    }
+}
+
+#[cfg(test)]
+impl Sandbox {
+    /// The driver's identity for this sandbox.
+    pub fn handle(&self) -> &SandboxHandle {
+        &self.handle
     }
 }
 

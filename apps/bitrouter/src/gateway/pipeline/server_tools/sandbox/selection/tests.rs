@@ -250,8 +250,10 @@ async fn emulates_code_execution_from_its_first_version() -> TestResult {
 async fn delegates_a_container_the_gateway_did_not_issue() -> TestResult {
     // A refusal that would apply to an emulated request does not apply to a
     // delegated one: the vendor decides.
+    // A gateway id of the other protocol's shape is not delegated (see
+    // `a_reference_that_does_not_resolve_is_not_found_before_routing`).
     let hook = hook_with("open", false).await?;
-    for id in ["cntr_abc123", "container_br00ff", ""] {
+    for id in ["cntr_abc123", ""] {
         let request = prompt(vec![shell(json!({
             "type": "container_reference",
             "container_id": id,
@@ -259,7 +261,7 @@ async fn delegates_a_container_the_gateway_did_not_issue() -> TestResult {
         }))]);
         assert_eq!(plan(&hook, request).await?, None, "{id:?}");
     }
-    for container in [json!("container_011abc"), json!({"id": "cntr_br00ff"})] {
+    for container in [json!("container_011abc"), json!({"id": "cntr_abc123"})] {
         let request = with_extra(
             prompt(vec![code_execution("20260120")]),
             ApiProtocol::Messages,
@@ -400,6 +402,15 @@ async fn refuses_features_an_emulated_sandbox_cannot_serve() -> TestResult {
             prompt(vec![code_execution("20260120"), programmatic_tool]),
             "programmatic",
         ),
+        (
+            with_extra(
+                prompt(vec![container_shell()]),
+                ApiProtocol::Responses,
+                "conversation",
+                json!("conv_123"),
+            ),
+            "conversation",
+        ),
     ] {
         let message = refusal(&hook, request).await?;
         assert!(message.contains(reason), "{reason}: {message}");
@@ -413,6 +424,18 @@ async fn refuses_features_an_emulated_sandbox_cannot_serve() -> TestResult {
     );
     assert_eq!(
         plan(&hook, foreground).await?,
+        emulated(ClientProtocol::Responses, None)
+    );
+    // A provider continuation keeps the upstream's own transcript, so it is
+    // no refusal either.
+    let continued = with_extra(
+        prompt(vec![container_shell()]),
+        ApiProtocol::Responses,
+        "previous_response_id",
+        json!("brc_previous"),
+    );
+    assert_eq!(
+        plan(&hook, continued).await?,
         emulated(ClientProtocol::Responses, None)
     );
     Ok(())
@@ -564,14 +587,23 @@ async fn a_reference_that_does_not_resolve_is_not_found_before_routing() -> Test
             minted: false,
         })
     );
-    // A Responses reference resolves alike.
-    let shell_reference = prompt(vec![shell(
-        json!({"type": "container_reference", "container_id": "cntr_br99"}),
-    )]);
-    assert!(matches!(
-        check_as(&hook, alice, shell_reference).await,
-        Err(BitrouterError::NotFound(_))
-    ));
+    // A Responses reference resolves alike, and a gateway id of the other
+    // protocol's shape is not found rather than delegated.
+    let shell_reference = |id: &str| {
+        prompt(vec![shell(
+            json!({"type": "container_reference", "container_id": id}),
+        )])
+    };
+    for (protocol, prompt) in [
+        ("responses", shell_reference("cntr_br99")),
+        ("responses", shell_reference("container_br01")),
+        ("messages", messages_reference("cntr_br01")),
+    ] {
+        match check_as(&hook, alice.clone(), prompt).await {
+            Err(error @ BitrouterError::NotFound(_)) => assert_eq!(error.status(), 404),
+            other => anyhow::bail!("{protocol}: expected not found, got {other:?}"),
+        }
+    }
     Ok(())
 }
 
@@ -639,5 +671,67 @@ async fn replayed_rendered_items_need_an_emulated_tool_and_history_that_inverts(
     }
     let message = refusal(&hook, broken).await?;
     assert!(message.contains("history cannot be inverted"), "{message}");
+    Ok(())
+}
+
+/// A Responses request replaying one rendered `bash` call and its output, as
+/// two items, after declaring `tools`.
+fn replaying_responses(tools: Vec<Tool>) -> anyhow::Result<Prompt> {
+    use crate::gateway::pipeline::server_tools::classify::RouterCall;
+
+    let call = RouterCall {
+        id: "toolu_1".to_owned(),
+        name: "bash".to_owned(),
+        arguments: json!({"command": "ls"}).to_string(),
+        provider_metadata: ProviderMetadata::new(),
+    };
+    let execution = super::super::results::bash(&super::super::exec::ExecOutcome {
+        status: super::super::exec::ExecStatus::Exited(0),
+        stdout: "a\n".to_owned(),
+        stderr: String::new(),
+    });
+    let calls = super::super::rendering::responses::calls(&call, "cntr_br00ff", "req-1")
+        .ok_or_else(|| anyhow!("no rendering"))?;
+    let results = super::super::rendering::responses::results(&call, &execution, "req-1");
+    let mut request = prompt(tools);
+    for (role, item) in calls
+        .into_iter()
+        .map(|item| (Role::Assistant, item))
+        .chain(results.into_iter().map(|item| (Role::Tool, item)))
+    {
+        request.messages.push(Message {
+            role,
+            content: vec![item.into_content()],
+            prefix: None,
+        });
+    }
+    request.messages.push(Message::text(Role::User, "next"));
+    Ok(request)
+}
+
+#[tokio::test]
+async fn replayed_responses_items_need_an_emulated_tool_and_history_that_inverts() -> TestResult {
+    let hook = hook().await?;
+    let reference = || shell(json!({"type": "container_reference", "container_id": "cntr_br00ff"}));
+    assert_eq!(
+        plan(&hook, replaying_responses(vec![reference()])?).await?,
+        emulated(ClientProtocol::Responses, Some("cntr_br00ff"))
+    );
+    let undeclared = refusal(&hook, replaying_responses(Vec::new())?).await?;
+    assert!(undeclared.contains("gateway-rendered"), "{undeclared}");
+    let delegated = replaying_responses(vec![shell(
+        json!({"type": "container_reference", "container_id": "cntr_abc123"}),
+    )])?;
+    let message = refusal(&hook, delegated).await?;
+    assert!(message.contains("gateway-rendered"), "{message}");
+    // A call without its output does not invert, nor do items rendered for
+    // a Messages client.
+    let mut broken = replaying_responses(vec![reference()])?;
+    broken.messages.remove(2);
+    let message = refusal(&hook, broken).await?;
+    assert!(message.contains("history cannot be inverted"), "{message}");
+    let foreign = replaying(vec![reference()])?;
+    let message = refusal(&hook, foreign).await?;
+    assert!(message.contains("other client protocol"), "{message}");
     Ok(())
 }

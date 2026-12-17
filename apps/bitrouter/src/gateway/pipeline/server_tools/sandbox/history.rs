@@ -1,19 +1,21 @@
-//! The upstream side of a Messages client's replayed history.
+//! The upstream side of a client's replayed history.
 //!
 //! See "Reversible rendering" in
-//! `specs/behavior/gateway/hosted-sandbox-tools.md`. A Messages client
-//! replays the hosted blocks [`super::rendering`] showed it. Before each
-//! upstream candidate is admitted, [`invert`] turns them back into the
-//! upstream calls and results they were rendered from: exactly as the
-//! upstream produced and saw them when the candidate speaks the original
-//! dialect, and converted to the candidate's dialect otherwise. The results
-//! come from the same formatter ([`super::results`]) over the values the
-//! client saw.
+//! `specs/behavior/gateway/hosted-sandbox-tools.md`. A client replays the
+//! hosted items [`super::rendering`] showed it. Before each upstream
+//! candidate is admitted, [`invert`] turns them back into the upstream calls
+//! and results they were rendered from: exactly as the upstream produced and
+//! saw them when the candidate speaks the original dialect, and converted to
+//! the candidate's dialect otherwise. The results come from the same
+//! formatter ([`super::results`]) over the values the client saw.
 //!
 //! Messages collapses the upstream's alternating assistant and tool turns
 //! into one assistant message, so the inverse splits it after each run of
-//! rendered result blocks. Thinking and every other block pass through
-//! untouched.
+//! rendered result blocks. A Responses client replays each item as a message
+//! of its own, so the inverse joins them back into turns (see [`responses`]).
+//! Thinking, reasoning and every other block pass through untouched.
+
+mod responses;
 
 use std::collections::HashMap;
 
@@ -26,7 +28,7 @@ use super::exec::{ExecOutcome, ExecStatus};
 use super::patch::PatchOutcome;
 use super::registry::ClientProtocol;
 use super::rendering::{
-    ID_MARKER, RenderedId, ResultContent, UNAVAILABLE, command_outcome, commands, rendered_tool,
+    RenderedId, ResultContent, UNAVAILABLE, command_outcome, commands, rendered_for, rendered_tool,
     restore, shown_fields,
 };
 use super::results;
@@ -39,14 +41,18 @@ fn uninvertible(reason: impl std::fmt::Display) -> BitrouterError {
     BitrouterError::bad_request(format!("history cannot be inverted: {reason}"))
 }
 
-/// Whether `content` is a gateway-rendered call or result.
-fn rendered(content: &Content) -> bool {
+/// The client protocol `content` was rendered for, if it is a
+/// gateway-rendered call or result.
+pub(super) fn rendered(content: &Content) -> Option<ClientProtocol> {
     match content {
-        Content::ToolCall { id, .. } | Content::ToolResult { call_id: id, .. } => {
-            id.starts_with(ID_MARKER)
-        }
-        _ => false,
+        Content::ToolCall { id, .. } | Content::ToolResult { call_id: id, .. } => rendered_for(id),
+        _ => None,
     }
+}
+
+/// Whether `content` is a gateway-rendered call or result.
+fn is_rendered(content: &Content) -> bool {
+    rendered(content).is_some()
 }
 
 /// Whether `prompt` replays gateway-rendered calls or results.
@@ -55,28 +61,69 @@ pub(super) fn replays_rendered(prompt: &Prompt) -> bool {
         .messages
         .iter()
         .flat_map(|message| &message.content)
-        .any(rendered)
+        .any(is_rendered)
 }
 
-/// Check that every rendered item of `prompt` can be inverted.
-pub(super) fn check(prompt: &Prompt) -> Result<()> {
-    for message in &prompt.messages {
-        if message.content.iter().any(rendered) {
-            segments(message)?;
+/// Refuse items rendered for a client of the other protocol than
+/// `protocol`.
+fn same_protocol(prompt: &Prompt, protocol: ClientProtocol) -> Result<()> {
+    if prompt
+        .messages
+        .iter()
+        .flat_map(|message| &message.content)
+        .filter_map(rendered)
+        .any(|rendered| rendered != protocol)
+    {
+        return Err(uninvertible(
+            "a gateway-rendered item was rendered for the other client protocol",
+        ));
+    }
+    Ok(())
+}
+
+/// Check that every rendered item of `prompt`, a request of a `protocol`
+/// client, can be inverted.
+pub(super) fn check(prompt: &Prompt, protocol: ClientProtocol) -> Result<()> {
+    same_protocol(prompt, protocol)?;
+    match protocol {
+        ClientProtocol::Messages => {
+            for message in &prompt.messages {
+                if message.content.iter().any(is_rendered) {
+                    segments(message)?;
+                }
+            }
+        }
+        ClientProtocol::Responses => {
+            responses::turns(&prompt.messages)?;
         }
     }
     Ok(())
 }
 
-/// Replace the rendered items of `prompt` with the upstream calls and results
-/// they were rendered from, in the dialect of `history`.
-pub(super) fn invert(prompt: &mut Prompt, history: History) -> Result<()> {
+/// Replace the rendered items of `prompt`, a request of a `protocol` client,
+/// with the upstream calls and results they were rendered from, in the
+/// dialect of `history`.
+pub(super) fn invert(
+    prompt: &mut Prompt,
+    protocol: ClientProtocol,
+    history: History,
+) -> Result<()> {
     if !replays_rendered(prompt) {
         return Ok(());
     }
-    let mut messages = Vec::with_capacity(prompt.messages.len());
-    for message in &prompt.messages {
-        if !message.content.iter().any(rendered) {
+    same_protocol(prompt, protocol)?;
+    prompt.messages = match protocol {
+        ClientProtocol::Messages => invert_messages(&prompt.messages, history)?,
+        ClientProtocol::Responses => responses::invert(&prompt.messages, history)?,
+    };
+    Ok(())
+}
+
+/// [`invert`] for a Messages client.
+fn invert_messages(replayed: &[Message], history: History) -> Result<Vec<Message>> {
+    let mut messages = Vec::with_capacity(replayed.len());
+    for message in replayed {
+        if !message.content.iter().any(is_rendered) {
             messages.push(message.clone());
             continue;
         }
@@ -89,8 +136,7 @@ pub(super) fn invert(prompt: &mut Prompt, history: History) -> Result<()> {
             last.prefix = message.prefix;
         }
     }
-    prompt.messages = messages;
-    Ok(())
+    Ok(messages)
 }
 
 /// The history dialect a call of `kind` belongs to.
@@ -143,7 +189,7 @@ fn segments(message: &Message) -> Result<Vec<Segment>> {
     let mut segments = Vec::new();
     let mut run = Run::default();
     for block in &message.content {
-        let result = matches!(block, Content::ToolResult { .. }) && rendered(block);
+        let result = matches!(block, Content::ToolResult { .. }) && is_rendered(block);
         if !result && !run.results.is_empty() {
             segments.push(std::mem::take(&mut run).finish()?);
         }
@@ -157,7 +203,7 @@ fn segments(message: &Message) -> Result<Vec<Segment>> {
 
 impl Run {
     fn push(&mut self, block: &Content) -> Result<()> {
-        if !rendered(block) {
+        if !is_rendered(block) {
             self.pieces.push(Piece::Content(block.clone()));
             return Ok(());
         }
@@ -174,7 +220,7 @@ impl Run {
                 self.pieces.push(Piece::Call(self.calls.len()));
                 self.calls.push(CallBlock {
                     raw: id.clone(),
-                    id: RenderedId::decode(id).map_err(uninvertible)?,
+                    id: RenderedId::decode(id, ClientProtocol::Messages).map_err(uninvertible)?,
                     name: name.clone(),
                     input,
                 });
@@ -258,15 +304,21 @@ impl Run {
                 content => Ok(content),
             })
             .collect::<Result<Vec<_>>>()?;
-        Ok(Segment { pieces, calls })
+        Ok(Segment {
+            pieces,
+            calls,
+            others: Vec::new(),
+        })
     }
 }
 
 /// One upstream turn rebuilt from a run: its blocks, where a rendered call
-/// is the index of its upstream call, and those calls.
+/// is the index of its upstream call, and those calls. `others` is the tool
+/// content that is not a rendered result, which follows the results.
 struct Segment {
     pieces: Vec<Piece>,
     calls: Vec<Recovered>,
+    others: Vec<Content>,
 }
 
 impl Segment {
@@ -296,6 +348,7 @@ impl Segment {
                 }
             }
         }
+        tool.extend(self.others);
         [(Role::Assistant, assistant), (Role::Tool, tool)]
             .into_iter()
             .filter(|(_, content)| !content.is_empty())
@@ -320,6 +373,9 @@ enum Outcome {
     Patch(PatchOutcome),
     /// An editor command on `path`, resolved against the working directory.
     Edit { path: String, outcome: EditOutcome },
+    /// An editor command as a Responses client saw it: the editor text, or
+    /// the failure's message.
+    EditText(std::result::Result<String, String>),
     /// A call the loop could not run, and why.
     Failed(String),
 }
@@ -574,6 +630,9 @@ impl Recovered {
             }
             (Outcome::Patch(outcome), _) => results::function_apply_patch(outcome),
             (Outcome::Edit { path, outcome }, _) => results::editor(path, outcome),
+            (Outcome::EditText(text), _) => {
+                results::editor_text(text.as_ref().map(String::as_str).map_err(String::as_str))
+            }
         };
         (
             vec![call(
@@ -609,6 +668,8 @@ impl Recovered {
                     "",
                 )]
             }
+            Outcome::EditText(Ok(text)) => vec![exited(0, text, "")],
+            Outcome::EditText(Err(message)) => vec![exited(1, "", message)],
         })
     }
 

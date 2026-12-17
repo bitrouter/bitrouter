@@ -9,6 +9,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Emulated hosted sandbox tools.** With the new `server_tools.sandbox`
+  section, the gateway runs Responses `shell` (container environment) and
+  Messages `code_execution_20260120` or later in a sandbox the operator brings
+  (Docker or a compatible CLI) instead of the vendor's container, so any
+  routed model can serve them. Clients see the hosted items and a reusable
+  container id; each upstream model gets the native or function tools it was
+  trained on; containers are suspended between calls and destroyed after an
+  idle TTL. Replayed history is inverted to exactly what the upstream
+  produced, without stored transcripts. Configuration with a sandbox is
+  rejected under tenancy. See the [guide](docs/hosted-sandbox-tools.md) and
+  the [proposed specification](specs/behavior/gateway/hosted-sandbox-tools.md).
 - **Native client tool dialect flags.** The default-false compatibility opt-ins
   `responses.client_shell` (local-environment `shell` and `apply_patch`) and
   `messages.client_bash_editor` (`bash_20250124` and `text_editor_20250728`)

@@ -11,8 +11,9 @@
 //!
 //! Each call leases the request's container while it runs (see
 //! [`super::registry`]) and returns its result in the dialect of the call
-//! (see [`super::results`]). A Messages client sees each call as hosted
-//! blocks ([`super::rendering`]) and the container in the response; its
+//! (see [`super::results`]). The client sees each call as hosted items of
+//! its protocol ([`super::rendering`]): Messages blocks with the container in
+//! the response, or a Responses `shell_call` naming its container. Its
 //! replayed history is inverted for each candidate ([`super::history`]).
 
 use std::collections::HashSet;
@@ -254,8 +255,12 @@ pub(super) fn openai_type(provider_metadata: &ProviderMetadata) -> Option<&str> 
 
 /// The dialect history of an upstream sandbox call, if `content` is one.
 /// A `shell_call` that names a container ran in a hosted container, not in an
-/// upstream dialect, and pins nothing.
+/// upstream dialect, and pins nothing; nor does a gateway-rendered call the
+/// client replays, which is inverted for any dialect.
 fn call_history(content: &Content) -> Option<History> {
+    if history::rendered(content).is_some() {
+        return None;
+    }
     let Content::ToolCall {
         name,
         provider_executed: false,
@@ -350,6 +355,14 @@ impl SandboxToolset {
     }
 }
 
+/// The plan of a request whose client speaks the protocol of its hosted
+/// tool, the protocol its calls are rendered in. A request that did not
+/// arrive from such a client keeps the default router items.
+fn rendered_plan(ctx: &ToolContext) -> Option<SandboxPlan> {
+    SandboxPlan::from_context(ctx)
+        .filter(|plan| ctx.client_protocol() == Some(&plan.protocol.api_protocol()))
+}
+
 /// The text of a result, such as one the loop made for a call it could not
 /// run.
 pub(super) fn result_text(output: &ToolResultOutput) -> String {
@@ -434,12 +447,16 @@ impl RouterToolset for SandboxToolset {
         }
     }
 
-    /// A Messages client sees hosted `server_tool_use` blocks. A Responses
-    /// client sees the default router items.
+    /// A Messages client sees hosted `server_tool_use` blocks, a Responses
+    /// client one hosted `shell_call` in the request's container.
     fn render_call(&self, call: &RouterCall, ctx: &ToolContext) -> Option<Vec<RenderedItem>> {
-        SandboxPlan::from_context(ctx)
-            .filter(|plan| plan.protocol == ClientProtocol::Messages)
-            .and_then(|_| rendering::messages_calls(call))
+        let plan = rendered_plan(ctx)?;
+        match plan.protocol {
+            ClientProtocol::Messages => rendering::messages_calls(call),
+            ClientProtocol::Responses => {
+                rendering::responses::calls(call, &plan.container_id, ctx.request_id())
+            }
+        }
     }
 
     fn render_result(
@@ -448,19 +465,21 @@ impl RouterToolset for SandboxToolset {
         execution: &ToolExecution,
         ctx: &ToolContext,
     ) -> Vec<RenderedItem> {
-        match SandboxPlan::from_context(ctx) {
-            Some(plan) if plan.protocol == ClientProtocol::Messages => {
-                rendering::messages_results(call, execution)
+        match rendered_plan(ctx).map(|plan| plan.protocol) {
+            Some(ClientProtocol::Messages) => rendering::messages_results(call, execution),
+            Some(ClientProtocol::Responses) => {
+                rendering::responses::results(call, execution, ctx.request_id())
             }
-            _ => Vec::new(),
+            None => Vec::new(),
         }
     }
 
     /// The Messages `container`, once it exists: its id and when it expires.
-    /// A minted id that no call created reports nothing.
+    /// A minted id that no call created reports nothing. Responses has no
+    /// such field: each `shell_call` names its container.
     async fn response_metadata(&self, ctx: &ToolContext) -> ProviderMetadata {
         let Some(plan) =
-            SandboxPlan::from_context(ctx).filter(|plan| plan.protocol == ClientProtocol::Messages)
+            rendered_plan(ctx).filter(|plan| plan.protocol == ClientProtocol::Messages)
         else {
             return ProviderMetadata::new();
         };
@@ -528,9 +547,9 @@ impl RouterToolset for SandboxToolset {
         target: &RoutingTarget,
         ctx: &ToolContext,
     ) -> Result<bool> {
-        if SandboxPlan::from_context(ctx).is_none() {
+        let Some(plan) = SandboxPlan::from_context(ctx) else {
             return Ok(true);
-        }
+        };
         let dialect = Dialect::for_target(target);
         if prompt
             .messages
@@ -541,7 +560,7 @@ impl RouterToolset for SandboxToolset {
         {
             return Ok(false);
         }
-        history::invert(prompt, dialect.history())?;
+        history::invert(prompt, plan.protocol, dialect.history())?;
         if target.api_protocol != ApiProtocol::Messages {
             clear_error_status(prompt);
         }

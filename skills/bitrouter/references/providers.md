@@ -438,6 +438,34 @@ server_tools:
 
 BYOK extraction happens on the provider's infrastructure (BitRouter does not dereference the URL itself), so the backends own the fetch safety surface.
 
+### Hosted sandbox tools (BYO sandbox)
+
+With `server_tools.sandbox`, BitRouter runs the vendor-hosted sandbox tools itself: Responses `shell` with `environment` `container_auto` or `container_reference`, and Messages `code_execution_20260120` or later. Clients keep declaring the hosted tool and see hosted items (`shell_call` / `shell_call_output`, or `bash_code_execution` / `text_editor_code_execution` blocks) and a container id (`cntr_br…` / `container_br…`) they can reuse; any routed model serves the request. Without the section, these tools pass through to same-protocol targets as before.
+
+```yaml
+server_tools:
+  sandbox:
+    driver:
+      kind: docker              # the only driver; any Docker-compatible CLI
+      image: debian:bookworm-slim
+      cli: docker               # or podman
+      run_args: [--network, none, --memory, 2g]   # passed through; not --entrypoint/--rm/--name
+    network: none               # required: none | open — the sandbox's real egress
+    allow_network_mismatch: false   # serve no-network requests on an open sandbox anyway
+    responses_idle_ttl_secs: 1200   # defaults shown
+    messages_idle_ttl_secs: 3600
+    command_timeout_secs: 120
+    command_timeout_max_secs: 600
+    output_cap: 30000           # characters per stream when the model sets no limit
+```
+
+- Rejected when `tenancy.enabled: true` (single-owner deployments only). Needs a restart, not `bitrouter reload`.
+- Each model gets its trained dialect: native `shell` + `apply_patch` where the model sets `compatibility.responses.client_shell: true`, native `bash` + text editor where it sets `compatibility.messages.client_bash_editor: true`, function tools of the same shapes otherwise. The published registry does not set these flags yet; opt in on configured models that really implement the native tools.
+- Containers are suspended (`docker pause`) between calls, archived (`docker stop`) if suspend fails, and destroyed after the idle TTL. A container belongs to the creating user and one protocol; with `server.skip_auth: true` all local callers share one owner.
+- Refused with 400: allowlist `network_policy`, `domain_secrets`, `skills`, `file_ids`, `memory_limit`, `container_upload`, `code_interpreter`, `background`, `multi_agent`, `conversation`, programmatic tool calling, client tools named `shell` / `apply_patch` / `bash` / `str_replace_based_edit_tool`, a no-network request on an `open` sandbox without `allow_network_mismatch`, and replayed history that cannot be inverted. Unknown, foreign or wrong-protocol container ids get 404. `previous_response_id` works.
+
+See the [user guide](../../../docs/hosted-sandbox-tools.md) and the [spec](../../../specs/behavior/gateway/hosted-sandbox-tools.md).
+
 ## ACP agents
 
 Run `bro acp list` to list the included adapters and their gateway routing support.

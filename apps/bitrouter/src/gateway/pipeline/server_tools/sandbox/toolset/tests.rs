@@ -76,15 +76,22 @@ fn targets() -> [(&'static str, RoutingTarget); 5] {
     ]
 }
 
+/// The context of a request with `plan`, from a client of the plan's
+/// protocol.
 fn ctx(plan: Option<SandboxPlan>) -> anyhow::Result<ToolContext> {
     let mut metadata = HashMap::new();
+    let client = plan.as_ref().map(|plan| plan.protocol.api_protocol());
     if let Some(plan) = plan {
         metadata.insert(
             sandbox_plan_plugin_id().clone(),
             serde_json::to_value(plan)?,
         );
     }
-    Ok(ToolContext::new(CallerContext::local(), metadata))
+    let ctx = ToolContext::new(CallerContext::local(), metadata);
+    Ok(match client {
+        Some(protocol) => ctx.for_client(protocol),
+        None => ctx,
+    })
 }
 
 fn plan(protocol: ClientProtocol) -> Option<SandboxPlan> {
@@ -941,7 +948,7 @@ fn ran(stdout: &str) -> ToolExecution {
 }
 
 #[test]
-fn only_a_messages_client_sees_hosted_blocks() -> TestResult {
+fn each_client_sees_hosted_items_of_its_protocol() -> TestResult {
     let toolset = dialects()?;
     let call = bash("call_1");
     let execution = ran("ok\n");
@@ -962,9 +969,65 @@ fn only_a_messages_client_sees_hosted_blocks() -> TestResult {
             if provider_metadata["anthropic"]["type"] == "bash_code_execution_tool_result"),
         "{results:?}"
     );
-    // A Responses client keeps the default router items for now, and a
-    // request without a plan renders nothing.
-    for other in [ctx(plan(ClientProtocol::Responses))?, ctx(None)?] {
+
+    // A Responses client sees a hosted `shell_call` naming its container.
+    let responses_plan = plan(ClientProtocol::Responses);
+    let container = responses_plan
+        .as_ref()
+        .map(|plan| plan.container_id.clone())
+        .unwrap_or_default();
+    let responses = ctx(responses_plan.clone())?;
+    let rendered = toolset
+        .render_call(&call, &responses)
+        .ok_or_else(|| anyhow::anyhow!("no rendering"))?;
+    let [
+        RenderedItem::Call {
+            id,
+            name,
+            arguments,
+            provider_metadata,
+        },
+    ] = &rendered[..]
+    else {
+        anyhow::bail!("not one call: {rendered:?}");
+    };
+    assert!(
+        id.starts_with("call_br1_") && name == "shell",
+        "{id} {name}"
+    );
+    assert_eq!(
+        serde_json::from_str::<Value>(arguments)?,
+        json!({"commands": ["true"], "timeout_ms": null, "max_output_length": null})
+    );
+    assert_eq!(provider_metadata["openai"]["type"], "shell_call");
+    assert_eq!(
+        provider_metadata["openai"]["item"]["environment"],
+        json!({"type": "container_reference", "container_id": container})
+    );
+    let results = toolset.render_result(&call, &execution, &responses);
+    assert!(
+        matches!(&results[..], [RenderedItem::Result { call_id, output: ToolResultOutput::Json { value }, provider_metadata, .. }]
+            if call_id == id
+                && provider_metadata["openai"]["type"] == "shell_call_output"
+                && provider_metadata["openai"]["item"]["status"] == "completed"
+                && *value == json!([{"stdout": "ok\n", "stderr": "", "outcome": {"type": "exit", "exit_code": 0}}])),
+        "{results:?}"
+    );
+
+    // A request without a plan, or from a client of another protocol than
+    // its hosted tool, keeps the default router items.
+    let mismatched = ctx(None)?;
+    let mismatched = match responses_plan {
+        Some(plan) => {
+            let metadata = HashMap::from([(
+                sandbox_plan_plugin_id().clone(),
+                serde_json::to_value(plan)?,
+            )]);
+            ToolContext::new(CallerContext::local(), metadata).for_client(ApiProtocol::Messages)
+        }
+        None => mismatched,
+    };
+    for other in [mismatched, ctx(None)?] {
         assert!(toolset.render_call(&call, &other).is_none());
         assert!(toolset.render_result(&call, &execution, &other).is_empty());
     }
@@ -1056,6 +1119,81 @@ async fn replayed_rendered_calls_reach_each_target_in_its_dialect() -> TestResul
             adapted.messages.len(),
             working.messages.len() + 1,
             "{label}: the turn splits into the call and its result"
+        );
+    }
+    Ok(())
+}
+
+/// A Responses client replays a rendered `shell_call` and its output as two
+/// items. Each target gets the upstream call in its own dialect, and the
+/// replayed `shell_call` pins no dialect even without its environment.
+#[tokio::test]
+async fn replayed_responses_items_reach_each_target_in_its_dialect() -> TestResult {
+    let responses_plan = plan(ClientProtocol::Responses);
+    let container = responses_plan
+        .as_ref()
+        .map(|plan| plan.container_id.clone())
+        .unwrap_or_default();
+    let ctx = ctx(responses_plan)?;
+    let call = router_call(
+        "toolu_1",
+        "bash",
+        json!({"command": "ls"}),
+        ProviderMetadata::new(),
+    );
+    let rendered = super::super::rendering::responses::calls(&call, &container, "req-1")
+        .ok_or_else(|| anyhow::anyhow!("no rendering"))?;
+    let results = super::super::rendering::responses::results(&call, &ran("a\n"), "req-1");
+    let mut request = responses_request();
+    for (role, item) in rendered
+        .into_iter()
+        .map(|item| (Role::Assistant, item))
+        .chain(results.into_iter().map(|item| (Role::Tool, item)))
+    {
+        let mut content = item.into_content();
+        // As the Responses codec decodes a replayed item, without the
+        // environment a client may leave out.
+        if let Content::ToolCall {
+            provider_executed,
+            provider_metadata,
+            ..
+        } = &mut content
+        {
+            *provider_executed = false;
+            if let Some(item) = provider_metadata
+                .get_mut("openai")
+                .and_then(|fields| fields.get_mut("item"))
+                .and_then(Value::as_object_mut)
+            {
+                item.remove("environment");
+            }
+        }
+        request.messages.push(Message {
+            prefix: None,
+            role,
+            content: vec![content],
+        });
+    }
+    let working = working(&request, &ctx).await?;
+    for ((label, target), expected) in targets()
+        .into_iter()
+        .zip(["shell", "shell", "bash", "bash", "bash"])
+    {
+        let adapted = adapted(&working, &target, &ctx)?;
+        let calls: Vec<(&str, &str)> = adapted
+            .messages
+            .iter()
+            .flat_map(|message| &message.content)
+            .filter_map(|content| match content {
+                Content::ToolCall { id, name, .. } => Some((id.as_str(), name.as_str())),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(calls, [("toolu_1", expected)], "{label}");
+        assert_eq!(
+            adapted.messages.len(),
+            working.messages.len(),
+            "{label}: one call item and one output item become one turn each"
         );
     }
     Ok(())

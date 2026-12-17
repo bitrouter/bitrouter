@@ -1,13 +1,13 @@
-//! Rendering for a Messages client, then inverting the client's replay,
-//! returns exactly what the upstream produced and saw, for every upstream
-//! dialect; another dialect gets well-formed converted history.
+//! Rendering for a client of either protocol, then inverting the client's
+//! replay, returns exactly what the upstream produced and saw, for every
+//! upstream dialect; another dialect gets well-formed converted history.
 
 use serde_json::{Value, json};
 
 use super::*;
 use crate::gateway::pipeline::server_tools::classify::RouterCall;
 use crate::gateway::pipeline::server_tools::sandbox::rendering::{
-    RESTART_MARKER, messages_calls, messages_results,
+    RESTART_MARKER, messages_calls, messages_results, responses,
 };
 use crate::gateway::pipeline::server_tools::toolset::RenderedItem;
 use bitrouter_ai::conversion::protocol::chat_completions::ChatCompletionsAdapter;
@@ -466,25 +466,50 @@ fn text(value: &str) -> Content {
     }
 }
 
+/// Every client protocol.
+const PROTOCOLS: [ClientProtocol; 2] = [ClientProtocol::Messages, ClientProtocol::Responses];
+
+/// The container and request a Responses rendering names.
+const CONTAINER: &str = "cntr_br00ff";
+const REQUEST: &str = "req-1";
+
+/// How a client of `protocol` sees `case`: its rendered calls, then its
+/// rendered results.
+fn rendered(protocol: ClientProtocol, case: &Case) -> anyhow::Result<(Vec<Content>, Vec<Content>)> {
+    let (calls, results) = match protocol {
+        ClientProtocol::Messages => (
+            messages_calls(&case.call),
+            messages_results(&case.call, &case.execution),
+        ),
+        ClientProtocol::Responses => (
+            responses::calls(&case.call, CONTAINER, REQUEST),
+            responses::results(&case.call, &case.execution, REQUEST),
+        ),
+    };
+    let calls = calls.ok_or_else(|| anyhow::anyhow!("{} has no rendering", case.call.id))?;
+    Ok((
+        calls.into_iter().map(RenderedItem::into_content).collect(),
+        results
+            .into_iter()
+            .map(RenderedItem::into_content)
+            .collect(),
+    ))
+}
+
 /// The client's request replaying a response whose rounds rendered
-/// `rounds`, as the Messages adapter renders the response and parses the
-/// request.
-fn replay(rounds: &[Vec<&Case>]) -> anyhow::Result<Prompt> {
+/// `rounds`, as the adapter of `protocol` renders the response and parses
+/// the request.
+fn replay(protocol: ClientProtocol, rounds: &[Vec<&Case>]) -> anyhow::Result<Prompt> {
     let mut content = Vec::new();
     for (index, round) in rounds.iter().enumerate() {
         content.push(text(&format!("round {index}")));
+        let mut results = Vec::new();
         for case in round {
-            let calls = messages_calls(&case.call)
-                .ok_or_else(|| anyhow::anyhow!("{} has no rendering", case.call.id))?;
-            content.extend(calls.into_iter().map(RenderedItem::into_content));
+            let (calls, answers) = rendered(protocol, case)?;
+            content.extend(calls);
+            results.extend(answers);
         }
-        for case in round {
-            content.extend(
-                messages_results(&case.call, &case.execution)
-                    .into_iter()
-                    .map(RenderedItem::into_content),
-            );
-        }
+        content.extend(results);
     }
     content.push(text("done"));
     let result = GenerateResult {
@@ -510,18 +535,34 @@ fn replay(rounds: &[Vec<&Case>]) -> anyhow::Result<Prompt> {
         tool_choice: None,
         stream: false,
     };
-    let response = MessagesAdapter.render_response(&result, &prompt, "msg_1")?;
-    let request = json!({
-        "model": "m",
-        "max_tokens": 64,
-        "tools": [{"type": "code_execution_20260120", "name": "code_execution"}],
-        "messages": [
-            {"role": "user", "content": "go"},
-            {"role": "assistant", "content": response["content"]},
-            {"role": "user", "content": "next"}
-        ]
-    });
-    Ok(MessagesAdapter.parse_request(request)?)
+    match protocol {
+        ClientProtocol::Messages => {
+            let response = MessagesAdapter.render_response(&result, &prompt, "msg_1")?;
+            let request = json!({
+                "model": "m",
+                "max_tokens": 64,
+                "tools": [{"type": "code_execution_20260120", "name": "code_execution"}],
+                "messages": [
+                    {"role": "user", "content": "go"},
+                    {"role": "assistant", "content": response["content"]},
+                    {"role": "user", "content": "next"}
+                ]
+            });
+            Ok(MessagesAdapter.parse_request(request)?)
+        }
+        ClientProtocol::Responses => {
+            let response = ResponsesAdapter.render_response(&result, &prompt, REQUEST)?;
+            let mut input = vec![json!({"role": "user", "content": "go"})];
+            input.extend(response["output"].as_array().cloned().unwrap_or_default());
+            input.push(json!({"role": "user", "content": "next"}));
+            let request = json!({
+                "model": "m",
+                "tools": [{"type": "shell", "environment": {"type": "container_reference", "container_id": CONTAINER}}],
+                "input": input
+            });
+            Ok(ResponsesAdapter.parse_request(request)?)
+        }
+    }
 }
 
 /// What the upstream produced and saw for `case`. An OpenAI item `id` is
@@ -601,15 +642,19 @@ fn every_cell_inverts_to_exactly_what_the_upstream_produced() -> TestResult {
         let mut layouts: Vec<Vec<Vec<&Case>>> = cases.iter().map(|case| vec![vec![case]]).collect();
         layouts.push(vec![cases.iter().collect()]);
         layouts.push(cases.iter().map(|case| vec![case]).collect());
-        for rounds in layouts {
-            let mut prompt = replay(&rounds)?;
-            check(&prompt)?;
-            invert(&mut prompt, history)?;
-            assert_eq!(between(&prompt)?, turns(&rounds), "{label}");
+        for (rounds, protocol) in layouts
+            .iter()
+            .flat_map(|rounds| PROTOCOLS.map(|protocol| (rounds, protocol)))
+        {
+            let context = format!("{label} for a {protocol:?} client");
+            let mut prompt = replay(protocol, rounds)?;
+            check(&prompt, protocol)?;
+            invert(&mut prompt, protocol, history)?;
+            assert_eq!(between(&prompt)?, turns(rounds), "{context}");
             // Inverting again changes nothing.
             let inverted = prompt.clone();
-            invert(&mut prompt, history)?;
-            assert_eq!(prompt, inverted, "{label}");
+            invert(&mut prompt, protocol, history)?;
+            assert_eq!(prompt, inverted, "{context}");
         }
     }
     Ok(())
@@ -691,13 +736,20 @@ fn other_dialects_get_well_formed_converted_history() -> TestResult {
     for (label, cases) in cells() {
         for case in &cases {
             let original = class_of(case)?;
-            for history in [History::OpenAiNative, History::FunctionShell, History::Bash] {
+            for (history, protocol) in
+                [History::OpenAiNative, History::FunctionShell, History::Bash]
+                    .into_iter()
+                    .flat_map(|history| PROTOCOLS.map(|protocol| (history, protocol)))
+            {
                 if history == original {
                     continue;
                 }
-                let mut prompt = replay(&[vec![case]])?;
-                invert(&mut prompt, history)?;
-                let context = format!("{label} {} as {history:?}", case.call.id);
+                let mut prompt = replay(protocol, &[vec![case]])?;
+                invert(&mut prompt, protocol, history)?;
+                let context = format!(
+                    "{label} {} as {history:?} for a {protocol:?} client",
+                    case.call.id
+                );
                 let runs = case
                     .execution
                     .detail
@@ -746,10 +798,24 @@ fn turn(prompt: &Prompt) -> anyhow::Result<(Vec<Content>, Vec<Content>)> {
     ))
 }
 
+/// `case` converted to the dialect of `history`, which is the same whichever
+/// client protocol it was rendered for.
 fn converted(case: &Case, history: History) -> anyhow::Result<(Vec<Content>, Vec<Content>)> {
-    let mut prompt = replay(&[vec![case]])?;
-    invert(&mut prompt, history)?;
-    turn(&prompt)
+    let mut converted = Vec::new();
+    for protocol in PROTOCOLS {
+        let mut prompt = replay(protocol, &[vec![case]])?;
+        invert(&mut prompt, protocol, history)?;
+        converted.push(turn(&prompt)?);
+    }
+    let [messages, responses] = converted.as_slice() else {
+        anyhow::bail!("expected one conversion per protocol");
+    };
+    anyhow::ensure!(
+        messages == responses,
+        "{}: the protocols convert differently: {messages:?} vs {responses:?}",
+        case.call.id
+    );
+    Ok(messages.clone())
 }
 
 fn upstream_call(id: &str, name: &str, arguments: Value, metadata: ProviderMetadata) -> Content {
@@ -962,7 +1028,7 @@ fn a_conversion_runs_the_same_commands_in_the_target_dialect() -> TestResult {
 }
 
 #[test]
-fn thinking_and_text_stay_and_the_message_splits_after_each_run_of_results() -> TestResult {
+fn thinking_and_text_stay_and_the_history_splits_after_each_run_of_results() -> TestResult {
     let cells = cells();
     let bash: Vec<&Case> = cells
         .iter()
@@ -972,76 +1038,86 @@ fn thinking_and_text_stay_and_the_message_splits_after_each_run_of_results() -> 
     let [first, second] = bash.as_slice() else {
         anyhow::bail!("expected two bash cases");
     };
-    let rendered = |case: &Case| -> anyhow::Result<(Vec<Content>, Vec<Content>)> {
-        Ok((
-            messages_calls(&case.call)
-                .ok_or_else(|| anyhow::anyhow!("no rendering"))?
-                .into_iter()
-                .map(RenderedItem::into_content)
-                .collect(),
-            messages_results(&case.call, &case.execution)
-                .into_iter()
-                .map(RenderedItem::into_content)
-                .collect(),
-        ))
-    };
     let thinking = Content::Reasoning {
         text: "plan".to_owned(),
         provider_metadata: metadata("anthropic", json!({"signature": "sig"})),
         native: None,
     };
-    let (first_calls, first_results) = rendered(first)?;
-    let (second_calls, second_results) = rendered(second)?;
-    let mut content = vec![thinking.clone(), text("one")];
-    content.extend(first_calls);
-    content.extend(first_results);
-    content.push(text("two"));
-    content.extend(second_calls);
-    content.extend(second_results);
-    content.push(text("three"));
-    let mut prompt = Prompt {
-        model: "m".to_owned(),
-        system: None,
-        system_provider_metadata: ProviderMetadata::new(),
-        messages: vec![
-            Message::text(Role::User, "go"),
-            Message {
+    for protocol in PROTOCOLS {
+        let (first_calls, first_results) = rendered(protocol, first)?;
+        let (second_calls, second_results) = rendered(protocol, second)?;
+        let mut content = vec![thinking.clone(), text("one")];
+        content.extend(first_calls);
+        content.extend(first_results);
+        content.push(text("two"));
+        content.extend(second_calls);
+        content.extend(second_results);
+        content.push(text("three"));
+        // Messages replays one assistant message; Responses one message per
+        // item.
+        let replayed = match protocol {
+            ClientProtocol::Messages => vec![Message {
                 role: Role::Assistant,
                 content,
                 prefix: None,
-            },
-        ],
-        tools: Vec::new(),
-        params: GenerationParams::default(),
-        response_format: None,
-        tool_choice: None,
-        stream: false,
-    };
-    invert(&mut prompt, History::Bash)?;
-    let (first_call, first_result) = upstream(first);
-    let (second_call, second_result) = upstream(second);
-    let turn = |role, content| Message {
-        role,
-        content,
-        prefix: None,
-    };
-    assert_eq!(
-        prompt.messages.get(1..),
-        Some(
-            &[
-                turn(Role::Assistant, vec![thinking, text("one"), first_call]),
-                turn(Role::Tool, vec![first_result]),
-                turn(Role::Assistant, vec![text("two"), second_call]),
-                turn(Role::Tool, vec![second_result]),
-                turn(Role::Assistant, vec![text("three")]),
-            ][..]
-        )
-    );
+            }],
+            ClientProtocol::Responses => content
+                .into_iter()
+                .map(|content| Message {
+                    role: if is_result(&content) {
+                        Role::Tool
+                    } else {
+                        Role::Assistant
+                    },
+                    content: vec![content],
+                    prefix: None,
+                })
+                .collect(),
+        };
+        let mut prompt = Prompt {
+            model: "m".to_owned(),
+            system: None,
+            system_provider_metadata: ProviderMetadata::new(),
+            messages: std::iter::once(Message::text(Role::User, "go"))
+                .chain(replayed)
+                .collect(),
+            tools: Vec::new(),
+            params: GenerationParams::default(),
+            response_format: None,
+            tool_choice: None,
+            stream: false,
+        };
+        invert(&mut prompt, protocol, History::Bash)?;
+        let (first_call, first_result) = upstream(first);
+        let (second_call, second_result) = upstream(second);
+        let turn = |role, content| Message {
+            role,
+            content,
+            prefix: None,
+        };
+        assert_eq!(
+            prompt.messages.get(1..),
+            Some(
+                &[
+                    turn(
+                        Role::Assistant,
+                        vec![thinking.clone(), text("one"), first_call]
+                    ),
+                    turn(Role::Tool, vec![first_result]),
+                    turn(Role::Assistant, vec![text("two"), second_call]),
+                    turn(Role::Tool, vec![second_result]),
+                    turn(Role::Assistant, vec![text("three")]),
+                ][..]
+            ),
+            "{protocol:?}"
+        );
+    }
     Ok(())
 }
 
-/// A replay of one parallel round of two shell commands and one bash call.
-fn sample() -> anyhow::Result<Prompt> {
+/// A replay by a client of `protocol` of one parallel round of two shell
+/// commands and one bash call.
+fn sample(protocol: ClientProtocol) -> anyhow::Result<Prompt> {
     let shell = case(
         "call_s",
         "shell",
@@ -1056,7 +1132,7 @@ fn sample() -> anyhow::Result<Prompt> {
         ProviderMetadata::new(),
         results::bash(&exited(0, "", "")),
     );
-    replay(&[vec![&shell, &bash]])
+    replay(protocol, &[vec![&shell, &bash]])
 }
 
 /// The replayed assistant message of `prompt`.
@@ -1172,13 +1248,17 @@ fn history_that_cannot_be_inverted_is_refused() -> TestResult {
             Ok(())
         }),
     ];
-    let mut intact = sample()?;
-    check(&intact)?;
-    invert(&mut intact, History::Bash)?;
+    let messages = ClientProtocol::Messages;
+    let mut intact = sample(messages)?;
+    check(&intact, messages)?;
+    invert(&mut intact, messages, History::Bash)?;
     for (label, mutate) in mutations {
-        let mut prompt = sample()?;
+        let mut prompt = sample(messages)?;
         mutate(&mut prompt)?;
-        for result in [check(&prompt), invert(&mut prompt.clone(), History::Bash)] {
+        for result in [
+            check(&prompt, messages),
+            invert(&mut prompt.clone(), messages, History::Bash),
+        ] {
             match result {
                 Err(error @ BitrouterError::BadRequest { .. }) => {
                     assert_eq!(error.status(), 400, "{label}");
@@ -1196,11 +1276,203 @@ fn history_that_cannot_be_inverted_is_refused() -> TestResult {
 
 #[test]
 fn history_without_rendered_items_is_left_alone() -> TestResult {
-    let mut prompt = sample()?;
-    prompt.messages.retain(|message| message.role == Role::User);
-    let before = prompt.clone();
-    assert!(!replays_rendered(&prompt));
-    invert(&mut prompt, History::OpenAiNative)?;
-    assert_eq!(prompt, before);
+    for protocol in PROTOCOLS {
+        let mut prompt = sample(protocol)?;
+        prompt.messages.retain(|message| message.role == Role::User);
+        let before = prompt.clone();
+        assert!(!replays_rendered(&prompt));
+        invert(&mut prompt, protocol, History::OpenAiNative)?;
+        assert_eq!(prompt, before);
+    }
+    Ok(())
+}
+
+/// The message at `index` of `prompt`, as a Responses client replays one
+/// item: 1 is the round's text, 2 and 3 the `shell` and `bash` calls, 4 and
+/// 5 their outputs (see [`sample`]).
+fn item(prompt: &mut Prompt, index: usize) -> anyhow::Result<&mut Message> {
+    prompt
+        .messages
+        .get_mut(index)
+        .ok_or_else(|| anyhow::anyhow!("no item {index}"))
+}
+
+/// Apply `change` to every call and result id of `prompt`.
+fn rewrite_every_id(prompt: &mut Prompt, change: impl Fn(&str) -> String) {
+    for content in prompt
+        .messages
+        .iter_mut()
+        .flat_map(|message| &mut message.content)
+    {
+        if let Content::ToolCall { id, .. } | Content::ToolResult { call_id: id, .. } = content {
+            *id = change(id);
+        }
+    }
+}
+
+#[test]
+fn responses_history_that_cannot_be_inverted_is_refused() -> TestResult {
+    type Mutation = fn(&mut Prompt) -> anyhow::Result<()>;
+    let mutations: [(&str, Mutation); 11] = [
+        ("an unknown rendering version", |prompt| {
+            rewrite_every_id(prompt, |id| id.replacen("call_br1_", "call_br9_", 1));
+            Ok(())
+        }),
+        ("an id that does not decode", |prompt| {
+            rewrite_every_id(prompt, |id| format!("{id}%"));
+            Ok(())
+        }),
+        ("an id rendered for a Messages client", |prompt| {
+            rewrite_every_id(prompt, |id| id.replacen("call_br1_", "srvtoolu_br1_", 1));
+            Ok(())
+        }),
+        ("a call without its output", |prompt| {
+            prompt.messages.remove(5);
+            Ok(())
+        }),
+        ("an output without its call", |prompt| {
+            prompt.messages.remove(2);
+            Ok(())
+        }),
+        ("an output that is not a shell_call_output", |prompt| {
+            for content in &mut item(prompt, 4)?.content {
+                if let Content::ToolResult { output, .. } = content {
+                    *output = ToolResultOutput::Text {
+                        value: "a".to_owned(),
+                    };
+                }
+            }
+            Ok(())
+        }),
+        ("an output that does not fit its call", |prompt| {
+            for content in &mut item(prompt, 4)?.content {
+                if let Content::ToolResult { output, .. } = content {
+                    *output = ToolResultOutput::Json {
+                        value: json!([{"stdout": "", "stderr": "", "outcome": {"type": "exit", "exit_code": 0}}]),
+                    };
+                }
+            }
+            Ok(())
+        }),
+        ("a rendered call that is not a shell_call", |prompt| {
+            for content in &mut item(prompt, 2)?.content {
+                if let Content::ToolCall { name, .. } = content {
+                    *name = "exec".to_owned();
+                }
+            }
+            Ok(())
+        }),
+        ("an action that is not the rendering's", |prompt| {
+            for content in &mut item(prompt, 3)?.content {
+                if let Content::ToolCall { arguments, .. } = content {
+                    *arguments = json!({"commands": ["a", "b"], "timeout_ms": null, "max_output_length": null})
+                        .to_string();
+                }
+            }
+            Ok(())
+        }),
+        (
+            "a rendered id that names one command of several",
+            |prompt| {
+                let several = RenderedId {
+                    c: "toolu_1".to_owned(),
+                    k: CallKind::Bash,
+                    i: 0,
+                    n: 2,
+                    a: None,
+                    x: None,
+                    e: None,
+                    m: ProviderMetadata::new(),
+                }
+                .encode(ClientProtocol::Responses);
+                for index in [3, 5] {
+                    for content in &mut item(prompt, index)?.content {
+                        if let Content::ToolCall { id, .. }
+                        | Content::ToolResult { call_id: id, .. } = content
+                        {
+                            id.clone_from(&several);
+                        }
+                    }
+                }
+                Ok(())
+            },
+        ),
+        (
+            "a rendered item outside an assistant or tool message",
+            |prompt| {
+                item(prompt, 2)?.role = Role::User;
+                Ok(())
+            },
+        ),
+    ];
+    let responses = ClientProtocol::Responses;
+    let mut intact = sample(responses)?;
+    check(&intact, responses)?;
+    invert(&mut intact, responses, History::Bash)?;
+    for (label, mutate) in mutations {
+        let mut prompt = sample(responses)?;
+        mutate(&mut prompt)?;
+        for result in [
+            check(&prompt, responses),
+            invert(&mut prompt.clone(), responses, History::Bash),
+        ] {
+            match result {
+                Err(error @ BitrouterError::BadRequest { .. }) => {
+                    assert_eq!(error.status(), 400, "{label}");
+                    assert!(
+                        error.to_string().contains("history cannot be inverted"),
+                        "{label}: {error}"
+                    );
+                }
+                other => anyhow::bail!("{label}: expected a 400, got {other:?}"),
+            }
+        }
+    }
+    Ok(())
+}
+
+/// A call the loop could not run reads back as a failure, and a command that
+/// exited 1 with only stderr as that command: the `[not run]`
+/// line tells them apart.
+#[test]
+fn a_call_that_did_not_run_is_told_from_a_command_that_failed() -> TestResult {
+    let failed = case(
+        "toolu_1",
+        "bash",
+        json!({"command": "cat missing"}),
+        ProviderMetadata::new(),
+        results::failed("denied by approval policy"),
+    );
+    let exited_1 = case(
+        "toolu_2",
+        "bash",
+        json!({"command": "cat missing"}),
+        ProviderMetadata::new(),
+        results::bash(&exited(1, "", "cat: missing: No such file\n")),
+    );
+    for case in [&failed, &exited_1] {
+        let mut prompt = replay(ClientProtocol::Responses, &[vec![case]])?;
+        invert(&mut prompt, ClientProtocol::Responses, History::Bash)?;
+        let (_, results) = turn(&prompt)?;
+        assert_eq!(results, [upstream(case).1], "{}", case.call.id);
+    }
+    let (_, shown) = rendered(ClientProtocol::Responses, &failed)?;
+    let [
+        Content::ToolResult {
+            output: ToolResultOutput::Json { value },
+            ..
+        },
+    ] = shown.as_slice()
+    else {
+        anyhow::bail!("not one output: {shown:?}");
+    };
+    assert_eq!(
+        value,
+        &json!([{
+            "stdout": "",
+            "stderr": "denied by approval policy\n[not run]",
+            "outcome": {"type": "exit", "exit_code": 1}
+        }])
+    );
     Ok(())
 }

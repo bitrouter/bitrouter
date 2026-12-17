@@ -41,7 +41,15 @@ fn minimal_id() -> RenderedId {
     }
 }
 
-/// The JSON a rendered id carries.
+/// The marker and version of an id rendered for a client of `protocol`.
+fn prefix(protocol: ClientProtocol) -> &'static str {
+    match protocol {
+        ClientProtocol::Messages => "srvtoolu_br1_",
+        ClientProtocol::Responses => "call_br1_",
+    }
+}
+
+/// The JSON a rendered Messages id carries.
 fn payload(id: &str) -> anyhow::Result<Value> {
     let encoded = id
         .strip_prefix("srvtoolu_br1_")
@@ -51,24 +59,33 @@ fn payload(id: &str) -> anyhow::Result<Value> {
 
 #[test]
 fn ids_are_self_contained_and_round_trip() -> TestResult {
-    for id in [full_id(), minimal_id()] {
-        let encoded = id.encode();
-        assert!(
-            encoded.starts_with("srvtoolu_br1_")
-                && encoded
-                    .bytes()
-                    .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_' || byte == b'-'),
-            "{encoded}"
-        );
-        assert_eq!(RenderedId::decode(&encoded), Ok(id.clone()));
+    for protocol in [ClientProtocol::Messages, ClientProtocol::Responses] {
+        for id in [full_id(), minimal_id()] {
+            let encoded = id.encode(protocol);
+            assert!(
+                encoded.starts_with(prefix(protocol))
+                    && encoded
+                        .bytes()
+                        .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_' || byte == b'-'),
+                "{encoded}"
+            );
+            assert_eq!(rendered_for(&encoded), Some(protocol));
+            assert_eq!(RenderedId::decode(&encoded, protocol), Ok(id.clone()));
+            // An id is decoded only for the protocol it was rendered for.
+            let other = match protocol {
+                ClientProtocol::Messages => ClientProtocol::Responses,
+                ClientProtocol::Responses => ClientProtocol::Messages,
+            };
+            assert!(RenderedId::decode(&encoded, other).is_err());
+        }
     }
     // Defaults are left out.
     assert_eq!(
-        payload(&minimal_id().encode())?,
+        payload(&minimal_id().encode(ClientProtocol::Messages))?,
         json!({"c": "toolu_01", "k": "bash"})
     );
     assert_eq!(
-        payload(&full_id().encode())?,
+        payload(&full_id().encode(ClientProtocol::Messages))?,
         json!({
             "c": "call_abc",
             "k": "native_shell",
@@ -84,27 +101,56 @@ fn ids_are_self_contained_and_round_trip() -> TestResult {
 }
 
 #[test]
-fn an_unknown_version_or_a_corrupt_id_does_not_decode() {
-    let encoded = minimal_id().encode();
-    let unknown = encoded.replacen("srvtoolu_br1_", "srvtoolu_br2_", 1);
-    assert!(
-        RenderedId::decode(&unknown)
-            .is_err_and(|error| error.contains("unknown rendering version"))
-    );
-    let encode = |json: Value| format!("srvtoolu_br1_{}", URL_SAFE_NO_PAD.encode(json.to_string()));
-    for corrupt in [
-        "srvtoolu_br1".to_owned(),
-        "srvtoolu_br1_!!".to_owned(),
-        format!("{encoded}="),
-        format!("srvtoolu_br1_{}", URL_SAFE_NO_PAD.encode("not json")),
-        encode(json!({"c": "a", "k": "bash", "z": 1})),
-        encode(json!({"c": "a", "k": "telnet"})),
-        encode(json!({"c": "", "k": "bash"})),
-        encode(json!({"c": "a", "k": "bash", "i": 2, "n": 2})),
-        encode(json!({"c": "a", "k": "bash", "n": 0})),
-        "srvtoolu_01abc".to_owned(),
+fn vendor_ids_are_not_rendered_ids() {
+    for id in [
+        "srvtoolu_01ABCdef",
+        "toolu_01ABC",
+        "call_brXyZ123abc",
+        "call_br_",
+        "call_br1",
+        "call_abc_def",
+        "fc_br1_x",
     ] {
-        assert!(RenderedId::decode(&corrupt).is_err(), "{corrupt}");
+        assert_eq!(rendered_for(id), None, "{id}");
+    }
+    // Any version of a rendered shape is recognized, so an unknown one is
+    // refused rather than passed upstream.
+    assert_eq!(
+        rendered_for("call_br9_e30"),
+        Some(ClientProtocol::Responses)
+    );
+    assert_eq!(
+        rendered_for("srvtoolu_br9_e30"),
+        Some(ClientProtocol::Messages)
+    );
+}
+
+#[test]
+fn an_unknown_version_or_a_corrupt_id_does_not_decode() {
+    for protocol in [ClientProtocol::Messages, ClientProtocol::Responses] {
+        let marker = prefix(protocol);
+        let encoded = minimal_id().encode(protocol);
+        let unknown = encoded.replacen(marker, &marker.replace('1', "2"), 1);
+        assert!(
+            RenderedId::decode(&unknown, protocol)
+                .is_err_and(|error| error.contains("unknown rendering version"))
+        );
+        let encode = |json: Value| format!("{marker}{}", URL_SAFE_NO_PAD.encode(json.to_string()));
+        for corrupt in [
+            marker.trim_end_matches('_').to_owned(),
+            format!("{marker}!!"),
+            format!("{encoded}="),
+            format!("{marker}{}", URL_SAFE_NO_PAD.encode("not json")),
+            encode(json!({"c": "a", "k": "bash", "z": 1})),
+            encode(json!({"c": "a", "k": "telnet"})),
+            encode(json!({"c": "", "k": "bash"})),
+            encode(json!({"c": "a", "k": "bash", "i": 2, "n": 2})),
+            encode(json!({"c": "a", "k": "bash", "n": 0})),
+            "srvtoolu_01abc".to_owned(),
+            "call_abc".to_owned(),
+        ] {
+            assert!(RenderedId::decode(&corrupt, protocol).is_err(), "{corrupt}");
+        }
     }
 }
 
