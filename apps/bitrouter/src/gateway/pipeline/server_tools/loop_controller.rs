@@ -3,15 +3,16 @@
 //! [`UpstreamTurn`], executing router-owned tool calls and looping until the
 //! model stops calling them or a bound is hit.
 
+use std::collections::HashMap;
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
 
 use super::approval::ApprovalPolicy;
 use super::classify::{RouterCall, TurnDisposition, classify_turn, permits_tool_execution};
 use super::config::ServerToolLoopConfig;
-use super::toolset::{ToolContext, ToolsetRegistry};
+use super::toolset::{RenderedItem, ToolContext, ToolExecution, ToolsetRegistry};
 use crate::gateway::error::{BitrouterError, Result};
 use crate::gateway::pipeline::types::ExecutionResult;
 use bitrouter_ai::types::{
@@ -62,13 +63,66 @@ impl ServerToolLoop {
         &self.config
     }
 
-    /// The MCP server backing the toolset that owns `name`, if any — used to
-    /// label a streamed router tool call for `mcp_tool_use` rendering.
-    pub(crate) fn server_name_for(&self, name: &str) -> Option<String> {
+    /// The MCP server backing the toolset that executes `call`, if any — used
+    /// to label a streamed router tool call for `mcp_tool_use` rendering.
+    pub(crate) fn server_name_for(&self, call: &RouterCall) -> Option<String> {
         self.registry
-            .resolve(name)
+            .resolve_call(&call.name, &call.provider_metadata)
             .and_then(|set| set.server_name())
             .map(str::to_string)
+    }
+
+    /// Whether the loop executes a call to `name` with `provider_metadata`:
+    /// the name was advertised on this request and a toolset owns the call.
+    pub(crate) fn owns_call(
+        &self,
+        owned: &std::collections::BTreeSet<String>,
+        name: &str,
+        provider_metadata: &ProviderMetadata,
+    ) -> bool {
+        owned.contains(name)
+            && self
+                .registry
+                .resolve_call(name, provider_metadata)
+                .is_some()
+    }
+
+    /// How the client sees `call`, when its toolset renders natively.
+    pub(crate) fn render_call(
+        &self,
+        call: &RouterCall,
+        ctx: &ToolContext,
+    ) -> Option<Vec<RenderedItem>> {
+        self.registry
+            .resolve_call(&call.name, &call.provider_metadata)
+            .and_then(|set| set.render_call(call, ctx))
+    }
+
+    /// How the client sees the result of a natively rendered `call`.
+    pub(crate) fn render_result(
+        &self,
+        call: &RouterCall,
+        execution: &ToolExecution,
+        ctx: &ToolContext,
+    ) -> Vec<RenderedItem> {
+        self.registry
+            .resolve_call(&call.name, &call.provider_metadata)
+            .map(|set| set.render_result(call, execution, ctx))
+            .unwrap_or_default()
+    }
+
+    /// Whether a round of `calls` may still start after `elapsed`: each
+    /// call's toolset may set its own budget, and the largest applies.
+    pub(crate) fn within_budget(&self, calls: &[RouterCall], elapsed: Duration) -> bool {
+        let budget = calls
+            .iter()
+            .filter_map(|call| {
+                self.registry
+                    .resolve_call(&call.name, &call.provider_metadata)
+            })
+            .filter_map(|set| set.limits().total_budget)
+            .fold(self.config.total_budget, Duration::max);
+        elapsed < budget
     }
 
     /// Clone `base`, advertise the registry's router tools on it (failing on a
@@ -123,6 +177,10 @@ impl ServerToolLoop {
 
     /// Execute router tools across bounded upstream turns, accumulating usage
     /// and identifying whether the final result is a provider terminal.
+    ///
+    /// Only the last upstream turn reaches the client, except that a round in
+    /// which every call renders natively is kept and prepended in order, with
+    /// each call replaced by its rendered call and result.
     pub(crate) async fn run_with_provenance(
         &self,
         base: &Prompt,
@@ -137,6 +195,7 @@ impl ServerToolLoop {
         let mut consecutive_errors = 0u32;
         let mut rounds = 0u32;
         let mut server_calls: Vec<ServerToolCall> = Vec::new();
+        let mut kept: Vec<Content> = Vec::new();
 
         loop {
             let mut result = upstream.run(&working).await?;
@@ -151,7 +210,9 @@ impl ServerToolLoop {
             // A partial call can have valid JSON and an owned name. Keep its
             // provider response and usage, but never turn it into a side effect.
             let disposition = if permits_tool_execution(generation.finish_reason.as_ref()) {
-                classify_turn(&generation.content, &owned)
+                classify_turn(&generation.content, |name, metadata| {
+                    self.owns_call(&owned, name, metadata)
+                })
             } else {
                 TurnDisposition::HandBack
             };
@@ -161,6 +222,7 @@ impl ServerToolLoop {
                         generation.usage = Some(total);
                     }
                     record_provider_calls(&mut server_calls, &generation.content);
+                    prepend(&mut generation.content, &mut kept);
                     result.server_tool_calls = std::mem::take(&mut server_calls);
                     return Ok(ServerToolLoopOutcome {
                         result,
@@ -169,8 +231,9 @@ impl ServerToolLoop {
                 }
                 TurnDisposition::Execute(calls) => {
                     if rounds >= self.config.max_iterations
-                        || start.elapsed() >= self.config.total_budget
+                        || !self.within_budget(&calls, start.elapsed())
                     {
+                        prepend(&mut generation.content, &mut kept);
                         result.server_tool_calls = std::mem::take(&mut server_calls);
                         return Ok(ServerToolLoopOutcome {
                             result: truncate(result, total, had_usage, "max_tool_iterations")?,
@@ -178,7 +241,12 @@ impl ServerToolLoop {
                         });
                     }
                     record_provider_calls(&mut server_calls, &generation.content);
-                    let (tool_results, had_error) = self.execute_calls(&calls, ctx).await;
+                    let renderings: Vec<Option<Vec<RenderedItem>>> = calls
+                        .iter()
+                        .map(|call| self.render_call(call, ctx))
+                        .collect();
+                    let executions = self.execute_round(&calls, ctx).await;
+                    let had_error = executions.iter().any(|(_, error)| *error);
                     // v1: status uses the turn's aggregate error flag, not per-call.
                     // Denied calls and a single failing call among siblings are both
                     // surfaced as Error/Ok at turn granularity; per-call status
@@ -196,10 +264,31 @@ impl ServerToolLoop {
                             result_count: 0,
                         });
                     }
+                    if renderings.iter().all(Option::is_some) {
+                        kept.extend(self.rendered_round(
+                            &generation.content,
+                            &calls,
+                            renderings,
+                            &executions,
+                            ctx,
+                        ));
+                    }
+                    let tool_results = calls
+                        .iter()
+                        .zip(executions)
+                        .map(|(call, (execution, _))| Content::ToolResult {
+                            call_id: call.id.clone(),
+                            tool_name: Some(call.name.clone()),
+                            output: execution.output,
+                            dynamic: false,
+                            provider_metadata: execution.provider_metadata,
+                        })
+                        .collect();
                     consecutive_errors = if had_error { consecutive_errors + 1 } else { 0 };
                     append_turn(&mut working, generation.content.clone(), tool_results);
                     rounds += 1;
                     if consecutive_errors >= self.config.max_consecutive_errors {
+                        prepend(&mut generation.content, &mut kept);
                         result.server_tool_calls = std::mem::take(&mut server_calls);
                         return Ok(ServerToolLoopOutcome {
                             result: truncate(result, total, had_usage, "tool_errors")?,
@@ -211,69 +300,133 @@ impl ServerToolLoop {
         }
     }
 
-    /// Execute one router-owned call: approval gate, then the owning toolset
-    /// under the per-tool timeout. Returns the result output and whether it
-    /// errored. Shared by the non-streaming loop and the stream stitcher.
+    /// A round's content as the client sees it: each executed call replaced
+    /// by its rendered call and result.
+    fn rendered_round(
+        &self,
+        content: &[Content],
+        calls: &[RouterCall],
+        renderings: Vec<Option<Vec<RenderedItem>>>,
+        executions: &[(ToolExecution, bool)],
+        ctx: &ToolContext,
+    ) -> Vec<Content> {
+        let mut rendered: HashMap<&str, Vec<Content>> = HashMap::new();
+        for ((call, rendering), (execution, _)) in calls.iter().zip(renderings).zip(executions) {
+            let items = rendering
+                .unwrap_or_default()
+                .into_iter()
+                .chain(self.render_result(call, execution, ctx))
+                .map(RenderedItem::into_content)
+                .collect();
+            rendered.insert(call.id.as_str(), items);
+        }
+        let mut round = Vec::with_capacity(content.len());
+        for block in content {
+            match block {
+                Content::ToolCall { id, .. } if rendered.contains_key(id.as_str()) => {
+                    round.extend(rendered.remove(id.as_str()).unwrap_or_default());
+                }
+                other => round.push(other.clone()),
+            }
+        }
+        round
+    }
+
+    /// Execute one router-owned call: the approval gate, then the owning
+    /// toolset under its timeout. Returns the result and whether it errored.
+    /// Shared by the non-streaming loop and the stream stitcher.
     pub(crate) async fn call_one(
         &self,
         call: &RouterCall,
         ctx: &ToolContext,
-    ) -> (ToolResultOutput, bool) {
-        if !self.approval.allow(call, ctx.caller()).await {
+    ) -> (ToolExecution, bool) {
+        let Some(set) = self
+            .registry
+            .resolve_call(&call.name, &call.provider_metadata)
+        else {
             return (
-                ToolResultOutput::ExecutionDenied {
-                    reason: Some("denied by approval policy".to_string()),
-                },
-                false,
-            );
-        }
-        let Some(set) = self.registry.resolve(&call.name) else {
-            return (
-                ToolResultOutput::ErrorText {
+                ToolExecution::plain(ToolResultOutput::ErrorText {
                     value: format!("no toolset owns '{}'", call.name),
-                },
+                }),
                 true,
             );
         };
-        match tokio::time::timeout(
-            self.config.tool_timeout,
-            set.call_tool(&call.name, &call.arguments, ctx),
-        )
-        .await
-        {
-            Ok(Ok(out)) => (out, false),
+        if !self.approval.allow(call, ctx.caller()).await {
+            return (
+                set.failed(
+                    call,
+                    ToolResultOutput::ExecutionDenied {
+                        reason: Some("denied by approval policy".to_string()),
+                    },
+                ),
+                false,
+            );
+        }
+        let timeout = set
+            .limits()
+            .tool_timeout
+            .unwrap_or(self.config.tool_timeout);
+        match tokio::time::timeout(timeout, set.execute(call, ctx)).await {
+            Ok(Ok(execution)) => (execution, false),
             Ok(Err(err)) => (
-                ToolResultOutput::ErrorText {
-                    value: err.to_string(),
-                },
+                set.failed(
+                    call,
+                    ToolResultOutput::ErrorText {
+                        value: err.to_string(),
+                    },
+                ),
                 true,
             ),
             Err(_) => (
-                ToolResultOutput::ErrorText {
-                    value: format!("tool '{}' timed out", call.name),
-                },
+                set.failed(
+                    call,
+                    ToolResultOutput::ErrorText {
+                        value: format!("tool '{}' timed out", call.name),
+                    },
+                ),
                 true,
             ),
         }
     }
 
-    /// Execute each router-owned call, returning the tool-result content blocks
-    /// and whether any call produced an error.
-    async fn execute_calls(&self, calls: &[RouterCall], ctx: &ToolContext) -> (Vec<Content>, bool) {
+    /// Execute a turn's calls, returning their results in call order. Calls
+    /// run concurrently, except that an exclusive call runs alone: after every
+    /// earlier call has finished and before any later one starts.
+    pub(crate) async fn execute_round(
+        &self,
+        calls: &[RouterCall],
+        ctx: &ToolContext,
+    ) -> Vec<(ToolExecution, bool)> {
         let mut results = Vec::with_capacity(calls.len());
-        let mut had_error = false;
+        let mut batch: Vec<&RouterCall> = Vec::new();
         for call in calls {
-            let (output, err) = self.call_one(call, ctx).await;
-            had_error |= err;
-            results.push(Content::ToolResult {
-                call_id: call.id.clone(),
-                tool_name: Some(call.name.clone()),
-                output,
-                dynamic: false,
-                provider_metadata: ProviderMetadata::new(),
-            });
+            let exclusive = self
+                .registry
+                .resolve_call(&call.name, &call.provider_metadata)
+                .is_some_and(|set| set.exclusive(call));
+            if exclusive {
+                results.extend(
+                    futures::future::join_all(batch.drain(..).map(|call| self.call_one(call, ctx)))
+                        .await,
+                );
+                results.push(self.call_one(call, ctx).await);
+            } else {
+                batch.push(call);
+            }
         }
-        (results, had_error)
+        results.extend(
+            futures::future::join_all(batch.into_iter().map(|call| self.call_one(call, ctx))).await,
+        );
+        results
+    }
+}
+
+/// Put the kept earlier rounds before `content`.
+fn prepend(content: &mut Vec<Content>, kept: &mut Vec<Content>) {
+    if !kept.is_empty() {
+        let mut all = std::mem::take(kept);
+        all.append(content);
+        *content = all;
     }
 }
 
@@ -1003,3 +1156,7 @@ mod tests {
 #[cfg(test)]
 #[path = "loop_finish_tests.rs"]
 mod finish_tests;
+
+#[cfg(test)]
+#[path = "round_tests.rs"]
+mod round_tests;

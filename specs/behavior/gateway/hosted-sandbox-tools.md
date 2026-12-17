@@ -216,37 +216,49 @@ is enabled.
    summed usage, the container id and, for Messages, `container.expires_at`.
    Suspend the container.
 
-### Required tool loop changes
+### Tool loop
 
 The loop reuses `server_tools::loop_controller` (iteration cap, consecutive
-error cap, usage summing). It was built for router-owned function tools, and
-these behaviors must change before this proposal can ship:
+error cap, usage summing). It was built for router-owned function tools; these
+behaviors let a toolset serve native tools, in the streaming and non-streaming
+paths alike:
 
-1. **Native calls are executable.** The streaming loop hands back every call
-   that carries provider metadata, so a GPT local `shell_call` or
-   `apply_patch_call` never runs. Ownership must decide execution, in the
-   streaming and non-streaming paths alike.
-2. **Continuation keeps the whole assistant turn.** The streaming loop
-   rebuilds the assistant turn from text and metadata-free calls, dropping
-   reasoning and native metadata. It must append the turn as received, as the
-   non-streaming path already does. This likely also affects today's router
-   tools with thinking models.
-3. **Results carry their native kind.** A toolset must be able to mark a
-   result as `shell_call_output` or a Messages server result kind.
-4. **Caller-visible parts render natively.** Router calls and results
-   currently render as MCP items. With native metadata, the existing encoders
-   emit hosted items.
-5. **Non-streaming responses keep every round.** Today only the last upstream
-   turn reaches the client. Rendered items from earlier rounds must be
-   included in order.
+1. **Ownership decides execution.** A toolset decides which calls it
+   executes. By default a native-typed call belongs to the client and is
+   handed back: an OpenAI typed item (such as `custom_tool_call`), a
+   namespaced or program-made call, or an Anthropic typed block or one with
+   extra fields other than a direct caller. Annotations such as a Gemini
+   thought signature or a cache breakpoint do not make a call native. Before
+   this, the streaming loop handed back every call with any provider metadata,
+   which also handed back Gemini router calls that carry thought signatures,
+   and the non-streaming loop ignored metadata.
+2. **Continuation keeps the whole assistant turn.** The streaming loop appends
+   the upstream turn as received, with reasoning, signatures and native call
+   metadata, as the non-streaming path does. It used to rebuild the turn from
+   text and metadata-free calls, dropping signed thinking.
+3. **Results carry their native kind.** A toolset's result can carry provider
+   metadata, such as `shell_call_output`, so the upstream encoder replays it
+   natively. A toolset also shapes results the loop produces itself
+   (timeouts, errors and approval denials).
+4. **Caller-visible parts render natively.** A toolset can render a call and
+   its result as items in the client's protocol; the encoders then emit hosted
+   items. Calls without a rendering keep the default router (MCP) items.
+5. **Non-streaming responses keep rendered rounds.** A round in which every
+   call renders natively reaches the client in order, with each call replaced
+   by its rendered call and result. Other earlier rounds stay out, as before,
+   so a client never receives a default router call without its result.
 6. **Dialect injection depends on the candidate.** Tools are injected once,
    before the fallback chain runs. Injection must move to per-candidate
    admission, so each target gets its own dialect. Admission must also tell a
    vendor's own model from a compatible third-party API on the same protocol.
-7. **Limits and concurrency.** The tool context gains the client protocol,
-   request id and event bus. Timeouts and budgets become per toolset; the
-   current 30 s tool timeout and 120 s budget would kill sandbox commands.
-   Parallel calls in one turn run concurrently.
+7. **Limits and concurrency.** The tool context carries the client protocol
+   and the request id. A toolset can set its own call timeout and round
+   budget; the loop's 30 s and 120 s would kill sandbox commands. The calls
+   of one turn run concurrently, and results keep call order. A toolset can
+   mark a call exclusive: it runs after every earlier call of the turn has
+   finished and before any later one starts, which keeps edits in order
+   relative to the commands around them. In a stream, a round's calls are
+   surfaced first and their results after it finishes.
 
 The stitcher's refusal of native Responses context (see
 [protocol codecs](protocol-codecs.md#native-responses-persistent-reasoning-extensions))

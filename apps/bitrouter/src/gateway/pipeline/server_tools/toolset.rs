@@ -3,19 +3,24 @@
 
 use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
+use std::time::Duration;
 
 use async_trait::async_trait;
 
+use super::classify::RouterCall;
 use crate::gateway::caller::CallerContext;
 use crate::gateway::error::Result;
 use crate::gateway::extensions::plugin::PluginId;
 use crate::gateway::pipeline::context::PipelineContext;
-use bitrouter_ai::types::{Tool, ToolResultOutput};
+use bitrouter_ai::types::{
+    ApiProtocol, Content, ProviderMetadata, StreamPart, Tool, ToolResultOutput,
+};
 
 /// An owned, cheap-to-clone snapshot of the per-request context handed to a
-/// [`RouterToolset`]. Carries the [`CallerContext`] and the request's
+/// [`RouterToolset`]. Carries the [`CallerContext`], the request's
 /// plugin-scoped metadata map — where a consumer stashes request-scoped state
-/// such as the resolved principal or a per-request tool declaration.
+/// such as the resolved principal or a per-request tool declaration — the
+/// client's protocol and the request id.
 ///
 /// Owned rather than a `&PipelineContext` because a server-tool execution can
 /// outlive the borrow: the streaming stitcher moves it into a `'static` stream.
@@ -23,6 +28,8 @@ use bitrouter_ai::types::{Tool, ToolResultOutput};
 pub struct ToolContext {
     caller: CallerContext,
     metadata: HashMap<PluginId, serde_json::Value>,
+    client_protocol: Option<ApiProtocol>,
+    request_id: String,
 }
 
 impl ToolContext {
@@ -31,6 +38,8 @@ impl ToolContext {
         Self {
             caller: ctx.caller().clone(),
             metadata: ctx.metadata().clone(),
+            client_protocol: ctx.inbound_protocol(),
+            request_id: ctx.request_id().to_owned(),
         }
     }
 
@@ -44,6 +53,140 @@ impl ToolContext {
     pub fn get_metadata(&self, plugin_id: &PluginId) -> Option<&serde_json::Value> {
         self.metadata.get(plugin_id)
     }
+
+    /// The protocol the client speaks, which decides how a natively rendered
+    /// call looks to it. `None` when the request did not arrive over HTTP.
+    pub fn client_protocol(&self) -> Option<&ApiProtocol> {
+        self.client_protocol.as_ref()
+    }
+
+    /// The gateway request id.
+    pub fn request_id(&self) -> &str {
+        &self.request_id
+    }
+}
+
+/// What executing one router call produced, as the upstream model sees it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ToolExecution {
+    /// The result body.
+    pub output: ToolResultOutput,
+    /// Provider metadata on the result, such as a native result kind, so the
+    /// upstream encoder replays the result in its native shape.
+    pub provider_metadata: ProviderMetadata,
+}
+
+impl ToolExecution {
+    /// A result with no provider metadata, replayed as an ordinary tool result.
+    pub fn plain(output: ToolResultOutput) -> Self {
+        Self {
+            output,
+            provider_metadata: ProviderMetadata::new(),
+        }
+    }
+}
+
+/// One item of a call as the client sees it when its toolset renders calls
+/// natively (see [`RouterToolset::render_call`]): a hosted call or its result,
+/// carrying the client protocol's native metadata.
+#[derive(Debug, Clone, PartialEq)]
+pub enum RenderedItem {
+    /// A hosted call.
+    Call {
+        /// Call id, unique within the response.
+        id: String,
+        /// Tool name.
+        name: String,
+        /// JSON-encoded input.
+        arguments: String,
+        /// The client protocol's native identity and fields.
+        provider_metadata: ProviderMetadata,
+    },
+    /// A hosted call's result.
+    Result {
+        /// The rendered call this answers.
+        call_id: String,
+        /// Tool name, when the protocol carries one.
+        tool_name: Option<String>,
+        /// The result body.
+        output: ToolResultOutput,
+        /// The client protocol's native identity and fields.
+        provider_metadata: ProviderMetadata,
+    },
+}
+
+impl RenderedItem {
+    /// The item as response content.
+    pub fn into_content(self) -> Content {
+        match self {
+            Self::Call {
+                id,
+                name,
+                arguments,
+                provider_metadata,
+            } => Content::ToolCall {
+                id,
+                name,
+                arguments,
+                provider_executed: true,
+                dynamic: false,
+                provider_metadata,
+            },
+            Self::Result {
+                call_id,
+                tool_name,
+                output,
+                provider_metadata,
+            } => Content::ToolResult {
+                call_id,
+                tool_name,
+                output,
+                dynamic: false,
+                provider_metadata,
+            },
+        }
+    }
+
+    /// The item as a stream part.
+    pub fn into_part(self) -> StreamPart {
+        match self {
+            Self::Call {
+                id,
+                name,
+                arguments,
+                provider_metadata,
+            } => StreamPart::ServerToolCall {
+                id,
+                name,
+                arguments,
+                server_name: None,
+                dynamic: false,
+                provider_metadata,
+            },
+            Self::Result {
+                call_id,
+                tool_name,
+                output,
+                provider_metadata,
+            } => StreamPart::ServerToolResult {
+                call_id,
+                tool_name,
+                output,
+                dynamic: false,
+                provider_metadata,
+            },
+        }
+    }
+}
+
+/// Bounds a toolset sets for its own calls. `None` uses the loop's bound.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct ToolLimits {
+    /// How long one call may run.
+    pub tool_timeout: Option<Duration>,
+    /// Wall-clock time after which the loop starts no further round of this
+    /// set's calls.
+    pub total_budget: Option<Duration>,
 }
 
 /// A set of tools that BitRouter advertises to the model and executes itself.
@@ -54,7 +197,7 @@ impl ToolContext {
 /// own tools.
 #[async_trait]
 pub trait RouterToolset: Send + Sync {
-    /// Tools to advertise on this request, as canonical IR function tools. `ctx`
+    /// Tools to advertise on this request, as canonical IR tools. `ctx`
     /// exposes the caller and the request's metadata, so an implementation may
     /// advertise tools conditionally on the request.
     async fn list_tools(&self, ctx: &ToolContext) -> Result<Vec<Tool>>;
@@ -72,12 +215,94 @@ pub trait RouterToolset: Send + Sync {
     /// Whether this set owns `name`.
     fn owns(&self, name: &str) -> bool;
 
+    /// Whether this set executes a call to `name` carrying `provider_metadata`.
+    /// By default a native-typed call (see [`native_call`]) belongs to the
+    /// client, and the set executes the other calls it owns by name.
+    fn owns_call(&self, name: &str, provider_metadata: &ProviderMetadata) -> bool {
+        !native_call(provider_metadata) && self.owns(name)
+    }
+
+    /// Execute `call`. By default [`Self::call_tool`] with a plain result.
+    async fn execute(&self, call: &RouterCall, ctx: &ToolContext) -> Result<ToolExecution> {
+        self.call_tool(&call.name, &call.arguments, ctx)
+            .await
+            .map(ToolExecution::plain)
+    }
+
+    /// The result of a call the loop could not run: `output` says why
+    /// (an error, a timeout or a denial). By default a plain result.
+    fn failed(&self, _call: &RouterCall, output: ToolResultOutput) -> ToolExecution {
+        ToolExecution::plain(output)
+    }
+
+    /// How the client sees `call`, when this set renders natively; `None`
+    /// shows the default router item. A set that returns `Some` must also
+    /// implement [`Self::render_result`].
+    fn render_call(&self, _call: &RouterCall, _ctx: &ToolContext) -> Option<Vec<RenderedItem>> {
+        None
+    }
+
+    /// How the client sees the result of a call [`Self::render_call`]
+    /// rendered, including results from [`Self::failed`].
+    fn render_result(
+        &self,
+        _call: &RouterCall,
+        _execution: &ToolExecution,
+        _ctx: &ToolContext,
+    ) -> Vec<RenderedItem> {
+        Vec::new()
+    }
+
+    /// Bounds for this set's calls.
+    fn limits(&self) -> ToolLimits {
+        ToolLimits::default()
+    }
+
+    /// Whether `call` must run alone: after every earlier call of its turn
+    /// has finished and before any later one starts. Other calls of a turn
+    /// run concurrently.
+    fn exclusive(&self, _call: &RouterCall) -> bool {
+        false
+    }
+
     /// The MCP server backing this set, when applicable. Lets the loop label a
     /// router tool call with its server so a framing encoder can reproduce the
     /// native `mcp_tool_use` block. Default `None` (e.g. an in-process set).
     fn server_name(&self) -> Option<&str> {
         None
     }
+}
+
+/// Whether provider metadata marks a call as native-typed: a call the client
+/// executes in its own shape, which the router must hand back rather than run
+/// by name. That is an OpenAI typed item (such as `custom_tool_call` or
+/// `shell_call`), a namespaced call or a call made by a program, and an
+/// Anthropic typed block or a block with extra fields other than a direct
+/// caller. Annotations such as a Gemini thought signature or a cache
+/// breakpoint do not make a call native.
+pub fn native_call(provider_metadata: &ProviderMetadata) -> bool {
+    let fields = |provider: &str| {
+        provider_metadata
+            .get(provider)
+            .and_then(serde_json::Value::as_object)
+    };
+    let openai = fields("openai").is_some_and(|fields| {
+        ["type", "namespace", "caller"]
+            .iter()
+            .any(|key| fields.contains_key(*key))
+    });
+    let anthropic = fields("anthropic").is_some_and(|fields| {
+        fields.contains_key("type")
+            || fields
+                .get("blockExtra")
+                .and_then(serde_json::Value::as_object)
+                .is_some_and(|extra| {
+                    extra
+                        .iter()
+                        .any(|(key, value)| key != "caller" || value["type"] != "direct")
+                })
+    });
+    openai || anthropic
 }
 
 /// Composes several [`RouterToolset`]s: aggregates their advertised tools and
@@ -106,9 +331,15 @@ impl ToolsetRegistry {
         Ok((tools, owned))
     }
 
-    /// The set that owns `name`, if any.
-    pub fn resolve(&self, name: &str) -> Option<&Arc<dyn RouterToolset>> {
-        self.sets.iter().find(|set| set.owns(name))
+    /// The set that executes a call to `name` carrying `provider_metadata`.
+    pub fn resolve_call(
+        &self,
+        name: &str,
+        provider_metadata: &ProviderMetadata,
+    ) -> Option<&Arc<dyn RouterToolset>> {
+        self.sets
+            .iter()
+            .find(|set| set.owns_call(name, provider_metadata))
     }
 }
 
@@ -119,7 +350,18 @@ mod fixtures {
     impl ToolContext {
         /// Build a server-tool fixture context from explicit caller and metadata.
         pub fn new(caller: CallerContext, metadata: HashMap<PluginId, serde_json::Value>) -> Self {
-            Self { caller, metadata }
+            Self {
+                caller,
+                metadata,
+                client_protocol: None,
+                request_id: "test-request".to_owned(),
+            }
+        }
+
+        /// The fixture context for a client speaking `protocol`.
+        pub fn for_client(mut self, protocol: ApiProtocol) -> Self {
+            self.client_protocol = Some(protocol);
+            self
         }
     }
 }
@@ -127,7 +369,6 @@ mod fixtures {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use bitrouter_ai::types::ProviderMetadata;
 
     struct MockToolset {
         tools: Vec<Tool>,
@@ -164,17 +405,69 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn registry_lists_tools_and_resolves_owner() {
+    async fn registry_lists_tools_and_resolves_owner() -> Result<()> {
         let mock = Arc::new(MockToolset {
             tools: vec![func("search"), func("fetch")],
         });
         let reg = ToolsetRegistry::new(vec![mock]);
         let ctx = ToolContext::new(CallerContext::local(), Default::default());
-        let (tools, owned) = reg.list_all(&ctx).await.unwrap();
+        let (tools, owned) = reg.list_all(&ctx).await?;
         assert_eq!(tools.len(), 2);
         assert!(owned.contains("search"));
         assert!(owned.contains("fetch"));
-        assert!(reg.resolve("search").is_some());
-        assert!(reg.resolve("missing").is_none());
+        assert!(
+            reg.resolve_call("search", &ProviderMetadata::new())
+                .is_some()
+        );
+        assert!(
+            reg.resolve_call("missing", &ProviderMetadata::new())
+                .is_none()
+        );
+        Ok(())
+    }
+
+    fn metadata(provider: &str, fields: serde_json::Value) -> ProviderMetadata {
+        ProviderMetadata::from([(provider.to_owned(), fields)])
+    }
+
+    #[test]
+    fn native_typed_calls_belong_to_the_client_and_annotated_ones_to_the_router() {
+        let set = MockToolset {
+            tools: vec![func("search")],
+        };
+        for annotated in [
+            ProviderMetadata::new(),
+            metadata("google", serde_json::json!({"thoughtSignature": "sig"})),
+            metadata(
+                "anthropic",
+                serde_json::json!({"cacheControl": {"type": "ephemeral"}}),
+            ),
+            metadata(
+                "anthropic",
+                serde_json::json!({"blockExtra": {"caller": {"type": "direct"}}}),
+            ),
+        ] {
+            assert!(set.owns_call("search", &annotated), "{annotated:?}");
+        }
+        for native in [
+            metadata("openai", serde_json::json!({"type": "custom_tool_call"})),
+            metadata(
+                "openai",
+                serde_json::json!({"type": "shell_call", "item": {}}),
+            ),
+            metadata("openai", serde_json::json!({"namespace": "acp"})),
+            metadata("openai", serde_json::json!({"caller": {"type": "program"}})),
+            metadata("anthropic", serde_json::json!({"type": "server_tool_use"})),
+            metadata(
+                "anthropic",
+                serde_json::json!({"blockExtra": {"caller": {"type": "code_execution_20260120"}}}),
+            ),
+            metadata(
+                "anthropic",
+                serde_json::json!({"blockExtra": {"toolset_name": "files"}}),
+            ),
+        ] {
+            assert!(!set.owns_call("search", &native), "{native:?}");
+        }
     }
 }

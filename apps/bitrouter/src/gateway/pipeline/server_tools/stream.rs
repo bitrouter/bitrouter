@@ -303,14 +303,19 @@ impl ServerToolLoop {
                         }
                         ToolCallBoundary::Arguments => true,
                     }));
-                let has_client = buffered.iter().any(|b| !owned.contains(&b.name) || !b.provider_metadata.is_empty());
+                // A toolset decides which calls it executes; by default a call
+                // with provider metadata is native-typed and the client's.
+                let has_client = buffered
+                    .iter()
+                    .any(|b| !loop_.owns_call(&owned, &b.name, &b.provider_metadata));
                 let router: Vec<RouterCall> = buffered
                     .iter()
-                    .filter(|b| can_execute && owned.contains(&b.name) && b.provider_metadata.is_empty())
+                    .filter(|b| can_execute && loop_.owns_call(&owned, &b.name, &b.provider_metadata))
                     .map(|b| RouterCall {
                         id: b.id.clone(),
                         name: b.name.clone(),
                         arguments: b.args.clone(),
+                        provider_metadata: b.provider_metadata.clone(),
                     })
                     .collect();
 
@@ -359,7 +364,7 @@ impl ServerToolLoop {
 
                 // Bound the loop.
                 if rounds >= loop_.config().max_iterations
-                    || start.elapsed() >= loop_.config().total_budget
+                    || !loop_.within_budget(&router, start.elapsed())
                 {
                     if had_usage && !usage_unavailable {
                         yield Ok(StreamPart::Usage { usage: total });
@@ -384,34 +389,55 @@ impl ServerToolLoop {
                     }
                 };
 
-                // Execute each router call, surfacing the activity.
-                let mut tool_results = Vec::with_capacity(router.len());
-                let mut round_error = false;
+                // Surface every call, run the round (concurrently where the
+                // toolsets allow), then surface the results in call order.
+                // A natively rendered call shows its toolset's items; others
+                // show the default router item.
+                let mut rendered = Vec::with_capacity(router.len());
                 for call in &router {
-                    let server_name = loop_.server_name_for(&call.name);
-                    yield Ok(StreamPart::ServerToolCall {
-                        id: call.id.clone(),
-                        name: call.name.clone(),
-                        arguments: call.arguments.clone(),
-                        server_name,
-                        dynamic: true,
-                        provider_metadata: Default::default(),
-                    });
-                    let (output, err) = loop_.call_one(call, &ctx).await;
-                    round_error |= err;
-                    yield Ok(StreamPart::ServerToolResult {
-                        call_id: call.id.clone(),
-                        tool_name: Some(call.name.clone()),
-                        output: output.clone(),
-                        dynamic: true,
-                        provider_metadata: Default::default(),
-                    });
+                    match loop_.render_call(call, &ctx) {
+                        Some(items) => {
+                            for item in items {
+                                yield Ok(item.into_part());
+                            }
+                            rendered.push(true);
+                        }
+                        None => {
+                            yield Ok(StreamPart::ServerToolCall {
+                                id: call.id.clone(),
+                                name: call.name.clone(),
+                                arguments: call.arguments.clone(),
+                                server_name: loop_.server_name_for(call),
+                                dynamic: true,
+                                provider_metadata: Default::default(),
+                            });
+                            rendered.push(false);
+                        }
+                    }
+                }
+                let executions = loop_.execute_round(&router, &ctx).await;
+                let round_error = executions.iter().any(|(_, error)| *error);
+                let mut tool_results = Vec::with_capacity(router.len());
+                for ((call, (execution, _)), native) in router.iter().zip(executions).zip(rendered) {
+                    if native {
+                        for item in loop_.render_result(call, &execution, &ctx) {
+                            yield Ok(item.into_part());
+                        }
+                    } else {
+                        yield Ok(StreamPart::ServerToolResult {
+                            call_id: call.id.clone(),
+                            tool_name: Some(call.name.clone()),
+                            output: execution.output.clone(),
+                            dynamic: true,
+                            provider_metadata: Default::default(),
+                        });
+                    }
                     tool_results.push(Content::ToolResult {
                         call_id: call.id.clone(),
                         tool_name: Some(call.name.clone()),
-                        output,
+                        output: execution.output,
                         dynamic: false,
-                        provider_metadata: ProviderMetadata::new(),
+                        provider_metadata: execution.provider_metadata,
                     });
                 }
 
