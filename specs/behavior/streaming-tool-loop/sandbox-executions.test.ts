@@ -1,41 +1,23 @@
-import { spawnSync } from "node:child_process";
-import { randomBytes } from "node:crypto";
 import { expect, test } from "vitest";
-import { BehaviorRun, type NativeScriptStep, type Protocol } from "./harness";
+import { BehaviorRun, type Protocol } from "./harness";
 import { checkReceipts, sse, toolHistory } from "./execution-assertions";
+import {
+  type Call,
+  DIALECTS,
+  type Dialect,
+  UUID,
+  labeledContainers,
+  outerSandbox,
+  removeLabeled,
+  runLabel,
+  sandboxSkipReason,
+  script,
+  shellCall,
+} from "./sandbox-fixture";
 
-// The outer Core emulates the hosted tool in a Docker container. Docker is an
-// optional prerequisite: without it the cases are reported as skipped, not
-// passed. The suite never pulls; the image must already be present.
-const IMAGE =
-  process.env.BITROUTER_TEST_SANDBOX_IMAGE ?? "debian:bookworm-slim";
 const FINAL_TEXT = "BITROUTER_SANDBOX_OK";
 const REPLAY_TEXT = "BITROUTER_SANDBOX_REPLAY_OK";
-const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
-
-function docker(...args: string[]) {
-  return spawnSync("docker", args, { encoding: "utf8", timeout: 30_000 });
-}
-
-function sandboxSkipReason(): string | undefined {
-  const server = docker("version", "--format", "{{.Server.Version}}");
-  if (server.error || server.status !== 0) return "docker is not usable";
-  if (docker("image", "inspect", IMAGE).status !== 0)
-    return `sandbox image ${IMAGE} is not present; the suite never pulls`;
-  return undefined;
-}
-
 const skip = sandboxSkipReason();
-
-type Call = { id: string; name: string; input: Record<string, unknown> };
-
-function shellCall(id: string, commands: string[]): Call {
-  return {
-    id,
-    name: "shell",
-    input: { commands, timeout_ms: null, max_output_length: null },
-  };
-}
 
 // The first call writes a marker only the container's kernel can produce
 // and prints the container's host name; the later calls read it back. A
@@ -71,55 +53,6 @@ const CALLS = {
   },
 } satisfies Record<Protocol, Record<"first" | "second" | "replayed", Call>>;
 
-/** The tools the outer Core injects for a target. */
-interface Dialect {
-  /** Compatibility flags of the outer Core's remote model. */
-  compatibility?: Record<string, unknown>;
-  /** The declarations the upstream receives, without descriptions or schemas. */
-  tools: Record<string, unknown>[];
-  /** The history kinds of a call and of its result. */
-  kinds: [string, string];
-  /** The upstream calls with native `shell_call` items. */
-  shellItems: boolean;
-}
-
-// Function tools for targets without compatibility flags; the vendor's own
-// client tools for targets flagged `client_shell` or `client_bash_editor`.
-const DIALECTS: Record<Protocol, Record<"function" | "native", Dialect>> = {
-  responses: {
-    function: {
-      tools: [{ type: "function", name: "shell" }],
-      kinds: ["function_call", "function_call_output"],
-      shellItems: false,
-    },
-    native: {
-      compatibility: { responses: { client_shell: true } },
-      tools: [
-        { type: "shell", environment: { type: "local" } },
-        { type: "apply_patch" },
-      ],
-      kinds: ["shell_call", "shell_call_output"],
-      shellItems: true,
-    },
-  },
-  messages: {
-    function: {
-      tools: [{ name: "bash" }, { name: "str_replace_based_edit_tool" }],
-      kinds: ["tool_use", "tool_result"],
-      shellItems: false,
-    },
-    native: {
-      compatibility: { messages: { client_bash_editor: true } },
-      tools: [
-        { type: "bash_20250124", name: "bash" },
-        { type: "text_editor_20250728", name: "str_replace_based_edit_tool" },
-      ],
-      kinds: ["tool_use", "tool_result"],
-      shellItems: false,
-    },
-  },
-};
-
 for (const protocol of ["responses", "messages"] as const) {
   for (const kind of ["function", "native"] as const) {
     for (const stream of [true, false]) {
@@ -129,48 +62,22 @@ for (const protocol of ["responses", "messages"] as const) {
         async () => {
           const dialect = DIALECTS[protocol][kind];
           const calls = CALLS[protocol];
-          const label = "bitrouter.test=" + randomBytes(8).toString("hex");
-          const turns = [
-            calls.first,
-            calls.second,
-            FINAL_TEXT,
-            calls.replayed,
-            REPLAY_TEXT,
-          ];
+          const label = runLabel();
           const run = await BehaviorRun.start(protocol, protocol, "file", {
-            script: turns.map((content, index) => ({
-              path: "/" + protocol,
-              ...reply(protocol, dialect, stream, index + 1, content),
-            })) as NativeScriptStep[],
-            outer: {
-              model: { compatibility: dialect.compatibility },
-              sections: {
-                server_tools: {
-                  sandbox: {
-                    driver: {
-                      kind: "docker",
-                      image: IMAGE,
-                      run_args: [
-                        ...["--network", "none", "--pull", "never"],
-                        ...["--label", label],
-                      ],
-                    },
-                    network: "none",
-                    command_timeout_secs: 30,
-                    command_timeout_max_secs: 60,
-                  },
-                },
-              },
-            },
+            script: script(protocol, dialect, stream, [
+              calls.first,
+              calls.second,
+              FINAL_TEXT,
+              calls.replayed,
+              REPLAY_TEXT,
+            ]),
+            outer: outerSandbox(label, dialect),
           });
           try {
             await scenario(run, protocol, dialect, stream, label);
           } finally {
             await run.dispose();
-            const created = docker("ps", "-aq", "--filter", "label=" + label)
-              .stdout.split("\n")
-              .filter(Boolean);
-            if (created.length) docker("rm", "-f", ...created);
+            removeLabeled(label);
           }
         },
       );
@@ -192,18 +99,9 @@ async function scenario(
 
   // One container, created by the outer Core with the owner's labels; the
   // first command printed its host name. The inner Core has no sandbox.
-  const containers = docker(
-    "ps",
-    "-a",
-    "--filter",
-    "label=" + label,
-    "--format",
-    '{{.ID}} {{.Label "bitrouter.sandbox"}}',
-  )
-    .stdout.trim()
-    .split("\n");
+  const containers = labeledContainers(label);
   expect(containers).toHaveLength(1);
-  const [host, sandboxLabel] = containers[0].split(" ");
+  const [host, sandboxLabel] = containers[0];
   expect(sandboxLabel).toBe("1");
   expect(view.host).toBe(host);
   expect(view.marker).toMatch(UUID);
@@ -556,160 +454,4 @@ function replayRequest(
           next,
         ],
       };
-}
-
-// Native upstream replies, as JSON or as the vendor's stream.
-function reply(
-  protocol: Protocol,
-  dialect: Dialect,
-  stream: boolean,
-  turn: number,
-  content: Call | string,
-) {
-  return protocol === "responses"
-    ? responsesReply(stream, turn, content, dialect.shellItems)
-    : messagesReply(stream, turn, content);
-}
-
-function event(name: string, body: object) {
-  return `id: fixture-${name}\nevent: ${name}\ndata: ${JSON.stringify({ type: name, ...body })}\n\n`;
-}
-
-function responsesReply(
-  stream: boolean,
-  turn: number,
-  content: Call | string,
-  shellItems: boolean,
-) {
-  const id = `resp_sandbox_${turn}`;
-  const itemId = `item_sandbox_${turn}`;
-  const item =
-    typeof content === "string"
-      ? {
-          id: itemId,
-          type: "message",
-          role: "assistant",
-          status: "completed",
-          content: [{ type: "output_text", text: content, annotations: [] }],
-        }
-      : shellItems
-        ? {
-            id: itemId,
-            type: "shell_call",
-            call_id: content.id,
-            action: content.input,
-            status: "completed",
-          }
-        : {
-            id: itemId,
-            type: "function_call",
-            call_id: content.id,
-            name: content.name,
-            arguments: JSON.stringify(content.input),
-            status: "completed",
-          };
-  const response = {
-    id,
-    object: "response",
-    created_at: 1_700_000_000,
-    model: "test-model",
-    status: "completed",
-    output: [item],
-    usage: { input_tokens: 11, output_tokens: 7, total_tokens: 18 },
-  };
-  if (!stream) return { json: response };
-  let sequence = 0;
-  const next = (name: string, body: object) =>
-    event(name, { sequence_number: sequence++, ...body });
-  const at = { output_index: 0, item_id: itemId };
-  let opened: object = { ...item, status: "in_progress" };
-  let parts = "";
-  if (typeof content === "string") {
-    opened = { ...opened, content: [] };
-    const part = { ...at, content_index: 0 };
-    parts =
-      next("response.content_part.added", {
-        ...part,
-        part: { type: "output_text", text: "" },
-      }) +
-      next("response.output_text.delta", { ...part, delta: content }) +
-      next("response.output_text.done", { ...part, text: content }) +
-      next("response.content_part.done", {
-        ...part,
-        part: { type: "output_text", text: content },
-      });
-  } else if (!shellItems) {
-    opened = { ...opened, arguments: "" };
-    const input = JSON.stringify(content.input);
-    parts =
-      next("response.function_call_arguments.delta", { ...at, delta: input }) +
-      next("response.function_call_arguments.done", {
-        ...at,
-        name: content.name,
-        arguments: input,
-      });
-  }
-  return {
-    sse:
-      next("response.created", {
-        response: { ...response, status: "in_progress", output: [], usage: null },
-      }) +
-      next("response.output_item.added", { output_index: 0, item: opened }) +
-      parts +
-      next("response.output_item.done", { output_index: 0, item }) +
-      next("response.completed", { response }),
-  };
-}
-
-function messagesReply(stream: boolean, turn: number, content: Call | string) {
-  const block =
-    typeof content === "string"
-      ? { type: "text", text: content }
-      : {
-          type: "tool_use",
-          id: content.id,
-          name: content.name,
-          input: content.input,
-        };
-  const stop = typeof content === "string" ? "end_turn" : "tool_use";
-  const message = {
-    id: `msg_sandbox_${turn}`,
-    type: "message",
-    role: "assistant",
-    model: "test-model",
-    content: [block],
-    stop_reason: stop,
-    stop_sequence: null,
-    usage: { input_tokens: 11, output_tokens: 7 },
-  };
-  if (!stream) return { json: message };
-  const [opened, delta] =
-    typeof content === "string"
-      ? [{ ...block, text: "" }, { type: "text_delta", text: content }]
-      : [
-          { ...block, input: {} },
-          {
-            type: "input_json_delta",
-            partial_json: JSON.stringify(content.input),
-          },
-        ];
-  return {
-    sse:
-      event("message_start", {
-        message: {
-          ...message,
-          content: [],
-          stop_reason: null,
-          usage: { input_tokens: 11, output_tokens: 0 },
-        },
-      }) +
-      event("content_block_start", { index: 0, content_block: opened }) +
-      event("content_block_delta", { index: 0, delta }) +
-      event("content_block_stop", { index: 0 }) +
-      event("message_delta", {
-        delta: { stop_reason: stop, stop_sequence: null },
-        usage: { output_tokens: 7 },
-      }) +
-      event("message_stop", {}),
-  };
 }

@@ -147,6 +147,11 @@ export function toolHistory(body: ReturnType<typeof JSON.parse>) {
       history.push([item.type, item.call_id, "shell", item.action]);
     if (item.type === "shell_call_output")
       history.push([item.type, item.call_id, item.output]);
+    // A native patch call carries its operation; its result has a status.
+    if (item.type === "apply_patch_call")
+      history.push([item.type, item.call_id, "apply_patch", item.operation]);
+    if (item.type === "apply_patch_call_output")
+      history.push([item.type, item.call_id, item.output, item.status]);
     if (Array.isArray(item.content))
       for (const block of item.content) {
         if (block.type === "tool_use")

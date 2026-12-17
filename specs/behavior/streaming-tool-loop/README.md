@@ -54,6 +54,26 @@ report skipped, not passed. The suite never pulls images; the gateway CI job
 pulls the default image before the behavior tests. The suite removes the
 containers it labeled.
 
+The [SDK client suite](sandbox-clients.test.ts) runs the vendors' own
+clients on the same arrangement, streamed and as JSON. The JS Agents SDK
+runs an agent with a `container_auto` `shellTool` against a target flagged
+`client_shell`. Its upstream calls `shell`, then `apply_patch` to create a
+file. Each run must finish with one HTTP request and execute nothing locally.
+The SDK sees both calls as completed hosted `shell_call` items in one
+container; the patch is shown as an `apply_patch` heredoc. The agent then
+replays its run history with a `container_reference` `shellTool`, and the
+replayed command reads the marker and the patched file. The Anthropic SDK
+sends `code_execution_20260120` to a function-dialect target, whose upstream
+calls `bash`, then the editor's `create` command. It reads the hosted blocks
+and the container from `messages.create` or from the stream's final message.
+It sends them back with the container, and the replayed command reads both
+files. The client pins `anthropic-version: 2023-06-01`: the outer Core
+forwards the client's version through Executions, and the inner Core admits
+only that version, not the SDK's default `2026-10-21`. For both clients,
+the upstream sees only the injected client tools, and the replay reaches it
+as exactly the calls and results it produced and saw. Every turn leaves its
+own receipt. Docker is required as above.
+
 Run `bun run test:behavior` for deterministic coverage. Run
 `bun run test:behavior:live` only with the explicit live consent, dedicated
 credential and finite command-wide limits described below.
@@ -321,4 +341,4 @@ instead of silently clamping them or disabling their sandbox.
 
 Project ID: `streaming-tool-loop`
 
-Coverage: [native matrix](streaming-tool-loop.test.ts), [DeepSeek public HTTP compatibility](deepseek-http.test.ts), [live budgets](live-budget.test.ts), [bounded provider safety](live-provider.test.ts), [offline live oracles](native-live-cases.test.ts), [three-protocol API live matrix](native-api.live.test.ts), [real-client harness self-check](real-client-harness.test.ts), [structured client evidence checks](real-client-evidence.test.ts), [optional pinned real clients](real-clients.live.test.ts), [live native cases](real-upstream.live.test.ts), [two-Core mock cases](executions-tool-loop.test.ts), [two-Core hosted sandbox cases](sandbox-executions.test.ts), and [two-Core live cases](executions-tool-loop.live.test.ts).
+Coverage: [native matrix](streaming-tool-loop.test.ts), [DeepSeek public HTTP compatibility](deepseek-http.test.ts), [live budgets](live-budget.test.ts), [bounded provider safety](live-provider.test.ts), [offline live oracles](native-live-cases.test.ts), [three-protocol API live matrix](native-api.live.test.ts), [real-client harness self-check](real-client-harness.test.ts), [structured client evidence checks](real-client-evidence.test.ts), [optional pinned real clients](real-clients.live.test.ts), [live native cases](real-upstream.live.test.ts), [two-Core mock cases](executions-tool-loop.test.ts), [two-Core hosted sandbox cases](sandbox-executions.test.ts), [hosted sandbox SDK clients](sandbox-clients.test.ts), and [two-Core live cases](executions-tool-loop.live.test.ts).
