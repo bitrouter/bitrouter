@@ -880,8 +880,15 @@ against a fake Responses server):
 - Ownership: tests check that another user's key, the other client protocol
   and an unknown id all get the same not-found error, and that a rotated key
   of the owner still reaches the container.
-- Two-Core: the two-Core suite runs an outer Core with an emulated container
-  against an inner Core through Executions. Every turn is admitted with no
-  `422 unsupported_input` and leaves its own receipt. This checks the
+- Two-Core: the
+  [two-Core sandbox suite](../streaming-tool-loop/sandbox-executions.test.ts)
+  runs an outer Core with an emulated Docker container against an inner Core
+  through Executions, for Responses and Messages clients, streamed and as
+  JSON, with the function dialects and with the native dialects of
+  `client_shell` and `client_bash_editor` targets. Every turn is admitted
+  with no `422 unsupported_input` and leaves its own receipt. The upstream
+  receives only the injected client tools, and a replayed response reaches
+  it as the original calls and results. This checks the
   [Deployment scope](#deployment-scope) claim that the injected tools are all
-  forwarded client tools; it has not been run yet.
+  forwarded client tools; the native `apply_patch` is declared to the
+  upstream but not called. Without Docker the cases report skipped.

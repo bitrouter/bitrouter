@@ -23,6 +23,37 @@ The mock and live suites run each client with streaming Responses and Messages.
 In the live suite a client must read a fresh marker and write it back in a
 separate tool step. The prompt does not contain the marker.
 
+The [hosted sandbox suite](sandbox-executions.test.ts) gives only the
+file-configured outer Core a Docker `server_tools.sandbox`; the inner Core
+hosts the tenant deployment. A raw HTTP client declares the hosted tool:
+Responses `shell` with `container_auto`, or Messages
+`code_execution_20260120`. Each protocol runs streamed and as JSON, with the
+same protocol on the provider side. It runs once with the function dialect
+and once with the outer model flagged `client_shell` or `client_bash_editor`,
+whose target gets the vendor's native client tools. The scripted upstream
+calls the injected tools. On Responses it calls `shell` twice, as function
+calls or native `shell_call` items. On Messages it calls `bash`, then the
+`str_replace_based_edit_tool` `view` command. The first command writes a
+kernel-generated UUID to a file and prints the container's host name; the
+second reads the file back. The client must see the hosted rendering in one
+container. On Responses that is a completed `shell_call` with a
+`container_reference` and its `shell_call_output`, numbered densely across
+the turns of a stream. On Messages it is `server_tool_use` blocks with their
+results and the response `container` with its expiry. The host name must
+match the only container carrying the run's label. A second request replays
+the first response with a new message in the same container and reads the
+file again. Every upstream request carries only the injected client tools,
+never the hosted tool, the Messages `container` or the gateway container id.
+Each result reaches the upstream as an ordinary client tool result of its
+original call. The replay rebuilds exactly the calls, arguments and results
+the upstream produced and saw. All five turns are admitted executions with
+their own succeeded receipts, finishing with `tool_calls` after each call.
+Docker is an optional prerequisite: without a usable `docker` or the image
+(`BITROUTER_TEST_SANDBOX_IMAGE`, default `debian:bookworm-slim`) the cases
+report skipped, not passed. The suite never pulls images; the gateway CI job
+pulls the default image before the behavior tests. The suite removes the
+containers it labeled.
+
 Run `bun run test:behavior` for deterministic coverage. Run
 `bun run test:behavior:live` only with the explicit live consent, dedicated
 credential and finite command-wide limits described below.
@@ -290,4 +321,4 @@ instead of silently clamping them or disabling their sandbox.
 
 Project ID: `streaming-tool-loop`
 
-Coverage: [native matrix](streaming-tool-loop.test.ts), [DeepSeek public HTTP compatibility](deepseek-http.test.ts), [live budgets](live-budget.test.ts), [bounded provider safety](live-provider.test.ts), [offline live oracles](native-live-cases.test.ts), [three-protocol API live matrix](native-api.live.test.ts), [real-client harness self-check](real-client-harness.test.ts), [structured client evidence checks](real-client-evidence.test.ts), [optional pinned real clients](real-clients.live.test.ts), [live native cases](real-upstream.live.test.ts), [two-Core mock cases](executions-tool-loop.test.ts), and [two-Core live cases](executions-tool-loop.live.test.ts).
+Coverage: [native matrix](streaming-tool-loop.test.ts), [DeepSeek public HTTP compatibility](deepseek-http.test.ts), [live budgets](live-budget.test.ts), [bounded provider safety](live-provider.test.ts), [offline live oracles](native-live-cases.test.ts), [three-protocol API live matrix](native-api.live.test.ts), [real-client harness self-check](real-client-harness.test.ts), [structured client evidence checks](real-client-evidence.test.ts), [optional pinned real clients](real-clients.live.test.ts), [live native cases](real-upstream.live.test.ts), [two-Core mock cases](executions-tool-loop.test.ts), [two-Core hosted sandbox cases](sandbox-executions.test.ts), and [two-Core live cases](executions-tool-loop.live.test.ts).
