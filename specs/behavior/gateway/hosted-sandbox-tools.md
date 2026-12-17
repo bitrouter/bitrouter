@@ -1,12 +1,12 @@
-# Hosted sandbox tools (proposed)
+# Hosted sandbox tools
 
-> **Status: proposed, not shipped.** Nothing on this page describes current
-> behavior. Today the gateway only round-trips these tools' items between a
-> client and the same vendor; see
-> [OpenAI shell tool items](protocol-codecs.md#openai-shell-tool-items) and
-> [Anthropic server tool results](protocol-codecs.md#anthropic-server-tool-results-block-attributes-and-containers).
-> Those sections state that they add no container affinity or gateway-hosted
-> execution. This proposal adds exactly that.
+This page applies only when `server_tools.sandbox` is configured. Without
+it, the gateway only round-trips these tools' items between a client and the
+same vendor; see
+[OpenAI shell tool items](protocol-codecs.md#openai-shell-tool-items) and
+[Anthropic server tool results](protocol-codecs.md#anthropic-server-tool-results-block-attributes-and-containers).
+Those sections add no container affinity or gateway-hosted execution; this
+page adds exactly that.
 
 ## Summary
 
@@ -57,7 +57,7 @@ A hosted multi-tenant service does not offer these tools to its tenants. The
 tenant pipeline installs no server tool loop, and the
 [Executions contract](../../protocol/executions/README.md#submit-and-return-native-output)
 keeps refusing Responses container `shell`, Messages `code_execution_*` and
-`bitrouter:` server tools with `422 unsupported_input`. This proposal does not
+`bitrouter:` server tools with `422 unsupported_input`. This feature does not
 change that contract.
 
 A tenant that wants hosted sandbox tools runs its own BitRouter as the outer
@@ -386,7 +386,7 @@ Within one `shell_call`, the commands run concurrently and each has its own
 outcome. `apply_patch` and `text_editor` calls run in item order relative to
 the shell calls around them.
 
-**Timeouts.** A null `timeout_ms` uses a configured default (proposed: 120 s).
+**Timeouts.** A null `timeout_ms` uses `command_timeout_secs` (default 120 s).
 A model-supplied `timeout_ms` is capped by a configured maximum, as OpenAI's
 shell guide advises executors to enforce their own timeout. A `bash` command
 uses the default. The loop gives a sandbox call the maximum plus 60 seconds,
@@ -400,7 +400,7 @@ non-zero exit keeps its full output. When the upstream call carries
 requires.
 
 **Output caps.** An upstream call that sets `max_output_length` uses it.
-Otherwise a configured cap applies (proposed: 30,000 characters per stream).
+Otherwise `output_cap` applies (default 30,000 characters per stream).
 Over the cap, the gateway keeps the first half and the last half of the
 budget, like Codex's `HeadTailBuffer`, and replaces the middle with one marker
 line. The full output is written to `/tmp/.bitrouter/out/<name>.<stream>`
@@ -827,7 +827,7 @@ change as the CLI and configuration surface.
 
 ## Evidence
 
-The measurements behind this proposal are below. Raw captures are not
+The measurements behind this design are below. Raw captures are not
 committed, following repository policy.
 
 **OpenAI hosted `shell`** (2026-12-15, gpt-5.4-mini):
@@ -874,9 +874,21 @@ against a fake Responses server):
   groups, detached processes, timeouts, output spill, persistent sessions,
   file access, suspend and archive. They are ignored in ordinary test runs;
   the gateway CI job runs them against `debian:bookworm-slim`.
-- Clients: the [streaming tool loop](../streaming-tool-loop/README.md)
-  real-client harness runs the JS Agents SDK and the Anthropic SDK against
-  emulated containers.
+- Clients: the
+  [SDK client suite](../streaming-tool-loop/sandbox-clients.test.ts) runs
+  the JS Agents SDK (`@openai/agents`, a `container_auto` `shellTool`) and
+  the Anthropic SDK (`code_execution_20260120`) on the two-Core setup below,
+  streamed and as JSON. The Agents SDK finishes each run with one request
+  and executes nothing locally. It takes the rendered `apply_patch` heredoc
+  as a hosted `shell_call`, and replays its run history into the same
+  container through a `container_reference` `shellTool`. The Anthropic SDK
+  reads the hosted blocks and the container and sends both back for the next
+  turn. It pins `anthropic-version: 2023-06-01`, the only version the
+  Executions inner Core admits; with the SDK's default `2026-10-21` a two-Core
+  Messages request gets `422 unsupported_input` before any sandbox call.
+  Each replay reaches the upstream as exactly the calls and results it
+  produced and saw. The Python Agents SDK is covered only by the evidence
+  above.
 - Ownership: tests check that another user's key, the other client protocol
   and an unknown id all get the same not-found error, and that a rotated key
   of the owner still reaches the container.

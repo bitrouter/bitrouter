@@ -19,12 +19,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   idle TTL. Replayed history is inverted to exactly what the upstream
   produced, without stored transcripts. Configuration with a sandbox is
   rejected under tenancy. See the [guide](docs/hosted-sandbox-tools.md) and
-  the [proposed specification](specs/behavior/gateway/hosted-sandbox-tools.md).
+  the [specification](specs/behavior/gateway/hosted-sandbox-tools.md).
 - **Native client tool dialect flags.** The default-false compatibility opt-ins
   `responses.client_shell` (local-environment `shell` and `apply_patch`) and
   `messages.client_bash_editor` (`bash_20250124` and `text_editor_20250728`)
-  declare which native client tools a selected target accepts, for the
-  proposed [hosted sandbox tools](specs/behavior/gateway/hosted-sandbox-tools.md#upstream-dialects).
+  declare which native client tools a selected target accepts, for
+  [hosted sandbox tools](specs/behavior/gateway/hosted-sandbox-tools.md#upstream-dialects).
   Registry declarations require `responses.client_shell.v1` or
   `messages.client_bash_editor.v1`. The published catalog does not set them
   yet: earlier readers skip any interface that carries them, which would drop

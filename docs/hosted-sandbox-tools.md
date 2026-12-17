@@ -7,9 +7,8 @@ instead. Clients keep sending the hosted tool and see hosted items, but any
 routed model can serve the request: BitRouter gives the model ordinary client
 tools, runs each call in your sandbox and loops until the model answers.
 
-This feature is new. Its
-[specification](../specs/behavior/gateway/hosted-sandbox-tools.md) stays
-marked proposed until it has been verified against real client SDKs.
+The [specification](../specs/behavior/gateway/hosted-sandbox-tools.md)
+defines the full behavior.
 
 ## What clients see
 
