@@ -1,7 +1,9 @@
 //! The streaming stitcher: merge the N upstream streams of a tool loop into one
 //! caller-visible [`StreamPart`] stream. Router tool calls are intercepted
 //! (their raw fragments and call boundaries suppressed), executed, and re-emitted as
-//! `ServerToolCall` + `ServerToolResult` parts; intermediate terminals are
+//! `ServerToolCall` + `ServerToolResult` parts; a turn that mixes client calls
+//! with router calls that all render natively runs those and hands back the
+//! client calls in place; intermediate terminals are
 //! suppressed; received usage is published as cumulative snapshots; the
 //! toolsets' response metadata, such as a container, precedes the terminal; and
 //! a single terminal `Finish` closes the merged stream. Keep-alive during tool execution is the
@@ -16,8 +18,8 @@ use async_trait::async_trait;
 use futures::StreamExt;
 
 use super::classify::{RouterCall, permits_tool_execution};
-use super::loop_controller::{ServerToolLoop, add_usage};
-use super::toolset::ToolContext;
+use super::loop_controller::{ServerToolLoop, add_usage, relax_tool_choice};
+use super::toolset::{RenderedItem, ToolContext};
 use crate::gateway::error::{BitrouterError, Result};
 use crate::gateway::model::stream::collect::collect_generate;
 use crate::gateway::pipeline::executor::StreamPartStream;
@@ -47,6 +49,26 @@ struct BufferedCall {
     args: String,
     provider_metadata: ProviderMetadata,
     boundaries: Vec<ToolCallBoundary>,
+}
+
+/// A call returned to the client as the upstream streamed it: its arguments
+/// and metadata, then its boundaries.
+fn handed_back(call: &BufferedCall) -> Vec<StreamPart> {
+    std::iter::once(StreamPart::ToolCallDelta {
+        id: call.id.clone(),
+        name: Some(call.name.clone()),
+        arguments: call.args.clone(),
+        provider_metadata: call.provider_metadata.clone(),
+    })
+    .chain(
+        call.boundaries
+            .iter()
+            .map(|boundary| StreamPart::ToolCallEnd {
+                id: call.id.clone(),
+                boundary: boundary.clone(),
+            }),
+    )
+    .collect()
 }
 
 fn invalid_tool_lifecycle(message: &str) -> BitrouterError {
@@ -148,6 +170,7 @@ impl ServerToolLoop {
             let mut had_usage = false;
             let mut usage_unavailable = false;
             let start = Instant::now();
+            let mut budget = loop_.config().total_budget;
             let mut rounds = 0u32;
             let mut consecutive_errors = 0u32;
 
@@ -337,19 +360,89 @@ impl ServerToolLoop {
                     })
                     .collect();
 
-                // Terminal turns: a client-owned call present (hand the whole
+                // A mixed turn runs its router calls first when they all
+                // render natively, then returns with the client's calls.
+                // Other mixed turns return whole and run nothing.
+                let mixed = if has_client {
+                    loop_.render_calls(&router, &ctx)
+                } else {
+                    None
+                };
+                let runs = !router.is_empty() && (!has_client || mixed.is_some());
+
+                // Bound the loop.
+                if runs {
+                    budget = loop_.round_budget(&router, budget);
+                    if rounds >= loop_.config().max_iterations || start.elapsed() >= budget {
+                        // Nothing of this turn runs, so none of its calls is
+                        // surfaced.
+                        if let Some(part) = loop_.response_metadata_part(&ctx).await {
+                            yield Ok(part);
+                        }
+                        if had_usage && !usage_unavailable {
+                            yield Ok(StreamPart::Usage { usage: total });
+                        }
+                        yield Ok(StreamPart::Finish {
+                            reason: FinishReason::Other("max_tool_iterations".to_string()),
+                        });
+                        return;
+                    }
+                }
+
+                // Rebuild the assistant turn before any tool runs, so a turn
+                // that cannot be collected is refused without side effects.
+                let assistant_content = if runs {
+                    match collect_generate::<_, BitrouterError>(
+                        futures::stream::iter(std::mem::take(&mut turn_parts).into_iter().map(Ok)),
+                    )
+                    .await
+                    {
+                        Ok(generation) => generation.content,
+                        Err(error) => {
+                            yield Err(error);
+                            return;
+                        }
+                    }
+                } else {
+                    Vec::new()
+                };
+
+                // Terminal turns: a client-owned call present (hand the
                 // turn back), or no router calls at all (final answer).
-                if has_client || router.is_empty() {
-                    if has_client {
+                if !runs || mixed.is_some() {
+                    if let Some(renderings) = mixed {
+                        // The turn's calls in their order: the router's
+                        // rendered, the client's as received. Then the
+                        // router's results.
+                        let mut renderings: std::collections::HashMap<&str, Vec<RenderedItem>> = router
+                            .iter()
+                            .map(|call| call.id.as_str())
+                            .zip(renderings)
+                            .collect();
                         for b in &buffered {
-                            yield Ok(StreamPart::ToolCallDelta {
-                                id: b.id.clone(),
-                                name: Some(b.name.clone()),
-                                arguments: b.args.clone(),
-                                provider_metadata: b.provider_metadata.clone(),
-                            });
-                            for boundary in &b.boundaries {
-                                yield Ok(StreamPart::ToolCallEnd { id: b.id.clone(), boundary: boundary.clone() });
+                            match renderings.remove(b.id.as_str()) {
+                                Some(items) => {
+                                    for item in items {
+                                        yield Ok(item.into_part());
+                                    }
+                                }
+                                None => {
+                                    for part in handed_back(b) {
+                                        yield Ok(part);
+                                    }
+                                }
+                            }
+                        }
+                        let executions = loop_.execute_round(&router, &ctx).await;
+                        for (call, (execution, _)) in router.iter().zip(executions) {
+                            for item in loop_.render_result(call, &execution, &ctx) {
+                                yield Ok(item.into_part());
+                            }
+                        }
+                    } else if has_client {
+                        for b in &buffered {
+                            for part in handed_back(b) {
+                                yield Ok(part);
                             }
                         }
                     }
@@ -382,36 +475,6 @@ impl ServerToolLoop {
                     }
                     return;
                 }
-
-                // Bound the loop.
-                if rounds >= loop_.config().max_iterations
-                    || !loop_.within_budget(&router, start.elapsed())
-                {
-                    if let Some(part) = loop_.response_metadata_part(&ctx).await {
-                        yield Ok(part);
-                    }
-                    if had_usage && !usage_unavailable {
-                        yield Ok(StreamPart::Usage { usage: total });
-                    }
-                    yield Ok(StreamPart::Finish {
-                        reason: FinishReason::Other("max_tool_iterations".to_string()),
-                    });
-                    return;
-                }
-
-                // Rebuild the assistant turn before any tool runs, so a turn
-                // that cannot be collected is refused without side effects.
-                let assistant_content = match collect_generate::<_, BitrouterError>(
-                    futures::stream::iter(std::mem::take(&mut turn_parts).into_iter().map(Ok)),
-                )
-                .await
-                {
-                    Ok(generation) => generation.content,
-                    Err(error) => {
-                        yield Err(error);
-                        return;
-                    }
-                };
 
                 // Surface every call, run the round (concurrently where the
                 // toolsets allow), then surface the results in call order.
@@ -477,6 +540,7 @@ impl ServerToolLoop {
                     role: Role::Tool,
                     content: tool_results,
                 });
+                relax_tool_choice(&mut working, &owned);
 
                 rounds += 1;
                 consecutive_errors = if round_error { consecutive_errors + 1 } else { 0 };

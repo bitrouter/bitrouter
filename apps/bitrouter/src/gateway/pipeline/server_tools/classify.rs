@@ -21,10 +21,11 @@ pub struct RouterCall {
 pub enum TurnDisposition {
     /// No router-owned calls — the turn is the final answer.
     Done,
-    /// A client-owned tool call is present (mixed or pure-client): the whole
-    /// turn returns to the caller, which executes its own tools. v1 does not
-    /// partially execute a mixed turn.
-    HandBack,
+    /// A client-owned tool call is present (mixed or pure-client): the turn
+    /// returns to the caller, which executes its own tools. These are the
+    /// router-owned calls of a mixed turn, which the loop runs first when
+    /// their toolsets render them all natively.
+    HandBack(Vec<RouterCall>),
     /// Every tool call is router-owned — execute them and loop.
     Execute(Vec<RouterCall>),
 }
@@ -39,7 +40,8 @@ pub(super) fn permits_tool_execution(finish: Option<&FinishReason>) -> bool {
 ///
 /// Provider-executed calls (`provider_executed: true`) were already run by the
 /// upstream and are ignored. If any client-owned call is present the turn is
-/// handed back; otherwise the router-owned calls (if any) are identified.
+/// handed back with the router-owned calls beside it; otherwise the
+/// router-owned calls (if any) are identified.
 /// Ownership alone is not completion proof: execution also requires an
 /// eligible provider finish reason at the controller boundary.
 pub fn classify_turn(
@@ -74,7 +76,7 @@ pub fn classify_turn(
         }
     }
     if has_client_call {
-        TurnDisposition::HandBack
+        TurnDisposition::HandBack(router_calls)
     } else if router_calls.is_empty() {
         TurnDisposition::Done
     } else {
@@ -130,13 +132,21 @@ mod tests {
             &[call("search", false), call("client_fn", false)],
             owned(&["search"]),
         );
-        assert_eq!(d, TurnDisposition::HandBack);
+        assert_eq!(
+            d,
+            TurnDisposition::HandBack(vec![RouterCall {
+                id: "search-id".to_string(),
+                name: "search".to_string(),
+                arguments: "{}".to_string(),
+                provider_metadata: ProviderMetadata::new(),
+            }])
+        );
     }
 
     #[test]
     fn handback_when_only_client_call() {
         let d = classify_turn(&[call("client_fn", false)], owned(&["search"]));
-        assert_eq!(d, TurnDisposition::HandBack);
+        assert_eq!(d, TurnDisposition::HandBack(Vec::new()));
     }
 
     #[test]

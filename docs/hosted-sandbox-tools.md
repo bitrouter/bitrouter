@@ -23,6 +23,15 @@ the same container, as with the vendor. A file edit or patch the model makes
 shows as a command, such as `apply_patch <<'EOF'` with the patch, so the
 client never has to apply anything itself.
 
+Your own tools work beside the hosted one. When the model calls both in one
+turn, BitRouter runs the sandbox calls first and shows them as above, then
+returns the turn with your tool calls as the only calls to answer
+(`stop_reason: tool_use`, or `function_call` items). Send your results back
+with the response as history, as usual. A `tool_choice` that forces the
+hosted tool forces the model's own shell or `bash` tool instead. Like any
+forced choice in BitRouter's tool loop, it holds only until the first
+round of server-side calls has run, so the model can then answer.
+
 Clients can replay the response as history. BitRouter turns the replayed
 items back into what the model originally produced, so a later turn may be
 served by the same model or another one. Responses clients may also continue

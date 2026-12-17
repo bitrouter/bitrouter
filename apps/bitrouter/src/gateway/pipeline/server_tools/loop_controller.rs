@@ -98,6 +98,22 @@ impl ServerToolLoop {
             .and_then(|set| set.render_call(call, ctx))
     }
 
+    /// How the client sees each of `calls`, when there are some and every
+    /// one renders natively.
+    pub(crate) fn render_calls(
+        &self,
+        calls: &[RouterCall],
+        ctx: &ToolContext,
+    ) -> Option<Vec<Vec<RenderedItem>>> {
+        if calls.is_empty() {
+            return None;
+        }
+        calls
+            .iter()
+            .map(|call| self.render_call(call, ctx))
+            .collect()
+    }
+
     /// How the client sees the result of a natively rendered `call`.
     pub(crate) fn render_result(
         &self,
@@ -123,18 +139,21 @@ impl ServerToolLoop {
         self.registry.adapt_for_target(prompt, target, ctx)
     }
 
-    /// Whether a round of `calls` may still start after `elapsed`: each
-    /// call's toolset may set its own budget, and the largest applies.
-    pub(crate) fn within_budget(&self, calls: &[RouterCall], elapsed: Duration) -> bool {
-        let budget = calls
+    /// The wall-clock budget, measured from the start of the request, under
+    /// which a round of `calls` may start when the request's earlier rounds
+    /// had `budget`. Each call's toolset may set its own budget, and the
+    /// largest that any round so far has used applies, so a sandbox round's
+    /// budget still covers a later round of other tools. A request starts
+    /// with the loop's budget.
+    pub(crate) fn round_budget(&self, calls: &[RouterCall], budget: Duration) -> Duration {
+        calls
             .iter()
             .filter_map(|call| {
                 self.registry
                     .resolve_call(&call.name, &call.provider_metadata)
             })
             .filter_map(|set| set.limits().total_budget)
-            .fold(self.config.total_budget, Duration::max);
-        elapsed < budget
+            .fold(budget, Duration::max)
     }
 
     /// Clone `base`, advertise the registry's router tools on it (failing on a
@@ -192,8 +211,11 @@ impl ServerToolLoop {
     ///
     /// Only the last upstream turn reaches the client, except that a round in
     /// which every call renders natively is kept and prepended in order, with
-    /// its calls rendered (see [`Self::rendered_round`]). The toolsets'
-    /// response metadata is merged into the result, per provider namespace.
+    /// its calls rendered (see [`Self::rendered_round`]). A turn that mixes
+    /// client calls with router calls that all render natively runs those
+    /// first and is the last turn, rendered the same way. A truncated
+    /// response drops the calls that did not run. The toolsets' response
+    /// metadata is merged into the result, per provider namespace.
     pub(crate) async fn run_with_provenance(
         &self,
         base: &Prompt,
@@ -223,6 +245,7 @@ impl ServerToolLoop {
         let mut total = Usage::default();
         let mut had_usage = false;
         let start = Instant::now();
+        let mut budget = self.config.total_budget;
         let mut consecutive_errors = 0u32;
         let mut rounds = 0u32;
         let mut server_calls: Vec<ServerToolCall> = Vec::new();
@@ -245,14 +268,61 @@ impl ServerToolLoop {
                     self.owns_call(&owned, name, metadata)
                 })
             } else {
-                TurnDisposition::HandBack
+                TurnDisposition::HandBack(Vec::new())
             };
-            match disposition {
-                TurnDisposition::Done | TurnDisposition::HandBack => {
+            // A mixed turn runs its router calls first when they all render
+            // natively, then returns with the client's calls; other mixed
+            // turns return whole.
+            let (calls, renderings, hands_back) = match disposition {
+                TurnDisposition::HandBack(calls) => match self.render_calls(&calls, ctx) {
+                    Some(renderings) => (calls, Some(renderings), true),
+                    None => (Vec::new(), None, true),
+                },
+                TurnDisposition::Done => (Vec::new(), None, true),
+                TurnDisposition::Execute(calls) => {
+                    let renderings = self.render_calls(&calls, ctx);
+                    (calls, renderings, false)
+                }
+            };
+            if calls.is_empty() {
+                if had_usage {
+                    generation.usage = Some(total);
+                }
+                record_provider_calls(&mut server_calls, &generation.content);
+                prepend(&mut generation.content, &mut kept);
+                result.server_tool_calls = std::mem::take(&mut server_calls);
+                return Ok(ServerToolLoopOutcome {
+                    result,
+                    provider_terminal_exposed: true,
+                });
+            }
+            budget = self.round_budget(&calls, budget);
+            if rounds >= self.config.max_iterations || start.elapsed() >= budget {
+                // Nothing of this turn runs, so none of its calls reaches the
+                // client without a result, as in a stream.
+                drop_pending_calls(&mut generation.content);
+                prepend(&mut generation.content, &mut kept);
+                result.server_tool_calls = std::mem::take(&mut server_calls);
+                return Ok(ServerToolLoopOutcome {
+                    result: truncate(result, total, had_usage, "max_tool_iterations")?,
+                    provider_terminal_exposed: false,
+                });
+            }
+            record_provider_calls(&mut server_calls, &generation.content);
+            let executions = self.execute_round(&calls, ctx).await;
+            let had_error = executions.iter().any(|(_, error)| *error);
+            record_router_calls(&mut server_calls, &calls, had_error);
+            let round_kept = renderings.is_some();
+            if let Some(renderings) = renderings {
+                let round =
+                    self.rendered_round(&generation.content, &calls, renderings, &executions, ctx);
+                if hands_back {
+                    // The client's calls stay in place among the rendered
+                    // ones; the client answers them.
+                    generation.content = round;
                     if had_usage {
                         generation.usage = Some(total);
                     }
-                    record_provider_calls(&mut server_calls, &generation.content);
                     prepend(&mut generation.content, &mut kept);
                     result.server_tool_calls = std::mem::take(&mut server_calls);
                     return Ok(ServerToolLoopOutcome {
@@ -260,85 +330,50 @@ impl ServerToolLoop {
                         provider_terminal_exposed: true,
                     });
                 }
-                TurnDisposition::Execute(calls) => {
-                    if rounds >= self.config.max_iterations
-                        || !self.within_budget(&calls, start.elapsed())
-                    {
-                        prepend(&mut generation.content, &mut kept);
-                        result.server_tool_calls = std::mem::take(&mut server_calls);
-                        return Ok(ServerToolLoopOutcome {
-                            result: truncate(result, total, had_usage, "max_tool_iterations")?,
-                            provider_terminal_exposed: false,
-                        });
-                    }
-                    record_provider_calls(&mut server_calls, &generation.content);
-                    let renderings: Vec<Option<Vec<RenderedItem>>> = calls
-                        .iter()
-                        .map(|call| self.render_call(call, ctx))
-                        .collect();
-                    let executions = self.execute_round(&calls, ctx).await;
-                    let had_error = executions.iter().any(|(_, error)| *error);
-                    // v1: status uses the turn's aggregate error flag, not per-call.
-                    // Denied calls and a single failing call among siblings are both
-                    // surfaced as Error/Ok at turn granularity; per-call status
-                    // (including ServerToolStatus::Denied) is a later refinement.
-                    for call in &calls {
-                        server_calls.push(ServerToolCall {
-                            name: call.name.clone(),
-                            kind: ServerToolKind::Router,
-                            call_id: Some(call.id.clone()),
-                            status: if had_error {
-                                ServerToolStatus::Error
-                            } else {
-                                ServerToolStatus::Ok
-                            },
-                            result_count: 0,
-                        });
-                    }
-                    if renderings.iter().all(Option::is_some) {
-                        kept.extend(self.rendered_round(
-                            &generation.content,
-                            &calls,
-                            renderings,
-                            &executions,
-                            ctx,
-                        ));
-                    }
-                    let tool_results = calls
-                        .iter()
-                        .zip(executions)
-                        .map(|(call, (execution, _))| Content::ToolResult {
-                            call_id: call.id.clone(),
-                            tool_name: Some(call.name.clone()),
-                            output: execution.output,
-                            dynamic: false,
-                            provider_metadata: execution.provider_metadata,
-                        })
-                        .collect();
-                    consecutive_errors = if had_error { consecutive_errors + 1 } else { 0 };
-                    append_turn(&mut working, generation.content.clone(), tool_results);
-                    rounds += 1;
-                    if consecutive_errors >= self.config.max_consecutive_errors {
-                        prepend(&mut generation.content, &mut kept);
-                        result.server_tool_calls = std::mem::take(&mut server_calls);
-                        return Ok(ServerToolLoopOutcome {
-                            result: truncate(result, total, had_usage, "tool_errors")?,
-                            provider_terminal_exposed: false,
-                        });
-                    }
+                kept.extend(round);
+            }
+            let tool_results = calls
+                .iter()
+                .zip(executions)
+                .map(|(call, (execution, _))| Content::ToolResult {
+                    call_id: call.id.clone(),
+                    tool_name: Some(call.name.clone()),
+                    output: execution.output,
+                    dynamic: false,
+                    provider_metadata: execution.provider_metadata,
+                })
+                .collect();
+            consecutive_errors = if had_error { consecutive_errors + 1 } else { 0 };
+            append_turn(&mut working, generation.content.clone(), tool_results);
+            relax_tool_choice(&mut working, &owned);
+            rounds += 1;
+            if consecutive_errors >= self.config.max_consecutive_errors {
+                // A kept round already shows this turn; otherwise its text
+                // follows without the calls, whose results stay out.
+                if round_kept {
+                    generation.content.clear();
+                } else {
+                    drop_pending_calls(&mut generation.content);
                 }
+                prepend(&mut generation.content, &mut kept);
+                result.server_tool_calls = std::mem::take(&mut server_calls);
+                return Ok(ServerToolLoopOutcome {
+                    result: truncate(result, total, had_usage, "tool_errors")?,
+                    provider_terminal_exposed: false,
+                });
             }
         }
     }
 
     /// A round's content as the client sees it, as a stream shows it: each
     /// executed call replaced by its rendered calls, then every rendered
-    /// result in call order.
+    /// result in call order. Other content, such as the client's calls of a
+    /// mixed turn, keeps its place.
     fn rendered_round(
         &self,
         content: &[Content],
         calls: &[RouterCall],
-        renderings: Vec<Option<Vec<RenderedItem>>>,
+        renderings: Vec<Vec<RenderedItem>>,
         executions: &[(ToolExecution, bool)],
         ctx: &ToolContext,
     ) -> Vec<Content> {
@@ -346,7 +381,6 @@ impl ServerToolLoop {
         let mut results = Vec::new();
         for ((call, rendering), (execution, _)) in calls.iter().zip(renderings).zip(executions) {
             let items = rendering
-                .unwrap_or_default()
                 .into_iter()
                 .map(RenderedItem::into_content)
                 .collect();
@@ -462,6 +496,53 @@ impl ServerToolLoop {
             futures::future::join_all(batch.into_iter().map(|call| self.call_one(call, ctx))).await,
         );
         results
+    }
+}
+
+/// Drop the calls of a turn that the loop stopped before they ran: a
+/// truncated response holds no call without its result.
+fn drop_pending_calls(content: &mut Vec<Content>) {
+    content.retain(|block| {
+        !matches!(
+            block,
+            Content::ToolCall {
+                provider_executed: false,
+                ..
+            }
+        )
+    });
+}
+
+/// Record a round of router `calls`.
+fn record_router_calls(out: &mut Vec<ServerToolCall>, calls: &[RouterCall], had_error: bool) {
+    // v1: status uses the turn's aggregate error flag, not per-call.
+    // Denied calls and a single failing call among siblings are both
+    // surfaced as Error/Ok at turn granularity; per-call status
+    // (including ServerToolStatus::Denied) is a later refinement.
+    out.extend(calls.iter().map(|call| ServerToolCall {
+        name: call.name.clone(),
+        kind: ServerToolKind::Router,
+        call_id: Some(call.id.clone()),
+        status: if had_error {
+            ServerToolStatus::Error
+        } else {
+            ServerToolStatus::Ok
+        },
+        result_count: 0,
+    }));
+}
+
+/// After a round of router calls, a forced choice that round met becomes
+/// `auto`, so the model can answer: `required`, or the name of a tool in
+/// `owned`. A choice of one of the client's tools stays.
+pub(super) fn relax_tool_choice(prompt: &mut Prompt, owned: &std::collections::BTreeSet<String>) {
+    let met = match &prompt.tool_choice {
+        Some(ToolChoice::Required) => true,
+        Some(ToolChoice::Tool { name }) => owned.contains(name),
+        _ => false,
+    };
+    if met {
+        prompt.tool_choice = Some(ToolChoice::Auto);
     }
 }
 

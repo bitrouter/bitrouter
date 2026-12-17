@@ -282,9 +282,10 @@ containers. Configuration rejects a sandbox when tenancy is enabled.
 5. For each upstream call: lease the container, execute the call in it,
    release the lease, stream the rendered native client items, and feed the
    result back upstream.
-6. When the model stops calling sandbox tools, finish the client response with
-   summed usage, the container id and, for Messages, `container.expires_at`.
-   The container is already suspended.
+6. When the model stops calling sandbox tools, or calls the client's own
+   tools (see [Tool loop](#tool-loop) item 10), finish the client response
+   with summed usage, the container id and, for Messages,
+   `container.expires_at`. The container is already suspended.
 
 ### Tool loop
 
@@ -317,7 +318,13 @@ paths alike:
    call renders natively reaches the client in order, as a stream shows it:
    each call replaced by its rendered calls, then every rendered result in
    call order. Other earlier rounds stay out, as before, so a client never
-   receives a default router call without its result.
+   receives a default router call without its result. A response the loop
+   truncates (`max_tool_iterations` or `tool_errors`) ends as the stream
+   does: the last turn's other content follows the kept rounds once, and a
+   call of that turn that has no result is dropped. Before, the error cap
+   repeated the last rendered round raw after its rendering, and the
+   iteration cap returned the unanswered raw call, which a client replaying
+   the response sent upstream without a result.
 6. **Dialect injection depends on the candidate.** The loop advertises a
    toolset's tools once per request. Before each fallback candidate of a turn
    is admitted, a toolset may adapt that candidate's copy of the turn's prompt
@@ -331,7 +338,13 @@ paths alike:
 7. **Limits and concurrency.** The tool context carries the client protocol,
    which selects the rendering, and the request id, from which rendered
    Responses item ids derive. A toolset can set its own call timeout and round
-   budget; the loop's 30 s and 120 s would kill sandbox commands. The calls
+   budget; the loop's 30 s and 120 s would kill sandbox commands. The budget
+   is measured from the start of the request, and the one that applies to a
+   round is the largest that any round of the request has used so far,
+   including the round about to start. A round of other router tools after
+   sandbox work therefore keeps the sandbox's budget. Before, each round's
+   own calls chose the budget, so after two minutes of sandbox commands a
+   round with only an MCP call ended the loop. The calls
    of one turn run concurrently, and results keep call order. A toolset can
    mark a call exclusive: it runs after every earlier call of the turn has
    finished and before any later one starts, which keeps edits in order
@@ -342,6 +355,34 @@ paths alike:
    `container`. The non-streaming loop merges it into the final result field
    by field within each namespace; the streaming loop sends it as one
    response metadata part before the terminal part.
+9. **A forced tool choice holds for the first round.** A forced
+   `tool_choice` (Messages `any` or `tool`, Responses or Chat Completions
+   `required` or a named function) is met once the loop has run a round of
+   router calls. Every later upstream turn of the request gets `auto` in
+   place of `required` or of a named router tool, so the model can answer.
+   This applies to every router toolset. A choice that names one of the
+   client's tools stays, as does `none`. A forced choice of the hosted tool
+   itself is adapted to each target (see
+   [Upstream dialects](#upstream-dialects)). Before, the loop resent the
+   forced choice on every turn, so a compliant model could only call tools
+   until the iteration cap truncated the response.
+10. **Mixed turns run the rendered calls first.** A turn that calls the
+    client's own tools beside router calls that all render natively, such as
+    sandbox calls, runs those router calls, as a round does: under the
+    approval policy, the iteration cap and the budget. The turn then returns
+    to the client with each router call replaced by its rendered calls, the
+    client's calls unchanged and in place, then every rendered result in
+    call order; a denied or failed call shows its failed result. The
+    client's calls are the response's only calls to answer: Messages
+    `stop_reason: tool_use`, Responses `function_call` items, and through
+    Executions a receipt that finishes `tool_calls`. A stream shows the same
+    items in the same order, numbered densely. When the iteration cap or
+    the budget stops such a turn, nothing runs and the response is
+    truncated without the turn's calls, as item 5 describes. A mixed turn
+    with any router call that has no rendering (MCP and the other default
+    router items) returns whole and runs nothing, as before. Before, every
+    mixed turn returned whole, so the client received a raw `bash` or
+    `shell` call it never declared.
 
 The stitcher's refusal of native Responses context (see
 [protocol codecs](protocol-codecs.md#native-responses-persistent-reasoning-extensions))
@@ -376,6 +417,19 @@ Chat Completions targets are mostly open models trained for Claude Code-style
 
 A client tool whose name collides with an injected tool name is refused with
 400.
+
+A forced `tool_choice` that names the hosted tool forces the tool of the
+target's dialect that serves it, in the target's own form. Messages
+`{"type":"tool","name":"code_execution"}` and Responses `{"type":"shell"}`
+force the native `{"type":"shell"}` on a `client_shell` target, the `shell`
+function on another Responses target and `bash` elsewhere. Responses
+`{"type":"apply_patch"}` forces the native `{"type":"apply_patch"}`, the
+`shell` function or `str_replace_based_edit_tool` in the same way. Once a
+sandbox call of the request has run, such a choice becomes `auto`, as for
+any router tool (see [Tool loop](#tool-loop) item 9). `required` and Messages
+`any` pass through unchanged on the first turn. Before, a Messages choice of
+`code_execution` reached the upstream, which had no tool of that name, and
+a Responses selector reached only Responses targets, unchanged.
 
 The dialect is chosen per fallback candidate and pinned within a request
 without stored state. A turn's sandbox calls stay in the history the next
@@ -454,8 +508,9 @@ the guide's example executors apply their default only when the value is
 missing, so zero is not a request for the default; taken literally it
 would kill every command before it starts. A `bash` command
 uses the default. The loop gives a sandbox call the maximum plus 60 seconds,
-to kill a timed-out command and read its output, and starts no round of
-sandbox calls after 30 minutes. On expiry, the
+to kill a timed-out command and read its output. Once a round of sandbox
+calls has run, no round of any router tool starts after 30 minutes from the
+start of the request (see [Tool loop](#tool-loop) item 7). On expiry, the
 command is killed and its outcome is `{"type":"timeout"}`, with the output
 captured so far. `bash_code_execution` has no timeout outcome, so a timed-out
 call reports `return_code` 124, the partial output and a stderr note. A
@@ -642,8 +697,10 @@ exits 1 with no stdout and that last stderr line reads back as a call that
 did not run. A call whose input the rendering cannot show shows an empty
 command, as for Messages clients.
 
-The calls of a round come first, then their outputs. Responses has no
-response-level container field, so the response itself names no container.
+The calls of a round come first, then their outputs. In a mixed turn the
+client's `function_call` items keep their place among the calls, before the
+outputs. Responses has no response-level container field, so the response
+itself names no container.
 
 The gateway never emits a hosted `apply_patch_call`. Both Agents SDKs fail on
 one: without a client `ApplyPatchTool` the run raises `ModelBehaviorError`,
@@ -684,7 +741,8 @@ result is empty with `return_code` 0. A timed-out command reports
 no `error_message`, which the gateway adds. A call whose input the rendering
 cannot show (a restart, or an input it could not run with) shows an empty
 command or input. The calls of a round come first, then their results, as
-the vendor emits parallel calls.
+the vendor emits parallel calls. In a mixed turn the client's `tool_use`
+blocks keep their place among the calls, before the results.
 
 ### Rejected alternative
 
@@ -762,6 +820,19 @@ can be mapped back:
   assistant turn, and the run of tool items right after it into its tool
   turn: the upstream results in call order, then any other tool item. Every
   rendered call needs its output in that run.
+- **Mixed turns** (see [Tool loop](#tool-loop) item 10) replay as the turn
+  the gateway would have sent had it continued the loop with the client's
+  results: one assistant turn with every call in its original order, the
+  sandbox's in the target's dialect and the client's unchanged, then one
+  tool turn with the sandbox's results in call order and then the client's
+  results. The
+  client's calls sit before the rendered results, so they fall in the same
+  run as the rendered calls. A Messages client answers them in its next
+  user message, whose `tool_result` blocks join that tool turn: the upstream
+  receives one user message that answers every `tool_use` of the assistant
+  message, as Anthropic requires, followed by any other content of the
+  client's message. A Responses client's `function_call_output` items
+  follow in the run of tool items already.
 - **Thinking and reasoning** blocks pass through untouched. A `store: false`
   Responses client must request `reasoning.encrypted_content`, as with
   OpenAI directly.
@@ -1026,6 +1097,18 @@ against a fake Responses server):
   Each replay reaches the upstream as exactly the calls and results it
   produced and saw. The Python Agents SDK is covered only by the evidence
   above.
+- Loop: unit tests run each script through the streaming and the
+  non-streaming loop and check that the response holds what the stream
+  shows: truncation at the iteration and error caps, mixed turns in either
+  call order, with a denied call and with a default router call that returns
+  the turn whole, the `auto` choice of the turn after a forced one, and a
+  later round under the budget of an earlier sandbox round. Codec tests show
+  mixed turns to Messages and Responses clients, streamed and as JSON, with
+  dense block and output numbering, and replay them with the client's
+  result: every target gets one assistant turn and one tool turn, and the
+  target of the upstream's dialect gets exactly the loop's own
+  continuation, with the client's results after the sandbox's. Each
+  target's wire form of a forced hosted choice is checked too.
 - Ownership: tests check that another user's key, the other client protocol
   and an unknown id all get the same not-found error, and that a rotated key
   of the owner still reaches the container.
@@ -1040,4 +1123,9 @@ against a fake Responses server):
   it as the original calls and results. This checks the
   [Deployment scope](#deployment-scope) claim that the injected tools are all
   forwarded client tools; the native `apply_patch` is declared to the
-  upstream but not called. Without Docker the cases report skipped.
+  upstream but not called. A mixed turn, in which the upstream calls the
+  sandbox and the client's own function, shows the client the hosted call
+  and result beside its own call; after the client replays it with its
+  result, the upstream's second request holds both calls in their order in
+  one assistant turn, then the sandbox's result, then the client's.
+  Without Docker the cases report skipped.

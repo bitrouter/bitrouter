@@ -85,6 +85,254 @@ for (const protocol of ["responses", "messages"] as const) {
   }
 }
 
+// A mixed turn: the upstream calls the sandbox and the client's own `lookup`
+// in one turn. The outer Core runs the sandbox call and shows it hosted, then
+// hands back only the client's call; the client answers it, and the next
+// upstream request carries the whole turn, the sandbox's result, then the
+// client's.
+const MIXED_TEXT = "Checking the sandbox and the weather.";
+const LOOKUP_RESULT = "sunny";
+const MIXED = {
+  responses: {
+    sandbox: shellCall("call_sandbox_mixed", ["cat /etc/hostname"]),
+    client: { id: "call_client_lookup", name: "lookup", input: { city: "Paris" } },
+  },
+  messages: {
+    sandbox: {
+      id: "toolu_sandbox_mixed",
+      name: "bash",
+      input: { command: "cat /etc/hostname" },
+    },
+    client: { id: "toolu_client_lookup", name: "lookup", input: { city: "Paris" } },
+  },
+} satisfies Record<Protocol, Record<"sandbox" | "client", Call>>;
+const LOOKUP_SCHEMA = {
+  type: "object",
+  properties: { city: { type: "string" } },
+  required: ["city"],
+};
+
+for (const protocol of ["responses", "messages"] as const) {
+  for (const kind of ["function", "native"] as const) {
+    for (const stream of [true, false]) {
+      const name = `two Cores run the sandbox calls of a mixed ${protocol} turn and hand back the client's through ${kind} tools (${stream ? "stream" : "JSON"})`;
+      test.skipIf(Boolean(skip))(
+        `${name}${skip ? ` [SKIP: ${skip}]` : ""}`,
+        async () => {
+          const dialect = DIALECTS[protocol][kind];
+          const { sandbox, client } = MIXED[protocol];
+          const label = runLabel();
+          const run = await BehaviorRun.start(protocol, protocol, "file", {
+            script: script(protocol, dialect, stream, [
+              [MIXED_TEXT, sandbox, client],
+              FINAL_TEXT,
+            ]),
+            outer: outerSandbox(label, dialect),
+          });
+          try {
+            await mixedScenario(run, protocol, dialect, stream, label);
+          } finally {
+            await run.dispose();
+            removeLabeled(label);
+          }
+        },
+      );
+    }
+  }
+}
+
+async function mixedScenario(
+  run: BehaviorRun,
+  protocol: Protocol,
+  dialect: Dialect,
+  stream: boolean,
+  label: string,
+) {
+  const { sandbox, client } = MIXED[protocol];
+  const first = await post(run, protocol, mixedRequest(protocol, stream));
+  const containers = labeledContainers(label);
+  expect(containers).toHaveLength(1);
+  const [host] = containers[0];
+
+  // The client sees the sandbox call hosted, with its result, and its own
+  // call as the turn's only call to answer, in the turn's order.
+  let container: string;
+  if (protocol === "responses") {
+    expect(first.output.map(({ type }: { type: string }) => type)).toEqual([
+      "message",
+      "shell_call",
+      "function_call",
+      "shell_call_output",
+    ]);
+    const [, hosted, call, output] = first.output;
+    container = hosted.environment.container_id;
+    expect(container).toMatch(/^cntr_br/);
+    expect(hosted.action).toEqual(sandbox.input);
+    expect(call).toMatchObject({
+      type: "function_call",
+      call_id: client.id,
+      name: "lookup",
+    });
+    expect(JSON.parse(call.arguments)).toEqual(client.input);
+    expect(output.call_id).toBe(hosted.call_id);
+    expect(output.output[0].stdout.trimEnd()).toBe(host);
+  } else {
+    expect(first.content.map(({ type }: { type: string }) => type)).toEqual([
+      "text",
+      "server_tool_use",
+      "tool_use",
+      "bash_code_execution_tool_result",
+    ]);
+    expect(first.stop_reason).toBe("tool_use");
+    const [, hosted, call, result] = first.content;
+    expect(hosted.input).toEqual(sandbox.input);
+    expect(call).toMatchObject({
+      type: "tool_use",
+      id: client.id,
+      name: "lookup",
+      input: client.input,
+    });
+    expect(result.tool_use_id).toBe(hosted.id);
+    expect(result.content.stdout.trimEnd()).toBe(host);
+    container = first.container.id;
+    expect(container).toMatch(/^container_br/);
+  }
+
+  // The client answers its call; the outer Core inverts the replayed turn.
+  const replayed = await post(
+    run,
+    protocol,
+    mixedReplay(protocol, stream, container, first),
+  );
+  const finalText =
+    protocol === "responses"
+      ? replayed.output.at(-1).content.map(({ text }: { text: string }) => text).join("")
+      : replayed.content.at(-1).text;
+  expect(finalText).toBe(FINAL_TEXT);
+
+  // The upstream received the injected tools beside the client's own, and
+  // its second request is the turn the gateway would have built: both calls
+  // in their order, then the sandbox's result, then the client's.
+  const requests = run.requests() as { body: Record<string, any> }[];
+  expect(requests).toHaveLength(2);
+  for (const { body } of requests) {
+    expect(body.stream ?? false).toBe(stream);
+    const tools = body.tools.map(
+      ({ type, name, environment }: Record<string, unknown>) => ({
+        type,
+        name,
+        environment,
+      }),
+    );
+    expect(tools.filter(({ name }: { name: string }) => name !== "lookup")).toEqual(
+      dialect.tools,
+    );
+    expect(tools.filter(({ name }: { name: string }) => name === "lookup")).toHaveLength(1);
+    expect(JSON.stringify(body)).not.toContain(container);
+  }
+  const [callKind, resultKind] = dialect.kinds;
+  const [clientCall, clientResult] =
+    protocol === "responses"
+      ? ["function_call", "function_call_output"]
+      : ["tool_use", "tool_result"];
+  const second = toolHistory(requests[1].body);
+  expect(second.map(([kind, id]) => [kind, id])).toEqual([
+    [callKind, sandbox.id],
+    [clientCall, client.id],
+    [resultKind, sandbox.id],
+    [clientResult, client.id],
+  ]);
+  expect(second[0].slice(1)).toEqual([sandbox.id, sandbox.name, sandbox.input]);
+  expect(second[1].slice(1)).toEqual([client.id, client.name, client.input]);
+  expect(resultText(second[2][2])).toContain(host);
+  expect(resultText(second[3][2])).toBe(LOOKUP_RESULT);
+  if (protocol === "messages") {
+    // One assistant message with every call of the turn, then one user
+    // message whose results answer all of them.
+    const { messages } = requests[1].body;
+    expect(messages.map(({ role }: { role: string }) => role)).toEqual([
+      "user",
+      "assistant",
+      "user",
+    ]);
+    expect(
+      messages[1].content.map(
+        ({ type, text, id, name, input }: Record<string, unknown>) =>
+          type === "text" ? [type, text] : [type, id, name, input],
+      ),
+    ).toEqual([
+      ["text", MIXED_TEXT],
+      ["tool_use", sandbox.id, sandbox.name, sandbox.input],
+      ["tool_use", client.id, client.name, client.input],
+    ]);
+    expect(
+      messages[2].content.map(({ type, tool_use_id }: Record<string, string>) => [
+        type,
+        tool_use_id,
+      ]),
+    ).toEqual([
+      ["tool_result", sandbox.id],
+      ["tool_result", client.id],
+    ]);
+  }
+
+  // The mixed turn and the answer were each an admitted execution.
+  await checkReceipts(run, protocol, ["tool_calls", "stop"], stream);
+  expect(
+    run.serving.chain!.native.exchanges.map(({ status }) => status),
+  ).toEqual([200, 200]);
+  expect(run.upstreamErrors()).toEqual([]);
+}
+
+function mixedRequest(protocol: Protocol, stream: boolean) {
+  const first = firstRequest(protocol, stream) as Record<string, any>;
+  const lookup =
+    protocol === "responses"
+      ? { type: "function", name: "lookup", parameters: LOOKUP_SCHEMA }
+      : { name: "lookup", input_schema: LOOKUP_SCHEMA };
+  return { ...first, tools: [...first.tools, lookup] };
+}
+
+function mixedReplay(
+  protocol: Protocol,
+  stream: boolean,
+  container: string,
+  previous: any,
+) {
+  const first = mixedRequest(protocol, stream) as Record<string, any>;
+  const { client } = MIXED[protocol];
+  return protocol === "responses"
+    ? {
+        ...first,
+        input: [
+          ...first.input,
+          ...previous.output,
+          { type: "function_call_output", call_id: client.id, output: LOOKUP_RESULT },
+        ],
+        tools: [
+          {
+            type: "shell",
+            environment: { type: "container_reference", container_id: container },
+          },
+          first.tools[1],
+        ],
+      }
+    : {
+        ...first,
+        container,
+        messages: [
+          ...first.messages,
+          { role: "assistant", content: previous.content },
+          {
+            role: "user",
+            content: [
+              { type: "tool_result", tool_use_id: client.id, content: LOOKUP_RESULT },
+            ],
+          },
+        ],
+      };
+}
+
 async function scenario(
   run: BehaviorRun,
   protocol: Protocol,

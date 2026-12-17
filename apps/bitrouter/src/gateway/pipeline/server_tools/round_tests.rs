@@ -420,8 +420,20 @@ async fn a_toolsets_limits_replace_the_loop_bounds() {
             value: "ran long".into()
         }
     );
-    assert!(!tool_loop.within_budget(&[router_call("short")], Duration::from_secs(1)));
-    assert!(tool_loop.within_budget(&[router_call("long")], Duration::from_secs(1)));
+    let minute = Duration::from_secs(60);
+    assert_eq!(
+        tool_loop.round_budget(&[router_call("short")], Duration::ZERO),
+        Duration::ZERO
+    );
+    assert_eq!(
+        tool_loop.round_budget(&[router_call("long")], Duration::ZERO),
+        minute
+    );
+    // A later round of `short` keeps the budget `long` used.
+    assert_eq!(
+        tool_loop.round_budget(&[router_call("short")], minute),
+        minute
+    );
 }
 
 /// Replays canned streamed turns and records the prompts it received.
@@ -451,12 +463,21 @@ async fn stream_turns(
     tool_loop: ServerToolLoop,
     turns: Vec<Vec<StreamPart>>,
 ) -> anyhow::Result<(Vec<StreamPart>, Vec<Prompt>)> {
+    stream_turns_for(tool_loop, &prompt(), turns).await
+}
+
+/// [`stream_turns`] for the request `base`.
+async fn stream_turns_for(
+    tool_loop: ServerToolLoop,
+    base: &Prompt,
+    turns: Vec<Vec<StreamPart>>,
+) -> anyhow::Result<(Vec<StreamPart>, Vec<Prompt>)> {
     let upstream = Arc::new(ScriptedStream {
         turns: Mutex::new(turns.into()),
         prompts: Mutex::new(Vec::new()),
     });
     let stream = Arc::new(tool_loop)
-        .run_stream(&prompt(), &context(), upstream.clone())
+        .run_stream(base, &context(), upstream.clone())
         .await?;
     let parts = stream
         .collect::<Vec<_>>()
@@ -674,3 +695,6 @@ async fn response_metadata_reaches_the_result_and_precedes_the_stream_terminal()
     ));
     Ok(())
 }
+
+#[path = "turn_tests.rs"]
+mod turns;

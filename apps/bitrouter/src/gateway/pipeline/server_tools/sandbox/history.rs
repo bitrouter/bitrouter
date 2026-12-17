@@ -13,6 +13,8 @@
 //! into one assistant message, so the inverse splits it after each run of
 //! rendered result blocks. A Responses client replays each item as a message
 //! of its own, so the inverse joins them back into turns (see [`responses`]).
+//! The client calls of a mixed turn keep their place in the assistant turn,
+//! and the client's results follow the upstream results in its tool turn.
 //! Thinking, reasoning and every other block pass through untouched.
 
 mod responses;
@@ -119,15 +121,27 @@ pub(super) fn invert(
     Ok(())
 }
 
-/// [`invert`] for a Messages client.
+/// [`invert`] for a Messages client. The client's results that answer the
+/// client calls of a mixed turn join that turn's results, so one tool turn
+/// answers every call of the assistant turn.
 fn invert_messages(replayed: &[Message], history: History) -> Result<Vec<Message>> {
-    let mut messages = Vec::with_capacity(replayed.len());
+    let mut messages: Vec<Message> = Vec::with_capacity(replayed.len());
+    // Whether the last message rebuilt is the results of a mixed turn.
+    let mut mixed = false;
     for message in replayed {
         if !message.content.iter().any(is_rendered) {
-            messages.push(message.clone());
+            match messages.last_mut() {
+                Some(results) if mixed && message.role == Role::Tool => {
+                    results.content.extend(message.content.iter().cloned());
+                }
+                _ => messages.push(message.clone()),
+            }
+            mixed = false;
             continue;
         }
-        for segment in segments(message)? {
+        let segments = segments(message)?;
+        mixed = segments.last().is_some_and(Segment::hands_back);
+        for segment in segments {
             messages.extend(segment.emit(history));
         }
         if let Some(last) = messages.last_mut()
@@ -322,6 +336,21 @@ struct Segment {
 }
 
 impl Segment {
+    /// Whether this turn also called the client's own tools, which the
+    /// client answers after it: a mixed turn the loop handed back.
+    fn hands_back(&self) -> bool {
+        !self.calls.is_empty()
+            && self.pieces.iter().any(|piece| {
+                matches!(
+                    piece,
+                    Piece::Content(Content::ToolCall {
+                        provider_executed: false,
+                        ..
+                    })
+                )
+            })
+    }
+
     /// The upstream assistant turn and its tool results, in the dialect of
     /// `history`. A call takes the place of its first rendered call.
     fn emit(self, history: History) -> Vec<Message> {

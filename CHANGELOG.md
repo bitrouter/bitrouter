@@ -21,7 +21,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   once; every read from the sandbox is bounded, and text editor views keep
   `output_cap`. Commands of any length run, and a `bash` command that ends
   its shell reports the shell's exit status. Replayed history is inverted
-  to exactly what the upstream produced, without stored transcripts.
+  to exactly what the upstream produced, without stored transcripts. When
+  the model calls the client's own tools beside sandbox tools in one turn,
+  the sandbox calls run and show as hosted items, and only the client's calls
+  return to be answered; the replayed turn reaches the upstream whole. A
+  forced `tool_choice` of the hosted tool forces each target's own tool, and
+  a round of other router tools after sandbox work keeps the sandbox's
+  30-minute budget.
   Configuration with a sandbox is rejected under tenancy. See the
   [guide](docs/hosted-sandbox-tools.md) and the [specification](specs/behavior/gateway/hosted-sandbox-tools.md).
 - **Native client tool dialect flags.** The default-false compatibility opt-ins
@@ -89,6 +95,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   turn numbers its output from zero. The loop now forwards native output
   positions only for the first turn up to its first call, so later turns and
   parallel calls are numbered densely by the client encoder.
+- **Router tool loops stop forcing a tool after the first round.** A forced
+  `tool_choice` (`required`, Messages `any`, or a named router tool such as
+  an MCP tool) was resent on every turn of the server tool loop, so a
+  compliant model could only call tools until the iteration cap truncated the
+  response. After a round of router calls, later turns now get `auto`; a
+  choice naming one of the client's tools is kept.
+- **Truncated router tool loop responses hold no unanswered calls.** A
+  non-streaming response cut off at the iteration cap returned the turn's
+  raw router calls without results, which a client replaying it sent
+  upstream unanswered; at the consecutive-error cap a natively rendered round
+  appeared twice. Such responses now end as the stream does: the last turn's
+  text once, without calls that did not run.
 - **Executions receipts classify native client calls as `tool_calls`.** A
   completed Responses output ending in a client `shell_call`, `apply_patch_call`
   or `computer_call` was receipted with `finish_reason: stop`, unlike the

@@ -48,6 +48,13 @@ Each result reaches the upstream as an ordinary client tool result of its
 original call. The replay rebuilds exactly the calls, arguments and results
 the upstream produced and saw. All five turns are admitted executions with
 their own succeeded receipts, finishing with `tool_calls` after each call.
+A mixed case declares the client's own `lookup` function too, and its
+scripted upstream calls the sandbox and `lookup` in one turn. The client
+must see the hosted call and its result beside its own call, as the only
+call to answer. It replays the response with its result, and the upstream's
+second request must hold the turn the gateway would have built: both calls
+in their order in one assistant turn, then the sandbox's result, then the
+client's. The two turns' receipts finish with `tool_calls` and `stop`.
 Docker is an optional prerequisite: without a usable `docker` or the image
 (`BITROUTER_TEST_SANDBOX_IMAGE`, default `debian:bookworm-slim`) the cases
 report skipped, not passed. The suite never pulls images; the gateway CI job

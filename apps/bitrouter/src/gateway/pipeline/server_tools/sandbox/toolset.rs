@@ -37,7 +37,10 @@ use crate::gateway::pipeline::server_tools::toolset::{
     RenderedItem, RouterToolset, ToolContext, ToolExecution, ToolLimits, native_call,
 };
 use crate::gateway::pipeline::types::RoutingTarget;
-use bitrouter_ai::types::{ApiProtocol, Content, Prompt, ProviderMetadata, Tool, ToolResultOutput};
+use bitrouter_ai::conversion::protocol::values::extra_value_for_protocol;
+use bitrouter_ai::types::{
+    ApiProtocol, Content, Prompt, ProviderMetadata, Tool, ToolChoice, ToolResultOutput,
+};
 
 /// How much longer than the longest command timeout a call may take: enough
 /// to kill a timed-out command and read its output.
@@ -103,6 +106,22 @@ impl Dialect {
         }
     }
 
+    /// How this dialect forces the tool that serves a forced `choice` of the
+    /// hosted tool.
+    fn forced(self, choice: HostedChoice) -> Forced {
+        match (self, choice) {
+            (Self::OpenAiNative, HostedChoice::Command) => Forced::Native(SHELL_TOOL),
+            (Self::OpenAiNative, HostedChoice::Patch) => Forced::Native(APPLY_PATCH_TOOL),
+            (Self::FunctionShell, _) => Forced::Named(SHELL_TOOL),
+            (Self::AnthropicNative | Self::FunctionBash, HostedChoice::Command) => {
+                Forced::Named(BASH_TOOL)
+            }
+            (Self::AnthropicNative | Self::FunctionBash, HostedChoice::Patch) => {
+                Forced::Named(EDITOR_TOOL)
+            }
+        }
+    }
+
     fn tools(self) -> Vec<Tool> {
         match self {
             Self::OpenAiNative => vec![
@@ -119,6 +138,77 @@ impl Dialect {
                 native("anthropic.text_editor_20250728", EDITOR_TOOL, json!({})),
             ],
             Self::FunctionBash => vec![bash_function(), editor_function()],
+        }
+    }
+}
+
+/// The hosted tool a forced `tool_choice` names.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum HostedChoice {
+    /// Messages `code_execution`, or Responses `shell`.
+    Command,
+    /// Responses `apply_patch`.
+    Patch,
+}
+
+/// How a target is forced to call one tool.
+enum Forced {
+    /// The portable choice of a tool by name.
+    Named(&'static str),
+    /// A Responses selector of a native tool by its type.
+    Native(&'static str),
+}
+
+/// The hosted tool a forced choice of `prompt` names: the Messages
+/// `code_execution` declaration by its name, or a Responses selector by
+/// type, which the codec leaves among the request's extras.
+fn hosted_choice(prompt: &Prompt) -> Option<HostedChoice> {
+    if let Some(ToolChoice::Tool { name }) = &prompt.tool_choice {
+        return prompt
+            .tools
+            .iter()
+            .any(|tool| hosted_declaration(tool) && tool.name() == name)
+            .then_some(HostedChoice::Command);
+    }
+    match extra_value_for_protocol(&prompt.params, &ApiProtocol::Responses, "tool_choice")?
+        .get("type")?
+        .as_str()?
+    {
+        SHELL_TOOL => Some(HostedChoice::Command),
+        APPLY_PATCH_TOOL => Some(HostedChoice::Patch),
+        _ => None,
+    }
+}
+
+/// Force the tool of `dialect` that serves a forced choice of the hosted
+/// tool, or `auto` once a sandbox call of the request has run: the round met
+/// the choice, as the loop decides for its own tools.
+fn adapt_tool_choice(prompt: &mut Prompt, dialect: Dialect, ran: bool) {
+    let Some(choice) = hosted_choice(prompt) else {
+        return;
+    };
+    if prompt.params.extra_protocol == Some(ApiProtocol::Responses) {
+        prompt.params.extra.remove("tool_choice");
+    }
+    prompt.params.supplemental_extra.remove("tool_choice");
+    if ran {
+        prompt.tool_choice = Some(ToolChoice::Auto);
+        return;
+    }
+    match dialect.forced(choice) {
+        Forced::Named(name) => {
+            prompt.tool_choice = Some(ToolChoice::Tool {
+                name: name.to_owned(),
+            });
+        }
+        // Only Responses targets get the native dialect, so the selector
+        // goes to a Responses upstream whatever the client spoke.
+        Forced::Native(kind) => {
+            prompt.tool_choice = None;
+            prompt
+                .params
+                .supplemental_extra
+                .insert("tool_choice".to_owned(), json!({ "type": kind }));
         }
     }
 }
@@ -546,7 +636,8 @@ impl RouterToolset for SandboxToolset {
     /// hosted declarations and the Messages `container`. `false` when earlier
     /// sandbox calls of this request used another dialect. Rendered items the
     /// client replays become upstream calls and results in the target's
-    /// dialect.
+    /// dialect, and a forced choice of the hosted tool names the dialect's
+    /// tool until a sandbox call has run.
     fn adapt_for_target(
         &self,
         prompt: &mut Prompt,
@@ -557,12 +648,17 @@ impl RouterToolset for SandboxToolset {
             return Ok(true);
         };
         let dialect = Dialect::for_target(target);
-        if prompt
+        // The sandbox calls the upstream made in this request; replayed
+        // calls are still rendered here.
+        let histories: Vec<History> = prompt
             .messages
             .iter()
             .flat_map(|message| &message.content)
             .filter_map(call_history)
-            .any(|history| history != dialect.history())
+            .collect();
+        if histories
+            .iter()
+            .any(|history| *history != dialect.history())
         {
             return Ok(false);
         }
@@ -570,6 +666,7 @@ impl RouterToolset for SandboxToolset {
         if target.api_protocol != ApiProtocol::Messages {
             clear_error_status(prompt);
         }
+        adapt_tool_choice(prompt, dialect, !histories.is_empty());
         // A request with `tool_choice: none` was not given the portable
         // tools, and gets no dialect either.
         let injected = prompt.tools.iter().any(portable);
