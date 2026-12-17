@@ -76,7 +76,7 @@ fn with_extra(mut prompt: Prompt, protocol: ApiProtocol, key: &str, value: Value
 }
 
 /// Run the hook and read back the plan it stashed.
-async fn plan(hook: &SandboxSelectionHook, prompt: Prompt) -> Result<Option<SandboxPlan>> {
+async fn stashed(hook: &SandboxSelectionHook, prompt: Prompt) -> Result<Option<SandboxPlan>> {
     let mut ctx = PipelineContext::new(PipelineRequest::new("m", CallerContext::local(), prompt));
     if !matches!(hook.check(&mut ctx).await?, HookDecision::Allow) {
         return Err(BitrouterError::internal(
@@ -84,6 +84,28 @@ async fn plan(hook: &SandboxSelectionHook, prompt: Prompt) -> Result<Option<Sand
         ));
     }
     Ok(SandboxPlan::from_context(&ToolContext::from_pipeline(&ctx)))
+}
+
+/// What a plan emulates: its protocol and the container the client
+/// referenced, or `None` for a new container. A minted id is random, so it is
+/// checked for its shape and left out.
+type Emulation = (ClientProtocol, Option<String>);
+
+/// The emulation the hook plans for `prompt`.
+async fn plan(hook: &SandboxSelectionHook, prompt: Prompt) -> Result<Option<Emulation>> {
+    let Some(plan) = stashed(hook, prompt).await? else {
+        return Ok(None);
+    };
+    if plan.minted && !plan.protocol.is_gateway_id(&plan.container_id) {
+        return Err(BitrouterError::internal(format!(
+            "minted a malformed container id {}",
+            plan.container_id
+        )));
+    }
+    Ok(Some((
+        plan.protocol,
+        (!plan.minted).then_some(plan.container_id),
+    )))
 }
 
 /// The message of the 400 the hook refuses `prompt` with.
@@ -96,11 +118,38 @@ async fn refusal(hook: &SandboxSelectionHook, prompt: Prompt) -> anyhow::Result<
     }
 }
 
-fn emulated(protocol: ClientProtocol, container_id: Option<&str>) -> Option<SandboxPlan> {
-    Some(SandboxPlan {
-        protocol,
-        container_id: container_id.map(str::to_owned),
-    })
+fn emulated(protocol: ClientProtocol, container_id: Option<&str>) -> Option<Emulation> {
+    Some((protocol, container_id.map(str::to_owned)))
+}
+
+#[tokio::test]
+async fn a_new_container_gets_a_minted_id_per_request() -> TestResult {
+    let hook = hook()?;
+    let auto = || prompt(vec![shell(json!({"type": "container_auto"}))]);
+    let missing = || anyhow!("no plan");
+    let first = stashed(&hook, auto()).await?.ok_or_else(missing)?;
+    let second = stashed(&hook, auto()).await?.ok_or_else(missing)?;
+    assert!(first.minted && second.minted);
+    assert!(ClientProtocol::Responses.is_gateway_id(&first.container_id));
+    assert_ne!(first.container_id, second.container_id);
+    let messages = stashed(&hook, prompt(vec![code_execution("20260120")]))
+        .await?
+        .ok_or_else(missing)?;
+    assert!(messages.minted);
+    assert!(ClientProtocol::Messages.is_gateway_id(&messages.container_id));
+
+    let reference = prompt(vec![shell(
+        json!({"type": "container_reference", "container_id": "cntr_br00ff"}),
+    )]);
+    assert_eq!(
+        stashed(&hook, reference).await?,
+        Some(SandboxPlan {
+            protocol: ClientProtocol::Responses,
+            container_id: "cntr_br00ff".to_owned(),
+            minted: false,
+        })
+    );
+    Ok(())
 }
 
 #[tokio::test]

@@ -5,9 +5,10 @@
 //! in-scope hosted tool: Responses `shell` with a container environment, or
 //! Messages `code_execution_20260120` or later. A gateway container id pins
 //! emulation and any other container id pins delegation, which is the existing
-//! same-protocol passthrough. Without a reference the sandbox emulates. An
-//! emulated request is checked for the refusals that need no container lookup,
-//! and its [`SandboxPlan`] is stashed in the request metadata for
+//! same-protocol passthrough. Without a reference the sandbox emulates in a
+//! new container, whose id is minted here. An emulated request is checked for
+//! the refusals that need no container lookup, and its [`SandboxPlan`] is
+//! stashed in the request metadata for
 //! [`super::toolset::SandboxToolset`]. Without a sandbox the hook is not
 //! installed and every request delegates.
 
@@ -46,8 +47,12 @@ pub fn sandbox_plan_plugin_id() -> &'static PluginId {
 pub struct SandboxPlan {
     /// The client protocol of the hosted tool, which its container serves.
     pub protocol: ClientProtocol,
-    /// The gateway container the request references; `None` creates one.
-    pub container_id: Option<String>,
+    /// The gateway container the request uses.
+    pub container_id: String,
+    /// Whether the gateway minted `container_id` for this request, so the
+    /// first sandbox call creates the container. Otherwise the client
+    /// referenced an existing container.
+    pub minted: bool,
 }
 
 impl SandboxPlan {
@@ -141,9 +146,19 @@ impl SandboxSelectionHook {
             return Ok(None);
         }
         self.refuse(prompt, environment, container)?;
-        Ok(Some(SandboxPlan {
-            protocol,
-            container_id: reference.map(str::to_owned),
+        // A new container's id is minted now, so every call and the client
+        // see one id; the container is created when the first call runs.
+        Ok(Some(match reference {
+            Some(id) => SandboxPlan {
+                protocol,
+                container_id: id.to_owned(),
+                minted: false,
+            },
+            None => SandboxPlan {
+                protocol,
+                container_id: protocol.mint_id(),
+                minted: true,
+            },
         }))
     }
 

@@ -63,6 +63,7 @@ impl RouterToolset for NativeShell {
                 value: serde_json::json!([{"stdout": format!("ran {}", call.arguments)}]),
             },
             provider_metadata: metadata("openai", serde_json::json!({"type": "shell_call_output"})),
+            detail: None,
         })
     }
     fn render_call(&self, call: &RouterCall, ctx: &ToolContext) -> Option<Vec<RenderedItem>> {

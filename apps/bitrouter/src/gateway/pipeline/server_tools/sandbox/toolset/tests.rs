@@ -3,7 +3,11 @@ use std::sync::Arc;
 
 use anyhow::ensure;
 
+use sea_orm::{DatabaseConnection, EntityTrait};
+
+use super::super::fake::FakeDriver;
 use super::*;
+use crate::continuation::{ContinuationKey, ContinuationKeySource};
 use crate::gateway::caller::CallerContext;
 use crate::gateway::pipeline::server_tools::approval::AllowAll;
 use crate::gateway::pipeline::server_tools::config::ServerToolLoopConfig;
@@ -86,8 +90,36 @@ fn ctx(plan: Option<SandboxPlan>) -> anyhow::Result<ToolContext> {
 fn plan(protocol: ClientProtocol) -> Option<SandboxPlan> {
     Some(SandboxPlan {
         protocol,
-        container_id: None,
+        container_id: protocol.mint_id(),
+        minted: true,
     })
+}
+
+fn settings() -> anyhow::Result<SandboxSettings> {
+    Ok(serde_saphyr::from_str(
+        "driver: {kind: docker, image: unused}\nnetwork: none\ncommand_timeout_secs: 5\n\
+         command_timeout_max_secs: 9\n",
+    )?)
+}
+
+fn keys() -> anyhow::Result<ContinuationKeySource> {
+    Ok(ContinuationKeySource::fixed(ContinuationKey::from_bytes(
+        [7; 32],
+    )?))
+}
+
+/// A toolset for dialect tests, which run no call: its registry has no
+/// database.
+fn dialects() -> anyhow::Result<SandboxToolset> {
+    let settings = settings()?;
+    let registry = ContainerRegistry::new(
+        DatabaseConnection::default(),
+        Arc::new(FakeDriver::default()),
+        "fake",
+        keys()?,
+        &settings,
+    );
+    Ok(SandboxToolset::new(Arc::new(registry), &settings))
 }
 
 fn client_function(name: &str) -> Tool {
@@ -147,7 +179,7 @@ fn messages_request() -> Prompt {
 /// The loop's working prompt for `base`.
 async fn working(base: &Prompt, ctx: &ToolContext) -> anyhow::Result<Prompt> {
     let loop_ = ServerToolLoop::new(
-        ToolsetRegistry::new(vec![Arc::new(SandboxToolset)]),
+        ToolsetRegistry::new(vec![Arc::new(dialects()?)]),
         ServerToolLoopConfig::default(),
         Arc::new(AllowAll),
     );
@@ -167,7 +199,7 @@ fn describe(tools: &[Tool]) -> Vec<String> {
 fn adapted(prompt: &Prompt, target: &RoutingTarget, ctx: &ToolContext) -> anyhow::Result<Prompt> {
     let mut adapted = prompt.clone();
     ensure!(
-        SandboxToolset.adapt_for_target(&mut adapted, target, ctx)?,
+        dialects()?.adapt_for_target(&mut adapted, target, ctx)?,
         "{target:?} was excluded"
     );
     Ok(adapted)
@@ -177,7 +209,7 @@ fn adapted(prompt: &Prompt, target: &RoutingTarget, ctx: &ToolContext) -> anyhow
 async fn advertises_the_portable_tools_only_with_a_plan() -> TestResult {
     let emulated = ctx(plan(ClientProtocol::Responses))?;
     assert_eq!(
-        describe(&SandboxToolset.list_tools(&emulated).await?),
+        describe(&dialects()?.list_tools(&emulated).await?),
         [
             "function shell",
             "function apply_patch",
@@ -185,7 +217,7 @@ async fn advertises_the_portable_tools_only_with_a_plan() -> TestResult {
             "function str_replace_based_edit_tool"
         ]
     );
-    assert!(SandboxToolset.list_tools(&ctx(None)?).await?.is_empty());
+    assert!(dialects()?.list_tools(&ctx(None)?).await?.is_empty());
     // The loop strips the hosted `shell` it replaces. `code_execution` has
     // another name and is left for the adaptation.
     assert_eq!(
@@ -445,7 +477,7 @@ async fn earlier_sandbox_calls_pin_the_dialect() -> TestResult {
         });
         let mut admitted = Vec::new();
         for (label, target) in targets() {
-            if SandboxToolset.adapt_for_target(&mut prompt.clone(), &target, &ctx)? {
+            if dialects()?.adapt_for_target(&mut prompt.clone(), &target, &ctx)? {
                 admitted.push(label);
             }
         }
@@ -470,7 +502,7 @@ async fn without_a_plan_nothing_changes() -> TestResult {
     for (label, target) in targets() {
         let mut prompt = request.clone();
         assert!(
-            SandboxToolset.adapt_for_target(&mut prompt, &target, &ctx)?,
+            dialects()?.adapt_for_target(&mut prompt, &target, &ctx)?,
             "{label}"
         );
         assert_eq!(prompt, request, "{label}");
@@ -492,7 +524,8 @@ async fn a_request_without_tools_gets_no_dialect() -> TestResult {
 }
 
 #[test]
-fn owns_dialect_calls_and_hands_back_other_native_calls() {
+fn owns_dialect_calls_and_hands_back_other_native_calls() -> TestResult {
+    let toolset = dialects()?;
     let plain = ProviderMetadata::new;
     for (name, metadata) in [
         ("shell", plain()),
@@ -512,10 +545,7 @@ fn owns_dialect_calls_and_hands_back_other_native_calls() {
             )]),
         ),
     ] {
-        assert!(
-            SandboxToolset.owns_call(name, &metadata),
-            "{name} {metadata:?}"
-        );
+        assert!(toolset.owns_call(name, &metadata), "{name} {metadata:?}");
     }
     for (name, metadata) in [
         ("lookup", plain()),
@@ -533,9 +563,268 @@ fn owns_dialect_calls_and_hands_back_other_native_calls() {
             ProviderMetadata::from([("anthropic".to_owned(), json!({"type": "server_tool_use"}))]),
         ),
     ] {
-        assert!(
-            !SandboxToolset.owns_call(name, &metadata),
-            "{name} {metadata:?}"
-        );
+        assert!(!toolset.owns_call(name, &metadata), "{name} {metadata:?}");
     }
+    Ok(())
+}
+
+/// A toolset over the fake driver and an in-memory registry database, which
+/// the test can read.
+async fn executing() -> anyhow::Result<(SandboxToolset, Arc<FakeDriver>, DatabaseConnection)> {
+    let db = crate::db::connect("sqlite::memory:").await?;
+    crate::db::run_migrations(&db).await?;
+    let settings = settings()?;
+    let driver = Arc::new(FakeDriver::default());
+    let registry = ContainerRegistry::new(db.clone(), driver.clone(), "fake", keys()?, &settings);
+    Ok((
+        SandboxToolset::new(Arc::new(registry), &settings),
+        driver,
+        db,
+    ))
+}
+
+fn router_call(
+    id: &str,
+    name: &str,
+    arguments: Value,
+    provider_metadata: ProviderMetadata,
+) -> RouterCall {
+    RouterCall {
+        id: id.to_owned(),
+        name: name.to_owned(),
+        arguments: arguments.to_string(),
+        provider_metadata,
+    }
+}
+
+fn bash(id: &str) -> RouterCall {
+    router_call(
+        id,
+        "bash",
+        json!({"command": "true"}),
+        ProviderMetadata::new(),
+    )
+}
+
+async fn state(db: &DatabaseConnection, id: &str) -> anyhow::Result<String> {
+    use crate::gateway::pipeline::server_tools::sandbox::registry::entity;
+    entity::Entity::find_by_id(id.to_owned())
+        .one(db)
+        .await?
+        .map(|record| record.state)
+        .ok_or_else(|| anyhow::anyhow!("no record for {id}"))
+}
+
+#[tokio::test]
+async fn the_first_call_creates_the_container_and_each_call_suspends_it_after() -> TestResult {
+    let (toolset, driver, db) = executing().await?;
+    let plan = plan(ClientProtocol::Messages);
+    let id = plan
+        .as_ref()
+        .map(|plan| plan.container_id.clone())
+        .unwrap_or_default();
+    let ctx = ctx(plan)?;
+    // The fake driver runs no commands, so the calls fail, but each one
+    // still leases the container.
+    assert!(toolset.execute(&bash("call_1"), &ctx).await.is_err());
+    assert_eq!(driver.calls(), ["create fake-0", "suspend fake-0"]);
+    assert_eq!(state(&db, &id).await?, "suspended");
+    assert!(toolset.execute(&bash("call_2"), &ctx).await.is_err());
+    assert_eq!(
+        driver.calls(),
+        [
+            "create fake-0",
+            "suspend fake-0",
+            "resume fake-0 Suspended",
+            "suspend fake-0"
+        ]
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn concurrent_calls_share_one_new_container() -> TestResult {
+    let (toolset, driver, db) = executing().await?;
+    let plan = plan(ClientProtocol::Responses);
+    let id = plan
+        .as_ref()
+        .map(|plan| plan.container_id.clone())
+        .unwrap_or_default();
+    let ctx = ctx(plan)?;
+    let (first, second) = (bash("call_1"), bash("call_2"));
+    let (first, second) = tokio::join!(
+        toolset.execute(&first, &ctx),
+        toolset.execute(&second, &ctx)
+    );
+    assert!(first.is_err() && second.is_err());
+    let calls = driver.calls();
+    assert_eq!(
+        calls
+            .iter()
+            .filter(|call| call.starts_with("create"))
+            .count(),
+        1,
+        "{calls:?}"
+    );
+    assert_eq!(calls.last().map(String::as_str), Some("suspend fake-0"));
+    assert_eq!(state(&db, &id).await?, "suspended");
+    Ok(())
+}
+
+#[tokio::test]
+async fn an_unknown_reference_fails_as_not_found_and_creates_nothing() -> TestResult {
+    let (toolset, driver, _db) = executing().await?;
+    let ctx = ctx(Some(SandboxPlan {
+        protocol: ClientProtocol::Responses,
+        container_id: ClientProtocol::Responses.mint_id(),
+        minted: false,
+    }))?;
+    let call = router_call(
+        "call_1",
+        "shell",
+        json!({"commands": ["ls"], "timeout_ms": null, "max_output_length": null}),
+        openai(json!({"type": "shell_call", "item": {}})),
+    );
+    let error = match toolset.execute(&call, &ctx).await {
+        Err(error @ BitrouterError::NotFound(_)) => error,
+        other => anyhow::bail!("expected not found, got {other:?}"),
+    };
+    assert!(driver.calls().is_empty());
+    // The loop turns the error into a well-formed native result.
+    let failed = toolset.failed(
+        &call,
+        ToolResultOutput::ErrorText {
+            value: error.to_string(),
+        },
+    );
+    assert_eq!(
+        failed.output,
+        ToolResultOutput::Json {
+            value: json!([{
+                "stdout": "",
+                "stderr": error.to_string(),
+                "outcome": {"type": "exit", "exit_code": 1}
+            }])
+        }
+    );
+    assert_eq!(
+        failed.provider_metadata["openai"]["type"],
+        "shell_call_output"
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn an_input_the_call_cannot_run_with_leases_no_container() -> TestResult {
+    let (toolset, driver, _db) = executing().await?;
+    let ctx = ctx(plan(ClientProtocol::Messages))?;
+    let invalid_bash = router_call("call_1", "bash", json!({}), ProviderMetadata::new());
+    assert!(matches!(
+        toolset.execute(&invalid_bash, &ctx).await,
+        Err(BitrouterError::BadRequest { .. })
+    ));
+    // An editor input that does not parse is the hosted tool's
+    // `invalid_tool_input` failure.
+    let invalid_edit = router_call(
+        "call_2",
+        "str_replace_based_edit_tool",
+        json!({"command": "undo_edit", "path": "/a"}),
+        ProviderMetadata::new(),
+    );
+    let execution = toolset.execute(&invalid_edit, &ctx).await?;
+    assert!(matches!(
+        execution.output,
+        ToolResultOutput::ErrorText { .. }
+    ));
+    assert_eq!(
+        execution
+            .detail
+            .as_ref()
+            .map(|detail| &detail["error_code"]),
+        Some(&json!("invalid_tool_input"))
+    );
+    assert!(driver.calls().is_empty());
+    Ok(())
+}
+
+#[test]
+fn failed_calls_keep_their_dialect_shape() -> TestResult {
+    let toolset = dialects()?;
+    let timed_out = || ToolResultOutput::ErrorText {
+        value: "tool 'shell' timed out".to_owned(),
+    };
+    let shell = router_call(
+        "call_1",
+        "shell",
+        json!({"commands": ["sleep 999"], "timeout_ms": null, "max_output_length": 64}),
+        openai(json!({"type": "shell_call", "item": {}})),
+    );
+    let failed = toolset.failed(&shell, timed_out());
+    assert_eq!(
+        failed.provider_metadata["openai"],
+        json!({"type": "shell_call_output", "item": {"status": "completed", "max_output_length": 64}})
+    );
+    assert_eq!(
+        failed.detail,
+        Some(json!({"kind": "failed", "message": "tool 'shell' timed out"}))
+    );
+
+    let patch = router_call(
+        "call_2",
+        "apply_patch",
+        json!({"operation": {"type": "delete_file", "path": "a"}}),
+        openai(json!({"type": "apply_patch_call", "item": {}})),
+    );
+    let denied = ToolResultOutput::ExecutionDenied { reason: None };
+    assert_eq!(
+        toolset.failed(&patch, denied).output,
+        ToolResultOutput::Json {
+            value: json!({"status": "failed", "output": "Tool call execution denied."})
+        }
+    );
+
+    let function = router_call(
+        "call_3",
+        "bash",
+        json!({"command": "ls"}),
+        ProviderMetadata::new(),
+    );
+    let failed = toolset.failed(&function, timed_out());
+    assert_eq!(failed.output, timed_out());
+    assert!(failed.provider_metadata.is_empty());
+    Ok(())
+}
+
+#[test]
+fn calls_get_room_for_their_commands_and_edits_run_alone() -> TestResult {
+    let toolset = dialects()?;
+    assert_eq!(
+        toolset.limits(),
+        ToolLimits {
+            tool_timeout: Some(Duration::from_secs(9 + 60)),
+            total_budget: Some(Duration::from_secs(30 * 60)),
+        }
+    );
+    let plain = ProviderMetadata::new;
+    for (call, exclusive) in [
+        (router_call("c", "shell", json!({}), plain()), false),
+        (router_call("c", "bash", json!({}), plain()), false),
+        (router_call("c", "apply_patch", json!({}), plain()), true),
+        (
+            router_call("c", "str_replace_based_edit_tool", json!({}), plain()),
+            true,
+        ),
+        (
+            router_call(
+                "c",
+                "apply_patch",
+                json!({}),
+                openai(json!({"type": "apply_patch_call", "item": {}})),
+            ),
+            true,
+        ),
+    ] {
+        assert_eq!(toolset.exclusive(&call), exclusive, "{call:?}");
+    }
+    Ok(())
 }

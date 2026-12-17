@@ -2,12 +2,15 @@
 //! behind them.
 //!
 //! A container belongs to one owner, the HMAC of the creating caller's user
-//! under the per-home continuation key, and to one client protocol. Lookups
-//! that miss on any of id, owner, protocol or liveness return the same
-//! [`RegistryError::NotFound`]. A request holds a [`Lease`] while it uses a
-//! container; releasing the last lease suspends the container and restarts
-//! its idle clock. The reaper destroys containers whose idle time ran out and
-//! keeps their records, with the seconds spent in each state, for
+//! under the per-home continuation key, and to one client protocol. Its id is
+//! minted when a request is admitted (see [`ClientProtocol::mint_id`]), and
+//! the container is created when the request's first sandbox call runs.
+//! Lookups that miss on any of id, owner, protocol or liveness return the
+//! same [`RegistryError::NotFound`]. Each sandbox call holds a [`Lease`] while
+//! it runs; releasing the last lease suspends the container and restarts its
+//! idle clock, so a container spends no time running while the model thinks.
+//! The reaper destroys containers whose idle time ran out and keeps their
+//! records, with the seconds spent in each state, for
 //! [`TOMBSTONE_RETENTION_SECS`].
 
 use std::collections::HashMap;
@@ -19,13 +22,15 @@ use tokio_util::sync::CancellationToken;
 
 use super::docker::DockerDriver;
 use super::driver::{Dormancy, SandboxDriver, SandboxError, SandboxHandle};
-use super::exec::Sandbox;
+use super::exec::{ExecRequest, ExecStatus, Sandbox};
 use crate::config::server_tools::sandbox::{SandboxDriverSettings, SandboxSettings};
 use crate::continuation::ContinuationKeySource;
 use crate::gateway::caller::CallerContext;
 
 /// HMAC domain of container owners.
 const OWNER_DOMAIN: &[u8] = b"bitrouter.sandbox.owner.v1";
+/// How long preparing a new container's working directory may take.
+const PREPARE_TIMEOUT: Duration = Duration::from_secs(30);
 /// How long the records of destroyed containers are kept.
 pub const TOMBSTONE_RETENTION_SECS: i64 = 30 * 24 * 60 * 60;
 /// How often the reaper runs.
@@ -91,6 +96,25 @@ impl ClientProtocol {
     /// protocol. Says nothing about whether the container exists.
     pub(crate) fn is_gateway_id(self, id: &str) -> bool {
         id.starts_with(self.id_prefix())
+    }
+
+    /// A new gateway container id: the vendor's id shape, the gateway marker
+    /// and 128 random bits.
+    pub(crate) fn mint_id(self) -> String {
+        format!(
+            "{}{}",
+            self.id_prefix(),
+            hex::encode(rand::random::<[u8; 16]>())
+        )
+    }
+
+    /// The working directory of the vendor's hosted tool, where relative
+    /// paths resolve: `/mnt/data` for Responses and `/` for Messages.
+    pub(crate) fn working_directory(self) -> &'static str {
+        match self {
+            Self::Responses => "/mnt/data",
+            Self::Messages => "/",
+        }
     }
 }
 
@@ -201,22 +225,73 @@ impl ContainerRegistry {
         Self::new(db, driver, name, keys, settings)
     }
 
-    /// Create a container for `caller` and lease it.
-    pub async fn create(
+    /// Lease the container `id` that the gateway minted for a request (see
+    /// [`ClientProtocol::mint_id`]), creating it for `caller` when no
+    /// container has the id yet. Creation happens under the registry lock, so
+    /// concurrent calls of one request create one container. An existing
+    /// container is leased as by [`Self::acquire`]. An id that is not a
+    /// gateway id of `protocol` returns [`RegistryError::NotFound`].
+    pub async fn acquire_or_create(
         self: &Arc<Self>,
+        id: &str,
+        caller: &CallerContext,
+        protocol: ClientProtocol,
+        now: i64,
+    ) -> Result<Lease, RegistryError> {
+        if !protocol.is_gateway_id(id) {
+            return Err(RegistryError::NotFound);
+        }
+        let owner = self.owner(caller)?;
+        let mut live = self.live.lock().await;
+        match entity::Entity::find_by_id(id.to_owned())
+            .one(&self.db)
+            .await?
+        {
+            Some(record) => {
+                self.lease_record(&mut live, record, &owner, protocol, now)
+                    .await
+            }
+            None => {
+                let lease = self.create(&mut live, id, owner, protocol, now).await?;
+                prepare(lease.sandbox(), protocol).await;
+                Ok(lease)
+            }
+        }
+    }
+
+    /// Lease the container `id` for `caller`, resuming it if it is dormant.
+    /// Unknown, foreign, wrong-protocol and destroyed ids all return
+    /// [`RegistryError::NotFound`].
+    pub async fn acquire(
+        self: &Arc<Self>,
+        id: &str,
         caller: &CallerContext,
         protocol: ClientProtocol,
         now: i64,
     ) -> Result<Lease, RegistryError> {
         let owner = self.owner(caller)?;
+        let mut live = self.live.lock().await;
+        let record = entity::Entity::find_by_id(id.to_owned())
+            .one(&self.db)
+            .await?
+            .ok_or(RegistryError::NotFound)?;
+        self.lease_record(&mut live, record, &owner, protocol, now)
+            .await
+    }
+
+    /// Create a container with the id `id` for `owner`, record it and lease
+    /// it. The caller holds the registry lock as `live`.
+    async fn create(
+        self: &Arc<Self>,
+        live: &mut HashMap<String, Live>,
+        id: &str,
+        owner: String,
+        protocol: ClientProtocol,
+        now: i64,
+    ) -> Result<Lease, RegistryError> {
         let handle = self.driver.create().await?;
-        let id = format!(
-            "{}{}",
-            protocol.id_prefix(),
-            hex::encode(rand::random::<[u8; 16]>())
-        );
         let record = entity::ActiveModel {
-            id: Set(id.clone()),
+            id: Set(id.to_owned()),
             owner: Set(owner),
             protocol: Set(protocol.as_str().to_owned()),
             driver: Set(self.driver_name.to_owned()),
@@ -239,31 +314,26 @@ impl ContainerRegistry {
             }
             return Err(error.into());
         }
-        let mut live = self.live.lock().await;
-        Ok(self.lease(&mut live, id, handle))
+        Ok(self.lease(live, id.to_owned(), handle))
     }
 
-    /// Lease the container `id` for `caller`, resuming it if it is dormant.
-    /// Unknown, foreign, wrong-protocol and destroyed ids all return
-    /// [`RegistryError::NotFound`].
-    pub async fn acquire(
+    /// Lease the container of `record` if it belongs to `owner` and
+    /// `protocol` and is not destroyed, resuming it if it is dormant. The
+    /// caller holds the registry lock as `live`.
+    async fn lease_record(
         self: &Arc<Self>,
-        id: &str,
-        caller: &CallerContext,
+        live: &mut HashMap<String, Live>,
+        record: entity::Model,
+        owner: &str,
         protocol: ClientProtocol,
         now: i64,
     ) -> Result<Lease, RegistryError> {
-        let owner = self.owner(caller)?;
-        let mut live = self.live.lock().await;
-        let record = entity::Entity::find_by_id(id.to_owned())
-            .one(&self.db)
-            .await?
-            .filter(|record| {
-                record.owner == owner
-                    && record.protocol == protocol.as_str()
-                    && record.state != State::Destroyed.as_str()
-            })
-            .ok_or(RegistryError::NotFound)?;
+        if record.owner != owner
+            || record.protocol != protocol.as_str()
+            || record.state == State::Destroyed.as_str()
+        {
+            return Err(RegistryError::NotFound);
+        }
         let handle = SandboxHandle::new(record.handle.clone());
         let dormancy = match State::parse(&record.state)? {
             State::Running | State::Destroyed => None,
@@ -274,7 +344,7 @@ impl ContainerRegistry {
             self.driver.resume(&handle, dormancy).await?;
             self.transition(&record, State::Running, now, false).await?;
         }
-        Ok(self.lease(&mut live, record.id, handle))
+        Ok(self.lease(live, record.id, handle))
     }
 
     /// End one lease. The last lease suspends the container and restarts its
@@ -578,6 +648,38 @@ impl SandboxRuntime {
     /// Stop the reaper.
     pub async fn stop(&self) {
         self.reaper.stop().await;
+    }
+}
+
+/// Create a new container's working directory when the image may lack it
+/// (`/mnt/data` for Responses). A failure, for example when the image's user
+/// may not create it, is logged and otherwise ignored: commands then report
+/// the missing directory themselves.
+async fn prepare(sandbox: &Sandbox, protocol: ClientProtocol) {
+    let directory = protocol.working_directory();
+    if directory == "/" {
+        return;
+    }
+    let command = format!("mkdir -p {directory}");
+    let request = ExecRequest {
+        name: "bitrouter-prepare",
+        command: &command,
+        cwd: "/",
+        timeout: PREPARE_TIMEOUT,
+        output_cap: 1000,
+    };
+    match sandbox.exec(&request).await {
+        Ok(outcome) if outcome.status == ExecStatus::Exited(0) => {}
+        Ok(outcome) => tracing::warn!(
+            directory,
+            stderr = %outcome.stderr.trim(),
+            "could not create the working directory of a sandbox container"
+        ),
+        Err(error) => tracing::warn!(
+            directory,
+            %error,
+            "could not create the working directory of a sandbox container"
+        ),
     }
 }
 

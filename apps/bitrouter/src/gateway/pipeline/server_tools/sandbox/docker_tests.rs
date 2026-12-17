@@ -24,7 +24,12 @@ impl Container {
     async fn start() -> Result<Self, SandboxError> {
         let image = std::env::var("BITROUTER_TEST_SANDBOX_IMAGE")
             .unwrap_or_else(|_| "debian:bookworm-slim".to_owned());
-        let driver = Arc::new(DockerDriver::new("docker", image, Vec::new()));
+        let label = format!("bitrouter.test={}", hex::encode(rand::random::<[u8; 8]>()));
+        let driver = Arc::new(DockerDriver::new(
+            "docker",
+            image,
+            vec!["--label".to_owned(), label.clone()],
+        ));
         let handle = driver.create().await?;
         let sandbox = Sandbox::new(driver.clone(), handle);
         Ok(Self { driver, sandbox })
@@ -481,5 +486,388 @@ async fn apply_patch_changes_files_through_the_sandbox() -> TestResult {
             ""
         )
     );
+    Ok(())
+}
+
+/// A sandbox toolset over the real Docker driver and an in-memory registry
+/// database. Its containers carry a label of their own, so every container
+/// the registry created is removed when the test ends, even on failure.
+struct Hosted {
+    toolset: super::toolset::SandboxToolset,
+    db: sea_orm::DatabaseConnection,
+    label: String,
+    ids: Vec<String>,
+}
+
+impl Hosted {
+    async fn start() -> Result<Self, Box<dyn std::error::Error>> {
+        use crate::config::server_tools::sandbox::SandboxSettings;
+        use crate::continuation::{ContinuationKey, ContinuationKeySource};
+
+        let image = std::env::var("BITROUTER_TEST_SANDBOX_IMAGE")
+            .unwrap_or_else(|_| "debian:bookworm-slim".to_owned());
+        let settings: SandboxSettings = serde_saphyr::from_str(
+            "driver: {kind: docker, image: unused}\nnetwork: none\ncommand_timeout_secs: 20\n\
+             command_timeout_max_secs: 30\n",
+        )?;
+        let db = crate::db::connect("sqlite::memory:").await?;
+        crate::db::run_migrations(&db).await?;
+        let keys = ContinuationKeySource::fixed(ContinuationKey::from_bytes([7; 32])?);
+        let label = format!("bitrouter.test={}", hex::encode(rand::random::<[u8; 8]>()));
+        let driver = Arc::new(DockerDriver::new(
+            "docker",
+            image,
+            vec!["--label".to_owned(), label.clone()],
+        ));
+        let registry =
+            super::registry::ContainerRegistry::new(db.clone(), driver, "docker", keys, &settings);
+        Ok(Self {
+            toolset: super::toolset::SandboxToolset::new(Arc::new(registry), &settings),
+            db,
+            label,
+            ids: Vec::new(),
+        })
+    }
+
+    /// A tool context whose plan uses a new container of `protocol`.
+    fn context(
+        &mut self,
+        protocol: super::registry::ClientProtocol,
+    ) -> Result<
+        crate::gateway::pipeline::server_tools::toolset::ToolContext,
+        Box<dyn std::error::Error>,
+    > {
+        use super::selection::{SandboxPlan, sandbox_plan_plugin_id};
+        use crate::gateway::caller::CallerContext;
+        use crate::gateway::pipeline::server_tools::toolset::ToolContext;
+
+        let plan = SandboxPlan {
+            protocol,
+            container_id: protocol.mint_id(),
+            minted: true,
+        };
+        self.ids.push(plan.container_id.clone());
+        let metadata = std::collections::HashMap::from([(
+            sandbox_plan_plugin_id().clone(),
+            serde_json::to_value(plan)?,
+        )]);
+        Ok(ToolContext::new(
+            CallerContext::new("key-1", "alice"),
+            metadata,
+        ))
+    }
+
+    async fn call(
+        &self,
+        ctx: &crate::gateway::pipeline::server_tools::toolset::ToolContext,
+        id: &str,
+        name: &str,
+        arguments: serde_json::Value,
+        native: Option<&str>,
+    ) -> Result<
+        crate::gateway::pipeline::server_tools::toolset::ToolExecution,
+        Box<dyn std::error::Error>,
+    > {
+        use crate::gateway::pipeline::server_tools::classify::RouterCall;
+        use crate::gateway::pipeline::server_tools::toolset::RouterToolset;
+
+        let provider_metadata = native
+            .map(|kind| {
+                bitrouter_ai::types::ProviderMetadata::from([(
+                    "openai".to_owned(),
+                    serde_json::json!({"type": kind, "item": {"status": "completed"}}),
+                )])
+            })
+            .unwrap_or_default();
+        let call = RouterCall {
+            id: id.to_owned(),
+            name: name.to_owned(),
+            arguments: arguments.to_string(),
+            provider_metadata,
+        };
+        Ok(self.toolset.execute(&call, ctx).await?)
+    }
+
+    /// The registry record of the container with gateway id `id`.
+    async fn record(
+        &self,
+        id: &str,
+    ) -> Result<super::registry::entity::Model, Box<dyn std::error::Error>> {
+        use sea_orm::EntityTrait;
+
+        super::registry::entity::Entity::find_by_id(id.to_owned())
+            .one(&self.db)
+            .await?
+            .ok_or_else(|| format!("no record for {id}").into())
+    }
+
+    /// Whether Docker reports the container behind `id` as paused.
+    async fn paused(&self, id: &str) -> Result<bool, Box<dyn std::error::Error>> {
+        let handle = self.record(id).await?.handle;
+        let output = std::process::Command::new("docker")
+            .args(["inspect", "-f", "{{.State.Paused}}", &handle])
+            .output()?;
+        Ok(String::from_utf8_lossy(&output.stdout).trim() == "true")
+    }
+}
+
+impl Drop for Hosted {
+    fn drop(&mut self) {
+        let filter = format!("label={}", self.label);
+        let Ok(listed) = std::process::Command::new("docker")
+            .args(["ps", "-aq", "--filter", &filter])
+            .output()
+        else {
+            return;
+        };
+        for handle in String::from_utf8_lossy(&listed.stdout).split_whitespace() {
+            let _ = std::process::Command::new("docker")
+                .args(["rm", "-f", handle])
+                .output();
+        }
+    }
+}
+
+fn text(execution: &crate::gateway::pipeline::server_tools::toolset::ToolExecution) -> String {
+    match &execution.output {
+        bitrouter_ai::types::ToolResultOutput::Text { value } => value.clone(),
+        other => format!("{other:?}"),
+    }
+}
+
+fn json_output(
+    execution: &crate::gateway::pipeline::server_tools::toolset::ToolExecution,
+) -> serde_json::Value {
+    match &execution.output {
+        bitrouter_ai::types::ToolResultOutput::Json { value } => value.clone(),
+        other => serde_json::json!(format!("{other:?}")),
+    }
+}
+
+#[tokio::test]
+#[ignore = "requires a Docker daemon"]
+async fn messages_calls_run_in_one_persistent_container() -> TestResult {
+    use super::registry::ClientProtocol;
+    use serde_json::json;
+
+    let mut hosted = Hosted::start().await?;
+    let ctx = hosted.context(ClientProtocol::Messages)?;
+    let id = hosted.ids[0].clone();
+
+    // The first call creates the container in `/`; each call suspends it
+    // after.
+    let first = hosted
+        .call(
+            &ctx,
+            "toolu_1",
+            "bash",
+            json!({"command": "pwd; cd /tmp && export GREETING=hello"}),
+            None,
+        )
+        .await?;
+    assert_eq!(text(&first), "/\n");
+    assert_eq!(hosted.record(&id).await?.state, "suspended");
+    assert!(hosted.paused(&id).await?);
+
+    // The session keeps its directory and environment across calls.
+    let second = hosted
+        .call(
+            &ctx,
+            "toolu_2",
+            "bash",
+            json!({"command": "pwd; echo $GREETING; echo oops >&2; false"}),
+            None,
+        )
+        .await?;
+    assert_eq!(text(&second), "/tmp\nhello\n[stderr]\noops\n[exit code 1]");
+    assert_eq!(
+        second.detail,
+        Some(json!({"kind": "commands", "commands": [{
+            "stdout": "/tmp\nhello\n",
+            "stderr": "oops\n",
+            "outcome": {"type": "exit", "exit_code": 1}
+        }]}))
+    );
+
+    // The editor works on the same container.
+    let created = hosted
+        .call(
+            &ctx,
+            "toolu_3",
+            "str_replace_based_edit_tool",
+            json!({"command": "create", "path": "/tmp/notes.txt", "file_text": "alpha\nbeta\n"}),
+            None,
+        )
+        .await?;
+    assert_eq!(
+        text(&created),
+        "File created successfully at: /tmp/notes.txt"
+    );
+    let edited = hosted
+        .call(
+            &ctx,
+            "toolu_4",
+            "str_replace_based_edit_tool",
+            json!({"command": "str_replace", "path": "/tmp/notes.txt", "old_str": "beta", "new_str": "BETA"}),
+            None,
+        )
+        .await?;
+    assert_eq!(
+        text(&edited),
+        "The file /tmp/notes.txt has been edited:\n@@ -1,2 +1,2 @@\n alpha\n-beta\n+BETA"
+    );
+    let viewed = hosted
+        .call(
+            &ctx,
+            "toolu_5",
+            "str_replace_based_edit_tool",
+            json!({"command": "view", "path": "/tmp/notes.txt"}),
+            None,
+        )
+        .await?;
+    assert_eq!(
+        text(&viewed),
+        "Here's the result of running `cat -n` on /tmp/notes.txt:\n     1\talpha\n     2\tBETA\n     3\t"
+    );
+
+    // The session survived the edits and the suspends between calls.
+    let kept = hosted
+        .call(
+            &ctx,
+            "toolu_6",
+            "bash",
+            json!({"command": "echo $GREETING"}),
+            None,
+        )
+        .await?;
+    assert_eq!(text(&kept), "hello\n");
+
+    // A restart replaces the session.
+    let restarted = hosted
+        .call(&ctx, "toolu_7", "bash", json!({"restart": true}), None)
+        .await?;
+    assert_eq!(text(&restarted), "[session restarted]");
+    let fresh = hosted
+        .call(
+            &ctx,
+            "toolu_8",
+            "bash",
+            json!({"command": "echo ${GREETING:-unset}"}),
+            None,
+        )
+        .await?;
+    assert_eq!(text(&fresh), "unset\n");
+    assert_eq!(hosted.record(&id).await?.state, "suspended");
+    assert!(hosted.paused(&id).await?);
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires a Docker daemon"]
+async fn responses_calls_run_native_shell_and_patches_in_mnt_data() -> TestResult {
+    use super::registry::ClientProtocol;
+    use serde_json::json;
+
+    let mut hosted = Hosted::start().await?;
+    let ctx = hosted.context(ClientProtocol::Responses)?;
+    let id = hosted.ids[0].clone();
+
+    // Two commands run concurrently: the quick one does not wait for the
+    // one that times out.
+    let started = Instant::now();
+    let shell = hosted
+        .call(
+            &ctx,
+            "call_shell",
+            "shell",
+            json!({
+                "commands": ["pwd; echo one", "echo before; sleep 308; echo after"],
+                "timeout_ms": 1000,
+                "max_output_length": null
+            }),
+            Some("shell_call"),
+        )
+        .await?;
+    assert!(started.elapsed() < Duration::from_secs(15));
+    assert_eq!(
+        json_output(&shell),
+        json!([
+            {"stdout": "/mnt/data\none\n", "stderr": "", "outcome": {"type": "exit", "exit_code": 0}},
+            {"stdout": "before\n", "stderr": "", "outcome": {"type": "timeout"}}
+        ])
+    );
+    assert_eq!(
+        shell.provider_metadata["openai"],
+        json!({"type": "shell_call_output", "item": {"status": "completed"}})
+    );
+    assert_eq!(hosted.record(&id).await?.state, "suspended");
+    assert!(hosted.paused(&id).await?);
+
+    // A native patch creates a file, then updates it.
+    let create = hosted
+        .call(
+            &ctx,
+            "call_create",
+            "apply_patch",
+            json!({"operation": {"type": "create_file", "path": "notes.txt", "diff": "+alpha\n+beta\n"}}),
+            Some("apply_patch_call"),
+        )
+        .await?;
+    assert_eq!(
+        json_output(&create),
+        json!({"status": "completed", "output": "Success. Updated the following files:\nA notes.txt\n"})
+    );
+    assert_eq!(
+        create.provider_metadata["openai"]["type"],
+        "apply_patch_call_output"
+    );
+    let update = hosted
+        .call(
+            &ctx,
+            "call_update",
+            "apply_patch",
+            json!({"operation": {"type": "update_file", "path": "notes.txt", "diff": "@@\n alpha\n-beta\n+BETA\n"}}),
+            Some("apply_patch_call"),
+        )
+        .await?;
+    assert_eq!(json_output(&update)["status"], "completed");
+    let missing = hosted
+        .call(
+            &ctx,
+            "call_missing",
+            "apply_patch",
+            json!({"operation": {"type": "update_file", "path": "absent.txt", "diff": "@@\n-x\n+y\n"}}),
+            Some("apply_patch_call"),
+        )
+        .await?;
+    assert_eq!(json_output(&missing)["status"], "failed");
+
+    // The function form takes a whole V4A patch.
+    let function = hosted
+        .call(
+            &ctx,
+            "call_function",
+            "apply_patch",
+            json!({"input": "*** Begin Patch\n*** Add File: extra.txt\n+extra\n*** End Patch"}),
+            None,
+        )
+        .await?;
+    assert_eq!(
+        text(&function),
+        "Success. Updated the following files:\nA extra.txt\n"
+    );
+
+    let listing = hosted
+        .call(
+            &ctx,
+            "call_cat",
+            "shell",
+            json!({"commands": ["cat notes.txt extra.txt"], "timeout_ms": null, "max_output_length": null}),
+            Some("shell_call"),
+        )
+        .await?;
+    assert_eq!(json_output(&listing)[0]["stdout"], "alpha\nBETA\nextra\n");
+    assert_eq!(hosted.record(&id).await?.state, "suspended");
+    assert!(hosted.paused(&id).await?);
     Ok(())
 }

@@ -8,20 +8,42 @@
 //! [`RouterToolset::adapt_for_target`]). A request whose earlier turns called
 //! sandbox tools keeps only targets of the same dialect, so the history stays
 //! replayable without storing which target served it.
+//!
+//! Each call leases the request's container while it runs (see
+//! [`super::registry`]) and returns its result in the dialect of the call
+//! (see [`super::results`]).
+
+use std::sync::Arc;
+use std::time::Duration;
 
 use async_trait::async_trait;
 use serde_json::{Value, json};
 
+use super::calls::{CallKind, CallLimits, SandboxCall, ShellAction};
+use super::registry::{ContainerRegistry, Lease, RegistryError, unix_now};
+use super::results;
 use super::selection::{SandboxPlan, hosted_declaration};
+use crate::config::server_tools::sandbox::SandboxSettings;
+use crate::gateway::caller::CallerContext;
 use crate::gateway::error::{BitrouterError, Result};
-use crate::gateway::pipeline::server_tools::toolset::{RouterToolset, ToolContext, native_call};
+use crate::gateway::pipeline::server_tools::classify::RouterCall;
+use crate::gateway::pipeline::server_tools::toolset::{
+    RouterToolset, ToolContext, ToolExecution, ToolLimits, native_call,
+};
 use crate::gateway::pipeline::types::RoutingTarget;
 use bitrouter_ai::types::{ApiProtocol, Content, Prompt, ProviderMetadata, Tool, ToolResultOutput};
 
-const SHELL_TOOL: &str = "shell";
-const APPLY_PATCH_TOOL: &str = "apply_patch";
-const BASH_TOOL: &str = "bash";
-const EDITOR_TOOL: &str = "str_replace_based_edit_tool";
+/// How much longer than the longest command timeout a call may take: enough
+/// to kill a timed-out command and read its output.
+const CALL_TIMEOUT_MARGIN: Duration = Duration::from_secs(60);
+/// Wall-clock time after which the loop starts no further round of sandbox
+/// calls.
+const ROUND_BUDGET: Duration = Duration::from_secs(30 * 60);
+
+pub(super) const SHELL_TOOL: &str = "shell";
+pub(super) const APPLY_PATCH_TOOL: &str = "apply_patch";
+pub(super) const BASH_TOOL: &str = "bash";
+pub(super) const EDITOR_TOOL: &str = "str_replace_based_edit_tool";
 
 /// Every tool name an upstream dialect injects.
 pub(super) const DIALECT_TOOLS: [&str; 4] = [SHELL_TOOL, APPLY_PATCH_TOOL, BASH_TOOL, EDITOR_TOOL];
@@ -218,7 +240,7 @@ fn portable(tool: &Tool) -> bool {
 }
 
 /// The `type` of an OpenAI native item.
-fn openai_type(provider_metadata: &ProviderMetadata) -> Option<&str> {
+pub(super) fn openai_type(provider_metadata: &ProviderMetadata) -> Option<&str> {
     provider_metadata.get("openai")?.get("type")?.as_str()
 }
 
@@ -249,8 +271,59 @@ fn call_history(content: &Content) -> Option<History> {
     }
 }
 
-/// Serves emulated hosted sandbox tools to the upstream model.
-pub struct SandboxToolset;
+/// Serves emulated hosted sandbox tools to the upstream model and runs their
+/// calls in the request's container.
+pub struct SandboxToolset {
+    registry: Arc<ContainerRegistry>,
+    limits: CallLimits,
+}
+
+impl SandboxToolset {
+    /// A toolset whose containers come from `registry`, with the command
+    /// limits of `settings`.
+    pub fn new(registry: Arc<ContainerRegistry>, settings: &SandboxSettings) -> Self {
+        Self {
+            registry,
+            limits: CallLimits::new(settings),
+        }
+    }
+
+    /// Lease the plan's container for one call: create it on the first call
+    /// when the gateway minted its id, otherwise look up the client's
+    /// reference. Every miss is the same not-found error.
+    async fn lease(&self, plan: &SandboxPlan, caller: &CallerContext) -> Result<Lease> {
+        let now = unix_now();
+        let lease = if plan.minted {
+            self.registry
+                .acquire_or_create(&plan.container_id, caller, plan.protocol, now)
+                .await
+        } else {
+            self.registry
+                .acquire(&plan.container_id, caller, plan.protocol, now)
+                .await
+        };
+        lease.map_err(|error| match error {
+            RegistryError::NotFound => {
+                BitrouterError::NotFound(format!("container {}", plan.container_id))
+            }
+            error => BitrouterError::internal(error),
+        })
+    }
+}
+
+/// The text of a result the loop made for a call it could not run.
+fn failure_message(output: &ToolResultOutput) -> String {
+    match output {
+        ToolResultOutput::Text { value } | ToolResultOutput::ErrorText { value } => value.clone(),
+        ToolResultOutput::ExecutionDenied { reason } => reason
+            .clone()
+            .unwrap_or_else(|| "Tool call execution denied.".to_owned()),
+        ToolResultOutput::Json { value } | ToolResultOutput::ErrorJson { value } => {
+            value.to_string()
+        }
+        ToolResultOutput::Content { .. } => serde_json::to_string(output).unwrap_or_default(),
+    }
+}
 
 #[async_trait]
 impl RouterToolset for SandboxToolset {
@@ -266,6 +339,8 @@ impl RouterToolset for SandboxToolset {
         })
     }
 
+    /// Sandbox calls need their call id and native kind, so they run only
+    /// through [`Self::execute`].
     async fn call_tool(
         &self,
         name: &str,
@@ -273,8 +348,66 @@ impl RouterToolset for SandboxToolset {
         _ctx: &ToolContext,
     ) -> Result<ToolResultOutput> {
         Err(BitrouterError::internal(format!(
-            "sandbox execution of `{name}` is not wired yet"
+            "sandbox call `{name}` must run through `execute`"
         )))
+    }
+
+    /// Run `call` in the request's container. The call leases the container
+    /// while it runs, so a container is created by the first call and
+    /// suspended whenever no call runs. An input the call cannot run with
+    /// fails before any container is leased.
+    async fn execute(&self, call: &RouterCall, ctx: &ToolContext) -> Result<ToolExecution> {
+        let plan = SandboxPlan::from_context(ctx)
+            .ok_or_else(|| BitrouterError::internal("a sandbox call ran without a sandbox plan"))?;
+        let kind = CallKind::of(call).ok_or_else(|| {
+            BitrouterError::internal(format!("`{}` is not a sandbox call", call.name))
+        })?;
+        let request = SandboxCall::parse(kind, &call.arguments).map_err(|error| {
+            BitrouterError::bad_request(format!("invalid `{}` input: {error}", call.name))
+        })?;
+        if let SandboxCall::Edit(Err(error)) = &request {
+            return Ok(results::editor_error(error));
+        }
+        let lease = self.lease(&plan, ctx.caller()).await?;
+        let cwd = plan.protocol.working_directory();
+        let result = request
+            .run(lease.sandbox(), &call.id, cwd, &self.limits)
+            .await;
+        if let Err(error) = lease.release(unix_now()).await {
+            tracing::warn!(%error, "failed to release a sandbox container lease");
+        }
+        result.map_err(BitrouterError::internal)
+    }
+
+    /// A native call keeps a well-formed native result, so the upstream
+    /// history stays valid: a `shell_call_output` with the reason on stderr,
+    /// or a `failed` `apply_patch_call_output`.
+    fn failed(&self, call: &RouterCall, output: ToolResultOutput) -> ToolExecution {
+        let message = failure_message(&output);
+        match CallKind::of(call) {
+            Some(CallKind::NativeShell) => results::failed_native_shell(
+                &message,
+                ShellAction::max_output_length_of(&call.arguments),
+            ),
+            Some(CallKind::NativeApplyPatch) => results::failed_native_apply_patch(&message),
+            _ => results::failed(output, &message),
+        }
+    }
+
+    /// Commands enforce their own timeouts, so a call may run a little
+    /// longer than the longest command timeout, to kill a command and read
+    /// its output.
+    fn limits(&self) -> ToolLimits {
+        ToolLimits {
+            tool_timeout: Some(self.limits.max_timeout.saturating_add(CALL_TIMEOUT_MARGIN)),
+            total_budget: Some(ROUND_BUDGET),
+        }
+    }
+
+    /// Edits and patches run in item order relative to the commands around
+    /// them.
+    fn exclusive(&self, call: &RouterCall) -> bool {
+        CallKind::of(call).is_some_and(CallKind::exclusive)
     }
 
     fn owns(&self, name: &str) -> bool {

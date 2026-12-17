@@ -1474,8 +1474,11 @@ fn build_server_tool_loop(
         }
     }
 
-    if sandbox.is_some() {
-        sets.push(Arc::new(SandboxToolset));
+    if let (Some(runtime), Some(sandbox_settings)) = (sandbox, &settings.sandbox) {
+        sets.push(Arc::new(SandboxToolset::new(
+            runtime.registry().clone(),
+            sandbox_settings,
+        )));
     }
 
     if sets.is_empty() {

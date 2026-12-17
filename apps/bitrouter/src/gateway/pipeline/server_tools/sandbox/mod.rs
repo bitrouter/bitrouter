@@ -10,8 +10,11 @@
 //!
 //! [`selection`] decides before routing whether the gateway emulates a
 //! request's hosted tool, and [`toolset`] gives each upstream target its
-//! dialect of the tools inside the server tool loop.
+//! dialect of the tools inside the server tool loop. It runs each call
+//! (`calls`) in a container leased from [`registry`] and shapes the result
+//! for the upstream (`results`).
 
+mod calls;
 pub mod docker;
 pub mod driver;
 pub mod edit;
@@ -19,6 +22,7 @@ pub mod exec;
 pub mod output;
 pub mod patch;
 pub mod registry;
+mod results;
 pub mod selection;
 mod session;
 pub mod toolset;

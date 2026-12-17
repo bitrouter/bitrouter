@@ -63,6 +63,16 @@ impl EditCommand {
     pub fn from_input(input: &serde_json::Value) -> Result<Self, EditError> {
         serde_json::from_value(input.clone()).map_err(|error| EditError::invalid(error.to_string()))
     }
+
+    /// The file or directory the command names, as the input spells it.
+    pub fn path(&self) -> &str {
+        match self {
+            Self::View { path, .. }
+            | Self::Create { path, .. }
+            | Self::StrReplace { path, .. }
+            | Self::Insert { path, .. } => path,
+        }
+    }
 }
 
 /// The hosted error codes the editor reports.
@@ -94,7 +104,8 @@ pub struct EditError {
 }
 
 impl EditError {
-    fn invalid(message: impl Into<String>) -> Self {
+    /// An `invalid_tool_input` failure.
+    pub(super) fn invalid(message: impl Into<String>) -> Self {
         Self {
             code: EditErrorCode::InvalidToolInput,
             message: message.into(),
@@ -151,6 +162,8 @@ pub struct View {
     pub start_line: u64,
     /// Lines in the whole text.
     pub total_lines: u64,
+    /// Whether the path is a directory, whose listing is the text.
+    pub directory: bool,
 }
 
 /// Run `command` in `sandbox`. Relative paths resolve against `cwd`. Driver
@@ -170,7 +183,12 @@ pub async fn run(
                 )),
                 PathKind::Directory => {
                     let listing = sandbox.list_directory(&path).await?;
-                    view(&listing, None).map(EditOutcome::View)
+                    view(&listing, None).map(|view| {
+                        EditOutcome::View(View {
+                            directory: true,
+                            ..view
+                        })
+                    })
                 }
                 PathKind::Other => Err(EditError::invalid(format!(
                     "{path} is not a regular file or directory"
@@ -293,6 +311,7 @@ fn view(text: &str, range: Option<(i64, i64)>) -> Result<View, EditError> {
             num_lines: total,
             start_line: 1,
             total_lines: total,
+            directory: false,
         });
     };
     let end = if end == -1 { total as i64 } else { end };
@@ -307,6 +326,7 @@ fn view(text: &str, range: Option<(i64, i64)>) -> Result<View, EditError> {
         num_lines: (last - first) as u64,
         start_line: start as u64,
         total_lines: total,
+        directory: false,
     })
 }
 
@@ -436,6 +456,7 @@ mod tests {
                 num_lines: 4,
                 start_line: 1,
                 total_lines: 4,
+                directory: false,
             })
         );
         assert_eq!(
@@ -445,6 +466,7 @@ mod tests {
                 num_lines: 3,
                 start_line: 2,
                 total_lines: 4,
+                directory: false,
             })
         );
         assert_eq!(

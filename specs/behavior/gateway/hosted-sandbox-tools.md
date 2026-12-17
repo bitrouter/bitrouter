@@ -147,7 +147,8 @@ instead of failing over to a different executor.
   callers turns `skip_auth` off.
 - An id that does not exist, belongs to another scope or belongs to the other
   protocol returns the same not-found error. The response does not reveal
-  whether the id exists.
+  whether the id exists. A sandbox call on such an id fails with this error
+  as its result (see [Upstream results](#upstream-results)).
 
 ## Lifecycle
 
@@ -158,11 +159,16 @@ instead of failing over to a different executor.
 | Archived (filesystem snapshot) | **Lost** | Kept | Very low |
 | Destroyed | Lost | Lost | None |
 
-- Create on `container_auto`, or on a Messages request without `container`.
-- When a response finishes with no pending sandbox work, suspend the container
-  (archive it if the driver cannot suspend).
-- When a request references a container, resume it concurrently with the first
-  upstream inference. Block only the first tool execution on the resume.
+- On `container_auto`, or on a Messages request without `container`, mint the
+  new container's id at admission and create the container when the
+  request's first sandbox call runs. A request that never calls a sandbox
+  tool creates no container.
+- Each sandbox call leases its container while it runs. When the last lease
+  ends, suspend the container (archive it if the driver cannot suspend). A
+  container is therefore suspended between the calls of one request too,
+  while the upstream model or the harness is working.
+- A call on a dormant container resumes it first. Concurrent calls share one
+  resume.
 - Destroy after an idle TTL that is refreshed on each use. Defaults follow the
   measured vendor behavior: 20 minutes for Responses and 1 hour for Messages.
   Messages responses report `container.expires_at` from the TTL.
@@ -187,10 +193,14 @@ record keeps the container id, owner HMAC, client protocol, driver and its
 handle, lifecycle state with the time it was entered, last use, expiry and
 the seconds spent in each state (see [Metering](#metering)).
 
-A request holds a lease on each container it uses. Releasing the last lease
-suspends the container and restarts its idle clock; if the suspend fails, the
-container stays running with the restarted clock. A destroyed container keeps
-its record, as a tombstone with its accumulated seconds, for 30 days.
+A sandbox call holds a lease on its container while it runs; concurrent calls
+share the lease count. The first call of a request with a minted id creates
+the container and its record under the registry lock, so concurrent calls
+create one container. A client-referenced id is only looked up. Releasing the
+last lease suspends the container and restarts its idle clock; if the
+suspend fails, the container stays running with the restarted clock. A
+destroyed container keeps its record, as a tombstone with its accumulated
+seconds, for 30 days.
 
 A background reaper runs every minute. It destroys containers whose idle time
 ran out and that no request leases, and deletes expired tombstones. Destroying
@@ -206,8 +216,9 @@ is enabled.
 1. Admit the request. After authentication and before routing, select the
    executor and check the [refusals](#refusals) that need no container
    lookup.
-2. Resolve the container: create it, or look it up and check its scope and
-   protocol. Start the resume in the background.
+2. Mint the id of a new container, or keep the referenced gateway id. The
+   container is created, or looked up and checked for scope and protocol,
+   when the first sandbox call runs.
 3. Rebuild the upstream-side history from the client history (see
    [Reversible rendering](#reversible-rendering)).
 4. Enter the existing server tool loop. It advertises the function form of
@@ -215,11 +226,12 @@ is enabled.
    Each fallback candidate of a turn gets the target's upstream dialect tools
    in their place, without any remaining hosted declaration or the Messages
    `container` (see [Upstream dialects](#upstream-dialects)).
-5. For each upstream call: execute it in the sandbox, stream the rendered
-   native client items, and feed the result back upstream.
+5. For each upstream call: lease the container, execute the call in it,
+   release the lease, stream the rendered native client items, and feed the
+   result back upstream.
 6. When the model stops calling sandbox tools, finish the client response with
    summed usage, the container id and, for Messages, `container.expires_at`.
-   Suspend the container.
+   The container is already suspended.
 
 ### Tool loop
 
@@ -327,9 +339,13 @@ outlives the command, the kill waits 0.3 seconds, so a job the command started
 just before it exited can finish detaching; without the wait, no such job
 survived in testing. Both vendors
 behave this way (see [Evidence](#evidence)). The working directory matches the
-client protocol's vendor: `/mnt/data` for Responses and `/` for Messages. The
+client protocol's vendor: `/mnt/data` for Responses and `/` for Messages. A
+new Responses container gets `/mnt/data` with `mkdir -p`; an image whose user
+may not create it must provide it, or its commands fail to enter it. The
 shell is `bash` when the image has it and `sh` otherwise. Stdin is
-`/dev/null`, and each stream goes to a file under `/tmp/.bitrouter/out`. The
+`/dev/null`, and each stream goes to a file under `/tmp/.bitrouter/out`, named
+after the upstream call id, with the command index for the commands of a
+`shell` call (`<call id>-<index>`). The
 gateway enforces the timeout by killing the group from a second `exec`,
 because stopping the driver's client does not stop a command inside the
 sandbox. A client that disconnects mid-command gets the same kill.
@@ -351,7 +367,10 @@ the shell calls around them.
 
 **Timeouts.** A null `timeout_ms` uses a configured default (proposed: 120 s).
 A model-supplied `timeout_ms` is capped by a configured maximum, as OpenAI's
-shell guide advises executors to enforce their own timeout. On expiry, the
+shell guide advises executors to enforce their own timeout. A `bash` command
+uses the default. The loop gives a sandbox call the maximum plus 60 seconds,
+to kill a timed-out command and read its output, and starts no round of
+sandbox calls after 30 minutes. On expiry, the
 command is killed and its outcome is `{"type":"timeout"}`, with the output
 captured so far. `bash_code_execution` has no timeout outcome, so a timed-out
 call reports `return_code` 124, the partial output and a stderr note. A
@@ -363,8 +382,9 @@ requires.
 Otherwise a configured cap applies (proposed: 30,000 characters per stream).
 Over the cap, the gateway keeps the first half and the last half of the
 budget, like Codex's `HeadTailBuffer`, and replaces the middle with one marker
-line. The full output is written to `/tmp/.bitrouter/out/<call id>.<stream>`
-inside the sandbox, and the marker names the omitted size and that path, so
+line. The full output is written to `/tmp/.bitrouter/out/<name>.<stream>`
+inside the sandbox, with the name above, and the marker names the omitted
+size and that path, so
 the model can read the middle with `grep` or `sed`. The path is derived from
 the call id, so rendering stays reversible. The file lives as long as the
 container. Capture keeps at most 1 MiB in gateway memory per stream; the file
@@ -409,6 +429,56 @@ them.
 upstream fails after an execution, the loop keeps its in-memory checkpoint. A
 retry or fallback continues from the recorded results instead of repeating
 side effects.
+
+### Upstream results
+
+The upstream receives each result in its call's dialect, from a fixed,
+deterministic formatter over the outcome: each command's stdout, stderr and
+exit status, a patch's result, or an editor outcome (see
+[Reversible rendering](#reversible-rendering)). Changing a format changes the
+rendering version.
+
+| Upstream call | Result |
+| --- | --- |
+| Native `shell_call` | `shell_call_output` with status `completed`, one `{stdout, stderr, outcome}` per command, where `outcome` is `{"type":"exit","exit_code":N}` or `{"type":"timeout"}`, and the call's `max_output_length` when it set one |
+| Native `apply_patch_call` | `apply_patch_call_output` with status `completed` or `failed` and the patch's stdout and stderr as `output` |
+| Function `shell`, native or function `bash` | Command text |
+| Function `apply_patch` | The command text of the patch's stdout, stderr and exit code |
+| Native or function `str_replace_based_edit_tool` | Editor text, or an error result with the failure's message |
+
+A native `apply_patch_call` names one file operation. Its `diff` is the body
+of a V4A file section, so the gateway runs `*** Begin Patch`, an `*** Add
+File:`, `*** Update File:` or `*** Delete File:` line with the path, the
+`diff` and `*** End Patch`. A path that spans lines is refused.
+
+The command text of one command is its stdout; then, when stderr is not
+empty, a `[stderr]` line and stderr; then, unless it exited 0, an
+`[exit code N]` or `[timed out]` line. Each added line starts on a new line.
+A command without output that exited 0 reads `[no output]`. The commands of
+one function `shell` call with several commands each get a `[command N]`
+line (1-based) before their text. A `bash` restart reads
+`[session restarted]`.
+
+The editor text follows Anthropic's reference editor. A file `view` reads
+``Here's the result of running `cat -n` on PATH:`` and the shown lines, each
+as its line number right-aligned in six columns, a tab and the line. A
+directory `view` reads `Here's the files and directories up to 2 levels deep
+in PATH, excluding hidden items:` and the listing. `create` reads
+`File created successfully at: PATH`, or `overwritten` for an existing file.
+`str_replace` and `insert` read `The file PATH has been edited:` and the
+unified diff hunk. PATH is resolved against the working directory.
+
+A call the loop cannot run, because its input is invalid, its container is
+not found, the sandbox fails, it times out or the approval policy denies it,
+still gets a well-formed result: for a native `shell_call` a
+`shell_call_output` with one command that exited 1 with the reason on stderr,
+for a native `apply_patch_call` a `failed` `apply_patch_call_output`, and for
+the other dialects the loop's error text. An editor input that does not parse
+is the hosted `invalid_tool_input` failure. An input that does not fit the
+call's schema fails before its container is created or resumed.
+
+Each result also carries the structured outcome, which the loop never sends
+upstream, for rendering the call to the client.
 
 ## Rendering
 
@@ -506,8 +576,9 @@ Refused with 400 before dispatch:
 - A client tool whose name collides with an injected dialect tool.
 - Replayed history that cannot be inverted.
 
-Unknown, foreign-scope and wrong-protocol container ids return the same
-not-found error.
+Unknown, foreign-scope and wrong-protocol container ids are not refused
+before dispatch. Every sandbox call on one fails with the same not-found
+error.
 
 ## Sandbox drivers
 

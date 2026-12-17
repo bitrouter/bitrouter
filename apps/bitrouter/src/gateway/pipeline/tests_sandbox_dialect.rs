@@ -7,9 +7,11 @@ use std::sync::Mutex;
 
 use super::*;
 use crate::config::server_tools::sandbox::SandboxSettings;
+use crate::continuation::{ContinuationKey, ContinuationKeySource};
 use crate::gateway::pipeline::server_tools::approval::AllowAll;
 use crate::gateway::pipeline::server_tools::config::ServerToolLoopConfig;
 use crate::gateway::pipeline::server_tools::loop_controller::ServerToolLoop;
+use crate::gateway::pipeline::server_tools::sandbox::registry::ContainerRegistry;
 use crate::gateway::pipeline::server_tools::sandbox::selection::SandboxSelectionHook;
 use crate::gateway::pipeline::server_tools::sandbox::toolset::SandboxToolset;
 use crate::gateway::pipeline::server_tools::toolset::ToolsetRegistry;
@@ -184,12 +186,20 @@ fn sandbox_pipeline(
 ) -> anyhow::Result<Arc<Pipeline>> {
     let settings: SandboxSettings =
         serde_saphyr::from_str("driver: {kind: docker, image: unused}\nnetwork: none\n")?;
+    // No call runs, so the registry needs no database and no Docker.
+    let keys = ContinuationKeySource::fixed(ContinuationKey::from_bytes([7; 32])?);
+    let registry = Arc::new(ContainerRegistry::from_settings(
+        sea_orm::DatabaseConnection::default(),
+        keys,
+        &settings,
+    ));
+    let toolset = SandboxToolset::new(registry, &settings);
     let rt = Arc::new(StaticRoutingTable::new());
     rt.insert("test-model", chain);
     Ok(pipeline_with(rt, executor, |b| {
         b.pre_resolution_hook(SandboxSelectionHook::new(&settings))
             .server_tool_loop(Arc::new(ServerToolLoop::new(
-                ToolsetRegistry::new(vec![Arc::new(SandboxToolset)]),
+                ToolsetRegistry::new(vec![Arc::new(toolset)]),
                 ServerToolLoopConfig::default(),
                 Arc::new(AllowAll),
             )))

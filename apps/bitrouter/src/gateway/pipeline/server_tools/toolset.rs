@@ -75,6 +75,10 @@ pub struct ToolExecution {
     /// Provider metadata on the result, such as a native result kind, so the
     /// upstream encoder replays the result in its native shape.
     pub provider_metadata: ProviderMetadata,
+    /// Toolset-private data for [`RouterToolset::render_result`], such as the
+    /// streams and exit status of each command. The loop never sends it
+    /// upstream.
+    pub detail: Option<serde_json::Value>,
 }
 
 impl ToolExecution {
@@ -83,6 +87,7 @@ impl ToolExecution {
         Self {
             output,
             provider_metadata: ProviderMetadata::new(),
+            detail: None,
         }
     }
 }
