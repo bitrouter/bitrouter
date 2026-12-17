@@ -18,6 +18,7 @@ use super::classify::{RouterCall, permits_tool_execution};
 use super::loop_controller::{ServerToolLoop, add_usage};
 use super::toolset::ToolContext;
 use crate::gateway::error::{BitrouterError, Result};
+use crate::gateway::model::stream::collect::collect_generate;
 use crate::gateway::pipeline::executor::StreamPartStream;
 use crate::gateway::pipeline::stream::UsageAccumulator;
 use bitrouter_ai::types::{
@@ -161,7 +162,10 @@ impl ServerToolLoop {
                 };
 
                 let mut buffered: Vec<BufferedCall> = Vec::new();
-                let mut assistant_text = String::new();
+                // Every part of this upstream turn, so continuation history can
+                // replay the turn as received (reasoning, signatures, native
+                // call metadata), like the non-streaming loop.
+                let mut turn_parts: Vec<StreamPart> = Vec::new();
                 let mut finish: Option<FinishReason> = None;
                 let mut response_completion = None;
                 let mut turn_usage = UsageAccumulator::default();
@@ -185,6 +189,7 @@ impl ServerToolLoop {
                             return;
                         }
                     };
+                    turn_parts.push(part.clone());
                     match part {
                         StreamPart::ResponsesItem { item } => {
                             // Calls are buffered and router history is rebuilt.
@@ -274,10 +279,6 @@ impl ServerToolLoop {
                                 return;
                             };
                             call.boundaries.push(boundary);
-                        }
-                        StreamPart::TextDelta { text } => {
-                            assistant_text.push_str(&text);
-                            yield Ok(StreamPart::TextDelta { text });
                         }
                         other => yield Ok(other),
                     }
@@ -369,6 +370,20 @@ impl ServerToolLoop {
                     return;
                 }
 
+                // Rebuild the assistant turn before any tool runs, so a turn
+                // that cannot be collected is refused without side effects.
+                let assistant_content = match collect_generate::<_, BitrouterError>(
+                    futures::stream::iter(std::mem::take(&mut turn_parts).into_iter().map(Ok)),
+                )
+                .await
+                {
+                    Ok(generation) => generation.content,
+                    Err(error) => {
+                        yield Err(error);
+                        return;
+                    }
+                };
+
                 // Execute each router call, surfacing the activity.
                 let mut tool_results = Vec::with_capacity(router.len());
                 let mut round_error = false;
@@ -402,23 +417,6 @@ impl ServerToolLoop {
 
                 // Append the assistant tool-call turn + tool results so the next
                 // upstream turn sees them.
-                let mut assistant_content = Vec::new();
-                if !assistant_text.is_empty() {
-                    assistant_content.push(Content::Text {
-                        text: std::mem::take(&mut assistant_text),
-                        provider_metadata: ProviderMetadata::new(),
-                    });
-                }
-                for call in &router {
-                    assistant_content.push(Content::ToolCall {
-                        id: call.id.clone(),
-                        name: call.name.clone(),
-                        arguments: call.arguments.clone(),
-                        provider_executed: false,
-                        dynamic: false,
-                        provider_metadata: ProviderMetadata::new(),
-                    });
-                }
                 working.messages.push(Message {
                     prefix: None,
                     role: Role::Assistant,
@@ -638,6 +636,107 @@ mod tests {
             parts.push(part?);
         }
         assert_eq!(parts, script);
+        Ok(())
+    }
+
+    /// Replays scripted turns and records the prompt each turn received.
+    struct RecordingStream {
+        scripts: Mutex<VecDeque<Vec<StreamPart>>>,
+        prompts: Mutex<Vec<Prompt>>,
+    }
+
+    #[async_trait]
+    impl UpstreamStream for RecordingStream {
+        async fn run(&self, prompt: &Prompt) -> Result<StreamPartStream> {
+            self.prompts.lock().unwrap().push(prompt.clone());
+            let parts = self.scripts.lock().unwrap().pop_front().unwrap();
+            Ok(Box::pin(futures::stream::iter(parts.into_iter().map(Ok))))
+        }
+    }
+
+    #[tokio::test]
+    async fn router_turn_history_keeps_signed_reasoning_before_the_call() -> anyhow::Result<()> {
+        let first = vec![
+            StreamPart::ReasoningStart {
+                id: "r1".into(),
+                source_protocol: Some(ApiProtocol::Messages),
+            },
+            StreamPart::ReasoningDelta {
+                text: "need docs".into(),
+                source_kind: None,
+            },
+            StreamPart::ReasoningEnd {
+                id: "r1".into(),
+                signature: Some("sig-1".into()),
+                native: None,
+            },
+            StreamPart::TextDelta {
+                text: "searching".into(),
+            },
+            StreamPart::ToolCallDelta {
+                id: "c1".into(),
+                name: Some("search".into()),
+                arguments: "{}".into(),
+                provider_metadata: Default::default(),
+            },
+            StreamPart::Finish {
+                reason: FinishReason::ToolCalls,
+            },
+        ];
+        let second = vec![
+            StreamPart::TextDelta {
+                text: "done".into(),
+            },
+            StreamPart::Finish {
+                reason: FinishReason::Stop,
+            },
+        ];
+        let upstream = Arc::new(RecordingStream {
+            scripts: Mutex::new(VecDeque::from([first, second])),
+            prompts: Mutex::new(Vec::new()),
+        });
+        let stream = loop_()
+            .run_stream(&base_prompt(), &tool_ctx(), upstream.clone())
+            .await?;
+        collect(stream).await;
+
+        let prompts = upstream.prompts.lock().unwrap();
+        assert_eq!(prompts.len(), 2);
+        let assistant = prompts[1]
+            .messages
+            .iter()
+            .find(|message| message.role == Role::Assistant)
+            .map(|message| message.content.clone())
+            .unwrap_or_default();
+        let mut signed = ProviderMetadata::new();
+        bitrouter_ai::types::set_provider_metadata(
+            &mut signed,
+            "anthropic",
+            "signature",
+            "sig-1".into(),
+        );
+        assert_eq!(
+            assistant,
+            vec![
+                Content::Reasoning {
+                    text: "need docs".into(),
+                    provider_metadata: signed,
+                    native: None,
+                },
+                Content::Text {
+                    text: "searching".into(),
+                    provider_metadata: ProviderMetadata::new(),
+                },
+                Content::ToolCall {
+                    id: "c1".into(),
+                    name: "search".into(),
+                    arguments: "{}".into(),
+                    provider_executed: false,
+                    dynamic: false,
+                    provider_metadata: ProviderMetadata::new(),
+                },
+            ]
+        );
         Ok(())
     }
 
