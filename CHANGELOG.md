@@ -78,6 +78,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   attribution, usage evidence, privacy scrubbing and callback error identity.
 - Omit the absent/null `ResponsesTool.parameters` sentinel during serialization,
   so typed native tools do not acquire an unsupported `parameters: null` field.
+- **Streaming router tool loops number Responses output once.** A streaming
+  Responses client of a router tool loop (such as hosted sandbox tools) whose
+  Responses upstream assigns item ids got `response.failed`
+  (`upstream_invalid_response`) on the loop's second turn, because each upstream
+  turn numbers its output from zero. The loop now forwards native output
+  positions only for the first turn up to its first call, so later turns and
+  parallel calls are numbered densely by the client encoder.
 
 ### Changed
 

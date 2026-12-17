@@ -211,6 +211,15 @@ impl ServerToolLoop {
                             native_context = true;
                             yield Ok(StreamPart::ResponsesItem { item });
                         }
+                        // A native output position numbers an item of one
+                        // upstream generation, from zero in each turn. The
+                        // joined stream keeps that numbering only for the first
+                        // turn up to its first call: calls surface after their
+                        // turn, and a later turn's positions would collide with
+                        // items already sent. The client encoder numbers the
+                        // remaining items itself.
+                        StreamPart::ResponsesOutputItemStart { .. }
+                            if rounds > 0 || !buffered.is_empty() => {}
                         StreamPart::UsageUnavailable => {
                             usage_unavailable=true;
                             turn_usage.observe(&StreamPart::UsageUnavailable);
@@ -1390,6 +1399,139 @@ mod tests {
             })
             .collect();
         assert_eq!(text, "searching answer");
+    }
+
+    /// One upstream Responses generation of `output`, streamed as the native
+    /// events and decoded as the pipeline decodes it.
+    fn responses_turn(id: &str, output: Vec<serde_json::Value>) -> anyhow::Result<Vec<StreamPart>> {
+        use crate::gateway::model::protocol::OutboundAdapter;
+        use crate::gateway::model::protocol::responses::ResponsesAdapter;
+        use serde_json::json;
+
+        let mut events = vec![json!({
+            "type": "response.created",
+            "response": {"id": id, "status": "in_progress", "output": []},
+        })];
+        for (index, item) in output.iter().enumerate() {
+            let item_id = &item["id"];
+            if item["type"] == "message" {
+                let text = &item["content"][0]["text"];
+                events.extend([
+                    json!({"type": "response.output_item.added", "output_index": index,
+                        "item": {"id": item_id, "type": "message", "role": "assistant",
+                            "status": "in_progress", "content": []}}),
+                    json!({"type": "response.content_part.added", "output_index": index,
+                        "item_id": item_id, "content_index": 0,
+                        "part": {"type": "output_text", "text": ""}}),
+                    json!({"type": "response.output_text.delta", "output_index": index,
+                        "item_id": item_id, "content_index": 0, "delta": text}),
+                    json!({"type": "response.output_text.done", "output_index": index,
+                        "item_id": item_id, "content_index": 0, "text": text}),
+                    json!({"type": "response.content_part.done", "output_index": index,
+                        "item_id": item_id, "content_index": 0, "part": item["content"][0]}),
+                ]);
+            } else {
+                let mut opened = item.clone();
+                opened["status"] = json!("in_progress");
+                opened["arguments"] = json!("");
+                events.extend([
+                    json!({"type": "response.output_item.added", "output_index": index,
+                        "item": opened}),
+                    json!({"type": "response.function_call_arguments.delta",
+                        "output_index": index, "item_id": item_id,
+                        "delta": item["arguments"]}),
+                    json!({"type": "response.function_call_arguments.done",
+                        "output_index": index, "item_id": item_id,
+                        "arguments": item["arguments"]}),
+                ]);
+            }
+            events.push(json!({
+                "type": "response.output_item.done",
+                "output_index": index,
+                "item": item,
+            }));
+        }
+        events.push(json!({
+            "type": "response.completed",
+            "response": {"id": id, "status": "completed", "output": output,
+                "usage": {"input_tokens": 3, "output_tokens": 2, "total_tokens": 5}},
+        }));
+        let mut decoder = ResponsesAdapter.stream_decoder();
+        let mut parts = Vec::new();
+        for event in events {
+            parts.extend(decoder.decode(&SseEvent {
+                event: None,
+                data: event.to_string(),
+            })?);
+        }
+        parts.extend(decoder.finish()?);
+        Ok(parts)
+    }
+
+    /// A Responses upstream numbers each generation's output items from
+    /// zero. A Responses client of the loop still sees one dense numbering
+    /// across the turns, with parallel calls surfaced in place.
+    #[tokio::test]
+    async fn responses_output_positions_stay_dense_across_turns() -> anyhow::Result<()> {
+        use crate::gateway::model::protocol::InboundAdapter;
+        use crate::gateway::model::protocol::responses::ResponsesAdapter;
+        use anyhow::Context as _;
+        use bitrouter_ai::conversion::stream::SseFrame;
+        use serde_json::json;
+
+        let call = |item: &str, call: &str| {
+            json!({"id": item, "type": "function_call", "call_id": call, "name": "search",
+                "arguments": "{}", "status": "completed"})
+        };
+        let answer = json!({
+            "id": "msg_4",
+            "type": "message",
+            "role": "assistant",
+            "status": "completed",
+            "content": [{"type": "output_text", "text": "done", "annotations": []}],
+        });
+        let upstream = Arc::new(ScriptedStream {
+            scripts: Mutex::new(VecDeque::from([
+                responses_turn("resp_1", vec![call("fc_1", "c1"), call("fc_2", "c2")])?,
+                responses_turn("resp_2", vec![call("fc_3", "c3")])?,
+                responses_turn("resp_3", vec![answer])?,
+            ])),
+        });
+        let parts = collect(
+            loop_()
+                .run_stream(&base_prompt(), &tool_ctx(), upstream)
+                .await?,
+        )
+        .await;
+        let mut encoder = ResponsesAdapter.stream_encoder("gateway-id", "m");
+        let mut frames = Vec::new();
+        for part in &parts {
+            frames.extend(encoder.encode(part)?);
+        }
+        frames.extend(encoder.finish()?);
+        let events = frames
+            .into_iter()
+            .filter_map(|frame| match frame {
+                SseFrame::Event { data, .. } => Some(serde_json::from_str(&data)),
+                _ => None,
+            })
+            .collect::<std::result::Result<Vec<serde_json::Value>, _>>()?;
+        let added: Vec<_> = events
+            .iter()
+            .filter(|event| event["type"] == "response.output_item.added")
+            .map(|event| event["output_index"].clone())
+            .collect();
+        assert_eq!(added, [json!(0), json!(1), json!(2), json!(3)]);
+        let completed = events
+            .iter()
+            .find(|event| event["type"] == "response.completed")
+            .context("the stream did not complete")?;
+        let output = completed["response"]["output"]
+            .as_array()
+            .context("missing output")?;
+        assert_eq!(output.len(), 4);
+        assert_eq!(output[3]["content"][0]["text"], "done");
+        Ok(())
     }
 
     #[tokio::test]
