@@ -65,6 +65,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   attribution, usage evidence, privacy scrubbing and callback error identity.
 - Omit the absent/null `ResponsesTool.parameters` sentinel during serialization,
   so typed native tools do not acquire an unsupported `parameters: null` field.
+- **A failed router tool call no longer ends the server tool loop.** After an
+  MCP or other router tool call failed, the next turn refused every Chat
+  Completions, Responses and GenerateContent candidate with
+  `model_conversion_incompatible`, because only Messages sends the error status
+  of a tool result. Those candidates now receive the router tool's result as
+  the same text or JSON without the status. Messages keeps it, and results of
+  the caller's own tools keep theirs.
 
 ### Changed
 

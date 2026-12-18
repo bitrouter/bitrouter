@@ -31,6 +31,8 @@ use crate::gateway::pipeline::request_checks::{
 };
 use crate::gateway::pipeline::routing::{FallbackPolicy, ModelResolution, RoutingTable};
 #[cfg(feature = "server-tools")]
+use crate::gateway::pipeline::server_tools::candidate::prompt_for_target;
+#[cfg(feature = "server-tools")]
 use crate::gateway::pipeline::server_tools::loop_controller::{ServerToolLoop, UpstreamTurn};
 #[cfg(feature = "server-tools")]
 use crate::gateway::pipeline::server_tools::stream::UpstreamStream;
@@ -53,8 +55,9 @@ use bitrouter_ai::types::{ModelOperation, Prompt, StreamPart};
 pub const DEFAULT_KEEPALIVE: Duration = Duration::from_secs(30);
 
 enum ExecutionInput<'a> {
+    /// A server tool loop turn: its prompt and the router tools it advertises.
     #[cfg(feature = "server-tools")]
-    Generation(&'a Prompt),
+    Generation(&'a Prompt, &'a std::collections::BTreeSet<String>),
     Decisions(&'a bitrouter_ai::decisions::DecisionRequest),
 }
 
@@ -638,9 +641,17 @@ struct PipelineUpstream<'a> {
 #[cfg(feature = "server-tools")]
 #[async_trait]
 impl UpstreamTurn for PipelineUpstream<'_> {
-    async fn run(&self, prompt: &Prompt) -> Result<ExecutionResult> {
+    async fn run(
+        &self,
+        prompt: &Prompt,
+        router_tools: &std::collections::BTreeSet<String>,
+    ) -> Result<ExecutionResult> {
         self.pipeline
-            .execute_with_fallback(self.chain, ExecutionInput::Generation(prompt), self.ctx)
+            .execute_with_fallback(
+                self.chain,
+                ExecutionInput::Generation(prompt, router_tools),
+                self.ctx,
+            )
             .await
     }
 }
@@ -661,9 +672,15 @@ struct PipelineStreamUpstream {
 #[cfg(feature = "server-tools")]
 #[async_trait]
 impl UpstreamStream for PipelineStreamUpstream {
-    async fn run(&self, prompt: &Prompt) -> Result<StreamPartStream> {
+    async fn run(
+        &self,
+        prompt: &Prompt,
+        router_tools: &std::collections::BTreeSet<String>,
+    ) -> Result<StreamPartStream> {
         let mut ctx = self.context.fork_for_prompt(prompt.clone());
-        ctx.insert_extension(Arc::new(super::server_tools::stream::ProviderToolTurn));
+        ctx.insert_extension(Arc::new(super::server_tools::stream::ProviderToolTurn {
+            router_tools: router_tools.clone(),
+        }));
         let execution = self
             .pipeline
             .execute_stream_with_fallback(&self.chain, &ctx)
@@ -2171,20 +2188,27 @@ impl Pipeline {
             if target.api_protocol.operation() != ctx.operation() {
                 continue;
             }
-            match input {
+            // A loop turn's candidate is admitted and sent its own copy of
+            // the prompt.
+            #[cfg(feature = "server-tools")]
+            let candidate;
+            let input = match input {
                 #[cfg(feature = "server-tools")]
-                ExecutionInput::Generation(prompt) => {
+                ExecutionInput::Generation(prompt, router_tools) => {
+                    candidate = prompt_for_target(prompt, router_tools, &target.api_protocol);
                     if !self
-                        .admit_candidate(target, prompt, false, ctx, &mut excluded)
+                        .admit_candidate(target, &candidate, false, ctx, &mut excluded)
                         .await?
                     {
                         continue;
                     }
+                    ExecutionInput::Generation(&candidate, router_tools)
                 }
                 ExecutionInput::Decisions(request) => {
                     self.executor.preflight_decisions(target, request)?;
+                    ExecutionInput::Decisions(request)
                 }
-            }
+            };
             self.wait_before_fallback(errors.len()).await;
             let reached = match ctx.extension::<crate::tenancy::execution::TenantExecution>() {
                 Some(execution) => execution.reached_hop(attempt_index, target),
@@ -2196,7 +2220,7 @@ impl Pipeline {
                 Err(error) => Err(error),
                 Ok(()) => match input {
                     #[cfg(feature = "server-tools")]
-                    ExecutionInput::Generation(prompt) => {
+                    ExecutionInput::Generation(prompt, _) => {
                         self.executor.execute(target, prompt, ctx).await
                     }
                     ExecutionInput::Decisions(request) => {
@@ -2207,7 +2231,7 @@ impl Pipeline {
             .and_then(|result| {
                 let matches = match input {
                     #[cfg(feature = "server-tools")]
-                    ExecutionInput::Generation(_) => result.result.generation().is_some(),
+                    ExecutionInput::Generation(..) => result.result.generation().is_some(),
                     ExecutionInput::Decisions(_) => result.result.decisions().is_some(),
                 };
                 if !matches {
@@ -2409,14 +2433,18 @@ impl Pipeline {
         let mut errors = Vec::new();
         let mut excluded = bitrouter_ai::conversion::conversion_report::ConversionReport::default();
         for (attempt_index, target) in chain.iter().enumerate() {
+            let prompt = ctx.require_generation_prompt()?;
+            // A loop turn's candidate is admitted and sent its own copy of
+            // the prompt.
+            #[cfg(feature = "server-tools")]
+            let candidate = match ctx.extension::<super::server_tools::stream::ProviderToolTurn>() {
+                Some(turn) => prompt_for_target(prompt, &turn.router_tools, &target.api_protocol),
+                None => std::borrow::Cow::Borrowed(prompt),
+            };
+            #[cfg(feature = "server-tools")]
+            let prompt = &*candidate;
             let admitted = self
-                .admit_candidate(
-                    target,
-                    ctx.require_generation_prompt()?,
-                    true,
-                    ctx,
-                    &mut excluded,
-                )
+                .admit_candidate(target, prompt, true, ctx, &mut excluded)
                 .await?;
             if !admitted {
                 continue;
@@ -2433,11 +2461,7 @@ impl Pipeline {
             self.observe_hop_start(ctx, target).await;
             let outcome = match reached {
                 Err(error) => Err(error),
-                Ok(()) => {
-                    self.executor
-                        .execute_stream(target, ctx.require_generation_prompt()?, ctx)
-                        .await
-                }
+                Ok(()) => self.executor.execute_stream(target, prompt, ctx).await,
             };
             match &outcome {
                 Ok(_) => {
