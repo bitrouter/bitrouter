@@ -6,7 +6,7 @@ use super::super::registry::unix_now;
 use super::*;
 use crate::continuation::{ContinuationKey, ContinuationKeySource};
 use crate::gateway::pipeline::types::PipelineRequest;
-use bitrouter_ai::types::{GenerationParams, Message, ProviderMetadata, Role};
+use bitrouter_ai::types::{Content, GenerationParams, Message, ProviderMetadata, Role};
 
 type TestResult = anyhow::Result<()>;
 
@@ -733,5 +733,122 @@ async fn replayed_responses_items_need_an_emulated_tool_and_history_that_inverts
     let foreign = replaying(vec![reference()])?;
     let message = refusal(&hook, foreign).await?;
     assert!(message.contains("other client protocol"), "{message}");
+    Ok(())
+}
+
+/// A Responses request replaying one rendered call in `container_id`, with
+/// `tools`.
+fn replaying_container(tools: Vec<Tool>, container_id: &str) -> anyhow::Result<Prompt> {
+    let mut request = replaying_responses(tools)?;
+    for message in &mut request.messages {
+        for content in &mut message.content {
+            if let Content::ToolCall {
+                provider_metadata, ..
+            } = content
+                && let Some(fields) = provider_metadata.get_mut("openai")
+            {
+                fields["item"]["environment"]["container_id"] = json!(container_id);
+            }
+        }
+    }
+    Ok(request)
+}
+
+/// Run the hook for `caller` on a request continuing a response whose
+/// request used `continued`, and read back the plan it stashed and the
+/// container the request's own continuation records.
+async fn continuing(
+    hook: &SandboxSelectionHook,
+    caller: CallerContext,
+    continued: Option<&str>,
+    prompt: Prompt,
+) -> anyhow::Result<(Option<SandboxPlan>, Option<String>)> {
+    let mut ctx = PipelineContext::new(PipelineRequest::new("m", caller, prompt));
+    if let Some(id) = continued {
+        ctx.insert_extension(Arc::new(ContinuationRequestPlan::continuing(id)?));
+    }
+    hook.check(&mut ctx).await?;
+    Ok((
+        SandboxPlan::of_request(&ctx),
+        ctx.required_finalization_context(false).sandbox_container,
+    ))
+}
+
+#[tokio::test]
+async fn container_auto_continues_in_the_container_of_its_context() -> TestResult {
+    let hook = hook().await?;
+    let auto = || shell(json!({"type": "container_auto"}));
+    let local = CallerContext::local;
+    let reused = Some(SandboxPlan {
+        protocol: ClientProtocol::Responses,
+        container_id: "cntr_br00ff".to_owned(),
+        minted: false,
+    });
+    // The last replayed call names the container, and a continuation of the
+    // response records the one its request used.
+    for (label, continued, prompt) in [
+        ("replayed", None, replaying_responses(vec![auto()])?),
+        ("continued", Some("cntr_br00ff"), prompt(vec![auto()])),
+        (
+            "replayed after a continuation",
+            Some("cntr_br99"),
+            replaying_responses(vec![auto()])?,
+        ),
+    ] {
+        let (plan, recorded) = continuing(&hook, local(), continued, prompt).await?;
+        assert_eq!(plan, reused, "{label}");
+        assert_eq!(recorded.as_deref(), Some("cntr_br00ff"), "{label}");
+    }
+    // A container that does not resolve for the caller, and a context
+    // without one, get a new container instead of an error.
+    let bob = || CallerContext::new("key-b", "bob");
+    for (label, caller, continued, prompt) in [
+        ("foreign", bob(), None, replaying_responses(vec![auto()])?),
+        (
+            "unknown",
+            local(),
+            None,
+            replaying_container(vec![auto()], "cntr_br99")?,
+        ),
+        (
+            "foreign continued",
+            bob(),
+            Some("cntr_br00ff"),
+            prompt(vec![auto()]),
+        ),
+        (
+            "other protocol",
+            local(),
+            Some("container_br00ff"),
+            prompt(vec![auto()]),
+        ),
+        ("none", local(), None, prompt(vec![auto()])),
+    ] {
+        let (plan, recorded) = continuing(&hook, caller, continued, prompt).await?;
+        let plan = plan.ok_or_else(|| anyhow!("{label}: not emulated"))?;
+        assert!(plan.minted, "{label}: {plan:?}");
+        assert!(
+            ClientProtocol::Responses.is_gateway_id(&plan.container_id),
+            "{label}: {plan:?}"
+        );
+        assert_ne!(plan.container_id, "cntr_br00ff", "{label}");
+        assert_eq!(recorded, Some(plan.container_id), "{label}");
+    }
+    // A reference and a Messages request are not affected.
+    let reference = prompt(vec![shell(
+        json!({"type": "container_reference", "container_id": "cntr_br99"}),
+    )]);
+    match continuing(&hook, local(), Some("cntr_br00ff"), reference).await {
+        Err(error) if matches!(error.downcast_ref(), Some(BitrouterError::NotFound(_))) => {}
+        other => anyhow::bail!("expected the reference not found, got {other:?}"),
+    }
+    let (plan, _) = continuing(
+        &hook,
+        local(),
+        Some("container_br00ff"),
+        prompt(vec![code_execution("20260120")]),
+    )
+    .await?;
+    assert!(plan.is_some_and(|plan| plan.minted));
     Ok(())
 }

@@ -5,11 +5,14 @@
 //! in-scope hosted tool: Responses `shell` with a container environment, or
 //! Messages `code_execution_20260120` or later. A gateway container id pins
 //! emulation and any other container id pins delegation, which is the existing
-//! same-protocol passthrough. Without a reference the sandbox emulates in a
-//! new container, whose id is minted here. An emulated request is checked for
-//! the refusals, a referenced container is looked up, and the [`SandboxPlan`]
-//! is stashed in the request metadata for [`super::toolset::SandboxToolset`].
-//! A request that replays gateway-rendered items must be emulated, and its
+//! same-protocol passthrough. Without a reference, a Responses request
+//! continues in the container of its context when one resolves (the one its
+//! last replayed `shell_call` names, else the one the response it continues
+//! used), and otherwise the sandbox emulates in a new container, whose id is
+//! minted here. An emulated request is checked for the refusals, a
+//! referenced container is looked up, and the [`SandboxPlan`] is stashed in
+//! the request metadata for [`super::toolset::SandboxToolset`]. A request
+//! that replays gateway-rendered items must be emulated, and its
 //! history must invert (see [`super::history`]). Without a sandbox the hook is
 //! not installed and every request delegates.
 
@@ -23,6 +26,7 @@ use super::history;
 use super::registry::{ClientProtocol, ContainerRegistry};
 use super::toolset::DIALECT_TOOLS;
 use crate::config::server_tools::sandbox::{SandboxNetwork, SandboxSettings};
+use crate::continuation::ContinuationRequestPlan;
 use crate::gateway::caller::CallerContext;
 use crate::gateway::error::{BitrouterError, Result};
 use crate::gateway::extensions::plugin::PluginId;
@@ -62,6 +66,14 @@ impl SandboxPlan {
     /// The plan of this request, when the gateway emulates its hosted tool.
     pub fn from_context(ctx: &ToolContext) -> Option<Self> {
         ctx.get_metadata(sandbox_plan_plugin_id())
+            .and_then(|value| serde_json::from_value(value.clone()).ok())
+    }
+
+    /// The plan the selection hook stashed on the request `ctx`, if the
+    /// request is emulated.
+    pub fn of_request(ctx: &PipelineContext) -> Option<Self> {
+        ctx.metadata()
+            .get(sandbox_plan_plugin_id())
             .and_then(|value| serde_json::from_value(value.clone()).ok())
     }
 }
@@ -125,13 +137,6 @@ fn check_history(prompt: &Prompt, plan: Option<&SandboxPlan>) -> Result<()> {
     history::check(prompt, plan.protocol)
 }
 
-/// The plan the hook stashed on `ctx`, if the request is emulated.
-fn stashed_plan(ctx: &PipelineContext) -> Option<SandboxPlan> {
-    ctx.metadata()
-        .get(sandbox_plan_plugin_id())
-        .and_then(|value| serde_json::from_value(value.clone()).ok())
-}
-
 /// Whether `id` has the shape of a gateway container id of either protocol.
 /// A reference of the other protocol's shape still pins emulation, and is
 /// then not found.
@@ -172,6 +177,29 @@ impl SandboxSelectionHook {
         {
             Ok(Some(_)) => Ok(()),
             Ok(None) => Err(container_not_found(&plan.container_id)),
+            Err(error) => Err(BitrouterError::internal(error)),
+        }
+    }
+
+    /// The container a `container_auto` request continues in: the one the
+    /// last replayed `shell_call` of `prompt` names, else the one the request
+    /// of the `continued` response used. `None` when there is none or it
+    /// does not resolve for `caller`, and the request gets a new container.
+    async fn context_container(
+        &self,
+        prompt: &Prompt,
+        continued: Option<&str>,
+        caller: &CallerContext,
+    ) -> Result<Option<String>> {
+        let Some(id) = history::replayed_container(prompt).or(continued) else {
+            return Ok(None);
+        };
+        match self
+            .registry
+            .expiry(id, caller, ClientProtocol::Responses)
+            .await
+        {
+            Ok(found) => Ok(found.map(|_| id.to_owned())),
             Err(error) => Err(BitrouterError::internal(error)),
         }
     }
@@ -322,8 +350,12 @@ fn collides(tool: &Tool) -> bool {
 impl PreRequestHook for SandboxSelectionHook {
     async fn revalidate_context(&self, ctx: &PipelineContext) -> Result<HookDecision> {
         // History removal changes neither the declarations nor the parameters
-        // the plan depends on, but the remaining history must still invert.
-        check_history(ctx.require_generation_prompt()?, stashed_plan(ctx).as_ref())?;
+        // the plan depends on, and a reused container stays a valid
+        // reference, but the remaining history must still invert.
+        check_history(
+            ctx.require_generation_prompt()?,
+            SandboxPlan::of_request(ctx).as_ref(),
+        )?;
         Ok(HookDecision::Allow)
     }
 
@@ -331,7 +363,19 @@ impl PreRequestHook for SandboxSelectionHook {
         let prompt = ctx.require_generation_prompt()?;
         let plan = self.select(prompt)?;
         check_history(prompt, plan.as_ref())?;
-        if let Some(plan) = plan {
+        if let Some(mut plan) = plan {
+            if plan.minted && plan.protocol == ClientProtocol::Responses {
+                let continued = ctx
+                    .extension::<ContinuationRequestPlan>()
+                    .and_then(|continued| continued.sandbox_container().map(str::to_owned));
+                if let Some(id) = self
+                    .context_container(prompt, continued.as_deref(), ctx.caller())
+                    .await?
+                {
+                    plan.container_id = id;
+                    plan.minted = false;
+                }
+            }
             self.check_reference(&plan, ctx.caller()).await?;
             let value = serde_json::to_value(&plan).map_err(BitrouterError::internal)?;
             ctx.set_metadata(sandbox_plan_plugin_id(), value);

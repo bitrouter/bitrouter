@@ -19,7 +19,12 @@ defines the full behavior.
 
 Gateway container ids look like the vendor's with a marker: `cntr_br…` for
 Responses and `container_br…` for Messages. Reuse the id to keep working in
-the same container, as with the vendor. A file edit or patch the model makes
+the same container, as with the vendor. A Responses request that declares
+`container_auto` also continues in the container of its context: the one the
+last replayed `shell_call` names, or, with `previous_response_id`, the one the
+continued response used. When that container is gone, or the context has
+none, it gets a new container. A Messages request without `container` always
+gets a new one. A file edit or patch the model makes
 shows as a command, such as `apply_patch <<'EOF'` with the patch, so the
 client never has to apply anything itself.
 

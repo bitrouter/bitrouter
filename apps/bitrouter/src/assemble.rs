@@ -1172,13 +1172,15 @@ async fn assemble_app(
                 OperationScope::Both,
             );
             lm.pre_resolution_hook_for(session_context, OperationScope::Both);
-            // Hosted sandbox refusals answer only authenticated callers.
+            if let Some(runtime) = continuation_for_pre_request {
+                lm.pre_resolution_hook(runtime);
+            }
+            // Hosted sandbox refusals answer only authenticated callers. A
+            // `container_auto` request reuses the container of the response it
+            // continues, which the continuation runtime resolves first.
             #[cfg(feature = "server-tools")]
             if let Some(hook) = sandbox_selection {
                 lm.pre_resolution_hook(hook);
-            }
-            if let Some(runtime) = continuation_for_pre_request {
-                lm.pre_resolution_hook(runtime);
             }
             // Candidate recipe selection may replace defaults and the policy,
             // but cannot replace the ingress router's frozen checker bindings.

@@ -66,6 +66,24 @@ pub(super) fn replays_rendered(prompt: &Prompt) -> bool {
         .any(is_rendered)
 }
 
+/// The container the last replayed gateway-rendered `shell_call` of
+/// `prompt` names, if it names one.
+pub(super) fn replayed_container(prompt: &Prompt) -> Option<&str> {
+    prompt
+        .messages
+        .iter()
+        .rev()
+        .flat_map(|message| message.content.iter().rev())
+        .find_map(|content| match content {
+            Content::ToolCall {
+                provider_metadata, ..
+            } if rendered(content) == Some(ClientProtocol::Responses) => provider_metadata
+                .get("openai")
+                .and_then(|fields| fields["item"]["environment"]["container_id"].as_str()),
+            _ => None,
+        })
+}
+
 /// Refuse items rendered for a client of the other protocol than
 /// `protocol`.
 fn same_protocol(prompt: &Prompt, protocol: ClientProtocol) -> Result<()> {

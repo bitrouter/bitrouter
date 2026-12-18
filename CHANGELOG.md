@@ -14,8 +14,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Messages `code_execution_20260120` or later in a sandbox the operator brings
   (Docker or a compatible CLI) instead of the vendor's container, so any
   routed model can serve them. Clients see the hosted items and a reusable
-  container id; each upstream model gets the native or function tools it was
-  trained on; containers are suspended between calls and destroyed after an
+  container id, and a Responses `container_auto` request continues in the
+  container of its context (the last replayed `shell_call`, else the
+  response `previous_response_id` continues) when it still resolves; each
+  upstream model gets the native or function tools it was trained on;
+  containers are suspended between calls and destroyed after an
   idle TTL. `max_containers`, `max_containers_per_user` and
   `max_concurrent_commands` bound the containers and the commands running at
   once; a new container beyond a limit evicts the least recently used idle

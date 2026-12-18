@@ -108,8 +108,11 @@ the native response id of the final upstream round, and only a Responses
 target publishes one. Each loop turn sends the whole history so far, so that
 upstream response holds the complete upstream-side transcript in the
 target's own dialect. The continuation pins that exact target, so the
-dialect cannot change. `conversation` is refused (see [Refusals](#refusals)):
-a stored conversation would append each turn's resent history again.
+dialect cannot change. The continuation also records the gateway container
+the request used, which a later `container_auto` request that continues it
+reuses (see [Lifecycle](#lifecycle)). `conversation` is refused (see
+[Refusals](#refusals)): a stored conversation would append each turn's resent
+history again.
 
 ## Executor selection
 
@@ -172,10 +175,20 @@ instead of failing over to a different executor.
 | Archived (filesystem snapshot) | **Lost** | Kept | Very low |
 | Destroyed | Lost | Lost | None |
 
-- On `container_auto`, or on a Messages request without `container`, mint the
-  new container's id at admission and create the container when the
-  request's first sandbox call runs. A request that never calls a sandbox
-  tool creates no container.
+- A Responses request with `container_auto` continues in the container of
+  the latest sandbox call in its context, as OpenAI documents for the `auto`
+  container of `code_interpreter`; its `shell` guide does not say. The last
+  replayed gateway-rendered `shell_call` names that container. Without one,
+  the response that `previous_response_id` continues records the container
+  its request used (see [State ownership](#state-ownership)). The container
+  is reused when it resolves for the caller as a reference would. Otherwise,
+  and when the context has no sandbox call, the gateway mints a new
+  container's id at admission, without an error.
+- A Messages request without `container` always mints a new container's id
+  at admission: Anthropic keeps a `code_execution` container only for a
+  request that names it.
+- A minted container is created when the request's first sandbox call runs.
+  A request that never calls a sandbox tool creates no container.
 - Every container counts toward the limits until it is destroyed: its
   owner may have `max_containers_per_user` containers (default 8) and the
   gateway `max_containers` (default 32). A new container beyond a limit
@@ -329,9 +342,10 @@ containers. Configuration rejects a sandbox when tenancy is enabled.
 1. Admit the request. After authentication and before routing, select the
    executor and check the [refusals](#refusals), including replayed history
    that cannot be inverted.
-2. Mint the id of a new container, or look up the referenced gateway id and
-   check its scope, protocol and liveness. A new container is created when
-   the first sandbox call runs.
+2. Look up the referenced gateway id and check its scope, protocol and
+   liveness. Without a reference, reuse the container of the request's
+   context or mint the id of a new container (see [Lifecycle](#lifecycle)).
+   A new container is created when the first sandbox call runs.
 3. Rebuild the upstream-side history from the client history (see
    [Reversible rendering](#reversible-rendering)).
 4. Enter the existing server tool loop. It advertises the function form of
@@ -1405,6 +1419,14 @@ against a fake Responses server):
 - Ownership: tests check that another user's key, the other client protocol
   and an unknown id all get the same not-found error, and that a rotated key
   of the owner still reaches the container.
+- Context container: selection tests check that a `container_auto` request
+  reuses the container the last replayed `shell_call` names, else the one a
+  continued response recorded, that replay takes precedence, and that a
+  foreign, unknown or other-protocol container, a context without one and a
+  Messages request get a new container, which the request's own
+  continuation records. A continuation test checks that a published
+  response carries its request's container to the next request, and an
+  assembly test that the continuation runtime runs before sandbox selection.
 - Two-Core: the
   [two-Core sandbox suite](../streaming-tool-loop/sandbox-executions.test.ts)
   runs an outer Core with an emulated Docker container against an inner Core
