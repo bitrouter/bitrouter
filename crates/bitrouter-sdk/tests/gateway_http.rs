@@ -48,6 +48,7 @@ struct Recorded {
     target: String,
     method: String,
     credential: Option<String>,
+    multi_agent_beta: Option<String>,
     body: Vec<u8>,
 }
 struct Server {
@@ -81,6 +82,11 @@ async fn serve(replies: Vec<Reply>) -> TestResult<Server> {
                         .headers
                         .get("authorization")
                         .and_then(|v| v.to_str().ok())
+                        .map(str::to_owned),
+                    multi_agent_beta: parts
+                        .headers
+                        .get("openai-beta")
+                        .and_then(|value| value.to_str().ok())
                         .map(str::to_owned),
                     body: body.to_vec(),
                 });
@@ -129,6 +135,35 @@ fn responses_request(stream: bool) -> TestResult<ResponsesRequest> {
     Ok(serde_json::from_value(
         json!({"model":"route", "stream":stream, "input":"hello"}),
     )?)
+}
+
+#[tokio::test]
+async fn multi_agent_beta_covers_creation_stored_continuation_and_opaque_replay() -> TestResult {
+    let response = json!({"id":"resp_fixture","object":"response","model":"route","status":"completed",
+        "output":[{"type":"message","role":"assistant","content":[{"type":"output_text","text":"done"}]}]});
+    let server = serve((0..4).map(|_| Reply::json(response.clone())).collect()).await?;
+    let client = GatewayClient::new(&server.url, None)?;
+    for body in [
+        json!({"model":"route","input":"hello","multi_agent":{"enabled":true}}),
+        json!({"model":"route","input":[],"previous_response_id":"resp_br_fixture"}),
+        json!({"model":"route","store":false,"input":[{"type":"agent_message","content":[{"type":"encrypted_content","encrypted_content":"enc_br_fixture"}]}]}),
+        json!({"model":"route","input":"ordinary native request"}),
+    ] {
+        let request: ResponsesRequest = serde_json::from_value(body)?;
+        client.responses(&request).await?;
+    }
+    let records = server.records.lock().await;
+    for (index, record) in records.iter().enumerate() {
+        assert_eq!(
+            record.multi_agent_beta.as_deref(),
+            if index < 3 {
+                Some("responses_multi_agent=v1")
+            } else {
+                None
+            }
+        );
+    }
+    Ok(())
 }
 
 #[tokio::test]

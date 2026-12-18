@@ -1,6 +1,6 @@
 # BitRouter configuration formats
 
-Status: **accepted, `configuration/1.0.0-beta.8`**.
+Status: **accepted, `configuration/1.0.0-beta.9`**.
 
 Beta.6 removes shared gateway and its separate Operator listener. Single-instance
 tenant authority and PostgreSQL remain supported. A former shared configuration
@@ -157,6 +157,29 @@ changes cannot reuse that target's authority. Unknown fields, malformed or
 noncanonical encodings, and ciphertext changed without fresh authentication
 remain rejected. Acceptance uses the authenticated retained projection, not
 re-resolution of a newer routing graph.
+
+## Stateful orchestration
+
+The optional closed `orchestrator` mapping configures the server-owned
+[Responses orchestrator](../../behavior/gateway/orchestration.md). Omission
+enables the transport with local tools disabled. State storage opens lazily
+on an authorized orchestration request; ordinary native inference does not
+create a state directory. The entire mapping is startup-only: changing an
+effective setting requires restart and is rejected by every reload entry point.
+
+The schema defines dispatch, agent and byte budgets. All counts must be positive;
+model concurrency is at most 128 and snapshot capacity is at least 4096 bytes.
+Budgets apply across stored continuations. Relative `state_dir` paths resolve
+against the configuration directory. The directory must have a single process
+owner and be outside any granted tool workspace.
+
+An omitted/null `local_tools` grants no deployment-local tools. A configured
+grant requires an absolute workspace. Read tools are the default; writing and
+shell require explicit booleans, and shell additionally requires writing.
+Exact `api_key_ids` grant authenticated callers. Unauthenticated local callers
+require a loopback listener. Model prompts cannot widen these grants.
+See the [user guide](../../../docs/orchestration.md) for configuration examples,
+compatibility scope and migration from the retired BRO application.
 
 ## Tenancy and routing
 
@@ -408,6 +431,14 @@ Project ID: `configuration`
 Coverage: [Rust contract checks](../../../apps/bitrouter/src/config/schema.rs).
 
 ## Version compatibility
+
+Beta.9 adds the optional top-level `orchestrator` mapping. A beta.8 reader
+rejects that new key; remove the mapping before downgrade. Stored Responses
+and local grants require the beta.9 implementation even when an earlier reader
+can parse the remaining YAML. Do not replay new snapshots with an old binary;
+keep the old binary, configuration and matching state together. Without the
+mapping, ordinary native inference retains its previous behavior; explicit
+stored or Multi-agent requests now select server-owned orchestration by default.
 
 Beta.8 adds the optional tenancy mapping `secret_env` for operator-pool
 credentials read from the Core environment. Omission keeps it empty, so no

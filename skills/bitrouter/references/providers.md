@@ -2,8 +2,8 @@
 
 Configure gateway `providers:`, `models:` and `mcp_servers:` in `bitrouter.yaml`.
 The [generated schema](../../../dist/schema/bitrouter.config.schema.json) is the
-complete field catalog; this guide covers common settings. BRO configures direct
-ACP adapters separately, as described below.
+complete field catalog; this guide covers common settings. Server-owned agent
+execution uses the [Responses orchestrator](../../../docs/orchestration.md).
 
 Credential priority for a selected account is: an explicit per-call key override,
 then the selected stored credential, then an application-permitted environment
@@ -440,16 +440,7 @@ BYOK extraction happens on the provider's infrastructure (BitRouter does not der
 
 ## ACP agents
 
-Run `bro acp list` to list the included adapters and their gateway routing support.
-To supervise an adapter with the selected gateway credentials, use
-`bro acp serve AGENT`. To run a single prompt, use
-`bro acp --workspace PATH prompt --agent AGENT PROMPT`.
-
-For an explicitly configured direct adapter, point
-`bro acp serve --agent NAME --direct --config agents.yaml` at a local file
-with `agents.NAME.transport`. Use `type: stdio` and provide the local command,
-arguments and environment there. The operator selects that executable and owns
-its authentication. See [ACP controller and native sessions](sessions.md).
+The standalone BRO adapter launcher is retired. This revision runs agent tasks through the [stateful Responses server](../../../docs/orchestration.md). External clients may still connect to the gateway using their own supported API configuration. The server does not launch ACP adapters from this legacy configuration.
 
 ## Apply changes
 

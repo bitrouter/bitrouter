@@ -7,11 +7,11 @@ use crate::gateway::mcp::{
     Executor as McpExecutor, McpRequest, McpResponse, McpStreamPart, McpTarget,
     RoutingTable as McpRoutingTable, ServerSelector,
 };
-use crate::gateway::pipeline::server_tools::approval::AllowAll;
-use crate::gateway::pipeline::server_tools::config::ServerToolLoopConfig;
-use crate::gateway::pipeline::server_tools::loop_controller::ServerToolLoop;
-use crate::gateway::pipeline::server_tools::mcp_toolset::McpRouterToolset;
-use crate::gateway::pipeline::server_tools::toolset::ToolsetRegistry;
+use crate::orchestrator::server_tools::approval::AllowAll;
+use crate::orchestrator::server_tools::config::ServerToolLoopConfig;
+use crate::orchestrator::server_tools::loop_controller::ServerToolLoop;
+use crate::orchestrator::server_tools::mcp_toolset::McpRouterToolset;
+use crate::orchestrator::server_tools::toolset::ToolsetRegistry;
 use futures::stream::BoxStream;
 
 /// How the MCP server fails the model's `search` call.

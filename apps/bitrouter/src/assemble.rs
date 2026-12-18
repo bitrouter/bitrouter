@@ -37,45 +37,45 @@ use crate::gateway::model::protocol::OutboundDispatch;
 use crate::gateway::pipeline::builder::PipelineBuilder;
 use crate::gateway::pipeline::executor::HttpExecutor;
 use crate::gateway::pipeline::operations::HookStage;
+use crate::gateway::providers::auth::AuthAppliers;
 #[cfg(feature = "server-tools")]
-use crate::gateway::pipeline::server_tools::advisor::AdvisorToolset;
+use crate::orchestrator::server_tools::advisor::AdvisorToolset;
 #[cfg(feature = "server-tools")]
-use crate::gateway::pipeline::server_tools::approval::AllowAll;
+use crate::orchestrator::server_tools::approval::AllowAll;
 #[cfg(feature = "server-tools")]
-use crate::gateway::pipeline::server_tools::config::ServerToolLoopConfig;
+use crate::orchestrator::server_tools::config::ServerToolLoopConfig;
 #[cfg(feature = "server-tools")]
-use crate::gateway::pipeline::server_tools::declarations::{
+use crate::orchestrator::server_tools::declarations::{
     ServerToolDeclarationsHook, forwarded_tools,
 };
 #[cfg(feature = "server-tools")]
-use crate::gateway::pipeline::server_tools::fusion::FusionToolset;
+use crate::orchestrator::server_tools::fusion::FusionToolset;
 #[cfg(feature = "server-tools")]
-use crate::gateway::pipeline::server_tools::fusion::alias::FusionAliasConfig;
+use crate::orchestrator::server_tools::fusion::alias::FusionAliasConfig;
 #[cfg(feature = "server-tools")]
-use crate::gateway::pipeline::server_tools::loop_controller::ServerToolLoop;
+use crate::orchestrator::server_tools::loop_controller::ServerToolLoop;
 #[cfg(feature = "server-tools")]
-use crate::gateway::pipeline::server_tools::mcp_toolset::McpRouterToolset;
+use crate::orchestrator::server_tools::mcp_toolset::McpRouterToolset;
 #[cfg(feature = "server-tools")]
-use crate::gateway::pipeline::server_tools::nested::{NestedRunner, PipelineNestedRunner};
+use crate::orchestrator::server_tools::nested::{NestedRunner, PipelineNestedRunner};
 #[cfg(feature = "server-tools")]
-use crate::gateway::pipeline::server_tools::sub_agent::SubAgentToolset;
+use crate::orchestrator::server_tools::sub_agent::SubAgentToolset;
 #[cfg(feature = "server-tools")]
-use crate::gateway::pipeline::server_tools::toolset::{RouterToolset, ToolsetRegistry};
+use crate::orchestrator::server_tools::toolset::{RouterToolset, ToolsetRegistry};
 #[cfg(feature = "server-tools")]
-use crate::gateway::pipeline::server_tools::web_fetch::backend::WebFetchBackend;
+use crate::orchestrator::server_tools::web_fetch::backend::WebFetchBackend;
 #[cfg(feature = "server-tools")]
-use crate::gateway::pipeline::server_tools::web_fetch::http::{HttpFetchBackend, HttpFetchEngine};
+use crate::orchestrator::server_tools::web_fetch::http::{HttpFetchBackend, HttpFetchEngine};
 #[cfg(feature = "server-tools")]
-use crate::gateway::pipeline::server_tools::web_fetch::toolset::WebFetchToolset;
+use crate::orchestrator::server_tools::web_fetch::toolset::WebFetchToolset;
 #[cfg(feature = "server-tools")]
-use crate::gateway::pipeline::server_tools::web_search::backend::WebSearchBackend;
+use crate::orchestrator::server_tools::web_search::backend::WebSearchBackend;
 #[cfg(feature = "server-tools")]
-use crate::gateway::pipeline::server_tools::web_search::http::{HttpEngine, HttpSearchBackend};
+use crate::orchestrator::server_tools::web_search::http::{HttpEngine, HttpSearchBackend};
 #[cfg(feature = "server-tools")]
-use crate::gateway::pipeline::server_tools::web_search::nested::NestedSearchBackend;
+use crate::orchestrator::server_tools::web_search::nested::NestedSearchBackend;
 #[cfg(feature = "server-tools")]
-use crate::gateway::pipeline::server_tools::web_search::toolset::WebSearchToolset;
-use crate::gateway::providers::auth::AuthAppliers;
+use crate::orchestrator::server_tools::web_search::toolset::WebSearchToolset;
 use bitrouter_ai::types::OperationScope;
 
 use crate::gateway::observability::metrics::MetricsRenderer;
@@ -894,6 +894,8 @@ async fn assemble_app(
     #[cfg(feature = "server-tools")]
     let server_tool_loop =
         build_server_tool_loop(config, &mcp_routing, &mcp_executor, nested_runner);
+    #[cfg(feature = "server-tools")]
+    let orchestration_tools = server_tool_loop.clone();
 
     let policy_decision_recorder =
         crate::gateway::routing::decision_log::PolicyDecisionJsonlRecorder::from_env()
@@ -1169,7 +1171,7 @@ async fn assemble_app(
             }
             // Server-side tool loop (router-executed MCP tools), when configured.
             #[cfg(feature = "server-tools")]
-            if let Some(server_loop) = server_tool_loop {
+            if let Some(server_loop) = server_tool_loop.clone() {
                 lm.server_tool_loop(server_loop);
             }
         });
@@ -1258,6 +1260,26 @@ async fn assemble_app(
     let app = match &tenancy {
         Some(service) => app.with_tenancy(service.clone()),
         None => app,
+    };
+    let app = if config.orchestrator.enabled {
+        let mut settings = config.orchestrator.clone();
+        if settings.state_dir.is_relative() {
+            settings.state_dir = config_path
+                .and_then(std::path::Path::parent)
+                .unwrap_or(std::path::Path::new("."))
+                .join(&settings.state_dir);
+        }
+        let runtime = crate::orchestrator::runtime::Runtime::new(
+            settings,
+            db.clone(),
+            tenancy.clone(),
+            config.server.skip_auth,
+        );
+        #[cfg(feature = "server-tools")]
+        let runtime = runtime.with_server_tools(orchestration_tools);
+        app.with_orchestrator(runtime)
+    } else {
+        app
     };
     let continuation_registry = match &tenancy {
         Some(service) => service.continuation_registry().clone(),
@@ -2752,10 +2774,8 @@ mod otel_config_tests {
 mod server_tools_tests {
     use std::sync::Arc;
 
-    use crate::gateway::pipeline::server_tools::nested::{
-        NestedOutcome, NestedRequest, NestedRunner,
-    };
-    use crate::gateway::pipeline::server_tools::toolset::ToolContext;
+    use crate::orchestrator::server_tools::nested::{NestedOutcome, NestedRequest, NestedRunner};
+    use crate::orchestrator::server_tools::toolset::ToolContext;
 
     use super::{Config, build_fusion_alias, build_server_tool_loop};
 

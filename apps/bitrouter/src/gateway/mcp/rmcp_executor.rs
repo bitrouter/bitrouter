@@ -1033,9 +1033,8 @@ async fn dispatch(
             // and the streaming path the same explanation.
             let result = peer
                 .send_request(ClientRequest::CallToolRequest(CallToolRequest::new(params)))
-                .await
-                .map_err(|e| map_service_error(server, method, e))?;
-            map_call_tool_result(server, result)
+                .await;
+            map_tool_reply(server, request.observe_tool_errors, result)
         }
         "resources/list" => list_all_preserving!(list_resources, resources),
         "resources/read" => {
@@ -1144,6 +1143,23 @@ async fn dispatch(
     }
 }
 
+fn map_tool_reply(
+    server: &str,
+    observe_errors: bool,
+    reply: std::result::Result<rmcp::model::ServerResult, rmcp::service::ServiceError>,
+) -> Result<serde_json::Value> {
+    match reply {
+        Err(rmcp::service::ServiceError::McpError(error)) if observe_errors => Ok(
+            serde_json::json!({"isError":true,"content":[{"type":"text","text":
+                serde_json::to_string(&error).map_err(|error| BitrouterError::internal(error.to_string()))?}]}),
+        ),
+        other => map_call_tool_result(
+            server,
+            other.map_err(|error| map_service_error(server, "tools/call", error))?,
+        ),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1157,6 +1173,40 @@ mod tests {
             serde_json::json!({}),
             CallerContext::new("k", "u"),
         )
+    }
+
+    #[test]
+    fn hosted_execution_preserves_received_rpc_rejections_without_changing_native_errors()
+    -> anyhow::Result<()> {
+        for code in [ErrorCode::INVALID_PARAMS, ErrorCode::INTERNAL_ERROR] {
+            let rejection = || {
+                rmcp::service::ServiceError::McpError(McpError::new(code, "request rejected", None))
+            };
+            let observed = map_tool_reply("fixture", true, Err(rejection()))?;
+            anyhow::ensure!(observed["isError"] == true, "received rejection was lost");
+            let detail: serde_json::Value = serde_json::from_str(
+                observed["content"][0]["text"]
+                    .as_str()
+                    .ok_or_else(|| anyhow::anyhow!("missing RPC error"))?,
+            )?;
+            anyhow::ensure!(
+                detail["code"] == serde_json::to_value(code)?,
+                "RPC error code was lost"
+            );
+            let native = map_tool_reply("fixture", false, Err(rejection()));
+            if code == ErrorCode::INVALID_PARAMS {
+                anyhow::ensure!(
+                    matches!(native, Err(BitrouterError::BadRequest { .. })),
+                    "native invalid-params contract changed"
+                );
+            } else {
+                anyhow::ensure!(
+                    matches!(native, Err(BitrouterError::Upstream { .. })),
+                    "native upstream error contract changed"
+                );
+            }
+        }
+        Ok(())
     }
 
     #[test]

@@ -130,6 +130,9 @@ pub enum ServerSelector {
 /// An inbound MCP request — a JSON-RPC call against one or more MCP servers.
 #[derive(Debug, Clone)]
 pub struct McpRequest {
+    /// Internal hosted execution preserves received RPC errors as observed results.
+    #[cfg(feature = "mcp")]
+    observe_tool_errors: bool,
     /// Which upstream(s) this request targets.
     pub selector: ServerSelector,
     /// The JSON-RPC method (e.g. `tools/call`, `tools/list`).
@@ -160,6 +163,11 @@ pub struct McpClientContext {
 }
 
 impl McpRequest {
+    #[cfg(feature = "server-tools")]
+    pub(crate) fn with_observed_tool_errors(mut self) -> Self {
+        self.observe_tool_errors = true;
+        self
+    }
     /// Build a direct (single-server) request for an internal executor.
     pub fn direct(
         server: impl Into<String>,
@@ -168,6 +176,8 @@ impl McpRequest {
         caller: CallerContext,
     ) -> Self {
         Self {
+            #[cfg(feature = "mcp")]
+            observe_tool_errors: false,
             selector: ServerSelector::Direct(server.into()),
             method: method.into(),
             params,
@@ -184,6 +194,8 @@ impl McpRequest {
         caller: CallerContext,
     ) -> Self {
         Self {
+            #[cfg(feature = "mcp")]
+            observe_tool_errors: false,
             selector: ServerSelector::Aggregate,
             method: method.into(),
             params,

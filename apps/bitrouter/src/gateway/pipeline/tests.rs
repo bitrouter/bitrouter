@@ -1,8 +1,8 @@
 //! Pipeline integration tests for the `language_model` pipeline.
 
-#[cfg(feature = "server-tools")]
-use crate::gateway::pipeline::server_tools;
 use crate::gateway::pipeline::{request_checks, settlement, timing};
+#[cfg(feature = "server-tools")]
+use crate::orchestrator::server_tools;
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -4840,12 +4840,10 @@ fn gen_result(content: Vec<Content>) -> GenerateResult {
 #[tokio::test]
 async fn server_tool_loop_resolves_a_router_tool_call()
 -> std::result::Result<(), Box<dyn std::error::Error + Send + Sync>> {
-    use crate::gateway::pipeline::server_tools::approval::AllowAll;
-    use crate::gateway::pipeline::server_tools::config::ServerToolLoopConfig;
-    use crate::gateway::pipeline::server_tools::loop_controller::ServerToolLoop;
-    use crate::gateway::pipeline::server_tools::toolset::{
-        RouterToolset, ToolContext, ToolsetRegistry,
-    };
+    use crate::orchestrator::server_tools::approval::AllowAll;
+    use crate::orchestrator::server_tools::config::ServerToolLoopConfig;
+    use crate::orchestrator::server_tools::loop_controller::ServerToolLoop;
+    use crate::orchestrator::server_tools::toolset::{RouterToolset, ToolContext, ToolsetRegistry};
 
     struct OneTool;
     #[async_trait]
@@ -4935,15 +4933,13 @@ async fn fusion_declaration_is_advertised_and_executed_end_to_end()
     // bitrouter:fusion declaration and stashes the resolved config; the loop
     // snapshots it into the ToolContext; the FusionToolset advertises + runs the
     // engine; the analysis feeds back and the model writes the final answer.
-    use crate::gateway::pipeline::server_tools::approval::AllowAll;
-    use crate::gateway::pipeline::server_tools::config::ServerToolLoopConfig;
-    use crate::gateway::pipeline::server_tools::declarations::ServerToolDeclarationsHook;
-    use crate::gateway::pipeline::server_tools::fusion::FusionToolset;
-    use crate::gateway::pipeline::server_tools::loop_controller::ServerToolLoop;
-    use crate::gateway::pipeline::server_tools::nested::{
-        NestedOutcome, NestedRequest, NestedRunner,
-    };
-    use crate::gateway::pipeline::server_tools::toolset::{ToolContext, ToolsetRegistry};
+    use crate::orchestrator::server_tools::approval::AllowAll;
+    use crate::orchestrator::server_tools::config::ServerToolLoopConfig;
+    use crate::orchestrator::server_tools::declarations::ServerToolDeclarationsHook;
+    use crate::orchestrator::server_tools::fusion::FusionToolset;
+    use crate::orchestrator::server_tools::loop_controller::ServerToolLoop;
+    use crate::orchestrator::server_tools::nested::{NestedOutcome, NestedRequest, NestedRunner};
+    use crate::orchestrator::server_tools::toolset::{ToolContext, ToolsetRegistry};
 
     // Scripted nested runner: the judge (response_format set) returns analysis
     // JSON; a panel member returns a plain answer.
@@ -5067,12 +5063,10 @@ async fn without_loop_a_tool_call_turn_is_returned_unchanged()
 #[cfg(feature = "server-tools")]
 #[tokio::test]
 async fn server_tool_loop_streams_router_tool_activity() {
-    use crate::gateway::pipeline::server_tools::approval::AllowAll;
-    use crate::gateway::pipeline::server_tools::config::ServerToolLoopConfig;
-    use crate::gateway::pipeline::server_tools::loop_controller::ServerToolLoop;
-    use crate::gateway::pipeline::server_tools::toolset::{
-        RouterToolset, ToolContext, ToolsetRegistry,
-    };
+    use crate::orchestrator::server_tools::approval::AllowAll;
+    use crate::orchestrator::server_tools::config::ServerToolLoopConfig;
+    use crate::orchestrator::server_tools::loop_controller::ServerToolLoop;
+    use crate::orchestrator::server_tools::toolset::{RouterToolset, ToolContext, ToolsetRegistry};
 
     struct OneTool;
     #[async_trait]
@@ -5214,13 +5208,13 @@ async fn server_tool_loop_streams_router_tool_activity() {
 #[tokio::test]
 async fn server_tool_stream_handshake_failure_still_settles_and_observes_end() {
     #[cfg(feature = "server-tools")]
-    use crate::gateway::pipeline::server_tools::approval::AllowAll;
+    use crate::orchestrator::server_tools::approval::AllowAll;
     #[cfg(feature = "server-tools")]
-    use crate::gateway::pipeline::server_tools::config::ServerToolLoopConfig;
+    use crate::orchestrator::server_tools::config::ServerToolLoopConfig;
     #[cfg(feature = "server-tools")]
-    use crate::gateway::pipeline::server_tools::loop_controller::ServerToolLoop;
+    use crate::orchestrator::server_tools::loop_controller::ServerToolLoop;
     #[cfg(feature = "server-tools")]
-    use crate::gateway::pipeline::server_tools::toolset::ToolsetRegistry;
+    use crate::orchestrator::server_tools::toolset::ToolsetRegistry;
 
     #[cfg(feature = "server-tools")]
     let server_loop = Arc::new(ServerToolLoop::new(

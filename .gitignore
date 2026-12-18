@@ -45,3 +45,6 @@ coverage/
 # Astro's generated site and local type metadata
 /website/dist/
 /website/.astro/
+
+# Private state owned by the Responses orchestrator.
+.bitrouter-orchestrator/

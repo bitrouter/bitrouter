@@ -5,15 +5,15 @@ use crate::gateway::{
     error::BitrouterError,
     pipeline::{
         operations::HookRegistration,
-        server_tools::{
-            approval::AllowAll,
-            config::ServerToolLoopConfig,
-            loop_controller::ServerToolLoop,
-            toolset::{RouterToolset, ToolContext, ToolsetRegistry},
-        },
         settlement::{SettlementContext, SettlementRecorder},
         types::{PipelineInput, PipelineRequest},
     },
+};
+use crate::orchestrator::server_tools::{
+    approval::AllowAll,
+    config::ServerToolLoopConfig,
+    loop_controller::ServerToolLoop,
+    toolset::{RouterToolset, ToolContext, ToolsetRegistry},
 };
 use async_trait::async_trait;
 use bitrouter_ai::{

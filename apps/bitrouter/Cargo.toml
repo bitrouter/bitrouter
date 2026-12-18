@@ -23,7 +23,7 @@ default = ["eval-publication", "mcp", "server-tools", "otel-http", "db-postgres"
 http2 = ["axum/http2", "reqwest/http2", "bitrouter-sdk/http2", "dep:h2"]
 # Publish gateway trajectory evidence to the Eval ledger.
 eval-publication = []
-mcp = ["dep:rmcp", "dep:process-wrap"]
+mcp = ["dep:rmcp"]
 server-tools = ["mcp"]
 db-postgres = ["sea-orm/sqlx-postgres", "sea-orm-migration/sqlx-postgres"]
 db-mysql = ["sea-orm/sqlx-mysql", "sea-orm-migration/sqlx-mysql"]
@@ -55,6 +55,11 @@ otel-grpc = [
 ]
 
 [dependencies]
+atomicwrites.workspace = true
+globset.workspace = true
+ignore.workspace = true
+same-file = "1"
+similar.workspace = true
 bitrouter-update.workspace = true
 registry-json.workspace = true
 bitrouter-registry.workspace = true
@@ -78,7 +83,7 @@ tonic = { workspace = true, optional = true }
 tracing-opentelemetry = { workspace = true, optional = true }
 
 # Optional MCP client and request-local server transports.
-process-wrap = { workspace = true, optional = true, features = ["tokio1", "process-group", "job-object", "kill-on-drop"] }
+process-wrap = { workspace = true, features = ["tokio1", "process-group", "job-object", "kill-on-drop"] }
 rmcp = { workspace = true, optional = true }
 regex.workspace = true
 bitrouter-ai = { workspace = true, features = ["contracts", "conversion", "schema"] }
@@ -127,11 +132,11 @@ semver = "1"
 schemars.workspace = true
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = ["Win32_Foundation"] }
-atomicwrites.workspace = true
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Wdk_Foundation", "Wdk_Storage_FileSystem", "Win32_Security", "Win32_Storage_FileSystem", "Win32_System_IO"] }
 winapi-util = "0.1"
 
 [target.'cfg(unix)'.dependencies]
+libc = "0.2"
 rustix = { workspace = true, features = ["process", "event", "termios", "fs"] }
 
 [build-dependencies]

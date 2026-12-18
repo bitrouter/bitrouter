@@ -1,15 +1,10 @@
 # Workspace architecture
 
-The workspace builds two independent applications. The gateway owns inference,
-protocol adaptation, tenant resource revisions, model Policy, Eval and usage
-receipts. BRO owns its workspace, agent lifecycle, thread checkpoints, approvals
-and tool effects. BRO uses the public SDK with an endpoint and a client
-credential for local and hosted gateways.
+The workspace ships one application. BitRouter owns inference, protocol adaptation, tenant resources, model Policy, Eval, usage receipts and stateful agent orchestration. The Responses server owns agent trees, mailboxes, tool checkpoints and execution recovery. Deployment-local workspace tools run through a private worker in the same executable.
 
 | Component | Responsibility |
 | --- | --- |
 | `apps/bitrouter` | `bitrouter` executable, native API client commands, service configuration, gateway, native request-check registration, server-side MCP and Skills relay, tenant storage, telemetry and operator CLI |
-| `apps/bro` | `bro` executable, local harness, local Agent Skills, external ACP adapters and local data |
 | `crates/bitrouter-ai` | Shared model and native wire types, BitRouter service contracts, and optional protocol conversion |
 | `crates/bitrouter-sdk` | HTTP/SSE clients for inference, control, tenancy and Eval |
 | `crates/bitrouter-registry` | Registry types and source-bound catalog handling |
@@ -22,18 +17,13 @@ credential for local and hosted gateways.
 
 ## Rust package boundaries
 
-Keep the gateway and BRO as the primary products. The crates.io inventory
-covers both applications and the four published libraries. Publishing another
+Keep BitRouter as the primary product. The crates.io inventory covers the application and four published libraries. Publishing another
 package adds release coordination and a downstream compatibility commitment.
 Follow the [Cargo package policy](specs/repository/README.md#cargo-packages)
 before proposing a new publication. Private build tools, the behavior upstream
 and the independent SDK consumer declare `publish = false` and stay outside it.
 
-BRO owns local discovery, frontmatter parsing, file access and thread snapshots.
-The gateway owns MCP metadata validation and URI rewriting. Both applications
-test their private name validators against the same cases. Each Cargo archive
-includes its own fixture. [Repository tests](specs/repository/release.test.ts)
-keep the two copies in sync.
+The application owns local workspace access and MCP metadata validation. The gateway skill-name fixtures remain package-local.
 
 Use `bitrouter-ai/contracts` for shared service types and opt in to
 `bitrouter-ai/conversion` for in-process model protocol conversion. Applications
@@ -139,17 +129,19 @@ checkout. Removed management implementation is available only in Git history
 as a downstream migration source; no downstream checkout or command is an OSS
 dependency.
 
-## Follow a BRO turn
+## Follow an orchestrated response
 
-| Follow a request | Source |
+| Boundary | Source |
 | --- | --- |
-| Parse the CLI, select a workspace and load a local thread | [main.rs](apps/bro/src/main.rs) |
-| Construct the model context and decode one streaming model step | [gateway.rs](apps/bro/src/gateway.rs) |
-| Drive turns, record approvals, execute accepted tools and resume | [runner.rs](apps/bro/src/runner.rs) |
-| Inspect or update checkpoints, locks and workspace admissions | [checkpoint.rs](apps/bro/src/checkpoint.rs) |
-| Schedule local agents and reconcile parent/child state | [orchestration.rs](apps/bro/src/orchestration.rs) |
-| Validate tool arguments, restrict filesystem access and supervise commands | [tools.rs](apps/bro/src/tools.rs) and [tool implementations](apps/bro/src/tools) |
-| Read and pin a selected skill | [skills.rs](apps/bro/src/skills.rs) |
-| Start a gateway-bound adapter or supervise an explicit stdio adapter | [acp.rs](apps/bro/src/acp.rs) and [serve.rs](apps/bro/src/acp/serve.rs) |
+| HTTP and SSE; authenticated native model steps | [transport](apps/bitrouter/src/orchestrator/http.rs) |
+| WebSocket creation and function-result injection | [WebSocket](apps/bitrouter/src/orchestrator/websocket.rs) |
+| Durable scheduling and task budgets | [runtime](apps/bitrouter/src/orchestrator/runtime.rs) |
+| Agent tree and pending tools | [state](apps/bitrouter/src/orchestrator/state.rs) |
+| Hosted collaboration actions | [collaboration](apps/bitrouter/src/orchestrator/collaboration.rs) |
+| Private snapshots and process ownership | [store](apps/bitrouter/src/orchestrator/store.rs) |
+| Deployment-local worker and sandbox | [worker](apps/bitrouter/src/main/local/mod.rs) |
+| Server-owned MCP, Web and model tools | [toolsets](apps/bitrouter/src/orchestrator/server_tools/mod.rs) |
+
+BRO is retired. Its local checkpoint format is not an orchestrator snapshot. Old releases and their guides remain available through Git tags; there is no automatic import or replay of unresolved BRO effects.
 
 See the [protocol index](specs/protocol/README.md) and [repository rules](specs/repository/README.md).

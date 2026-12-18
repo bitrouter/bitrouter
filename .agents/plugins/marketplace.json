@@ -1,10 +1,10 @@
 {
   "name": "bitrouter",
-  "description": "BitRouter's official plugin marketplace — the agent plugin ships from the same repo as the router itself.",
+  "description": "Configure BitRouter providers, routing and native inference, including stateful Multi-agent Responses and explicitly granted deployment-local tools. Read the bundled skill for commands, permissions and recovery.",
   "plugins": [
     {
       "name": "bitrouter",
-      "description": "Configure the OSS BitRouter gateway for providers, model routing, daemon operations and upstream MCP, or call native inference APIs with an endpoint and key. Use the separate BRO CLI for local skills, workspace approvals and native or ACP tasks. Cloud sign-in and account management are not shipped. Read the bundled skill for commands and permissions.",
+      "description": "Configure BitRouter providers, routing and native inference, including stateful Multi-agent Responses and explicitly granted deployment-local tools. Read the bundled skill for commands, permissions and recovery.",
       "source": "."
     }
   ]
