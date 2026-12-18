@@ -9,25 +9,29 @@
 //! - Errors are the message Codex prints, as a `String`. Overlapping
 //!   replacements, which Codex only checked with a `debug_assert!`, fail the
 //!   update.
+//! - Locating the chunks spends the patch's [`MatchBudget`]; when it runs
+//!   out, the update fails.
 //! - The unified diff functions are gone.
 //! - The tests of `file_update_tests.rs` check the new contents of the same
 //!   patches instead of their diffs. The tests of `lib.rs` that only check
 //!   file contents run here on text; `compute_replacements` tests are added.
 
 use super::parser::UpdateFileChunk;
-use super::seek_sequence;
+use super::seek_sequence::{self, BudgetExhausted, FileLines, MATCH_BUDGET, MatchBudget};
 use super::text_file::{Replacement, SourceFile};
 
 /// The text of the file at `path` after applying `chunks` to its `original`
-/// text, or the message to report when they do not apply.
+/// text, or the message to report when they do not apply. Locating the
+/// chunks spends `budget`.
 pub(super) fn derive_new_contents(
     original: &str,
     path: &str,
     chunks: &[UpdateFileChunk],
+    budget: &mut MatchBudget,
 ) -> Result<String, String> {
     let mut source_file = SourceFile::parse(original);
     let original_lines = source_file.line_texts();
-    let replacements = compute_replacements(&original_lines, path, chunks)?;
+    let replacements = compute_replacements(&original_lines, path, chunks, budget)?;
     source_file
         .apply_replacements(&replacements)
         .map_err(|_| format!("Failed to apply overlapping changes to {path}"))?;
@@ -41,7 +45,15 @@ fn compute_replacements(
     original_lines: &[String],
     path: &str,
     chunks: &[UpdateFileChunk],
+    budget: &mut MatchBudget,
 ) -> Result<Vec<Replacement>, String> {
+    let lines = FileLines::new(original_lines);
+    let out_of_budget = |BudgetExhausted| {
+        format!(
+            "Failed to find expected lines in {path}: the search gave up after \
+             {MATCH_BUDGET} line comparisons; use fewer or more distinctive context lines"
+        )
+    };
     let mut replacements: Vec<Replacement> = Vec::new();
     let mut line_index: usize = 0;
 
@@ -50,11 +62,14 @@ fn compute_replacements(
         // adjust our `line_index` to continue from there.
         if let Some(ctx_line) = &chunk.change_context {
             if let Some(idx) = seek_sequence::seek_sequence(
-                original_lines,
+                &lines,
                 std::slice::from_ref(ctx_line),
                 line_index,
                 /*eof*/ false,
-            ) {
+                budget,
+            )
+            .map_err(out_of_budget)?
+            {
                 line_index = idx + 1;
             } else {
                 return Err(format!("Failed to find context '{ctx_line}' in {path}"));
@@ -79,7 +94,8 @@ fn compute_replacements(
 
         let mut pattern: &[String] = &chunk.old_lines;
         let mut found =
-            seek_sequence::seek_sequence(original_lines, pattern, line_index, chunk.is_end_of_file);
+            seek_sequence::seek_sequence(&lines, pattern, line_index, chunk.is_end_of_file, budget)
+                .map_err(out_of_budget)?;
 
         let mut new_slice: &[String] = &chunk.new_lines;
 
@@ -92,11 +108,13 @@ fn compute_replacements(
             }
 
             found = seek_sequence::seek_sequence(
-                original_lines,
+                &lines,
                 pattern,
                 line_index,
                 chunk.is_end_of_file,
-            );
+                budget,
+            )
+            .map_err(out_of_budget)?;
         }
 
         if let Some(start_idx) = found {
@@ -164,7 +182,7 @@ mod tests {
     }
 
     fn updated(original: &str, body: &str) -> Result<String, String> {
-        derive_new_contents(original, PATH, &chunks(body))
+        derive_new_contents(original, PATH, &chunks(body), &mut MatchBudget::new())
     }
 
     fn lines(texts: &[&str]) -> Vec<String> {
@@ -284,7 +302,7 @@ mod tests {
             ..UpdateFileChunk::default()
         };
         assert_eq!(
-            compute_replacements(&lines(&["foo"]), PATH, &[chunk]),
+            compute_replacements(&lines(&["foo"]), PATH, &[chunk], &mut MatchBudget::new()),
             Ok(vec![(0, 1, lines(&["bar"]))])
         );
     }
@@ -298,7 +316,12 @@ mod tests {
             ..UpdateFileChunk::default()
         };
         assert_eq!(
-            compute_replacements(&lines(&["x", "a", "b", "c"]), PATH, &[chunk]),
+            compute_replacements(
+                &lines(&["x", "a", "b", "c"]),
+                PATH,
+                &[chunk],
+                &mut MatchBudget::new()
+            ),
             Ok(vec![(1, 1, lines(&["A"])), (3, 1, lines(&["C", "D"]))])
         );
     }
@@ -308,6 +331,26 @@ mod tests {
     #[test]
     fn a_bare_context_marker_with_a_trailing_space_applies() {
         assert_eq!(updated("a\nb\n", "@@ \n-b\n+B"), Ok("a\nB\n".to_owned()));
+    }
+
+    /// A file of 80,000 equal lines and a chunk with 8,000 of them before a
+    /// line the file lacks: every position matches 8,000 lines before it
+    /// fails, in each pass. Without the budget this took minutes.
+    #[test]
+    fn a_search_past_the_budget_fails_fast() {
+        let original = "a\n".repeat(80_000);
+        let body = format!("@@\n{}-b\n+c", " a\n".repeat(8_000));
+        let started = std::time::Instant::now();
+        let result = updated(&original, &body);
+        let elapsed = started.elapsed();
+        assert_eq!(
+            result,
+            Err(format!(
+                "Failed to find expected lines in {PATH}: the search gave up after \
+                 {MATCH_BUDGET} line comparisons; use fewer or more distinctive context lines"
+            ))
+        );
+        assert!(elapsed < std::time::Duration::from_secs(20), "{elapsed:?}");
     }
 
     #[test]

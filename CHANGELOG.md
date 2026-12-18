@@ -20,7 +20,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `max_concurrent_commands` bound the containers and the commands running at
   once; every read from the sandbox is bounded, and text editor views keep
   `output_cap`. Commands of any length run, and a `bash` command that ends
-  its shell reports the shell's exit status. Replayed history is inverted
+  its shell reports the shell's exit status. A call's commands stop before
+  the tool loop gives up on the call, so a call with more commands than
+  slots reports each one, those that never started as timeouts. Patches
+  bound the work of finding their lines and run it off the async workers.
+  Replayed history is inverted
   to exactly what the upstream produced, without stored transcripts. When
   the model calls the client's own tools beside sandbox tools in one turn,
   the sandbox calls run and show as hosted items, and only the client's calls
@@ -32,7 +36,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   follows telemetry content capture (off by default), and
   `BITROUTER_SANDBOX_COMMAND_JSONL` appends one JSON line per operation with
   its full command. A streaming client's disconnect kills its running
-  commands; a non-streaming request runs to completion, as every one does.
+  commands, and a command or file write cut short on its way into the
+  sandbox runs nothing and leaves the file as it was; a non-streaming
+  request runs to completion, as every one does.
   Configuration with a sandbox is rejected under tenancy. See the
   [guide](docs/hosted-sandbox-tools.md) and the [specification](specs/behavior/gateway/hosted-sandbox-tools.md).
 - **Native client tool dialect flags.** The default-false compatibility opt-ins

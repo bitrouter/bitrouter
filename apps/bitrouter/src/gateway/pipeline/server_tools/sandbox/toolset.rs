@@ -44,9 +44,6 @@ use bitrouter_ai::types::{
     ApiProtocol, Content, Prompt, ProviderMetadata, Tool, ToolChoice, ToolResultOutput,
 };
 
-/// How much longer than the longest command timeout a call may take: enough
-/// to kill a timed-out command and read its output.
-const CALL_TIMEOUT_MARGIN: Duration = Duration::from_secs(60);
 /// Wall-clock time from the start of the request after which, once a round
 /// of sandbox calls has run, the loop starts no further round of any router
 /// tool.
@@ -508,6 +505,8 @@ impl RouterToolset for SandboxToolset {
     /// suspended whenever no call runs. An input the call cannot run with
     /// fails before any container is leased.
     async fn execute(&self, call: &RouterCall, ctx: &ToolContext) -> Result<ToolExecution> {
+        // The loop's limit for the call runs from about now.
+        let deadline = self.limits.deadline(tokio::time::Instant::now());
         let plan = SandboxPlan::from_context(ctx)
             .ok_or_else(|| BitrouterError::internal("a sandbox call ran without a sandbox plan"))?;
         let kind = CallKind::of(call).ok_or_else(|| {
@@ -528,7 +527,14 @@ impl RouterToolset for SandboxToolset {
         // dropped before the lease, so their kills are tracked by the time
         // the lease's release waits for them.
         let result = request
-            .run(lease.sandbox(), &call.id, cwd, &self.limits, &audit)
+            .run(
+                lease.sandbox(),
+                &call.id,
+                cwd,
+                &self.limits,
+                deadline,
+                &audit,
+            )
             .await;
         if let Err(error) = lease.release(unix_now()).await {
             tracing::warn!(%error, "failed to release a sandbox container lease");
@@ -611,11 +617,12 @@ impl RouterToolset for SandboxToolset {
     }
 
     /// Commands enforce their own timeouts, so a call may run a little
-    /// longer than the longest command timeout, to kill a command and read
-    /// its output.
+    /// longer than the longest command timeout: to wait for a command slot,
+    /// and to kill a command and read its output. Its commands stop before
+    /// this limit (see [`CallLimits::deadline`]).
     fn limits(&self) -> ToolLimits {
         ToolLimits {
-            tool_timeout: Some(self.limits.max_timeout.saturating_add(CALL_TIMEOUT_MARGIN)),
+            tool_timeout: Some(self.limits.call_timeout()),
             total_budget: Some(ROUND_BUDGET),
         }
     }

@@ -166,6 +166,11 @@ fn a_timeout_renders_as_exit_124_with_a_note_and_reads_back() -> TestResult {
         outcome(ExecStatus::TimedOut, "", "err"),
         outcome(ExecStatus::TimedOut, "", "err\n"),
         outcome(ExecStatus::TimedOut, "", "\n"),
+        outcome(
+            ExecStatus::TimedOut,
+            "",
+            "[never started: the call ran out of time waiting for a command slot]",
+        ),
         outcome(ExecStatus::Exited(124), "", "plain"),
         outcome(ExecStatus::Exited(124), "", "\n[timed out]"),
         outcome(ExecStatus::Exited(0), "ok\n", ""),

@@ -424,7 +424,10 @@ async fn a_file_view_keeps_the_output_cap() -> TestResult {
         .map_err(anyhow::Error::msg)?;
         let trail = Audit::default();
         let audit = trail.call("test-request", "container", "call_1", "/");
-        let execution = call.run(&sandbox, "call_1", "/", &limits, &audit).await?;
+        let deadline = limits.deadline(Instant::now());
+        let execution = call
+            .run(&sandbox, "call_1", "/", &limits, deadline, &audit)
+            .await?;
         let ToolResultOutput::Text { value: text } = &execution.output else {
             anyhow::bail!("not a text result: {:?}", execution.output);
         };
@@ -433,5 +436,123 @@ async fn a_file_view_keeps_the_output_cap() -> TestResult {
         let detail = execution.detail.unwrap_or_default();
         ensure!(detail["total_lines"] == total, "{detail}");
     }
+    Ok(())
+}
+
+#[test]
+fn commands_stop_well_before_the_loop_gives_up_on_the_call() {
+    let limits = limits();
+    let start = Instant::now();
+    assert_eq!(limits.call_timeout(), Duration::from_secs(660));
+    assert_eq!(limits.deadline(start), start + Duration::from_secs(630));
+    let unbounded = CallLimits {
+        max_timeout: Duration::MAX,
+        ..limits
+    };
+    assert!(unbounded.deadline(start) > start + Duration::from_secs(1_000_000));
+}
+
+/// The outcome of each command the call ran, in order, as
+/// `[stdout, stderr, outcome]`.
+fn command_outcomes(execution: &ToolExecution) -> Vec<serde_json::Value> {
+    execution
+        .detail
+        .as_ref()
+        .and_then(|detail| detail["commands"].as_array())
+        .into_iter()
+        .flatten()
+        .map(|command| json!([command["stdout"], command["stderr"], command["outcome"]]))
+        .collect()
+}
+
+/// The review's case: 32 commands of 25 s, eight at a time, in a call whose
+/// commands must stop 40 s after it starts. The first eight finish, the
+/// next eight are killed at the deadline, and the last sixteen never start;
+/// the call reports all of them in time.
+#[tokio::test(start_paused = true)]
+async fn commands_left_at_the_deadline_time_out_and_the_call_reports_them_all() -> TestResult {
+    use crate::gateway::pipeline::server_tools::sandbox::fake::{Commands, FakeDriver};
+
+    let sandbox = Sandbox::new(
+        Arc::new(FakeDriver::with_commands(Commands::Slow)),
+        SandboxHandle::new("slow"),
+        8,
+    );
+    let commands: Vec<String> = (0..32)
+        .map(|index| format!("sleep 25; echo {index}"))
+        .collect();
+    let call = parse(
+        CallKind::NativeShell,
+        json!({"commands": commands, "timeout_ms": 30_000, "max_output_length": null}),
+    )
+    .map_err(anyhow::Error::msg)?;
+    let trail = Audit::default();
+    let audit = trail.call("test-request", "container", "call_1", "/mnt/data");
+    let start = Instant::now();
+    let deadline = start + Duration::from_secs(40);
+
+    let execution = call
+        .run(&sandbox, "call_1", "/mnt/data", &limits(), deadline, &audit)
+        .await?;
+
+    let elapsed = start.elapsed();
+    ensure!(
+        elapsed >= Duration::from_secs(40) && elapsed < Duration::from_secs(45),
+        "{elapsed:?}"
+    );
+    let finished = json!(["", "", {"type": "exit", "exit_code": 0}]);
+    let killed = json!(["", "", {"type": "timeout"}]);
+    let never_started = json!([
+        "",
+        "[never started: the call ran out of time waiting for a command slot]",
+        {"type": "timeout"}
+    ]);
+    let expected: Vec<serde_json::Value> = [(8, finished), (8, killed), (16, never_started)]
+        .into_iter()
+        .flat_map(|(count, outcome)| std::iter::repeat_n(outcome, count))
+        .collect();
+    assert_eq!(command_outcomes(&execution), expected);
+    Ok(())
+}
+
+/// Two `bash` calls at once in one container: the first holds the session
+/// until the deadline kills it, and the second never gets the session.
+#[tokio::test(start_paused = true)]
+async fn a_bash_command_still_waiting_for_the_session_at_the_deadline_does_not_start() -> TestResult
+{
+    use crate::gateway::pipeline::server_tools::sandbox::fake::{Commands, FakeDriver};
+
+    let sandbox = Sandbox::new(
+        Arc::new(FakeDriver::with_commands(Commands::Slow)),
+        SandboxHandle::new("slow"),
+        8,
+    );
+    let call =
+        parse(CallKind::Bash, json!({"command": "sleep 600"})).map_err(anyhow::Error::msg)?;
+    let trail = Audit::default();
+    let deadline = Instant::now() + Duration::from_secs(40);
+    let run = |call_id: &'static str| {
+        let (sandbox, call, trail) = (&sandbox, &call, &trail);
+        async move {
+            let audit = trail.call("test-request", "container", call_id, "/");
+            call.run(sandbox, call_id, "/", &limits(), deadline, &audit)
+                .await
+        }
+    };
+
+    let (first, second) = tokio::join!(run("call_1"), run("call_2"));
+
+    assert_eq!(
+        command_outcomes(&first?),
+        [json!(["", "", {"type": "timeout"}])]
+    );
+    assert_eq!(
+        command_outcomes(&second?),
+        [json!([
+            "",
+            "[never started: the call ran out of time waiting for the bash session]",
+            {"type": "timeout"}
+        ])]
+    );
     Ok(())
 }

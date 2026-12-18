@@ -82,6 +82,7 @@ fn request<'a>(name: &'a str, command: &'a str) -> ExecRequest<'a> {
         command,
         cwd: "/",
         timeout: Duration::from_secs(20),
+        deadline: tokio::time::Instant::now() + Duration::from_secs(600),
         output_cap: 30_000,
     }
 }
@@ -2114,8 +2115,9 @@ async fn views_keep_the_output_cap() -> TestResult {
         let call = SandboxCall::parse(CallKind::Editor, &input)?;
         let trail = Audit::default();
         let audit = trail.call("test-request", "container", "view", "/");
+        let deadline = limits.deadline(tokio::time::Instant::now());
         let execution = call
-            .run(&container.sandbox, "view", "/", &limits, &audit)
+            .run(&container.sandbox, "view", "/", &limits, deadline, &audit)
             .await?;
         let text = text(&execution);
         assert!(
@@ -2142,12 +2144,19 @@ async fn a_patch_move_onto_an_alias_of_its_source_keeps_the_file() -> TestResult
     container
         .exec(
             "setup",
-            "mkdir -p /tmp/w/sub && ln -s a.txt /tmp/w/link.txt",
+            "mkdir -p /tmp/w/sub && echo zero >/tmp/w/a.txt && ln -s a.txt /tmp/w/link.txt \
+             && ln /tmp/w/a.txt /tmp/w/hard.txt",
         )
         .await?;
-    for (index, destination) in ["./a.txt", "sub/../a.txt", "link.txt"]
-        .into_iter()
-        .enumerate()
+    for (index, destination) in [
+        "./a.txt",
+        "sub/../a.txt",
+        "gone/../a.txt",
+        "link.txt",
+        "hard.txt",
+    ]
+    .into_iter()
+    .enumerate()
     {
         sandbox
             .write_file("/tmp/w/a.txt", b"one\n".to_vec())
@@ -2164,5 +2173,262 @@ async fn a_patch_move_onto_an_alias_of_its_source_keeps_the_file() -> TestResult
             "{destination}"
         );
     }
+    // Writes keep the links: the symbolic one still points at the file, and
+    // the hard one still shares it.
+    let links = container
+        .exec(
+            "links",
+            "[ -L /tmp/w/link.txt ] && [ /tmp/w/hard.txt -ef /tmp/w/a.txt ] && echo kept",
+        )
+        .await?;
+    assert_eq!(links, exited(0, "kept\n", ""));
+    Ok(())
+}
+
+/// `dir/..` is the parent of where `dir` points, not of `dir`: a move to
+/// `link/../a.txt`, with `link` a symbolic link to `real/dir`, moves the file
+/// to `real/a.txt`.
+#[tokio::test]
+#[ignore = "requires a Docker daemon"]
+async fn a_patch_move_through_a_linked_directory_moves_the_file() -> TestResult {
+    use super::patch::apply_patch;
+
+    let container = Container::start().await?;
+    let sandbox = &container.sandbox;
+    container
+        .exec(
+            "setup",
+            "mkdir -p /tmp/w/real/dir && ln -s real/dir /tmp/w/link && echo one >/tmp/w/a.txt",
+        )
+        .await?;
+    let patch = "*** Begin Patch\n*** Update File: a.txt\n*** Move to: link/../a.txt\n\
+                 @@\n-one\n+ONE\n*** End Patch\n";
+    let outcome = apply_patch(sandbox, "/tmp/w", patch).await?;
+    assert_eq!(outcome.exit_code, 0, "{outcome:?}");
+    assert_eq!(
+        sandbox.read_file("/tmp/w/real/a.txt", 1024).await?,
+        FileRead::Contents(b"ONE\n".to_vec())
+    );
+    assert_eq!(
+        sandbox.read_file("/tmp/w/a.txt", 1024).await?,
+        FileRead::Missing
+    );
+    Ok(())
+}
+
+/// Delegates to Docker, but delivers only the first `keep` bytes of each
+/// script's stdin, as when the client stops mid-transfer.
+struct CutStdin {
+    docker: Arc<DockerDriver>,
+    keep: usize,
+}
+
+#[async_trait::async_trait]
+impl SandboxDriver for CutStdin {
+    async fn create(&self, sandbox: &SandboxHandle) -> Result<(), SandboxError> {
+        self.docker.create(sandbox).await
+    }
+
+    async fn run(
+        &self,
+        sandbox: &SandboxHandle,
+        script: &str,
+        args: &[&str],
+        stdin: Option<Vec<u8>>,
+        limit: usize,
+    ) -> Result<super::driver::ShellRun, SandboxError> {
+        let stdin = stdin.map(|mut bytes| {
+            bytes.truncate(self.keep);
+            bytes
+        });
+        self.docker.run(sandbox, script, args, stdin, limit).await
+    }
+
+    async fn spawn(
+        &self,
+        sandbox: &SandboxHandle,
+        script: &str,
+        args: &[&str],
+    ) -> Result<super::driver::ShellProcess, SandboxError> {
+        self.docker.spawn(sandbox, script, args).await
+    }
+
+    async fn suspend(&self, sandbox: &SandboxHandle) -> Result<(), SandboxError> {
+        self.docker.suspend(sandbox).await
+    }
+
+    async fn archive(&self, sandbox: &SandboxHandle) -> Result<(), SandboxError> {
+        self.docker.archive(sandbox).await
+    }
+
+    async fn resume(&self, sandbox: &SandboxHandle, from: Dormancy) -> Result<(), SandboxError> {
+        self.docker.resume(sandbox, from).await
+    }
+
+    async fn destroy(&self, sandbox: &SandboxHandle) -> Result<(), SandboxError> {
+        self.docker.destroy(sandbox).await
+    }
+}
+
+/// Input that reaches the sandbox cut short fails the operation, which
+/// changes no file and runs no command, in a fresh shell or the session.
+#[tokio::test]
+#[ignore = "requires a Docker daemon"]
+async fn input_cut_short_changes_no_file_and_runs_no_command() -> TestResult {
+    let container = Container::start().await?;
+    container
+        .sandbox
+        .write_file("/tmp/doc.txt", b"ORIGINAL\n".to_vec())
+        .await?;
+    // Each command's first line alone would run and leave a file behind.
+    let command = |name: &str| format!("echo ran >/tmp/{name}\n{}", "# padding\n".repeat(100));
+    let keep = command("e").find('\n').unwrap_or_default() + 1;
+    let cut = Sandbox::new(
+        Arc::new(CutStdin {
+            docker: container.driver.clone(),
+            keep,
+        }),
+        container.handle().clone(),
+        8,
+    );
+    let cut_short = |result: Result<(), SandboxError>| match result {
+        Err(SandboxError::Unavailable(message))
+            if message.starts_with("the input reached the sandbox cut short: received") =>
+        {
+            "cut short".to_owned()
+        }
+        other => format!("{other:?}"),
+    };
+
+    let outcomes = [
+        (
+            "write",
+            cut_short(cut.write_file("/tmp/doc.txt", vec![b'n'; 100_000]).await),
+        ),
+        (
+            "create",
+            cut_short(cut.write_file("/tmp/new.txt", vec![b'n'; 100_000]).await),
+        ),
+        (
+            "exec",
+            cut_short(cut.exec(&request("e", &command("e"))).await.map(drop)),
+        ),
+        (
+            "session",
+            cut_short(
+                cut.session_exec(&request("s", &command("s")))
+                    .await
+                    .map(drop),
+            ),
+        ),
+    ];
+    let state = container
+        .exec(
+            "state",
+            "cat /tmp/doc.txt; ls /tmp/new.txt /tmp/e /tmp/s 2>/dev/null; \
+             ls /tmp/.bitrouter/run | grep -E '^(write-|[es][.]sh$)' || true",
+        )
+        .await?;
+
+    assert_eq!(
+        (outcomes, state),
+        (
+            ["write", "create", "exec", "session"].map(|name| (name, "cut short".to_owned())),
+            exited(0, "ORIGINAL\n", "")
+        )
+    );
+    Ok(())
+}
+
+/// Writes abandoned at many points of their transfer, as by a client that
+/// disconnects, leave the file whole or as it was, never empty or partial.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "requires a Docker daemon"]
+async fn abandoned_writes_leave_the_file_whole_or_as_it_was() -> TestResult {
+    let container = Container::start().await?;
+    let sandbox = &container.sandbox;
+    let contents = vec![b'n'; 8 * 1024 * 1024];
+    let mut sizes = Vec::new();
+    for delay in (20..=400).step_by(20) {
+        sandbox
+            .write_file("/tmp/doc.txt", b"ORIGINAL\n".to_vec())
+            .await?;
+        let write = sandbox.write_file("/tmp/doc.txt", contents.clone());
+        let _ = tokio::time::timeout(Duration::from_millis(delay), write).await;
+        // The abandoned script runs on until its stdin ends.
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        let settled = eventually(Duration::from_secs(10), || async {
+            let left = container
+                .exec("left", "ls /tmp/.bitrouter/run | grep -c '^write-' || true")
+                .await?;
+            Ok(left.stdout.trim() == "0")
+        })
+        .await?;
+        assert!(settled, "{delay} ms: a temporary file stayed");
+        let size = container.exec("size", "wc -c </tmp/doc.txt").await?;
+        sizes.push((delay, size.stdout.trim().parse::<usize>()?));
+    }
+    let partial: Vec<_> = sizes
+        .iter()
+        .filter(|(_, size)| *size != 9 && *size != contents.len())
+        .collect();
+    assert!(partial.is_empty(), "(delay ms, bytes): {partial:?}");
+    assert!(
+        sizes.iter().any(|(_, size)| *size == 9),
+        "no write was cut short"
+    );
+    Ok(())
+}
+
+/// Commands abandoned at many points of their transfer, in a fresh shell and
+/// in the session, run whole or not at all. Each command first records the
+/// length of the script it runs.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "requires a Docker daemon"]
+async fn abandoned_commands_run_whole_or_not_at_all() -> TestResult {
+    let container = Container::start().await?;
+    let sandbox = &container.sandbox;
+    container.exec("setup", "mkdir -p /tmp/t").await?;
+    let padding = "#".repeat(99) + "\n";
+    let mut commands = Vec::new();
+    for delay in (20..=400).step_by(40) {
+        for session in [false, true] {
+            let tag = format!("{}{delay:03}", if session { 's' } else { 'e' });
+            let command = format!(
+                "wc -c <\"${{BASH_SOURCE[0]:-$0}}\" >/tmp/t/{tag}\n{}",
+                padding.repeat(80_000)
+            );
+            let exec_request = request(&tag, &command);
+            let run = async {
+                if session {
+                    sandbox.session_exec(&exec_request).await
+                } else {
+                    sandbox.exec(&exec_request).await
+                }
+            };
+            let _ = tokio::time::timeout(Duration::from_millis(delay), run).await;
+            commands.push((tag, command.len()));
+        }
+    }
+    sandbox.settle().await;
+    let mut ran = Vec::new();
+    for (tag, length) in &commands {
+        let recorded = container
+            .exec("recorded", &format!("cat /tmp/t/{tag} 2>/dev/null || true"))
+            .await?;
+        let recorded = recorded.stdout.trim();
+        if !recorded.is_empty() {
+            ran.push((tag.as_str(), recorded.parse::<usize>()?, *length));
+        }
+    }
+    let cut: Vec<_> = ran
+        .iter()
+        .filter(|(_, recorded, length)| recorded != length)
+        .collect();
+    assert!(
+        cut.is_empty(),
+        "(tag, script bytes run, command bytes): {cut:?}"
+    );
+    assert!(ran.len() < commands.len(), "no command was cut short");
     Ok(())
 }

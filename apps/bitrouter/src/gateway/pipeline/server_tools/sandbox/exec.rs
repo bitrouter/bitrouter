@@ -12,15 +12,24 @@
 //! stop the command inside the sandbox; for the same reason a command whose
 //! caller stops waiting is killed in the background, and `Sandbox::settle`
 //! waits for those kills. A sandbox runs a bounded number of one-shot
-//! commands at once; the others wait for a slot. Every script's output is
-//! read up to a bound, [`REPLY_SLACK`] beyond the bytes it fetches: past it
-//! the driver kills its client and the script fails.
+//! commands at once; the others wait for a slot. A command still waiting at
+//! its call's deadline does not start, and one still running then is killed.
+//! Every script's output is read up to a bound, [`REPLY_SLACK`] beyond the
+//! bytes it fetches: past it the driver kills its client and the script
+//! fails.
+//!
+//! A script that reads stdin, a command or a file's new contents, also gets
+//! its length and acts only when that many bytes arrived. Stopping the
+//! driver's client mid-transfer, as when a caller stops waiting, closes the
+//! script's stdin early while the script runs on; it then exits with
+//! [`TRUNCATED`] without running the command or touching the file.
 
 use std::sync::Arc;
 use std::time::Duration;
 
 use sha2::{Digest, Sha256};
 use tokio::sync::Semaphore;
+use tokio::time::Instant;
 use tokio_util::task::TaskTracker;
 
 use super::driver::{Result, SandboxDriver, SandboxError, SandboxHandle, ShellRun};
@@ -45,17 +54,30 @@ const REFUSED: i32 = 97;
 const MISSING: i32 = 96;
 /// Exit status of the command wrapper when the image has no `setsid`.
 const NO_SETSID: i32 = 95;
+/// Exit status of a script whose stdin ended before the length it was given.
+const TRUNCATED: i32 = 94;
 /// Exit status the shell reports for a command killed by `SIGKILL`.
 const KILLED: i32 = 128 + 9;
+/// What a time in the future is clamped to, so adding it cannot overflow.
+const FAR_FUTURE: Duration = Duration::from_secs(86_400 * 365 * 30);
 
-/// `$1` root, `$2` name, `$3` working directory; the command on stdin. The
-/// command goes to a script file, so its length is not bound by the kernel's
-/// limit on one argument.
+/// The stderr of a one-shot command that never started.
+const NO_COMMAND_SLOT: &str =
+    "[never started: the call ran out of time waiting for a command slot]";
+/// The stderr of a session command that never started.
+const NO_SESSION: &str = "[never started: the call ran out of time waiting for the bash session]";
+
+/// `$1` root, `$2` name, `$3` working directory, `$4` the command's length in
+/// bytes; the command on stdin. The command goes to a script file, so its
+/// length is not bound by the kernel's limit on one argument, and runs only
+/// when all of it arrived.
 const START: &str = r#"r=$1 n=$2
 mkdir -p "$r/out" "$r/run" || exit 97
 command -v setsid >/dev/null 2>&1 || exit 95
 rm -f "$r/run/$n.rc"
 cat >"$r/run/$n.sh" || exit 97
+z=$(($(wc -c <"$r/run/$n.sh")))
+if [ "$z" -ne "$4" ]; then rm -f "$r/run/$n.sh"; echo "received $z of $4 bytes" >&2; exit 94; fi
 setsid sh -c 'cd "$1" || exit; if command -v bash >/dev/null 2>&1; then exec bash "$2"; fi; exec sh "$2"' sh "$3" "$r/run/$n.sh" </dev/null >"$r/out/$n.stdout" 2>"$r/out/$n.stderr" &
 p=$!
 echo "$p" >"$r/run/$n.pid"
@@ -97,9 +119,19 @@ rm -f "$r/run/$n.rc"
 exit 0
 "#;
 
-/// `$1` path. Writes stdin to the file, creating its directory.
-const WRITE_FILE: &str = r#"mkdir -p "$(dirname "$1")" 2>/dev/null
-cat >"$1" || exit 97
+/// `$1` root, `$2` path, `$3` the contents' length in bytes; the contents on
+/// stdin. They go to a file under the root first and are copied to the path,
+/// creating its directory, only when all of them arrived. Copying keeps an
+/// existing file's inode, mode, owner and links, and writes through a
+/// symbolic link to where it points.
+const WRITE_FILE: &str = r#"t="$1/run/write-$$"
+mkdir -p "$1/run" || exit 97
+cat >"$t" || { rm -f "$t"; exit 97; }
+z=$(($(wc -c <"$t")))
+if [ "$z" -ne "$3" ]; then rm -f "$t"; echo "received $z of $3 bytes" >&2; exit 94; fi
+mkdir -p "$(dirname "$2")" 2>/dev/null
+cat "$t" >"$2" || { rm -f "$t"; exit 97; }
+rm -f "$t"
 exit 0
 "#;
 
@@ -169,6 +201,9 @@ pub struct ExecRequest<'a> {
     pub cwd: &'a str,
     /// The command is killed after this long.
     pub timeout: Duration,
+    /// The command does not start after this, and is killed at it if it
+    /// still runs: its call's deadline.
+    pub deadline: Instant,
     /// Characters kept of each stream.
     pub output_cap: usize,
 }
@@ -201,6 +236,21 @@ pub struct Executed {
     /// The bytes it wrote to each stream, all kept in the sandbox, and
     /// whether the cap cut either.
     pub size: OutputSize,
+}
+
+impl Executed {
+    /// A command that did not start before its deadline: a timeout with
+    /// `note` on stderr, which wrote nothing in the sandbox.
+    fn not_started(note: &str) -> Self {
+        Self {
+            outcome: ExecOutcome {
+                status: ExecStatus::TimedOut,
+                stdout: String::new(),
+                stderr: note.to_owned(),
+            },
+            size: OutputSize::default(),
+        }
+    }
 }
 
 /// A directory listing, whole or cut short.
@@ -254,17 +304,29 @@ impl Sandbox {
     }
 
     /// Run `request` in a fresh shell in its own process group. It waits for
-    /// a command slot first, and its timeout starts once it has one.
+    /// a command slot first, and its timeout starts once it has one. Without
+    /// a slot by the request's deadline it does not start, and reports a
+    /// timeout with [`NO_COMMAND_SLOT`] on stderr; still running at the
+    /// deadline, it is killed as on its timeout.
     pub async fn exec(&self, request: &ExecRequest<'_>) -> Result<Executed> {
-        let _slot =
-            self.commands.acquire().await.map_err(|_| {
+        let _slot = match tokio::time::timeout_at(request.deadline, self.commands.acquire()).await {
+            Ok(slot) => slot.map_err(|_| {
                 SandboxError::Unavailable("the sandbox runs no more commands".into())
-            })?;
+            })?,
+            Err(_) => return Ok(Executed::not_started(NO_COMMAND_SLOT)),
+        };
+        // A slot freed right at the deadline starts nothing either.
+        let started = Instant::now();
+        if started >= request.deadline {
+            return Ok(Executed::not_started(NO_COMMAND_SLOT));
+        }
+        let stop = later(started, request.timeout).min(request.deadline);
         let name = file_stem(request.name);
         let pid_file = format!("{ROOT}/run/{name}.pid");
         let mut abandoned = KillOnDrop::new(&self.driver, &self.handle, &pid_file, &self.cleanups);
-        let args = [ROOT, name.as_str(), request.cwd];
         let command = request.command.as_bytes().to_vec();
+        let length = command.len().to_string();
+        let args = [ROOT, name.as_str(), request.cwd, length.as_str()];
         let run = self
             .driver
             .run(&self.handle, START, &args, Some(command), REPLY_SLACK);
@@ -278,7 +340,7 @@ impl Sandbox {
                 check_start(finished)?;
                 false
             }
-            () = tokio::time::sleep(request.timeout) => {
+            () = tokio::time::sleep_until(stop) => {
                 kill(self.driver.as_ref(), &self.handle, &pid_file).await?;
                 abandoned.disarm();
                 if let Ok(finished) = tokio::time::timeout(KILL_GRACE, &mut run).await {
@@ -311,20 +373,38 @@ impl Sandbox {
     /// Commands in the session run one at a time. A timeout kills the session
     /// with its jobs; the next command starts a new one in `request.cwd`. So
     /// does a command that ends the shell, as with `exit` or `exec`; it
-    /// reports the shell's exit status.
+    /// reports the shell's exit status. A command still waiting for the
+    /// session at the request's deadline does not start, and reports a
+    /// timeout with [`NO_SESSION`] on stderr; one still running then is
+    /// killed as on its timeout.
+    ///
+    /// A caller that stops waiting drops the session it took, which kills
+    /// the shell with its jobs (see [`Session`]): a command cut short never
+    /// reaches a shell that lives on.
     pub async fn session_exec(&self, request: &ExecRequest<'_>) -> Result<Executed> {
+        let Ok(mut slot) = tokio::time::timeout_at(request.deadline, self.session.lock()).await
+        else {
+            return Ok(Executed::not_started(NO_SESSION));
+        };
+        if Instant::now() >= request.deadline {
+            return Ok(Executed::not_started(NO_SESSION));
+        }
         let name = file_stem(request.name);
-        let mut slot = self.session.lock().await;
         let mut session = match slot.take() {
             Some(session) => session,
             None => self.start_session(request.cwd).await?,
         };
-        let mut ending = session.run(&name, request.command, request.timeout).await?;
+        let (timeout, deadline) = (request.timeout, request.deadline);
+        let mut ending = session
+            .run(&name, request.command, timeout, deadline)
+            .await?;
         if ending == Ending::NotStarted {
             // The shell was gone before the command reached it, so running
             // the command in a new shell does not repeat a side effect.
             session = self.start_session(request.cwd).await?;
-            ending = session.run(&name, request.command, request.timeout).await?;
+            ending = session
+                .run(&name, request.command, timeout, deadline)
+                .await?;
         }
         let read = read_outputs(
             self.driver.as_ref(),
@@ -419,8 +499,9 @@ impl Sandbox {
     }
 
     /// Whether `path` and `other` both exist and are the same file, as when
-    /// one is a link to the other. A shell whose `test` lacks `-ef` reports
-    /// that they are not.
+    /// one is a link to the other. A shell whose `test` cannot compare them
+    /// (no `-ef`) is refused rather than read as "not the same", because a
+    /// patch move removes its source when they differ.
     pub async fn same_file(&self, path: &str, other: &str) -> Result<bool> {
         let run = run_control(
             self.driver.as_ref(),
@@ -431,7 +512,15 @@ impl Sandbox {
             REPLY_SLACK,
         )
         .await?;
-        Ok(run.status == Some(0))
+        match run.status {
+            Some(0) => Ok(true),
+            Some(1) => Ok(false),
+            _ => Err(SandboxError::Refused(format!(
+                "the sandbox shell cannot tell whether two paths are the same file \
+                 (`test -ef`): {}",
+                stderr_text(&run)
+            ))),
+        }
     }
 
     /// What `path` names.
@@ -515,18 +604,20 @@ impl Sandbox {
     }
 }
 
-/// Write `contents` to `path` inside `sandbox`.
+/// Write `contents` to `path` inside `sandbox`. The file changes only once
+/// all of `contents` reached the sandbox.
 pub(super) async fn write_file(
     driver: &dyn SandboxDriver,
     sandbox: &SandboxHandle,
     path: &str,
     contents: Vec<u8>,
 ) -> Result<()> {
+    let length = contents.len().to_string();
     let run = run_control(
         driver,
         sandbox,
         WRITE_FILE,
-        &[path],
+        &[ROOT, path, &length],
         Some(contents),
         REPLY_SLACK,
     )
@@ -534,8 +625,14 @@ pub(super) async fn write_file(
     match run.status {
         Some(0) => Ok(()),
         Some(REFUSED) => Err(SandboxError::Refused(stderr_text(&run))),
+        Some(TRUNCATED) => Err(truncated(&run)),
         _ => Err(SandboxError::Unavailable(stderr_text(&run))),
     }
+}
+
+/// `start` plus `duration`, clamped to [`FAR_FUTURE`] so it cannot overflow.
+pub(super) fn later(start: Instant, duration: Duration) -> Instant {
+    start + duration.min(FAR_FUTURE)
 }
 
 /// Kill the process group named by `pid_file` inside `sandbox`.
@@ -707,8 +804,17 @@ fn check_start(run: ShellRun) -> Result<()> {
         Some(NO_SETSID) => Err(SandboxError::Unavailable(
             "the sandbox image has no setsid".into(),
         )),
+        Some(TRUNCATED) => Err(truncated(&run)),
         _ => Err(SandboxError::Unavailable(stderr_text(&run))),
     }
+}
+
+/// The failure of a script whose stdin arrived cut short, which did nothing.
+fn truncated(run: &ShellRun) -> SandboxError {
+    SandboxError::Unavailable(format!(
+        "the input reached the sandbox cut short: {}",
+        stderr_text(run)
+    ))
 }
 
 /// Run a short control script, bounded by [`CONTROL_TIMEOUT`], reading at
@@ -818,6 +924,7 @@ mod tests {
                 command: "cat /dev/zero >&9",
                 cwd: "/",
                 timeout: Duration::from_secs(60),
+                deadline: later(Instant::now(), Duration::from_secs(120)),
                 output_cap: 100,
             })
             .await;
@@ -881,5 +988,72 @@ mod tests {
             Err(SandboxError::Protocol(_))
         ));
         Ok(())
+    }
+
+    /// A sandbox whose every script exits with one status, as a shell
+    /// whose `test` lacks `-ef` exits 2.
+    struct Exits(i32);
+
+    #[async_trait::async_trait]
+    impl SandboxDriver for Exits {
+        async fn create(&self, _: &SandboxHandle) -> Result<()> {
+            Ok(())
+        }
+
+        async fn run(
+            &self,
+            _: &SandboxHandle,
+            _: &str,
+            _: &[&str],
+            _: Option<Vec<u8>>,
+            _: usize,
+        ) -> Result<ShellRun> {
+            Ok(ShellRun {
+                status: Some(self.0),
+                stdout: Vec::new(),
+                stderr: b"sh: -ef: unknown operand".to_vec(),
+            })
+        }
+
+        async fn spawn(
+            &self,
+            _: &SandboxHandle,
+            _: &str,
+            _: &[&str],
+        ) -> Result<super::super::driver::ShellProcess> {
+            Err(SandboxError::Unavailable("no shell".into()))
+        }
+
+        async fn suspend(&self, _: &SandboxHandle) -> Result<()> {
+            Ok(())
+        }
+
+        async fn archive(&self, _: &SandboxHandle) -> Result<()> {
+            Ok(())
+        }
+
+        async fn resume(&self, _: &SandboxHandle, _: super::super::driver::Dormancy) -> Result<()> {
+            Ok(())
+        }
+
+        async fn destroy(&self, _: &SandboxHandle) -> Result<()> {
+            Ok(())
+        }
+    }
+
+    #[tokio::test]
+    async fn a_shell_that_cannot_compare_files_is_refused_not_read_as_different() {
+        let answer = |status| async move {
+            Sandbox::new(Arc::new(Exits(status)), SandboxHandle::new("exits"), 1)
+                .same_file("/mnt/data/a.txt", "/mnt/data/sub/../a.txt")
+                .await
+        };
+        assert!(matches!(answer(0).await, Ok(true)));
+        assert!(matches!(answer(1).await, Ok(false)));
+        let unknown = answer(2).await;
+        assert!(
+            matches!(&unknown, Err(SandboxError::Refused(message)) if message.contains("-ef")),
+            "{unknown:?}"
+        );
     }
 }

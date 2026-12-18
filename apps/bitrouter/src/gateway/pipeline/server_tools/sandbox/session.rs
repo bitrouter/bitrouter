@@ -16,10 +16,11 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, BufReader};
+use tokio::time::Instant;
 use tokio_util::task::TaskTracker;
 
 use super::driver::{Result, SandboxDriver, SandboxError, SandboxHandle};
-use super::exec::{ROOT, kill, write_file};
+use super::exec::{ROOT, kill, later, write_file};
 
 /// `$1` root, `$2` pid file, `$3` working directory, `$4` the marker that
 /// prefixes the shell's exit status when it ends.
@@ -96,13 +97,17 @@ impl Session {
         })
     }
 
-    /// Run `command`, writing its streams to the files of `name`.
+    /// Run `command`, writing its streams to the files of `name`. It is
+    /// killed with the shell after `timeout`, or at `deadline` if that comes
+    /// first.
     pub(super) async fn run(
         &mut self,
         name: &str,
         command: &str,
         timeout: Duration,
+        deadline: Instant,
     ) -> Result<Ending> {
+        // The script file appears only once all of it reached the sandbox.
         let script = format!("{ROOT}/run/{name}.sh");
         write_file(
             self.driver.as_ref(),
@@ -120,10 +125,12 @@ impl Session {
         // `name` is file-name safe and `marker` alphanumeric, so neither
         // needs quoting. The marker goes to fd 9, the wrapper's stdout. A
         // command that ends the shell skips the rest of the line, and the
-        // wrapper reports the shell's status instead.
+        // wrapper reports the shell's status instead. The line is one brace
+        // group, so a shell that reads only part of it, then the end of its
+        // input, finds a syntax error and runs none of it.
         let line = format!(
-            ". \"{script}\" </dev/null >\"{out}\" 2>\"{err}\"; echo \"$?\" >\"{rc}\"; \
-             rm -f \"{script}\"; printf '%s done\\n' {marker} >&9\n"
+            "{{ . \"{script}\" </dev/null >\"{out}\" 2>\"{err}\"; echo \"$?\" >\"{rc}\"; \
+             rm -f \"{script}\"; printf '%s done\\n' {marker} >&9; }}\n"
         );
         let sent = async {
             self.stdin.write_all(line.as_bytes()).await?;
@@ -134,7 +141,8 @@ impl Session {
             return Ok(Ending::NotStarted);
         }
         let done = format!("{marker} done");
-        match tokio::time::timeout(timeout, self.ending(&done)).await {
+        let stop = later(Instant::now(), timeout).min(deadline);
+        match tokio::time::timeout_at(stop, self.ending(&done)).await {
             Ok(ending) => ending,
             Err(_) => {
                 self.kill().await?;

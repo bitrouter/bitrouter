@@ -4,24 +4,30 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Mutex;
+use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
 
 use super::super::driver::{Result, SandboxError};
 use super::super::exec::FileRead;
+use super::seek_sequence::MATCH_BUDGET;
 use super::{PatchFiles, PatchOutcome, apply_patch};
 
 const CWD: &str = "/mnt/data";
-/// Longest file [`MemoryFiles`] reads.
+/// Longest file [`MemoryFiles`] reads unless told otherwise.
 const LIMIT: u64 = 64;
 
 /// Paths and their file contents.
 type Contents<'a> = &'a [(&'a str, &'a [u8])];
 
-/// Files in memory, standing in for a sandbox.
+/// Files in memory, standing in for a sandbox. They have no links, so a
+/// path names the file it names once `.`, `..` and repeated slashes are
+/// resolved, and directories exist wherever a path needs them.
 #[derive(Default)]
 struct MemoryFiles {
     files: Mutex<BTreeMap<String, Vec<u8>>>,
+    /// The longest file read, when not [`LIMIT`].
+    limit: Option<u64>,
     /// Reading, writing or deleting these is refused.
     directories: BTreeSet<String>,
     /// Writing or deleting these is refused, as on a permission error.
@@ -40,6 +46,11 @@ impl MemoryFiles {
             files: Mutex::new(files),
             ..Self::default()
         }
+    }
+
+    fn limit(mut self, limit: u64) -> Self {
+        self.limit = Some(limit);
+        self
     }
 
     fn directory(mut self, path: &str) -> Self {
@@ -79,18 +90,35 @@ impl MemoryFiles {
     }
 }
 
+/// `path` with `.`, `..` and repeated slashes resolved.
+fn canonical(path: &str) -> String {
+    let mut parts: Vec<&str> = Vec::new();
+    for part in path.split('/') {
+        match part {
+            "" | "." => {}
+            ".." => {
+                parts.pop();
+            }
+            part => parts.push(part),
+        }
+    }
+    format!("/{}", parts.join("/"))
+}
+
 #[async_trait]
 impl PatchFiles for MemoryFiles {
     async fn read(&self, path: &str) -> Result<FileRead> {
-        self.check_reachable(path)?;
-        if self.directories.contains(path) {
+        let key = canonical(path);
+        self.check_reachable(&key)?;
+        if self.directories.contains(&key) {
             return Err(SandboxError::Refused(format!(
                 "{path} is not a regular file"
             )));
         }
-        Ok(match self.lock().get(path) {
+        let limit = self.limit.unwrap_or(LIMIT);
+        Ok(match self.lock().get(&key) {
             None => FileRead::Missing,
-            Some(contents) if contents.len() as u64 > LIMIT => FileRead::TooLarge {
+            Some(contents) if contents.len() as u64 > limit => FileRead::TooLarge {
                 size: contents.len() as u64,
             },
             Some(contents) => FileRead::Contents(contents.clone()),
@@ -98,32 +126,34 @@ impl PatchFiles for MemoryFiles {
     }
 
     async fn write(&self, path: &str, contents: Vec<u8>) -> Result<()> {
-        self.check_reachable(path)?;
-        if self.directories.contains(path) || self.read_only.contains(path) {
+        let key = canonical(path);
+        self.check_reachable(&key)?;
+        if self.directories.contains(&key) || self.read_only.contains(&key) {
             return Err(SandboxError::Refused(format!(
                 "sh: can't create {path}: Permission denied"
             )));
         }
-        self.lock().insert(path.to_owned(), contents);
+        self.lock().insert(key, contents);
         Ok(())
     }
 
     async fn delete(&self, path: &str) -> Result<bool> {
-        self.check_reachable(path)?;
-        if self.directories.contains(path) {
+        let key = canonical(path);
+        self.check_reachable(&key)?;
+        if self.directories.contains(&key) {
             return Err(SandboxError::Refused(format!("{path} is a directory")));
         }
-        if self.read_only.contains(path) {
+        if self.read_only.contains(&key) {
             return Err(SandboxError::Refused(format!(
                 "rm: can't remove '{path}': Permission denied"
             )));
         }
-        Ok(self.lock().remove(path).is_some())
+        Ok(self.lock().remove(&key).is_some())
     }
 
-    /// Files in memory have no links.
-    async fn same_file(&self, _: &str, _: &str) -> Result<bool> {
-        Ok(false)
+    async fn same_file(&self, path: &str, other: &str) -> Result<bool> {
+        let (key, other) = (canonical(path), canonical(other));
+        Ok(key == other && self.lock().contains_key(&key))
     }
 }
 
@@ -475,6 +505,7 @@ async fn a_move_onto_an_alias_of_its_own_path_keeps_the_file() -> Result<()> {
         "./same.txt",
         "/mnt/data//same.txt",
         "sub/../same.txt",
+        "missing/dir/../../same.txt",
     ] {
         let sandbox = MemoryFiles::new(&[("/mnt/data/same.txt", b"old\n")]);
         let patch = wrap_patch(&format!(
@@ -511,4 +542,51 @@ async fn other_sandbox_failures_are_errors() {
         "{outcome:?}"
     );
     assert_eq!(sandbox.snapshot(), files(&[("/mnt/data/a.txt", "a\n")]));
+}
+
+/// A file of 80,000 equal lines and a chunk with 8,000 of them before a
+/// line the file lacks: the search runs out of its budget. It runs on a
+/// blocking thread, so the runtime's only worker keeps serving other tasks
+/// meanwhile.
+#[tokio::test(flavor = "current_thread")]
+async fn a_search_past_the_budget_fails_the_patch_off_the_async_worker() -> Result<()> {
+    let original = "a\n".repeat(80_000);
+    let sandbox = MemoryFiles::new(&[("/mnt/data/p.txt", original.as_bytes())]).limit(1024 * 1024);
+    let patch = wrap_patch(&format!(
+        "*** Update File: p.txt\n@@\n{}-b\n+c",
+        " a\n".repeat(8_000)
+    ));
+    let started = Instant::now();
+    let mut longest_gap = Duration::ZERO;
+    let ticker = async {
+        let mut last = Instant::now();
+        loop {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+            longest_gap = longest_gap.max(last.elapsed());
+            last = Instant::now();
+        }
+    };
+    let outcome = tokio::select! {
+        outcome = apply_patch(&sandbox, CWD, &patch) => outcome?,
+        () = ticker => return Err(SandboxError::Protocol("the ticker stopped".into())),
+    };
+    let elapsed = started.elapsed();
+
+    assert_eq!(
+        outcome,
+        failure(&format!(
+            "Failed to find expected lines in /mnt/data/p.txt: the search gave up after \
+             {MATCH_BUDGET} line comparisons; use fewer or more distinctive context lines"
+        ))
+    );
+    assert_eq!(
+        sandbox.snapshot(),
+        files(&[("/mnt/data/p.txt", original.as_str())])
+    );
+    assert!(elapsed < Duration::from_secs(20), "{elapsed:?}");
+    assert!(
+        longest_gap < elapsed / 2,
+        "the worker stalled for {longest_gap:?} of {elapsed:?}"
+    );
+    Ok(())
 }

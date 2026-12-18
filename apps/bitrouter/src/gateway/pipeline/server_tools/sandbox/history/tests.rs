@@ -283,6 +283,15 @@ fn cells() -> Vec<(&'static str, Vec<Case>)> {
                 metadata(),
                 results::failed("not found: container container_br00ff"),
             ),
+            bash(
+                "b12",
+                json!({"command": "sleep 99"}),
+                metadata(),
+                results::bash(&timed_out(
+                    "",
+                    "[never started: the call ran out of time waiting for the bash session]",
+                )),
+            ),
         ]
     };
     let none = ProviderMetadata::new;
@@ -344,6 +353,24 @@ fn cells() -> Vec<(&'static str, Vec<Case>)> {
                 json!({"commands": []}),
                 metadata(),
                 failed("invalid `shell` input: `commands` must not be empty", None),
+            ),
+            // The deadline killed the first command and left the second
+            // waiting for a command slot.
+            case(
+                &format!("{name}6"),
+                "shell",
+                json!({"commands": ["sleep 25", "sleep 25"], "timeout_ms": 30000, "max_output_length": null}),
+                metadata(),
+                ran(
+                    &[
+                        timed_out("", ""),
+                        timed_out(
+                            "",
+                            "[never started: the call ran out of time waiting for a command slot]",
+                        ),
+                    ],
+                    None,
+                ),
             ),
         ]
     };

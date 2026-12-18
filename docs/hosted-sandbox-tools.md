@@ -78,7 +78,7 @@ server_tools:
 | `output_cap` | `30000` | Characters kept of each output stream when the model sets no limit. Longer output keeps its first and last halves; the whole output stays in the sandbox under `/tmp/.bitrouter/out`. A text editor `view` keeps this many characters from its start and says how much it left out. |
 | `max_containers` | `32` | Containers that may exist at once, suspended and archived ones included, until the reaper destroys them. |
 | `max_containers_per_user` | `8` | Containers one user may have at once. |
-| `max_concurrent_commands` | `8` | `shell` commands that run at once in one container. Further commands wait for a slot; each one's timeout starts when it starts. `bash` commands run one at a time in the container's shell. |
+| `max_concurrent_commands` | `8` | `shell` commands that run at once in one container. Further commands wait for a slot; each one's timeout starts when it starts. A call's commands stop 30 seconds before the tool loop gives up on the call (`command_timeout_max_secs` plus 60 seconds): one still waiting reports a timeout that says it never started, and one still running is killed and reports a timeout with its output so far. `bash` commands run one at a time in the container's shell. |
 
 The image, user, resources, isolation and egress are yours to choose.
 BitRouter adds no privileges, devices or mounts. Whether commands run as
@@ -94,7 +94,10 @@ BitRouter bounds what it reads from the sandbox: at most 1 MiB of each
 output stream, a 10 MiB file for an edit and 1 MiB of a directory listing,
 plus 64 KiB. Code that writes more into BitRouter's own streams, for example
 to its parent shell's stdout, fails the call with a sandbox error and is
-killed; its output files in the sandbox are unaffected.
+killed; its output files in the sandbox are unaffected. An `apply_patch`
+may make 100 million line comparisons to find its lines, well under a
+second of work; a patch that needs more fails like one whose lines are not
+found.
 
 A sandbox is for a single-owner deployment. Configuration with a sandbox is
 rejected when `tenancy.enabled` is true; a tenant that wants hosted sandbox
@@ -149,7 +152,9 @@ ones, so its history remains valid.
   clients start a new container for every request, or have them reuse the
   container id.
 - If the client of a streaming request disconnects while a command runs,
-  BitRouter kills the command before it suspends the container. A
+  BitRouter kills the command before it suspends the container. A command
+  or file write cut short on its way into the sandbox runs nothing and
+  leaves the file as it was. A
   non-streaming request runs to completion even if its client disconnects,
   as BitRouter's non-streaming requests always do: its commands run on
   within their timeouts and the model keeps going within the tool loop's

@@ -1,7 +1,7 @@
 //! A test driver that records lifecycle calls. By default it runs no
 //! commands; [`Commands`] selects other answers to scripts.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::Duration;
@@ -12,6 +12,7 @@ use tokio::io::AsyncReadExt;
 use super::driver::{
     Dormancy, Result, SandboxDriver, SandboxError, SandboxHandle, ShellProcess, ShellRun,
 };
+use super::exec::ROOT;
 
 /// How the fake answers the scripts it is asked to run.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -28,6 +29,10 @@ pub(crate) enum Commands {
     /// Scripts run as under [`Commands::Quick`], but a persistent shell
     /// writes [`FLOOD`] bytes without a line break, then ends.
     Flooding,
+    /// A command runs for [`SLOW`] and exits 0, unless the kill of its
+    /// process group comes first; the outputs of a killed command report
+    /// the kill's status. A persistent shell never answers.
+    Slow,
 }
 
 /// How long a [`Commands::Quick`] command runs.
@@ -36,6 +41,10 @@ const QUICK: Duration = Duration::from_millis(20);
 const KILL_TIME: Duration = Duration::from_millis(100);
 /// What a [`Commands::Flooding`] shell writes.
 const FLOOD: u64 = 64 * 1024 * 1024;
+/// How long a [`Commands::Slow`] command runs.
+const SLOW: Duration = Duration::from_secs(25);
+/// How often a [`Commands::Slow`] command checks for its kill.
+const POLL: Duration = Duration::from_millis(50);
 
 /// Records `create`, `suspend`, `resume`, `archive` and `destroy` calls.
 /// Each handle appears as `fake-N`, numbered in the order the fake first
@@ -55,6 +64,8 @@ pub(crate) struct FakeDriver {
     commands: Commands,
     running: AtomicUsize,
     most_running: AtomicUsize,
+    /// The pid files of the process groups killed under [`Commands::Slow`].
+    killed: Mutex<HashSet<String>>,
 }
 
 impl FakeDriver {
@@ -149,9 +160,9 @@ impl FakeDriver {
 
     async fn quick(&self, args: &[&str], stdin: Option<&[u8]>) -> ShellRun {
         match args.len() {
-            // A command: `$1` root, `$2` name, `$3` cwd; the command line on
-            // stdin.
-            3 => {
+            // A command: `$1` root, `$2` name, `$3` cwd, `$4` length; the
+            // command line on stdin.
+            4 => {
                 self.ran
                     .lock()
                     .unwrap_or_else(|poisoned| poisoned.into_inner())
@@ -170,11 +181,42 @@ impl FakeDriver {
 
     async fn stalled(&self, sandbox: &SandboxHandle, args: &[&str], stdin: bool) -> ShellRun {
         match args {
-            [_, _, _] => std::future::pending().await,
+            [_, _, _, _] => std::future::pending().await,
             [pid_file] if !stdin && pid_file.ends_with(".pid") => {
                 tokio::time::sleep(KILL_TIME).await;
                 self.record("kill", sandbox, "");
                 succeeded(Vec::new())
+            }
+            _ => succeeded(Vec::new()),
+        }
+    }
+
+    async fn slow(&self, args: &[&str]) -> ShellRun {
+        let killed = |name: &str| {
+            self.killed
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .contains(&format!("{ROOT}/run/{name}.pid"))
+        };
+        match args {
+            [_, name, _, _] => {
+                let started = tokio::time::Instant::now();
+                while started.elapsed() < SLOW && !killed(name) {
+                    tokio::time::sleep(POLL).await;
+                }
+                succeeded(Vec::new())
+            }
+            [pid_file] => {
+                self.killed
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner())
+                    .insert((*pid_file).to_owned());
+                succeeded(Vec::new())
+            }
+            // Reading a command's outputs: its status and two empty streams.
+            [_, name, _, _, _] => {
+                let status = if killed(name) { 128 + 9 } else { 0 };
+                succeeded(format!("{status} 0 0\n").into_bytes())
             }
             _ => succeeded(Vec::new()),
         }
@@ -214,6 +256,7 @@ impl SandboxDriver for FakeDriver {
             )),
             Commands::Quick | Commands::Flooding => Ok(self.quick(args, stdin.as_deref()).await),
             Commands::Stalled => Ok(self.stalled(sandbox, args, stdin.is_some()).await),
+            Commands::Slow => Ok(self.slow(args).await),
         }
     }
 
@@ -225,7 +268,7 @@ impl SandboxDriver for FakeDriver {
     ) -> Result<ShellProcess> {
         match self.commands {
             // A shell that reads its commands and never answers.
-            Commands::Stalled => {
+            Commands::Stalled | Commands::Slow => {
                 let (stdin, shell_in) = tokio::io::duplex(1 << 16);
                 let (shell_out, stdout) = tokio::io::duplex(1 << 16);
                 Ok(ShellProcess {

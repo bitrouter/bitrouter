@@ -15,8 +15,12 @@
 //! - A failure message ends with the reason the file operation failed.
 //! - The applied-change delta and the symlink option are gone.
 //! - A move onto its own source path keeps the file, where Codex deleted it:
-//!   paths are compared with `.`, `..` and repeated slashes resolved, and
-//!   the sandbox reports a destination that is a link to the source.
+//!   the destination is the source when it is the same path once `.` and
+//!   repeated slashes are removed, or when the sandbox reports, after the
+//!   destination is written, that both are the same file, as for a link to
+//!   the source or a path through `..` that leads back to it.
+//! - Locating the chunks of a patch's updates spends one budget of line
+//!   comparisons, and runs on a blocking thread (see [`MatchBudget`]).
 
 mod file_update;
 mod parser;
@@ -31,7 +35,8 @@ use async_trait::async_trait;
 use super::driver::{Result, SandboxError};
 use super::edit::resolve;
 use super::exec::{EDIT_FILE_LIMIT, FileRead, Sandbox};
-use parser::Hunk;
+use parser::{Hunk, UpdateFileChunk};
+use seek_sequence::MatchBudget;
 
 /// The file operations a patch needs.
 #[async_trait]
@@ -103,7 +108,7 @@ pub async fn apply_patch(files: &impl PatchFiles, cwd: &str, patch: &str) -> Res
         Ok(hunks) => hunks,
         Err(error) => return Ok(PatchOutcome::failure(&error.to_string())),
     };
-    match apply_hunks(files, cwd, &hunks).await {
+    match apply_hunks(files, cwd, hunks).await {
         Ok(affected) => Ok(PatchOutcome {
             exit_code: 0,
             stdout: affected.summary(),
@@ -153,52 +158,42 @@ impl AffectedPaths {
 async fn apply_hunks(
     files: &impl PatchFiles,
     cwd: &str,
-    hunks: &[Hunk],
+    hunks: Vec<Hunk>,
 ) -> std::result::Result<AffectedPaths, Failure> {
     if hunks.is_empty() {
         return Err(Failure::Rejected("No files were modified.".to_owned()));
     }
 
     let mut affected = AffectedPaths::default();
+    let mut budget = MatchBudget::new();
     for hunk in hunks {
         match hunk {
             Hunk::Add { path, contents } => {
-                write(files, &resolve(cwd, path), contents.clone()).await?;
-                affected.added.push(path.clone());
+                write(files, &resolve(cwd, &path), contents).await?;
+                affected.added.push(path);
             }
             Hunk::Delete { path } => {
-                let target = resolve(cwd, path);
+                let target = resolve(cwd, &path);
                 remove(files, &target, format!("Failed to delete file {target}")).await?;
-                affected.deleted.push(path.clone());
+                affected.deleted.push(path);
             }
             Hunk::Update {
                 path,
                 move_path,
                 chunks,
             } => {
-                let source = resolve(cwd, path);
+                let source = resolve(cwd, &path);
                 let original = read_text(files, &source).await?;
-                let new_contents = file_update::derive_new_contents(&original, &source, chunks)
-                    .map_err(Failure::Rejected)?;
+                let new_contents = update(original, &source, chunks, &mut budget).await?;
                 match move_path {
                     Some(destination) => {
-                        let target = resolve(cwd, destination);
-                        if same_file(files, &source, &target).await? {
-                            write(files, &source, new_contents).await?;
-                        } else {
-                            write(files, &target, new_contents).await?;
-                            remove(
-                                files,
-                                &source,
-                                format!("Failed to remove original {source}"),
-                            )
-                            .await?;
-                        }
-                        affected.modified.push(destination.clone());
+                        let target = resolve(cwd, &destination);
+                        move_file(files, &source, &target, new_contents).await?;
+                        affected.modified.push(destination);
                     }
                     None => {
                         write(files, &source, new_contents).await?;
-                        affected.modified.push(path.clone());
+                        affected.modified.push(path);
                     }
                 }
             }
@@ -207,34 +202,59 @@ async fn apply_hunks(
     Ok(affected)
 }
 
-/// Whether the absolute paths `source` and `target` name the same file:
-/// the same path once `.`, `..` and repeated slashes are resolved, or, as
-/// the sandbox reports, a link to it.
-async fn same_file(
+/// The text of the file at `path` after applying `chunks` to its `original`
+/// text, which spends `budget`. Matching can take up to the budget's worth
+/// of CPU time, so it runs on a blocking thread rather than an async worker.
+async fn update(
+    original: String,
+    path: &str,
+    chunks: Vec<UpdateFileChunk>,
+    budget: &mut MatchBudget,
+) -> std::result::Result<String, Failure> {
+    let owned_path = path.to_owned();
+    let mut left = *budget;
+    let (updated, left) = tokio::task::spawn_blocking(move || {
+        let updated = file_update::derive_new_contents(&original, &owned_path, &chunks, &mut left);
+        (updated, left)
+    })
+    .await
+    .map_err(|error| Failure::Sandbox(SandboxError::Io(error.into())))?;
+    *budget = left;
+    updated.map_err(Failure::Rejected)
+}
+
+/// Write the updated `contents` of `source` to `target` and remove `source`,
+/// unless `target` turns out to be `source` itself: the same path once `.`
+/// and repeated slashes are removed, or, as the sandbox reports once
+/// `target` is written, the same file, as for a link to `source` or a path
+/// through `..` that leads back to it.
+async fn move_file(
     files: &impl PatchFiles,
     source: &str,
     target: &str,
-) -> std::result::Result<bool, Failure> {
+    contents: String,
+) -> std::result::Result<(), Failure> {
     if normalize(source) == normalize(target) {
-        return Ok(true);
+        return write(files, source, contents).await;
     }
-    files.same_file(source, target).await.map_err(|error| {
+    write(files, target, contents).await?;
+    let same = files.same_file(source, target).await.map_err(|error| {
         sandbox_failure(format!("Failed to compare {target} with {source}"), error)
-    })
+    })?;
+    if same {
+        return Ok(());
+    }
+    remove(files, source, format!("Failed to remove original {source}")).await
 }
 
-/// The absolute `path` with `.`, `..` and repeated slashes resolved.
+/// The absolute `path` without `.` components and repeated slashes. `..`
+/// stays: whether `dir/..` is the directory holding `dir` depends on
+/// whether `dir` is a symbolic link.
 fn normalize(path: &str) -> String {
-    let mut parts: Vec<&str> = Vec::new();
-    for part in path.split('/') {
-        match part {
-            "" | "." => {}
-            ".." => {
-                parts.pop();
-            }
-            part => parts.push(part),
-        }
-    }
+    let parts: Vec<&str> = path
+        .split('/')
+        .filter(|part| !matches!(*part, "" | "."))
+        .collect();
     format!("/{}", parts.join("/"))
 }
 

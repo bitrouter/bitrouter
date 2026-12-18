@@ -33,7 +33,7 @@ use tokio_util::sync::CancellationToken;
 use super::audit::Audit;
 use super::docker::DockerDriver;
 use super::driver::{Dormancy, SandboxDriver, SandboxError, SandboxHandle};
-use super::exec::{ExecRequest, ExecStatus, Sandbox};
+use super::exec::{ExecRequest, ExecStatus, Sandbox, later};
 use crate::config::server_tools::sandbox::{SandboxDriverSettings, SandboxSettings};
 use crate::continuation::ContinuationKeySource;
 use crate::gateway::caller::CallerContext;
@@ -1012,6 +1012,7 @@ async fn prepare(sandbox: &Sandbox, protocol: ClientProtocol) {
         command: &command,
         cwd: "/",
         timeout: PREPARE_TIMEOUT,
+        deadline: later(tokio::time::Instant::now(), PREPARE_TIMEOUT),
         output_cap: 1000,
     };
     match sandbox

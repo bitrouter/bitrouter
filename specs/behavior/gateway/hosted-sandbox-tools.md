@@ -466,9 +466,15 @@ create it must provide it, or its commands fail to enter it. The command
 reaches the sandbox on the wrapper's stdin and is written to a script file
 under `/tmp/.bitrouter/run`, removed when the command ends, so its length is
 not bound by the kernel's limit on one argument (128 KiB on Linux) and its
-text is never interpolated into a script. The shell, `bash` when the image
-has it and `sh` otherwise, runs that file, so `$0` and bash's error messages
-name the file where OpenAI's `bash -c` says `bash`. Stdin is `/dev/null`,
+text is never interpolated into a script. The wrapper also receives the
+command's length in bytes and runs the command only when that many bytes
+arrived. Stopping the driver's client mid-transfer, as for an abandoned
+call, closes the wrapper's stdin early while the wrapper runs on, which
+would otherwise run the command as far as it arrived; a command cut short
+runs nothing, its script file is removed, and the call fails with a sandbox
+error. The shell, `bash` when the image has it and `sh` otherwise, runs
+that file, so `$0` and bash's error messages name the file where OpenAI's
+`bash -c` says `bash`. Stdin is `/dev/null`,
 and each stream goes to a file under `/tmp/.bitrouter/out`, named after the
 upstream call id, with the command index for the commands of a `shell` call
 (`<call id>-<index>`). The gateway enforces the timeout by killing the group
@@ -494,17 +500,27 @@ captured, its jobs are killed, and the next command starts a new shell in the
 call's working directory. Only a shell that disappears without a status, as
 when its process group is killed, fails the call. `restart` replaces the
 shell. A suspend keeps the session; an archive loses it, and the next call
-starts a new one.
+starts a new one. The command's script file is written as a file edit is
+(see Edits), so it exists only whole, and the line that sources it is one
+brace group, so a shell that reads part of the line before its input ends
+runs none of it. A call that stops waiting drops its session, which kills
+the shell with its jobs, so a command cut short never reaches a shell that
+lives on.
 
 **Concurrency.** Parallel tool calls in one upstream turn run concurrently.
 Within one `shell_call`, the commands run concurrently and each has its own
 outcome. At most `max_concurrent_commands` one-shot commands (default 8) run
-at once in one container, across all its calls; the others wait for a slot
-and all of them run. A command's timeout starts when it starts. The loop's
-limit for the whole call still applies (see Timeouts), so a call with more
-long commands than slots can run out of time. `apply_patch` and
-`text_editor` calls run in item order relative to the shell calls around
-them.
+at once in one container, across all its calls; the others wait for a slot.
+A command's timeout starts when it starts. A call's commands stop 30 seconds
+before the loop's limit for the call (see Timeouts), so a call with more
+long commands than slots still reports every command: one still waiting for
+a slot does not start and reports a timeout with no stdout and the stderr
+`[never started: the call ran out of time waiting for a command slot]`, and
+one still running is killed and reports a timeout with its partial output.
+A `bash` command still waiting then for the container's session, which
+another call holds, reports a timeout with `[never started: the call ran
+out of time waiting for the bash session]`. `apply_patch` and `text_editor`
+calls run in item order relative to the shell calls around them.
 
 **Timeouts.** A null `timeout_ms` uses `command_timeout_secs` (default 120 s).
 A model-supplied `timeout_ms` is capped by a configured maximum, as OpenAI's
@@ -515,10 +531,13 @@ OpenAI defines `timeout_ms` only as an optional timeout in milliseconds, and
 the guide's example executors apply their default only when the value is
 missing, so zero is not a request for the default; taken literally it would
 kill every command before it starts. A `bash` command uses the default. The
-loop gives a sandbox call the maximum plus 60 seconds, to kill a timed-out
-command and read its output; past that limit the call is abandoned. Once a
-round of sandbox calls has run, no round of any router tool starts after 30
-minutes from the start of the request (see [Tool loop](#tool-loop) item 7).
+loop gives a sandbox call the maximum plus 60 seconds: room to wait for a
+command slot or the session, and to kill a timed-out command and read its
+output. The call's commands stop 30 seconds before that limit (see
+Concurrency), so only a sandbox that stops answering keeps a call past it;
+past it the call is abandoned. Once a round of sandbox calls has run, no
+round of any router tool starts after 30 minutes from the start of the
+request (see [Tool loop](#tool-loop) item 7).
 On expiry, the command is killed and its outcome is `{"type":"timeout"}`,
 with the output captured so far. `bash_code_execution` has no timeout
 outcome, so a timed-out call reports `return_code` 124, the partial output
@@ -570,6 +589,15 @@ ten lines it occurs on and how many more (`Multiple occurrences of old_str in
 lines 1, 2, …, 10 and 3990 more.`); the lines are counted in one pass over
 the file, however many occurrences it has.
 
+A write sends the new contents and their length in bytes to a script that
+stores them in a temporary file under `/tmp/.bitrouter/run` and copies them
+over the file, creating its directory, only when that many bytes arrived;
+the temporary file is removed either way. So a write cut short, as for an
+abandoned call, leaves the file as it was, never empty or partly written,
+and fails with a sandbox error. Copying keeps an existing file's inode,
+mode, owner and links, and writes through a symbolic link to where it
+points.
+
 A `view` keeps at most `output_cap` characters of its content. Anthropic's
 reference editor, whose text the editor follows, keeps the start of a long
 view, and so does the gateway: whole lines from the first one shown, or only
@@ -595,17 +623,41 @@ heredoc; relative paths resolve against the working directory; hunks apply
 in order and keep each file's line endings; the first failing hunk stops the
 patch with exit 1 and its message on stderr, and earlier hunks stay applied;
 success is exit 0 with Codex's summary (`Success. Updated the following
-files:`, then `A`, `M` and `D` lines). Two differences: the `*** Environment
-ID:` preamble, which selects among several execution environments, is
-refused, and a move onto its own path keeps the file instead of deleting it.
-The destination counts as the source's own path when it is the same path
-once `.`, `..` and repeated slashes are resolved, so `./a.txt` and
-`sub/../a.txt` name `a.txt`, or when the sandbox's `test -ef` reports the
-same file, as for a symbolic link to the source. `..` is resolved
-lexically: when `dir` is a symbolic link, `dir/../a.txt` still counts as
-`a.txt`, and the file is updated in place. A hard link to the source also
-counts as the source, so both names stay, where Codex removed the source. A
-shell without `-ef` reports no link, and the move behaves as in Codex.
+files:`, then `A`, `M` and `D` lines). Three differences: the `***
+Environment ID:` preamble, which selects among several execution
+environments, is refused; a move onto its own path keeps the file instead
+of deleting it; and the search for a patch's lines is bounded.
+
+A move whose destination is the source's own path once `.` and repeated
+slashes are removed, such as `./a.txt` for `a.txt`, updates the source in
+place. Otherwise the gateway writes the destination, then removes the
+source unless the sandbox's `test -ef` reports that both are the same
+file: a symbolic or hard link to the source, or a path through `..` that
+leads back to it, such as `sub/../a.txt`. `..` is resolved as the file
+system resolves it: when `dir` is a symbolic link, `dir/../a.txt` lies in
+the parent of the directory `dir` points to, so the file moves there. A hard
+link to the source keeps both names, where Codex removed the source. When
+the sandbox's shell cannot answer (its `test` has no `-ef`), the patch
+fails after writing the destination and the source stays, so a move never
+deletes the file it wrote.
+
+Codex's matcher tries every position of a file in four passes, comparing
+each line of the chunk until one differs, and the last pass allocates for
+every comparison. A file of 80,000 equal lines and a chunk that repeats
+8,000 of them before a line the file lacks took over four minutes in a
+debug build. The gateway keys each line once per pass, compares hashes of
+the keys and checks a window whose hashes all match against the keys
+themselves, so each pass finds what Codex's finds. One patch may make 100
+million line comparisons in all, about 0.6 seconds in a debug build; a hunk
+whose search would make more fails like one whose lines are not found, with
+`Failed to find expected lines in PATH: the search gave up after 100000000
+line comparisons; use fewer or more distinctive context lines`. A chunk that
+the last pass finds after the first three scanned a whole 10 MiB file of
+five-byte lines needs about 6 million. With the work that grows with the
+file, such as splitting it into lines and keying them, the worst case for
+a 10 MiB file ends within 3 seconds in a debug build. The search runs on a
+blocking thread, so it never holds up the gateway's other requests.
+
 Codex's crate is not on crates.io, and a Git dependency would pull in its
 exec server and tree-sitter, which the gateway does not need. The gateway
 installs no `apply_patch` or `str_replace_based_edit_tool` command in the
@@ -1020,7 +1072,7 @@ which can contain secrets, and never the outputs.
 
 | Field | Value |
 | --- | --- |
-| `started_at` | When the call asked for the operation, in RFC 3339 with milliseconds; a `shell` command may then wait for a command slot |
+| `started_at` | When the call asked for the operation, in RFC 3339 with milliseconds; a `shell` command may then wait for a command slot, and one that gets none before its call's deadline ends as a `timeout` without running |
 | `request_id`, `container_id`, `call_id` | The gateway request id, the container id and the upstream call id |
 | `kind`, `index` | As in the span event; `index` only for `shell` |
 | `command` | The whole command line of a `shell` or `bash` command |
@@ -1131,17 +1183,26 @@ against a fake Responses server):
   the command ran once, streamed and as JSON. Timeouts are covered where
   they arise: lifecycle operations of a driver that never returns time out
   under the fake driver (see Lifecycle), a unit test checks the dialect
-  shape of the failed result a call past the loop's limit gets, and the
-  Docker tests below time out real commands. Unit tests also cover output
-  caps, a capped file `view`, the bounded driver read, the `str_replace`
-  line listing, a zero `timeout_ms` and patch moves onto aliases of the
-  source. Docker integration tests cover process groups, detached
-  processes, command timeouts, output spill with the stream sizes the audit
-  trail records, persistent sessions and commands that end them, commands
-  past the argument length limit, output past the driver's read bounds,
-  capped file and directory views, patch moves onto links, file access,
-  suspend and archive. They are ignored in ordinary test runs; the gateway
-  CI job runs them against `debian:bookworm-slim`.
+  shape of the failed result a call past the loop's limit gets, fake-driver
+  tests on a paused clock run 32 commands of 25 seconds through 8 slots and
+  two `bash` calls against one session past a call's deadline and check
+  every outcome, and the Docker tests below time out real commands.
+  Rendering and history property tests include commands that never
+  started. Unit tests also cover output caps, a capped file `view`, the
+  bounded driver read, the `str_replace` line listing, a zero `timeout_ms`,
+  patch moves onto aliases of the source, the patch search's passes and
+  budget, and a search past the budget, which fails within seconds while
+  the runtime's only worker keeps serving other tasks. Docker integration
+  tests cover process groups, detached processes, command timeouts, output
+  spill with the stream sizes the audit trail records, persistent sessions
+  and commands that end them, commands past the argument length limit,
+  output past the driver's read bounds, capped file and directory views,
+  patch moves onto links and through a linked directory, file access, input
+  cut short (a driver that delivers part of stdin, and calls abandoned at
+  many points of their transfer: files end whole or as they were, commands
+  run whole or not at all), suspend and archive. They are ignored in
+  ordinary test runs; the gateway CI job runs them against
+  `debian:bookworm-slim`.
 - Audit: unit tests check that the recorder appends one line per operation
   with its whole command, patch or editor input, outcome and sizes, that a
   line it cannot write is dropped while recording goes on, and that span

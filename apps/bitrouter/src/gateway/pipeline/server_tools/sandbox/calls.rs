@@ -11,11 +11,12 @@
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
+use tokio::time::Instant;
 
 use super::audit::{CallAudit, Operation};
 use super::driver::SandboxError;
 use super::edit::{self, EditCommand, EditError, resolve};
-use super::exec::{ExecOutcome, ExecRequest, Sandbox};
+use super::exec::{ExecOutcome, ExecRequest, Sandbox, later};
 use super::patch::apply_patch;
 use super::results;
 use super::toolset::{APPLY_PATCH_TOOL, BASH_TOOL, EDITOR_TOOL, SHELL_TOOL, openai_type};
@@ -287,7 +288,8 @@ impl SandboxCall {
 
     /// Run the call in `sandbox`, where relative paths and new shells start
     /// in `cwd`. Output files are named after `call_id`, with the command
-    /// index for `shell` commands. Each operation the call runs in the
+    /// index for `shell` commands. Its commands stop at `deadline` (see
+    /// [`CallLimits::deadline`]). Each operation the call runs in the
     /// sandbox is recorded in `audit`.
     pub(super) async fn run(
         &self,
@@ -295,11 +297,13 @@ impl SandboxCall {
         call_id: &str,
         cwd: &str,
         limits: &CallLimits,
+        deadline: Instant,
         audit: &CallAudit<'_>,
     ) -> Result<ToolExecution, SandboxError> {
         match self {
             Self::Shell { action, native } => {
-                let outcomes = run_commands(sandbox, call_id, cwd, action, limits, audit).await?;
+                let outcomes =
+                    run_commands(sandbox, call_id, cwd, action, limits, deadline, audit).await?;
                 Ok(if *native {
                     results::native_shell(&outcomes, action.max_output_length)
                 } else {
@@ -323,6 +327,7 @@ impl SandboxCall {
                     command,
                     cwd,
                     timeout: limits.default_timeout,
+                    deadline,
                     output_cap: limits.output_cap,
                 };
                 let running = audit.start(Operation::Bash(command));
@@ -361,13 +366,16 @@ fn parse_json<T: serde::de::DeserializeOwned>(arguments: &str) -> Result<T, Stri
 }
 
 /// Run the commands of a `shell` call concurrently, each with its own
-/// outcome and its own audit record.
+/// outcome and its own audit record. A command without a command slot by
+/// `deadline` does not start and one still running then is killed, so the
+/// call reports every outcome before the loop's limit for it.
 async fn run_commands(
     sandbox: &Sandbox,
     call_id: &str,
     cwd: &str,
     action: &ShellAction,
     limits: &CallLimits,
+    deadline: Instant,
     audit: &CallAudit<'_>,
 ) -> Result<Vec<ExecOutcome>, SandboxError> {
     let timeout = limits.shell_timeout(action.timeout_ms);
@@ -384,6 +392,7 @@ async fn run_commands(
             command,
             cwd,
             timeout,
+            deadline,
             output_cap,
         })
         .collect();
@@ -401,6 +410,14 @@ async fn run_commands(
         });
     futures::future::join_all(runs).await.into_iter().collect()
 }
+
+/// How much longer than the longest command timeout the loop lets a call
+/// take: room to wait for a command slot or the persistent session, and to
+/// kill a timed-out command and read its output.
+const CALL_TIMEOUT_MARGIN: Duration = Duration::from_secs(60);
+/// How long before the loop's limit for a call its commands stop: room to
+/// kill the commands still running and read their output.
+const WIND_DOWN: Duration = Duration::from_secs(30);
 
 /// The configured command limits.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -420,6 +437,20 @@ impl CallLimits {
             max_timeout: Duration::from_secs(settings.command_timeout_max_secs),
             output_cap: usize::try_from(settings.output_cap).unwrap_or(usize::MAX),
         }
+    }
+
+    /// The loop's limit for one call: the longest command timeout and
+    /// [`CALL_TIMEOUT_MARGIN`].
+    pub(super) fn call_timeout(&self) -> Duration {
+        self.max_timeout.saturating_add(CALL_TIMEOUT_MARGIN)
+    }
+
+    /// When the commands of a call that started at `start` stop:
+    /// [`WIND_DOWN`] before the loop's limit for the call. A command still
+    /// waiting for a command slot or the session then does not start, and
+    /// one still running is killed.
+    pub(super) fn deadline(&self, start: Instant) -> Instant {
+        later(start, self.call_timeout().saturating_sub(WIND_DOWN))
     }
 
     /// A `shell` command's timeout: the call's `timeout_ms` capped by the
