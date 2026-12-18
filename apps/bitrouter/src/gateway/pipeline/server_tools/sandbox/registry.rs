@@ -30,6 +30,7 @@ use sea_orm::{
 use tokio::sync::{Mutex, OwnedMutexGuard};
 use tokio_util::sync::CancellationToken;
 
+use super::audit::Audit;
 use super::docker::DockerDriver;
 use super::driver::{Dormancy, SandboxDriver, SandboxError, SandboxHandle};
 use super::exec::{ExecRequest, ExecStatus, Sandbox};
@@ -951,24 +952,31 @@ impl Reaper {
     }
 }
 
-/// The registry and its reaper, owned by the assembled application.
+/// The registry, its reaper and the audit trail of sandbox operations,
+/// owned by the assembled application.
 pub struct SandboxRuntime {
     registry: Arc<ContainerRegistry>,
     reaper: Reaper,
+    audit: Audit,
 }
 
 impl SandboxRuntime {
     /// Build the registry and start its reaper, which first puts to rest
     /// the containers a previous process left running. Neither waits for
-    /// the sandbox driver.
+    /// the sandbox driver. Calls audit their operations in `audit`.
     pub(crate) fn start(
         db: DatabaseConnection,
         keys: ContinuationKeySource,
         settings: &SandboxSettings,
+        audit: Audit,
     ) -> Self {
         let registry = Arc::new(ContainerRegistry::from_settings(db, keys, settings));
         let reaper = registry.spawn_reaper();
-        Self { registry, reaper }
+        Self {
+            registry,
+            reaper,
+            audit,
+        }
     }
 
     /// The container registry.
@@ -976,9 +984,16 @@ impl SandboxRuntime {
         &self.registry
     }
 
-    /// Stop the reaper.
+    /// The audit trail of sandbox operations.
+    pub fn audit(&self) -> &Audit {
+        &self.audit
+    }
+
+    /// Stop the reaper, then wait until the audit trail has written every
+    /// operation so far.
     pub async fn stop(&self) {
         self.reaper.stop().await;
+        self.audit.flush().await;
     }
 }
 
@@ -999,7 +1014,11 @@ async fn prepare(sandbox: &Sandbox, protocol: ClientProtocol) {
         timeout: PREPARE_TIMEOUT,
         output_cap: 1000,
     };
-    match sandbox.exec(&request).await {
+    match sandbox
+        .exec(&request)
+        .await
+        .map(|executed| executed.outcome)
+    {
         Ok(outcome) if outcome.status == ExecStatus::Exited(0) => {}
         Ok(outcome) => tracing::warn!(
             directory,

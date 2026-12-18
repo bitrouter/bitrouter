@@ -126,7 +126,11 @@ fn dialects() -> anyhow::Result<SandboxToolset> {
         keys()?,
         &settings,
     );
-    Ok(SandboxToolset::new(Arc::new(registry), &settings))
+    Ok(SandboxToolset::new(
+        Arc::new(registry),
+        &settings,
+        Audit::default(),
+    ))
 }
 
 fn client_function(name: &str) -> Tool {
@@ -584,7 +588,7 @@ async fn executing() -> anyhow::Result<(SandboxToolset, Arc<FakeDriver>, Databas
     let driver = Arc::new(FakeDriver::default());
     let registry = ContainerRegistry::new(db.clone(), driver.clone(), "fake", keys()?, &settings);
     Ok((
-        SandboxToolset::new(Arc::new(registry), &settings),
+        SandboxToolset::new(Arc::new(registry), &settings, Audit::default()),
         driver,
         db,
     ))
@@ -1199,13 +1203,14 @@ async fn replayed_responses_items_reach_each_target_in_its_dialect() -> TestResu
     Ok(())
 }
 
-/// A toolset over `driver` and an in-memory registry database.
-async fn executing_over(driver: Arc<FakeDriver>) -> anyhow::Result<SandboxToolset> {
+/// A toolset over `driver` and an in-memory registry database, auditing in
+/// `audit`.
+async fn executing_over(driver: Arc<FakeDriver>, audit: Audit) -> anyhow::Result<SandboxToolset> {
     let db = crate::db::connect("sqlite::memory:").await?;
     crate::db::run_migrations(&db).await?;
     let settings = settings()?;
     let registry = ContainerRegistry::new(db, driver, "fake", keys()?, &settings);
-    Ok(SandboxToolset::new(Arc::new(registry), &settings))
+    Ok(SandboxToolset::new(Arc::new(registry), &settings, audit))
 }
 
 /// On several workers, a release could otherwise suspend the container while
@@ -1229,7 +1234,7 @@ async fn an_abandoned_command_is_killed_before_its_container_is_suspended() -> T
         ),
     ] {
         let driver = Arc::new(FakeDriver::with_commands(Commands::Stalled));
-        let toolset = executing_over(driver.clone()).await?;
+        let toolset = executing_over(driver.clone(), Audit::default()).await?;
         let ctx = ctx(plan(ClientProtocol::Messages))?;
         // The client disconnects while the command runs.
         let abandoned =
@@ -1263,7 +1268,7 @@ async fn a_call_runs_all_its_commands_but_only_some_at_once() -> TestResult {
     use super::super::fake::Commands;
 
     let driver = Arc::new(FakeDriver::with_commands(Commands::Quick));
-    let toolset = executing_over(driver.clone()).await?;
+    let toolset = executing_over(driver.clone(), Audit::default()).await?;
     let ctx = ctx(plan(ClientProtocol::Messages))?;
     let commands: Vec<String> = (0..12).map(|index| format!("echo {index}")).collect();
     let call = router_call(
@@ -1280,6 +1285,107 @@ async fn a_call_runs_all_its_commands_but_only_some_at_once() -> TestResult {
         "{detail}"
     );
     assert_eq!(driver.most_running(), 8);
+    Ok(())
+}
+
+/// The JSON lines `audit` recorded at `path`, in order of their command
+/// index.
+async fn recorded(audit: &Audit, path: &std::path::Path) -> anyhow::Result<Vec<Value>> {
+    audit.flush().await;
+    let mut lines = std::fs::read_to_string(path)?
+        .lines()
+        .map(serde_json::from_str)
+        .collect::<std::result::Result<Vec<Value>, _>>()?;
+    lines.sort_by_key(|line| line["index"].as_u64());
+    Ok(lines)
+}
+
+#[tokio::test]
+async fn each_command_a_call_runs_reaches_the_audit_recorder() -> TestResult {
+    use super::super::audit::CommandRecorder;
+    use super::super::fake::Commands;
+
+    let directory = tempfile::tempdir()?;
+    let path = directory.path().join("sandbox.jsonl");
+    let audit = Audit::new(None, Some(CommandRecorder::new(&path)?));
+    let toolset = executing_over(
+        Arc::new(FakeDriver::with_commands(Commands::Quick)),
+        audit.clone(),
+    )
+    .await?;
+    let plan = plan(ClientProtocol::Responses);
+    let container_id = plan
+        .as_ref()
+        .map(|plan| plan.container_id.clone())
+        .unwrap_or_default();
+    let call = router_call(
+        "call_1",
+        "shell",
+        json!({"commands": ["echo one", "echo two"], "timeout_ms": null, "max_output_length": null}),
+        ProviderMetadata::new(),
+    );
+    toolset.execute(&call, &ctx(plan)?).await?;
+    let summary: Vec<Value> = recorded(&audit, &path)
+        .await?
+        .into_iter()
+        .map(|line| {
+            json!([
+                line["request_id"],
+                line["container_id"],
+                line["call_id"],
+                line["kind"],
+                line["index"],
+                line["command"],
+                line["cwd"],
+                line["outcome"]
+            ])
+        })
+        .collect();
+    let line = |index: usize, command: &str| {
+        json!(["test-request", container_id, "call_1", "shell", index, command, "/mnt/data",
+            {"type": "exit", "exit_code": 0}])
+    };
+    assert_eq!(summary, [line(0, "echo one"), line(1, "echo two")]);
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_command_whose_call_is_abandoned_is_recorded_as_abandoned() -> TestResult {
+    use super::super::audit::CommandRecorder;
+    use super::super::fake::Commands;
+
+    let directory = tempfile::tempdir()?;
+    let path = directory.path().join("sandbox.jsonl");
+    let audit = Audit::new(None, Some(CommandRecorder::new(&path)?));
+    let toolset = executing_over(
+        Arc::new(FakeDriver::with_commands(Commands::Stalled)),
+        audit.clone(),
+    )
+    .await?;
+    let call = router_call(
+        "call_1",
+        "bash",
+        json!({"command": "sleep 600"}),
+        ProviderMetadata::new(),
+    );
+    let ctx = ctx(plan(ClientProtocol::Messages))?;
+    // The client disconnects while the command runs.
+    let abandoned = tokio::time::timeout(Duration::from_millis(300), toolset.execute(&call, &ctx))
+        .await
+        .is_err();
+    ensure!(abandoned, "the command finished");
+    let lines = recorded(&audit, &path).await?;
+    let [line] = lines.as_slice() else {
+        anyhow::bail!("expected one line, got {lines:?}");
+    };
+    assert_eq!(
+        (&line["kind"], &line["command"], &line["outcome"]),
+        (
+            &json!("bash"),
+            &json!("sleep 600"),
+            &json!({"type": "abandoned"})
+        )
+    );
     Ok(())
 }
 
@@ -1301,6 +1407,7 @@ async fn a_call_beyond_the_container_limit_fails_with_a_result_the_model_reads()
         ToolsetRegistry::new(vec![Arc::new(SandboxToolset::new(
             Arc::new(registry),
             &settings,
+            Audit::default(),
         ))]),
         ServerToolLoopConfig::default(),
         Arc::new(AllowAll),

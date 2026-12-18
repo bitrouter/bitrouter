@@ -660,9 +660,9 @@ supports it.
 `shell` declarations with `environment: {type: "local"}` and native
 `apply_patch` declarations, and emits `shell_call` and `apply_patch_call` items
 for them. It and `client_bash_editor` describe which native client tool shapes
-the selected model accepts; the proposed
+the selected model accepts; the
 [hosted sandbox tools](../../behavior/gateway/hosted-sandbox-tools.md#upstream-dialects)
-would read them to choose an upstream tool dialect. Neither grants tool
+read them to choose an upstream tool dialect. Neither grants tool
 capability or admits or refuses a request by itself. They apply to the
 first-party interfaces of OpenAI and Anthropic, per OpenAI's [GPT-5.1 developer notes](https://openai.com/index/gpt-5-1-for-developers/)
 and [apply_patch guide](https://developers.openai.com/api/docs/guides/tools-apply-patch)

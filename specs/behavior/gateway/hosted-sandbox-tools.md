@@ -186,10 +186,17 @@ instead of failing over to a different executor.
   ends, suspend the container, or archive it if the driver cannot suspend
   it. A container is therefore suspended between the calls of one request
   too, while the upstream model or the harness is working.
-- A call that is abandoned, for example because its client disconnected,
-  still ends its lease, and the commands it started are killed before the
-  container is suspended. A suspend would freeze them, and the next resume
-  would let them run on with no timeout.
+- A call is abandoned when the loop's limit for the call expires (see
+  [Timeouts](#execution-semantics)) or when the client of a streaming
+  request disconnects. An abandoned call still ends its lease, and the
+  commands it started are killed before the container is suspended. A
+  suspend would freeze them, and the next resume would let them run on
+  with no timeout.
+- A non-streaming request runs to completion even if its client
+  disconnects, as every non-streaming request does, so that its upstream
+  cost is settled. Its commands run on within their timeouts, and the loop
+  goes on with further model rounds and calls within its iteration cap and
+  budget. Its containers are suspended when it ends, as usual.
 - A call on a dormant container resumes it first. Concurrent calls share one
   resume. Resuming starts from the state the container is actually in, which
   can differ from its record: a host or Docker restart stops a suspended
@@ -223,8 +230,8 @@ resume, suspend, archive and destroy) hold it, so they never wait for
 another container. Every driver lifecycle operation has a timeout: 10
 minutes to create a container, which may pull its image, and 60 seconds for
 the others. Creating, resuming and releasing run to completion even when the
-call that started them is abandoned, so a disconnecting client cannot leave
-a record out of step with its container.
+call that started them is abandoned, so an abandoned call cannot leave a
+record out of step with its container.
 
 A sandbox call holds a lease on its container while it runs; concurrent calls
 share the lease count. The first call of a request with a minted id creates
@@ -344,12 +351,12 @@ paths alike:
    including the round about to start. A round of other router tools after
    sandbox work therefore keeps the sandbox's budget. Before, each round's
    own calls chose the budget, so after two minutes of sandbox commands a
-   round with only an MCP call ended the loop. The calls
-   of one turn run concurrently, and results keep call order. A toolset can
-   mark a call exclusive: it runs after every earlier call of the turn has
-   finished and before any later one starts, which keeps edits in order
-   relative to the commands around them. In a stream, a round's calls are
-   surfaced first and their results after it finishes.
+   round with only an MCP call ended the loop. The calls of one turn run
+   concurrently, and results keep call order. A toolset can mark a call
+   exclusive: it runs after every earlier call of the turn has finished and
+   before any later one starts, which keeps edits in order relative to the
+   commands around them. In a stream, a round's calls are surfaced first and
+   their results after it finishes.
 8. **Toolsets add response metadata.** When the loop finishes, each toolset
    may add provider-namespaced response metadata, such as the Messages
    `container`. The non-streaming loop merges it into the final result field
@@ -451,26 +458,27 @@ killed when the command finishes. Processes that detach (for example with
 `setsid`) survive until the container is archived or destroyed. When the group
 outlives the command, the kill waits 0.3 seconds, so a job the command started
 just before it exited can finish detaching; without the wait, no such job
-survived in testing. Both vendors
-behave this way (see [Evidence](#evidence)). The working directory matches the
-client protocol's vendor: `/mnt/data` for Responses and `/` for Messages. A
-new Responses container gets `/mnt/data` with `mkdir -p`; an image whose user
-may not create it must provide it, or its commands fail to enter it. The
-command reaches the sandbox on the wrapper's stdin and is written to a
-script file under `/tmp/.bitrouter/run`, removed when the command ends, so
-its length is not bound by the kernel's limit on one argument (128 KiB on
-Linux) and its text is never interpolated into a script. The shell, `bash`
-when the image has it and `sh` otherwise, runs that file, so `$0` and
-bash's error messages name the file where OpenAI's `bash -c` says `bash`.
-Stdin is `/dev/null`, and each stream goes to a file under
-`/tmp/.bitrouter/out`, named
-after the upstream call id, with the command index for the commands of a
-`shell` call (`<call id>-<index>`). The
-gateway enforces the timeout by killing the group from a second `exec`,
-because stopping the driver's client does not stop a command inside the
-sandbox. A client that disconnects mid-command gets the same kill, and so
-does the persistent shell of an abandoned `bash` call; the container is not
-suspended until those kills have finished.
+survived in testing. Both vendors behave this way (see
+[Evidence](#evidence)). The working directory matches the client protocol's
+vendor: `/mnt/data` for Responses and `/` for Messages. A new Responses
+container gets `/mnt/data` with `mkdir -p`; an image whose user may not
+create it must provide it, or its commands fail to enter it. The command
+reaches the sandbox on the wrapper's stdin and is written to a script file
+under `/tmp/.bitrouter/run`, removed when the command ends, so its length is
+not bound by the kernel's limit on one argument (128 KiB on Linux) and its
+text is never interpolated into a script. The shell, `bash` when the image
+has it and `sh` otherwise, runs that file, so `$0` and bash's error messages
+name the file where OpenAI's `bash -c` says `bash`. Stdin is `/dev/null`,
+and each stream goes to a file under `/tmp/.bitrouter/out`, named after the
+upstream call id, with the command index for the commands of a `shell` call
+(`<call id>-<index>`). The gateway enforces the timeout by killing the group
+from a second `exec`, because stopping the driver's client does not stop a
+command inside the sandbox. The command of an abandoned call (see
+[Lifecycle](#lifecycle)), such as one whose streaming client disconnected
+mid-command, gets the same kill, and so does the persistent shell of an
+abandoned `bash` call; the container is not suspended until those kills
+have finished. The client of a non-streaming request abandons nothing by
+disconnecting.
 
 **Persistent session.** For the Claude `bash` dialect, the driver keeps one
 long-lived shell per container. Each command is written to a script file and
@@ -505,18 +513,18 @@ of 0 is invalid input: the call fails before it runs, with a result the
 model reads, and the model can resend it with null or a positive value.
 OpenAI defines `timeout_ms` only as an optional timeout in milliseconds, and
 the guide's example executors apply their default only when the value is
-missing, so zero is not a request for the default; taken literally it
-would kill every command before it starts. A `bash` command
-uses the default. The loop gives a sandbox call the maximum plus 60 seconds,
-to kill a timed-out command and read its output. Once a round of sandbox
-calls has run, no round of any router tool starts after 30 minutes from the
-start of the request (see [Tool loop](#tool-loop) item 7). On expiry, the
-command is killed and its outcome is `{"type":"timeout"}`, with the output
-captured so far. `bash_code_execution` has no timeout outcome, so a timed-out
-call reports `return_code` 124, the partial output and a stderr note. A
-non-zero exit keeps its full output. When the upstream call carries
-`max_output_length`, the `shell_call_output` echoes it, as the shell guide
-requires.
+missing, so zero is not a request for the default; taken literally it would
+kill every command before it starts. A `bash` command uses the default. The
+loop gives a sandbox call the maximum plus 60 seconds, to kill a timed-out
+command and read its output; past that limit the call is abandoned. Once a
+round of sandbox calls has run, no round of any router tool starts after 30
+minutes from the start of the request (see [Tool loop](#tool-loop) item 7).
+On expiry, the command is killed and its outcome is `{"type":"timeout"}`,
+with the output captured so far. `bash_code_execution` has no timeout
+outcome, so a timed-out call reports `return_code` 124, the partial output
+and a stderr note. A non-zero exit keeps its full output. When the upstream
+call carries `max_output_length`, the `shell_call_output` echoes it, as the
+shell guide requires.
 
 **Output caps.** An upstream call that sets `max_output_length` uses it.
 Otherwise `output_cap` applies (default 30,000 characters per stream).
@@ -524,11 +532,11 @@ Over the cap, the gateway keeps the first half and the last half of the
 budget, like Codex's `HeadTailBuffer`, and replaces the middle with one marker
 line. The full output is written to `/tmp/.bitrouter/out/<name>.<stream>`
 inside the sandbox, with the name above, and the marker names the omitted
-size and that path, so
-the model can read the middle with `grep` or `sed`. The path is derived from
-the call id, so rendering stays reversible. The file lives as long as the
-container. Capture keeps at most 1 MiB in gateway memory per stream; the file
-receives everything. A text editor `view` keeps `output_cap` too (see Edits).
+size and that path, so the model can read the middle with `grep` or `sed`.
+The path is derived from the call id, so rendering stays reversible. The
+file lives as long as the container. Capture keeps at most 1 MiB in gateway
+memory per stream; the file receives everything. A text editor `view` keeps
+`output_cap` too (see Edits).
 
 **Output bounds.** Code in the sandbox can also write to the driver's own
 streams, for example to `/proc/$PPID/fd/1` from a command or to the
@@ -598,12 +606,11 @@ lexically: when `dir` is a symbolic link, `dir/../a.txt` still counts as
 `a.txt`, and the file is updated in place. A hard link to the source also
 counts as the source, so both names stay, where Codex removed the source. A
 shell without `-ef` reports no link, and the move behaves as in Codex.
-Codex's crate is not on
-crates.io, and a Git dependency would pull in its exec server and tree-sitter,
-which the gateway does not need. The gateway may also place `apply_patch` and
-`str_replace_based_edit_tool` helpers under `/tmp/.bitrouter/bin`, so a
-rendered heredoc command can be rerun by hand. Rendering does not depend on
-them.
+Codex's crate is not on crates.io, and a Git dependency would pull in its
+exec server and tree-sitter, which the gateway does not need. The gateway
+installs no `apply_patch` or `str_replace_based_edit_tool` command in the
+sandbox, so a rendered heredoc command runs there as typed only if the
+image provides one. Rendering does not depend on it.
 
 **No re-execution.** A command that started is never run again. If the
 upstream fails after an execution, the loop keeps its in-memory checkpoint. A
@@ -642,27 +649,26 @@ line (1-based) before their text. A `bash` restart reads
 The editor text follows Anthropic's reference editor. A file `view` reads
 ``Here's the result of running `cat -n` on PATH:`` and the shown lines, each
 as its line number right-aligned in six columns, a tab and the line; the
-marker line of a capped view follows them unnumbered. A
-directory `view` reads `Here's the files and directories up to 2 levels deep
-in PATH, excluding hidden items:` and the listing. `create` reads
-`File created successfully at: PATH`, or `overwritten` for an existing file.
-`str_replace` and `insert` read `The file PATH has been edited:` and the
-unified diff hunk. PATH is resolved against the working directory.
+marker line of a capped view follows them unnumbered. A directory `view`
+reads `Here's the files and directories up to 2 levels deep in PATH,
+excluding hidden items:` and the listing. `create` reads `File created
+successfully at: PATH`, or `overwritten` for an existing file. `str_replace`
+and `insert` read `The file PATH has been edited:` and the unified diff
+hunk. PATH is resolved against the working directory.
 
 A call the loop cannot run, because its input is invalid, its container is
 not found, a new container would exceed a limit, the sandbox fails, it times
-out or the approval policy denies it,
-still gets a well-formed result: for a native `shell_call` a
-`shell_call_output` with one command that exited 1 with the reason on stderr,
-for a native `apply_patch_call` a `failed` `apply_patch_call_output`, and for
-the other dialects an error result with the loop's error text, a denial's
-reason included. Only a Messages target receives an error result's status.
-Other targets receive the same text without it: Chat Completions and
-Responses would send the text alone, and GenerateContent cannot send an
-error result at all, so a failed call never excludes a target of its
-dialect. An editor input that does not parse
-is the hosted `invalid_tool_input` failure. An input that does not fit the
-call's schema fails before its container is created or resumed.
+out or the approval policy denies it, still gets a well-formed result: for a
+native `shell_call` a `shell_call_output` with one command that exited 1 with
+the reason on stderr, for a native `apply_patch_call` a `failed`
+`apply_patch_call_output`, and for the other dialects an error result with
+the loop's error text, a denial's reason included. Only a Messages target
+receives an error result's status. Other targets receive the same text
+without it: Chat Completions and Responses would send the text alone, and
+GenerateContent cannot send an error result at all, so a failed call never
+excludes a target of its dialect. An editor input that does not parse is the
+hosted `invalid_tool_input` failure. An input that does not fit the call's
+schema fails before its container is created or resumed.
 
 Each result also carries the structured outcome, which the loop never sends
 upstream, for rendering the call to the client.
@@ -825,14 +831,13 @@ can be mapped back:
   results: one assistant turn with every call in its original order, the
   sandbox's in the target's dialect and the client's unchanged, then one
   tool turn with the sandbox's results in call order and then the client's
-  results. The
-  client's calls sit before the rendered results, so they fall in the same
-  run as the rendered calls. A Messages client answers them in its next
-  user message, whose `tool_result` blocks join that tool turn: the upstream
-  receives one user message that answers every `tool_use` of the assistant
-  message, as Anthropic requires, followed by any other content of the
-  client's message. A Responses client's `function_call_output` items
-  follow in the run of tool items already.
+  results. The client's calls sit before the rendered results, so they fall
+  in the same run as the rendered calls. A Messages client answers them in
+  its next user message, whose `tool_result` blocks join that tool turn:
+  the upstream receives one user message that answers every `tool_use` of
+  the assistant message, as Anthropic requires, followed by any other
+  content of the client's message. A Responses client's
+  `function_call_output` items follow in the run of tool items already.
 - **Thinking and reasoning** blocks pass through untouched. A `store: false`
   Responses client must request `reasoning.encrypted_content`, as with
   OpenAI directly.
@@ -910,9 +915,10 @@ it, the driver kills its client at once and fails with a protocol error
 (see Output bounds). The caller of a kept-running script bounds what it
 reads. Process groups, timeouts, output capture, the persistent session and
 file access are POSIX shell scripts built on those primitives, so every
-driver shares them. The sandbox image needs `/bin/sh`, `setsid`, `head`,
-`tail`, `wc`, `cat`, `mkdir` and `dirname`, which Debian, Ubuntu and Alpine
-base images include. An image without `setsid` is refused when a command runs.
+driver shares them. The sandbox image needs `/bin/sh`, `setsid`, `cat`,
+`head`, `tail`, `wc`, `mkdir`, `dirname`, `rm`, `sleep`, `find` and `sort`,
+which Debian, Ubuntu and Alpine base images include. An image without
+`setsid` is refused when a command runs.
 
 A driver creates a sandbox under the handle the registry chose and recorded,
 and destroys one by handle, counting a missing sandbox as destroyed. Resume
@@ -949,10 +955,10 @@ The gateway is responsible only for what it adds as a router:
   that the owner did not configure.
 - Credentials. Sandbox provider credentials stay in the gateway and are never
   exposed inside the sandbox.
-- Audit. The gateway has no audit log today. Each executed command emits a
-  span event whose command text follows the existing content capture setting,
-  which is off by default. An opt-in JSONL recorder, like the routing decision
-  log, records full commands when the operator enables it.
+- Audit. Each operation the gateway runs in a container emits a span event
+  whose content follows the telemetry content capture setting, which is
+  off by default, and an opt-in JSONL recorder, like the routing decision
+  log, records full commands (see [Audit](#audit)).
 - Contract fidelity. When the client API exposes an environment property as a
   request field, the gateway must not claim to honor it unless the configured
   sandbox does (see [Network](#network)).
@@ -972,6 +978,60 @@ the setting. The owner can accept these requests anyway by setting
 `allow_network_mismatch: true`; the gateway then serves them on the open
 network. Allowlist policies stay refused (see [Refusals](#refusals)).
 
+### Audit
+
+An operation is one command of a `shell` call, a command or restart of the
+persistent `bash` session, a text editor command or an `apply_patch`. Each
+operation the gateway runs in a container emits one `tracing` event,
+`sandbox operation`, at `info` in the request's span. With an OpenTelemetry
+exporter it is a span event; it also reaches the gateway's log, and a log
+filter that hides `info` drops it from both. The operation of an abandoned
+call (see [Lifecycle](#lifecycle)) emits it too, in the span it started in.
+A call that runs nothing in a container, because its input is invalid or it
+gets no container, emits nothing.
+
+The event carries the `request_id`, `container_id` and `call_id`, the
+`kind` (`shell`, `bash`, `bash_restart`, `text_editor` or `apply_patch`), a
+`shell` command's `index` and the `outcome`: `exit` with its `exit_code`,
+`timeout`, `done`, `failed` with the editor's `error_code`, `error` with the
+sandbox failure's `error_kind` (`unavailable`, `refused`, `protocol` or
+`io`), or `abandoned`. It also carries `duration_ms`, `stdout_bytes`,
+`stderr_bytes` and `truncated`, as in the table below. Only when telemetry
+content capture is `full`, the setting that also exports prompts and
+responses (`plugins.bitrouter-telemetry.otel.content_capture: full`,
+`plugins.bitrouter-telemetry.telemetry.level: full` or
+`BITROUTER_TELEMETRY_CONTENT_CAPTURE=full`), does it carry content: the
+`command` of a `shell` or `bash` command, the `patch`, the editor command's
+name as `edit` and its `path`, and a sandbox failure's message as `error`,
+each cut to the content attribute limit (128 KiB unless
+`BITROUTER_TELEMETRY_CONTENT_ATTR_MAX_BYTES` sets it). Without an exporter,
+capture is off. The event never names the container's owner, not even by
+the owner's HMAC.
+
+When `BITROUTER_SANDBOX_COMMAND_JSONL` names a file at startup, the gateway
+appends one JSON line per operation to it, whatever the capture setting. A
+file it cannot open for appending fails startup. The file is created with
+its directory, readable only by its owner on Unix, and opened again for
+each line, so a rotated file is followed. A thread of its own writes the
+lines in order, so no request waits for the file. A line it cannot write is
+logged as a warning and dropped, and the call goes on. Shutdown waits up to
+5 seconds for the lines already recorded. The file holds whole commands,
+which can contain secrets, and never the outputs.
+
+| Field | Value |
+| --- | --- |
+| `started_at` | When the call asked for the operation, in RFC 3339 with milliseconds; a `shell` command may then wait for a command slot |
+| `request_id`, `container_id`, `call_id` | The gateway request id, the container id and the upstream call id |
+| `kind`, `index` | As in the span event; `index` only for `shell` |
+| `command` | The whole command line of a `shell` or `bash` command |
+| `patch` | The whole V4A patch, for a native `apply_patch_call` the one-operation patch the gateway runs |
+| `edit` | The whole editor input: `command`, `path` and the fields of that command |
+| `cwd` | The call's working directory |
+| `outcome` | `{"type":"exit","exit_code":N}`, `{"type":"timeout"}`, `{"type":"done"}`, `{"type":"failed","error_code":C}`, `{"type":"error","error_kind":K,"message":M}` or `{"type":"abandoned"}` |
+| `duration_ms` | Milliseconds from `started_at` until the operation ended |
+| `stdout_bytes`, `stderr_bytes` | A command's whole streams, as kept in the sandbox; a patch's output; an editor's text or failure message. Absent when the operation ended without output: a restart, an error or an abandoned call |
+| `truncated` | Whether the result the model reads leaves output out |
+
 ## Metering
 
 Token usage is summed across loop iterations, as the server tool loop already
@@ -990,7 +1050,7 @@ server_tools:
   sandbox:
     driver:
       kind: docker            # the only driver so far
-      image: bitrouter/sandbox:latest
+      image: debian:bookworm-slim
       cli: docker             # or podman
       run_args: [--network, none, --memory, 2g]   # the owner's docker run options
     responses_idle_ttl_secs: 1200
@@ -1064,17 +1124,32 @@ against a fake Responses server):
 - Rendering: property tests check that inverting a rendering returns the
   original, for every cell of the client × upstream matrix. Ingress tests cover
   every refusal.
-- Execution: the fake driver covers the loop, concurrency, timeouts, output
-  caps, a flooded session stdout, a capped file `view` and the
-  no-re-execution rule; unit tests cover the bounded driver read, the
-  `str_replace` line listing, a zero `timeout_ms` and patch moves onto
-  aliases of the source. Docker integration tests cover process
-  groups, detached processes, timeouts, output spill, persistent sessions
-  and commands that end them, commands past the argument length limit,
-  output past the driver's read bounds, capped file and directory views,
-  patch moves onto links, file access, suspend and archive. They are ignored
-  in ordinary test runs; the gateway CI job runs them against
-  `debian:bookworm-slim`.
+- Execution: the fake driver covers the loop, concurrency, a flooded
+  session stdout and the no-re-execution rule: a pipeline test runs a
+  sandbox command in one turn, fails the next turn's first candidate and
+  checks that the fallback candidate receives the recorded result while
+  the command ran once, streamed and as JSON. Timeouts are covered where
+  they arise: lifecycle operations of a driver that never returns time out
+  under the fake driver (see Lifecycle), a unit test checks the dialect
+  shape of the failed result a call past the loop's limit gets, and the
+  Docker tests below time out real commands. Unit tests also cover output
+  caps, a capped file `view`, the bounded driver read, the `str_replace`
+  line listing, a zero `timeout_ms` and patch moves onto aliases of the
+  source. Docker integration tests cover process groups, detached
+  processes, command timeouts, output spill with the stream sizes the audit
+  trail records, persistent sessions and commands that end them, commands
+  past the argument length limit, output past the driver's read bounds,
+  capped file and directory views, patch moves onto links, file access,
+  suspend and archive. They are ignored in ordinary test runs; the gateway
+  CI job runs them against `debian:bookworm-slim`.
+- Audit: unit tests check that the recorder appends one line per operation
+  with its whole command, patch or editor input, outcome and sizes, that a
+  line it cannot write is dropped while recording goes on, and that span
+  events carry no content by default and content cut to its limit under
+  `full` capture, in the span the operation started in. Fake-driver tests
+  check that each command of a `shell` call reaches the recorder through
+  the toolset, and that a command whose call is abandoned is recorded as
+  abandoned.
 - Lifecycle: the fake driver covers abandoned calls, releases and
   creations, the kill of abandoned commands before a suspend, driver calls
   that never return, background recovery, containers a previous process left

@@ -10,7 +10,8 @@
 //! replayable without storing which target served it.
 //!
 //! Each call leases the request's container while it runs (see
-//! [`super::registry`]) and returns its result in the dialect of the call
+//! [`super::registry`]), records each operation it runs there in the audit
+//! trail ([`super::audit`]) and returns its result in the dialect of the call
 //! (see [`super::results`]). The client sees each call as hosted items of
 //! its protocol ([`super::rendering`]): Messages blocks with the container in
 //! the response, or a Responses `shell_call` naming its container. Its
@@ -23,6 +24,7 @@ use std::time::Duration;
 use async_trait::async_trait;
 use serde_json::{Value, json};
 
+use super::audit::Audit;
 use super::calls::{CallKind, CallLimits, SandboxCall, ShellAction};
 use super::history;
 use super::registry::{ClientProtocol, ContainerRegistry, Lease, RegistryError, unix_now};
@@ -45,8 +47,9 @@ use bitrouter_ai::types::{
 /// How much longer than the longest command timeout a call may take: enough
 /// to kill a timed-out command and read its output.
 const CALL_TIMEOUT_MARGIN: Duration = Duration::from_secs(60);
-/// Wall-clock time after which the loop starts no further round of sandbox
-/// calls.
+/// Wall-clock time from the start of the request after which, once a round
+/// of sandbox calls has run, the loop starts no further round of any router
+/// tool.
 const ROUND_BUDGET: Duration = Duration::from_secs(30 * 60);
 
 pub(super) const SHELL_TOOL: &str = "shell";
@@ -412,15 +415,17 @@ fn clear_error_status(prompt: &mut Prompt) {
 pub struct SandboxToolset {
     registry: Arc<ContainerRegistry>,
     limits: CallLimits,
+    audit: Audit,
 }
 
 impl SandboxToolset {
     /// A toolset whose containers come from `registry`, with the command
-    /// limits of `settings`.
-    pub fn new(registry: Arc<ContainerRegistry>, settings: &SandboxSettings) -> Self {
+    /// limits of `settings`, auditing every operation in `audit`.
+    pub fn new(registry: Arc<ContainerRegistry>, settings: &SandboxSettings, audit: Audit) -> Self {
         Self {
             registry,
             limits: CallLimits::new(settings),
+            audit,
         }
     }
 
@@ -516,11 +521,14 @@ impl RouterToolset for SandboxToolset {
         }
         let lease = self.lease(&plan, ctx.caller()).await?;
         let cwd = plan.protocol.working_directory();
+        let audit = self
+            .audit
+            .call(ctx.request_id(), &plan.container_id, &call.id, cwd);
         // If this future is dropped mid-call, the call's commands are
         // dropped before the lease, so their kills are tracked by the time
         // the lease's release waits for them.
         let result = request
-            .run(lease.sandbox(), &call.id, cwd, &self.limits)
+            .run(lease.sandbox(), &call.id, cwd, &self.limits, &audit)
             .await;
         if let Err(error) = lease.release(unix_now()).await {
             tracing::warn!(%error, "failed to release a sandbox container lease");

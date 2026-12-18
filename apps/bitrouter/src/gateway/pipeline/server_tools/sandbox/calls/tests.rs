@@ -6,6 +6,7 @@ use async_trait::async_trait;
 use serde_json::json;
 
 use super::*;
+use crate::gateway::pipeline::server_tools::sandbox::audit::Audit;
 use crate::gateway::pipeline::server_tools::sandbox::driver::{
     Dormancy, Result as SandboxResult, SandboxDriver, SandboxHandle, ShellProcess, ShellRun,
 };
@@ -421,7 +422,9 @@ async fn a_file_view_keeps_the_output_cap() -> TestResult {
             json!({"command": "view", "path": "/big.txt"}),
         )
         .map_err(anyhow::Error::msg)?;
-        let execution = call.run(&sandbox, "call_1", "/", &limits).await?;
+        let trail = Audit::default();
+        let audit = trail.call("test-request", "container", "call_1", "/");
+        let execution = call.run(&sandbox, "call_1", "/", &limits, &audit).await?;
         let ToolResultOutput::Text { value: text } = &execution.output else {
             anyhow::bail!("not a text result: {:?}", execution.output);
         };

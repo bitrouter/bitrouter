@@ -10,7 +10,8 @@ use std::time::{Duration, Instant};
 
 use super::docker::DockerDriver;
 use super::driver::{Dormancy, SandboxDriver, SandboxError, SandboxHandle};
-use super::exec::{ExecOutcome, ExecRequest, ExecStatus, FileRead, ROOT, Sandbox};
+use super::exec::{ExecOutcome, ExecRequest, ExecStatus, Executed, FileRead, ROOT, Sandbox};
+use super::output::OutputSize;
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
@@ -44,11 +45,17 @@ impl Container {
     }
 
     async fn exec(&self, name: &str, command: &str) -> Result<ExecOutcome, SandboxError> {
-        self.sandbox.exec(&request(name, command)).await
+        self.sandbox
+            .exec(&request(name, command))
+            .await
+            .map(|executed| executed.outcome)
     }
 
     async fn session(&self, name: &str, command: &str) -> Result<ExecOutcome, SandboxError> {
-        self.sandbox.session_exec(&request(name, command)).await
+        self.sandbox
+            .session_exec(&request(name, command))
+            .await
+            .map(|executed| executed.outcome)
     }
 
     /// How many processes run exactly `command_line`.
@@ -97,7 +104,8 @@ async fn a_command_reports_its_streams_status_and_working_directory() -> TestRes
             cwd: "/tmp",
             ..request("call_1", "pwd; echo out; echo err >&2; exit 3")
         })
-        .await?;
+        .await?
+        .outcome;
     assert_eq!(outcome, exited(3, "/tmp\nout\n", "err\n"));
     Ok(())
 }
@@ -112,7 +120,8 @@ async fn a_missing_working_directory_fails_the_command() -> TestResult {
             cwd: "/no/such/dir",
             ..request("call_1", "echo never")
         })
-        .await?;
+        .await?
+        .outcome;
     assert!(matches!(outcome.status, ExecStatus::Exited(status) if status != 0));
     assert_eq!(outcome.stdout, "");
     assert!(outcome.stderr.contains("/no/such/dir"));
@@ -143,7 +152,8 @@ async fn a_timed_out_command_is_killed_and_keeps_its_partial_output() -> TestRes
             timeout: Duration::from_secs(1),
             ..request("call_1", "echo before; sleep 303; echo after")
         })
-        .await?;
+        .await?
+        .outcome;
     assert!(started.elapsed() < Duration::from_secs(10));
     assert_eq!(
         outcome,
@@ -161,7 +171,7 @@ async fn a_timed_out_command_is_killed_and_keeps_its_partial_output() -> TestRes
 #[ignore = "requires a Docker daemon"]
 async fn long_output_keeps_head_and_tail_and_spills_the_whole_stream() -> TestResult {
     let container = Container::start().await?;
-    let outcome = container
+    let Executed { outcome, size } = container
         .sandbox
         .exec(&ExecRequest {
             output_cap: 100,
@@ -191,6 +201,15 @@ async fn long_output_keeps_head_and_tail_and_spills_the_whole_stream() -> TestRe
         outcome
             .stdout
             .contains(&format!("{} bytes omitted", sizes[0].parse::<u64>()? - 100))
+    );
+    // The audit trail records the whole stream's size and the cut.
+    assert_eq!(
+        size,
+        OutputSize {
+            stdout_bytes: sizes[0].parse()?,
+            stderr_bytes: 0,
+            truncated: true,
+        }
     );
     Ok(())
 }
@@ -231,7 +250,8 @@ async fn a_session_timeout_kills_the_shell_and_the_next_command_starts_fresh() -
             timeout: Duration::from_secs(1),
             ..request("call_2", "echo before; sleep 306")
         })
-        .await?;
+        .await?
+        .outcome;
     assert_eq!(outcome.status, ExecStatus::TimedOut);
     assert_eq!(outcome.stdout, "before\n");
     assert_eq!(container.count("sleep 305").await?, 0);
@@ -533,7 +553,11 @@ impl Hosted {
             &settings,
         ));
         Ok(Self {
-            toolset: super::toolset::SandboxToolset::new(registry.clone(), &settings),
+            toolset: super::toolset::SandboxToolset::new(
+                registry.clone(),
+                &settings,
+                super::audit::Audit::default(),
+            ),
             registry,
             settings,
             db,
@@ -1034,6 +1058,7 @@ fn emulating(
             ToolsetRegistry::new(vec![Arc::new(super::toolset::SandboxToolset::new(
                 hosted.registry.clone(),
                 &hosted.settings,
+                super::audit::Audit::default(),
             ))]),
             ServerToolLoopConfig::default(),
             Arc::new(AllowAll),
@@ -1155,6 +1180,7 @@ async fn a_messages_client_sees_hosted_blocks_and_replays_them_unchanged() -> Te
             ToolsetRegistry::new(vec![Arc::new(super::toolset::SandboxToolset::new(
                 hosted.registry.clone(),
                 &hosted.settings,
+                super::audit::Audit::default(),
             ))]),
             ServerToolLoopConfig::default(),
             Arc::new(AllowAll),
@@ -2064,6 +2090,7 @@ async fn commands_that_end_the_session_report_their_status() -> TestResult {
 #[tokio::test]
 #[ignore = "requires a Docker daemon"]
 async fn views_keep_the_output_cap() -> TestResult {
+    use super::audit::Audit;
     use super::calls::{CallKind, CallLimits, SandboxCall};
 
     let container = Container::start().await?;
@@ -2085,7 +2112,11 @@ async fn views_keep_the_output_cap() -> TestResult {
     ] {
         let input = serde_json::json!({"command": "view", "path": path}).to_string();
         let call = SandboxCall::parse(CallKind::Editor, &input)?;
-        let execution = call.run(&container.sandbox, "view", "/", &limits).await?;
+        let trail = Audit::default();
+        let audit = trail.call("test-request", "container", "view", "/");
+        let execution = call
+            .run(&container.sandbox, "view", "/", &limits, &audit)
+            .await?;
         let text = text(&execution);
         assert!(
             text.chars().count() < 31_000,

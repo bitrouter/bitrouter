@@ -70,6 +70,26 @@ pub enum Fetched {
     },
 }
 
+/// One stream as the model and the client see it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Rendered {
+    /// The whole stream, or its ends around a marker line.
+    pub text: String,
+    /// Whether the cap cut the stream.
+    pub truncated: bool,
+}
+
+/// How much an operation wrote, as the audit trail records it.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct OutputSize {
+    /// Bytes written to stdout, or of the text an edit returned.
+    pub stdout_bytes: u64,
+    /// Bytes written to stderr, or of an edit's failure message.
+    pub stderr_bytes: u64,
+    /// Whether the result the model reads leaves part of the output out.
+    pub truncated: bool,
+}
+
 /// Render one stream for the model and the client. `total` is the file's
 /// length in bytes and `path` its location inside the sandbox.
 ///
@@ -77,13 +97,16 @@ pub enum Fetched {
 /// characters it is returned whole. Otherwise the first `cap / 2` and the last
 /// `cap - cap / 2` characters are kept around a marker line. The omitted size
 /// is counted in bytes, exactly for valid UTF-8.
-pub fn render(fetched: &Fetched, total: u64, cap: usize, path: &str) -> String {
+pub fn render(fetched: &Fetched, total: u64, cap: usize, path: &str) -> Rendered {
     let (head_chars, tail_chars) = (cap / 2, cap - cap / 2);
     let (head, tail) = match fetched {
         Fetched::Whole(bytes) => {
             let text = String::from_utf8_lossy(bytes);
             if text.chars().count() <= cap {
-                return text.into_owned();
+                return Rendered {
+                    text: text.into_owned(),
+                    truncated: false,
+                };
             }
             (
                 first_chars(&text, head_chars).to_owned(),
@@ -96,7 +119,10 @@ pub fn render(fetched: &Fetched, total: u64, cap: usize, path: &str) -> String {
         ),
     };
     let omitted = total.saturating_sub((head.len() + tail.len()) as u64);
-    format!("{head}\n[... {omitted} bytes omitted; full output in {path} ...]\n{tail}")
+    Rendered {
+        text: format!("{head}\n[... {omitted} bytes omitted; full output in {path} ...]\n{tail}"),
+        truncated: true,
+    }
 }
 
 /// The first `count` characters of `text`.
@@ -147,26 +173,41 @@ mod tests {
     #[test]
     fn output_within_the_cap_is_kept_whole() {
         let fetched = Fetched::Whole(b"hello\n".to_vec());
-        assert_eq!(render(&fetched, 6, 10, PATH), "hello\n");
+        assert_eq!(render(&fetched, 6, 10, PATH).text, "hello\n");
     }
 
     #[test]
     fn characters_not_bytes_decide_truncation() {
         let text = "é".repeat(10);
         let fetched = Fetched::Whole(text.clone().into_bytes());
-        assert_eq!(render(&fetched, 20, 10, PATH), text);
+        assert_eq!(
+            render(&fetched, 20, 10, PATH),
+            Rendered {
+                text,
+                truncated: false
+            }
+        );
     }
 
     #[test]
     fn output_over_the_cap_keeps_the_head_and_tail_halves() {
         let fetched = Fetched::Whole(b"abcdefghij".to_vec());
-        assert_eq!(render(&fetched, 10, 4, PATH), format!("ab{}ij", marker(6)));
+        assert_eq!(
+            render(&fetched, 10, 4, PATH),
+            Rendered {
+                text: format!("ab{}ij", marker(6)),
+                truncated: true
+            }
+        );
     }
 
     #[test]
     fn an_odd_cap_gives_the_extra_character_to_the_tail() {
         let fetched = Fetched::Whole(b"abcdefghij".to_vec());
-        assert_eq!(render(&fetched, 10, 5, PATH), format!("ab{}hij", marker(5)));
+        assert_eq!(
+            render(&fetched, 10, 5, PATH).text,
+            format!("ab{}hij", marker(5))
+        );
     }
 
     #[test]
@@ -178,7 +219,7 @@ mod tests {
         tail.extend_from_slice(b"yz");
         let fetched = Fetched::Ends { head, tail };
         assert_eq!(
-            render(&fetched, 100, 4, PATH),
+            render(&fetched, 100, 4, PATH).text,
             format!("ab{}yz", marker(96))
         );
     }
@@ -190,7 +231,7 @@ mod tests {
             tail: b"abcdefghij".to_vec(),
         };
         assert_eq!(
-            render(&fetched, 1_000, 6, PATH),
+            render(&fetched, 1_000, 6, PATH).text,
             format!("012{}hij", marker(994))
         );
     }
@@ -201,7 +242,7 @@ mod tests {
             head: Vec::new(),
             tail: Vec::new(),
         };
-        assert_eq!(render(&fetched, 7, 0, PATH), marker(7));
+        assert_eq!(render(&fetched, 7, 0, PATH).text, marker(7));
     }
 
     #[test]

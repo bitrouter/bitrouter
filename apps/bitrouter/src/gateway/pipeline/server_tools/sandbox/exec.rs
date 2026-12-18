@@ -24,7 +24,7 @@ use tokio::sync::Semaphore;
 use tokio_util::task::TaskTracker;
 
 use super::driver::{Result, SandboxDriver, SandboxError, SandboxHandle, ShellRun};
-use super::output::{FetchPlan, Fetched, Stream, render};
+use super::output::{FetchPlan, Fetched, OutputSize, Stream, render};
 use super::session::{Ending, Session};
 
 /// Where the gateway keeps its files inside a sandbox.
@@ -193,6 +193,16 @@ pub struct ExecOutcome {
     pub stderr: String,
 }
 
+/// A command that ran, and how much it wrote.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Executed {
+    /// How it ended and what the model sees of its output.
+    pub outcome: ExecOutcome,
+    /// The bytes it wrote to each stream, all kept in the sandbox, and
+    /// whether the cap cut either.
+    pub size: OutputSize,
+}
+
 /// A directory listing, whole or cut short.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Listing {
@@ -245,7 +255,7 @@ impl Sandbox {
 
     /// Run `request` in a fresh shell in its own process group. It waits for
     /// a command slot first, and its timeout starts once it has one.
-    pub async fn exec(&self, request: &ExecRequest<'_>) -> Result<ExecOutcome> {
+    pub async fn exec(&self, request: &ExecRequest<'_>) -> Result<Executed> {
         let _slot =
             self.commands.acquire().await.map_err(|_| {
                 SandboxError::Unavailable("the sandbox runs no more commands".into())
@@ -293,11 +303,7 @@ impl Sandbox {
                 ));
             }
         };
-        Ok(ExecOutcome {
-            status,
-            stdout: read.stdout,
-            stderr: read.stderr,
-        })
+        Ok(read.executed(status))
     }
 
     /// Run `request` in the sandbox's persistent shell, which keeps its
@@ -306,7 +312,7 @@ impl Sandbox {
     /// with its jobs; the next command starts a new one in `request.cwd`. So
     /// does a command that ends the shell, as with `exit` or `exec`; it
     /// reports the shell's exit status.
-    pub async fn session_exec(&self, request: &ExecRequest<'_>) -> Result<ExecOutcome> {
+    pub async fn session_exec(&self, request: &ExecRequest<'_>) -> Result<Executed> {
         let name = file_stem(request.name);
         let mut slot = self.session.lock().await;
         let mut session = match slot.take() {
@@ -340,11 +346,7 @@ impl Sandbox {
         if ending == Ending::Done {
             *slot = Some(session);
         }
-        Ok(ExecOutcome {
-            status,
-            stdout: read.stdout,
-            stderr: read.stderr,
-        })
+        Ok(read.executed(status))
     }
 
     /// Kill the persistent shell and its jobs. The next session command
@@ -555,6 +557,21 @@ pub(super) struct Outputs {
     pub(super) status: Option<i32>,
     pub(super) stdout: String,
     pub(super) stderr: String,
+    pub(super) size: OutputSize,
+}
+
+impl Outputs {
+    /// The command that ended with `status` and wrote these outputs.
+    fn executed(self, status: ExecStatus) -> Executed {
+        Executed {
+            outcome: ExecOutcome {
+                status,
+                stdout: self.stdout,
+                stderr: self.stderr,
+            },
+            size: self.size,
+        }
+    }
 }
 
 /// Fetch and render the outputs of the command `name`, then remove its
@@ -585,10 +602,17 @@ pub(super) async fn read_outputs(
     }
     let frame = parse_outputs(&run.stdout, plan)?;
     let path = |stream: Stream| format!("{ROOT}/out/{name}.{}", stream.name());
+    let stdout = render(&frame.stdout.1, frame.stdout.0, cap, &path(Stream::Stdout));
+    let stderr = render(&frame.stderr.1, frame.stderr.0, cap, &path(Stream::Stderr));
     Ok(Outputs {
         status: frame.status,
-        stdout: render(&frame.stdout.1, frame.stdout.0, cap, &path(Stream::Stdout)),
-        stderr: render(&frame.stderr.1, frame.stderr.0, cap, &path(Stream::Stderr)),
+        size: OutputSize {
+            stdout_bytes: frame.stdout.0,
+            stderr_bytes: frame.stderr.0,
+            truncated: stdout.truncated || stderr.truncated,
+        },
+        stdout: stdout.text,
+        stderr: stderr.text,
     })
 }
 

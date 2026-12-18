@@ -58,6 +58,10 @@ use crate::gateway::pipeline::server_tools::mcp_toolset::McpRouterToolset;
 #[cfg(feature = "server-tools")]
 use crate::gateway::pipeline::server_tools::nested::{NestedRunner, PipelineNestedRunner};
 #[cfg(feature = "server-tools")]
+use crate::gateway::pipeline::server_tools::sandbox::audit::{
+    Audit, COMMAND_JSONL_ENV, CommandRecorder,
+};
+#[cfg(feature = "server-tools")]
 use crate::gateway::pipeline::server_tools::sandbox::registry::SandboxRuntime;
 #[cfg(feature = "server-tools")]
 use crate::gateway::pipeline::server_tools::sandbox::selection::SandboxSelectionHook;
@@ -600,17 +604,6 @@ async fn assemble_app(
     } else {
         (None, None)
     };
-    // Hosted sandbox containers. Configuration rejects a sandbox under
-    // tenancy, so the operator key is present whenever one is configured.
-    #[cfg(feature = "server-tools")]
-    let sandbox = match (&config.server_tools.sandbox, &operator_keys) {
-        (Some(settings), Some(keys)) => Some(Arc::new(SandboxRuntime::start(
-            db.clone(),
-            keys.clone(),
-            settings,
-        ))),
-        _ => None,
-    };
     // A SQLite database file holds SHA-256 hashes of every virtual key,
     // plus the metering audit trail. On Unix, tighten the file
     // permissions to 0600 so a co-tenant on the host can't read it. The
@@ -909,6 +902,38 @@ async fn assemble_app(
         Some(Arc::new(PipelineNestedRunner::new(sub_pipeline)))
     } else {
         None
+    };
+
+    // Hosted sandbox containers. Configuration rejects a sandbox under
+    // tenancy, so the operator key is present whenever one is configured.
+    // The span events of their audit trail follow the exporter's content
+    // capture, so the runtime starts once the exporter exists.
+    #[cfg(feature = "server-tools")]
+    let sandbox = match (&config.server_tools.sandbox, &operator_keys) {
+        (Some(settings), Some(keys)) => {
+            #[cfg(any(feature = "otel-http", feature = "otel-grpc"))]
+            let content_limit = otel_for_assembled
+                .as_ref()
+                .and_then(|exporter| exporter.content_capture_limit());
+            #[cfg(not(any(feature = "otel-http", feature = "otel-grpc")))]
+            let content_limit = None;
+            let recorder = CommandRecorder::from_env().with_context(|| {
+                format!("{COMMAND_JSONL_ENV} names a file the gateway cannot append to")
+            })?;
+            if recorder.is_some() {
+                tracing::info!(
+                    env = COMMAND_JSONL_ENV,
+                    "sandbox command JSONL recording enabled"
+                );
+            }
+            Some(Arc::new(SandboxRuntime::start(
+                db.clone(),
+                keys.clone(),
+                settings,
+                Audit::new(content_limit, recorder),
+            )))
+        }
+        _ => None,
     };
 
     // Server-side tool loop — wired when `server_tools.mcp_servers` names a
@@ -1480,6 +1505,7 @@ fn build_server_tool_loop(
         sets.push(Arc::new(SandboxToolset::new(
             runtime.registry().clone(),
             sandbox_settings,
+            runtime.audit().clone(),
         )));
     }
 
@@ -2864,6 +2890,7 @@ mod server_tools_tests {
     async fn loop_built_for_a_sandbox_alone() -> anyhow::Result<()> {
         use crate::config::server_tools::sandbox::SandboxSettings;
         use crate::continuation::{ContinuationKey, ContinuationKeySource};
+        use crate::gateway::pipeline::server_tools::sandbox::audit::Audit;
         use crate::gateway::pipeline::server_tools::sandbox::registry::SandboxRuntime;
 
         let settings: SandboxSettings =
@@ -2871,7 +2898,7 @@ mod server_tools_tests {
         let db = crate::db::connect("sqlite::memory:").await?;
         crate::db::run_migrations(&db).await?;
         let keys = ContinuationKeySource::fixed(ContinuationKey::from_bytes([7; 32])?);
-        let runtime = Arc::new(SandboxRuntime::start(db, keys, &settings));
+        let runtime = Arc::new(SandboxRuntime::start(db, keys, &settings, Audit::default()));
         let mut config = Config::default();
         config.server_tools.sandbox = Some(settings);
         // Without the runtime (no sandbox) nothing serves the sandbox tools.

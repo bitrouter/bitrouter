@@ -15,7 +15,7 @@ use super::driver::{
 
 /// How the fake answers the scripts it is asked to run.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub(super) enum Commands {
+pub(crate) enum Commands {
     /// Every script fails.
     #[default]
     Refused,
@@ -41,8 +41,10 @@ const FLOOD: u64 = 64 * 1024 * 1024;
 /// Each handle appears as `fake-N`, numbered in the order the fake first
 /// saw it.
 #[derive(Default)]
-pub(super) struct FakeDriver {
+pub(crate) struct FakeDriver {
     calls: Mutex<Vec<String>>,
+    /// The command lines run under [`Commands::Quick`], in order.
+    ran: Mutex<Vec<String>>,
     aliases: Mutex<HashMap<String, String>>,
     failing_suspend: AtomicBool,
     failing_archive: AtomicBool,
@@ -57,7 +59,7 @@ pub(super) struct FakeDriver {
 
 impl FakeDriver {
     /// A fake that answers scripts as `commands` says.
-    pub(super) fn with_commands(commands: Commands) -> Self {
+    pub(crate) fn with_commands(commands: Commands) -> Self {
         Self {
             commands,
             ..Self::default()
@@ -114,6 +116,14 @@ impl FakeDriver {
         self.most_running.load(Ordering::SeqCst)
     }
 
+    /// Every command line run under [`Commands::Quick`] so far, in order.
+    pub(crate) fn ran(&self) -> Vec<String> {
+        self.ran
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone()
+    }
+
     /// Record `verb` on `sandbox`, by its alias, with `detail` after it.
     fn record(&self, verb: &str, sandbox: &SandboxHandle, detail: &str) {
         let alias = {
@@ -137,10 +147,15 @@ impl FakeDriver {
         *slot.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
-    async fn quick(&self, args: &[&str]) -> ShellRun {
+    async fn quick(&self, args: &[&str], stdin: Option<&[u8]>) -> ShellRun {
         match args.len() {
-            // A command: `$1` root, `$2` name, `$3` cwd.
+            // A command: `$1` root, `$2` name, `$3` cwd; the command line on
+            // stdin.
             3 => {
+                self.ran
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner())
+                    .push(String::from_utf8_lossy(stdin.unwrap_or_default()).into_owned());
                 let now = self.running.fetch_add(1, Ordering::SeqCst) + 1;
                 self.most_running.fetch_max(now, Ordering::SeqCst);
                 tokio::time::sleep(QUICK).await;
@@ -197,7 +212,7 @@ impl SandboxDriver for FakeDriver {
             Commands::Refused => Err(SandboxError::Unavailable(
                 "the fake driver runs no commands".into(),
             )),
-            Commands::Quick | Commands::Flooding => Ok(self.quick(args).await),
+            Commands::Quick | Commands::Flooding => Ok(self.quick(args, stdin.as_deref()).await),
             Commands::Stalled => Ok(self.stalled(sandbox, args, stdin.is_some()).await),
         }
     }

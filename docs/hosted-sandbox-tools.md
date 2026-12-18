@@ -66,7 +66,7 @@ server_tools:
 | Field | Default | Meaning |
 | --- | --- | --- |
 | `driver.kind` | — | `docker`, any Docker-compatible command-line client. |
-| `driver.image` | — | The image containers start from. It needs `/bin/sh`, `setsid`, `head`, `tail`, `wc`, `cat`, `mkdir` and `dirname`; Debian, Ubuntu and Alpine base images have them. |
+| `driver.image` | — | The image containers start from. It needs `/bin/sh`, `setsid`, `cat`, `head`, `tail`, `wc`, `mkdir`, `dirname`, `rm`, `sleep`, `find` and `sort`; Debian, Ubuntu and Alpine base images have them. |
 | `driver.cli` | `docker` | The client to run, such as `podman`. |
 | `driver.run_args` | none | Your `docker run` options: user, resources, network and isolation. They pass through unchanged; `--entrypoint`, `--rm` and `--name` are reserved. |
 | `network` | — | The egress your `run_args` give the sandbox. Required. |
@@ -78,7 +78,7 @@ server_tools:
 | `output_cap` | `30000` | Characters kept of each output stream when the model sets no limit. Longer output keeps its first and last halves; the whole output stays in the sandbox under `/tmp/.bitrouter/out`. A text editor `view` keeps this many characters from its start and says how much it left out. |
 | `max_containers` | `32` | Containers that may exist at once, suspended and archived ones included, until the reaper destroys them. |
 | `max_containers_per_user` | `8` | Containers one user may have at once. |
-| `max_concurrent_commands` | `8` | Commands that run at once in one container. Further commands wait for a slot; each one's timeout starts when it starts. |
+| `max_concurrent_commands` | `8` | `shell` commands that run at once in one container. Further commands wait for a slot; each one's timeout starts when it starts. `bash` commands run one at a time in the container's shell. |
 
 The image, user, resources, isolation and egress are yours to choose.
 BitRouter adds no privileges, devices or mounts. Whether commands run as
@@ -148,8 +148,12 @@ ones, so its history remains valid.
   other failed call; the request itself goes on. Raise the limits if your
   clients start a new container for every request, or have them reuse the
   container id.
-- If a client disconnects while a command runs, BitRouter kills the command
-  before it suspends the container.
+- If the client of a streaming request disconnects while a command runs,
+  BitRouter kills the command before it suspends the container. A
+  non-streaming request runs to completion even if its client disconnects,
+  as BitRouter's non-streaming requests always do: its commands run on
+  within their timeouts and the model keeps going within the tool loop's
+  limits. Its containers are then suspended as usual.
 - At startup BitRouter suspends, in the background, containers a previous
   run left running. Containers are named `bitrouter-` and their id, and
   BitRouter only ever removes containers it recorded, so several gateways
@@ -165,6 +169,40 @@ With `server.skip_auth: true`, every request is the same local caller, so all
 callers share one owner: anyone who knows a container id can use it. Ids are
 unguessable, but this is not isolation. Turn `skip_auth` off when callers must
 not reach each other's containers.
+
+## Audit
+
+Each command BitRouter runs in a container, and each text editor command,
+`bash` restart and patch, logs a `sandbox operation` event at `info` in the
+request's trace, a span event when OpenTelemetry export is on. It records
+the request, container and call ids, the kind of operation, how it ended,
+how long it took and how much output it wrote. It includes the command,
+patch or edited path only when telemetry content capture is `full`, which
+also exports prompts and responses and is off by default. It never names
+the container's owner.
+
+For a full record, set `BITROUTER_SANDBOX_COMMAND_JSONL` to a file path when
+you start the gateway:
+
+```sh
+BITROUTER_SANDBOX_COMMAND_JSONL=/var/log/bitrouter/sandbox.jsonl bitrouter serve
+```
+
+BitRouter appends one JSON line per operation, with the whole command,
+patch or editor input, its working directory, outcome, duration and output
+sizes, but not the output itself:
+
+```json
+{"started_at":"2026-12-17T09:30:00.123Z","request_id":"…","container_id":"cntr_br…","call_id":"call_…","kind":"shell","index":0,"command":"pytest -q","cwd":"/mnt/data","outcome":{"type":"exit","exit_code":0},"duration_ms":5120,"stdout_bytes":812,"stderr_bytes":0,"truncated":false}
+```
+
+The gateway refuses to start if it cannot open the file. On Unix it creates
+the file readable only by its owner. It opens the file again for each line,
+so log rotation works. A line that cannot be written is logged as a warning
+and dropped; the request goes on. The file holds whole commands, which can
+contain secrets. The
+[specification](../specs/behavior/gateway/hosted-sandbox-tools.md#audit)
+lists every field.
 
 ## Refusals
 

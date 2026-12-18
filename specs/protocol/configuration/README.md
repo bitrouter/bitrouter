@@ -129,9 +129,9 @@ Messages `client_bash_editor` declares that the selected target accepts
 Anthropic's client tools `bash_20250124` and `text_editor_20250728`. Responses
 `client_shell` declares that it accepts native `shell` declarations with a
 local environment and native `apply_patch` declarations, and emits
-`shell_call` and `apply_patch_call` items for them. The proposed
+`shell_call` and `apply_patch_call` items for them. The
 [hosted sandbox tools](../../behavior/gateway/hosted-sandbox-tools.md#upstream-dialects)
-would read these flags to choose an upstream tool dialect. They grant no tool
+read these flags to choose an upstream tool dialect. They grant no tool
 capability, admit or refuse no request and leave passthrough unchanged. Writers
 omit each flag when false. Enable them only where the selected model implements
 those native tools, not on a service that merely accepts the same wire.

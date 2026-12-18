@@ -12,6 +12,7 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
+use super::audit::{CallAudit, Operation};
 use super::driver::SandboxError;
 use super::edit::{self, EditCommand, EditError, resolve};
 use super::exec::{ExecOutcome, ExecRequest, Sandbox};
@@ -286,17 +287,19 @@ impl SandboxCall {
 
     /// Run the call in `sandbox`, where relative paths and new shells start
     /// in `cwd`. Output files are named after `call_id`, with the command
-    /// index for `shell` commands.
+    /// index for `shell` commands. Each operation the call runs in the
+    /// sandbox is recorded in `audit`.
     pub(super) async fn run(
         &self,
         sandbox: &Sandbox,
         call_id: &str,
         cwd: &str,
         limits: &CallLimits,
+        audit: &CallAudit<'_>,
     ) -> Result<ToolExecution, SandboxError> {
         match self {
             Self::Shell { action, native } => {
-                let outcomes = run_commands(sandbox, call_id, cwd, action, limits).await?;
+                let outcomes = run_commands(sandbox, call_id, cwd, action, limits, audit).await?;
                 Ok(if *native {
                     results::native_shell(&outcomes, action.max_output_length)
                 } else {
@@ -304,7 +307,10 @@ impl SandboxCall {
                 })
             }
             Self::ApplyPatch { patch, native } => {
-                let outcome = apply_patch(sandbox, cwd, patch).await?;
+                let running = audit.start(Operation::ApplyPatch(patch));
+                let outcome = apply_patch(sandbox, cwd, patch).await;
+                running.patch(&outcome);
+                let outcome = outcome?;
                 Ok(if *native {
                     results::native_apply_patch(&outcome)
                 } else {
@@ -319,15 +325,31 @@ impl SandboxCall {
                     timeout: limits.default_timeout,
                     output_cap: limits.output_cap,
                 };
-                Ok(results::bash(&sandbox.session_exec(&request).await?))
+                let running = audit.start(Operation::Bash(command));
+                let executed = sandbox.session_exec(&request).await;
+                running.command(&executed);
+                Ok(results::bash(&executed?.outcome))
             }
             Self::Bash(Bash::Restart) => {
-                sandbox.restart_session().await?;
+                let running = audit.start(Operation::BashRestart);
+                let restarted = sandbox.restart_session().await;
+                running.restart(&restarted);
+                restarted?;
                 Ok(results::bash_restart())
             }
             Self::Edit(Ok(command)) => {
-                let outcome = edit::run(sandbox, cwd, command, limits.output_cap).await?;
-                Ok(results::editor(&resolve(cwd, command.path()), &outcome))
+                let running = audit.start(Operation::Editor(command));
+                match edit::run(sandbox, cwd, command, limits.output_cap).await {
+                    Ok(outcome) => {
+                        let execution = results::editor(&resolve(cwd, command.path()), &outcome);
+                        running.edit(&outcome, &execution);
+                        Ok(execution)
+                    }
+                    Err(error) => {
+                        running.error(&error);
+                        Err(error)
+                    }
+                }
             }
             Self::Edit(Err(error)) => Ok(results::editor_error(error)),
         }
@@ -339,13 +361,14 @@ fn parse_json<T: serde::de::DeserializeOwned>(arguments: &str) -> Result<T, Stri
 }
 
 /// Run the commands of a `shell` call concurrently, each with its own
-/// outcome.
+/// outcome and its own audit record.
 async fn run_commands(
     sandbox: &Sandbox,
     call_id: &str,
     cwd: &str,
     action: &ShellAction,
     limits: &CallLimits,
+    audit: &CallAudit<'_>,
 ) -> Result<Vec<ExecOutcome>, SandboxError> {
     let timeout = limits.shell_timeout(action.timeout_ms);
     let output_cap = limits.output_cap(action.max_output_length);
@@ -364,10 +387,19 @@ async fn run_commands(
             output_cap,
         })
         .collect();
-    futures::future::join_all(requests.iter().map(|request| sandbox.exec(request)))
-        .await
-        .into_iter()
-        .collect()
+    let runs = requests
+        .iter()
+        .enumerate()
+        .map(|(index, request)| async move {
+            let running = audit.start(Operation::Shell {
+                index,
+                command: request.command,
+            });
+            let executed = sandbox.exec(request).await;
+            running.command(&executed);
+            executed.map(|executed| executed.outcome)
+        });
+    futures::future::join_all(runs).await.into_iter().collect()
 }
 
 /// The configured command limits.

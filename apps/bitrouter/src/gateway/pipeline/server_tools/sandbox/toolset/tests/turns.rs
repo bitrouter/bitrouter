@@ -290,7 +290,11 @@ impl RouterToolset for StandIn {
 
 /// A loop over a quick fake sandbox, with `others` beside it.
 async fn sandbox_loop(others: Vec<Arc<dyn RouterToolset>>) -> anyhow::Result<ServerToolLoop> {
-    let toolset = executing_over(Arc::new(FakeDriver::with_commands(Commands::Quick))).await?;
+    let toolset = executing_over(
+        Arc::new(FakeDriver::with_commands(Commands::Quick)),
+        Audit::default(),
+    )
+    .await?;
     let mut sets: Vec<Arc<dyn RouterToolset>> = vec![Arc::new(toolset)];
     sets.extend(others);
     Ok(ServerToolLoop::new(

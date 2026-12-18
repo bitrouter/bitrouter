@@ -27,7 +27,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   return to be answered; the replayed turn reaches the upstream whole. A
   forced `tool_choice` of the hosted tool forces each target's own tool, and
   a round of other router tools after sandbox work keeps the sandbox's
-  30-minute budget.
+  30-minute budget. Every command, editor operation and patch run in a
+  container emits a `sandbox operation` span event, whose command text
+  follows telemetry content capture (off by default), and
+  `BITROUTER_SANDBOX_COMMAND_JSONL` appends one JSON line per operation with
+  its full command. A streaming client's disconnect kills its running
+  commands; a non-streaming request runs to completion, as every one does.
   Configuration with a sandbox is rejected under tenancy. See the
   [guide](docs/hosted-sandbox-tools.md) and the [specification](specs/behavior/gateway/hosted-sandbox-tools.md).
 - **Native client tool dialect flags.** The default-false compatibility opt-ins

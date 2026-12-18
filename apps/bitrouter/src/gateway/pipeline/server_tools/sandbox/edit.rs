@@ -8,7 +8,7 @@
 //! edit returns one unified diff hunk with three lines of context, and a
 //! failure carries a hosted error code.
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 use super::driver::SandboxError;
 use super::exec::{EDIT_FILE_LIMIT, FileRead, PathKind, Sandbox};
@@ -19,7 +19,7 @@ const CONTEXT_LINES: usize = 3;
 const LISTED_LINES: usize = 10;
 
 /// One text editor command, as the tool input carries it.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(tag = "command", rename_all = "snake_case")]
 pub enum EditCommand {
     /// Show a file, or a range of its lines, or list a directory.
@@ -64,6 +64,16 @@ impl EditCommand {
     /// failure, reported to the model rather than refused.
     pub fn from_input(input: &serde_json::Value) -> Result<Self, EditError> {
         serde_json::from_value(input.clone()).map_err(|error| EditError::invalid(error.to_string()))
+    }
+
+    /// The command's name, as the input's `command` spells it.
+    pub fn name(&self) -> &'static str {
+        match self {
+            Self::View { .. } => "view",
+            Self::Create { .. } => "create",
+            Self::StrReplace { .. } => "str_replace",
+            Self::Insert { .. } => "insert",
+        }
     }
 
     /// The file or directory the command names, as the input spells it.
@@ -173,6 +183,14 @@ pub struct View {
     pub total_lines: u64,
     /// Whether the path is a directory, whose listing is the text.
     pub directory: bool,
+}
+
+impl View {
+    /// Whether the cap cut the view (see [`capped`]): its content then ends
+    /// with a marker line, which `num_lines` does not count.
+    pub fn truncated(&self) -> bool {
+        self.content.split('\n').count() as u64 > self.num_lines
+    }
 }
 
 /// Run `command` in `sandbox`. Relative paths resolve against `cwd`, and a
@@ -562,7 +580,10 @@ mod tests {
     fn views_past_the_cap_keep_whole_lines_from_the_start() -> Result<(), EditError> {
         let file = view("alpha\nbeta\ngamma\n", None)?;
         assert_eq!(capped(file.clone(), 17, 17), file);
+        assert!(!file.truncated());
+        assert!(!view("alpha\nbeta\ngamma\n", Some((2, 3)))?.truncated());
         let cut = capped(file.clone(), 12, 17);
+        assert!(cut.truncated());
         assert_eq!(
             (cut.content.as_str(), cut.num_lines, cut.total_lines),
             (
