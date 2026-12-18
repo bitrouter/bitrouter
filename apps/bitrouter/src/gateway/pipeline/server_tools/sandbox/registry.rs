@@ -11,7 +11,9 @@
 //! idle clock, so a container spends no time running while the model thinks.
 //! The reaper destroys containers whose idle time ran out and keeps their
 //! records, with the seconds spent in each state, for
-//! [`TOMBSTONE_RETENTION_SECS`].
+//! [`TOMBSTONE_RETENTION_SECS`]. A new container beyond a limit makes room by
+//! destroying the least recently used container that no call uses, the same
+//! way.
 //!
 //! Each container has a lock of its own, which its lifecycle operations
 //! hold; no operation waits for another container. Every driver call is
@@ -26,6 +28,7 @@ use std::time::Duration;
 
 use sea_orm::{
     ActiveValue::Set, ColumnTrait, DatabaseConnection, EntityTrait, PaginatorTrait, QueryFilter,
+    QueryOrder, Select,
 };
 use tokio::sync::{Mutex, OwnedMutexGuard};
 use tokio_util::sync::CancellationToken;
@@ -214,6 +217,13 @@ struct Slot {
 /// A container's lock and what it guards.
 type Entry = Arc<Mutex<Slot>>;
 
+/// A container an admission claimed to make room for a new one: marked
+/// expired, with its lock held until it is destroyed.
+struct Eviction {
+    id: String,
+    slot: OwnedMutexGuard<Slot>,
+}
+
 /// Bounds on driver lifecycle operations.
 #[derive(Debug, Clone, Copy)]
 struct Timeouts {
@@ -295,7 +305,8 @@ impl ContainerRegistry {
     /// concurrent calls of one request create one container. An existing
     /// container is leased as by [`Self::acquire`]. An id that is not a
     /// gateway id of `protocol` returns [`RegistryError::NotFound`], and a
-    /// new container beyond a configured limit [`RegistryError::Limit`].
+    /// new container beyond a configured limit, when every container that
+    /// counts toward it is in use, [`RegistryError::Limit`].
     pub async fn acquire_or_create(
         self: &Arc<Self>,
         id: &str,
@@ -380,7 +391,10 @@ impl ContainerRegistry {
     /// written before the driver creates the container under the handle it
     /// names, so a creation that fails, times out or is cut short by a
     /// restart leaves a record, and the container can be found and destroyed
-    /// by its handle. The caller holds the container's lock as `slot`.
+    /// by its handle. When admission claimed an idle container to make room,
+    /// that container is destroyed first; if it cannot be, the new record
+    /// is removed and the call fails. The caller holds the container's lock
+    /// as `slot`.
     async fn create(
         self: &Arc<Self>,
         slot: &mut Slot,
@@ -405,7 +419,12 @@ impl ContainerRegistry {
             suspended_secs: Set(0),
             archived_secs: Set(0),
         };
-        self.admit(record, &owner).await?;
+        if let Some(eviction) = self.admit(record, &owner, now).await?
+            && let Err(error) = self.evict(eviction, now).await
+        {
+            self.withdraw(id).await;
+            return Err(error);
+        }
         if let Err(error) = bounded(self.timeouts.create, self.driver.create(&handle)).await {
             self.abandon_creation(id, &handle).await;
             return Err(error.into());
@@ -416,34 +435,154 @@ impl ContainerRegistry {
         Ok(self.lease(slot, id.to_owned(), sandbox))
     }
 
-    /// Record a new container unless it would exceed the configured limits:
+    /// Record a new container within the configured limits:
     /// `max_containers_per_user` for `owner`, then `max_containers`. Every
-    /// container counts until it is destroyed.
-    async fn admit(&self, record: entity::ActiveModel, owner: &str) -> Result<(), RegistryError> {
+    /// container counts until it is destroyed. At a limit, the least
+    /// recently used container that no call uses and no operation holds
+    /// (one of `owner`'s for the per-user limit, anyone's for the gateway's)
+    /// makes room: it is marked expired at `now` and returned with its lock
+    /// held, for the caller to destroy (see [`Self::evict`]) once this
+    /// registry-wide lock is released. It counts until then, so a concurrent
+    /// creation at the limit makes room with another container. When every
+    /// container is in use, the limit fails the call.
+    async fn admit(
+        &self,
+        record: entity::ActiveModel,
+        owner: &str,
+        now: i64,
+    ) -> Result<Option<Eviction>, RegistryError> {
         let _admission = self.admission.lock().await;
         let live =
             || entity::Entity::find().filter(entity::Column::State.ne(State::Destroyed.as_str()));
-        let owned = live()
-            .filter(entity::Column::Owner.eq(owner))
-            .count(&self.db)
-            .await?;
-        if owned >= self.max_containers_per_user {
-            return Err(RegistryError::Limit(format!(
-                "sandbox container limit reached: this user already has {owned} containers \
-                 (max_containers_per_user). Reuse an existing container, or wait until an idle \
-                 one expires."
-            )));
-        }
-        let all = live().count(&self.db).await?;
-        if all >= self.max_containers {
-            return Err(RegistryError::Limit(format!(
-                "sandbox container limit reached: the gateway already has {all} containers \
-                 (max_containers). Wait until an idle one expires."
-            )));
-        }
-        entity::Entity::insert(record)
+        let owned = || live().filter(entity::Column::Owner.eq(owner));
+        let count = owned().count(&self.db).await?;
+        let eviction = if count >= self.max_containers_per_user {
+            Some(self.claim_idle(owned(), now).await?.ok_or_else(|| {
+                RegistryError::Limit(format!(
+                    "sandbox container limit reached: this user already has {count} containers \
+                     (max_containers_per_user), each in use by a running call. Try again once \
+                     one of those calls ends."
+                ))
+            })?)
+        } else {
+            let all = live().count(&self.db).await?;
+            if all >= self.max_containers {
+                Some(self.claim_idle(live(), now).await?.ok_or_else(|| {
+                    RegistryError::Limit(format!(
+                        "sandbox container limit reached: the gateway already has {all} \
+                         containers (max_containers), each in use by a running call. Try again \
+                         once one of those calls ends."
+                    ))
+                })?)
+            } else {
+                None
+            }
+        };
+        // A claimed container stays expired for the reaper if the record
+        // cannot be written.
+        if let Err(error) = entity::Entity::insert(record)
             .exec_without_returning(&self.db)
+            .await
+        {
+            if let Some(Eviction { id, slot }) = &eviction {
+                self.forget_unused(id, slot);
+            }
+            return Err(error.into());
+        }
+        Ok(eviction)
+    }
+
+    /// The least recently used container of `candidates` that no call uses
+    /// and no operation holds, locked and marked expired at `now`: the
+    /// reaper treats it as due even if this process stops before destroying
+    /// it. A container whose lock is held, or that a call leases, is skipped.
+    async fn claim_idle(
+        &self,
+        candidates: Select<entity::Entity>,
+        now: i64,
+    ) -> Result<Option<Eviction>, RegistryError> {
+        let records = candidates
+            .order_by_asc(entity::Column::LastUsedAt)
+            .order_by_asc(entity::Column::Id)
+            .all(&self.db)
             .await?;
+        for record in records {
+            let Some(slot) = self.try_lock(&record.id) else {
+                continue;
+            };
+            if slot.leases > 0 {
+                continue;
+            }
+            // The record may have changed before its lock was taken.
+            let current = match self.find(&record.id).await {
+                Ok(Some(current)) if current.state != State::Destroyed.as_str() => current,
+                Ok(_) => {
+                    self.forget_unused(&record.id, &slot);
+                    continue;
+                }
+                Err(error) => {
+                    self.forget_unused(&record.id, &slot);
+                    return Err(error);
+                }
+            };
+            if let Err(error) = self.expire(&current, now).await {
+                self.forget_unused(&record.id, &slot);
+                return Err(error);
+            }
+            return Ok(Some(Eviction {
+                id: current.id,
+                slot,
+            }));
+        }
+        Ok(None)
+    }
+
+    /// Destroy the container an admission claimed to make room, as the
+    /// reaper destroys an expired one. If the destroy fails, its record
+    /// stays expired, and the reaper destroys it at a later sweep.
+    async fn evict(&self, eviction: Eviction, now: i64) -> Result<(), RegistryError> {
+        let Eviction { id, mut slot } = eviction;
+        let reaped = self.reap(&mut slot, &id, now).await;
+        self.forget_unused(&id, &slot);
+        if reaped? {
+            Ok(())
+        } else {
+            Err(RegistryError::Corrupt(format!(
+                "container {id} changed while it was evicted"
+            )))
+        }
+    }
+
+    /// Remove the record of a container that was admitted but not created,
+    /// because no room could be made for it.
+    async fn withdraw(&self, id: &str) {
+        if let Err(error) = entity::Entity::delete_by_id(id.to_owned())
+            .exec(&self.db)
+            .await
+        {
+            tracing::warn!(%error, "failed to delete the record of a sandbox container that was not created");
+        }
+    }
+
+    /// Bring forward the expiry of `record` to `now`, unless it is earlier.
+    async fn expire(&self, record: &entity::Model, now: i64) -> Result<(), RegistryError> {
+        let update = entity::ActiveModel {
+            expires_at: Set(record.expires_at.min(now)),
+            ..Default::default()
+        };
+        let result = entity::Entity::update_many()
+            .set(update)
+            .filter(entity::Column::Id.eq(record.id.as_str()))
+            .filter(entity::Column::State.eq(record.state.as_str()))
+            .filter(entity::Column::StateSince.eq(record.state_since))
+            .exec(&self.db)
+            .await?;
+        if result.rows_affected != 1 {
+            return Err(RegistryError::Corrupt(format!(
+                "container {} changed while it was evicted",
+                record.id
+            )));
+        }
         Ok(())
     }
 
@@ -576,7 +715,14 @@ impl ContainerRegistry {
             };
             let reaped = self.reap(&mut slot, &record.id, now).await;
             self.forget_unused(&record.id, &slot);
-            reaped?;
+            match reaped {
+                Err(RegistryError::Sandbox(error)) => {
+                    tracing::warn!(%error, "failed to destroy an expired sandbox container");
+                }
+                reaped => {
+                    reaped?;
+                }
+            }
         }
         entity::Entity::delete_many()
             .filter(entity::Column::State.eq(State::Destroyed.as_str()))
@@ -587,25 +733,26 @@ impl ContainerRegistry {
     }
 
     /// Destroy the container `id` if no call uses it and its idle time ran
-    /// out by `now`. The caller holds the container's lock as `slot`.
-    async fn reap(&self, slot: &mut Slot, id: &str, now: i64) -> Result<(), RegistryError> {
+    /// out by `now`, and say whether it did. The caller holds the
+    /// container's lock as `slot`. A failed destroy leaves the record as it
+    /// was, for a later sweep.
+    async fn reap(&self, slot: &mut Slot, id: &str, now: i64) -> Result<bool, RegistryError> {
         if slot.leases > 0 {
-            return Ok(());
+            return Ok(false);
         }
         // A call may have used the container since the sweep listed it.
         let Some(record) = self.find(id).await? else {
-            return Ok(());
+            return Ok(false);
         };
         if record.state == State::Destroyed.as_str() || record.expires_at > now {
-            return Ok(());
+            return Ok(false);
         }
         let handle = SandboxHandle::new(record.handle.clone());
-        if let Err(error) = bounded(self.timeouts.lifecycle, self.driver.destroy(&handle)).await {
-            tracing::warn!(%error, "failed to destroy an expired sandbox container");
-            return Ok(());
-        }
+        bounded(self.timeouts.lifecycle, self.driver.destroy(&handle)).await?;
         slot.sandbox = None;
-        self.transition(&record, State::Destroyed, now, false).await
+        self.transition(&record, State::Destroyed, now, false)
+            .await
+            .map(|()| true)
     }
 
     /// After a restart no request uses the containers a previous process

@@ -314,6 +314,44 @@ async fn a_truncated_response_holds_what_the_stream_shows() -> TestResult {
     Ok(())
 }
 
+/// A turn whose finish forbids running tools, as `length` does, runs nothing
+/// and returns without the router's calls, which the client never declared:
+/// a raw `shell` call or a default router call. The client's own calls and
+/// the turn's text stay.
+#[tokio::test]
+async fn a_turn_cut_short_returns_without_the_routers_calls() -> TestResult {
+    let timed = Arc::new(Timed::new(vec!["search"], Duration::ZERO));
+    for (calls, expected) in [
+        (vec![shell("c1")], vec!["cut"]),
+        (vec![plain("c2", "search")], vec!["cut"]),
+        (
+            vec![shell("c1"), plain("c3", "lookup"), plain("c2", "search")],
+            vec!["cut", "call c3"],
+        ),
+    ] {
+        let mut content = vec![text("cut")];
+        content.extend(calls);
+        let both = both(
+            || {
+                tool_loop(
+                    vec![Arc::new(NativeShell), Arc::new(timed.clone())],
+                    ServerToolLoopConfig::default(),
+                )
+            },
+            &with_client_tool(),
+            &[(content, FinishReason::Length)],
+        )
+        .await?;
+        assert_eq!(both.json, both.stream);
+        assert_eq!(shape(&both.json.0), expected);
+        assert_eq!(both.json.1, Some(FinishReason::Length));
+        assert_eq!(both.json_prompts.len(), 1);
+        assert_eq!(both.stream_prompts.len(), 1);
+    }
+    assert!(timed.events().is_empty());
+    Ok(())
+}
+
 /// In a turn that mixes client calls with calls the router renders, the
 /// router's calls run and show as hosted items, and only the client's calls
 /// return to the client, in the turn's order.

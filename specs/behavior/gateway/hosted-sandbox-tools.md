@@ -176,12 +176,22 @@ instead of failing over to a different executor.
   new container's id at admission and create the container when the
   request's first sandbox call runs. A request that never calls a sandbox
   tool creates no container.
-- A new container is refused when its owner already has
-  `max_containers_per_user` containers (default 8) or the gateway has
-  `max_containers` (default 32). Every container counts until it is
-  destroyed. The call that needed it fails with a result that names the
-  limit, as any call that cannot run does (see
-  [Upstream results](#upstream-results)); the request is not refused.
+- Every container counts toward the limits until it is destroyed: its
+  owner may have `max_containers_per_user` containers (default 8) and the
+  gateway `max_containers` (default 32). A new container beyond a limit
+  makes room by evicting the least recently used container (by last use)
+  that is idle: no call leases it and no lifecycle operation holds it. The
+  per-user limit evicts one of the owner's containers, the gateway limit
+  anyone's. The evicted container is destroyed as an expired one is, and
+  a later reference to it gets the same `404` (see
+  [Container registry](#container-registry)). Only when every container
+  that counts toward the limit is in use does the call that needed the new
+  one fail, with a result that names the limit, as any call that cannot run
+  does (see [Upstream results](#upstream-results)); the request is not
+  refused. Clients cannot delete containers, and a client that starts a
+  new one for every request would otherwise reach the per-user limit within
+  minutes and keep it for the idle TTL; with `server.skip_auth` every local
+  caller is one owner.
 - Each sandbox call leases its container while it runs. When the last lease
   ends, suspend the container, or archive it if the driver cannot suspend
   it. A container is therefore suspended between the calls of one request
@@ -200,7 +210,14 @@ instead of failing over to a different executor.
 - A call on a dormant container resumes it first. Concurrent calls share one
   resume. Resuming starts from the state the container is actually in, which
   can differ from its record: a host or Docker restart stops a suspended
-  container, which then resumes from its files like an archived one.
+  container, which then resumes from its files like an archived one. A
+  container recorded as running can also be paused or stopped, when a
+  suspend or archive timed out after the driver acted, its record could not
+  be updated, or someone changed it behind the gateway's back. The driver
+  then refuses to start the next script in it, which proves that script
+  never started: the gateway resumes the container from its actual state
+  and runs that script once more. A failure that does not prove this is
+  never retried (see [Execution semantics](#execution-semantics)).
 - Destroy after an idle TTL that is refreshed on each use. Defaults follow the
   measured vendor behavior: 20 minutes for Responses and 1 hour for Messages.
   Messages responses report `container.expires_at` from the TTL.
@@ -237,8 +254,21 @@ A sandbox call holds a lease on its container while it runs; concurrent calls
 share the lease count. The first call of a request with a minted id creates
 the container and its record under the container's lock, so concurrent calls
 create one container. A client-referenced id is only looked up. The limit
-check and the new record happen under one registry-wide lock, which no driver
-operation holds, so concurrent creations cannot exceed the limits.
+check, the choice of a container to evict and the new record happen under
+one registry-wide lock, which no driver operation holds, so concurrent
+creations cannot exceed the limits. An eviction takes the evicted
+container's own lock without waiting, skipping a container whose lock is
+held or that a call leases, and keeps it until the container is destroyed,
+so no call can lease it meanwhile; a call that references it waits and then
+finds it destroyed. Under the registry-wide lock its record's expiry moves
+to now, so the reaper treats it as due even if the process stops before
+destroying it. The evicted container counts toward the limits until it is
+destroyed, so a concurrent creation at the limit evicts another one. Once
+the registry-wide lock is released, the creating call destroys the evicted
+container through the reaper's path, before it creates its own. If the
+destroy fails, the new record is removed and the call fails with the
+driver's error; the evicted container stays expired, and a later sweep or
+eviction destroys it.
 
 The record is written before the driver creates the container, under a
 handle the registry chooses: `bitrouter-` and the container id, the Docker
@@ -390,6 +420,15 @@ paths alike:
     router items) returns whole and runs nothing, as before. Before, every
     mixed turn returned whole, so the client received a raw `bash` or
     `shell` call it never declared.
+11. **A turn that cannot run returns without the router's calls.** A turn
+    whose finish forbids running tools, such as `length` or a content
+    filter, runs nothing. It returns with its text, its other content and
+    the client's own calls, without the calls the loop's toolsets own,
+    which the client never declared, in the streaming and non-streaming
+    paths alike. Before, the non-streaming loop returned such a turn whole,
+    with a raw `bash` or `shell` call or a default router (MCP) call, while
+    a stream dropped those calls unless the turn also called a client
+    tool, in which case it handed them back too.
 
 The stitcher's refusal of native Responses context (see
 [protocol codecs](protocol-codecs.md#native-responses-persistent-reasoning-extensions))
@@ -667,7 +706,14 @@ image provides one. Rendering does not depend on it.
 **No re-execution.** A command that started is never run again. If the
 upstream fails after an execution, the loop keeps its in-memory checkpoint. A
 retry or fallback continues from the recorded results instead of repeating
-side effects.
+side effects. The only script the gateway runs twice is one the driver
+reports the sandbox refused to start because it is suspended or stopped
+(see [Lifecycle](#lifecycle)): it never started. Each script the gateway
+runs, a command's wrapper or a control script, is retried on its own, once,
+after the sandbox is resumed; a refusal after a command started repeats
+only the refused control script, such as the read of its outputs, never the
+command. A command whose sandbox is resumed only after the command's stop
+time does not start, and its call reports the failure.
 
 ### Upstream results
 
@@ -976,7 +1022,10 @@ A driver creates a sandbox under the handle the registry chose and recorded,
 and destroys one by handle, counting a missing sandbox as destroyed. Resume
 receives the recorded dormant state but must start from the sandbox's actual
 state, which a restart or an interrupted operation can change, and succeed
-if the sandbox already runs.
+if the sandbox already runs. A run that the sandbox refuses to start because
+it is suspended or stopped fails with a distinct not-running error naming
+that state. The driver reports it only for a refusal that proves the script
+never started, and classifies it in one place.
 
 The Docker driver runs the `docker` command-line client as a child process
 that is killed when dropped, and adds no dependency. `exec`, `pause`,
@@ -986,7 +1035,15 @@ persistent session is `docker exec -i` with a shell. Containers start with
 `/bin/sh` idle loop as entrypoint, so the owner's image needs no
 long-running entrypoint of its own. When `unpause` or `start` fails, resume
 reads the container's status with `docker inspect` and unpauses a paused
-container, starts a created or exited one, and accepts a running one.
+container, starts a stopped one (Docker's `created` and `exited`, Podman's
+`configured`, `created`, `stopped` and `exited`), and accepts a running one.
+`docker exec` refuses a paused or stopped container before starting
+anything: Docker exits 1 with the single line `Error response from daemon:
+Container NAME is paused, unpause the container before exec` or `... is not
+running`, Podman exits 125 with `Error: can only create exec sessions on
+running containers: container state improper`. Only that exit status with
+that one line on stderr and nothing on stdout is the not-running error; a
+script's own failure never is.
 The owner's `docker run` options pass through unchanged. A Docker-compatible
 client such as Podman's also works. The driver lives in the gateway
 application, not a new package.
@@ -1066,9 +1123,14 @@ file it cannot open for appending fails startup. The file is created with
 its directory, readable only by its owner on Unix, and opened again for
 each line, so a rotated file is followed. A thread of its own writes the
 lines in order, so no request waits for the file. A line it cannot write is
-logged as a warning and dropped, and the call goes on. Shutdown waits up to
-5 seconds for the lines already recorded. The file holds whole commands,
-which can contain secrets, and never the outputs.
+logged as a warning and dropped, and the call goes on. At most 4096 lines
+wait for the thread, so a stalled file cannot fill the gateway's memory with
+commands: while the queue is full, further lines are dropped and counted,
+and the call goes on. The first line dropped after the thread last reported
+is logged as a warning, and the thread logs the count once the queue drains
+or at a flush. Shutdown waits up to 5 seconds for the lines already queued,
+retrying a full queue rather than blocking on it. The file holds whole
+commands, which can contain secrets, and never the outputs.
 
 | Field | Value |
 | --- | --- |
@@ -1205,7 +1267,9 @@ against a fake Responses server):
   `debian:bookworm-slim`.
 - Audit: unit tests check that the recorder appends one line per operation
   with its whole command, patch or editor input, outcome and sizes, that a
-  line it cannot write is dropped while recording goes on, and that span
+  line it cannot write is dropped while recording goes on, that lines past
+  the queue of a stalled file are dropped and counted while a flush still
+  returns, and that span
   events carry no content by default and content cut to its limit under
   `full` capture, in the span the operation started in. Fake-driver tests
   check that each command of a `shell` call reaches the recorder through
@@ -1215,9 +1279,16 @@ against a fake Responses server):
   creations, the kill of abandoned commands before a suspend, driver calls
   that never return, background recovery, containers a previous process left
   running, failed creations, and the container and command limits, including
-  concurrent creations at a limit. Docker integration tests cover abandoned
-  commands and creations, and containers stopped or resumed behind the
-  registry's back.
+  concurrent creations at a limit: eviction of the least recently used idle
+  container, never one in use, the limit when every container is in use,
+  the gateway limit across owners, an evicted id found by no later call, and
+  an eviction whose destroy fails. They also cover a container paused while
+  its record says running, whose refused command runs once after a resume,
+  a refusal after a command started, which repeats no command, and a
+  container resumed after a command's stop time, which starts nothing. Unit
+  tests cover the Docker driver's refusal classification and its resume
+  statuses. Docker integration tests cover abandoned commands and creations,
+  and containers stopped, paused or resumed behind the registry's back.
 - Clients: the
   [SDK client suite](../streaming-tool-loop/sandbox-clients.test.ts) runs
   the JS Agents SDK (`@openai/agents`, a `container_auto` `shellTool`) and

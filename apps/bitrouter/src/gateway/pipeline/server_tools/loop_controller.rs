@@ -214,7 +214,9 @@ impl ServerToolLoop {
     /// its calls rendered (see [`Self::rendered_round`]). A turn that mixes
     /// client calls with router calls that all render natively runs those
     /// first and is the last turn, rendered the same way. A truncated
-    /// response drops the calls that did not run. The toolsets' response
+    /// response drops the calls that did not run, and a turn whose finish
+    /// forbids running tools (such as `length`) returns without the router's
+    /// calls. The toolsets' response
     /// metadata is merged into the result, per provider namespace.
     pub(crate) async fn run_with_provenance(
         &self,
@@ -262,12 +264,17 @@ impl ServerToolLoop {
             }
 
             // A partial call can have valid JSON and an owned name. Keep its
-            // provider response and usage, but never turn it into a side effect.
+            // provider response and usage, but never turn it into a side
+            // effect: the turn returns without the router's calls, which the
+            // client never declared, as a stream does.
             let disposition = if permits_tool_execution(generation.finish_reason.as_ref()) {
                 classify_turn(&generation.content, |name, metadata| {
                     self.owns_call(&owned, name, metadata)
                 })
             } else {
+                drop_router_calls(&mut generation.content, |name, metadata| {
+                    self.owns_call(&owned, name, metadata)
+                });
                 TurnDisposition::HandBack(Vec::new())
             };
             // A mixed turn runs its router calls first when they all render
@@ -510,6 +517,21 @@ fn drop_pending_calls(content: &mut Vec<Content>) {
                 ..
             }
         )
+    });
+}
+
+/// Drop the calls of a turn that cannot run that the router owns, as `owns`
+/// decides: the client never declared them. Its own calls and the turn's
+/// other content stay.
+fn drop_router_calls(content: &mut Vec<Content>, owns: impl Fn(&str, &ProviderMetadata) -> bool) {
+    content.retain(|block| match block {
+        Content::ToolCall {
+            name,
+            provider_executed: false,
+            provider_metadata,
+            ..
+        } => !owns(name, provider_metadata),
+        _ => true,
     });
 }
 

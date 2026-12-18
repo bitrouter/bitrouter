@@ -113,7 +113,7 @@ impl Session {
             self.driver.as_ref(),
             &self.handle,
             &script,
-            command.as_bytes().to_vec(),
+            command.as_bytes(),
         )
         .await?;
         let marker = format!("__bitrouter_{}", nonce());

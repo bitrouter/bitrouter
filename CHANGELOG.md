@@ -18,7 +18,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   trained on; containers are suspended between calls and destroyed after an
   idle TTL. `max_containers`, `max_containers_per_user` and
   `max_concurrent_commands` bound the containers and the commands running at
-  once; every read from the sandbox is bounded, and text editor views keep
+  once; a new container beyond a limit evicts the least recently used
+  container no call is using, and fails only when all are in use. Every
+  read from the sandbox is bounded, and text editor views keep
   `output_cap`. Commands of any length run, and a `bash` command that ends
   its shell reports the shell's exit status. A call's commands stop before
   the tool loop gives up on the call, so a call with more commands than
@@ -35,10 +37,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   container emits a `sandbox operation` span event, whose command text
   follows telemetry content capture (off by default), and
   `BITROUTER_SANDBOX_COMMAND_JSONL` appends one JSON line per operation with
-  its full command. A streaming client's disconnect kills its running
+  its full command, through a bounded queue whose overflow is dropped and
+  counted. A streaming client's disconnect kills its running
   commands, and a command or file write cut short on its way into the
   sandbox runs nothing and leaves the file as it was; a non-streaming
-  request runs to completion, as every one does.
+  request runs to completion, as every one does. A container paused or
+  stopped while its record says running is resumed when Docker or Podman
+  refuses to run a script in it, and only the refused script runs again.
   Configuration with a sandbox is rejected under tenancy. See the
   [guide](docs/hosted-sandbox-tools.md) and the [specification](specs/behavior/gateway/hosted-sandbox-tools.md).
 - **Native client tool dialect flags.** The default-false compatibility opt-ins
@@ -112,6 +117,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   compliant model could only call tools until the iteration cap truncated the
   response. After a round of router calls, later turns now get `auto`; a
   choice naming one of the client's tools is kept.
+- **Router tool loop turns cut short return no router calls.** A
+  non-streaming response whose turn ended without permission to run tools
+  (`length`, a content filter) returned that turn whole, with raw router
+  calls the client never declared, such as an MCP tool call, while a stream
+  dropped them unless the turn also called a client tool. Both now return
+  the turn's text and the client's own calls without the router's calls.
 - **Truncated router tool loop responses hold no unanswered calls.** A
   non-streaming response cut off at the iteration cap returned the turn's
   raw router calls without results, which a client replaying it sent

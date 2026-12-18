@@ -440,7 +440,11 @@ impl ServerToolLoop {
                             }
                         }
                     } else if has_client {
-                        for b in &buffered {
+                        // A turn that cannot run returns without the
+                        // router's calls, which the client never declared.
+                        for b in buffered.iter().filter(|b| {
+                            can_execute || !loop_.owns_call(&owned, &b.name, &b.provider_metadata)
+                        }) {
                             for part in handed_back(b) {
                                 yield Ok(part);
                             }

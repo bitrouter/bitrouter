@@ -67,12 +67,16 @@ pub struct SandboxSettings {
     #[schemars(range(min = 1))]
     pub output_cap: u32,
     /// Containers that may exist at once, in any state until destroyed. A
-    /// call that needs a new container beyond the limit fails with a tool
-    /// result that says so.
+    /// call that needs a new container beyond the limit destroys the least
+    /// recently used container that no call is using, whoever owns it; when
+    /// every container is in use, the call fails with a tool result that
+    /// says so.
     #[serde(default = "default_max_containers")]
     #[schemars(range(min = 1))]
     pub max_containers: u32,
     /// Containers one user may have at once, counted like `max_containers`.
+    /// Beyond it, the user's own least recently used container that no call
+    /// is using is destroyed to make room.
     #[serde(default = "default_max_containers_per_user")]
     #[schemars(range(min = 1))]
     pub max_containers_per_user: u32,

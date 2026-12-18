@@ -58,9 +58,15 @@ pub(crate) struct FakeDriver {
     failing_suspend: AtomicBool,
     failing_archive: AtomicBool,
     failing_create: AtomicBool,
+    failing_destroy: AtomicBool,
     wedged_suspend: AtomicBool,
+    /// Scripts are refused, as by a paused container, until a resume.
+    paused: AtomicBool,
+    /// Pause once the next command under [`Commands::Quick`] starts.
+    pausing: AtomicBool,
     create_delay: Mutex<Duration>,
     suspend_delay: Mutex<Duration>,
+    resume_delay: Mutex<Duration>,
     commands: Commands,
     running: AtomicUsize,
     most_running: AtomicUsize,
@@ -101,6 +107,23 @@ impl FakeDriver {
         self.failing_create.store(true, Ordering::SeqCst);
     }
 
+    /// Make the next `destroy` fail without removing the container.
+    pub(super) fn fail_next_destroy(&self) {
+        self.failing_destroy.store(true, Ordering::SeqCst);
+    }
+
+    /// Pause the sandbox behind the registry's back: every script is refused
+    /// as by a paused container, and never starts, until a `resume`.
+    pub(super) fn pause_behind_the_registry(&self) {
+        self.paused.store(true, Ordering::SeqCst);
+    }
+
+    /// Pause the sandbox behind the registry's back once the next command
+    /// under [`Commands::Quick`] has started.
+    pub(super) fn pause_once_a_command_starts(&self) {
+        self.pausing.store(true, Ordering::SeqCst);
+    }
+
     /// Make every later `suspend` never return, like a wedged daemon.
     pub(super) fn wedge_suspend(&self) {
         self.wedged_suspend.store(true, Ordering::SeqCst);
@@ -118,6 +141,14 @@ impl FakeDriver {
     pub(super) fn slow_suspend(&self, delay: Duration) {
         *self
             .suspend_delay
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = delay;
+    }
+
+    /// Make every later `resume` take `delay`.
+    pub(super) fn slow_resume(&self, delay: Duration) {
+        *self
+            .resume_delay
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner()) = delay;
     }
@@ -167,6 +198,9 @@ impl FakeDriver {
                     .lock()
                     .unwrap_or_else(|poisoned| poisoned.into_inner())
                     .push(String::from_utf8_lossy(stdin.unwrap_or_default()).into_owned());
+                if self.pausing.swap(false, Ordering::SeqCst) {
+                    self.paused.store(true, Ordering::SeqCst);
+                }
                 let now = self.running.fetch_add(1, Ordering::SeqCst) + 1;
                 self.most_running.fetch_max(now, Ordering::SeqCst);
                 tokio::time::sleep(QUICK).await;
@@ -250,6 +284,12 @@ impl SandboxDriver for FakeDriver {
         stdin: Option<Vec<u8>>,
         _limit: usize,
     ) -> Result<ShellRun> {
+        if self.paused.load(Ordering::SeqCst) {
+            return Err(SandboxError::NotRunning {
+                state: Dormancy::Suspended,
+                message: "the fake sandbox is paused".into(),
+            });
+        }
         match self.commands {
             Commands::Refused => Err(SandboxError::Unavailable(
                 "the fake driver runs no commands".into(),
@@ -310,11 +350,16 @@ impl SandboxDriver for FakeDriver {
 
     async fn resume(&self, sandbox: &SandboxHandle, from: Dormancy) -> Result<()> {
         self.record("resume", sandbox, &format!(" {from:?}"));
+        tokio::time::sleep(Self::delay(&self.resume_delay)).await;
+        self.paused.store(false, Ordering::SeqCst);
         Ok(())
     }
 
     async fn destroy(&self, sandbox: &SandboxHandle) -> Result<()> {
         self.record("destroy", sandbox, "");
+        if self.failing_destroy.swap(false, Ordering::SeqCst) {
+            return Err(SandboxError::Unavailable("destroy failed".into()));
+        }
         Ok(())
     }
 }

@@ -23,6 +23,13 @@
 //! driver's client mid-transfer, as when a caller stops waiting, closes the
 //! script's stdin early while the script runs on; it then exits with
 //! [`TRUNCATED`] without running the command or touching the file.
+//!
+//! A container's record can say running while the container is suspended or
+//! stopped, when a lifecycle operation timed out after the driver acted or
+//! its record could not be updated. A script the driver reports the
+//! container refused to start never started, so the container is resumed
+//! from the state it is actually in and that script runs once more. Nothing
+//! that may have run is repeated.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -60,6 +67,8 @@ const TRUNCATED: i32 = 94;
 const KILLED: i32 = 128 + 9;
 /// What a time in the future is clamped to, so adding it cannot overflow.
 const FAR_FUTURE: Duration = Duration::from_secs(86_400 * 365 * 30);
+/// How long resuming a container that refused a script may take.
+const REVIVE_TIMEOUT: Duration = Duration::from_secs(60);
 
 /// The stderr of a one-shot command that never started.
 const NO_COMMAND_SLOT: &str =
@@ -324,12 +333,17 @@ impl Sandbox {
         let name = file_stem(request.name);
         let pid_file = format!("{ROOT}/run/{name}.pid");
         let mut abandoned = KillOnDrop::new(&self.driver, &self.handle, &pid_file, &self.cleanups);
-        let command = request.command.as_bytes().to_vec();
-        let length = command.len().to_string();
+        let length = request.command.len().to_string();
         let args = [ROOT, name.as_str(), request.cwd, length.as_str()];
-        let run = self
-            .driver
-            .run(&self.handle, START, &args, Some(command), REPLY_SLACK);
+        let run = run_script(
+            self.driver.as_ref(),
+            &self.handle,
+            START,
+            &args,
+            Some(request.command.as_bytes()),
+            REPLY_SLACK,
+            Bound::Command(stop),
+        );
         tokio::pin!(run);
         let deadline_passed = tokio::select! {
             finished = &mut run => {
@@ -582,7 +596,7 @@ impl Sandbox {
 
     /// Write `contents` to `path`, creating its directory.
     pub async fn write_file(&self, path: &str, contents: Vec<u8>) -> Result<()> {
-        write_file(self.driver.as_ref(), &self.handle, path, contents).await
+        write_file(self.driver.as_ref(), &self.handle, path, &contents).await
     }
 
     async fn start_session(&self, cwd: &str) -> Result<Session> {
@@ -610,7 +624,7 @@ pub(super) async fn write_file(
     driver: &dyn SandboxDriver,
     sandbox: &SandboxHandle,
     path: &str,
-    contents: Vec<u8>,
+    contents: &[u8],
 ) -> Result<()> {
     let length = contents.len().to_string();
     let run = run_control(
@@ -824,13 +838,73 @@ async fn run_control(
     sandbox: &SandboxHandle,
     script: &str,
     args: &[&str],
-    stdin: Option<Vec<u8>>,
+    stdin: Option<&[u8]>,
     limit: usize,
 ) -> Result<ShellRun> {
-    let run = driver.run(sandbox, script, args, stdin, limit);
-    tokio::time::timeout(CONTROL_TIMEOUT, run)
-        .await
-        .map_err(|_| SandboxError::Unavailable("sandbox control script timed out".into()))?
+    run_script(driver, sandbox, script, args, stdin, limit, Bound::Control).await
+}
+
+/// How long a script may run.
+#[derive(Debug, Clone, Copy)]
+enum Bound {
+    /// A control script: each attempt for at most [`CONTROL_TIMEOUT`].
+    Control,
+    /// A command's wrapper, which its caller stops at the command's stop
+    /// time: no attempt starts after it.
+    Command(Instant),
+}
+
+/// Run `script` with `args` and `stdin` within `bound`. When the driver
+/// reports that the container refused to start the script because it is
+/// suspended or stopped, the script never started: resume the container
+/// from the state it is actually in and run the script once more.
+async fn run_script(
+    driver: &dyn SandboxDriver,
+    sandbox: &SandboxHandle,
+    script: &str,
+    args: &[&str],
+    stdin: Option<&[u8]>,
+    limit: usize,
+    bound: Bound,
+) -> Result<ShellRun> {
+    let attempt = || async {
+        let run = driver.run(sandbox, script, args, stdin.map(<[u8]>::to_vec), limit);
+        match bound {
+            Bound::Control => tokio::time::timeout(CONTROL_TIMEOUT, run)
+                .await
+                .map_err(|_| {
+                    SandboxError::Unavailable("sandbox control script timed out".into())
+                })?,
+            Bound::Command(_) => run.await,
+        }
+    };
+    match attempt().await {
+        Err(SandboxError::NotRunning { state, message }) => {
+            tracing::warn!(
+                %message,
+                "resuming a sandbox container that refused to start a script"
+            );
+            tokio::time::timeout(REVIVE_TIMEOUT, driver.resume(sandbox, state))
+                .await
+                .map_err(|_| {
+                    SandboxError::Unavailable(format!(
+                        "the sandbox driver did not resume the container within {} s",
+                        REVIVE_TIMEOUT.as_secs()
+                    ))
+                })??;
+            if let Bound::Command(stop) = bound
+                && Instant::now() >= stop
+            {
+                return Err(SandboxError::Unavailable(
+                    "the container was resumed after the command's stop time; the command \
+                     did not start"
+                        .into(),
+                ));
+            }
+            attempt().await
+        }
+        other => other,
+    }
 }
 
 /// The output limit of a script that fetches up to `fetched` bytes.

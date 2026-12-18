@@ -10,11 +10,13 @@
 //! the container's owner. With [`COMMAND_JSONL_ENV`] set, [`CommandRecorder`]
 //! also appends one JSON line per operation with its full command. A thread
 //! of its own writes the file, so no request waits for it, and a line that
-//! cannot be written is logged and dropped without failing the call.
+//! cannot be written is logged and dropped without failing the call. Lines
+//! past a bounded queue are dropped and counted the same way.
 
 use std::fs::{self, OpenOptions};
 use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, mpsc};
 use std::time::{Duration, Instant};
 
@@ -34,6 +36,11 @@ pub const COMMAND_JSONL_ENV: &str = "BITROUTER_SANDBOX_COMMAND_JSONL";
 
 /// How long shutdown waits for the recorder to write the lines it holds.
 const FLUSH_TIMEOUT: Duration = Duration::from_secs(5);
+/// Lines that may wait for the recorder's thread. Each holds a whole
+/// command, so the bound caps the memory a stalled file can take.
+const QUEUE_CAPACITY: usize = 4096;
+/// How often a flush retries a full queue.
+const FLUSH_RETRY: Duration = Duration::from_millis(10);
 
 /// Where the operations of sandbox calls are audited.
 #[derive(Clone, Default)]
@@ -211,7 +218,7 @@ impl Outcome {
 
     fn of_error(error: &SandboxError) -> Self {
         let error_kind = match error {
-            SandboxError::Unavailable(_) => "unavailable",
+            SandboxError::Unavailable(_) | SandboxError::NotRunning { .. } => "unavailable",
             SandboxError::Refused(_) => "refused",
             SandboxError::Protocol(_) => "protocol",
             SandboxError::Io(_) => "io",
@@ -444,9 +451,16 @@ struct Record<'a> {
 
 /// Appends one JSON line per sandbox operation to a file, with its full
 /// command. A thread of its own writes the lines in order, so no request
-/// waits for the file; a line it cannot write is logged and dropped.
+/// waits for the file; a line it cannot write is logged and dropped. At most
+/// 4096 lines wait for the thread: while the queue is full, as
+/// when the file's disk stalls, further lines are dropped and counted, so a
+/// stalled file cannot fill the gateway's memory with commands.
 pub struct CommandRecorder {
-    lines: mpsc::Sender<Message>,
+    lines: mpsc::SyncSender<Message>,
+    /// Lines dropped on a full queue that the thread has not reported yet.
+    dropped: Arc<AtomicU64>,
+    /// How long a flush waits for the lines already queued.
+    flush_timeout: Duration,
 }
 
 enum Message {
@@ -461,6 +475,17 @@ impl CommandRecorder {
     /// readable only by its owner on Unix. Fails when the file cannot be
     /// opened for appending.
     pub fn new(path: impl Into<PathBuf>) -> std::io::Result<Self> {
+        Self::with_queue(path, QUEUE_CAPACITY, FLUSH_TIMEOUT)
+    }
+
+    /// A recorder whose queue holds `capacity` lines and whose flush waits
+    /// at most `flush_timeout`. Its thread logs where the calling thread
+    /// logs.
+    fn with_queue(
+        path: impl Into<PathBuf>,
+        capacity: usize,
+        flush_timeout: Duration,
+    ) -> std::io::Result<Self> {
         let path = path.into();
         if let Some(parent) = path
             .parent()
@@ -469,11 +494,28 @@ impl CommandRecorder {
             fs::create_dir_all(parent)?;
         }
         append(&path, &[])?;
-        let (lines, received) = mpsc::channel();
+        let (lines, received) = mpsc::sync_channel(capacity);
+        let dropped = Arc::new(AtomicU64::new(0));
+        let counted = dropped.clone();
+        // A subscriber set for the calling thread only, as in a test, is the
+        // thread's too; otherwise it logs to the global one, even one set
+        // later.
+        let scoped = tracing::dispatcher::get_default(|current| {
+            (!current.is::<tracing::subscriber::NoSubscriber>()).then(|| current.clone())
+        });
         std::thread::Builder::new()
             .name("sandbox-audit".to_owned())
-            .spawn(move || write_lines(&path, &received))?;
-        Ok(Self { lines })
+            .spawn(move || match scoped {
+                Some(dispatch) => tracing::dispatcher::with_default(&dispatch, || {
+                    write_lines(&path, &received, &counted);
+                }),
+                None => write_lines(&path, &received, &counted),
+            })?;
+        Ok(Self {
+            lines,
+            dropped,
+            flush_timeout,
+        })
     }
 
     /// The recorder [`COMMAND_JSONL_ENV`] names, when it is set and not
@@ -485,6 +527,10 @@ impl CommandRecorder {
             .transpose()
     }
 
+    /// Queue `record` for the thread without waiting. On a full queue the
+    /// line is dropped and counted: the first drop since the thread last
+    /// reported is logged, and the thread reports the count once the queue
+    /// drains.
     fn record(&self, record: &Record<'_>) {
         let mut line = match serde_json::to_vec(record) {
             Ok(line) => line,
@@ -494,26 +540,72 @@ impl CommandRecorder {
             }
         };
         line.push(b'\n');
-        if self.lines.send(Message::Line(line)).is_err() {
-            tracing::warn!("the sandbox command recorder stopped; an operation was not recorded");
+        match self.lines.try_send(Message::Line(line)) {
+            Ok(()) => {}
+            Err(mpsc::TrySendError::Full(_)) => {
+                if self.dropped.fetch_add(1, Ordering::SeqCst) == 0 {
+                    tracing::warn!(
+                        "the sandbox command recorder's queue is full; operations are not \
+                         recorded until it drains"
+                    );
+                }
+            }
+            Err(mpsc::TrySendError::Disconnected(_)) => {
+                tracing::warn!(
+                    "the sandbox command recorder stopped; an operation was not recorded"
+                );
+            }
         }
     }
 
+    /// Wait up to the flush timeout until the thread has written every line
+    /// queued so far. A full queue is retried, never waited on, so no async
+    /// worker blocks.
     async fn flush(&self) {
+        let deadline = tokio::time::Instant::now() + self.flush_timeout;
         let (done, written) = tokio::sync::oneshot::channel();
-        if self.lines.send(Message::Flush(done)).is_err() {
-            return;
+        let mut message = Message::Flush(done);
+        loop {
+            match self.lines.try_send(message) {
+                Ok(()) => break,
+                Err(mpsc::TrySendError::Disconnected(_)) => return,
+                Err(mpsc::TrySendError::Full(returned)) => {
+                    if tokio::time::Instant::now() >= deadline {
+                        tracing::warn!(
+                            "the sandbox command recorder did not finish writing in time"
+                        );
+                        return;
+                    }
+                    message = returned;
+                    tokio::time::sleep(FLUSH_RETRY).await;
+                }
+            }
         }
-        if tokio::time::timeout(FLUSH_TIMEOUT, written).await.is_err() {
+        if tokio::time::timeout_at(deadline, written).await.is_err() {
             tracing::warn!("the sandbox command recorder did not finish writing in time");
         }
     }
 }
 
 /// Write each line as it arrives, opening the file for each one so that a
-/// rotated file is followed. Ends when the recorder is dropped.
-fn write_lines(path: &Path, messages: &mpsc::Receiver<Message>) {
-    for message in messages {
+/// rotated file is followed. Lines dropped on a full queue are reported once
+/// the queue drains, and at each flush. Ends when the recorder is dropped.
+fn write_lines(path: &Path, messages: &mpsc::Receiver<Message>, dropped: &AtomicU64) {
+    loop {
+        let message = match messages.try_recv() {
+            Ok(message) => message,
+            Err(mpsc::TryRecvError::Empty) => {
+                report_dropped(dropped);
+                match messages.recv() {
+                    Ok(message) => message,
+                    Err(mpsc::RecvError) => return,
+                }
+            }
+            Err(mpsc::TryRecvError::Disconnected) => {
+                report_dropped(dropped);
+                return;
+            }
+        };
         match message {
             Message::Line(line) => {
                 if let Err(error) = append(path, &line) {
@@ -525,9 +617,21 @@ fn write_lines(path: &Path, messages: &mpsc::Receiver<Message>) {
                 }
             }
             Message::Flush(done) => {
+                report_dropped(dropped);
                 let _ = done.send(());
             }
         }
+    }
+}
+
+/// Log how many lines were dropped on a full queue since the last report.
+fn report_dropped(dropped: &AtomicU64) {
+    let count = dropped.swap(0, Ordering::SeqCst);
+    if count > 0 {
+        tracing::warn!(
+            dropped = count,
+            "the sandbox command recorder dropped operations while its queue was full"
+        );
     }
 }
 

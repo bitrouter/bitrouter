@@ -322,11 +322,26 @@ async fn suspend_keeps_processes_and_archive_keeps_only_files() -> TestResult {
         .exec("call_1", "setsid sleep 307 & echo kept >/tmp/kept")
         .await?;
 
+    // A suspended container, and a stopped one, refuse to start a script,
+    // with or without input, which tells the caller it never started.
+    let refused = |state: Dormancy| {
+        let driver = container.driver.clone();
+        let handle = container.handle().clone();
+        async move {
+            for stdin in [None, Some(vec![b'x'; 1 << 20])] {
+                let run = driver
+                    .run(&handle, "cat >/dev/null", &[], stdin, 1024)
+                    .await;
+                if !matches!(&run, Err(SandboxError::NotRunning { state: named, .. }) if *named == state)
+                {
+                    return Err(format!("{state:?}: {run:?}"));
+                }
+            }
+            Ok(())
+        }
+    };
     container.driver.suspend(container.handle()).await?;
-    assert!(matches!(
-        container.exec("call_2", "true").await,
-        Err(SandboxError::Unavailable(_))
-    ));
+    refused(Dormancy::Suspended).await?;
     container
         .driver
         .resume(container.handle(), Dormancy::Suspended)
@@ -334,6 +349,7 @@ async fn suspend_keeps_processes_and_archive_keeps_only_files() -> TestResult {
     assert_eq!(container.count("sleep 307").await?, 1);
 
     container.driver.archive(container.handle()).await?;
+    refused(Dormancy::Archived).await?;
     container
         .driver
         .resume(container.handle(), Dormancy::Archived)
@@ -1925,7 +1941,8 @@ async fn abandoned_creations_leave_no_unrecorded_container() -> TestResult {
         .await;
     }
     // Every container is recorded once background work has settled: each
-    // abandoned call's container is suspended after its lease ends.
+    // abandoned call's container is suspended after its lease ends, or
+    // destroyed when a later creation beyond the user's limit evicted it.
     let unrecorded = || async {
         let listed = std::process::Command::new("docker")
             .args([
@@ -1941,7 +1958,14 @@ async fn abandoned_creations_leave_no_unrecorded_container() -> TestResult {
         let records = super::registry::entity::Entity::find()
             .all(&hosted.db)
             .await?;
-        let settled = records.iter().all(|record| record.state == "suspended");
+        let settled = records
+            .iter()
+            .all(|record| matches!(record.state.as_str(), "suspended" | "destroyed"))
+            && records
+                .iter()
+                .filter(|record| record.state != "destroyed")
+                .count()
+                <= 8;
         let handles: Vec<String> = records.into_iter().map(|record| record.handle).collect();
         let unrecorded: Vec<String> = String::from_utf8_lossy(&listed.stdout)
             .lines()
@@ -2013,6 +2037,83 @@ async fn a_container_whose_state_changed_behind_the_registry_still_resumes() -> 
         )
         .await?;
     assert_eq!(text(&read), "data\n");
+    assert!(hosted.paused(&id).await?);
+    Ok(())
+}
+
+/// A container paused or stopped behind the registry's back while its
+/// record says running refuses the next call's first script, which never
+/// started: the container is resumed and each command runs once.
+#[tokio::test]
+#[ignore = "requires a Docker daemon"]
+async fn a_container_paused_or_stopped_under_a_running_record_runs_each_command_once() -> TestResult
+{
+    use super::registry::{ClientProtocol, unix_now};
+    use crate::gateway::caller::CallerContext;
+    use serde_json::json;
+
+    let mut hosted = Hosted::start().await?;
+    let ctx = hosted.context(ClientProtocol::Messages)?;
+    let id = hosted.ids[0].clone();
+    hosted
+        .call(
+            &ctx,
+            "call_1",
+            "bash",
+            json!({"command": "echo 1 >> /tmp/runs"}),
+            None,
+        )
+        .await?;
+    // A lease held meanwhile keeps the record running.
+    let alice = CallerContext::new("key-1", "alice");
+    let held = hosted
+        .registry
+        .acquire(&id, &alice, ClientProtocol::Messages, unix_now())
+        .await?;
+    let handle = hosted.record(&id).await?.handle;
+    let docker = |verb: &str| {
+        std::process::Command::new("docker")
+            .args([verb, handle.as_str()])
+            .output()
+    };
+    // The persistent session's next command is refused, then runs once.
+    docker("pause")?;
+    let ran = hosted
+        .call(
+            &ctx,
+            "call_2",
+            "bash",
+            json!({"command": "echo 2 >> /tmp/runs; cat /tmp/runs"}),
+            None,
+        )
+        .await?;
+    assert_eq!(text(&ran), "1\n2\n");
+    // So is a one-shot command on a stopped container, whose session died.
+    docker("stop")?;
+    let ran = hosted
+        .call(
+            &ctx,
+            "call_3",
+            "shell",
+            json!({"commands": ["echo 3 >> /tmp/runs; cat /tmp/runs"],
+                "timeout_ms": null, "max_output_length": null}),
+            None,
+        )
+        .await?;
+    assert!(text(&ran).contains("1\n2\n3\n"), "{}", text(&ran));
+    let ran = hosted
+        .call(
+            &ctx,
+            "call_4",
+            "bash",
+            json!({"command": "cat /tmp/runs"}),
+            None,
+        )
+        .await?;
+    assert_eq!(text(&ran), "1\n2\n3\n");
+    assert_eq!(hosted.record(&id).await?.state, "running");
+    held.release(unix_now()).await?;
+    assert_eq!(hosted.record(&id).await?.state, "suspended");
     assert!(hosted.paused(&id).await?);
     Ok(())
 }

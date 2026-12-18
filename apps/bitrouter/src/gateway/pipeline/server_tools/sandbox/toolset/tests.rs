@@ -1396,16 +1396,16 @@ async fn a_call_beyond_the_container_limit_fails_with_a_result_the_model_reads()
     let settings: SandboxSettings = serde_saphyr::from_str(
         "driver: {kind: docker, image: unused}\nnetwork: none\nmax_containers_per_user: 1\n",
     )?;
-    let registry = ContainerRegistry::new(
+    let registry = Arc::new(ContainerRegistry::new(
         db,
         Arc::new(FakeDriver::default()),
         "fake",
         keys()?,
         &settings,
-    );
+    ));
     let loop_ = ServerToolLoop::new(
         ToolsetRegistry::new(vec![Arc::new(SandboxToolset::new(
-            Arc::new(registry),
+            registry.clone(),
             &settings,
             Audit::default(),
         ))]),
@@ -1418,11 +1418,23 @@ async fn a_call_beyond_the_container_limit_fails_with_a_result_the_model_reads()
         json!({"commands": ["ls"], "timeout_ms": null, "max_output_length": null}),
         openai(json!({"type": "shell_call", "item": {}})),
     );
-    // The first request's container fills the user's limit.
+    // The first request's container fills the user's limit, and a call of
+    // that request still uses it, so it cannot make room.
     let calls = std::slice::from_ref(&call);
-    loop_
-        .execute_round(calls, &ctx(plan(ClientProtocol::Responses))?)
-        .await;
+    let first = plan(ClientProtocol::Responses);
+    let first_id = first
+        .as_ref()
+        .map(|plan| plan.container_id.clone())
+        .unwrap_or_default();
+    loop_.execute_round(calls, &ctx(first)?).await;
+    let _in_use = registry
+        .acquire(
+            &first_id,
+            &CallerContext::local(),
+            ClientProtocol::Responses,
+            unix_now(),
+        )
+        .await?;
     let results = loop_
         .execute_round(calls, &ctx(plan(ClientProtocol::Responses))?)
         .await;

@@ -12,6 +12,15 @@ pub enum SandboxError {
     /// daemon is down, or the sandbox is gone or not running.
     #[error("sandbox unavailable: {0}")]
     Unavailable(String),
+    /// The sandbox refused to start a script because it is suspended or
+    /// stopped, so the script never started (see [`SandboxDriver::run`]).
+    #[error("sandbox not running: {message}")]
+    NotRunning {
+        /// The dormant state the refusal names.
+        state: Dormancy,
+        /// The refusal.
+        message: String,
+    },
     /// The sandbox refused a file operation, for example on a permission
     /// error. The message comes from inside the sandbox.
     #[error("sandbox refused the operation: {0}")]
@@ -93,7 +102,10 @@ pub trait SandboxDriver: Send + Sync {
     /// of each output stream are read: when the script writes more, the
     /// driver stops its client at once and fails with
     /// [`SandboxError::Protocol`], so code inside the sandbox cannot fill
-    /// the gateway's memory.
+    /// the gateway's memory. When the sandbox refuses to start the script
+    /// because it is suspended or stopped, the run fails with
+    /// [`SandboxError::NotRunning`]; the driver reports that only for a
+    /// refusal that proves the script never started.
     async fn run(
         &self,
         sandbox: &SandboxHandle,

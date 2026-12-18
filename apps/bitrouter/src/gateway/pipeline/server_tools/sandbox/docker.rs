@@ -105,17 +105,22 @@ impl DockerDriver {
             read_bounded(stderr, limit, "stderr"),
         )?;
         let status = child.wait().await?;
-        if let Err(error) = fed {
-            return Err(SandboxError::Unavailable(format!(
-                "failed to write to the sandbox: {error}; {}",
-                String::from_utf8_lossy(&stderr).trim()
-            )));
-        }
-        Ok(ShellRun {
+        let run = ShellRun {
             status: status.code(),
             stdout,
             stderr,
-        })
+        };
+        // The client refuses to start a script before it reads stdin, so a
+        // refusal explains a failed write, and the caller reports it.
+        if let Err(error) = fed
+            && refusal(&run).is_none()
+        {
+            return Err(SandboxError::Unavailable(format!(
+                "failed to write to the sandbox: {error}; {}",
+                String::from_utf8_lossy(&run.stderr).trim()
+            )));
+        }
+        Ok(run)
     }
 
     fn unreachable(&self, error: std::io::Error) -> SandboxError {
@@ -163,7 +168,14 @@ impl SandboxDriver for DockerDriver {
         limit: usize,
     ) -> Result<ShellRun> {
         let command = self.exec_command(sandbox, script, args, stdin.is_some());
-        self.output(command, stdin, limit).await
+        let run = self.output(command, stdin, limit).await?;
+        match refusal(&run) {
+            Some(state) => Err(SandboxError::NotRunning {
+                state,
+                message: String::from_utf8_lossy(&run.stderr).trim().to_owned(),
+            }),
+            None => Ok(run),
+        }
     }
 
     async fn spawn(
@@ -203,7 +215,8 @@ impl SandboxDriver for DockerDriver {
     /// that fails, the recorded state is out of date: a host or daemon
     /// restart stops paused containers, and an interrupted operation can
     /// leave one running or paused. The container is then brought to running
-    /// from the status Docker reports.
+    /// from the status the client reports: Podman's `configured` and
+    /// `stopped` start like Docker's `created` and `exited`.
     async fn resume(&self, sandbox: &SandboxHandle, from: Dormancy) -> Result<()> {
         let verb = match from {
             Dormancy::Suspended => "unpause",
@@ -218,13 +231,11 @@ impl SandboxDriver for DockerDriver {
         else {
             return Err(error);
         };
-        let verb = match status.as_str() {
-            "running" => return Ok(()),
-            "paused" => "unpause",
-            "created" | "exited" => "start",
-            _ => return Err(error),
-        };
-        self.client(&[verb, sandbox.as_str()]).await.map(drop)
+        match revival(&status) {
+            Revival::Running => Ok(()),
+            Revival::Verb(verb) => self.client(&[verb, sandbox.as_str()]).await.map(drop),
+            Revival::Impossible => Err(error),
+        }
     }
 
     /// Idempotent: a container that is already gone counts as destroyed, so
@@ -238,6 +249,69 @@ impl SandboxDriver for DockerDriver {
             }
             result => result.map(drop),
         }
+    }
+}
+
+/// The dormant state named by the client's refusal to start a script in a
+/// paused or stopped container, a refusal that leaves the script unstarted.
+/// Docker exits 1 with `Error response from daemon: Container NAME is
+/// paused, unpause the container before exec` or `... is not running`;
+/// Podman exits 125 with `Error: can only create exec sessions on running
+/// containers: container state improper` for either state. Only that one
+/// line on stderr, with nothing on stdout, counts.
+fn refusal(run: &ShellRun) -> Option<Dormancy> {
+    if !run.stdout.is_empty() {
+        return None;
+    }
+    let stderr = String::from_utf8_lossy(&run.stderr);
+    let line = stderr.trim();
+    if line.contains('\n') {
+        return None;
+    }
+    let line = line.to_ascii_lowercase();
+    match run.status {
+        Some(1) => {
+            let named = line.strip_prefix("error response from daemon: container ")?;
+            if named.ends_with(" is paused, unpause the container before exec") {
+                Some(Dormancy::Suspended)
+            } else if named.ends_with(" is not running") {
+                Some(Dormancy::Archived)
+            } else {
+                None
+            }
+        }
+        Some(125)
+            if line
+                == "error: can only create exec sessions on running containers: container \
+                    state improper" =>
+        {
+            Some(Dormancy::Archived)
+        }
+        _ => None,
+    }
+}
+
+/// What brings a container to running from a status `inspect` reports.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Revival {
+    /// It runs already.
+    Running,
+    /// This client verb brings it back.
+    Verb(&'static str),
+    /// No verb does, as while it is removed or dead.
+    Impossible,
+}
+
+/// How to bring back a container in `status`. Docker reports a stopped
+/// container as `exited` and one never started as `created`; Podman also
+/// reports `stopped`, and `configured` for one never initialized. Each
+/// starts like a stopped container.
+fn revival(status: &str) -> Revival {
+    match status {
+        "running" => Revival::Running,
+        "paused" => Revival::Verb("unpause"),
+        "created" | "configured" | "exited" | "stopped" => Revival::Verb("start"),
+        _ => Revival::Impossible,
     }
 }
 
@@ -281,5 +355,59 @@ mod tests {
             Vec::<u8>::new()
         );
         Ok(())
+    }
+
+    fn client_run(status: i32, stdout: &str, stderr: &str) -> ShellRun {
+        ShellRun {
+            status: Some(status),
+            stdout: stdout.as_bytes().to_vec(),
+            stderr: stderr.as_bytes().to_vec(),
+        }
+    }
+
+    #[test]
+    fn only_the_clients_refusal_to_start_a_script_names_a_dormant_state() {
+        let paused = "Error response from daemon: Container bitrouter-cntr_br1 is paused, \
+                      unpause the container before exec\n";
+        let stopped = "Error response from daemon: container 0f1e2d is not running\n";
+        let podman = "Error: can only create exec sessions on running containers: container \
+                      state improper\n";
+        assert_eq!(
+            refusal(&client_run(1, "", paused)),
+            Some(Dormancy::Suspended)
+        );
+        assert_eq!(
+            refusal(&client_run(1, "", stopped)),
+            Some(Dormancy::Archived)
+        );
+        assert_eq!(
+            refusal(&client_run(125, "", podman)),
+            Some(Dormancy::Archived)
+        );
+        // A script's own failure, output beside the line, another status or
+        // another line is not a refusal.
+        for run in [
+            client_run(1, "", "cat: /x: No such file or directory\n"),
+            client_run(1, "partial", paused),
+            client_run(2, "", paused),
+            client_run(1, "", podman),
+            client_run(1, "", &format!("first\n{paused}")),
+            client_run(1, "", "Error response from daemon: No such container: x\n"),
+            client_run(0, "", ""),
+        ] {
+            assert_eq!(refusal(&run), None, "{run:?}");
+        }
+    }
+
+    #[test]
+    fn every_stopped_status_starts_and_a_paused_one_unpauses() {
+        assert_eq!(revival("running"), Revival::Running);
+        assert_eq!(revival("paused"), Revival::Verb("unpause"));
+        for stopped in ["created", "configured", "exited", "stopped"] {
+            assert_eq!(revival(stopped), Revival::Verb("start"), "{stopped}");
+        }
+        for stuck in ["removing", "dead", "restarting", "unknown", ""] {
+            assert_eq!(revival(stuck), Revival::Impossible, "{stuck}");
+        }
     }
 }

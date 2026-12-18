@@ -140,6 +140,91 @@ async fn a_line_that_cannot_be_written_is_dropped_and_recording_goes_on() -> Tes
     Ok(())
 }
 
+/// While the file stalls, lines past the queue are dropped and counted, the
+/// call goes on and a flush still returns; the count is reported once the
+/// queue drains.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_stalled_file_drops_and_counts_lines_past_the_queue() -> TestResult {
+    let captured = Captured::default();
+    let writer = captured.clone();
+    let subscriber = tracing_subscriber::fmt()
+        .without_time()
+        .with_ansi(false)
+        .with_writer(move || writer.clone())
+        .finish();
+    let _logging = tracing::subscriber::set_default(subscriber);
+    let directory = tempfile::tempdir()?;
+    let path = directory.path().join("sandbox.jsonl");
+    let recorder = CommandRecorder::with_queue(&path, 2, Duration::from_millis(300))?;
+    // The file becomes a FIFO without a reader, so opening it blocks.
+    fs::remove_file(&path)?;
+    anyhow::ensure!(
+        std::process::Command::new("mkfifo")
+            .arg(&path)
+            .status()?
+            .success()
+    );
+    let audit = Audit::new(None, Some(recorder));
+    let call = audit.call("req_1", "cntr_br1", "call_1", "/");
+    let record = |command| {
+        call.start(Operation::Bash(command))
+            .command(&exited(0, OutputSize::default()));
+    };
+    // The thread takes the first line and stalls opening the file.
+    record("echo 0");
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    for command in ["echo 1", "echo 2", "echo 3", "echo 4", "echo 5"] {
+        record(command);
+    }
+    let started = Instant::now();
+    audit.flush().await;
+    assert!(started.elapsed() < Duration::from_secs(2), "the flush hung");
+    assert_eq!(captured.text().matches("queue is full").count(), 1);
+
+    // A reader lets the thread write the lines it holds. It keeps the FIFO
+    // open, so no line written between two of its reads is lost.
+    let fifo = path.clone();
+    let reader = std::thread::spawn(move || -> anyhow::Result<String> {
+        use std::io::Read;
+        let mut file = fs::File::open(&fifo)?;
+        let (mut text, mut buffer) = (String::new(), [0; 4096]);
+        let started = Instant::now();
+        while text.matches('\n').count() < 3 {
+            anyhow::ensure!(started.elapsed() < Duration::from_secs(10), "read {text:?}");
+            match file.read(&mut buffer)? {
+                0 => std::thread::sleep(Duration::from_millis(10)),
+                read => text.push_str(&String::from_utf8_lossy(&buffer[..read])),
+            }
+        }
+        Ok(text)
+    });
+    let text = tokio::task::spawn_blocking(move || reader.join())
+        .await?
+        .map_err(|_| anyhow::anyhow!("the reader panicked"))??;
+    let commands: Vec<Value> = text
+        .lines()
+        .map(serde_json::from_str::<Value>)
+        .map(|line| line.map(|line| line["command"].clone()))
+        .collect::<Result<_, _>>()?;
+    assert_eq!(
+        commands,
+        [json!("echo 0"), json!("echo 1"), json!("echo 2")]
+    );
+    for _ in 0..100 {
+        if captured.text().contains("dropped=3") {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    let logs = captured.text();
+    assert!(
+        logs.contains("dropped=3") && logs.contains("dropped operations while its queue was full"),
+        "{logs}"
+    );
+    Ok(())
+}
+
 #[test]
 fn the_recorder_is_off_unless_its_variable_names_a_file() -> TestResult {
     if std::env::var_os(COMMAND_JSONL_ENV).is_none() {
