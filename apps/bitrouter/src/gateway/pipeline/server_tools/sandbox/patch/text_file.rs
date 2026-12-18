@@ -7,9 +7,22 @@
 //!   source order and do not overlap, and returns [`OverlappingReplacements`]
 //!   without changing the file when they do, where Codex had a
 //!   `debug_assert!`.
+//! - [`line_count`] counts the lines [`SourceFile::parse`] would make,
+//!   without making them.
 //! - Tests are added; the source has none.
 
 pub(super) type Replacement = (usize, usize, Vec<String>);
+
+/// How many lines [`SourceFile::parse`] makes of `contents`: one per line
+/// ending (`\r\n`, `\r` or `\n`), and one for text after the last ending.
+/// Counted with the standard library's byte search, so it allocates nothing
+/// and is fast even in a debug build.
+pub(super) fn line_count(contents: &str) -> usize {
+    let endings = contents.matches('\n').count() + contents.matches('\r').count()
+        - contents.matches("\r\n").count();
+    let unterminated = !contents.is_empty() && !contents.ends_with(['\n', '\r']);
+    endings + usize::from(unterminated)
+}
 
 /// Replacements that are out of source order or overlap.
 #[derive(Debug, PartialEq, Eq)]
@@ -169,6 +182,31 @@ mod tests {
         assert_eq!(file.line_texts(), lines(&["a", "b", "c", "d"]));
         assert_eq!(file.into_contents(), "a\r\nb\nc\rd");
         assert!(SourceFile::parse("").line_texts().is_empty());
+    }
+
+    #[test]
+    fn lines_are_counted_as_they_are_parsed() {
+        for contents in [
+            "",
+            "a",
+            "a\n",
+            "\n",
+            "\n\n",
+            "\r",
+            "\r\r\n",
+            "a\r\nb",
+            "a\r\nb\r\n",
+            "a\rb\nc",
+            "\r\n\r",
+            "a\n\rb",
+            "é\r\n\u{2028}",
+        ] {
+            assert_eq!(
+                line_count(contents),
+                SourceFile::parse(contents).line_texts().len(),
+                "{contents:?}"
+            );
+        }
     }
 
     #[test]

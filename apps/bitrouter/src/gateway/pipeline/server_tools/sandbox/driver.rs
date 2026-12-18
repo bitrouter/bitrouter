@@ -14,13 +14,9 @@ pub enum SandboxError {
     Unavailable(String),
     /// The sandbox refused to start a script because it is suspended or
     /// stopped, so the script never started (see [`SandboxDriver::run`]).
-    #[error("sandbox not running: {message}")]
-    NotRunning {
-        /// The dormant state the refusal names.
-        state: Dormancy,
-        /// The refusal.
-        message: String,
-    },
+    /// The message is the refusal.
+    #[error("sandbox not running: {0}")]
+    NotRunning(String),
     /// The sandbox refused a file operation, for example on a permission
     /// error. The message comes from inside the sandbox.
     #[error("sandbox refused the operation: {0}")]
@@ -105,7 +101,9 @@ pub trait SandboxDriver: Send + Sync {
     /// the gateway's memory. When the sandbox refuses to start the script
     /// because it is suspended or stopped, the run fails with
     /// [`SandboxError::NotRunning`]; the driver reports that only for a
-    /// refusal that proves the script never started.
+    /// refusal that proves the script never started. Code inside the sandbox
+    /// can imitate the refusal, so the gateway checks it with
+    /// [`Self::dormancy`] before it runs the script again.
     async fn run(
         &self,
         sandbox: &SandboxHandle,
@@ -136,6 +134,11 @@ pub trait SandboxDriver: Send + Sync {
     /// running. Resume from the state the sandbox is actually in, and
     /// succeed if it already runs.
     async fn resume(&self, sandbox: &SandboxHandle, from: Dormancy) -> Result<()>;
+
+    /// The dormant state the sandbox is actually in, as the provider reports
+    /// it from outside the sandbox (Docker's `inspect`): `None` while it runs,
+    /// and in a state no resume brings it back from.
+    async fn dormancy(&self, sandbox: &SandboxHandle) -> Result<Option<Dormancy>>;
 
     /// Remove the sandbox and everything in it. A sandbox that does not
     /// exist counts as removed.

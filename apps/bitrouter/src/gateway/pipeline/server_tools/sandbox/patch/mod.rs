@@ -21,6 +21,9 @@
 //!   the source or a path through `..` that leads back to it.
 //! - Locating the chunks of a patch's updates spends one budget of line
 //!   comparisons, and runs on a blocking thread (see [`MatchBudget`]).
+//! - A file over [`EDIT_LINE_LIMIT`] lines is refused before its lines are
+//!   built, and the work on a file's lines waits for one of the gateway's
+//!   edit slots (see [`EditGate`]).
 
 mod file_update;
 mod parser;
@@ -33,7 +36,7 @@ mod tests;
 use async_trait::async_trait;
 
 use super::driver::{Result, SandboxError};
-use super::edit::resolve;
+use super::edit::{EDIT_LINE_LIMIT, EditGate, resolve};
 use super::exec::{EDIT_FILE_LIMIT, FileRead, Sandbox};
 use parser::{Hunk, UpdateFileChunk};
 use seek_sequence::MatchBudget;
@@ -97,18 +100,25 @@ impl PatchOutcome {
 }
 
 /// Parse the V4A `patch` and apply its hunks in order to `files`. Relative
-/// paths resolve against `cwd`.
+/// paths resolve against `cwd`. Each update works on its file's lines in a
+/// slot from `gate`.
 ///
 /// A patch that does not parse or a hunk that does not apply ends with exit
 /// code 1 and the reason on stderr; the hunks before it stay applied. A
 /// refusal inside the sandbox, such as a permission error, is such a failure.
-/// Any other sandbox failure is an error.
-pub async fn apply_patch(files: &impl PatchFiles, cwd: &str, patch: &str) -> Result<PatchOutcome> {
+/// Any other sandbox failure is an error, as is a call out of time for a
+/// slot.
+pub async fn apply_patch(
+    files: &impl PatchFiles,
+    cwd: &str,
+    patch: &str,
+    gate: EditGate<'_>,
+) -> Result<PatchOutcome> {
     let hunks = match parser::parse_patch(patch) {
         Ok(hunks) => hunks,
         Err(error) => return Ok(PatchOutcome::failure(&error.to_string())),
     };
-    match apply_hunks(files, cwd, hunks).await {
+    match apply_hunks(files, cwd, hunks, gate).await {
         Ok(affected) => Ok(PatchOutcome {
             exit_code: 0,
             stdout: affected.summary(),
@@ -159,6 +169,7 @@ async fn apply_hunks(
     files: &impl PatchFiles,
     cwd: &str,
     hunks: Vec<Hunk>,
+    gate: EditGate<'_>,
 ) -> std::result::Result<AffectedPaths, Failure> {
     if hunks.is_empty() {
         return Err(Failure::Rejected("No files were modified.".to_owned()));
@@ -184,7 +195,7 @@ async fn apply_hunks(
             } => {
                 let source = resolve(cwd, &path);
                 let original = read_text(files, &source).await?;
-                let new_contents = update(original, &source, chunks, &mut budget).await?;
+                let new_contents = update(original, &source, chunks, &mut budget, gate).await?;
                 match move_path {
                     Some(destination) => {
                         let target = resolve(cwd, &destination);
@@ -205,15 +216,20 @@ async fn apply_hunks(
 /// The text of the file at `path` after applying `chunks` to its `original`
 /// text, which spends `budget`. Matching can take up to the budget's worth
 /// of CPU time, so it runs on a blocking thread rather than an async worker.
+/// It runs in a slot from `gate`, which it keeps until it finishes, even
+/// when the call stops waiting for it.
 async fn update(
     original: String,
     path: &str,
     chunks: Vec<UpdateFileChunk>,
     budget: &mut MatchBudget,
+    gate: EditGate<'_>,
 ) -> std::result::Result<String, Failure> {
+    let slot = gate.enter().await.map_err(Failure::Sandbox)?;
     let owned_path = path.to_owned();
     let mut left = *budget;
     let (updated, left) = tokio::task::spawn_blocking(move || {
+        let _slot = slot;
         let updated = file_update::derive_new_contents(&original, &owned_path, &chunks, &mut left);
         (updated, left)
     })
@@ -258,12 +274,18 @@ fn normalize(path: &str) -> String {
     format!("/{}", parts.join("/"))
 }
 
-/// The text of the file to update at `path`.
+/// The text of the file to update at `path`. A file over [`EDIT_LINE_LIMIT`]
+/// lines is refused, counted before any per-line structure is built.
 async fn read_text(files: &impl PatchFiles, path: &str) -> std::result::Result<String, Failure> {
     let context = format!("Failed to read file to update {path}");
     let reason = match files.read(path).await {
         Ok(FileRead::Contents(bytes)) => match String::from_utf8(bytes) {
-            Ok(text) => return Ok(text),
+            Ok(text) => match text_file::line_count(&text) {
+                lines if lines > EDIT_LINE_LIMIT => format!(
+                    "the file has {lines} lines, more than the {EDIT_LINE_LIMIT} a patch updates"
+                ),
+                _ => return Ok(text),
+            },
             Err(_) => "stream did not contain valid UTF-8".to_owned(),
         },
         Ok(FileRead::Missing) => "No such file or directory".to_owned(),

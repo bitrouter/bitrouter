@@ -7,8 +7,17 @@
 //! `code_execution_20260521`: a view returns the text and its line counts, an
 //! edit returns one unified diff hunk with three lines of context, and a
 //! failure carries a hosted error code.
+//!
+//! The editor and `apply_patch` build structures with an entry per line of a
+//! whole file in gateway memory. A file over [`EDIT_LINE_LIMIT`] lines is
+//! refused before they are built, and at most [`EDIT_SLOTS`] edits and
+//! patches across the gateway build them at once (see [`EditSlots`]).
+
+use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
+use tokio::sync::{OwnedSemaphorePermit, Semaphore};
+use tokio::time::Instant;
 
 use super::driver::SandboxError;
 use super::exec::{EDIT_FILE_LIMIT, FileRead, PathKind, Sandbox};
@@ -17,6 +26,68 @@ use super::exec::{EDIT_FILE_LIMIT, FileRead, PathKind, Sandbox};
 const CONTEXT_LINES: usize = 3;
 /// Lines a failed `str_replace` lists when `old_str` occurs on several.
 const LISTED_LINES: usize = 10;
+
+/// Most lines a file may have for the editor's `view`, `str_replace` and
+/// `insert`, or for a patch to update it. Their per-line structures cost
+/// about 130 MB for a 10 MiB file of a million lines in a debug build, where
+/// ten million one-byte lines cost almost 1 GB. Every 10 MiB file whose lines
+/// average ten bytes or more is within the limit, as are nearly all source
+/// and data files.
+pub const EDIT_LINE_LIMIT: usize = 1_000_000;
+
+/// Edits and patches that may work on file text at once across the gateway:
+/// the per-line work of an ordinary file takes milliseconds, and two at the
+/// line limit stay under 300 MB.
+pub const EDIT_SLOTS: usize = 2;
+
+/// The gateway's slots for working on file text, shared by every call in
+/// every container (see [`EDIT_SLOTS`]). A call takes one after it has read
+/// its file and gives it back before it writes, so a slot is never held
+/// while the sandbox works.
+#[derive(Debug, Clone)]
+pub struct EditSlots(Arc<Semaphore>);
+
+impl Default for EditSlots {
+    fn default() -> Self {
+        Self(Arc::new(Semaphore::new(EDIT_SLOTS)))
+    }
+}
+
+impl EditSlots {
+    /// The way into these slots of a call that stops at `deadline`.
+    pub fn until(&self, deadline: Instant) -> EditGate<'_> {
+        EditGate {
+            slots: self,
+            deadline,
+        }
+    }
+}
+
+/// A call's way into the gateway's [`EditSlots`]: it waits for a slot until
+/// its deadline.
+#[derive(Debug, Clone, Copy)]
+pub struct EditGate<'a> {
+    slots: &'a EditSlots,
+    deadline: Instant,
+}
+
+impl EditGate<'_> {
+    /// Wait for a slot, which is held until the permit is dropped. Past the
+    /// call's deadline the call fails with a sandbox error, having changed
+    /// nothing since its last write.
+    pub async fn enter(self) -> Result<OwnedSemaphorePermit, SandboxError> {
+        match tokio::time::timeout_at(self.deadline, self.slots.0.clone().acquire_owned()).await {
+            Ok(Ok(permit)) => Ok(permit),
+            Ok(Err(_)) => Err(SandboxError::Unavailable(
+                "the gateway's edit slots are closed".into(),
+            )),
+            Err(_) => Err(SandboxError::Unavailable(format!(
+                "the call ran out of time waiting for one of the gateway's {EDIT_SLOTS} slots \
+                 for editing files"
+            ))),
+        }
+    }
+}
 
 /// One text editor command, as the tool input carries it.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -194,13 +265,16 @@ impl View {
 }
 
 /// Run `command` in `sandbox`. Relative paths resolve against `cwd`, and a
-/// `view` shows at most `cap` characters (see [`capped`]). Driver failures
-/// are errors; everything about the file itself is an outcome.
+/// `view` shows at most `cap` characters (see [`capped`]). The work on a
+/// file's lines waits for a slot at `gate`. Driver failures, and a call out
+/// of time for a slot, are errors; everything about the file itself is an
+/// outcome.
 pub async fn run(
     sandbox: &Sandbox,
     cwd: &str,
     command: &EditCommand,
     cap: usize,
+    gate: EditGate<'_>,
 ) -> Result<EditOutcome, SandboxError> {
     let outcome = match command {
         EditCommand::View { path, view_range } => {
@@ -225,10 +299,13 @@ pub async fn run(
                     "{path} is not a regular file or directory"
                 ))),
                 PathKind::File => match read_text(sandbox, &path).await? {
-                    Ok(text) => view(&text, *view_range).map(|view| {
-                        let total = view.content.len() as u64;
-                        EditOutcome::View(capped(view, cap, total))
-                    }),
+                    Ok(text) => {
+                        let _slot = gate.enter().await?;
+                        view(&text, *view_range).map(|view| {
+                            let total = view.content.len() as u64;
+                            EditOutcome::View(capped(view, cap, total))
+                        })
+                    }
                     Err(error) => Err(error),
                 },
             }
@@ -253,7 +330,7 @@ pub async fn run(
             new_str,
         } => {
             let path = resolve(cwd, path);
-            edit(sandbox, &path, |text| {
+            edit(sandbox, &path, gate, |text| {
                 replace(text, old_str, new_str, &path)
             })
             .await?
@@ -264,7 +341,7 @@ pub async fn run(
             insert_text,
         } => {
             let path = resolve(cwd, path);
-            edit(sandbox, &path, |text| {
+            edit(sandbox, &path, gate, |text| {
                 insert(text, *insert_line, insert_text)
             })
             .await?
@@ -273,17 +350,23 @@ pub async fn run(
     Ok(outcome.unwrap_or_else(EditOutcome::Failed))
 }
 
-/// Read a file, apply `change` to its text and write the result back.
+/// Read a file, apply `change` to its text in a slot from `gate` and write
+/// the result back.
 async fn edit(
     sandbox: &Sandbox,
     path: &str,
+    gate: EditGate<'_>,
     change: impl FnOnce(&str) -> Result<(String, Hunk), EditError>,
 ) -> Result<Result<EditOutcome, EditError>, SandboxError> {
     let text = match read_text(sandbox, path).await? {
         Ok(text) => text,
         Err(error) => return Ok(Err(error)),
     };
-    let (changed, hunk) = match change(&text) {
+    let changed = {
+        let _slot = gate.enter().await?;
+        change(&text)
+    };
+    let (changed, hunk) = match changed {
         Ok(result) => result,
         Err(error) => return Ok(Err(error)),
     };
@@ -292,7 +375,9 @@ async fn edit(
         .map(|()| EditOutcome::Edited(hunk)))
 }
 
-/// A file's text, or why it cannot be edited as text.
+/// A file's text, or why it cannot be edited as text: it is missing, over
+/// [`EDIT_FILE_LIMIT`] bytes, not UTF-8, or over [`EDIT_LINE_LIMIT`] lines,
+/// counted before any per-line structure is built.
 async fn read_text(
     sandbox: &Sandbox,
     path: &str,
@@ -308,8 +393,19 @@ async fn read_text(
         Err(SandboxError::Refused(message)) => return Ok(Err(EditError::invalid(message))),
         Err(error) => return Err(error),
     };
-    Ok(String::from_utf8(contents)
-        .map_err(|_| EditError::invalid(format!("{path} is not a UTF-8 text file"))))
+    let Ok(text) = String::from_utf8(contents) else {
+        return Ok(Err(EditError::invalid(format!(
+            "{path} is not a UTF-8 text file"
+        ))));
+    };
+    // The lines `view` counts: the pieces between `\n`.
+    let lines = text.matches('\n').count().saturating_add(1);
+    if lines > EDIT_LINE_LIMIT {
+        return Ok(Err(EditError::invalid(format!(
+            "{path} has {lines} lines, more than the {EDIT_LINE_LIMIT} lines the editor reads"
+        ))));
+    }
+    Ok(Ok(text))
 }
 
 async fn write(

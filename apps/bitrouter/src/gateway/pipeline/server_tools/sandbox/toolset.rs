@@ -9,13 +9,15 @@
 //! sandbox tools keeps only targets of the same dialect, so the history stays
 //! replayable without storing which target served it.
 //!
-//! Each call leases the request's container while it runs (see
-//! [`super::registry`]), records each operation it runs there in the audit
-//! trail ([`super::audit`]) and returns its result in the dialect of the call
-//! (see [`super::results`]). The client sees each call as hosted items of
-//! its protocol ([`super::rendering`]): Messages blocks with the container in
-//! the response, or a Responses `shell_call` naming its container. Its
-//! replayed history is inverted for each candidate ([`super::history`]).
+//! Each call leases the request's container while it runs, and the request
+//! holds it from the start of its loop until it ends, so the container is
+//! not evicted between calls (see [`super::registry`]). Each call records
+//! each operation it runs there in the audit trail ([`super::audit`]) and
+//! returns its result in the dialect of the call (see [`super::results`]).
+//! The client sees each call as hosted items of its protocol
+//! ([`super::rendering`]): Messages blocks with the container in the
+//! response, or a Responses `shell_call` naming its container. Its replayed
+//! history is inverted for each candidate ([`super::history`]).
 
 use std::collections::HashSet;
 use std::sync::Arc;
@@ -48,6 +50,15 @@ use bitrouter_ai::types::{
 /// of sandbox calls has run, the loop starts no further round of any router
 /// tool.
 const ROUND_BUDGET: Duration = Duration::from_secs(30 * 60);
+
+/// How long a request's hold on its container lasts at most: the round
+/// budget, after which the request starts no further sandbox call, and a
+/// minute for the hold starting before the loop's clock. A hold that
+/// outlives its request lapses then.
+const HOLD_LIMIT: Duration = Duration::from_secs(ROUND_BUDGET.as_secs() + 60);
+
+/// The key under which a request keeps its hold on its container.
+const HOLD_KEY: &str = "bitrouter:sandbox-container-hold";
 
 pub(super) const SHELL_TOOL: &str = "shell";
 pub(super) const APPLY_PATCH_TOOL: &str = "apply_patch";
@@ -448,6 +459,18 @@ impl SandboxToolset {
             error => BitrouterError::internal(error),
         })
     }
+
+    /// Hold the plan's container for the request until the request ends
+    /// (see [`ContainerRegistry::hold`] and [`ToolContext::keep_for_request`]),
+    /// whether the request created the container or referenced it. Taken
+    /// once per request.
+    fn hold(&self, plan: &SandboxPlan, ctx: &ToolContext) {
+        ctx.keep_for_request(HOLD_KEY, || {
+            let until =
+                unix_now().saturating_add(i64::try_from(HOLD_LIMIT.as_secs()).unwrap_or(i64::MAX));
+            self.registry.hold(&plan.container_id, until)
+        });
+    }
 }
 
 /// The plan of a request whose client speaks the protocol of its hosted
@@ -475,14 +498,19 @@ pub(super) fn result_text(output: &ToolResultOutput) -> String {
 
 #[async_trait]
 impl RouterToolset for SandboxToolset {
+    /// The portable tools, when the request has a plan. The loop lists the
+    /// tools when it starts, so the request holds its container from then.
     async fn list_tools(&self, ctx: &ToolContext) -> Result<Vec<Tool>> {
         Ok(match SandboxPlan::from_context(ctx) {
-            Some(_) => vec![
-                shell_function(),
-                apply_patch_function(),
-                bash_function(),
-                editor_function(),
-            ],
+            Some(plan) => {
+                self.hold(&plan, ctx);
+                vec![
+                    shell_function(),
+                    apply_patch_function(),
+                    bash_function(),
+                    editor_function(),
+                ]
+            }
             None => Vec::new(),
         })
     }
@@ -502,13 +530,15 @@ impl RouterToolset for SandboxToolset {
 
     /// Run `call` in the request's container. The call leases the container
     /// while it runs, so a container is created by the first call and
-    /// suspended whenever no call runs. An input the call cannot run with
-    /// fails before any container is leased.
+    /// suspended whenever no call runs; the request holds it meanwhile, so
+    /// it is not evicted. An input the call cannot run with fails before any
+    /// container is leased.
     async fn execute(&self, call: &RouterCall, ctx: &ToolContext) -> Result<ToolExecution> {
         // The loop's limit for the call runs from about now.
         let deadline = self.limits.deadline(tokio::time::Instant::now());
         let plan = SandboxPlan::from_context(ctx)
             .ok_or_else(|| BitrouterError::internal("a sandbox call ran without a sandbox plan"))?;
+        self.hold(&plan, ctx);
         let kind = CallKind::of(call).ok_or_else(|| {
             BitrouterError::internal(format!("`{}` is not a sandbox call", call.name))
         })?;

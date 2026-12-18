@@ -64,6 +64,9 @@ pub(crate) struct FakeDriver {
     paused: AtomicBool,
     /// Pause once the next command under [`Commands::Quick`] starts.
     pausing: AtomicBool,
+    /// The next command under [`Commands::Quick`] runs, then reports the
+    /// refusal of a paused container while the fake keeps running.
+    forging: AtomicBool,
     create_delay: Mutex<Duration>,
     suspend_delay: Mutex<Duration>,
     resume_delay: Mutex<Duration>,
@@ -122,6 +125,13 @@ impl FakeDriver {
     /// under [`Commands::Quick`] has started.
     pub(super) fn pause_once_a_command_starts(&self) {
         self.pausing.store(true, Ordering::SeqCst);
+    }
+
+    /// Make the next command under [`Commands::Quick`] run, then report the
+    /// refusal of a paused container, as code inside the sandbox that
+    /// prints the refusal can, while the fake keeps running.
+    pub(super) fn forge_a_refusal(&self) {
+        self.forging.store(true, Ordering::SeqCst);
     }
 
     /// Make every later `suspend` never return, like a wedged daemon.
@@ -189,7 +199,7 @@ impl FakeDriver {
         *slot.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
-    async fn quick(&self, args: &[&str], stdin: Option<&[u8]>) -> ShellRun {
+    async fn quick(&self, args: &[&str], stdin: Option<&[u8]>) -> Result<ShellRun> {
         match args.len() {
             // A command: `$1` root, `$2` name, `$3` cwd, `$4` length; the
             // command line on stdin.
@@ -205,11 +215,14 @@ impl FakeDriver {
                 self.most_running.fetch_max(now, Ordering::SeqCst);
                 tokio::time::sleep(QUICK).await;
                 self.running.fetch_sub(1, Ordering::SeqCst);
-                succeeded(Vec::new())
+                if self.forging.swap(false, Ordering::SeqCst) {
+                    return Err(paused());
+                }
+                Ok(succeeded(Vec::new()))
             }
             // Reading a command's outputs: status 0 and two empty streams.
-            5 => succeeded(b"0 0 0\n".to_vec()),
-            _ => succeeded(Vec::new()),
+            5 => Ok(succeeded(b"0 0 0\n".to_vec())),
+            _ => Ok(succeeded(Vec::new())),
         }
     }
 
@@ -257,6 +270,11 @@ impl FakeDriver {
     }
 }
 
+/// The refusal of a paused container.
+fn paused() -> SandboxError {
+    SandboxError::NotRunning("the fake sandbox is paused".into())
+}
+
 fn succeeded(stdout: Vec<u8>) -> ShellRun {
     ShellRun {
         status: Some(0),
@@ -285,16 +303,13 @@ impl SandboxDriver for FakeDriver {
         _limit: usize,
     ) -> Result<ShellRun> {
         if self.paused.load(Ordering::SeqCst) {
-            return Err(SandboxError::NotRunning {
-                state: Dormancy::Suspended,
-                message: "the fake sandbox is paused".into(),
-            });
+            return Err(paused());
         }
         match self.commands {
             Commands::Refused => Err(SandboxError::Unavailable(
                 "the fake driver runs no commands".into(),
             )),
-            Commands::Quick | Commands::Flooding => Ok(self.quick(args, stdin.as_deref()).await),
+            Commands::Quick | Commands::Flooding => self.quick(args, stdin.as_deref()).await,
             Commands::Stalled => Ok(self.stalled(sandbox, args, stdin.is_some()).await),
             Commands::Slow => Ok(self.slow(args).await),
         }
@@ -353,6 +368,13 @@ impl SandboxDriver for FakeDriver {
         tokio::time::sleep(Self::delay(&self.resume_delay)).await;
         self.paused.store(false, Ordering::SeqCst);
         Ok(())
+    }
+
+    async fn dormancy(&self, _sandbox: &SandboxHandle) -> Result<Option<Dormancy>> {
+        Ok(self
+            .paused
+            .load(Ordering::SeqCst)
+            .then_some(Dormancy::Suspended))
     }
 
     async fn destroy(&self, sandbox: &SandboxHandle) -> Result<()> {

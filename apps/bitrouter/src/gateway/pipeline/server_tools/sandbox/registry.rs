@@ -12,8 +12,11 @@
 //! The reaper destroys containers whose idle time ran out and keeps their
 //! records, with the seconds spent in each state, for
 //! [`TOMBSTONE_RETENTION_SECS`]. A new container beyond a limit makes room by
-//! destroying the least recently used container that no call uses, the same
-//! way.
+//! destroying the least recently used container that is idle, the same way,
+//! once the new one exists: no call leases it and no request holds it (see
+//! [`Hold`]). A request holds its container from the start of its tool loop
+//! until it ends, so a container is not evicted while the model works
+//! between two of its request's calls.
 //!
 //! Each container has a lock of its own, which its lifecycle operations
 //! hold; no operation waits for another container. Every driver call is
@@ -21,14 +24,13 @@
 //! the caller stops waiting, so a disconnecting client cannot leave a record
 //! out of step with its container.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::future::Future;
 use std::sync::Arc;
 use std::time::Duration;
 
 use sea_orm::{
-    ActiveValue::Set, ColumnTrait, DatabaseConnection, EntityTrait, PaginatorTrait, QueryFilter,
-    QueryOrder, Select,
+    ActiveValue::Set, ColumnTrait, DatabaseConnection, EntityTrait, QueryFilter, QueryOrder,
 };
 use tokio::sync::{Mutex, OwnedMutexGuard};
 use tokio_util::sync::CancellationToken;
@@ -36,6 +38,7 @@ use tokio_util::sync::CancellationToken;
 use super::audit::Audit;
 use super::docker::DockerDriver;
 use super::driver::{Dormancy, SandboxDriver, SandboxError, SandboxHandle};
+use super::edit::EditSlots;
 use super::exec::{ExecRequest, ExecStatus, Sandbox, later};
 use crate::config::server_tools::sandbox::{SandboxDriverSettings, SandboxSettings};
 use crate::continuation::ContinuationKeySource;
@@ -217,11 +220,21 @@ struct Slot {
 /// A container's lock and what it guards.
 type Entry = Arc<Mutex<Slot>>;
 
-/// A container an admission claimed to make room for a new one: marked
-/// expired, with its lock held until it is destroyed.
+/// A container an admission claimed to make room for a new one, with its
+/// lock held. Once the new container exists, the claimed one is destroyed
+/// (see [`ContainerRegistry::evict`]); a claim dropped before then, as when
+/// the creation fails, leaves it as it was.
 struct Eviction {
+    registry: Arc<ContainerRegistry>,
     id: String,
     slot: OwnedMutexGuard<Slot>,
+}
+
+impl Drop for Eviction {
+    fn drop(&mut self) {
+        self.registry.forget_unused(&self.id, &self.slot);
+        self.registry.claims().remove(&self.id);
+    }
 }
 
 /// Bounds on driver lifecycle operations.
@@ -247,8 +260,17 @@ pub struct ContainerRegistry {
     /// map's own lock is never held across an await.
     entries: std::sync::Mutex<HashMap<String, Entry>>,
     /// Serializes the limit check and the record of each new container, so
-    /// concurrent creations cannot exceed the limits.
+    /// concurrent creations claim different containers to make room.
     admission: Mutex<()>,
+    /// The containers claimed to make room and not yet destroyed or given
+    /// back: they no longer count toward a limit.
+    claims: std::sync::Mutex<HashSet<String>>,
+    /// For each container that requests hold, when each hold lapses, in
+    /// seconds since the Unix epoch (see [`Hold`]).
+    holds: std::sync::Mutex<HashMap<String, Vec<i64>>>,
+    /// The gateway's slots for working on file text, which every sandbox
+    /// shares.
+    edit_slots: EditSlots,
 }
 
 impl ContainerRegistry {
@@ -277,6 +299,9 @@ impl ContainerRegistry {
             },
             entries: std::sync::Mutex::new(HashMap::new()),
             admission: Mutex::new(()),
+            claims: std::sync::Mutex::new(HashSet::new()),
+            holds: std::sync::Mutex::new(HashMap::new()),
+            edit_slots: EditSlots::default(),
         }
     }
 
@@ -361,6 +386,39 @@ impl ContainerRegistry {
             .map(|record| record.expires_at))
     }
 
+    /// Hold the container `id` for a request until the returned [`Hold`] is
+    /// dropped, when the request ends, or at the latest until `until`, in
+    /// seconds since the Unix epoch. A held container is in use: admission
+    /// never evicts it to make room. The latest time keeps a hold that
+    /// outlives its request from keeping the container forever.
+    pub fn hold(self: &Arc<Self>, id: &str, until: i64) -> Hold {
+        self.holds().entry(id.to_owned()).or_default().push(until);
+        Hold {
+            registry: self.clone(),
+            id: id.to_owned(),
+            until,
+        }
+    }
+
+    /// Whether a request holds the container `id` at `now`.
+    fn held(&self, id: &str, now: i64) -> bool {
+        self.holds()
+            .get(id)
+            .is_some_and(|holds| holds.iter().any(|until| *until > now))
+    }
+
+    fn holds(&self) -> std::sync::MutexGuard<'_, HashMap<String, Vec<i64>>> {
+        self.holds
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    fn claims(&self) -> std::sync::MutexGuard<'_, HashSet<String>> {
+        self.claims
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
     /// Lease the container `id` under its lock, creating it when `create`
     /// allows and no record has the id.
     async fn lease_or_create(
@@ -391,10 +449,9 @@ impl ContainerRegistry {
     /// written before the driver creates the container under the handle it
     /// names, so a creation that fails, times out or is cut short by a
     /// restart leaves a record, and the container can be found and destroyed
-    /// by its handle. When admission claimed an idle container to make room,
-    /// that container is destroyed first; if it cannot be, the new record
-    /// is removed and the call fails. The caller holds the container's lock
-    /// as `slot`.
+    /// by its handle. The containers admission claimed to make room are
+    /// destroyed only once the new one exists; a failed creation leaves them
+    /// as they were. The caller holds the container's lock as `slot`.
     async fn create(
         self: &Arc<Self>,
         slot: &mut Slot,
@@ -419,16 +476,17 @@ impl ContainerRegistry {
             suspended_secs: Set(0),
             archived_secs: Set(0),
         };
-        if let Some(eviction) = self.admit(record, &owner, now).await?
-            && let Err(error) = self.evict(eviction, now).await
-        {
-            self.withdraw(id).await;
-            return Err(error);
-        }
+        let evictions = self.admit(record, &owner, now).await?;
         if let Err(error) = bounded(self.timeouts.create, self.driver.create(&handle)).await {
             self.abandon_creation(id, &handle).await;
             return Err(error.into());
         }
+        futures::future::join_all(
+            evictions
+                .into_iter()
+                .map(|eviction| self.evict(eviction, now)),
+        )
+        .await;
         let sandbox = self.sandbox(handle);
         slot.sandbox = Some(sandbox.clone());
         prepare(&sandbox, protocol).await;
@@ -437,130 +495,177 @@ impl ContainerRegistry {
 
     /// Record a new container within the configured limits:
     /// `max_containers_per_user` for `owner`, then `max_containers`. Every
-    /// container counts until it is destroyed. At a limit, the least
-    /// recently used container that no call uses and no operation holds
-    /// (one of `owner`'s for the per-user limit, anyone's for the gateway's)
-    /// makes room: it is marked expired at `now` and returned with its lock
-    /// held, for the caller to destroy (see [`Self::evict`]) once this
-    /// registry-wide lock is released. It counts until then, so a concurrent
-    /// creation at the limit makes room with another container. When every
-    /// container is in use, the limit fails the call.
+    /// container counts until it is destroyed, except one already claimed to
+    /// make room. Beyond a limit, idle containers make room (one of
+    /// `owner`'s for the per-user limit, anyone's for the gateway's; see
+    /// [`Self::make_room`]): they are returned claimed, for the caller to
+    /// destroy once the new container exists (see [`Self::evict`]). When no
+    /// container can make room, the limit fails the call.
     async fn admit(
-        &self,
+        self: &Arc<Self>,
         record: entity::ActiveModel,
         owner: &str,
         now: i64,
-    ) -> Result<Option<Eviction>, RegistryError> {
+    ) -> Result<Vec<Eviction>, RegistryError> {
         let _admission = self.admission.lock().await;
-        let live =
-            || entity::Entity::find().filter(entity::Column::State.ne(State::Destroyed.as_str()));
-        let owned = || live().filter(entity::Column::Owner.eq(owner));
-        let count = owned().count(&self.db).await?;
-        let eviction = if count >= self.max_containers_per_user {
-            Some(self.claim_idle(owned(), now).await?.ok_or_else(|| {
-                RegistryError::Limit(format!(
-                    "sandbox container limit reached: this user already has {count} containers \
-                     (max_containers_per_user), each in use by a running call. Try again once \
-                     one of those calls ends."
-                ))
-            })?)
-        } else {
-            let all = live().count(&self.db).await?;
-            if all >= self.max_containers {
-                Some(self.claim_idle(live(), now).await?.ok_or_else(|| {
-                    RegistryError::Limit(format!(
-                        "sandbox container limit reached: the gateway already has {all} \
-                         containers (max_containers), each in use by a running call. Try again \
-                         once one of those calls ends."
-                    ))
-                })?)
-            } else {
-                None
-            }
+        // The claims as the admission starts: a container whose claim ends
+        // while the queries below run is still not counted, rather than
+        // counted again and another container evicted in its place.
+        let claimed = self.claims().clone();
+        let live = || {
+            entity::Entity::find()
+                .filter(entity::Column::State.ne(State::Destroyed.as_str()))
+                .order_by_asc(entity::Column::LastUsedAt)
+                .order_by_asc(entity::Column::Id)
         };
-        // A claimed container stays expired for the reaper if the record
-        // cannot be written.
-        if let Err(error) = entity::Entity::insert(record)
-            .exec_without_returning(&self.db)
-            .await
-        {
-            if let Some(Eviction { id, slot }) = &eviction {
-                self.forget_unused(id, slot);
-            }
-            return Err(error.into());
-        }
-        Ok(eviction)
-    }
-
-    /// The least recently used container of `candidates` that no call uses
-    /// and no operation holds, locked and marked expired at `now`: the
-    /// reaper treats it as due even if this process stops before destroying
-    /// it. A container whose lock is held, or that a call leases, is skipped.
-    async fn claim_idle(
-        &self,
-        candidates: Select<entity::Entity>,
-        now: i64,
-    ) -> Result<Option<Eviction>, RegistryError> {
-        let records = candidates
-            .order_by_asc(entity::Column::LastUsedAt)
-            .order_by_asc(entity::Column::Id)
+        let mut evictions = Vec::new();
+        let owned = live()
+            .filter(entity::Column::Owner.eq(owner))
             .all(&self.db)
             .await?;
+        if !self
+            .make_room(
+                &owned,
+                self.max_containers_per_user,
+                now,
+                &claimed,
+                &mut evictions,
+            )
+            .await?
+        {
+            return Err(RegistryError::Limit(format!(
+                "sandbox container limit reached: this user already has {} containers \
+                 (max_containers_per_user), each in use by a request that is still running. \
+                 Try again once one of those requests ends.",
+                owned.len()
+            )));
+        }
+        let all = live().all(&self.db).await?;
+        if !self
+            .make_room(&all, self.max_containers, now, &claimed, &mut evictions)
+            .await?
+        {
+            return Err(RegistryError::Limit(format!(
+                "sandbox container limit reached: the gateway already has {} containers \
+                 (max_containers), each in use by a request that is still running. Try \
+                 again once one of those requests ends.",
+                all.len()
+            )));
+        }
+        // Dropping the claims gives them back if the record cannot be
+        // written.
+        entity::Entity::insert(record)
+            .exec_without_returning(&self.db)
+            .await?;
+        Ok(evictions)
+    }
+
+    /// Claim idle containers of `records`, the live containers a limit
+    /// counts in least recently used order, until a new container fits
+    /// within `limit`, adding them to `evictions`: at most as many as the
+    /// count exceeds the limit by, so a count over a lowered limit shrinks.
+    /// Containers already claimed, by this admission or by others before it
+    /// (`claimed`), no longer count. Whether the new container may be
+    /// admitted: it fits, or this admission claimed one of `records`, so
+    /// their count does not grow.
+    async fn make_room(
+        self: &Arc<Self>,
+        records: &[entity::Model],
+        limit: u64,
+        now: i64,
+        claimed: &HashSet<String>,
+        evictions: &mut Vec<Eviction>,
+    ) -> Result<bool, RegistryError> {
+        let ours =
+            |record: &entity::Model| evictions.iter().any(|eviction| eviction.id == record.id);
+        let counted = records
+            .iter()
+            .filter(|record| !claimed.contains(&record.id) && !ours(record))
+            .count() as u64;
+        let mut excess = (counted + 1).saturating_sub(limit);
+        if excess == 0 {
+            return Ok(true);
+        }
         for record in records {
-            let Some(slot) = self.try_lock(&record.id) else {
-                continue;
-            };
-            if slot.leases > 0 {
-                continue;
+            if excess == 0 {
+                break;
             }
-            // The record may have changed before its lock was taken.
-            let current = match self.find(&record.id).await {
-                Ok(Some(current)) if current.state != State::Destroyed.as_str() => current,
-                Ok(_) => {
-                    self.forget_unused(&record.id, &slot);
-                    continue;
-                }
-                Err(error) => {
-                    self.forget_unused(&record.id, &slot);
-                    return Err(error);
-                }
-            };
-            if let Err(error) = self.expire(&current, now).await {
+            if let Some(eviction) = self.claim(record, now).await? {
+                evictions.push(eviction);
+                excess -= 1;
+            }
+        }
+        Ok(records
+            .iter()
+            .any(|record| evictions.iter().any(|eviction| eviction.id == record.id)))
+    }
+
+    /// Claim the container of `record` to make room, if it is idle: no
+    /// request holds it at `now`, no call leases it, no operation holds its
+    /// lock and no admission claimed it. Its lock stays held until it is
+    /// destroyed or the claim is dropped.
+    async fn claim(
+        self: &Arc<Self>,
+        record: &entity::Model,
+        now: i64,
+    ) -> Result<Option<Eviction>, RegistryError> {
+        if self.held(&record.id, now) || self.claims().contains(&record.id) {
+            return Ok(None);
+        }
+        let Some(slot) = self.try_lock(&record.id) else {
+            return Ok(None);
+        };
+        if slot.leases > 0 {
+            return Ok(None);
+        }
+        // The container may have been destroyed before its lock was taken.
+        match self.find(&record.id).await {
+            Ok(Some(current)) if current.state != State::Destroyed.as_str() => {}
+            Ok(_) => {
+                self.forget_unused(&record.id, &slot);
+                return Ok(None);
+            }
+            Err(error) => {
                 self.forget_unused(&record.id, &slot);
                 return Err(error);
             }
-            return Ok(Some(Eviction {
-                id: current.id,
-                slot,
-            }));
         }
-        Ok(None)
+        self.claims().insert(record.id.clone());
+        Ok(Some(Eviction {
+            registry: self.clone(),
+            id: record.id.clone(),
+            slot,
+        }))
     }
 
-    /// Destroy the container an admission claimed to make room, as the
-    /// reaper destroys an expired one. If the destroy fails, its record
-    /// stays expired, and the reaper destroys it at a later sweep.
-    async fn evict(&self, eviction: Eviction, now: i64) -> Result<(), RegistryError> {
-        let Eviction { id, mut slot } = eviction;
-        let reaped = self.reap(&mut slot, &id, now).await;
-        self.forget_unused(&id, &slot);
-        if reaped? {
-            Ok(())
-        } else {
-            Err(RegistryError::Corrupt(format!(
-                "container {id} changed while it was evicted"
-            )))
+    /// Destroy a container claimed to make room, now that the new one
+    /// exists, as the reaper destroys an expired one: its expiry moves to
+    /// `now` first, so the reaper destroys it if this process stops before
+    /// it is gone. A container a request began to hold since it was claimed
+    /// is kept. A failure is logged; the new container is not affected, and
+    /// a container left expired is the reaper's.
+    async fn evict(&self, mut eviction: Eviction, now: i64) {
+        if self.held(&eviction.id, now) {
+            return;
         }
-    }
-
-    /// Remove the record of a container that was admitted but not created,
-    /// because no room could be made for it.
-    async fn withdraw(&self, id: &str) {
-        if let Err(error) = entity::Entity::delete_by_id(id.to_owned())
-            .exec(&self.db)
-            .await
-        {
-            tracing::warn!(%error, "failed to delete the record of a sandbox container that was not created");
+        let expired = match self.find(&eviction.id).await {
+            Ok(Some(record)) if record.state != State::Destroyed.as_str() => {
+                self.expire(&record, now).await
+            }
+            Ok(_) => return,
+            Err(error) => Err(error),
+        };
+        let destroyed = match expired {
+            Ok(()) => self.reap(&mut eviction.slot, &eviction.id, now).await,
+            Err(error) => Err(error),
+        };
+        match destroyed {
+            Ok(true) => {}
+            Ok(false) => tracing::warn!("a sandbox container claimed to make room changed"),
+            Err(error) => tracing::warn!(
+                %error,
+                "failed to destroy a sandbox container evicted to make room"
+            ),
         }
     }
 
@@ -901,6 +1006,7 @@ impl ContainerRegistry {
             self.driver.clone(),
             handle,
             self.max_concurrent_commands,
+            self.edit_slots.clone(),
         ))
     }
 
@@ -1070,6 +1176,29 @@ impl Drop for Lease {
                     tracing::warn!(%error, "failed to release a sandbox container lease");
                 }
             });
+        }
+    }
+}
+
+/// A request's hold on its container, from the start of its tool loop until
+/// the request ends (see [`ContainerRegistry::hold`]). Dropping it ends the
+/// hold.
+pub struct Hold {
+    registry: Arc<ContainerRegistry>,
+    id: String,
+    until: i64,
+}
+
+impl Drop for Hold {
+    fn drop(&mut self) {
+        let mut holds = self.registry.holds();
+        if let Some(untils) = holds.get_mut(&self.id) {
+            if let Some(index) = untils.iter().position(|until| *until == self.until) {
+                untils.swap_remove(index);
+            }
+            if untils.is_empty() {
+                holds.remove(&self.id);
+            }
         }
     }
 }

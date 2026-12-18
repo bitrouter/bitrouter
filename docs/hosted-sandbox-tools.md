@@ -76,8 +76,8 @@ server_tools:
 | `command_timeout_secs` | `120` | A command's timeout when the model sets none (`timeout_ms: null`). A `timeout_ms` of 0 fails the call as invalid input. |
 | `command_timeout_max_secs` | `600` | The longest timeout a model may set. |
 | `output_cap` | `30000` | Characters kept of each output stream when the model sets no limit. Longer output keeps its first and last halves; the whole output stays in the sandbox under `/tmp/.bitrouter/out`. A text editor `view` keeps this many characters from its start and says how much it left out. |
-| `max_containers` | `32` | Containers that may exist at once, suspended and archived ones included, until they are destroyed. A new container beyond it destroys the least recently used container that no call is using, whoever owns it. |
-| `max_containers_per_user` | `8` | Containers one user may have at once. A new container beyond it destroys the user's own least recently used container that no call is using. |
+| `max_containers` | `32` | Containers that may exist at once, suspended and archived ones included, until they are destroyed. A new container beyond it destroys the least recently used idle container, whoever owns it, once the new one exists. A container whose request is still running is not idle. |
+| `max_containers_per_user` | `8` | Containers one user may have at once. A new container beyond it destroys the user's own least recently used idle container. |
 | `max_concurrent_commands` | `8` | `shell` commands that run at once in one container. Further commands wait for a slot; each one's timeout starts when it starts. A call's commands stop 30 seconds before the tool loop gives up on the call (`command_timeout_max_secs` plus 60 seconds): one still waiting reports a timeout that says it never started, and one still running is killed and reports a timeout with its output so far. `bash` commands run one at a time in the container's shell. |
 
 The image, user, resources, isolation and egress are yours to choose.
@@ -97,7 +97,10 @@ to its parent shell's stdout, fails the call with a sandbox error and is
 killed; its output files in the sandbox are unaffected. An `apply_patch`
 may make 100 million line comparisons to find its lines, well under a
 second of work; a patch that needs more fails like one whose lines are not
-found.
+found. The text editor and `apply_patch` refuse a file of more than a
+million lines, and at most two edits or patches work on file text at once
+across the gateway; the others wait for a turn and fail if their call runs
+out of time first.
 
 A sandbox is for a single-owner deployment. Configuration with a sandbox is
 rejected when `tenancy.enabled` is true; a tenant that wants hosted sandbox
@@ -147,14 +150,19 @@ ones, so its history remains valid.
   Messages responses report the expiry as `container.expires_at`.
 - When a user already has `max_containers_per_user` containers, or the
   gateway has `max_containers`, a call that needs a new container makes
-  room: BitRouter destroys the least recently used container that no call
-  is using (the user's own for the per-user limit, anyone's for the
-  gateway's), as if its idle time had run out, and a later reference to it
-  gets the same 404 as an expired container. Only when every container is
-  in use does the call fail, with a tool result that names the limit. The
-  model reads it like any other failed call; the request itself goes on.
-  Clients that start a new container for every request therefore keep the
-  most recent ones; have them reuse the container id to keep one longer.
+  room: once the new container exists, BitRouter destroys the least
+  recently used idle container (the user's own for the per-user limit,
+  anyone's for the gateway's), as if its idle time had run out, and a
+  later reference to it gets the same 404 as an expired container. A
+  container is in use, not idle, while a call runs in it and until the
+  request that uses it ends, so a request never loses its container while
+  the model works between calls. Only when no container is idle does the
+  call fail, with a tool result that names the limit. The model reads it
+  like any other failed call; the request itself goes on. Clients that
+  start a new container for every request therefore keep the most recent
+  ones; have them reuse the container id to keep one longer. After you
+  lower a limit, new containers make room with as many idle containers as
+  it takes to get back within it.
 - If the client of a streaming request disconnects while a command runs,
   BitRouter kills the command before it suspends the container. A command
   or file write cut short on its way into the sandbox runs nothing and
@@ -171,9 +179,11 @@ ones, so its history remains valid.
   next call starts it again: files are kept, processes are not. A
   container that was paused or stopped behind BitRouter's back while a
   call used it, or whose last suspend timed out after it took effect, is
-  resumed the same way once Docker refuses to run a command in it, and
-  the refused command then runs once; nothing that may have run is
-  repeated.
+  resumed the same way once Docker refuses to run a command in it and
+  `docker inspect` shows it paused or stopped, and the refused command
+  then runs once; nothing that may have run is repeated. A refusal that
+  code inside a running container prints itself resumes nothing, and the
+  call fails.
 
 A container belongs to the user that created it, and to one client protocol.
 Every key of that user can reach it. Any other user, the other protocol or a

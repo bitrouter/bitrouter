@@ -22,7 +22,8 @@ use bitrouter_ai::types::{
 /// [`RouterToolset`]. Carries the [`CallerContext`], the request's
 /// plugin-scoped metadata map — where a consumer stashes request-scoped state
 /// such as the resolved principal or a per-request tool declaration — the
-/// client's protocol and the request id.
+/// client's protocol and the request id, and what toolsets keep for the
+/// request (see [`Self::keep_for_request`]).
 ///
 /// Owned rather than a `&PipelineContext` because a server-tool execution can
 /// outlive the borrow: the streaming stitcher moves it into a `'static` stream.
@@ -32,16 +33,31 @@ pub struct ToolContext {
     metadata: HashMap<PluginId, serde_json::Value>,
     client_protocol: Option<ApiProtocol>,
     request_id: String,
+    kept: Arc<Kept>,
+}
+
+/// What toolsets keep for one request, by key. It is dropped with the last
+/// copy of the request's [`ToolContext`].
+#[derive(Default)]
+struct Kept(std::sync::Mutex<HashMap<&'static str, Box<dyn Send>>>);
+
+impl std::fmt::Debug for Kept {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Kept").finish_non_exhaustive()
+    }
 }
 
 impl ToolContext {
-    /// Snapshot the live pipeline context for a server-tool execution.
+    /// Snapshot the live pipeline context for a server-tool execution. The
+    /// snapshot and its copies keep their own resources for the request (see
+    /// [`Self::keep_for_request`]).
     pub fn from_pipeline(ctx: &PipelineContext) -> Self {
         Self {
             caller: ctx.caller().clone(),
             metadata: ctx.metadata().clone(),
             client_protocol: ctx.inbound_protocol(),
             request_id: ctx.request_id().to_owned(),
+            kept: Arc::default(),
         }
     }
 
@@ -65,6 +81,21 @@ impl ToolContext {
     /// The gateway request id.
     pub fn request_id(&self) -> &str {
         &self.request_id
+    }
+
+    /// Keep what `make` returns until the request ends, unless something is
+    /// kept under `key` already. The request ends when every copy of this
+    /// context is dropped: when the non-streaming loop returns, or when the
+    /// stream the loop returned has ended or is dropped, as when its client
+    /// disconnects. A toolset holds a resource for the request this way, such
+    /// as a container it must not lose between two of the request's calls.
+    pub fn keep_for_request<T: Send + 'static>(&self, key: &'static str, make: impl FnOnce() -> T) {
+        self.kept
+            .0
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .entry(key)
+            .or_insert_with(|| Box::new(make()));
     }
 }
 
@@ -426,6 +457,7 @@ mod fixtures {
                 metadata,
                 client_protocol: None,
                 request_id: "test-request".to_owned(),
+                kept: Arc::default(),
             }
         }
 

@@ -289,8 +289,9 @@ impl SandboxCall {
     /// Run the call in `sandbox`, where relative paths and new shells start
     /// in `cwd`. Output files are named after `call_id`, with the command
     /// index for `shell` commands. Its commands stop at `deadline` (see
-    /// [`CallLimits::deadline`]). Each operation the call runs in the
-    /// sandbox is recorded in `audit`.
+    /// [`CallLimits::deadline`]), and so does its wait for one of the
+    /// gateway's slots to edit a file's text (see [`Sandbox::edit_slots`]).
+    /// Each operation the call runs in the sandbox is recorded in `audit`.
     pub(super) async fn run(
         &self,
         sandbox: &Sandbox,
@@ -312,7 +313,8 @@ impl SandboxCall {
             }
             Self::ApplyPatch { patch, native } => {
                 let running = audit.start(Operation::ApplyPatch(patch));
-                let outcome = apply_patch(sandbox, cwd, patch).await;
+                let gate = sandbox.edit_slots().until(deadline);
+                let outcome = apply_patch(sandbox, cwd, patch, gate).await;
                 running.patch(&outcome);
                 let outcome = outcome?;
                 Ok(if *native {
@@ -344,7 +346,8 @@ impl SandboxCall {
             }
             Self::Edit(Ok(command)) => {
                 let running = audit.start(Operation::Editor(command));
-                match edit::run(sandbox, cwd, command, limits.output_cap).await {
+                let gate = sandbox.edit_slots().until(deadline);
+                match edit::run(sandbox, cwd, command, limits.output_cap, gate).await {
                     Ok(outcome) => {
                         let execution = results::editor(&resolve(cwd, command.path()), &outcome);
                         running.edit(&outcome, &execution);

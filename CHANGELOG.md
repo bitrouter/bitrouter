@@ -18,14 +18,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   trained on; containers are suspended between calls and destroyed after an
   idle TTL. `max_containers`, `max_containers_per_user` and
   `max_concurrent_commands` bound the containers and the commands running at
-  once; a new container beyond a limit evicts the least recently used
-  container no call is using, and fails only when all are in use. Every
-  read from the sandbox is bounded, and text editor views keep
-  `output_cap`. Commands of any length run, and a `bash` command that ends
-  its shell reports the shell's exit status. A call's commands stop before
-  the tool loop gives up on the call, so a call with more commands than
-  slots reports each one, those that never started as timeouts. Patches
-  bound the work of finding their lines and run it off the async workers.
+  once; a new container beyond a limit evicts the least recently used idle
+  container once the new one exists, as many as it takes after a limit is
+  lowered, and fails only when none is idle. A container stays in use
+  until its request ends, streamed or not, so it is kept between the
+  request's rounds. Every read from the sandbox is bounded, and text editor
+  views keep `output_cap`. Commands of any length run, and a `bash` command
+  that ends its shell reports the shell's exit status. A call's commands
+  stop before the tool loop gives up on the call, so a call with more
+  commands than slots reports each one, those that never started as
+  timeouts. Patches bound the work of finding their lines and run it off
+  the async workers. The text editor and patches refuse files over a
+  million lines, and at most two of them work on file text at once across
+  the gateway.
   Replayed history is inverted
   to exactly what the upstream produced, without stored transcripts. When
   the model calls the client's own tools beside sandbox tools in one turn,
@@ -43,7 +48,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   sandbox runs nothing and leaves the file as it was; a non-streaming
   request runs to completion, as every one does. A container paused or
   stopped while its record says running is resumed when Docker or Podman
-  refuses to run a script in it, and only the refused script runs again.
+  refuses to run a script in it and `inspect` confirms the state, and only
+  the refused script runs again.
   Configuration with a sandbox is rejected under tenancy. See the
   [guide](docs/hosted-sandbox-tools.md) and the [specification](specs/behavior/gateway/hosted-sandbox-tools.md).
 - **Native client tool dialect flags.** The default-false compatibility opt-ins

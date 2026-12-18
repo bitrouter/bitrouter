@@ -2383,14 +2383,14 @@
         },
         "max_containers": {
           "default": 32,
-          "description": "Containers that may exist at once, in any state until destroyed. A\ncall that needs a new container beyond the limit destroys the least\nrecently used container that no call is using, whoever owns it; when\nevery container is in use, the call fails with a tool result that\nsays so.",
+          "description": "Containers that may exist at once, in any state until destroyed. A\ncall that needs a new container beyond the limit destroys the least\nrecently used idle container, whoever owns it, once the new one\nexists; a container is in use while a call uses it and until the\nrequest that uses it ends. Over the limit, as after it was lowered,\nas many idle containers go as it takes to fit. When no container is\nidle, the call fails with a tool result that says so.",
           "format": "uint32",
           "minimum": 1,
           "type": "integer"
         },
         "max_containers_per_user": {
           "default": 8,
-          "description": "Containers one user may have at once, counted like `max_containers`.\nBeyond it, the user's own least recently used container that no call\nis using is destroyed to make room.",
+          "description": "Containers one user may have at once, counted like `max_containers`.\nBeyond it, the user's own least recently used idle containers are\ndestroyed to make room, in the same way.",
           "format": "uint32",
           "minimum": 1,
           "type": "integer"

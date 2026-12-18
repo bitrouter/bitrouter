@@ -9,13 +9,20 @@ use std::time::{Duration, Instant};
 use async_trait::async_trait;
 
 use super::super::driver::{Result, SandboxError};
-use super::super::exec::FileRead;
+use super::super::edit::{EDIT_LINE_LIMIT, EDIT_SLOTS, EditGate, EditSlots};
+use super::super::exec::{EDIT_FILE_LIMIT, FileRead};
 use super::seek_sequence::MATCH_BUDGET;
 use super::{PatchFiles, PatchOutcome, apply_patch};
 
 const CWD: &str = "/mnt/data";
 /// Longest file [`MemoryFiles`] reads unless told otherwise.
 const LIMIT: u64 = 64;
+
+/// A way into edit slots of the tests' own that waits up to ten minutes.
+fn gate() -> EditGate<'static> {
+    static SLOTS: std::sync::LazyLock<EditSlots> = std::sync::LazyLock::new(EditSlots::default);
+    SLOTS.until(tokio::time::Instant::now() + Duration::from_secs(600))
+}
 
 /// Paths and their file contents.
 type Contents<'a> = &'a [(&'a str, &'a [u8])];
@@ -198,7 +205,7 @@ async fn add_update_delete_and_move_apply_in_order() -> Result<()> {
          *** Update File: src.txt\n*** Move to: dst.txt\n@@\n-line\n+line2",
     );
 
-    let outcome = apply_patch(&sandbox, CWD, &patch).await?;
+    let outcome = apply_patch(&sandbox, CWD, &patch, gate()).await?;
 
     assert_eq!(
         outcome,
@@ -241,7 +248,7 @@ async fn relative_paths_resolve_against_cwd_and_absolute_ones_stay() -> Result<(
          *** Update File: /srv/absolute-update.txt\n@@\n-absolute old\n+absolute new",
     );
 
-    let outcome = apply_patch(&sandbox, CWD, &patch).await?;
+    let outcome = apply_patch(&sandbox, CWD, &patch, gate()).await?;
 
     assert_eq!(
         outcome,
@@ -279,7 +286,7 @@ async fn context_markers_and_the_end_of_file_marker_place_changes() -> Result<()
          @@\n+\n+def h():\n+    pass\n*** End of File",
     );
 
-    let outcome = apply_patch(&sandbox, CWD, &patch).await?;
+    let outcome = apply_patch(&sandbox, CWD, &patch, gate()).await?;
 
     assert_eq!(
         outcome,
@@ -300,7 +307,7 @@ async fn crlf_files_keep_their_line_endings() -> Result<()> {
     let sandbox = MemoryFiles::new(&[("/mnt/data/w.txt", b"one\r\ntwo\r\nthree\r\n")]);
     let patch = wrap_patch("*** Update File: w.txt\n@@\n one\n-two\n+TWO\n+2.5\n three");
 
-    let outcome = apply_patch(&sandbox, CWD, &patch).await?;
+    let outcome = apply_patch(&sandbox, CWD, &patch, gate()).await?;
 
     assert_eq!(outcome.exit_code, 0);
     assert_eq!(
@@ -315,7 +322,7 @@ async fn heredoc_wrapped_patches_apply() -> Result<()> {
     let sandbox = MemoryFiles::default();
     let patch = format!("<<'EOF'\n{}\nEOF\n", wrap_patch("*** Add File: a.txt\n+a"));
 
-    let outcome = apply_patch(&sandbox, CWD, &patch).await?;
+    let outcome = apply_patch(&sandbox, CWD, &patch, gate()).await?;
 
     assert_eq!(
         outcome,
@@ -334,7 +341,7 @@ async fn a_failing_hunk_stops_the_patch_and_earlier_hunks_stay() -> Result<()> {
          *** Add File: never.txt\n+never",
     );
 
-    let outcome = apply_patch(&sandbox, CWD, &patch).await?;
+    let outcome = apply_patch(&sandbox, CWD, &patch, gate()).await?;
 
     assert_eq!(
         outcome,
@@ -351,14 +358,14 @@ async fn a_failing_hunk_stops_the_patch_and_earlier_hunks_stay() -> Result<()> {
 async fn parse_errors_fail_without_touching_files() -> Result<()> {
     let sandbox = MemoryFiles::new(&[("/mnt/data/a.txt", b"a\n")]);
 
-    let outcome = apply_patch(&sandbox, CWD, "*** Add File: b.txt\n+b").await?;
+    let outcome = apply_patch(&sandbox, CWD, "*** Add File: b.txt\n+b", gate()).await?;
     assert_eq!(
         outcome,
         failure("Invalid patch: The first line of the patch must be '*** Begin Patch'")
     );
 
     let patch = wrap_patch("*** Add File: b.txt\n+b\n*** Frobnicate File: a.txt");
-    let outcome = apply_patch(&sandbox, CWD, &patch).await?;
+    let outcome = apply_patch(&sandbox, CWD, &patch, gate()).await?;
     assert_eq!(
         outcome,
         failure(
@@ -377,6 +384,7 @@ async fn an_empty_patch_modifies_nothing() -> Result<()> {
         &MemoryFiles::default(),
         CWD,
         "*** Begin Patch\n*** End Patch",
+        gate(),
     )
     .await?;
     assert_eq!(outcome, failure("No files were modified."));
@@ -425,7 +433,7 @@ async fn hunks_that_do_not_apply_fail_with_codex_messages() -> Result<()> {
     ];
     for (body, existing, message) in cases {
         let sandbox = MemoryFiles::new(existing).directory("/mnt/data/dir");
-        let outcome = apply_patch(&sandbox, CWD, &wrap_patch(body)).await?;
+        let outcome = apply_patch(&sandbox, CWD, &wrap_patch(body), gate()).await?;
         assert_eq!(outcome, failure(message), "{body}");
     }
     Ok(())
@@ -438,6 +446,7 @@ async fn refused_writes_fail_the_hunk() -> Result<()> {
         &sandbox,
         CWD,
         &wrap_patch("*** Add File: locked.txt\n+after"),
+        gate(),
     )
     .await?;
     assert_eq!(
@@ -460,7 +469,7 @@ async fn a_move_whose_source_cannot_go_keeps_the_written_destination() -> Result
     let patch =
         wrap_patch("*** Update File: locked/src.txt\n*** Move to: out/dst.txt\n@@\n-line\n+line2");
 
-    let outcome = apply_patch(&sandbox, CWD, &patch).await?;
+    let outcome = apply_patch(&sandbox, CWD, &patch, gate()).await?;
 
     assert_eq!(
         outcome,
@@ -485,7 +494,7 @@ async fn a_move_onto_its_own_path_keeps_the_file() -> Result<()> {
     let patch =
         wrap_patch("*** Update File: same.txt\n*** Move to: /mnt/data/same.txt\n@@\n-old\n+new");
 
-    let outcome = apply_patch(&sandbox, CWD, &patch).await?;
+    let outcome = apply_patch(&sandbox, CWD, &patch, gate()).await?;
 
     assert_eq!(
         outcome,
@@ -512,7 +521,7 @@ async fn a_move_onto_an_alias_of_its_own_path_keeps_the_file() -> Result<()> {
             "*** Update File: same.txt\n*** Move to: {destination}\n@@\n-old\n+new"
         ));
 
-        let outcome = apply_patch(&sandbox, CWD, &patch).await?;
+        let outcome = apply_patch(&sandbox, CWD, &patch, gate()).await?;
 
         assert_eq!(
             outcome,
@@ -535,7 +544,7 @@ async fn other_sandbox_failures_are_errors() {
     let sandbox = MemoryFiles::default().unreachable("/mnt/data/b.txt");
     let patch = wrap_patch("*** Add File: a.txt\n+a\n*** Add File: b.txt\n+b");
 
-    let outcome = apply_patch(&sandbox, CWD, &patch).await;
+    let outcome = apply_patch(&sandbox, CWD, &patch, gate()).await;
 
     assert!(
         matches!(outcome, Err(SandboxError::Unavailable(_))),
@@ -567,7 +576,7 @@ async fn a_search_past_the_budget_fails_the_patch_off_the_async_worker() -> Resu
         }
     };
     let outcome = tokio::select! {
-        outcome = apply_patch(&sandbox, CWD, &patch) => outcome?,
+        outcome = apply_patch(&sandbox, CWD, &patch, gate()) => outcome?,
         () = ticker => return Err(SandboxError::Protocol("the ticker stopped".into())),
     };
     let elapsed = started.elapsed();
@@ -588,5 +597,162 @@ async fn a_search_past_the_budget_fails_the_patch_off_the_async_worker() -> Resu
         longest_gap < elapsed / 2,
         "the worker stalled for {longest_gap:?} of {elapsed:?}"
     );
+    Ok(())
+}
+
+/// A file over the line limit is refused before its lines are built, with
+/// lines counted as the patch splits them: at `\n`, `\r\n` and `\r`.
+#[tokio::test]
+async fn a_file_over_the_line_limit_is_refused() -> Result<()> {
+    let lines = EDIT_LINE_LIMIT + 1;
+    for ending in ["\n", "\r", "\r\n"] {
+        let text = ending.repeat(lines);
+        let sandbox =
+            MemoryFiles::new(&[("/mnt/data/big.txt", text.as_bytes())]).limit(EDIT_FILE_LIMIT);
+        let patch = wrap_patch("*** Update File: big.txt\n@@\n-x\n+y");
+        let started = Instant::now();
+        let outcome = apply_patch(&sandbox, CWD, &patch, gate()).await?;
+        assert_eq!(
+            outcome,
+            failure(&format!(
+                "Failed to read file to update /mnt/data/big.txt: the file has {lines} lines, \
+                 more than the {EDIT_LINE_LIMIT} a patch updates"
+            )),
+            "{ending:?}"
+        );
+        assert!(started.elapsed() < Duration::from_secs(5), "{ending:?}");
+    }
+    Ok(())
+}
+
+/// The way into `slots` of a call with `left` until its deadline.
+fn gate_in(slots: &EditSlots, left: Duration) -> EditGate<'_> {
+    slots.until(tokio::time::Instant::now() + left)
+}
+
+/// Every slot of `slots`, taken within a moment.
+async fn every_slot(slots: &EditSlots) -> Result<Vec<tokio::sync::OwnedSemaphorePermit>> {
+    let mut taken = Vec::new();
+    for _ in 0..EDIT_SLOTS {
+        taken.push(gate_in(slots, Duration::from_millis(100)).enter().await?);
+    }
+    Ok(taken)
+}
+
+/// With every one of the gateway's edit slots taken, a patch waits for one
+/// until its call's deadline, then fails with a sandbox error and changes
+/// nothing; once a slot is free, it applies.
+#[tokio::test]
+async fn a_patch_waits_for_an_edit_slot_until_its_deadline() -> Result<()> {
+    let slots = EditSlots::default();
+    let mut taken = every_slot(&slots).await?;
+    let sandbox = MemoryFiles::new(&[("/mnt/data/a.txt", b"one\n")]);
+    let patch = wrap_patch("*** Update File: a.txt\n@@\n-one\n+two");
+
+    let waited = apply_patch(
+        &sandbox,
+        CWD,
+        &patch,
+        gate_in(&slots, Duration::from_millis(50)),
+    )
+    .await;
+    assert!(
+        matches!(&waited, Err(SandboxError::Unavailable(message)) if message.contains("slots for editing files")),
+        "{waited:?}"
+    );
+    assert_eq!(sandbox.snapshot(), files(&[("/mnt/data/a.txt", "one\n")]));
+
+    taken.pop();
+    let applied = apply_patch(
+        &sandbox,
+        CWD,
+        &patch,
+        gate_in(&slots, Duration::from_secs(5)),
+    );
+    assert_eq!(
+        applied.await?,
+        success("Success. Updated the following files:\nM a.txt\n")
+    );
+    assert_eq!(sandbox.snapshot(), files(&[("/mnt/data/a.txt", "two\n")]));
+    Ok(())
+}
+
+/// Files whose reads wait until `open` has a permit.
+struct SlowReads {
+    files: MemoryFiles,
+    open: tokio::sync::Semaphore,
+}
+
+#[async_trait]
+impl PatchFiles for SlowReads {
+    async fn read(&self, path: &str) -> Result<FileRead> {
+        let _open = self
+            .open
+            .acquire()
+            .await
+            .map_err(|_| SandboxError::Unavailable("closed".into()))?;
+        self.files.read(path).await
+    }
+
+    async fn write(&self, path: &str, contents: Vec<u8>) -> Result<()> {
+        self.files.write(path, contents).await
+    }
+
+    async fn delete(&self, path: &str) -> Result<bool> {
+        self.files.delete(path).await
+    }
+
+    async fn same_file(&self, path: &str, other: &str) -> Result<bool> {
+        self.files.same_file(path, other).await
+    }
+}
+
+/// A patch takes an edit slot only while it works on its file's text: one
+/// whose sandbox is slow to read holds none meanwhile, and every slot is
+/// free again once the patches are done.
+#[tokio::test]
+async fn a_patch_holds_an_edit_slot_only_while_it_works_on_text() -> Result<()> {
+    let slots = EditSlots::default();
+    let mut taken = every_slot(&slots).await?;
+    taken.pop();
+    let slow = SlowReads {
+        files: MemoryFiles::new(&[("/mnt/data/slow.txt", b"one\n")]),
+        open: tokio::sync::Semaphore::new(0),
+    };
+    let quick = MemoryFiles::new(&[("/mnt/data/quick.txt", b"one\n")]);
+    let patch = |path: &str| wrap_patch(&format!("*** Update File: {path}\n@@\n-one\n+two"));
+    let slow_patch = patch("slow.txt");
+    let waiting = apply_patch(
+        &slow,
+        CWD,
+        &slow_patch,
+        gate_in(&slots, Duration::from_secs(5)),
+    );
+    tokio::pin!(waiting);
+    assert!(
+        tokio::time::timeout(Duration::from_millis(50), &mut waiting)
+            .await
+            .is_err()
+    );
+
+    // The last slot is still free while the slow patch reads its file.
+    let quick_patch = patch("quick.txt");
+    let applied = apply_patch(
+        &quick,
+        CWD,
+        &quick_patch,
+        gate_in(&slots, Duration::from_millis(50)),
+    );
+    assert_eq!(
+        applied.await?,
+        success("Success. Updated the following files:\nM quick.txt\n")
+    );
+    slow.open.add_permits(1);
+    assert_eq!(
+        waiting.await?,
+        success("Success. Updated the following files:\nM slow.txt\n")
+    );
+    drop(taken);
+    assert_eq!(every_slot(&slots).await?.len(), EDIT_SLOTS);
     Ok(())
 }

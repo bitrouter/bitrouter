@@ -696,6 +696,16 @@ async fn the_least_recently_used_idle_container_makes_room() -> TestResult {
             .collect::<Vec<_>>(),
         ["destroy fake-1"]
     );
+    // It was destroyed once the new container existed.
+    let calls = driver.calls();
+    let at = |call: &str| calls.iter().position(|made| made == call);
+    assert!(
+        matches!(
+            (at("create fake-8"), at("destroy fake-1")),
+            (Some(created), Some(destroyed)) if created < destroyed
+        ),
+        "{calls:?}"
+    );
     assert_eq!(live(&registry).await?.len(), 8);
     assert!(not_found(
         registry
@@ -827,23 +837,18 @@ async fn concurrent_creations_evict_only_idle_containers() -> TestResult {
     Ok(())
 }
 
-/// When the container claimed to make room cannot be destroyed, the call
-/// fails, its new record is removed, and the claimed container stays
-/// expired for the reaper.
+/// When the container claimed to make room cannot be destroyed, the new
+/// container still serves its call, and the claimed one stays expired for
+/// the reaper.
 #[tokio::test]
-async fn an_eviction_that_cannot_destroy_fails_the_call_and_leaves_the_reaper_a_due_container()
--> TestResult {
+async fn an_eviction_that_cannot_destroy_leaves_the_reaper_a_due_container() -> TestResult {
     let (registry, driver) = registry_with("max_containers_per_user: 1\n").await?;
     let idle = create_at(&registry, &alice(), T0).await?;
     let idle_id = idle.id().to_owned();
     idle.release(T0).await?;
     driver.fail_next_destroy();
-    let new_id = ClientProtocol::Messages.mint_id();
-    let failed = registry
-        .acquire_or_create(&new_id, &alice(), ClientProtocol::Messages, T0 + 10)
-        .await;
-    assert!(matches!(failed, Err(RegistryError::Sandbox(_))));
-    assert!(record(&registry, &new_id).await?.is_none());
+    let new = create_at(&registry, &alice(), T0 + 10).await?;
+    assert_eq!(stored(&registry, new.id()).await?.state, "running");
     let claimed = stored(&registry, &idle_id).await?;
     assert_eq!(
         (claimed.state.as_str(), claimed.expires_at),
@@ -851,10 +856,172 @@ async fn an_eviction_that_cannot_destroy_fails_the_call_and_leaves_the_reaper_a_
     );
     registry.sweep(T0 + 10).await?;
     assert_eq!(stored(&registry, &idle_id).await?.state, "destroyed");
-    create_at(&registry, &alice(), T0 + 11)
+    new.release(T0 + 11).await?;
+    Ok(())
+}
+
+/// The container claimed to make room is destroyed only once the new one
+/// exists: when the creation fails, the claimed container stays as it was,
+/// unexpired and usable, and the call that needed room fails.
+#[tokio::test]
+async fn a_failed_creation_leaves_the_container_claimed_to_make_room() -> TestResult {
+    let (registry, driver) = registry_with("max_containers_per_user: 1\n").await?;
+    let idle = create_at(&registry, &alice(), T0).await?;
+    let idle_id = idle.id().to_owned();
+    idle.release(T0).await?;
+    driver.fail_next_create();
+    let failed = create_at(&registry, &alice(), T0 + 10).await;
+    assert!(matches!(failed, Err(RegistryError::Sandbox(_))));
+    let kept = stored(&registry, &idle_id).await?;
+    assert_eq!(
+        (kept.state.as_str(), kept.expires_at),
+        ("suspended", T0 + MESSAGES_TTL)
+    );
+    // The failed creation removed only what it made.
+    assert_eq!(
+        driver.calls(),
+        [
+            "create fake-0",
+            "suspend fake-0",
+            "create fake-1",
+            "destroy fake-1"
+        ]
+    );
+    registry
+        .acquire(&idle_id, &alice(), ClientProtocol::Messages, T0 + 11)
         .await?
         .release(T0 + 11)
         .await?;
+    // A creation that succeeds destroys it after the new one exists.
+    create_at(&registry, &alice(), T0 + 20)
+        .await?
+        .release(T0 + 20)
+        .await?;
+    assert_eq!(stored(&registry, &idle_id).await?.state, "destroyed");
+    let calls = driver.calls();
+    assert_eq!(
+        calls[calls.len() - 3..],
+        ["create fake-2", "destroy fake-0", "suspend fake-2"]
+    );
+    Ok(())
+}
+
+/// A container whose request still runs, between two of its calls while
+/// the model works, holds no lease but is in use: no creation evicts it,
+/// even when it is the least recently used. When every container is held
+/// or leased, the limit fails the call. Once the request ends, its
+/// container is idle again.
+#[tokio::test]
+async fn a_container_its_request_holds_is_never_evicted() -> TestResult {
+    let (registry, _driver) = registry_with("max_containers_per_user: 2\n").await?;
+    let held = create_at(&registry, &alice(), T0).await?;
+    let held_id = held.id().to_owned();
+    let hold = registry.hold(&held_id, T0 + 1000);
+    held.release(T0).await?;
+    let idle = create_at(&registry, &alice(), T0 + 1).await?;
+    let idle_id = idle.id().to_owned();
+    idle.release(T0 + 1).await?;
+
+    // The held container is the least recently used, but its request runs.
+    let leased = create_at(&registry, &alice(), T0 + 2).await?;
+    assert_eq!(stored(&registry, &idle_id).await?.state, "destroyed");
+    assert_eq!(stored(&registry, &held_id).await?.state, "suspended");
+    assert!(limit(
+        create_at(&registry, &alice(), T0 + 3).await,
+        "max_containers_per_user"
+    ));
+    // Its request goes on to its next call.
+    registry
+        .acquire(&held_id, &alice(), ClientProtocol::Messages, T0 + 4)
+        .await?
+        .release(T0 + 4)
+        .await?;
+
+    drop(hold);
+    let next = create_at(&registry, &alice(), T0 + 5).await?;
+    assert_eq!(stored(&registry, &held_id).await?.state, "destroyed");
+    next.release(T0 + 5).await?;
+    leased.release(T0 + 5).await?;
+    Ok(())
+}
+
+/// A hold lapses at its latest time, so a hold that outlives its request
+/// cannot keep a container forever; while another hold of the container
+/// lasts, it stays in use.
+#[tokio::test]
+async fn a_hold_lapses_at_its_latest_time() -> TestResult {
+    let (registry, _driver) = registry_with("max_containers_per_user: 1\n").await?;
+    let first = create_at(&registry, &alice(), T0).await?;
+    let id = first.id().to_owned();
+    first.release(T0).await?;
+    let (_short, long) = (registry.hold(&id, T0 + 10), registry.hold(&id, T0 + 20));
+    assert!(limit(
+        create_at(&registry, &alice(), T0 + 15).await,
+        "max_containers_per_user"
+    ));
+    drop(long);
+    assert!(limit(
+        create_at(&registry, &alice(), T0 + 5).await,
+        "max_containers_per_user"
+    ));
+    create_at(&registry, &alice(), T0 + 10)
+        .await?
+        .release(T0 + 10)
+        .await?;
+    assert_eq!(stored(&registry, &id).await?.state, "destroyed");
+    Ok(())
+}
+
+/// After a restart with a lower limit, a creation evicts as many idle
+/// containers as it takes to bring the count within the limit. When too
+/// few are idle, it evicts those and the count does not grow.
+#[tokio::test]
+async fn a_count_over_a_lowered_limit_shrinks() -> TestResult {
+    let db = database().await?;
+    let roomy = registry_over(db.clone(), Arc::new(FakeDriver::default()))?;
+    let mut ids = Vec::new();
+    for index in 0..6 {
+        let lease = create_at(&roomy, &alice(), T0 + index).await?;
+        ids.push(lease.id().to_owned());
+        lease.release(T0 + index).await?;
+    }
+    let keys = ContinuationKeySource::fixed(ContinuationKey::from_bytes([7; 32])?);
+    let settings: SandboxSettings = serde_saphyr::from_str(
+        "driver: {kind: docker, image: unused}\nnetwork: none\nmax_containers_per_user: 2\n",
+    )?;
+    let driver = Arc::new(FakeDriver::default());
+    let lowered = Arc::new(ContainerRegistry::new(
+        db,
+        driver.clone(),
+        "fake",
+        keys,
+        &settings,
+    ));
+    // Two of the six are in use: a lease and a request's hold.
+    let leased = lowered
+        .acquire(&ids[0], &alice(), ClientProtocol::Messages, T0 + 10)
+        .await?;
+    let hold = lowered.hold(&ids[1], T0 + 1000);
+
+    // Six plus the new one need five to go, and four are idle.
+    let new = create_at(&lowered, &alice(), T0 + 20).await?;
+    let sorted_ids = |records: Vec<entity::Model>| {
+        let mut ids: Vec<String> = records.into_iter().map(|record| record.id).collect();
+        ids.sort();
+        ids
+    };
+    let mut expected = vec![ids[0].clone(), ids[1].clone(), new.id().to_owned()];
+    expected.sort();
+    assert_eq!(sorted_ids(live(&lowered).await?), expected);
+    // Once both end, the next creation brings the count within the limit.
+    leased.release(T0 + 30).await?;
+    drop(hold);
+    new.release(T0 + 31).await?;
+    let last = create_at(&lowered, &alice(), T0 + 40).await?;
+    assert_eq!(live(&lowered).await?.len(), 2);
+    assert_eq!(stored(&lowered, &ids[0]).await?.state, "destroyed");
+    assert_eq!(stored(&lowered, &ids[1]).await?.state, "destroyed");
+    last.release(T0 + 40).await?;
     Ok(())
 }
 
@@ -969,6 +1136,51 @@ async fn a_command_whose_container_resumes_after_its_stop_time_does_not_start() 
         "{failed:?}"
     );
     assert!(driver.ran().is_empty());
+    lease.release(T0 + 10).await?;
+    Ok(())
+}
+
+/// Code in the sandbox can print the refusal of a paused container after
+/// running the command, as a replaced `sh` can. The driver reads the
+/// container as running, so the refusal is not believed: nothing resumes
+/// and the command does not run again; the call fails.
+#[tokio::test]
+async fn a_refusal_the_container_state_does_not_confirm_runs_nothing_again() -> TestResult {
+    let (registry, driver) = quick_registry().await?;
+    let lease = create(&registry, ClientProtocol::Messages).await?;
+    driver.forge_a_refusal();
+    let failed = lease.sandbox().exec(&command("echo once")).await;
+    assert!(
+        matches!(&failed, Err(SandboxError::Unavailable(message)) if message.contains("but it is running")),
+        "{failed:?}"
+    );
+    assert_eq!(driver.ran(), ["echo once"]);
+    assert_eq!(driver.calls(), ["create fake-0"]);
+    lease.release(T0 + 10).await?;
+    Ok(())
+}
+
+/// Commands refused at once by a container paused behind the registry's
+/// back share one confirmed resume, and each runs once.
+#[tokio::test]
+async fn scripts_refused_at_once_share_one_resume() -> TestResult {
+    let (registry, driver) = quick_registry().await?;
+    let lease = create(&registry, ClientProtocol::Messages).await?;
+    driver.pause_behind_the_registry();
+    let requests: Vec<ExecRequest<'_>> = ["echo 1", "echo 2", "echo 3"]
+        .into_iter()
+        .map(command)
+        .collect();
+    let executed =
+        futures::future::join_all(requests.iter().map(|request| lease.sandbox().exec(request)))
+            .await;
+    for executed in executed {
+        assert_eq!(executed?.outcome.status, ExecStatus::Exited(0));
+    }
+    let mut ran = driver.ran();
+    ran.sort();
+    assert_eq!(ran, ["echo 1", "echo 2", "echo 3"]);
+    assert_eq!(driver.calls(), ["create fake-0", "resume fake-0 Suspended"]);
     lease.release(T0 + 10).await?;
     Ok(())
 }

@@ -27,11 +27,17 @@
 //! A container's record can say running while the container is suspended or
 //! stopped, when a lifecycle operation timed out after the driver acted or
 //! its record could not be updated. A script the driver reports the
-//! container refused to start never started, so the container is resumed
-//! from the state it is actually in and that script runs once more. Nothing
-//! that may have run is repeated.
+//! container refused to start never started, so once the driver reads the
+//! container as suspended or stopped, it is resumed from that state and the
+//! script runs once more. Code in the container can print the refusal
+//! itself; a container the driver reads as running was not refused, and its
+//! script does not run again. Only a refusal printed while the container
+//! really was dormant, as when another call of it resumed it at that moment,
+//! can repeat that container's own script.
 
+use std::future::Future;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use sha2::{Digest, Sha256};
@@ -40,6 +46,7 @@ use tokio::time::Instant;
 use tokio_util::task::TaskTracker;
 
 use super::driver::{Result, SandboxDriver, SandboxError, SandboxHandle, ShellRun};
+use super::edit::EditSlots;
 use super::output::{FetchPlan, Fetched, OutputSize, Stream, render};
 use super::session::{Ending, Session};
 
@@ -288,28 +295,145 @@ pub enum FileRead {
     },
 }
 
-/// One sandbox and its persistent shell session.
-pub struct Sandbox {
+/// One sandbox as its scripts reach it: the driver, the sandbox's handle,
+/// and the resumes that followed its refusals, which every script of the
+/// sandbox shares.
+#[derive(Clone)]
+pub(super) struct Target {
     driver: Arc<dyn SandboxDriver>,
     handle: SandboxHandle,
+    revivals: Arc<Revivals>,
+    /// Kills of the commands and shells whose callers stopped waiting, and
+    /// resumes after refusals: the sandbox is not put to rest before they
+    /// finish (see [`Sandbox::settle`]).
+    cleanups: TaskTracker,
+}
+
+/// The resumes of one sandbox after it refused scripts. Scripts refused at
+/// once share one resume.
+#[derive(Default)]
+struct Revivals {
+    /// Resumes so far.
+    count: AtomicU64,
+    /// Held while a refusal is confirmed and the sandbox resumed.
+    confirming: tokio::sync::Mutex<()>,
+}
+
+impl Target {
+    fn new(driver: Arc<dyn SandboxDriver>, handle: SandboxHandle) -> Self {
+        Self {
+            driver,
+            handle,
+            revivals: Arc::default(),
+            cleanups: TaskTracker::new(),
+        }
+    }
+
+    /// The driver.
+    pub(super) fn driver(&self) -> &dyn SandboxDriver {
+        self.driver.as_ref()
+    }
+
+    /// The sandbox's handle.
+    pub(super) fn handle(&self) -> &SandboxHandle {
+        &self.handle
+    }
+
+    /// Where the sandbox's background work runs (see [`Sandbox::settle`]).
+    pub(super) fn cleanups(&self) -> &TaskTracker {
+        &self.cleanups
+    }
+
+    /// Make the sandbox runnable after it refused a script as not running
+    /// (`message`), when the refusal holds: resume the sandbox from the
+    /// dormant state the driver reads, unless another refused script resumed
+    /// it since this one started, which `resumes`, the count of resumes
+    /// when it started, tells. Code inside the sandbox can print the refusal
+    /// itself, so a sandbox that the driver reads as running was not
+    /// refused: the script may have run, and fails without running again.
+    ///
+    /// The check and the resume run as a task of their own, so they finish,
+    /// and let the scripts refused meanwhile go on, even while the refused
+    /// script's caller is not polled, as a command's wrapper is not while
+    /// the command is killed.
+    async fn revive(&self, resumes: u64, message: String) -> Result<()> {
+        let target = self.clone();
+        self.cleanups
+            .spawn(async move { target.confirm_and_resume(resumes, &message).await })
+            .await
+            .map_err(|error| {
+                SandboxError::Unavailable(format!("resuming the sandbox stopped: {error}"))
+            })?
+    }
+
+    /// See [`Self::revive`].
+    async fn confirm_and_resume(&self, resumes: u64, message: &str) -> Result<()> {
+        let _confirming = self.revivals.confirming.lock().await;
+        if self.revivals.count.load(Ordering::SeqCst) != resumes {
+            return Ok(());
+        }
+        let Some(state) = revived(self.driver.dormancy(&self.handle)).await? else {
+            return Err(SandboxError::Unavailable(format!(
+                "the sandbox reported the container not running ({message}), but it is \
+                 running; the script may have run, so it does not run again"
+            )));
+        };
+        tracing::warn!(
+            %message,
+            ?state,
+            "resuming a sandbox container that refused to start a script"
+        );
+        revived(self.driver.resume(&self.handle, state)).await?;
+        self.revivals.count.fetch_add(1, Ordering::SeqCst);
+        Ok(())
+    }
+}
+
+/// Run a driver operation of a revival, reading the state or resuming,
+/// for at most [`REVIVE_TIMEOUT`].
+async fn revived<T>(operation: impl Future<Output = Result<T>>) -> Result<T> {
+    tokio::time::timeout(REVIVE_TIMEOUT, operation)
+        .await
+        .map_err(|_| {
+            SandboxError::Unavailable(format!(
+                "the sandbox driver did not answer within {} s while resuming the container",
+                REVIVE_TIMEOUT.as_secs()
+            ))
+        })?
+}
+
+/// One sandbox and its persistent shell session.
+pub struct Sandbox {
+    target: Target,
     session: tokio::sync::Mutex<Option<Session>>,
     /// A slot for each one-shot command that may run at once.
     commands: Semaphore,
-    /// Kills of the commands and shells whose callers stopped waiting.
-    cleanups: TaskTracker,
+    /// The gateway's slots for working on file text.
+    edit_slots: EditSlots,
 }
 
 impl Sandbox {
     /// Operate the sandbox `handle` through `driver`, running at most
-    /// `max_commands` one-shot commands at once.
-    pub fn new(driver: Arc<dyn SandboxDriver>, handle: SandboxHandle, max_commands: usize) -> Self {
+    /// `max_commands` one-shot commands at once. Edits work on file text in
+    /// `edit_slots`, which every sandbox of a gateway shares.
+    pub fn new(
+        driver: Arc<dyn SandboxDriver>,
+        handle: SandboxHandle,
+        max_commands: usize,
+        edit_slots: EditSlots,
+    ) -> Self {
         Self {
-            driver,
-            handle,
+            target: Target::new(driver, handle),
             session: tokio::sync::Mutex::new(None),
             commands: Semaphore::new(max_commands.clamp(1, Semaphore::MAX_PERMITS)),
-            cleanups: TaskTracker::new(),
+            edit_slots,
         }
+    }
+
+    /// The gateway's slots for working on file text, which edits and
+    /// patches in this sandbox wait for.
+    pub fn edit_slots(&self) -> &EditSlots {
+        &self.edit_slots
     }
 
     /// Run `request` in a fresh shell in its own process group. It waits for
@@ -332,12 +456,11 @@ impl Sandbox {
         let stop = later(started, request.timeout).min(request.deadline);
         let name = file_stem(request.name);
         let pid_file = format!("{ROOT}/run/{name}.pid");
-        let mut abandoned = KillOnDrop::new(&self.driver, &self.handle, &pid_file, &self.cleanups);
+        let mut abandoned = KillOnDrop::new(&self.target, &pid_file);
         let length = request.command.len().to_string();
         let args = [ROOT, name.as_str(), request.cwd, length.as_str()];
         let run = run_script(
-            self.driver.as_ref(),
-            &self.handle,
+            &self.target,
             START,
             &args,
             Some(request.command.as_bytes()),
@@ -355,7 +478,7 @@ impl Sandbox {
                 false
             }
             () = tokio::time::sleep_until(stop) => {
-                kill(self.driver.as_ref(), &self.handle, &pid_file).await?;
+                kill(&self.target, &pid_file).await?;
                 abandoned.disarm();
                 if let Ok(finished) = tokio::time::timeout(KILL_GRACE, &mut run).await {
                     check_start(finished?)?;
@@ -363,13 +486,7 @@ impl Sandbox {
                 true
             }
         };
-        let read = read_outputs(
-            self.driver.as_ref(),
-            &self.handle,
-            &name,
-            request.output_cap,
-        )
-        .await?;
+        let read = read_outputs(&self.target, &name, request.output_cap).await?;
         let status = match read.status {
             Some(status) if !(deadline_passed && status == KILLED) => ExecStatus::Exited(status),
             _ if deadline_passed => ExecStatus::TimedOut,
@@ -420,13 +537,7 @@ impl Sandbox {
                 .run(&name, request.command, timeout, deadline)
                 .await?;
         }
-        let read = read_outputs(
-            self.driver.as_ref(),
-            &self.handle,
-            &name,
-            request.output_cap,
-        )
-        .await?;
+        let read = read_outputs(&self.target, &name, request.output_cap).await?;
         // A command that ended the shell ran: it reports the shell's status.
         let status = match (ending, read.status) {
             (Ending::TimedOut, _) => ExecStatus::TimedOut,
@@ -454,19 +565,20 @@ impl Sandbox {
     }
 
     /// Wait until every command and shell abandoned so far, for example
-    /// when its client disconnected, has been killed.
+    /// when its client disconnected, has been killed, and every resume
+    /// after a refusal has ended.
     pub(super) async fn settle(&self) {
-        self.cleanups.close();
-        self.cleanups.wait().await;
-        self.cleanups.reopen();
+        let cleanups = self.target.cleanups();
+        cleanups.close();
+        cleanups.wait().await;
+        cleanups.reopen();
     }
 
     /// Read the file at `path` if it is at most `limit` bytes long.
     pub async fn read_file(&self, path: &str, limit: u64) -> Result<FileRead> {
         let limit_arg = limit.to_string();
         let run = run_control(
-            self.driver.as_ref(),
-            &self.handle,
+            &self.target,
             READ_FILE,
             &[path, &limit_arg],
             None,
@@ -495,15 +607,7 @@ impl Sandbox {
 
     /// Remove the file at `path`. `Ok(false)` when nothing exists there.
     pub async fn delete_file(&self, path: &str) -> Result<bool> {
-        let run = run_control(
-            self.driver.as_ref(),
-            &self.handle,
-            DELETE_FILE,
-            &[path],
-            None,
-            REPLY_SLACK,
-        )
-        .await?;
+        let run = run_control(&self.target, DELETE_FILE, &[path], None, REPLY_SLACK).await?;
         match run.status {
             Some(0) => Ok(true),
             Some(MISSING) => Ok(false),
@@ -517,15 +621,7 @@ impl Sandbox {
     /// (no `-ef`) is refused rather than read as "not the same", because a
     /// patch move removes its source when they differ.
     pub async fn same_file(&self, path: &str, other: &str) -> Result<bool> {
-        let run = run_control(
-            self.driver.as_ref(),
-            &self.handle,
-            SAME_FILE,
-            &[path, other],
-            None,
-            REPLY_SLACK,
-        )
-        .await?;
+        let run = run_control(&self.target, SAME_FILE, &[path, other], None, REPLY_SLACK).await?;
         match run.status {
             Some(0) => Ok(true),
             Some(1) => Ok(false),
@@ -539,15 +635,7 @@ impl Sandbox {
 
     /// What `path` names.
     pub async fn path_kind(&self, path: &str) -> Result<PathKind> {
-        let run = run_control(
-            self.driver.as_ref(),
-            &self.handle,
-            PATH_KIND,
-            &[path],
-            None,
-            REPLY_SLACK,
-        )
-        .await?;
+        let run = run_control(&self.target, PATH_KIND, &[path], None, REPLY_SLACK).await?;
         if run.status != Some(0) {
             return Err(SandboxError::Unavailable(stderr_text(&run)));
         }
@@ -568,8 +656,7 @@ impl Sandbox {
     pub async fn list_directory(&self, path: &str, cap: usize) -> Result<Listing> {
         let fetch = FetchPlan::for_cap(cap).whole();
         let run = run_control(
-            self.driver.as_ref(),
-            &self.handle,
+            &self.target,
             LIST_DIRECTORY,
             &[path, &fetch.to_string()],
             None,
@@ -596,17 +683,11 @@ impl Sandbox {
 
     /// Write `contents` to `path`, creating its directory.
     pub async fn write_file(&self, path: &str, contents: Vec<u8>) -> Result<()> {
-        write_file(self.driver.as_ref(), &self.handle, path, &contents).await
+        write_file(&self.target, path, &contents).await
     }
 
     async fn start_session(&self, cwd: &str) -> Result<Session> {
-        Session::start(
-            self.driver.clone(),
-            self.handle.clone(),
-            cwd,
-            self.cleanups.clone(),
-        )
-        .await
+        Session::start(self.target.clone(), cwd).await
     }
 }
 
@@ -614,22 +695,16 @@ impl Sandbox {
 impl Sandbox {
     /// The driver's identity for this sandbox.
     pub fn handle(&self) -> &SandboxHandle {
-        &self.handle
+        self.target.handle()
     }
 }
 
-/// Write `contents` to `path` inside `sandbox`. The file changes only once
+/// Write `contents` to `path` inside `target`. The file changes only once
 /// all of `contents` reached the sandbox.
-pub(super) async fn write_file(
-    driver: &dyn SandboxDriver,
-    sandbox: &SandboxHandle,
-    path: &str,
-    contents: &[u8],
-) -> Result<()> {
+pub(super) async fn write_file(target: &Target, path: &str, contents: &[u8]) -> Result<()> {
     let length = contents.len().to_string();
     let run = run_control(
-        driver,
-        sandbox,
+        target,
         WRITE_FILE,
         &[ROOT, path, &length],
         Some(contents),
@@ -649,13 +724,9 @@ pub(super) fn later(start: Instant, duration: Duration) -> Instant {
     start + duration.min(FAR_FUTURE)
 }
 
-/// Kill the process group named by `pid_file` inside `sandbox`.
-pub(super) async fn kill(
-    driver: &dyn SandboxDriver,
-    sandbox: &SandboxHandle,
-    pid_file: &str,
-) -> Result<()> {
-    let run = run_control(driver, sandbox, KILL, &[pid_file], None, REPLY_SLACK).await?;
+/// Kill the process group named by `pid_file` inside `target`.
+pub(super) async fn kill(target: &Target, pid_file: &str) -> Result<()> {
+    let run = run_control(target, KILL, &[pid_file], None, REPLY_SLACK).await?;
     match run.status {
         Some(0) => Ok(()),
         _ => Err(SandboxError::Unavailable(stderr_text(&run))),
@@ -687,12 +758,7 @@ impl Outputs {
 
 /// Fetch and render the outputs of the command `name`, then remove its
 /// status file and any stream file too short to have been truncated.
-pub(super) async fn read_outputs(
-    driver: &dyn SandboxDriver,
-    sandbox: &SandboxHandle,
-    name: &str,
-    cap: usize,
-) -> Result<Outputs> {
+pub(super) async fn read_outputs(target: &Target, name: &str, cap: usize) -> Result<Outputs> {
     let plan = FetchPlan::for_cap(cap);
     let (whole, end, keep) = (
         plan.whole().to_string(),
@@ -700,8 +766,7 @@ pub(super) async fn read_outputs(
         cap.to_string(),
     );
     let run = run_control(
-        driver,
-        sandbox,
+        target,
         READ,
         &[ROOT, name, &whole, &end, &keep],
         None,
@@ -834,14 +899,13 @@ fn truncated(run: &ShellRun) -> SandboxError {
 /// Run a short control script, bounded by [`CONTROL_TIMEOUT`], reading at
 /// most `limit` bytes of each of its streams.
 async fn run_control(
-    driver: &dyn SandboxDriver,
-    sandbox: &SandboxHandle,
+    target: &Target,
     script: &str,
     args: &[&str],
     stdin: Option<&[u8]>,
     limit: usize,
 ) -> Result<ShellRun> {
-    run_script(driver, sandbox, script, args, stdin, limit, Bound::Control).await
+    run_script(target, script, args, stdin, limit, Bound::Control).await
 }
 
 /// How long a script may run.
@@ -856,11 +920,11 @@ enum Bound {
 
 /// Run `script` with `args` and `stdin` within `bound`. When the driver
 /// reports that the container refused to start the script because it is
-/// suspended or stopped, the script never started: resume the container
-/// from the state it is actually in and run the script once more.
+/// suspended or stopped, and the driver reads it as suspended or stopped
+/// too, the script never started: resume the container from the state it is
+/// actually in and run the script once more (see [`Target::revive`]).
 async fn run_script(
-    driver: &dyn SandboxDriver,
-    sandbox: &SandboxHandle,
+    target: &Target,
     script: &str,
     args: &[&str],
     stdin: Option<&[u8]>,
@@ -868,7 +932,13 @@ async fn run_script(
     bound: Bound,
 ) -> Result<ShellRun> {
     let attempt = || async {
-        let run = driver.run(sandbox, script, args, stdin.map(<[u8]>::to_vec), limit);
+        let run = target.driver.run(
+            &target.handle,
+            script,
+            args,
+            stdin.map(<[u8]>::to_vec),
+            limit,
+        );
         match bound {
             Bound::Control => tokio::time::timeout(CONTROL_TIMEOUT, run)
                 .await
@@ -878,20 +948,10 @@ async fn run_script(
             Bound::Command(_) => run.await,
         }
     };
+    let resumes = target.revivals.count.load(Ordering::SeqCst);
     match attempt().await {
-        Err(SandboxError::NotRunning { state, message }) => {
-            tracing::warn!(
-                %message,
-                "resuming a sandbox container that refused to start a script"
-            );
-            tokio::time::timeout(REVIVE_TIMEOUT, driver.resume(sandbox, state))
-                .await
-                .map_err(|_| {
-                    SandboxError::Unavailable(format!(
-                        "the sandbox driver did not resume the container within {} s",
-                        REVIVE_TIMEOUT.as_secs()
-                    ))
-                })??;
+        Err(SandboxError::NotRunning(message)) => {
+            target.revive(resumes, message).await?;
             if let Bound::Command(stop) = bound
                 && Instant::now() >= stop
             {
@@ -938,23 +998,16 @@ pub(super) fn file_stem(name: &str) -> String {
 
 /// Kills a started command's process group if its caller stops waiting,
 /// for example when the client disconnects. The kill runs in the
-/// background, tracked in `cleanups` so the container is not suspended
-/// before it finishes (see [`Sandbox::settle`]).
+/// background, tracked with the sandbox's other background work so the
+/// container is not suspended before it finishes (see [`Sandbox::settle`]).
 struct KillOnDrop {
-    target: Option<(Arc<dyn SandboxDriver>, SandboxHandle, String)>,
-    cleanups: TaskTracker,
+    target: Option<(Target, String)>,
 }
 
 impl KillOnDrop {
-    fn new(
-        driver: &Arc<dyn SandboxDriver>,
-        sandbox: &SandboxHandle,
-        pid_file: &str,
-        cleanups: &TaskTracker,
-    ) -> Self {
+    fn new(target: &Target, pid_file: &str) -> Self {
         Self {
-            target: Some((driver.clone(), sandbox.clone(), pid_file.to_owned())),
-            cleanups: cleanups.clone(),
+            target: Some((target.clone(), pid_file.to_owned())),
         }
     }
 
@@ -965,12 +1018,12 @@ impl KillOnDrop {
 
 impl Drop for KillOnDrop {
     fn drop(&mut self) {
-        if let Some((driver, sandbox, pid_file)) = self.target.take()
+        if let Some((target, pid_file)) = self.target.take()
             && let Ok(runtime) = tokio::runtime::Handle::try_current()
         {
-            self.cleanups.spawn_on(
+            target.cleanups().clone().spawn_on(
                 async move {
-                    if let Err(error) = kill(driver.as_ref(), &sandbox, &pid_file).await {
+                    if let Err(error) = kill(&target, &pid_file).await {
                         tracing::warn!(%error, "failed to kill an abandoned sandbox command");
                     }
                 },
@@ -991,6 +1044,7 @@ mod tests {
             Arc::new(FakeDriver::with_commands(Commands::Flooding)),
             SandboxHandle::new("flooded"),
             1,
+            EditSlots::default(),
         );
         let outcome = sandbox
             .session_exec(&ExecRequest {
@@ -1110,6 +1164,13 @@ mod tests {
             Ok(())
         }
 
+        async fn dormancy(
+            &self,
+            _: &SandboxHandle,
+        ) -> Result<Option<super::super::driver::Dormancy>> {
+            Ok(None)
+        }
+
         async fn destroy(&self, _: &SandboxHandle) -> Result<()> {
             Ok(())
         }
@@ -1118,9 +1179,14 @@ mod tests {
     #[tokio::test]
     async fn a_shell_that_cannot_compare_files_is_refused_not_read_as_different() {
         let answer = |status| async move {
-            Sandbox::new(Arc::new(Exits(status)), SandboxHandle::new("exits"), 1)
-                .same_file("/mnt/data/a.txt", "/mnt/data/sub/../a.txt")
-                .await
+            Sandbox::new(
+                Arc::new(Exits(status)),
+                SandboxHandle::new("exits"),
+                1,
+                EditSlots::default(),
+            )
+            .same_file("/mnt/data/a.txt", "/mnt/data/sub/../a.txt")
+            .await
         };
         assert!(matches!(answer(0).await, Ok(true)));
         assert!(matches!(answer(1).await, Ok(false)));

@@ -10,12 +10,20 @@ use crate::gateway::pipeline::server_tools::sandbox::audit::Audit;
 use crate::gateway::pipeline::server_tools::sandbox::driver::{
     Dormancy, Result as SandboxResult, SandboxDriver, SandboxHandle, ShellProcess, ShellRun,
 };
-use crate::gateway::pipeline::server_tools::sandbox::edit::EditErrorCode;
+use crate::gateway::pipeline::server_tools::sandbox::edit::{
+    EDIT_LINE_LIMIT, EDIT_SLOTS, EditErrorCode, EditGate, EditSlots,
+};
 use crate::gateway::pipeline::server_tools::sandbox::exec::FileRead;
 use crate::gateway::pipeline::server_tools::sandbox::patch::{PatchFiles, PatchOutcome};
 use bitrouter_ai::types::{ProviderMetadata, ToolResultOutput};
 
 type TestResult = anyhow::Result<()>;
+
+/// A way into edit slots of the tests' own that waits up to ten minutes.
+fn gate() -> EditGate<'static> {
+    static SLOTS: std::sync::LazyLock<EditSlots> = std::sync::LazyLock::new(EditSlots::default);
+    SLOTS.until(Instant::now() + Duration::from_secs(600))
+}
 
 fn call(name: &str, provider_metadata: ProviderMetadata) -> RouterCall {
     RouterCall {
@@ -247,7 +255,7 @@ async fn native_patch_envelopes_apply_as_the_operations_say() -> TestResult {
     let create =
         operation(json!({"type": "create_file", "path": "a.txt", "diff": "+alpha\n+beta\n"}))?;
     assert_eq!(
-        apply_patch(&files, "/mnt/data", &create).await?,
+        apply_patch(&files, "/mnt/data", &create, gate()).await?,
         applied("A a.txt")
     );
     assert_eq!(
@@ -259,7 +267,7 @@ async fn native_patch_envelopes_apply_as_the_operations_say() -> TestResult {
         json!({"type": "update_file", "path": "/mnt/data/a.txt", "diff": "@@\n alpha\n-beta\n+BETA\n"}),
     )?;
     assert_eq!(
-        apply_patch(&files, "/mnt/data", &update).await?,
+        apply_patch(&files, "/mnt/data", &update, gate()).await?,
         applied("M /mnt/data/a.txt")
     );
     assert_eq!(
@@ -269,7 +277,7 @@ async fn native_patch_envelopes_apply_as_the_operations_say() -> TestResult {
 
     let delete = operation(json!({"type": "delete_file", "path": "a.txt"}))?;
     assert_eq!(
-        apply_patch(&files, "/mnt/data", &delete).await?,
+        apply_patch(&files, "/mnt/data", &delete, gate()).await?,
         applied("D a.txt")
     );
     assert_eq!(files.get("/mnt/data/a.txt"), None);
@@ -277,7 +285,7 @@ async fn native_patch_envelopes_apply_as_the_operations_say() -> TestResult {
     // A diff without its `+` prefixes does not apply.
     let unprefixed = operation(json!({"type": "create_file", "path": "b.txt", "diff": "plain\n"}))?;
     assert_eq!(
-        apply_patch(&files, "/mnt/data", &unprefixed)
+        apply_patch(&files, "/mnt/data", &unprefixed, gate())
             .await?
             .exit_code,
         1
@@ -395,6 +403,10 @@ impl SandboxDriver for OneFile {
         Ok(())
     }
 
+    async fn dormancy(&self, _: &SandboxHandle) -> SandboxResult<Option<Dormancy>> {
+        Ok(None)
+    }
+
     async fn destroy(&self, _: &SandboxHandle) -> SandboxResult<()> {
         Ok(())
     }
@@ -416,6 +428,7 @@ async fn a_file_view_keeps_the_output_cap() -> TestResult {
             Arc::new(OneFile(file.as_bytes().to_vec())),
             SandboxHandle::new("one-file"),
             1,
+            EditSlots::default(),
         );
         let call = parse(
             CallKind::Editor,
@@ -436,6 +449,102 @@ async fn a_file_view_keeps_the_output_cap() -> TestResult {
         let detail = execution.detail.unwrap_or_default();
         ensure!(detail["total_lines"] == total, "{detail}");
     }
+    Ok(())
+}
+
+/// Run the editor `input` on a sandbox holding `file` whose edits work in
+/// `slots`, stopping at `deadline`.
+async fn edited(
+    file: &[u8],
+    input: serde_json::Value,
+    slots: &EditSlots,
+    deadline: Instant,
+) -> std::result::Result<ToolExecution, SandboxError> {
+    let sandbox = Sandbox::new(
+        Arc::new(OneFile(file.to_vec())),
+        SandboxHandle::new("one-file"),
+        1,
+        slots.clone(),
+    );
+    let call = parse(CallKind::Editor, input).map_err(SandboxError::Protocol)?;
+    let trail = Audit::default();
+    let audit = trail.call("test-request", "container", "call_1", "/");
+    call.run(&sandbox, "call_1", "/", &limits(), deadline, &audit)
+        .await
+}
+
+/// `view`, `str_replace` and `insert` refuse a file over the line limit,
+/// counted before its lines are built, with the hosted
+/// `invalid_tool_input` code; a file at the limit is shown.
+#[tokio::test]
+async fn the_editor_refuses_a_file_over_the_line_limit() -> TestResult {
+    let slots = EditSlots::default();
+    let deadline = limits().deadline(Instant::now());
+    // `\n` ends EDIT_LINE_LIMIT lines, and the empty piece after it is one
+    // more.
+    let over = "\n".repeat(EDIT_LINE_LIMIT);
+    for input in [
+        json!({"command": "view", "path": "/big.txt"}),
+        json!({"command": "str_replace", "path": "/big.txt", "old_str": "x", "new_str": "y"}),
+        json!({"command": "insert", "path": "/big.txt", "insert_line": 1, "insert_text": "x"}),
+    ] {
+        let started = std::time::Instant::now();
+        let execution = edited(over.as_bytes(), input.clone(), &slots, deadline).await?;
+        ensure!(
+            started.elapsed() < Duration::from_secs(5),
+            "{:?}",
+            started.elapsed()
+        );
+        let detail = execution.detail.unwrap_or_default();
+        ensure!(
+            detail["error_code"] == "invalid_tool_input"
+                && detail["error_message"]
+                    == format!(
+                        "/big.txt has {} lines, more than the {EDIT_LINE_LIMIT} lines the \
+                         editor reads",
+                        EDIT_LINE_LIMIT + 1
+                    ),
+            "{input}: {detail}"
+        );
+    }
+    let at = "\n".repeat(EDIT_LINE_LIMIT - 1);
+    let view = edited(
+        at.as_bytes(),
+        json!({"command": "view", "path": "/big.txt", "view_range": [1, 1]}),
+        &slots,
+        deadline,
+    )
+    .await?;
+    let detail = view.detail.unwrap_or_default();
+    ensure!(detail["total_lines"] == EDIT_LINE_LIMIT, "{detail}");
+    Ok(())
+}
+
+/// With every one of the gateway's edit slots taken, an editor command
+/// waits for one until its call's deadline, then fails with a sandbox
+/// error; once a slot is free, it runs.
+#[tokio::test]
+async fn an_edit_waits_for_an_edit_slot_until_its_deadline() -> TestResult {
+    let slots = EditSlots::default();
+    let far = Instant::now() + Duration::from_secs(5);
+    let mut taken = Vec::new();
+    for _ in 0..EDIT_SLOTS {
+        taken.push(slots.until(far).enter().await?);
+    }
+    let view = json!({"command": "view", "path": "/notes.txt"});
+    let soon = Instant::now() + Duration::from_millis(50);
+    let waited = edited(b"alpha\n", view.clone(), &slots, soon).await;
+    ensure!(
+        matches!(&waited, Err(SandboxError::Unavailable(message)) if message.contains("slots for editing files")),
+        "{waited:?}"
+    );
+    taken.pop();
+    let shown = edited(b"alpha\n", view, &slots, far).await?;
+    ensure!(
+        matches!(&shown.output, ToolResultOutput::Text { value } if value.contains("alpha")),
+        "{:?}",
+        shown.output
+    );
     Ok(())
 }
 
@@ -477,6 +586,7 @@ async fn commands_left_at_the_deadline_time_out_and_the_call_reports_them_all() 
         Arc::new(FakeDriver::with_commands(Commands::Slow)),
         SandboxHandle::new("slow"),
         8,
+        EditSlots::default(),
     );
     let commands: Vec<String> = (0..32)
         .map(|index| format!("sleep 25; echo {index}"))
@@ -526,6 +636,7 @@ async fn a_bash_command_still_waiting_for_the_session_at_the_deadline_does_not_s
         Arc::new(FakeDriver::with_commands(Commands::Slow)),
         SandboxHandle::new("slow"),
         8,
+        EditSlots::default(),
     );
     let call =
         parse(CallKind::Bash, json!({"command": "sleep 600"})).map_err(anyhow::Error::msg)?;

@@ -180,18 +180,31 @@ instead of failing over to a different executor.
   owner may have `max_containers_per_user` containers (default 8) and the
   gateway `max_containers` (default 32). A new container beyond a limit
   makes room by evicting the least recently used container (by last use)
-  that is idle: no call leases it and no lifecycle operation holds it. The
-  per-user limit evicts one of the owner's containers, the gateway limit
-  anyone's. The evicted container is destroyed as an expired one is, and
-  a later reference to it gets the same `404` (see
-  [Container registry](#container-registry)). Only when every container
-  that counts toward the limit is in use does the call that needed the new
-  one fail, with a result that names the limit, as any call that cannot run
-  does (see [Upstream results](#upstream-results)); the request is not
-  refused. Clients cannot delete containers, and a client that starts a
-  new one for every request would otherwise reach the per-user limit within
-  minutes and keep it for the idle TTL; with `server.skip_auth` every local
-  caller is one owner.
+  that is idle: no call leases it, no request holds it and no lifecycle
+  operation holds it. The per-user limit evicts the owner's containers,
+  the gateway limit anyone's. An evicted container is destroyed as an
+  expired one is, once the new container exists, and a later reference to
+  it gets the same `404` (see [Container registry](#container-registry)).
+  Only when no container that counts toward the limit is idle does the
+  call that needed the new one fail, with a result that names the limit,
+  as any call that cannot run does (see
+  [Upstream results](#upstream-results)); the request is not refused.
+  Clients cannot delete containers, and a client that starts a new one for
+  every request would otherwise reach the per-user limit within minutes
+  and keep it for the idle TTL; with `server.skip_auth` every local caller
+  is one owner.
+- A request holds its container, whether it created or referenced it,
+  from the start of its tool loop until the request ends: the
+  non-streaming loop returns, or its stream ends or is dropped, as when
+  the client disconnects. So a container whose request is still running,
+  for example while the model works between two of its calls, is in use
+  and never evicted. A hold lapses 31 minutes after it began, the round
+  budget and a minute, by when its request can start no further sandbox
+  call (see [Tool loop](#tool-loop) item 7), so a hold that outlives its
+  request cannot keep a container forever.
+- An admission over a limit evicts as many idle containers as it takes
+  for the new one to fit, so the count shrinks after a limit is lowered.
+  When fewer are idle, it evicts those, and the count does not grow.
 - Each sandbox call leases its container while it runs. When the last lease
   ends, suspend the container, or archive it if the driver cannot suspend
   it. A container is therefore suspended between the calls of one request
@@ -214,10 +227,12 @@ instead of failing over to a different executor.
   container recorded as running can also be paused or stopped, when a
   suspend or archive timed out after the driver acted, its record could not
   be updated, or someone changed it behind the gateway's back. The driver
-  then refuses to start the next script in it, which proves that script
-  never started: the gateway resumes the container from its actual state
-  and runs that script once more. A failure that does not prove this is
-  never retried (see [Execution semantics](#execution-semantics)).
+  then refuses to start the next script in it. Once the driver also reads
+  the container as suspended or stopped from outside it, the refusal
+  proves that script never started: the gateway resumes the container
+  from that state and runs that script once more. A failure that does not
+  prove this is never retried (see
+  [Execution semantics](#execution-semantics)).
 - Destroy after an idle TTL that is refreshed on each use. Defaults follow the
   measured vendor behavior: 20 minutes for Responses and 1 hour for Messages.
   Messages responses report `container.expires_at` from the TTL.
@@ -251,24 +266,32 @@ call that started them is abandoned, so an abandoned call cannot leave a
 record out of step with its container.
 
 A sandbox call holds a lease on its container while it runs; concurrent calls
-share the lease count. The first call of a request with a minted id creates
-the container and its record under the container's lock, so concurrent calls
-create one container. A client-referenced id is only looked up. The limit
-check, the choice of a container to evict and the new record happen under
-one registry-wide lock, which no driver operation holds, so concurrent
-creations cannot exceed the limits. An eviction takes the evicted
-container's own lock without waiting, skipping a container whose lock is
-held or that a call leases, and keeps it until the container is destroyed,
-so no call can lease it meanwhile; a call that references it waits and then
-finds it destroyed. Under the registry-wide lock its record's expiry moves
-to now, so the reaper treats it as due even if the process stops before
-destroying it. The evicted container counts toward the limits until it is
-destroyed, so a concurrent creation at the limit evicts another one. Once
-the registry-wide lock is released, the creating call destroys the evicted
-container through the reaper's path, before it creates its own. If the
-destroy fails, the new record is removed and the call fails with the
-driver's error; the evicted container stays expired, and a later sweep or
-eviction destroys it.
+share the lease count. A request's hold (see [Lifecycle](#lifecycle)) is a
+count of its own, kept in memory beside the lease count. The first call of
+a request with a minted id creates the container and its record under the
+container's lock, so concurrent calls create one container. A
+client-referenced id is only looked up. The limit check, the choice of the
+containers to evict and the new record happen under one registry-wide lock,
+which no driver operation holds, so concurrent creations claim different
+containers. An admission claims a container by taking its lock without
+waiting, skipping a container whose lock is held, that a call leases or
+that a request holds, and keeps the lock until the container is destroyed,
+so no call can lease it meanwhile; a call that references it waits and
+then finds it destroyed. A claimed container no longer counts toward the
+limits, so a concurrent creation does not evict another container in its
+place. Once the registry-wide lock is released, the creating call creates
+its own container, and only once that succeeded destroys the claimed ones
+through the reaper's path: each one's expiry moves to now, so the reaper
+treats it as due if the process stops before destroying it, and it is
+destroyed. A claimed container that a request began to hold meanwhile is
+kept. If the creation fails, the claimed containers stay as they were,
+unexpired and usable, and the call fails with the driver's error. If a
+destroy fails, the new container still serves its call, and the claimed
+one stays expired for a later sweep. So Docker can briefly hold more
+containers than a limit, by the creations in flight. A restart between a
+creation and the destroys after it leaves the count over the limit until
+the next creation evicts more or the idle TTL ends; no step leaves a
+container unrecorded or destroys one for a creation that failed.
 
 The record is written before the driver creates the container, under a
 handle the registry chooses: `bitrouter-` and the container id, the Docker
@@ -561,6 +584,17 @@ another call holds, reports a timeout with `[never started: the call ran
 out of time waiting for the bash session]`. `apply_patch` and `text_editor`
 calls run in item order relative to the shell calls around them.
 
+Edits and patches build structures with an entry per line of a whole file
+in gateway memory (see Edits), and calls in different containers run in
+parallel. So at most two of them work on file text at once across the
+gateway, whichever toolset or container they come from. A call takes one
+of these two slots after it has read its file and gives it back before it
+writes, so no slot waits for a sandbox; each update of a patch takes one
+anew. A call waits for a slot until its deadline (see Timeouts), then
+fails with a sandbox error, having written nothing since its last write;
+a patch's earlier hunks stay applied, as when the sandbox fails. A patch
+whose call is abandoned keeps its slot until its search ends.
+
 **Timeouts.** A null `timeout_ms` uses `command_timeout_secs` (default 120 s).
 A model-supplied `timeout_ms` is capped by a configured maximum, as OpenAI's
 shell guide advises executors to enforce their own timeout. A `timeout_ms`
@@ -617,7 +651,19 @@ for both the sandbox and the tokens.
 and V4A `apply_patch` operations run in the gateway through the sandbox's file
 operations (read, write, delete, path kind and a two-level directory listing).
 The sandbox image needs nothing installed for them. Files over 10 MiB or not
-UTF-8 are refused. The editor follows the measured hosted results: `view`
+UTF-8 are refused. So are files over 1,000,000 lines, for a file `view`,
+`str_replace` and `insert` and for each file a patch updates: the editor
+and the patch build structures with an entry per line of the whole file,
+and the lines are counted, without building anything, before they are.
+At the limit, a patch takes about 130 MB in a debug build; a 10 MiB file
+of ten million empty lines took nearly 1 GB. Every 10 MiB file whose lines
+average ten bytes or more is within it. The editor counts the pieces
+between `\n`, as `view` does, and fails with `invalid_tool_input` (`PATH
+has N lines, more than the 1000000 lines the editor reads`); a patch
+counts lines ended by `\n`, `\r\n` or `\r`, as it splits them, and fails
+the hunk like a file it cannot read (`Failed to read file to update PATH:
+the file has N lines, more than the 1000000 a patch updates`). The
+editor follows the measured hosted results: `view`
 returns the text with its line counts, where lines are the pieces between
 `\n`; `str_replace` and `insert` return one unified diff hunk with three lines
 of context; `create` reports whether it overwrote a file. Failures use the
@@ -714,6 +760,22 @@ after the sandbox is resumed; a refusal after a command started repeats
 only the refused control script, such as the read of its outputs, never the
 command. A command whose sandbox is resumed only after the command's stop
 time does not start, and its call reports the failure.
+
+Code inside the sandbox can print the refusal itself, for example through
+a replaced `sh` that runs the command and then prints it. So before a
+script runs again, the driver reads the container's state from outside it
+(Docker's `inspect`). Only a container it reads as suspended or stopped
+is resumed, from that state, and the script runs again. Scripts refused
+at once share that one resume: a refused script that started before
+another one's confirmed resume runs again without reading the state, since
+the container was dormant then. A container read as running was not
+refused; nothing is resumed, the script does not run again, and the call
+fails with a sandbox error. This leaves one narrow exception: a printed
+refusal believed because the container really was suspended or stopped
+at about the same time, as when another call of it was refused and
+resumed it then, runs that container's own script once more. It repeats
+only what code in that container could run anyway, inside that container,
+so it does not cross an isolation boundary.
 
 ### Upstream results
 
@@ -998,6 +1060,7 @@ delegate.
 | `exec`: command to stdout, stderr and exit status, with timeout and process-group kill | Yes | All shells |
 | File read and write | Yes | Edits, `apply_patch` |
 | Interactive process with stdin | Yes | Claude persistent `bash` session |
+| State read from outside the sandbox | Yes | Confirming a refusal before a script runs again |
 | Memory suspend and resume | No | Pausing during inference and between requests |
 | Filesystem snapshot | No | Archive |
 
@@ -1023,9 +1086,11 @@ and destroys one by handle, counting a missing sandbox as destroyed. Resume
 receives the recorded dormant state but must start from the sandbox's actual
 state, which a restart or an interrupted operation can change, and succeed
 if the sandbox already runs. A run that the sandbox refuses to start because
-it is suspended or stopped fails with a distinct not-running error naming
-that state. The driver reports it only for a refusal that proves the script
-never started, and classifies it in one place.
+it is suspended or stopped fails with a distinct not-running error. The
+driver reports it only for a refusal that proves the script never started,
+and classifies it in one place. It also reads the state the sandbox is
+actually in from outside the sandbox, suspended, stopped or neither, which
+the gateway checks before it believes a refusal (see No re-execution).
 
 The Docker driver runs the `docker` command-line client as a child process
 that is killed when dropped, and adds no dependency. `exec`, `pause`,
@@ -1037,13 +1102,16 @@ long-running entrypoint of its own. When `unpause` or `start` fails, resume
 reads the container's status with `docker inspect` and unpauses a paused
 container, starts a stopped one (Docker's `created` and `exited`, Podman's
 `configured`, `created`, `stopped` and `exited`), and accepts a running one.
+The same status is the state the driver reads: `paused` is suspended, the
+statuses that `start` brings back are stopped, and any other is neither.
 `docker exec` refuses a paused or stopped container before starting
 anything: Docker exits 1 with the single line `Error response from daemon:
 Container NAME is paused, unpause the container before exec` or `... is not
 running`, Podman exits 125 with `Error: can only create exec sessions on
 running containers: container state improper`. Only that exit status with
 that one line on stderr and nothing on stdout is the not-running error; a
-script's own failure never is.
+script's own failure never is, and one that prints that line itself is
+caught by the status.
 The owner's `docker run` options pass through unchanged. A Docker-compatible
 client such as Podman's also works. The driver lives in the gateway
 application, not a new package.
@@ -1254,7 +1322,12 @@ against a fake Responses server):
   bounded driver read, the `str_replace` line listing, a zero `timeout_ms`,
   patch moves onto aliases of the source, the patch search's passes and
   budget, and a search past the budget, which fails within seconds while
-  the runtime's only worker keeps serving other tasks. Docker integration
+  the runtime's only worker keeps serving other tasks. They also cover
+  files over the line limit, refused by `view`, `str_replace`, `insert`
+  and a patch for each kind of line ending, a file at the limit shown, and
+  the edit slots: an edit and a patch waiting for a slot past their
+  deadline fail and change nothing, and a patch whose sandbox is slow to
+  read its file holds no slot meanwhile. Docker integration
   tests cover process groups, detached processes, command timeouts, output
   spill with the stream sizes the audit trail records, persistent sessions
   and commands that end them, commands past the argument length limit,
@@ -1281,14 +1354,26 @@ against a fake Responses server):
   running, failed creations, and the container and command limits, including
   concurrent creations at a limit: eviction of the least recently used idle
   container, never one in use, the limit when every container is in use,
-  the gateway limit across owners, an evicted id found by no later call, and
-  an eviction whose destroy fails. They also cover a container paused while
-  its record says running, whose refused command runs once after a resume,
-  a refusal after a command started, which repeats no command, and a
-  container resumed after a command's stop time, which starts nothing. Unit
-  tests cover the Docker driver's refusal classification and its resume
-  statuses. Docker integration tests cover abandoned commands and creations,
-  and containers stopped, paused or resumed behind the registry's back.
+  the gateway limit across owners, an evicted id found by no later call, an
+  eviction whose destroy fails, which leaves the new container serving and
+  the evicted one due, and a creation that fails, which leaves the
+  container claimed for it as it was, unexpired and usable. A container
+  whose request holds it is never evicted, a hold lapses at its latest
+  time, and a count over a lowered limit shrinks by as many idle
+  containers as it takes. Through the loops, a request's container is in
+  use between its rounds, and its hold ends when the non-streaming loop
+  returns, when the stream ends and when the stream is dropped. They also
+  cover a container paused while its record says running, whose refused
+  command runs once after a resume, commands refused at once, which share
+  one resume and each run once, a refusal after a command started, which
+  repeats no command, a refusal printed by code in a running container,
+  which resumes nothing and runs the command no second time, and a
+  container resumed after a command's stop time, which starts nothing.
+  Unit tests cover the Docker driver's refusal classification and its
+  resume statuses. Docker integration tests cover abandoned commands and
+  creations, the state `inspect` reads of a running, paused and stopped
+  container, and containers stopped, paused or resumed behind the
+  registry's back.
 - Clients: the
   [SDK client suite](../streaming-tool-loop/sandbox-clients.test.ts) runs
   the JS Agents SDK (`@openai/agents`, a `container_auto` `shellTool`) and

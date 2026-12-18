@@ -12,15 +12,13 @@
 //! at most [`PROTOCOL_LIMIT`] bytes of that stdout per command.
 
 use std::pin::Pin;
-use std::sync::Arc;
 use std::time::Duration;
 
 use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, BufReader};
 use tokio::time::Instant;
-use tokio_util::task::TaskTracker;
 
-use super::driver::{Result, SandboxDriver, SandboxError, SandboxHandle};
-use super::exec::{ROOT, kill, later, write_file};
+use super::driver::{Result, SandboxError};
+use super::exec::{ROOT, Target, kill, later, write_file};
 
 /// `$1` root, `$2` pid file, `$3` working directory, `$4` the marker that
 /// prefixes the shell's exit status when it ends.
@@ -56,8 +54,7 @@ pub(super) enum Ending {
 
 /// A running persistent shell.
 pub(super) struct Session {
-    driver: Arc<dyn SandboxDriver>,
-    handle: SandboxHandle,
+    target: Target,
     pid_file: String,
     /// Prefixes the line with the shell's exit status when it ends.
     ended: String,
@@ -65,35 +62,28 @@ pub(super) struct Session {
     stdout: BufReader<Pin<Box<dyn AsyncRead + Send>>>,
     _owner: Box<dyn Send>,
     killed: bool,
-    /// Where a kill runs when the session is dropped unkilled.
-    cleanups: TaskTracker,
 }
 
 impl Session {
     /// Start a shell in `cwd`, or in `/` when `cwd` does not exist. Dropping
     /// the session unkilled, as when its caller stops waiting, kills the
-    /// shell in the background, tracked in `cleanups`.
-    pub(super) async fn start(
-        driver: Arc<dyn SandboxDriver>,
-        handle: SandboxHandle,
-        cwd: &str,
-        cleanups: TaskTracker,
-    ) -> Result<Self> {
+    /// shell in the background, tracked with the sandbox's other background
+    /// work.
+    pub(super) async fn start(target: Target, cwd: &str) -> Result<Self> {
         let pid_file = format!("{ROOT}/run/session-{}.pid", nonce());
         let ended = format!("__bitrouter_{}_ended", nonce());
-        let process = driver
-            .spawn(&handle, START, &[ROOT, &pid_file, cwd, &ended])
+        let process = target
+            .driver()
+            .spawn(target.handle(), START, &[ROOT, &pid_file, cwd, &ended])
             .await?;
         Ok(Self {
-            driver,
-            handle,
+            target,
             pid_file,
             ended,
             stdin: process.stdin,
             stdout: BufReader::new(process.stdout),
             _owner: process.owner,
             killed: false,
-            cleanups,
         })
     }
 
@@ -109,13 +99,7 @@ impl Session {
     ) -> Result<Ending> {
         // The script file appears only once all of it reached the sandbox.
         let script = format!("{ROOT}/run/{name}.sh");
-        write_file(
-            self.driver.as_ref(),
-            &self.handle,
-            &script,
-            command.as_bytes(),
-        )
-        .await?;
+        write_file(&self.target, &script, command.as_bytes()).await?;
         let marker = format!("__bitrouter_{}", nonce());
         let (rc, out, err) = (
             format!("{ROOT}/run/{name}.rc"),
@@ -191,7 +175,7 @@ impl Session {
     /// Kill the shell's process group. A kill cut short is retried when the
     /// session is dropped.
     pub(super) async fn kill(&mut self) -> Result<()> {
-        let killed = kill(self.driver.as_ref(), &self.handle, &self.pid_file).await;
+        let killed = kill(&self.target, &self.pid_file).await;
         self.killed = true;
         killed
     }
@@ -202,15 +186,11 @@ impl Drop for Session {
         if self.killed {
             return;
         }
-        let (driver, handle, pid_file) = (
-            self.driver.clone(),
-            self.handle.clone(),
-            std::mem::take(&mut self.pid_file),
-        );
+        let (target, pid_file) = (self.target.clone(), std::mem::take(&mut self.pid_file));
         if let Ok(runtime) = tokio::runtime::Handle::try_current() {
-            self.cleanups.spawn_on(
+            target.cleanups().clone().spawn_on(
                 async move {
-                    if let Err(error) = kill(driver.as_ref(), &handle, &pid_file).await {
+                    if let Err(error) = kill(&target, &pid_file).await {
                         tracing::warn!(%error, "failed to kill an abandoned sandbox shell");
                     }
                 },

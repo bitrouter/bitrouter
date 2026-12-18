@@ -1036,3 +1036,197 @@ async fn a_replayed_mixed_responses_turn_rebuilds_the_upstream_turn() -> TestRes
     }
     Ok(())
 }
+
+/// A loop over a quick fake sandbox whose registry lets a user have one
+/// container, that registry and its database.
+async fn one_container_loop()
+-> anyhow::Result<(ServerToolLoop, Arc<ContainerRegistry>, DatabaseConnection)> {
+    let db = crate::db::connect("sqlite::memory:").await?;
+    crate::db::run_migrations(&db).await?;
+    let settings: SandboxSettings = serde_saphyr::from_str(
+        "driver: {kind: docker, image: unused}\nnetwork: none\nmax_containers_per_user: 1\n",
+    )?;
+    let registry = Arc::new(ContainerRegistry::new(
+        db.clone(),
+        Arc::new(FakeDriver::with_commands(Commands::Quick)),
+        "fake",
+        keys()?,
+        &settings,
+    ));
+    let toolset = SandboxToolset::new(registry.clone(), &settings, Audit::default());
+    Ok((
+        ServerToolLoop::new(
+            ToolsetRegistry::new(vec![Arc::new(toolset)]),
+            ServerToolLoopConfig::default(),
+            Arc::new(AllowAll),
+        ),
+        registry,
+        db,
+    ))
+}
+
+/// Whether the limit refuses another container of the requests' user, as
+/// another request of that user would need. A container it does create is
+/// released at once.
+async fn another_is_refused(registry: &Arc<ContainerRegistry>) -> anyhow::Result<bool> {
+    let created = registry
+        .acquire_or_create(
+            &ClientProtocol::Responses.mint_id(),
+            &CallerContext::local(),
+            ClientProtocol::Responses,
+            unix_now(),
+        )
+        .await;
+    match created {
+        Ok(lease) => {
+            lease.release(unix_now()).await?;
+            Ok(false)
+        }
+        Err(RegistryError::Limit(_)) => Ok(true),
+        Err(error) => Err(error.into()),
+    }
+}
+
+/// A `shell` call of the upstream, as a Responses turn.
+fn shell_turn() -> anyhow::Result<(GenerateResult, Vec<StreamPart>)> {
+    responses_turn(&[function_item(
+        "fc_1",
+        "call_1",
+        "shell",
+        json!({"commands": ["ls"], "timeout_ms": null, "max_output_length": null}),
+    )])
+}
+
+/// Answers each non-streaming turn from a script, and before every turn
+/// after the first checks whether another container is refused.
+struct Probing {
+    turns: JsonUpstream,
+    registry: Arc<ContainerRegistry>,
+    refused: Mutex<Vec<bool>>,
+}
+
+#[async_trait]
+impl UpstreamTurn for Probing {
+    async fn run(
+        &self,
+        prompt: &Prompt,
+        owned: &std::collections::BTreeSet<String>,
+    ) -> Result<ExecutionResult> {
+        if !self.turns.prompts().is_empty() {
+            let refused = another_is_refused(&self.registry)
+                .await
+                .map_err(BitrouterError::internal)?;
+            self.refused
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .push(refused);
+        }
+        self.turns.run(prompt, owned).await
+    }
+}
+
+/// The review's case: a request's container is in use between its rounds,
+/// while the model works and no call leases it, so another request at the
+/// limit cannot evict it. Once the non-streaming loop has returned and the
+/// request's context is gone, the container is idle and makes room.
+#[tokio::test]
+async fn a_request_holds_its_container_between_rounds_until_it_ends() -> TestResult {
+    let (loop_, registry, db) = one_container_loop().await?;
+    let plan = plan(ClientProtocol::Responses);
+    let id = plan
+        .as_ref()
+        .map(|plan| plan.container_id.clone())
+        .unwrap_or_default();
+    let ctx = ctx(plan)?;
+    let upstream = Probing {
+        turns: JsonUpstream::new(vec![
+            shell_turn()?.0,
+            responses_turn(&[message_item("msg_1", "done")])?.0,
+        ]),
+        registry: registry.clone(),
+        refused: Mutex::new(Vec::new()),
+    };
+    loop_
+        .run_with_provenance(&responses_request(), &ctx, &upstream)
+        .await?;
+    let refused = upstream
+        .refused
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .clone();
+    assert_eq!(refused, [true]);
+
+    drop(ctx);
+    ensure!(!another_is_refused(&registry).await?);
+    assert_eq!(state(&db, &id).await?, "destroyed");
+    Ok(())
+}
+
+/// Streams the scripted turns, then a turn that never answers.
+struct Stalling(Mutex<VecDeque<Vec<StreamPart>>>);
+
+#[async_trait]
+impl UpstreamStream for Stalling {
+    async fn run(
+        &self,
+        _prompt: &Prompt,
+        _: &std::collections::BTreeSet<String>,
+    ) -> Result<StreamPartStream> {
+        let turn = self
+            .0
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .pop_front();
+        Ok(match turn {
+            Some(parts) => Box::pin(futures::stream::iter(parts.into_iter().map(Ok))),
+            None => Box::pin(futures::stream::pending()),
+        })
+    }
+}
+
+/// A streaming request holds its container while its stream lives, between
+/// rounds too. A stream that ends, or that is dropped mid-request as when
+/// its client disconnects, ends the hold.
+#[tokio::test]
+async fn a_stream_holds_its_container_until_it_ends_or_is_dropped() -> TestResult {
+    for finished in [true, false] {
+        let (loop_, registry, _db) = one_container_loop().await?;
+        let ctx = ctx(plan(ClientProtocol::Responses))?;
+        let mut turns = VecDeque::from([shell_turn()?.1]);
+        if finished {
+            turns.push_back(responses_turn(&[message_item("msg_1", "done")])?.1);
+        }
+        let mut request = responses_request();
+        request.stream = true;
+        let mut stream = Arc::new(loop_)
+            .run_stream(&request, &ctx, Arc::new(Stalling(Mutex::new(turns))))
+            .await?;
+        drop(ctx);
+        // The first round runs and shows its result.
+        while let Some(part) = stream.next().await {
+            if matches!(part?, StreamPart::ServerToolResult { .. }) {
+                break;
+            }
+        }
+        ensure!(another_is_refused(&registry).await?, "finished: {finished}");
+        if finished {
+            while let Some(part) = stream.next().await {
+                part?;
+            }
+        } else {
+            // The stream waits for the model's next turn.
+            ensure!(
+                tokio::time::timeout(Duration::from_millis(100), stream.next())
+                    .await
+                    .is_err()
+            );
+            ensure!(another_is_refused(&registry).await?);
+            drop(stream);
+        }
+        ensure!(
+            !another_is_refused(&registry).await?,
+            "finished: {finished}"
+        );
+    }
+    Ok(())
+}

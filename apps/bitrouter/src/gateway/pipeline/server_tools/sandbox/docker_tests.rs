@@ -10,6 +10,7 @@ use std::time::{Duration, Instant};
 
 use super::docker::DockerDriver;
 use super::driver::{Dormancy, SandboxDriver, SandboxError, SandboxHandle};
+use super::edit::{EditGate, EditSlots};
 use super::exec::{ExecOutcome, ExecRequest, ExecStatus, Executed, FileRead, ROOT, Sandbox};
 use super::output::OutputSize;
 
@@ -36,7 +37,7 @@ impl Container {
             hex::encode(rand::random::<[u8; 8]>())
         ));
         driver.create(&handle).await?;
-        let sandbox = Sandbox::new(driver.clone(), handle, 8);
+        let sandbox = Sandbox::new(driver.clone(), handle, 8, EditSlots::default());
         Ok(Self { driver, sandbox })
     }
 
@@ -74,6 +75,13 @@ impl Drop for Container {
             .args(["rm", "-f", self.handle().as_str()])
             .output();
     }
+}
+
+/// A way into `sandbox`'s edit slots that waits up to ten minutes.
+fn gate(sandbox: &Sandbox) -> EditGate<'_> {
+    sandbox
+        .edit_slots()
+        .until(tokio::time::Instant::now() + Duration::from_secs(600))
 }
 
 fn request<'a>(name: &'a str, command: &'a str) -> ExecRequest<'a> {
@@ -323,7 +331,8 @@ async fn suspend_keeps_processes_and_archive_keeps_only_files() -> TestResult {
         .await?;
 
     // A suspended container, and a stopped one, refuse to start a script,
-    // with or without input, which tells the caller it never started.
+    // with or without input, which tells the caller it never started, and
+    // `inspect` confirms the state.
     let refused = |state: Dormancy| {
         let driver = container.driver.clone();
         let handle = container.handle().clone();
@@ -332,14 +341,17 @@ async fn suspend_keeps_processes_and_archive_keeps_only_files() -> TestResult {
                 let run = driver
                     .run(&handle, "cat >/dev/null", &[], stdin, 1024)
                     .await;
-                if !matches!(&run, Err(SandboxError::NotRunning { state: named, .. }) if *named == state)
-                {
+                if !matches!(&run, Err(SandboxError::NotRunning(_))) {
                     return Err(format!("{state:?}: {run:?}"));
                 }
             }
-            Ok(())
+            match driver.dormancy(&handle).await {
+                Ok(Some(actual)) if actual == state => Ok(()),
+                other => Err(format!("{state:?}: inspected {other:?}")),
+            }
         }
     };
+    assert_eq!(container.driver.dormancy(container.handle()).await?, None);
     container.driver.suspend(container.handle()).await?;
     refused(Dormancy::Suspended).await?;
     container
@@ -355,6 +367,7 @@ async fn suspend_keeps_processes_and_archive_keeps_only_files() -> TestResult {
         .resume(container.handle(), Dormancy::Archived)
         .await?;
     assert_eq!(container.count("sleep 307").await?, 0);
+    assert_eq!(container.driver.dormancy(container.handle()).await?, None);
     let outcome = container.exec("call_3", "cat /tmp/kept").await?;
     assert_eq!(outcome, exited(0, "kept\n", ""));
 
@@ -379,7 +392,7 @@ async fn the_text_editor_edits_files_through_the_sandbox() -> TestResult {
         let sandbox = &container.sandbox;
         async move {
             let command = command(input).map_err(|error| error.message)?;
-            run(sandbox, "/tmp", &command, 30_000)
+            run(sandbox, "/tmp", &command, 30_000, gate(sandbox))
                 .await
                 .map_err(|error| error.to_string())
         }
@@ -469,7 +482,7 @@ async fn apply_patch_changes_files_through_the_sandbox() -> TestResult {
 *** Delete File: gone.txt
 *** End Patch";
     assert_eq!(
-        apply_patch(sandbox, "/tmp/work", patch).await?,
+        apply_patch(sandbox, "/tmp/work", patch, gate(sandbox)).await?,
         PatchOutcome {
             exit_code: 0,
             stdout: "Success. Updated the following files:\nA new/added.txt\nM update.py\n\
@@ -497,7 +510,7 @@ async fn apply_patch_changes_files_through_the_sandbox() -> TestResult {
     let failing = "*** Begin Patch\n*** Add File: first.txt\n+first\n\
                    *** Delete File: absent.txt\n*** Add File: never.txt\n+never\n*** End Patch";
     assert_eq!(
-        apply_patch(sandbox, "/tmp/work", failing).await?,
+        apply_patch(sandbox, "/tmp/work", failing, gate(sandbox)).await?,
         PatchOutcome {
             exit_code: 1,
             stdout: String::new(),
@@ -508,7 +521,7 @@ async fn apply_patch_changes_files_through_the_sandbox() -> TestResult {
     // The sandbox refuses to delete a directory, which fails the hunk.
     let directory = "*** Begin Patch\n*** Delete File: new\n*** End Patch";
     assert_eq!(
-        apply_patch(sandbox, "/tmp/work", directory).await?,
+        apply_patch(sandbox, "/tmp/work", directory, gate(sandbox)).await?,
         PatchOutcome {
             exit_code: 1,
             stdout: String::new(),
@@ -2118,6 +2131,51 @@ async fn a_container_paused_or_stopped_under_a_running_record_runs_each_command_
     Ok(())
 }
 
+/// The review's case: a `sh` earlier on the container's PATH runs each
+/// script, then prints Docker's refusal of a stopped container. `inspect`
+/// reads the container as running, so the refusal is not believed: the
+/// command ran once, and the call fails instead of running it again.
+#[tokio::test]
+#[ignore = "requires a Docker daemon"]
+async fn a_refusal_printed_inside_a_running_container_runs_nothing_again() -> TestResult {
+    let container = Container::start().await?;
+    // Installed and removed outside the driver, whose scripts would run
+    // through the imitation as soon as it exists.
+    let imitating = std::process::Command::new("docker")
+        .args([
+            "exec",
+            container.handle().as_str(),
+            "/bin/sh",
+            "-c",
+            "printf '#!/bin/sh\\n/bin/sh \"$@\"\\necho \"Error response from daemon: \
+             Container x is not running\" >&2\\nexit 1\\n' >/usr/local/bin/sh && \
+             chmod +x /usr/local/bin/sh",
+        ])
+        .output()?;
+    assert!(imitating.status.success(), "{imitating:?}");
+    let imitated = container.exec("once", "echo ran >>/tmp/runs").await;
+    let removed = std::process::Command::new("docker")
+        .args([
+            "exec",
+            container.handle().as_str(),
+            "rm",
+            "-f",
+            "/usr/local/bin/sh",
+        ])
+        .output()?;
+    assert!(removed.status.success());
+    assert!(
+        matches!(&imitated, Err(SandboxError::Unavailable(message)) if message.contains("but it is running")),
+        "{imitated:?}"
+    );
+    assert_eq!(
+        container.exec("count", "cat /tmp/runs").await?,
+        exited(0, "ran\n", "")
+    );
+    assert_eq!(container.driver.dormancy(container.handle()).await?, None);
+    Ok(())
+}
+
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "requires a Docker daemon"]
 async fn output_past_the_driver_bound_fails_the_command_and_kills_it() -> TestResult {
@@ -2266,7 +2324,7 @@ async fn a_patch_move_onto_an_alias_of_its_source_keeps_the_file() -> TestResult
             "*** Begin Patch\n*** Update File: a.txt\n*** Move to: {destination}\n\
              @@\n-one\n+ONE {index}\n*** End Patch\n"
         );
-        let outcome = apply_patch(sandbox, "/tmp/w", &patch).await?;
+        let outcome = apply_patch(sandbox, "/tmp/w", &patch, gate(sandbox)).await?;
         assert_eq!(outcome.exit_code, 0, "{destination}: {outcome:?}");
         assert_eq!(
             sandbox.read_file("/tmp/w/a.txt", 1024).await?,
@@ -2304,7 +2362,7 @@ async fn a_patch_move_through_a_linked_directory_moves_the_file() -> TestResult 
         .await?;
     let patch = "*** Begin Patch\n*** Update File: a.txt\n*** Move to: link/../a.txt\n\
                  @@\n-one\n+ONE\n*** End Patch\n";
-    let outcome = apply_patch(sandbox, "/tmp/w", patch).await?;
+    let outcome = apply_patch(sandbox, "/tmp/w", patch, gate(sandbox)).await?;
     assert_eq!(outcome.exit_code, 0, "{outcome:?}");
     assert_eq!(
         sandbox.read_file("/tmp/w/real/a.txt", 1024).await?,
@@ -2366,6 +2424,10 @@ impl SandboxDriver for CutStdin {
         self.docker.resume(sandbox, from).await
     }
 
+    async fn dormancy(&self, sandbox: &SandboxHandle) -> Result<Option<Dormancy>, SandboxError> {
+        self.docker.dormancy(sandbox).await
+    }
+
     async fn destroy(&self, sandbox: &SandboxHandle) -> Result<(), SandboxError> {
         self.docker.destroy(sandbox).await
     }
@@ -2391,6 +2453,7 @@ async fn input_cut_short_changes_no_file_and_runs_no_command() -> TestResult {
         }),
         container.handle().clone(),
         8,
+        EditSlots::default(),
     );
     let cut_short = |result: Result<(), SandboxError>| match result {
         Err(SandboxError::Unavailable(message))
