@@ -910,6 +910,34 @@
         }
       ]
     },
+    "LocalToolsConfig": {
+      "additionalProperties": false,
+      "properties": {
+        "allow_shell": {
+          "default": false,
+          "type": "boolean"
+        },
+        "allow_write": {
+          "default": false,
+          "type": "boolean"
+        },
+        "api_key_ids": {
+          "default": [],
+          "description": "Exact authenticated API-key/tenant-credential IDs. Local skip-auth uses the local caller.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "workspace": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "workspace"
+      ],
+      "type": "object"
+    },
     "Management": {
       "additionalProperties": false,
       "description": "Bounded management work; safety has a distinct queue from ordinary requests.",
@@ -1266,6 +1294,64 @@
       "required": [
         "revision"
       ],
+      "type": "object"
+    },
+    "OrchestratorConfig": {
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "default": true,
+          "type": "boolean"
+        },
+        "local_tools": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/LocalToolsConfig"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Explicit deployment-local filesystem and command authority. Omitted disables local tools."
+        },
+        "max_agents": {
+          "default": 32,
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "max_concurrent_models": {
+          "default": 4,
+          "description": "Maximum simultaneous model calls across a response's entire agent tree.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "max_model_calls": {
+          "default": 128,
+          "description": "Maximum model calls across the complete task, including continuations.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "max_state_bytes": {
+          "default": 16777216,
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "max_tool_calls": {
+          "default": 256,
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "state_dir": {
+          "default": ".bitrouter-orchestrator",
+          "description": "Private persistent state, relative to the configuration directory.",
+          "type": "string"
+        }
+      },
       "type": "object"
     },
     "PatternMap_for_ProtocolList": {
@@ -3051,7 +3137,7 @@
         "$ref": "#/$defs/AcpAgentConfig"
       },
       "default": {},
-      "description": "Upstream ACP agents, keyed by agent id. Surfaced by the\n`bro agents` CLI (list / check / install). Empty by default.",
+      "description": "Retained upstream ACP agent configuration, keyed by agent id. Empty by default.",
       "type": "object"
     },
     "checkers": {
@@ -3128,6 +3214,10 @@
       "description": "Explicit virtual-model definitions (Strategy 2.2). Optional —\nwhen absent, bare model names fall through to Strategy 3 auto-cascade.",
       "type": "object"
     },
+    "orchestrator": {
+      "$ref": "#/$defs/OrchestratorConfig",
+      "description": "Stateful Responses and multi-agent execution."
+    },
     "plugins": {
       "additionalProperties": true,
       "default": {},
@@ -3195,5 +3285,5 @@
   },
   "title": "BitRouter config",
   "type": "object",
-  "x-bitrouter-spec-version": "configuration/1.0.0-beta.8"
+  "x-bitrouter-spec-version": "configuration/1.0.0-beta.9"
 }

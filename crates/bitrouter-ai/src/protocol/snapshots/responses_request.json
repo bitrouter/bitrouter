@@ -4,6 +4,16 @@
   "description": "Responses request body\n(<https://platform.openai.com/docs/api-reference/responses/create>).\n\nPublic so clients and extensions can derive an\nOpenAPI schema from the canonical wire shape without redeclaring it.\n\n`input` stays `serde_json::Value` on purpose — the Responses API accepts\neither a plain string or a heterogeneous item array (Codex multi-turn,\n#454-3), and the deeper walk happens in `parse_input` (private). Mirrors\nhow Anthropic's `system` / `content` are typed. Native audio parts have a\ntyped builder/contract in [`audio`] and are constrained in the input schema.",
   "type": "object",
   "properties": {
+    "multi_agent": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ResponsesMultiAgent"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
     "model": {
       "type": "string",
       "default": ""
@@ -439,6 +449,28 @@
     }
   ],
   "$defs": {
+    "ResponsesMultiAgent": {
+      "description": "OpenAI's Responses Multi-agent beta request controls.",
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "max_concurrent_subagents": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 1,
+          "maximum": 127
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "enabled"
+      ]
+    },
     "ResponsesInputAudio": {
       "description": "One native `input_audio` part, usable inside `ResponsesRequest.input`.\nExactly one source is required. Audio is supported only in user messages.\n<https://developers.openai.com/api/docs/guides/audio-understanding>",
       "anyOf": [

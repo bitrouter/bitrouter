@@ -11,6 +11,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - GitHub Releases now publish a Docker image for Linux AMD64 and ARM64 to
   `ghcr.io/bitrouter/bitrouter` with the release tag.
+- Server-owned Multi-agent Responses orchestration in the existing BitRouter
+  package, with stored agent contexts, client tool continuation, WebSocket
+  injection and explicit deployment-local tools.
 - Native caller-driven Responses video reads with application IDs, typed
   client metadata/media results, explicit one-generation turns, pinned stored
   continuation and existing managed encrypted-reasoning provenance. Selected
@@ -47,6 +50,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `2023-06-01`, and the request identity keeps the submitted version. A
   two-Core route whose outer gateway adds sampling parameters, for example
   from route defaults, now fails for `2026-10-21` clients.
+- Synchronize orchestration recovery with completion, retain unconfirmed hosted
+  effects, and keep mailbox updates behind outstanding function results. Preserve
+  native Responses body limits and valid tool-free requests, enforce hosted-tool
+  iteration limits, and restore opaque continuations with inherited beta checks.
+  Observed tool error results now count toward the ordinary server loop's
+  existing consecutive-error budget.
 - **Native tool items round-trip on same-protocol routes.** Responses
   `computer_call` is now a client call keyed by `call_id` that keeps its
   actions; `computer_call_output`, `apply_patch_call(_output)`, `program`,
@@ -77,14 +86,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Retire the standalone BRO application and its CLI/ACP workflows. Existing
+  BRO data remains untouched; checkpoints are not automatically imported or
+  replayed.
 - **Breaking for Rust hosts.** Retire `bitrouter-guardrails`, the gateway's
   `guardrails` feature and the regex checker example. Register a host-owned
   callback through [native request checks](specs/behavior/gateway/extensions.md).
   The official gateway continues to reject `plugins.bitrouter-guardrails`.
-- Retire `bitrouter-skills`. BRO keeps local skill discovery, editing and
-  frozen thread selections. Gateway MCP Skills relay and the distributed
-  Agent Skills remain available. Neither application exposes a replacement
-  Rust helper API.
+- Retire `bitrouter-skills`. Gateway MCP Skills relay and the distributed
+  Agent Skills remain available. Orchestrated agents can read skill files
+  through granted workspace tools; no replacement Rust helper API is exposed.
 - **Rust package migration.** Move embedded protocol conversion to the optional
   `bitrouter-ai/conversion` feature. Service types remain available by default
   through `bitrouter-ai/contracts` for compatibility with existing SDK releases.

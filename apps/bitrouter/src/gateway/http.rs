@@ -168,7 +168,9 @@ impl App {
             mcp_aggregate_route: self.mcp_aggregate_route().map(String::from),
             router_wrapper: None,
         };
-        let router = self.owned_inference_router(build_router_with_options(state, options));
+        let router = self.orchestration_router(
+            self.owned_inference_router(build_router_with_options(state, options)),
+        );
         let router = match wrapper {
             Some(wrapper) => wrapper(router),
             None => router,
@@ -267,7 +269,7 @@ pub(super) const MAX_BODY_BYTES: usize = 16 * 1024 * 1024;
 
 /// Native generation requests can include inline images. Keep their bounded
 /// allowance separate from MCP, Decisions and tenant-service request limits.
-const MAX_INFERENCE_BODY_BYTES: usize = 48 * 1024 * 1024;
+pub(crate) const MAX_INFERENCE_BODY_BYTES: usize = 48 * 1024 * 1024;
 
 /// A router-wrapper closure. The wrapper runs after the application has mounted
 /// every route and applied every built-in layer, so a host can wrap the
@@ -1321,13 +1323,22 @@ async fn chat_completions(
 
 async fn responses(
     State(state): State<AppState>,
+    step: Option<axum::Extension<crate::orchestrator::ModelStep>>,
     headers: HeaderMap,
     Json(body): Json<serde_json::Value>,
 ) -> Response {
     if headers.contains_key("bitrouter-beta") {
         return BitrouterError::bad_request("unsupported Responses header").into_response();
     }
-    handle(state, headers, ApiProtocol::Responses, body).await
+    let input = parse_input(&ApiProtocol::Responses, body);
+    handle_input_with_mode(
+        state,
+        headers,
+        ApiProtocol::Responses,
+        input,
+        step.is_some(),
+    )
+    .await
 }
 
 async fn decisions(
@@ -1355,9 +1366,19 @@ async fn handle(
 
 async fn handle_input(
     state: AppState,
+    headers: HeaderMap,
+    inbound: ApiProtocol,
+    input: Result<PipelineInput>,
+) -> Response {
+    handle_input_with_mode(state, headers, inbound, input, false).await
+}
+
+async fn handle_input_with_mode(
+    state: AppState,
     mut headers: HeaderMap,
     inbound: ApiProtocol,
     input: Result<PipelineInput>,
+    orchestrated: bool,
 ) -> Response {
     if crate::tenancy::http::retired_execution_headers(&headers) {
         return BitrouterError::bad_request("retired execution directives are no longer accepted")
@@ -1385,6 +1406,7 @@ async fn handle_input(
         input,
         request_id,
         client_request_id,
+        orchestrated,
     )
     .await
 }
@@ -1433,6 +1455,7 @@ async fn execute_input(
     input: PipelineInput,
     request_id: String,
     client_request_id: bool,
+    orchestrated: bool,
 ) -> Response {
     let (input, original_model) = match input {
         PipelineInput::Generation(prompt) => {
@@ -1486,6 +1509,9 @@ async fn execute_input(
     req.request_id = request_id.clone();
     req.original_model = original_model;
     req.headers = headers;
+    if orchestrated {
+        req.extensions.insert(crate::orchestrator::ModelStep);
+    }
     // Carry the inbound wire protocol so route resolution can prefer a native,
     // same-protocol upstream — a faithful round-trip instead of a lossy
     // cross-protocol translation.
@@ -1511,6 +1537,7 @@ pub(crate) async fn handle_tenant(
     inbound: ApiProtocol,
     input: PipelineInput,
     ingress: impl Send,
+    orchestrated: bool,
 ) -> Response {
     let raw_model: &str = match &input {
         PipelineInput::Generation(prompt) => &prompt.model,
@@ -1544,6 +1571,9 @@ pub(crate) async fn handle_tenant(
     req.request_id = request_id.clone();
     req.original_model = raw_model.to_owned();
     req.headers = headers;
+    if orchestrated {
+        req.extensions.insert(crate::orchestrator::ModelStep);
+    }
     req.inbound_protocol = Some(inbound.clone());
     if let Err(error) = execution.attach(pipeline.clone(), &mut req) {
         drop((req, input));
@@ -2723,12 +2753,10 @@ pub(crate) mod tests {
         #[cfg(feature = "server-tools")]
         if enable_server_tools {
             builder.server_tool_loop(Arc::new(
-                crate::gateway::pipeline::server_tools::loop_controller::ServerToolLoop::new(
-                    crate::gateway::pipeline::server_tools::toolset::ToolsetRegistry::new(
-                        Vec::new(),
-                    ),
-                    crate::gateway::pipeline::server_tools::config::ServerToolLoopConfig::default(),
-                    Arc::new(crate::gateway::pipeline::server_tools::approval::AllowAll),
+                crate::orchestrator::server_tools::loop_controller::ServerToolLoop::new(
+                    crate::orchestrator::server_tools::toolset::ToolsetRegistry::new(Vec::new()),
+                    crate::orchestrator::server_tools::config::ServerToolLoopConfig::default(),
+                    Arc::new(crate::orchestrator::server_tools::approval::AllowAll),
                 ),
             ));
         }

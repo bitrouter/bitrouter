@@ -22,6 +22,7 @@ Not every release has the same CLI surface or standalone service assets.
 - [Routing](routing.md) — model selectors, provider fallback and named policies.
 - [Operations and troubleshooting](operations.md) — lifecycle, configuration
   activation, updates and safe deployment.
+- [Stateful orchestration](orchestration.md) — Multi-agent Responses, continuation and local tools.
 - [Reference](reference.md) — CLI, schema, protocol and integration sources.
 
 ## Related material
@@ -33,6 +34,5 @@ Not every release has the same CLI surface or standalone service assets.
   working on the codebase.
 - [Routing benchmark](../README.md#benchmarks) — evidence and limitations.
 
-BRO is an optional, separately installed local harness. It is not needed to
-call the gateway. Commercial product information belongs to
+BRO is retired; this revision ships the BitRouter application. Commercial product information belongs to
 [SpareInference](https://spareinference.ai), not these OSS guides.

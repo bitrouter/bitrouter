@@ -140,7 +140,16 @@ if (!$Help -and !$BroOnly) {
 
 export function bundleBroInstallers(manifest, uploads, digests) {
   const packages = new Set(manifest.releases.map(release => release.app_name));
-  if (!packages.has('bitrouter-bro')) return;
+  if (!packages.has('bitrouter-bro')) {
+    const archive = uploads.get('bitrouter-npm-package.tar.gz');
+    const scratch = mkdtempSync(join(tmpdir(), 'bitrouter-npm-'));
+    try {
+      execFileSync('tar', ['xf', archive, '-C', scratch]);
+      writeNpmMetadata(join(scratch, 'package'), digests);
+      execFileSync('tar', ['czf', archive, '-C', scratch, 'package']);
+    } finally { rmSync(scratch, {recursive:true,force:true}); }
+    return;
+  }
   const bundled = packages.has('bitrouter');
   packageNpm(uploads, digests, bundled);
   if (bundled) {

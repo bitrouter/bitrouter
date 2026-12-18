@@ -12,22 +12,20 @@ test("the required product check waits for every CI job", async () => {
 test("CI selection covers both sides of product moves and falls back on an unknown base", () => {
   expect(selection(["specs/repository/layout.ts"])["cargo-args"]).toBe("");
   expect(selection(["specs/behavior/bro/README.md"])["cargo-args"]).toBe(
-    "-p bitrouter-bro",
+    "-p bitrouter",
   );
   expect(
     selection(["apps/bitrouter/old.rs", "apps/bro/new.rs"])["cargo-args"],
-  ).toBe("-p bitrouter-bro -p bitrouter");
+  ).toBe("-p bitrouter");
   expect(selection(["registry/catalog.json"])).toMatchObject({
     registry: true,
     shared: false,
     gateway: false,
   });
   expect(selection(["apps/bro/src/gateway.rs"])).toMatchObject({
-    bro: true,
     gateway: true,
   });
   expect(selection(null)).toEqual({
-    bro: true,
     gateway: true,
     shared: true,
     registry: true,
@@ -38,7 +36,7 @@ test("CI selection covers both sides of product moves and falls back on an unkno
 test("website and GitHub guides select the site check without selecting Rust products", () => {
   const paths = ["website/src/pages/index.astro", "docs/quickstart.md", ".github/workflows/pages.yml"];
   expect(selection(paths)).toEqual({
-    bro: false, gateway: false, shared: false, registry: false,
+    gateway: false, shared: false, registry: false,
     website: true, "cargo-args": "",
   });
   expect(rustChecks(paths, () => {
@@ -50,7 +48,6 @@ test("a skip is allowed only for unselected jobs and a cancelled job fails the a
     skipped = { result: "skipped" };
   const outputs = {
     gateway: "false",
-    bro: "false",
     shared: "false",
     registry: "false",
     website: "false",
@@ -108,7 +105,7 @@ test("Cargo selects owners, including renamed files and shared workspace inputs"
 test("only selected Cargo gates may skip on ordinary and release PRs", () => {
   const success = { result: "success" }, skipped = { result: "skipped" };
   const docs = {
-    bro: "false", gateway: "false", shared: "false", registry: "false", website: "false",
+    gateway: "false", shared: "false", registry: "false", website: "false",
     "check-crates": "[]", "gateway-build": "false",
   };
   const needs = {

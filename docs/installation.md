@@ -1,7 +1,7 @@
 # Installation
 
 Install the **standalone `bitrouter` service** on the machine that will hold
-your upstream provider credentials. BRO is a separate optional local harness.
+your upstream provider credentials. Agent orchestration runs in the same service.
 
 ## Release packages
 
@@ -65,7 +65,6 @@ cargo install --locked --path apps/bitrouter
 This does not require building the Labs website. For the optional local harness:
 
 ```sh
-cargo install --locked --path apps/bro
 ```
 
 ## Updates

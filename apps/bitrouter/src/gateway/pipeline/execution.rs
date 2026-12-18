@@ -30,18 +30,18 @@ use crate::gateway::pipeline::request_checks::{
     RequestCheckBinding, RequestCheckerRunner, content_fragments, decision_content_fragments,
 };
 use crate::gateway::pipeline::routing::{FallbackPolicy, ModelResolution, RoutingTable};
-#[cfg(feature = "server-tools")]
-use crate::gateway::pipeline::server_tools::candidate::prompt_for_target;
-#[cfg(feature = "server-tools")]
-use crate::gateway::pipeline::server_tools::loop_controller::{ServerToolLoop, UpstreamTurn};
-#[cfg(feature = "server-tools")]
-use crate::gateway::pipeline::server_tools::stream::UpstreamStream;
-#[cfg(feature = "server-tools")]
-use crate::gateway::pipeline::server_tools::toolset::ToolContext;
 use crate::gateway::pipeline::settlement::{
     DeliveryAcknowledgement, RequiredDeliveryHandshake, RequiredFinalizationContext,
     RequiredFinalizationReceipt, RequiredFinalizer, SettlementContext, SettlementRecorder,
 };
+#[cfg(feature = "server-tools")]
+use crate::orchestrator::server_tools::candidate::prompt_for_target;
+#[cfg(feature = "server-tools")]
+use crate::orchestrator::server_tools::loop_controller::{ServerToolLoop, UpstreamTurn};
+#[cfg(feature = "server-tools")]
+use crate::orchestrator::server_tools::stream::UpstreamStream;
+#[cfg(feature = "server-tools")]
+use crate::orchestrator::server_tools::toolset::ToolContext;
 use bitrouter_ai::types::OperationScope;
 
 use crate::gateway::pipeline::stream::{StreamOutcome, StreamProcessor};
@@ -678,9 +678,11 @@ impl UpstreamStream for PipelineStreamUpstream {
         router_tools: &std::collections::BTreeSet<String>,
     ) -> Result<StreamPartStream> {
         let mut ctx = self.context.fork_for_prompt(prompt.clone());
-        ctx.insert_extension(Arc::new(super::server_tools::stream::ProviderToolTurn {
-            router_tools: router_tools.clone(),
-        }));
+        ctx.insert_extension(Arc::new(
+            crate::orchestrator::server_tools::stream::ProviderToolTurn {
+                router_tools: router_tools.clone(),
+            },
+        ));
         let execution = self
             .pipeline
             .execute_stream_with_fallback(&self.chain, &ctx)
@@ -995,7 +997,9 @@ impl Pipeline {
                     server_tool_loop: Some(server_loop),
                     ..
                 },
-            ) if run_server_tools => {
+            ) if run_server_tools
+                && ctx.extension::<crate::orchestrator::ModelStep>().is_none() =>
+            {
                 let tool_ctx = ToolContext::from_pipeline(&ctx);
                 let upstream = PipelineUpstream {
                     pipeline: self,
@@ -1362,7 +1366,9 @@ impl Pipeline {
                 Self {
                     server_tool_loop: Some(server_loop),
                     ..
-                } if run_server_tools => {
+                } if run_server_tools
+                    && ctx.extension::<crate::orchestrator::ModelStep>().is_none() =>
+                {
                     let tool_ctx = ToolContext::from_pipeline(&ctx);
                     let upstream_impl: Arc<dyn UpstreamStream> = Arc::new(PipelineStreamUpstream {
                         pipeline: self.clone(),
@@ -2437,7 +2443,9 @@ impl Pipeline {
             // A loop turn's candidate is admitted and sent its own copy of
             // the prompt.
             #[cfg(feature = "server-tools")]
-            let candidate = match ctx.extension::<super::server_tools::stream::ProviderToolTurn>() {
+            let candidate = match ctx
+                .extension::<crate::orchestrator::server_tools::stream::ProviderToolTurn>()
+            {
                 Some(turn) => prompt_for_target(prompt, &turn.router_tools, &target.api_protocol),
                 None => std::borrow::Cow::Borrowed(prompt),
             };

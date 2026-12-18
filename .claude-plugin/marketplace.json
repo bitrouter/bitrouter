@@ -1,12 +1,15 @@
 {
   "name": "bitrouter",
-  "description": "BitRouter's official plugin marketplace — the agent plugin ships from the same repo as the router itself.",
-  "owner": { "name": "BitRouterAI", "url": "https://bitrouter.ai" },
+  "description": "Configure BitRouter providers, routing and native inference, including stateful Multi-agent Responses and explicitly granted deployment-local tools. Read the bundled skill for commands, permissions and recovery.",
+  "owner": {
+    "name": "BitRouterAI",
+    "url": "https://bitrouter.ai"
+  },
   "plugins": [
     {
       "name": "bitrouter",
       "source": "./",
-      "description": "Configure the OSS BitRouter gateway and separate BRO local harness, including provider setup, model routing policies, compiled request checks and endpoint/key native inference calls. Cloud sign-in and account management are not shipped."
+      "description": "Configure BitRouter providers, routing and native inference, including stateful Multi-agent Responses and explicitly granted deployment-local tools. Read the bundled skill for commands, permissions and recovery."
     }
   ]
 }

@@ -3187,6 +3187,13 @@ impl InboundAdapter for ResponsesAdapter {
         // canonical slot; other formats and sibling keys (e.g. `verbosity`)
         // re-attach to `extra["text"]` to pass through on render.
         let mut extra = req.extra;
+        if let Some(multi_agent) = req.multi_agent {
+            extra.insert(
+                "multi_agent".into(),
+                serde_json::to_value(multi_agent)
+                    .map_err(|_| ModelError::invalid_request("invalid multi-agent controls"))?,
+            );
+        }
         if let Some(options) = req.prompt_cache_options {
             extra.insert(
                 "prompt_cache_options".into(),

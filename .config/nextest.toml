@@ -16,34 +16,12 @@ archive.include = [
     { path = "debug/examples", relative-to = "target", depth = 1, on-missing = "ignore" },
 ]
 
-[profile.ci-bro]
-archive.include = [
-    { path = "debug/bro", relative-to = "target", on-missing = "ignore" },
-    { path = "debug/bro.exe", relative-to = "target", on-missing = "ignore" },
-    { path = "debug/examples", relative-to = "target", depth = 1, on-missing = "error" },
-]
-
-# Serialize managed tree and checkpoint workloads while preserving the
-# concurrency and product limits exercised within each test.
-# https://nexte.st/docs/configuration/test-groups/
-[test-groups]
-core-tree-pressure = { max-threads = 1 }
-
 # Complete history checks revalidate bulk receipt evidence across three
 # archive cycles and real snapshot/restore children in an unoptimized build.
 # Reserve the runner and bound the whole campaign without changing SQL deadlines.
 [[profile.default.overrides]]
 filter = 'test(=tenancy::tests::capacity_history::archive_cycles_preserve_unknowns_and_current_read_authority)'
 threads-required = "num-test-threads"
-slow-timeout = { period = "60s", terminate-after = 10 }
-
-[[profile.default.overrides]]
-filter = 'binary(=managed_native) & (test(=full_tree_runs_four_models_and_delivers_each_conclusion_once) | test(=the_tree_shares_one_model_attempt_budget_across_all_workers))'
-test-group = 'core-tree-pressure'
-
-[[profile.default.overrides]]
-filter = 'binary(=managed_native) & test(=large_cold_checkpoint_keeps_multiturn_context_and_sixteen_step_tool_loop)'
-test-group = 'core-tree-pressure'
 slow-timeout = { period = "60s", terminate-after = 10 }
 
 # Dedicated history qualifications use the existing optimized ci-capacity build.

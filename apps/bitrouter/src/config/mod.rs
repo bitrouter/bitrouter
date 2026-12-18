@@ -39,6 +39,7 @@ pub mod decision;
 pub mod gateway_state;
 pub mod mcp;
 pub mod model;
+pub mod orchestrator;
 pub mod pattern;
 pub mod resolution;
 pub mod router;
@@ -65,6 +66,8 @@ pub struct Config {
     pub registry_models: Option<Vec<registry_json::Value>>,
     /// HTTP server settings.
     pub server: ServerConfig,
+    /// Stateful Responses and multi-agent execution.
+    pub orchestrator: orchestrator::OrchestratorConfig,
     /// Opt-in, read-only operator control API settings.
     pub control: ControlConfig,
     /// Opt-in local resource-tenancy authority.
@@ -108,8 +111,7 @@ pub struct Config {
     /// LLM requests and executes itself. Empty by default — the pipeline stays
     /// single-shot.
     pub server_tools: crate::config::server_tools::ServerToolsConfig,
-    /// Upstream ACP agents, keyed by agent id. Surfaced by the
-    /// `bro agents` CLI (list / check / install). Empty by default.
+    /// Retained upstream ACP agent configuration, keyed by agent id. Empty by default.
     pub agents: HashMap<String, agent::AcpAgentConfig>,
     /// Whether providers inherit workspace defaults.
     pub inherit_defaults: bool,
@@ -130,6 +132,7 @@ impl Default for Config {
         Self {
             registry_models: None,
             server: ServerConfig::default(),
+            orchestrator: Default::default(),
             control: ControlConfig::default(),
             tenancy: tenancy::TenancyConfig::default(),
             decision_model: None,
@@ -163,6 +166,21 @@ impl Config {
     /// before activation. Config-backed routing also runs it at first
     /// resolution so infallible table constructors cannot bypass validation.
     pub fn validate_router_config(&self) -> Result<()> {
+        self.orchestrator
+            .validate()
+            .map_err(BitrouterError::bad_request)?;
+        if self.orchestrator.local_tools.is_some()
+            && self.server.skip_auth
+            && !self
+                .server
+                .listen
+                .parse::<std::net::SocketAddr>()
+                .is_ok_and(|address| address.ip().is_loopback())
+        {
+            return Err(BitrouterError::bad_request(
+                "unauthenticated local tools require a loopback listen address",
+            ));
+        }
         for grant in self.skills.mcp_sources.values() {
             grant.validate().map_err(BitrouterError::bad_request)?;
         }

@@ -5,7 +5,7 @@ description: >
   its CLI — a self-hosted LLM proxy on 127.0.0.1:4356 routing OpenAI- or
   Anthropic-shaped traffic to any provider, via a coding-agent subscription,
   hosted BitRouter, or your own keys. Covers gateway setup, provider
-  credentials, native API calls, MCP configuration, local BRO tasks, ACP prompts,
+  credentials, native API calls, MCP configuration, stateful multi-agent Responses, local workspace tools,
   routing, and local spend. Cloud sign-in and account management are not shipped.
   Trigger on bitrouter.yaml, port 4356, brk_ keys, "replace litellm", or
   pointing a coding agent at a proxy.
@@ -15,9 +15,9 @@ metadata:
   tags: [llm, proxy, routing, cli, ai-gateway, claude-code, codex]
 ---
 
-# BitRouter and BRO
+# BitRouter
 
-Use `bitrouter` to manage the gateway or call its native APIs from any client machine. Use `bro` for the existing local harness, ACP and thread history. Run each executable's `build-info` to identify an installation. Use `bitrouter update` for the installed service and `bro update` for BRO. Restart the gateway manually after an update. See [release channels and updates](references/updating.md).
+Use `bitrouter` to manage the service or call its native APIs. Agent orchestration runs inside the same service; BRO is retired. Use `bitrouter build-info` to identify the installation and `bitrouter update` to update it. Restart manually after updating. See [release channels and updates](references/updating.md).
 
 ## Configure the gateway
 
@@ -45,34 +45,11 @@ bitrouter chat completions create --model provider/model --input 'Hello' --strea
 
 Use `--body FILE|-` for a complete native JSON request, without construction flags. Streaming defaults to JSONL; `--output raw` emits text only. Always check exit status: partial text is not success. Use `--endpoint`, not Control `--context`; use `--output`, not administration `--json`/`--human`. See [native inference](references/cli.md#native-inference-client).
 
-## Run a local task
+## Run a stateful agent task
 
-Install BRO separately with `cargo install --locked --path apps/bro` from source. Set `BITROUTER_ENDPOINT` to the gateway origin and `BITROUTER_API_KEY` to its client bearer token. The default origin is `http://127.0.0.1:4356`. BRO stores its own state under `BRO_HOME` or `~/.bro`.
+Use `POST /v1/responses` with `multi_agent.enabled: true` and `OpenAI-Beta: responses_multi_agent=v1`. The server owns scheduling and collaboration actions. Return only client `function_call_output` items; never execute `multi_agent_call` items yourself. Continue retained state with `previous_response_id`.
+Keep the beta header on stored and opaque continuations, even when `multi_agent` is inherited. For `store: false`, replay the complete output including the encrypted checkpoint before new tool results. Hosted-tool timeouts require reconciliation; do not resubmit an uncertain effect.
 
-```sh
-bro task run 'Summarize this project' --workspace . --read-only --model provider/model
-bro thread list
-bro thread history THREAD_ID
-bro thread pending THREAD_ID
-bro thread answer THREAD_ID --turn TURN_ID --request REQUEST_ID allow
-bro thread resume THREAD_ID --turn TURN_ID
-bro thread cancel THREAD_ID --turn TURN_ID
-```
+Configure deployment-local tools with an absolute `orchestrator.local_tools.workspace`. Reads are the default; writing and sandboxed shell require separate explicit configuration grants. Tools run on the server host. No workspace path supplied by a model grants access.
 
-Replace `provider/model` with a model shown by `bitrouter models`. Use the IDs returned in the event stream. Start a new turn on an idle thread with `bro thread start THREAD_ID 'next instruction'`. If recovery reports an unresolved model request or tool effect, inspect the journal before taking further action. A lost client connection can leave inference usage unknown.
-
-Create a child with `bro agent create PARENT_UUID CHILD_UUID`. Choose the child UUID once and reuse it on retry. Queue a turn with `bro agent delegate PARENT_UUID CHILD_UUID --request-id KEY 'task'`. Use the returned turn ID with `bro agent wake PARENT_UUID CHILD_UUID TURN_ID`, `bro agent wait PARENT_UUID CHILD_UUID TURN_ID` or `bro agent cancel PARENT_UUID CHILD_UUID TURN_ID`. Wake runs the local worker in the foreground. Child turns use the parent's workspace permissions and the ordinary workspace admission fence.
-
-For model-directed delegation, create a thread with `bro thread create --managed` or run `bro task run PROMPT --managed`. Each `spawn_agent` call assigns a fresh read-only child to the current workspace. Calls in one batch run concurrently. The parent receives each conclusion through its tool call. The root checkpoint retains child histories, including gateway receipts. A tree admits 32 agents including the root, four levels of children, four concurrent model requests and 128 model attempts per turn.
-
-Inspect [local Agent Skills](references/cli.md#local-agent-skills) with `bro skills list`. Select a skill with `--skill NAME` on `bro task run` or `bro thread create`. The thread retains the selected text even if the file later changes.
-
-## Prompt an ACP adapter
-
-```sh
-bro acp list
-bro acp serve codex
-bro acp --workspace . prompt --agent codex 'Summarize the project'
-```
-
-The catalog identifies adapters that can bind to the selected gateway. The prompt command emits NDJSON and denies external permission requests. For an ACP manager, `serve` forwards session updates and permission requests over stdio and supervises the adapter until disconnect. Use `bro acp serve --agent NAME --direct --config agents.yaml` to launch an explicitly configured local stdio command. Native BRO tool approvals use the thread commands above.
+See [stateful orchestration](../../docs/orchestration.md) for HTTP/SSE, WebSocket, persistence, limits and recovery. The private `--internal-local-tool` worker entry is service IPC, not an agent-facing CLI command.

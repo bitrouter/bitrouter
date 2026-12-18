@@ -52,7 +52,7 @@ fn ut_incomplete_json_function_calls_refuse_before_projection() -> Result<()> {
 #[cfg(feature = "server-tools")]
 #[test]
 fn ut_json_call_guard_protects_production_tool_classifier() -> Result<()> {
-    use crate::gateway::pipeline::server_tools::classify::{TurnDisposition, classify_turn};
+    use crate::orchestrator::server_tools::classify::{TurnDisposition, classify_turn};
     let owned = std::collections::BTreeSet::from(["lookup".to_owned()]);
     let complete = GenerateContentAdapter.parse_response(reply(json!([native_call()])))?;
     assert!(

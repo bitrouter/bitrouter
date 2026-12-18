@@ -6,7 +6,7 @@ The same rules run in the independent `repository-hygiene` job. Tracked files mu
 
 ## Cargo packages
 
-**Do not add a crates.io package.** BitRouter ships the gateway and BRO.
+**Do not add a crates.io package.** BitRouter ships one gateway and orchestration application.
 Keeping the published Rust API small lets application internals evolve
 without new downstream compatibility, release and migration obligations.
 

@@ -1,9 +1,6 @@
-# Gateway and BRO command reference
+# BitRouter command reference
 
-Run `bitrouter --help` for gateway administration and native API calls, and
-`bro --help` for the existing local harness. Each
-product has its own installation receipt, data directory and update operation.
-Use `bitrouter build-info` or `bro build-info` to identify the installed build.
+Run `bitrouter --help` for administration and native API calls. Use `bitrouter build-info` to identify the installed build. BRO is retired.
 
 | Operation | Entry point |
 | --- | --- |
@@ -11,22 +8,9 @@ Use `bitrouter build-info` or `bro build-info` to identify the installed build.
 | Call native inference without starting a local gateway | `bitrouter responses create`, `bitrouter messages create`, `bitrouter chat completions create` |
 | Inspect providers, routes, requests and service status | `bitrouter providers`, `bitrouter route`, `bitrouter requests`, `bitrouter status` |
 | Manage model Policy, Eval and tenant configuration | `bitrouter policy`, `bitrouter eval`, `bitrouter tenancy` |
-| Inspect or install BRO's local gateway companion | `bro core status`, `bro core install`, `bro core update` |
-| Verify a native task after model completion | `bro task run PROMPT --workspace PATH --check COMMAND` |
-| Run a native local task | `bro task run PROMPT --workspace PATH` |
-| Inspect local Agent Skills | `bro skills list`, `bro skills show NAME`, `bro skills read NAME --file PATH` |
-| Create or edit a local skill | `bro skills init NAME`, `bro skills write NAME --from FILE` |
-| Identify the skills supplied to a turn | `bro skills explain --thread ID --turn TURN` |
-| Inspect and operate a local thread | `bro thread list`, `bro thread history ID`, `bro thread pending ID`, `bro thread resume ID --turn TURN` |
-| Connect an ACP manager over stdio | `bro acp serve AGENT` runs a catalog adapter with the gateway binding. `bro acp serve --agent NAME --direct --config agents.yaml` runs a configured local adapter. |
-| Serve the native worker over ACP stdio | `bro acp serve` opens durable local sessions. Use `bro acp --workspace PATH serve --read-only` to restrict the workspace and tools. `--model MODEL` selects the gateway model. |
-| Run an external ACP prompt | `bro acp list`, `bro acp --workspace PATH prompt --agent AGENT PROMPT` |
 | Back up a stopped SQLite gateway database | `bitrouter tenancy offline snapshot`, `verify` and `restore` |
 
-BRO reads the origin from `BITROUTER_ENDPOINT` and the client credential from
-`BITROUTER_API_KEY`. Keep provider credentials in the gateway environment.
-Approval, cancellation and resumption use the thread, turn and request IDs
-emitted by BRO.
+Stateful agent execution uses the [Responses API](../../../docs/orchestration.md). Clients submit tool results by call ID and continue a stored response by its response ID.
 
 To route through another Core, start the gateway with `bitrouter serve`.
 Set the provider's `api_base.executions` to the remote Core URL and bind a
@@ -34,18 +18,9 @@ remote tenant key to that provider. Set `api_base.deployment` to pin a
 published deployment. Read the remote receipt using the native response's
 `bitrouter-execution-id` and an authorized credential. [Provider example](../../../specs/behavior/gateway/README.md#executions-upstream)
 
-## Local Agent Skills
+## Local environment tools
 
-Use `bro skills list` in the project, or choose `--global` or `--root PATH` for
-a different scope. Resolve duplicate names with a narrower root or the exact
-directory ID. Check the selected directory before writing. Both `read` and
-`write` default to `SKILL.md`. BRO operates on local files without an install
-index. Use `npx skills` for acquisition.
-
-Repeat `--skill NAME` on `bro task run PROMPT` or `bro thread create` to
-select project skills. A thread keeps the selected instructions and their
-digests across restarts. Start another thread to pick up edits. Listing
-skills through a gateway MCP upstream does not load them into a BRO thread.
+Configure an explicit server-side workspace grant under `orchestrator.local_tools`. Tools execute on the deployment host. Local file tools can read skill files in that workspace; the retired BRO skill CLI and automatic skill selection are not served. Use `npx skills` to acquire skills.
 
 ## Native inference client
 
@@ -83,7 +58,7 @@ There are no automatic inference retries or local daemon starts/fallbacks.
 Do not use administration `--context`, `--json`, `--human`, `-H`, `--config` or
 `--socket` with native inference; use `--endpoint` and `--output`.
 `bitrouter models` remains the existing operational selector listing, not a
-new `models list` API command. BRO task/ACP commands are unchanged.
+new `models list` API command.
 
 ## Tenant configuration
 
@@ -127,11 +102,10 @@ the supported ownership profile. Use `bitrouter tenancy` for tenant configuratio
 
 | Command | Effect |
 |---|---|
-| `bitrouter serve [--config PATH]` | Run the inference HTTP server + local control socket **in the foreground**. Optional `control.enabled: true` also starts the authenticated typed HTTP control listener at `control.listen` (default `127.0.0.1:4358`). `control.credentials` may name `{id, token_env, scopes}` credentials using `control:read` and `control:reload`; absent/empty credentials preserve `BITROUTER_CONTROL_TOKEN` as read-only. Explicit credentials exclude that legacy token. Tokens are at least 32 bytes, browser origins are checked, the listener stays loopback-only for a private tunnel/TLS reverse proxy, and inference `server.skip_auth` does not affect it. BRO serves ACP over local stdio. |
+| `bitrouter serve [--config PATH]` | Run the inference HTTP server + local control socket **in the foreground**. Optional `control.enabled: true` also starts the authenticated typed HTTP control listener at `control.listen` (default `127.0.0.1:4358`). `control.credentials` may name `{id, token_env, scopes}` credentials using `control:read` and `control:reload`; absent/empty credentials preserve `BITROUTER_CONTROL_TOKEN` as read-only. Explicit credentials exclude that legacy token. Tokens are at least 32 bytes, browser origins are checked, the listener stays loopback-only for a private tunnel/TLS reverse proxy, and inference `server.skip_auth` does not affect it. |
 | `bitrouter start [--config PATH] [--log PATH]` | Spawn `serve` as a detached background process. Stdout/stderr go to `~/.bitrouter/bitrouter.log` unless `--log` overrides. Refuses to start over a live daemon. |
 | `bitrouter stop [--config PATH] [--socket PATH]` | Graceful shutdown via the control socket. |
 | `bitrouter restart [--config PATH] [--log PATH] [--socket PATH]` | Close admission, drain in-flight requests and start a new gateway process after shutdown. |
-| `bro update [--check] [--tag TAG] [--stable] [-y]` | Update the local BRO executable from its own release archive and receipt. |
 | `bitrouter update [--check] [--tag TAG] [--stable] [-y]` | Install the service executable and prompt for `bitrouter restart`. Homebrew, Cargo and npm installs use their owning package managers. |
 | `bitrouter reload [--config PATH] [--socket PATH]` | Hot-reload the running daemon's config + routing table. **Also re-pushes provider env vars** from the current shell into the daemon, so `export OPENAI_API_KEY=new...; bitrouter reload` rotates the key without a restart. `bitrouter --context NAME reload` instead reloads server-owned files without client env forwarding; non-success, running, partial, or unknown results exit non-zero and include a retained operation lookup. SIGHUP reloads daemon-side config but cannot forward newly exported shell variables. All three entrypoints reject startup-only changes before application; inspect `status.config_state` to choose reload or restart. |
 | `bitrouter status [--config PATH] [--socket PATH]` | Passive status: pid / listen / model count / providers / socket, installed and daemon versions when available, and `spend`. Reports `stopped` (exit 0) when no daemon is reachable — and still reports spend, which is on disk and outlives the daemon. **`spend` is two independent facts**: `spend.spent` (money already gone — `estimated_micro_usd` over `window`, `requests`, `unpriced`) comes from the local metering database on *any* deployment; `spend.limit` (money left — `balance_micro_usd`, `pending_micro_usd`, `remaining_micro_usd`) appears only where a cap exists, today a metered cloud account's prepaid credit. `spent` is an **estimate and a floor**: requests with no charge evidence are excluded rather than summed as zero, and `unpriced` counts them — non-zero means the figure understates by an unknown amount, so never read it as a total. A `limit` is the opposite, an authoritative ledger. No `spend` key at all means no metering database was readable, which is *not* the same as `estimated_micro_usd: 0`. Machine-wide, not per-caller. |
@@ -232,7 +206,7 @@ All commands honor --config and normal config precedence. Add can create a missi
 
 Saving validates a private candidate (including static MCP/host and policy rules); unset variables may use validation placeholders. It neither installs nor starts MCP processes, contacts upstreams, reloads nor restarts. Receipts say saved_only/running unknown and explain startup restart requirements. Use `bitrouter status` for target-owned evidence and explicitly restart after active work; route reload does not replace native MCP bindings. Check/tools/gateway/relay retain existing behavior. Hidden `mcp search QUERY` remains separate registry discovery. Versioned skill installation is not implemented by these commands.
 
-BRO retains typed tool outcomes and approval decisions in its local checkpoints.
+The server retains tool results and fences unresolved effects in its orchestration state.
 Its Chat Completions context renders text/error text directly, JSON/error JSON
 as JSON text, and execution denials as their reason. Inspect the checkpoint for
 the original typed outcome; model-visible text alone is not a durable success

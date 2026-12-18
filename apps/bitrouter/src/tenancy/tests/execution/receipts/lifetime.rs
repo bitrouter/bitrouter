@@ -122,6 +122,7 @@ async fn call_with(
             ApiProtocol::ChatCompletions,
             input,
             ingress,
+            false,
         )
         .await
     })

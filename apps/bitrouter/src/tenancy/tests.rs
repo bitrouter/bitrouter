@@ -726,6 +726,20 @@ async fn revoked_credentials_are_unusable_before_success_is_observed() -> Result
 async fn binding_reduction_intersects_existing_credentials() -> Result<()> {
     let fixture = Fixture::new().await?;
     let credential = fixture.issue("issue-reduction").await?;
+    let mut headers = ::http::HeaderMap::new();
+    headers.insert(
+        ::http::header::AUTHORIZATION,
+        format!(
+            "Bearer {}",
+            credential.secret.as_deref().context("missing secret")?
+        )
+        .parse()?,
+    );
+    fixture
+        .service
+        .orchestrator_owner(&headers)
+        .await
+        .map_err(failure)?;
     let caller = fixture
         .service
         .authenticate(credential.secret.as_deref().context("missing secret")?)
@@ -785,6 +799,10 @@ async fn binding_reduction_intersects_existing_credentials() -> Result<()> {
                 Utc::now()
             )
             .is_ok()
+    );
+    ensure!(
+        fixture.service.orchestrator_owner(&headers).await.is_err(),
+        "reduced execution authority still authorized orchestration and hosted tools"
     );
     Ok(())
 }

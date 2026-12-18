@@ -89,7 +89,7 @@ jobs:
         fi
         case ",$PROFILE_FEATURES," in
           *,mcp,*|*,server-tools,*) ;;
-          *) if grep -Eq '^(rmcp|process-wrap) v' profile-tree.txt; then
+          *) if grep -Eq '^rmcp v' profile-tree.txt; then
                echo '::error::profile without MCP pulled its transport runtime'; exit 1
              fi ;;
         esac
@@ -219,24 +219,19 @@ jobs:
     - uses: taiki-e/install-action@v2
       with:
         tool: nextest@0.9.114
-    - name: preserve three independently built product artifacts
+    - name: Preserve independently built service profiles
       shell: bash
       run: |
-        mkdir -p "$RUNNER_TEMP/profile-full" "$RUNNER_TEMP/profile-gateway" "$RUNNER_TEMP/profile-bro"
+        mkdir -p "$RUNNER_TEMP/profile-full" "$RUNNER_TEMP/profile-gateway"
         cargo build --locked -p bitrouter --bin bitrouter
         cp target/debug/bitrouter "$RUNNER_TEMP/profile-full/bitrouter"
         cargo build --locked -p bitrouter --no-default-features --bin bitrouter
         cp target/debug/bitrouter "$RUNNER_TEMP/profile-gateway/bitrouter"
-        cargo build --locked -p bitrouter-bro --bin bro
-        cp target/debug/bro "$RUNNER_TEMP/profile-bro/bro"
-    - name: Provision and probe the BRO process-test sandbox
-      run: bash .github/scripts/ci-bro-sandbox.sh
     - name: verify resident transitions, storage, policy and the public product boundary
       shell: bash
       env:
         BITROUTER_TEST_FULL_BINARY: ${{ runner.temp }}/profile-full/bitrouter
         BITROUTER_TEST_GATEWAY_BINARY: ${{ runner.temp }}/profile-gateway/bitrouter
-        BITROUTER_TEST_BRO: ${{ runner.temp }}/profile-bro/bro
       run: |
         cargo test --locked -p bitrouter --no-default-features --lib "tests::artifact_build_metadata::"
         for selector in \
@@ -246,8 +241,7 @@ jobs:
           cargo nextest run --locked -p bitrouter --no-default-features --lib \
             --test-threads 1 --retries 0 --run-ignored only --no-tests fail -E "test(=tests::artifact_profiles::$selector)"
         done
-        cargo nextest run --locked -p bitrouter --no-default-features --test product_process \
-          --retries 0 --run-ignored only --no-tests fail -E 'test(=gateway_routes_the_approved_bro_tool_continuation)'
+        cargo nextest run --locked -p bitrouter --no-default-features --test orchestrator_process --retries 0 --no-tests fail
   packaged-gateway:
     needs: behavior-evidence
     uses: ./.github/workflows/gateway-artifacts.yml
@@ -295,7 +289,6 @@ jobs:
       matrix:
         include:
         - {package: bitrouter, binary: bitrouter, peer: bitrouter-bro}
-        - {package: bitrouter-bro, binary: bro, peer: bitrouter}
     steps:
     - uses: actions/checkout@v6
     - uses: actions-rust-lang/setup-rust-toolchain@v1
@@ -308,7 +301,7 @@ jobs:
       run: |
         set -euo pipefail
         scratch="$(mktemp -d "$RUNNER_TEMP/source-install.XXXXXXXX")"
-        bash .github/scripts/package.sh --locked --no-verify --target-dir "$scratch/pkg" --workspace --exclude "$PEER" --exclude dist-helper
+        bash .github/scripts/package.sh --locked --no-verify --target-dir "$scratch/pkg" --workspace --exclude dist-helper
         version="$(cargo metadata --locked --no-deps --format-version 1 | jq -er --arg p "$PRODUCT" '.packages[] | select(.name == $p).version')"
         test -f "$scratch/pkg/package/$PRODUCT-$version.crate"
         test ! -e "$scratch/pkg/package/$PEER-$version.crate"
@@ -326,11 +319,7 @@ jobs:
         unset BITROUTER_BUILD_REVISION
         cargo install --path "crates/$PRODUCT-$version" --debug --root "$scratch/install" --target-dir "$scratch/target"
         test "$(ls "$scratch/install/bin")" = "$BINARY"
-        if [[ "$PRODUCT" == bitrouter ]]; then
-          "$scratch/install/bin/bitrouter" --json build-info > identity.json
-        else
-          "$scratch/install/bin/bro" build-info > identity.json
-        fi
+        "$scratch/install/bin/bitrouter" --json build-info > identity.json
         jq -e --arg sha "$GITHUB_SHA" --arg version "$version" '.source_revision == $sha and .version == $version' identity.json
   public-library-boundaries:
     name: public-library-boundaries

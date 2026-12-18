@@ -57,7 +57,7 @@ function production() {
     if (!enabled.has("mcp") && !enabled.has("server-tools"))
       reject(
         list,
-        /^(rmcp|process-wrap) v/,
+        /^rmcp v/,
         "profile without MCP pulled its transport runtime",
       );
     if (!enabled.has("otel-http") && !enabled.has("otel-grpc"))
@@ -146,14 +146,6 @@ tasks({
   production,
   gateway,
   libraries,
-  bro: () => {
-    withoutConversion("bitrouter-bro", all);
-    reject(
-      tree("bitrouter-bro", all, "normal,build,dev"),
-      /^(bitrouter|bitrouter-(registry|skills|guardrails)|sea-orm(-\S*)?|sqlx-(postgres|mysql)|axum|rmcp) v/,
-      "BRO builds gateway implementation dependencies or a retired package",
-    );
-  },
   yaml: () =>
     reject(
       output("cargo", ["tree", "--prefix", "none"]),

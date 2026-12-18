@@ -7,6 +7,26 @@ use std::collections::HashMap;
 pub mod audio;
 pub mod video;
 
+/// OpenAI's Responses Multi-agent beta request controls.
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct ResponsesMultiAgent {
+    pub enabled: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "schema", schemars(range(min = 1, max = 127)))]
+    pub max_concurrent_subagents: Option<u32>,
+}
+
+/// Attribution on agent-owned output items and SSE events.
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct ResponsesAgent {
+    pub agent_name: String,
+    #[serde(flatten)]
+    pub extra: HashMap<String, serde_json::Value>,
+}
+
 /// Responses request body
 /// (<https://platform.openai.com/docs/api-reference/responses/create>).
 ///
@@ -22,6 +42,8 @@ pub mod video;
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[cfg_attr(feature = "schema", schemars(transform = video_request_schema))]
 pub struct ResponsesRequest {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub multi_agent: Option<ResponsesMultiAgent>,
     #[serde(default)]
     pub model: String,
     #[cfg_attr(feature = "schema", schemars(schema_with = "input_schema"))]
@@ -310,6 +332,8 @@ pub struct ResponsesResponse {
 #[derive(Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct ResponsesOutputItem {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent: Option<ResponsesAgent>,
     #[serde(rename = "type")]
     pub kind: String,
     #[serde(
@@ -460,6 +484,8 @@ pub struct ResponsesOutputTokenDetails {
 #[derive(Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct ResponsesEvent {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent: Option<ResponsesAgent>,
     #[serde(rename = "type")]
     pub kind: String,
     #[serde(

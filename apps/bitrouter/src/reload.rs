@@ -466,6 +466,9 @@ fn restart_required_fields(
     if current.control != candidate.control {
         fields.insert("control".to_string());
     }
+    if current.orchestrator != candidate.orchestrator {
+        fields.insert("orchestrator".to_string());
+    }
     if current.tenancy != candidate.tenancy {
         fields.insert("tenancy".to_string());
     }
@@ -1059,6 +1062,7 @@ fn fixed_top_level_field(name: &str) -> &'static str {
         "server" => "server",
         "control" => "control",
         "tenancy" => "tenancy",
+        "orchestrator" => "orchestrator",
         "chat" => "chat",
         "upstream" => "upstream",
         "database" => "database",
@@ -1119,6 +1123,7 @@ fn fixed_restart_field(path: &str) -> String {
         "inherit_defaults"
         | "control"
         | "tenancy"
+        | "orchestrator"
         | "decision_model"
         | "chat"
         | "database.url"
@@ -2647,6 +2652,22 @@ mod tests {
     use bitrouter_ai::types::{ApiProtocol, GenerationParams, Message, Prompt, Role};
     use std::time::Duration;
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    #[test]
+    fn orchestration_reload_requires_restart_for_effective_changes() -> anyhow::Result<()> {
+        let baseline = crate::config::parse_resolved("orchestrator: {}")?;
+        let readonly = crate::config::parse_resolved(&format!(
+            "orchestrator: {{local_tools: {{workspace: {}}}}}",
+            serde_json::to_string(&std::env::temp_dir())?
+        ))?;
+        assert_eq!(
+            restart_required_fields(&baseline, &readonly, None),
+            ["orchestrator"]
+        );
+        let defaults = crate::config::parse_resolved("orchestrator: {max_concurrent_models: 4}")?;
+        assert!(restart_required_fields(&baseline, &defaults, None).is_empty());
+        Ok(())
+    }
 
     #[test]
     fn capacity_reload_compares_effective_startup_budgets() -> anyhow::Result<()> {
