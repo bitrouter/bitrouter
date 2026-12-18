@@ -31,8 +31,6 @@ use crate::gateway::pipeline::request_checks::{
 };
 use crate::gateway::pipeline::routing::{FallbackPolicy, ModelResolution, RoutingTable};
 #[cfg(feature = "server-tools")]
-use crate::gateway::pipeline::server_tools::candidate::prompt_for_target;
-#[cfg(feature = "server-tools")]
 use crate::gateway::pipeline::server_tools::loop_controller::{ServerToolLoop, UpstreamTurn};
 #[cfg(feature = "server-tools")]
 use crate::gateway::pipeline::server_tools::stream::UpstreamStream;
@@ -2189,17 +2187,15 @@ impl Pipeline {
                 continue;
             }
             // A server tool loop turn: this candidate gets its own copy of the
-            // prompt, for admission and execution alike: router tool results
-            // in the form the target can carry, then adapted by the loop's
-            // toolsets, which may exclude the target.
+            // prompt, for admission and execution alike (see
+            // `ServerToolLoop::prompt_for_candidate`), which may exclude it.
             #[cfg(feature = "server-tools")]
             let adapted;
             let input = match input {
                 #[cfg(feature = "server-tools")]
                 ExecutionInput::Generation(prompt, router_tools) => {
-                    let carried = prompt_for_target(prompt, router_tools, &target.api_protocol);
                     let Some(candidate) = self
-                        .adapt_candidate(target, &carried, ctx, &mut excluded)
+                        .adapt_candidate(target, prompt, router_tools, ctx, &mut excluded)
                         .await?
                     else {
                         continue;
@@ -2444,18 +2440,15 @@ impl Pipeline {
         for (attempt_index, target) in chain.iter().enumerate() {
             let prompt = ctx.require_generation_prompt()?;
             // A server tool loop turn: this candidate gets its own copy of the
-            // prompt, for admission and execution alike: router tool results
-            // in the form the target can carry, then adapted by the loop's
-            // toolsets, which may exclude the target.
+            // prompt, for admission and execution alike (see
+            // `ServerToolLoop::prompt_for_candidate`), which may exclude it.
             #[cfg(feature = "server-tools")]
             let adapted;
             #[cfg(feature = "server-tools")]
             let prompt = match ctx.extension::<super::server_tools::stream::ProviderToolTurn>() {
                 Some(turn) => {
-                    let carried =
-                        prompt_for_target(prompt, &turn.router_tools, &target.api_protocol);
                     let Some(candidate) = self
-                        .adapt_candidate(target, &carried, ctx, &mut excluded)
+                        .adapt_candidate(target, prompt, &turn.router_tools, ctx, &mut excluded)
                         .await?
                     else {
                         continue;
@@ -2547,16 +2540,18 @@ impl Pipeline {
         Err(aggregate_fallback_errors(errors))
     }
 
-    /// The prompt one candidate of a server tool loop turn receives: the
-    /// loop's toolsets adapt a copy of `prompt` to `target`, such as with the
-    /// target's own tool dialect. `None` excludes the target, recorded like an
-    /// admission refusal, so a chain that excludes every target still ends in
-    /// the same 400. Other candidates and the context prompt keep theirs.
+    /// The prompt one candidate of a server tool loop turn receives (see
+    /// [`ServerToolLoop::prompt_for_candidate`]), whose `prompt` advertises
+    /// the router tools named in `router_tools`. `None` excludes the target,
+    /// recorded like an admission refusal, so a chain that excludes every
+    /// target still ends in the same 400. Other candidates and the context
+    /// prompt keep theirs.
     #[cfg(feature = "server-tools")]
     async fn adapt_candidate(
         &self,
         target: &RoutingTarget,
         prompt: &Prompt,
+        router_tools: &std::collections::BTreeSet<String>,
         ctx: &PipelineContext,
         excluded: &mut bitrouter_ai::conversion::conversion_report::ConversionReport,
     ) -> Result<Option<Prompt>> {
@@ -2564,11 +2559,15 @@ impl Pipeline {
             ConversionEffect, ConversionLocation, ConversionReason, ConversionReport,
         };
 
-        let mut adapted = prompt.clone();
         let Some(server_loop) = &self.server_tool_loop else {
-            return Ok(Some(adapted));
+            return Ok(Some(prompt.clone()));
         };
-        if server_loop.adapt_for_target(&mut adapted, target, &ToolContext::from_pipeline(ctx))? {
+        if let Some(adapted) = server_loop.prompt_for_candidate(
+            prompt,
+            router_tools,
+            target,
+            &ToolContext::from_pipeline(ctx),
+        )? {
             return Ok(Some(adapted));
         }
         // The only exclusion today: earlier tool calls in this request's

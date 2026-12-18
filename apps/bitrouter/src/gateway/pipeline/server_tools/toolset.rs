@@ -1,7 +1,7 @@
 //! The [`RouterToolset`] executor seam and a [`ToolsetRegistry`] that composes
 //! several toolsets and resolves an intercepted tool call to its owner.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -324,6 +324,14 @@ pub trait RouterToolset: Send + Sync {
         Ok(true)
     }
 
+    /// The tools whose calls [`Self::adapt_for_target`] restores from items
+    /// the client replayed, which are router calls whether or not this turn
+    /// advertises the tools: a request with `tool_choice: none` advertises
+    /// none. The default restores none.
+    fn replayed_tools(&self, _ctx: &ToolContext) -> &'static [&'static str] {
+        &[]
+    }
+
     /// The MCP server backing this set, when applicable. Lets the loop label a
     /// router tool call with its server so a framing encoder can reproduce the
     /// native `mcp_tool_use` block. Default `None` (e.g. an in-process set).
@@ -442,6 +450,15 @@ impl ToolsetRegistry {
             }
         }
         Ok(true)
+    }
+
+    /// Every set's [`RouterToolset::replayed_tools`].
+    pub fn replayed_tools(&self, ctx: &ToolContext) -> HashSet<&'static str> {
+        self.sets
+            .iter()
+            .flat_map(|set| set.replayed_tools(ctx))
+            .copied()
+            .collect()
     }
 }
 

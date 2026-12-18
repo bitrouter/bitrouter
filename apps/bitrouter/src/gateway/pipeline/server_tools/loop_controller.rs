@@ -10,6 +10,7 @@ use std::time::{Duration, Instant};
 use async_trait::async_trait;
 
 use super::approval::ApprovalPolicy;
+use super::candidate::carry_router_results;
 use super::classify::{RouterCall, TurnDisposition, classify_turn, permits_tool_execution};
 use super::config::ServerToolLoopConfig;
 use super::toolset::{RenderedItem, ToolContext, ToolExecution, ToolsetRegistry, merge_metadata};
@@ -28,8 +29,7 @@ use bitrouter_ai::types::{
 pub trait UpstreamTurn: Send + Sync {
     /// Run one upstream turn for `prompt`, which advertises the router tools
     /// named in `router_tools`. Each fallback candidate receives the copy of
-    /// `prompt` that [`prompt_for_target`](super::candidate::prompt_for_target)
-    /// makes for it.
+    /// `prompt` that [`ServerToolLoop::prompt_for_candidate`] makes for it.
     async fn run(
         &self,
         prompt: &Prompt,
@@ -134,16 +134,33 @@ impl ServerToolLoop {
             .unwrap_or_default()
     }
 
-    /// Adapt one fallback candidate's copy of a turn's prompt to `target`
-    /// (see [`super::toolset::RouterToolset::adapt_for_target`]). `false`
-    /// excludes the candidate.
-    pub(crate) fn adapt_for_target(
+    /// The prompt one fallback candidate of a turn receives, or `None` when
+    /// `target` cannot serve it. The toolsets adapt a copy of `prompt` to
+    /// `target` first (see [`super::toolset::RouterToolset::adapt_for_target`]),
+    /// which may restore router calls from replayed items. Then the results of
+    /// the router calls are carried in the form `target` can send (see
+    /// [`carry_router_results`](super::candidate::carry_router_results)): the
+    /// calls to the tools named in `router_tools`, which the prompt
+    /// advertises, and to the tools whose calls the toolsets restore (see
+    /// [`super::toolset::RouterToolset::replayed_tools`]).
+    pub(crate) fn prompt_for_candidate(
         &self,
-        prompt: &mut Prompt,
+        prompt: &Prompt,
+        router_tools: &BTreeSet<String>,
         target: &RoutingTarget,
         ctx: &ToolContext,
-    ) -> Result<bool> {
-        self.registry.adapt_for_target(prompt, target, ctx)
+    ) -> Result<Option<Prompt>> {
+        let mut adapted = prompt.clone();
+        if !self.registry.adapt_for_target(&mut adapted, target, ctx)? {
+            return Ok(None);
+        }
+        let replayed = self.registry.replayed_tools(ctx);
+        carry_router_results(
+            &mut adapted,
+            |name| router_tools.contains(name) || replayed.contains(&name),
+            &target.api_protocol,
+        );
+        Ok(Some(adapted))
     }
 
     /// The wall-clock budget, measured from the start of the request, under

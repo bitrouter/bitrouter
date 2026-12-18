@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 
 use anyhow::ensure;
@@ -188,13 +188,16 @@ fn messages_request() -> Prompt {
 }
 
 /// The loop's working prompt for `base`.
-async fn working(base: &Prompt, ctx: &ToolContext) -> anyhow::Result<Prompt> {
-    let loop_ = ServerToolLoop::new(
+fn dialect_loop() -> anyhow::Result<ServerToolLoop> {
+    Ok(ServerToolLoop::new(
         ToolsetRegistry::new(vec![Arc::new(dialects()?)]),
         ServerToolLoopConfig::default(),
         Arc::new(AllowAll),
-    );
-    Ok(loop_.inject(base, ctx).await?.0)
+    ))
+}
+
+async fn working(base: &Prompt, ctx: &ToolContext) -> anyhow::Result<Prompt> {
+    Ok(dialect_loop()?.inject(base, ctx).await?.0)
 }
 
 fn describe(tools: &[Tool]) -> Vec<String> {
@@ -207,13 +210,13 @@ fn describe(tools: &[Tool]) -> Vec<String> {
         .collect()
 }
 
+/// The prompt `target` receives for a loop turn of `prompt`, as the pipeline
+/// makes it. The turn advertises no router tools: the sandbox calls are
+/// router calls all the same.
 fn adapted(prompt: &Prompt, target: &RoutingTarget, ctx: &ToolContext) -> anyhow::Result<Prompt> {
-    let mut adapted = prompt.clone();
-    ensure!(
-        dialects()?.adapt_for_target(&mut adapted, target, ctx)?,
-        "{target:?} was excluded"
-    );
-    Ok(adapted)
+    dialect_loop()?
+        .prompt_for_candidate(prompt, &BTreeSet::new(), target, ctx)?
+        .ok_or_else(|| anyhow::anyhow!("{target:?} was excluded"))
 }
 
 #[tokio::test]
@@ -816,96 +819,98 @@ fn failed_calls_keep_their_dialect_shape() -> TestResult {
     Ok(())
 }
 
-/// A failed sandbox call leaves an error result in the loop's history. Every
-/// target of its dialect still admits the next turn: Messages with the error
-/// status, the others with the same text and no status.
-#[tokio::test]
-async fn a_failed_call_keeps_every_target_of_its_dialect() -> TestResult {
-    use bitrouter_ai::conversion::admission::request_admission;
-
-    let ctx = ctx(plan(ClientProtocol::Responses))?;
-    let working = working(&responses_request(), &ctx).await?;
-    let error = || ToolResultOutput::ErrorText {
-        value: "tool 'bash' timed out".to_owned(),
-    };
-    let gemini = target(
-        ApiProtocol::Custom("generate_content".to_owned()),
-        false,
-        false,
-    );
-    for (name, target, status) in [
-        ("shell", target(ApiProtocol::Responses, false, false), false),
-        (
-            "bash",
-            target(ApiProtocol::ChatCompletions, false, false),
-            false,
-        ),
-        ("bash", gemini, false),
-        ("bash", target(ApiProtocol::Messages, false, false), true),
-        ("bash", target(ApiProtocol::Messages, false, true), true),
-    ] {
-        let mut prompt = working.clone();
-        prompt.messages.push(Message {
-            prefix: None,
-            role: Role::Assistant,
-            content: vec![call(name, ProviderMetadata::new(), false)],
-        });
-        prompt.messages.push(Message {
-            prefix: None,
-            role: Role::Tool,
-            content: vec![Content::ToolResult {
-                call_id: format!("call-{name}"),
-                tool_name: Some(name.to_owned()),
-                output: error(),
-                dynamic: false,
-                provider_metadata: ProviderMetadata::new(),
-            }],
-        });
-        let adapted = adapted(&prompt, &target, &ctx)?;
-        let output = adapted
-            .messages
-            .iter()
-            .flat_map(|message| &message.content)
-            .find_map(|content| match content {
-                Content::ToolResult { output, .. } => Some(output.clone()),
-                _ => None,
-            });
-        let expected = if status {
-            error()
-        } else {
-            ToolResultOutput::Text {
-                value: "tool 'bash' timed out".to_owned(),
-            }
-        };
-        assert_eq!(output, Some(expected), "{target:?}");
-        let report = request_admission(&adapted, &target.api_protocol);
-        assert!(report.issues.is_empty(), "{target:?}: {report:?}");
-    }
-
-    // A client tool's error result keeps its status: admission decides it.
-    let mut prompt = working.clone();
+/// `prompt` followed by a call to `name` and its `output`.
+fn with_result(prompt: &Prompt, name: &str, output: ToolResultOutput) -> Prompt {
+    let mut prompt = prompt.clone();
     prompt.messages.push(Message {
         prefix: None,
         role: Role::Assistant,
-        content: vec![call("lookup", ProviderMetadata::new(), false)],
+        content: vec![call(name, ProviderMetadata::new(), false)],
     });
     prompt.messages.push(Message {
         prefix: None,
         role: Role::Tool,
         content: vec![Content::ToolResult {
-            call_id: "call-lookup".to_owned(),
-            tool_name: Some("lookup".to_owned()),
-            output: error(),
+            call_id: format!("call-{name}"),
+            tool_name: Some(name.to_owned()),
+            output,
             dynamic: false,
             provider_metadata: ProviderMetadata::new(),
         }],
     });
-    let adapted = adapted(
-        &prompt,
-        &target(ApiProtocol::ChatCompletions, false, false),
-        &ctx,
-    )?;
-    assert_eq!(adapted.messages, prompt.messages);
+    prompt
+}
+
+/// A failed sandbox call leaves an error result in the loop's history, as
+/// does a failed call the client replays. Every target of its dialect still
+/// admits the next turn: Messages with the error status, the others with the
+/// same text and no status, also when the turn advertises no tools.
+#[tokio::test]
+async fn a_failed_call_keeps_every_target_of_its_dialect() -> TestResult {
+    use bitrouter_ai::conversion::admission::request_admission;
+
+    let ctx = ctx(plan(ClientProtocol::Responses))?;
+    let loop_ = dialect_loop()?;
+    let error = || ToolResultOutput::ErrorText {
+        value: "tool 'bash' timed out".to_owned(),
+    };
+    let mut without_tools = responses_request();
+    without_tools.tool_choice = Some(ToolChoice::None);
+    for request in [responses_request(), without_tools] {
+        let (working, router_tools) = loop_.inject(&request, &ctx).await?;
+        let gemini = target(
+            ApiProtocol::Custom("generate_content".to_owned()),
+            false,
+            false,
+        );
+        for (name, target, status) in [
+            ("shell", target(ApiProtocol::Responses, false, false), false),
+            (
+                "bash",
+                target(ApiProtocol::ChatCompletions, false, false),
+                false,
+            ),
+            ("bash", gemini, false),
+            ("bash", target(ApiProtocol::Messages, false, false), true),
+            ("bash", target(ApiProtocol::Messages, false, true), true),
+        ] {
+            let prompt = with_result(&working, name, error());
+            let candidate = loop_
+                .prompt_for_candidate(&prompt, &router_tools, &target, &ctx)?
+                .ok_or_else(|| anyhow::anyhow!("{target:?} was excluded"))?;
+            let output = candidate
+                .messages
+                .iter()
+                .flat_map(|message| &message.content)
+                .find_map(|content| match content {
+                    Content::ToolResult { output, .. } => Some(output.clone()),
+                    _ => None,
+                });
+            let expected = if status {
+                error()
+            } else {
+                ToolResultOutput::Text {
+                    value: "tool 'bash' timed out".to_owned(),
+                }
+            };
+            assert_eq!(
+                output,
+                Some(expected),
+                "{:?} {target:?}",
+                request.tool_choice
+            );
+            let report = request_admission(&candidate, &target.api_protocol);
+            assert!(report.issues.is_empty(), "{target:?}: {report:?}");
+        }
+
+        // A client tool's error result keeps its status: admission decides it.
+        let prompt = with_result(&working, "lookup", error());
+        let chat = target(ApiProtocol::ChatCompletions, false, false);
+        let candidate = loop_
+            .prompt_for_candidate(&prompt, &router_tools, &chat, &ctx)?
+            .ok_or_else(|| anyhow::anyhow!("chat was excluded"))?;
+        assert_eq!(candidate.messages, prompt.messages);
+    }
     Ok(())
 }
 

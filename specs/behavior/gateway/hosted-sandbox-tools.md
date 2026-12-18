@@ -827,9 +827,11 @@ the loop's error text, a denial's reason included. Only a Messages target
 receives an error result's status. Other targets receive the same text
 without it: Chat Completions and Responses would send the text alone, and
 GenerateContent cannot send an error result at all, so a failed call never
-excludes a target of its dialect. An editor input that does not parse is the
-hosted `invalid_tool_input` failure. An input that does not fit the call's
-schema fails before its container is created or resumed.
+excludes a target of its dialect. This holds as well for a failed call the
+client replays, and in a request with `tool_choice` `none`, which gives the
+upstream no tools. An editor input that does not parse is the hosted
+`invalid_tool_input` failure. An input that does not fit the call's schema
+fails before its container is created or resumed.
 
 Each result also carries the structured outcome, which the loop never sends
 upstream, for rendering the call to the client.

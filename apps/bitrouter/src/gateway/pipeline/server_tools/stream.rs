@@ -38,7 +38,8 @@ pub trait UpstreamStream: Send + Sync {
     /// Open one upstream stream for `prompt`, which advertises the router
     /// tools named in `router_tools`. Each fallback candidate receives the
     /// copy of `prompt` that
-    /// [`prompt_for_target`](super::candidate::prompt_for_target) makes for it.
+    /// [`ServerToolLoop::prompt_for_candidate`](super::loop_controller::ServerToolLoop::prompt_for_candidate)
+    /// makes for it.
     async fn run(
         &self,
         prompt: &Prompt,

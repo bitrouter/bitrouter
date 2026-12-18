@@ -19,7 +19,6 @@
 //! response, or a Responses `shell_call` naming its container. Its replayed
 //! history is inverted for each candidate ([`super::history`]).
 
-use std::collections::HashSet;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -385,39 +384,6 @@ fn call_history(content: &Content) -> Option<History> {
     }
 }
 
-/// Send the results of sandbox calls without their error status, as the
-/// same text. Only Messages carries the status of a tool result: Chat
-/// Completions and Responses send the text alone, and GenerateContent cannot
-/// send an error result at all. Results of other tools keep their status.
-fn clear_error_status(prompt: &mut Prompt) {
-    let calls: HashSet<String> = prompt
-        .messages
-        .iter()
-        .flat_map(|message| &message.content)
-        .filter(|content| call_history(content).is_some())
-        .filter_map(|content| match content {
-            Content::ToolCall { id, .. } => Some(id.clone()),
-            _ => None,
-        })
-        .collect();
-    for content in prompt
-        .messages
-        .iter_mut()
-        .flat_map(|message| &mut message.content)
-    {
-        if let Content::ToolResult {
-            call_id, output, ..
-        } = content
-            && calls.contains(call_id.as_str())
-            && let ToolResultOutput::ErrorText { value } = output
-        {
-            *output = ToolResultOutput::Text {
-                value: std::mem::take(value),
-            };
-        }
-    }
-}
-
 /// Serves emulated hosted sandbox tools to the upstream model and runs their
 /// calls in the request's container.
 pub struct SandboxToolset {
@@ -677,6 +643,16 @@ impl RouterToolset for SandboxToolset {
         }
     }
 
+    /// Every dialect tool while the request emulates a hosted sandbox tool:
+    /// [`Self::adapt_for_target`] restores replayed items as calls in the
+    /// target's dialect.
+    fn replayed_tools(&self, ctx: &ToolContext) -> &'static [&'static str] {
+        match SandboxPlan::from_context(ctx) {
+            Some(_) => &DIALECT_TOOLS,
+            None => &[],
+        }
+    }
+
     /// Give `target` its dialect in place of the portable tools, and drop the
     /// hosted declarations and the Messages `container`. `false` when earlier
     /// sandbox calls of this request used another dialect. Rendered items the
@@ -708,9 +684,6 @@ impl RouterToolset for SandboxToolset {
             return Ok(false);
         }
         history::invert(prompt, plan.protocol, dialect.history())?;
-        if target.api_protocol != ApiProtocol::Messages {
-            clear_error_status(prompt);
-        }
         adapt_tool_choice(prompt, dialect, !histories.is_empty());
         // A request with `tool_choice: none` was not given the portable
         // tools, and gets no dialect either.
