@@ -84,6 +84,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Executions admit `anthropic-version: 2026-10-21`.** Current Anthropic
+  SDKs send this version by default. A two-Core arrangement copies it into the
+  inner Core's PUT, which refused it with `422 unsupported_input`. The inner Core
+  now admits it and applies the request rules that version adds. A non-null
+  `temperature`, `top_p` or `top_k`, a `document` directly in an `assistant`
+  message, or cited `text` in a `user` message fails before dispatch with
+  `422 invalid_native_input`. An admitted request reaches the provider as
+  `2023-06-01`, and the request identity keeps the submitted version. A
+  two-Core route whose outer gateway adds sampling parameters, for example
+  from route defaults, now fails for `2026-10-21` clients.
 - **Native tool items round-trip on same-protocol routes.** Responses
   `computer_call` is now a client call keyed by `call_id` that keeps its
   actions; `computer_call_output`, `apply_patch_call(_output)`, `program`,
@@ -134,6 +144,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   or `computer_call` was receipted with `finish_reason: stop`, unlike the
   codec's own finish; it now records `tool_calls`. `bitrouter-ai` gains
   `conversion::protocol::responses::has_client_call`.
+- **A failed router tool call no longer ends the server tool loop.** After an
+  MCP or other router tool call failed, the next turn refused every Chat
+  Completions, Responses and GenerateContent candidate with
+  `model_conversion_incompatible`, because only Messages sends the error status
+  of a tool result. Those candidates now receive the router tool's result as
+  the same text or JSON without the status. Messages keeps it, and results of
+  the caller's own tools keep theirs.
 
 ### Changed
 

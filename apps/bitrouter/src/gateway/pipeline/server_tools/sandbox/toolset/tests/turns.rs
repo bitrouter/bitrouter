@@ -230,7 +230,11 @@ impl JsonUpstream {
 
 #[async_trait]
 impl UpstreamTurn for JsonUpstream {
-    async fn run(&self, prompt: &Prompt) -> Result<ExecutionResult> {
+    async fn run(
+        &self,
+        prompt: &Prompt,
+        _: &std::collections::BTreeSet<String>,
+    ) -> Result<ExecutionResult> {
         self.prompts
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
@@ -258,7 +262,11 @@ struct StreamUpstream(Mutex<VecDeque<Vec<StreamPart>>>);
 
 #[async_trait]
 impl UpstreamStream for StreamUpstream {
-    async fn run(&self, _prompt: &Prompt) -> Result<StreamPartStream> {
+    async fn run(
+        &self,
+        _prompt: &Prompt,
+        _: &std::collections::BTreeSet<String>,
+    ) -> Result<StreamPartStream> {
         let parts = self
             .0
             .lock()

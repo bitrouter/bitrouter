@@ -247,7 +247,11 @@ impl Scripted {
 
 #[async_trait]
 impl UpstreamTurn for Scripted {
-    async fn run(&self, prompt: &Prompt) -> Result<ExecutionResult> {
+    async fn run(
+        &self,
+        prompt: &Prompt,
+        _: &std::collections::BTreeSet<String>,
+    ) -> Result<ExecutionResult> {
         self.prompts
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
@@ -444,7 +448,11 @@ struct ScriptedStream {
 
 #[async_trait]
 impl UpstreamStream for ScriptedStream {
-    async fn run(&self, prompt: &Prompt) -> Result<StreamPartStream> {
+    async fn run(
+        &self,
+        prompt: &Prompt,
+        _: &std::collections::BTreeSet<String>,
+    ) -> Result<StreamPartStream> {
         self.prompts
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())

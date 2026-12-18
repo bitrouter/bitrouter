@@ -3,7 +3,7 @@
 //! [`UpstreamTurn`], executing router-owned tool calls and looping until the
 //! model stops calling them or a bound is hit.
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -26,8 +26,15 @@ use bitrouter_ai::types::{
 /// request.
 #[async_trait]
 pub trait UpstreamTurn: Send + Sync {
-    /// Run one upstream turn for `prompt`.
-    async fn run(&self, prompt: &Prompt) -> Result<ExecutionResult>;
+    /// Run one upstream turn for `prompt`, which advertises the router tools
+    /// named in `router_tools`. Each fallback candidate receives the copy of
+    /// `prompt` that [`prompt_for_target`](super::candidate::prompt_for_target)
+    /// makes for it.
+    async fn run(
+        &self,
+        prompt: &Prompt,
+        router_tools: &BTreeSet<String>,
+    ) -> Result<ExecutionResult>;
 }
 
 /// Drives the server-side tool loop over a [`ToolsetRegistry`].
@@ -181,7 +188,7 @@ impl ServerToolLoop {
         &self,
         base: &Prompt,
         ctx: &ToolContext,
-    ) -> Result<(Prompt, std::collections::BTreeSet<String>)> {
+    ) -> Result<(Prompt, BTreeSet<String>)> {
         // A no-tool request must not acquire executable capabilities from the
         // server configuration. Both streaming and non-streaming paths use this
         // ownership set, so even an unexpected upstream call is handed back
@@ -254,7 +261,7 @@ impl ServerToolLoop {
         let mut kept: Vec<Content> = Vec::new();
 
         loop {
-            let mut result = upstream.run(&working).await?;
+            let mut result = upstream.run(&working, &owned).await?;
             let generation = result.result.generation_mut().ok_or_else(|| {
                 BitrouterError::internal("server tool loop requires a generation result")
             })?;
@@ -837,7 +844,7 @@ mod tests {
 
     #[async_trait]
     impl UpstreamTurn for ScriptedUpstream {
-        async fn run(&self, prompt: &Prompt) -> Result<ExecutionResult> {
+        async fn run(&self, prompt: &Prompt, _: &BTreeSet<String>) -> Result<ExecutionResult> {
             self.seen.lock().unwrap().push(prompt.clone());
             Ok(self.responses.lock().unwrap().pop_front().unwrap())
         }

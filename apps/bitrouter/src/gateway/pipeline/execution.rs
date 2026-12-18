@@ -31,6 +31,8 @@ use crate::gateway::pipeline::request_checks::{
 };
 use crate::gateway::pipeline::routing::{FallbackPolicy, ModelResolution, RoutingTable};
 #[cfg(feature = "server-tools")]
+use crate::gateway::pipeline::server_tools::candidate::prompt_for_target;
+#[cfg(feature = "server-tools")]
 use crate::gateway::pipeline::server_tools::loop_controller::{ServerToolLoop, UpstreamTurn};
 #[cfg(feature = "server-tools")]
 use crate::gateway::pipeline::server_tools::stream::UpstreamStream;
@@ -53,8 +55,9 @@ use bitrouter_ai::types::{ModelOperation, Prompt, StreamPart};
 pub const DEFAULT_KEEPALIVE: Duration = Duration::from_secs(30);
 
 enum ExecutionInput<'a> {
+    /// A server tool loop turn: its prompt and the router tools it advertises.
     #[cfg(feature = "server-tools")]
-    Generation(&'a Prompt),
+    Generation(&'a Prompt, &'a std::collections::BTreeSet<String>),
     Decisions(&'a bitrouter_ai::decisions::DecisionRequest),
 }
 
@@ -638,9 +641,17 @@ struct PipelineUpstream<'a> {
 #[cfg(feature = "server-tools")]
 #[async_trait]
 impl UpstreamTurn for PipelineUpstream<'_> {
-    async fn run(&self, prompt: &Prompt) -> Result<ExecutionResult> {
+    async fn run(
+        &self,
+        prompt: &Prompt,
+        router_tools: &std::collections::BTreeSet<String>,
+    ) -> Result<ExecutionResult> {
         self.pipeline
-            .execute_with_fallback(self.chain, ExecutionInput::Generation(prompt), self.ctx)
+            .execute_with_fallback(
+                self.chain,
+                ExecutionInput::Generation(prompt, router_tools),
+                self.ctx,
+            )
             .await
     }
 }
@@ -661,9 +672,15 @@ struct PipelineStreamUpstream {
 #[cfg(feature = "server-tools")]
 #[async_trait]
 impl UpstreamStream for PipelineStreamUpstream {
-    async fn run(&self, prompt: &Prompt) -> Result<StreamPartStream> {
+    async fn run(
+        &self,
+        prompt: &Prompt,
+        router_tools: &std::collections::BTreeSet<String>,
+    ) -> Result<StreamPartStream> {
         let mut ctx = self.context.fork_for_prompt(prompt.clone());
-        ctx.insert_extension(Arc::new(super::server_tools::stream::ProviderToolTurn));
+        ctx.insert_extension(Arc::new(super::server_tools::stream::ProviderToolTurn {
+            router_tools: router_tools.clone(),
+        }));
         let execution = self
             .pipeline
             .execute_stream_with_fallback(&self.chain, &ctx)
@@ -2171,15 +2188,18 @@ impl Pipeline {
             if target.api_protocol.operation() != ctx.operation() {
                 continue;
             }
-            // A server tool loop turn: this candidate gets its own adapted
-            // copy of the prompt, for admission and execution alike.
+            // A server tool loop turn: this candidate gets its own copy of the
+            // prompt, for admission and execution alike: router tool results
+            // in the form the target can carry, then adapted by the loop's
+            // toolsets, which may exclude the target.
             #[cfg(feature = "server-tools")]
             let adapted;
             let input = match input {
                 #[cfg(feature = "server-tools")]
-                ExecutionInput::Generation(prompt) => {
+                ExecutionInput::Generation(prompt, router_tools) => {
+                    let carried = prompt_for_target(prompt, router_tools, &target.api_protocol);
                     let Some(candidate) = self
-                        .adapt_candidate(target, prompt, ctx, &mut excluded)
+                        .adapt_candidate(target, &carried, ctx, &mut excluded)
                         .await?
                     else {
                         continue;
@@ -2191,7 +2211,7 @@ impl Pipeline {
                     {
                         continue;
                     }
-                    ExecutionInput::Generation(&adapted)
+                    ExecutionInput::Generation(&adapted, router_tools)
                 }
                 ExecutionInput::Decisions(request) => {
                     self.executor.preflight_decisions(target, request)?;
@@ -2209,7 +2229,7 @@ impl Pipeline {
                 Err(error) => Err(error),
                 Ok(()) => match input {
                     #[cfg(feature = "server-tools")]
-                    ExecutionInput::Generation(prompt) => {
+                    ExecutionInput::Generation(prompt, _) => {
                         self.executor.execute(target, prompt, ctx).await
                     }
                     ExecutionInput::Decisions(request) => {
@@ -2220,7 +2240,7 @@ impl Pipeline {
             .and_then(|result| {
                 let matches = match input {
                     #[cfg(feature = "server-tools")]
-                    ExecutionInput::Generation(_) => result.result.generation().is_some(),
+                    ExecutionInput::Generation(..) => result.result.generation().is_some(),
                     ExecutionInput::Decisions(_) => result.result.decisions().is_some(),
                 };
                 if !matches {
@@ -2423,25 +2443,27 @@ impl Pipeline {
         let mut excluded = bitrouter_ai::conversion::conversion_report::ConversionReport::default();
         for (attempt_index, target) in chain.iter().enumerate() {
             let prompt = ctx.require_generation_prompt()?;
-            // A server tool loop turn: this candidate gets its own adapted
-            // copy of the prompt, for admission and execution alike.
+            // A server tool loop turn: this candidate gets its own copy of the
+            // prompt, for admission and execution alike: router tool results
+            // in the form the target can carry, then adapted by the loop's
+            // toolsets, which may exclude the target.
             #[cfg(feature = "server-tools")]
             let adapted;
             #[cfg(feature = "server-tools")]
-            let prompt = if ctx
-                .extension::<super::server_tools::stream::ProviderToolTurn>()
-                .is_some()
-            {
-                let Some(candidate) = self
-                    .adapt_candidate(target, prompt, ctx, &mut excluded)
-                    .await?
-                else {
-                    continue;
-                };
-                adapted = candidate;
-                &adapted
-            } else {
-                prompt
+            let prompt = match ctx.extension::<super::server_tools::stream::ProviderToolTurn>() {
+                Some(turn) => {
+                    let carried =
+                        prompt_for_target(prompt, &turn.router_tools, &target.api_protocol);
+                    let Some(candidate) = self
+                        .adapt_candidate(target, &carried, ctx, &mut excluded)
+                        .await?
+                    else {
+                        continue;
+                    };
+                    adapted = candidate;
+                    &adapted
+                }
+                None => prompt,
             };
             let admitted = self
                 .admit_candidate(target, prompt, true, ctx, &mut excluded)
