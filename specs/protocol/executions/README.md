@@ -698,7 +698,7 @@ Provider strings, error text and billing decisions are not carried.
 | --- | --- | --- |
 | Chat Completions | `choices[0].finish_reason` | `stop`; `length`; `tool_calls`/`function_call` → `tool_calls`; `content_filter`; `error`; any other value → `other`. In a complete response, a nonempty `message.refusal` maps any value but `error` to `content_filter` |
 | Messages | `stop_reason` (JSON or `message_delta.delta`) | `end_turn`/`stop_sequence` → `stop`; `max_tokens` → `length`; `tool_use` → `tool_calls`; `refusal` → `content_filter`; `pause_turn` or any other value → `other` |
-| Responses | terminal `status` and `incomplete_details.reason` | `completed` → `stop`, or `tool_calls` when output has a `function_call`/`custom_tool_call` item; `incomplete` with `max_output_tokens` → `length`, with `content_filter` → `content_filter`, otherwise `other`; `failed` → `error` |
+| Responses | terminal `status` and `incomplete_details.reason` | `completed` → `stop`, or `tool_calls` when output has a call the client runs: a `function_call`/`custom_tool_call` item, a client video call, a `computer_call` or `apply_patch_call`, or a `shell_call` whose `environment` is null, or absent with no `shell_call_output` for it in the same output; `incomplete` with `max_output_tokens` → `length`, with `content_filter` → `content_filter`, otherwise `other`; `failed` → `error` |
 
 The value is read from the original provider payload, using the same
 normalization that decides the attempt outcome, so it does not depend on the

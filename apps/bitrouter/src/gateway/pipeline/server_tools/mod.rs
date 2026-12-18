@@ -24,6 +24,9 @@ pub mod fusion;
 pub mod loop_controller;
 pub mod mcp_toolset;
 pub mod nested;
+pub mod sandbox;
+#[cfg(test)]
+pub(crate) mod scripted;
 pub mod stream;
 pub mod sub_agent;
 pub mod toolset;

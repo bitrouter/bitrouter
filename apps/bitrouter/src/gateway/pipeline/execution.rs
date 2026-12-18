@@ -31,8 +31,6 @@ use crate::gateway::pipeline::request_checks::{
 };
 use crate::gateway::pipeline::routing::{FallbackPolicy, ModelResolution, RoutingTable};
 #[cfg(feature = "server-tools")]
-use crate::gateway::pipeline::server_tools::candidate::prompt_for_target;
-#[cfg(feature = "server-tools")]
 use crate::gateway::pipeline::server_tools::loop_controller::{ServerToolLoop, UpstreamTurn};
 #[cfg(feature = "server-tools")]
 use crate::gateway::pipeline::server_tools::stream::UpstreamStream;
@@ -2188,21 +2186,28 @@ impl Pipeline {
             if target.api_protocol.operation() != ctx.operation() {
                 continue;
             }
-            // A loop turn's candidate is admitted and sent its own copy of
-            // the prompt.
+            // A server tool loop turn: this candidate gets its own copy of the
+            // prompt, for admission and execution alike (see
+            // `ServerToolLoop::prompt_for_candidate`), which may exclude it.
             #[cfg(feature = "server-tools")]
-            let candidate;
+            let adapted;
             let input = match input {
                 #[cfg(feature = "server-tools")]
                 ExecutionInput::Generation(prompt, router_tools) => {
-                    candidate = prompt_for_target(prompt, router_tools, &target.api_protocol);
+                    let Some(candidate) = self
+                        .adapt_candidate(target, prompt, router_tools, ctx, &mut excluded)
+                        .await?
+                    else {
+                        continue;
+                    };
+                    adapted = candidate;
                     if !self
-                        .admit_candidate(target, &candidate, false, ctx, &mut excluded)
+                        .admit_candidate(target, &adapted, false, ctx, &mut excluded)
                         .await?
                     {
                         continue;
                     }
-                    ExecutionInput::Generation(&candidate, router_tools)
+                    ExecutionInput::Generation(&adapted, router_tools)
                 }
                 ExecutionInput::Decisions(request) => {
                     self.executor.preflight_decisions(target, request)?;
@@ -2434,15 +2439,25 @@ impl Pipeline {
         let mut excluded = bitrouter_ai::conversion::conversion_report::ConversionReport::default();
         for (attempt_index, target) in chain.iter().enumerate() {
             let prompt = ctx.require_generation_prompt()?;
-            // A loop turn's candidate is admitted and sent its own copy of
-            // the prompt.
+            // A server tool loop turn: this candidate gets its own copy of the
+            // prompt, for admission and execution alike (see
+            // `ServerToolLoop::prompt_for_candidate`), which may exclude it.
             #[cfg(feature = "server-tools")]
-            let candidate = match ctx.extension::<super::server_tools::stream::ProviderToolTurn>() {
-                Some(turn) => prompt_for_target(prompt, &turn.router_tools, &target.api_protocol),
-                None => std::borrow::Cow::Borrowed(prompt),
+            let adapted;
+            #[cfg(feature = "server-tools")]
+            let prompt = match ctx.extension::<super::server_tools::stream::ProviderToolTurn>() {
+                Some(turn) => {
+                    let Some(candidate) = self
+                        .adapt_candidate(target, prompt, &turn.router_tools, ctx, &mut excluded)
+                        .await?
+                    else {
+                        continue;
+                    };
+                    adapted = candidate;
+                    &adapted
+                }
+                None => prompt,
             };
-            #[cfg(feature = "server-tools")]
-            let prompt = &*candidate;
             let admitted = self
                 .admit_candidate(target, prompt, true, ctx, &mut excluded)
                 .await?;
@@ -2523,6 +2538,55 @@ impl Pipeline {
             return Err(BitrouterError::Incompatible { report: excluded });
         }
         Err(aggregate_fallback_errors(errors))
+    }
+
+    /// The prompt one candidate of a server tool loop turn receives (see
+    /// [`ServerToolLoop::prompt_for_candidate`]), whose `prompt` advertises
+    /// the router tools named in `router_tools`. `None` excludes the target,
+    /// recorded like an admission refusal, so a chain that excludes every
+    /// target still ends in the same 400. Other candidates and the context
+    /// prompt keep theirs.
+    #[cfg(feature = "server-tools")]
+    async fn adapt_candidate(
+        &self,
+        target: &RoutingTarget,
+        prompt: &Prompt,
+        router_tools: &std::collections::BTreeSet<String>,
+        ctx: &PipelineContext,
+        excluded: &mut bitrouter_ai::conversion::conversion_report::ConversionReport,
+    ) -> Result<Option<Prompt>> {
+        use bitrouter_ai::conversion::conversion_report::{
+            ConversionEffect, ConversionLocation, ConversionReason, ConversionReport,
+        };
+
+        let Some(server_loop) = &self.server_tool_loop else {
+            return Ok(Some(prompt.clone()));
+        };
+        if let Some(adapted) = server_loop.prompt_for_candidate(
+            prompt,
+            router_tools,
+            target,
+            &ToolContext::from_pipeline(ctx),
+        )? {
+            return Ok(Some(adapted));
+        }
+        // The only exclusion today: earlier tool calls in this request's
+        // history belong to another target's tool dialect.
+        let mut report = ConversionReport::default();
+        report.push_projection(
+            &target.api_protocol,
+            ConversionLocation::Operation,
+            ConversionReason::ProviderToolHistoryUnrepresentable,
+            ConversionEffect::TaskSemantics,
+        );
+        self.admit_assessment(
+            Err(BitrouterError::Incompatible { report }),
+            target,
+            ctx,
+            excluded,
+        )
+        .await?;
+        Ok(None)
     }
 
     /// Share the executor's conversion contract without invoking failure policy

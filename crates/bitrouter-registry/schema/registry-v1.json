@@ -541,6 +541,7 @@
                 "properties": {
                   "unsigned_thinking": {"type": "boolean"},
                   "deferred_tool_loading": {"type": "boolean"},
+                  "client_bash_editor": {"type": "boolean"},
                   "extensions": {"type": "object"}
                 }
               }
@@ -563,6 +564,7 @@
                   "client_tool_search": {"type": "boolean"},
                   "hosted_video": {"type": "boolean"},
                   "client_video": {"type": "boolean"},
+                  "client_shell": {"type": "boolean"},
                   "extensions": {"type": "object"}
                 }
               }

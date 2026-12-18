@@ -106,6 +106,7 @@ fn expected(backend: DatabaseBackend) -> Result<Vec<Table>> {
 pub(crate) fn generic_postgres_statements(with_capacity: bool) -> Result<Vec<String>> {
     // The generic server profile excluded the native ownership projections.
     let mut tables = expected(DatabaseBackend::MySql)?;
+    tables.retain(|table| table.name != crate::db::migration::sandbox_containers::TABLE);
     if !with_capacity {
         tables.retain(|table| table.name != crate::db::migration::capacity::TABLE);
     }
@@ -117,6 +118,16 @@ pub(super) fn statements(backend: DatabaseBackend) -> Result<Vec<String>> {
     definition::statements(backend, expected(backend)?)
 }
 
+/// Render one current table and its indexes. MySQL declares the indexes
+/// inline, so one atomic statement creates the complete table there.
+pub(super) fn table_statements(backend: DatabaseBackend, name: &str) -> Result<Vec<String>> {
+    let table = expected(backend)?
+        .into_iter()
+        .find(|table| table.name == name)
+        .context("unknown current table")?;
+    definition::table_statements(backend, &table)
+}
+
 pub(crate) fn legacy_statements(backend: DatabaseBackend) -> Result<Vec<String>> {
     let mut tables = expected(backend)?;
     tables.retain(|t| {
@@ -125,6 +136,7 @@ pub(crate) fn legacy_statements(backend: DatabaseBackend) -> Result<Vec<String>>
             crate::db::migration::capacity::TABLE
                 | crate::db::migration::named_executions::TABLE
                 | crate::db::migration::reasoning_provenance::TABLE
+                | crate::db::migration::sandbox_containers::TABLE
         )
     });
     definition::statements(backend, tables)
@@ -136,11 +148,13 @@ pub(super) async fn validate_sqlite_metadata(
     legacy: bool,
     pre_executions: bool,
     pre_provenance: bool,
+    pre_sandbox: bool,
 ) -> Result<()> {
     for table in expected(DatabaseBackend::Sqlite)? {
         if (legacy && table.name == crate::db::migration::capacity::TABLE)
             || (pre_executions && table.name == crate::db::migration::named_executions::TABLE)
             || (pre_provenance && table.name == crate::db::migration::reasoning_provenance::TABLE)
+            || (pre_sandbox && table.name == crate::db::migration::sandbox_containers::TABLE)
         {
             continue;
         }
@@ -157,17 +171,17 @@ pub(super) async fn validate_sqlite_metadata(
 /// Rejects incomplete catalogs, altered constraints, identity collations,
 /// mutation hooks, and nontransactional storage engines. Performs no writes.
 pub(crate) async fn validate(db: &impl ConnectionTrait) -> Result<(), DbErr> {
-    validate_inner(db, false, false, false)
+    validate_inner(db, false, false, false, false)
         .await
         .map_err(|error| DbErr::Custom(format!("incompatible current server schema: {error:#}")))
 }
 pub(crate) async fn validate_legacy(db: &impl ConnectionTrait) -> Result<(), DbErr> {
-    validate_inner(db, true, true, true)
+    validate_inner(db, true, true, true, true)
         .await
         .map_err(|error| DbErr::Custom(format!("incompatible legacy server schema: {error:#}")))
 }
 pub(crate) async fn validate_pre_executions(db: &impl ConnectionTrait) -> Result<(), DbErr> {
-    validate_inner(db, false, true, true)
+    validate_inner(db, false, true, true, true)
         .await
         .map_err(|error| {
             DbErr::Custom(format!(
@@ -176,12 +190,20 @@ pub(crate) async fn validate_pre_executions(db: &impl ConnectionTrait) -> Result
         })
 }
 pub(crate) async fn validate_pre_provenance(db: &impl ConnectionTrait) -> Result<(), DbErr> {
-    validate_inner(db, false, false, true)
+    validate_inner(db, false, false, true, true)
         .await
         .map_err(|error| {
             DbErr::Custom(format!(
                 "incompatible pre-provenance server schema: {error:#}"
             ))
+        })
+}
+/// A MySQL pre-sandbox store may already hold the staged table, which must then match exactly.
+pub(crate) async fn validate_pre_sandbox(db: &impl ConnectionTrait) -> Result<(), DbErr> {
+    validate_inner(db, false, false, false, true)
+        .await
+        .map_err(|error| {
+            DbErr::Custom(format!("incompatible pre-sandbox server schema: {error:#}"))
         })
 }
 async fn rows(db: &impl ConnectionTrait, sql: &str) -> Result<Vec<QueryResult>> {
@@ -196,6 +218,7 @@ async fn validate_inner(
     legacy: bool,
     pre_executions: bool,
     pre_provenance: bool,
+    pre_sandbox: bool,
 ) -> Result<()> {
     let backend = db.get_database_backend();
     ensure!(
@@ -224,6 +247,14 @@ async fn validate_inner(
     }
     if pre_provenance {
         expected.retain(|table| table.name != crate::db::migration::reasoning_provenance::TABLE);
+    }
+    // MySQL stages this table before its marker transaction, so an interrupted
+    // upgrade retains it under the old marker. Other backends never do.
+    if pre_sandbox
+        && !(backend == DatabaseBackend::MySql
+            && names.contains(crate::db::migration::sandbox_containers::TABLE))
+    {
+        expected.retain(|table| table.name != crate::db::migration::sandbox_containers::TABLE);
     }
     ensure!(
         expected.iter().all(|table| names.contains(&table.name)),
@@ -623,9 +654,6 @@ fn check_matches(backend: DatabaseBackend, expected: &str, observed: &str) -> bo
         || (backend == DatabaseBackend::Postgres
             && expected == "continuation_epoch_requiredin0,1"
             && observed == "continuation_epoch_required=anyarray[0,1]")
-        || (backend == DatabaseBackend::Postgres
-            && expected == "statein0,1,2"
-            && observed == "state=anyarray[0,1,2]")
         || (backend == DatabaseBackend::MySql && expected.replace('\'', "\\'") == observed)
 }
 fn rule(backend: DatabaseBackend, value: &str) -> String {
@@ -677,7 +705,9 @@ fn normalized(value: &str) -> String {
     }
     if (out.starts_with("publication_state=anyarray[")
         || out.starts_with("storage_kind=anyarray[")
-        || out.starts_with("escalated=anyarray["))
+        || out.starts_with("escalated=anyarray[")
+        || out.starts_with("protocol=anyarray[")
+        || out.starts_with("state=anyarray["))
         && out.ends_with(']')
     {
         out = out.replacen("=anyarray[", "in", 1);

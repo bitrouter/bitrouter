@@ -282,10 +282,12 @@ fn known_metadata_path(path: &[String]) -> bool {
                         | "file_format"
                         | "unsigned_thinking"
                         | "deferred_tool_loading"
+                        | "client_bash_editor"
                         | "stateless"
                         | "client_tool_search"
                         | "hosted_video"
                         | "client_video"
+                        | "client_shell"
                 )
         }
         "reasoning_effort" => {
@@ -854,10 +856,12 @@ mod tests {
             "file_format",
             "unsigned_thinking",
             "deferred_tool_loading",
+            "client_bash_editor",
             "stateless",
             "client_tool_search",
             "hosted_video",
             "client_video",
+            "client_shell",
         ] {
             assert_eq!(
                 domain(&format!("/interfaces/0/compatibility/{field}"))?,

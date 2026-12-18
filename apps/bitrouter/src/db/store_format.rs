@@ -6,14 +6,18 @@ use sea_orm::{ConnectionTrait, DatabaseBackend, Statement};
 pub(crate) const LEGACY_GATEWAY_SQLITE: &str = "m20261118_000006_gateway_sqlite";
 pub(crate) const PRE_EXECUTIONS_SQLITE: &str = "m20261124_000008_gateway_sqlite_capacity";
 pub(crate) const PRE_PROVENANCE_SQLITE: &str = "m20261201_000011_gateway_sqlite_executions";
-pub(crate) const GATEWAY_SQLITE: &str = "m20261209_000013_gateway_sqlite_reasoning_provenance";
+pub(crate) const PRE_SANDBOX_SQLITE: &str = "m20261209_000013_gateway_sqlite_reasoning_provenance";
+pub(crate) const GATEWAY_SQLITE: &str = "m20261216_000015_gateway_sqlite_sandbox";
 
 pub(crate) const LEGACY_GATEWAY_SERVER: &str = "m20261118_000007_gateway_server";
+/// The generic server format, which MySQL keeps until its sandbox upgrade.
 pub(crate) const GATEWAY_SERVER: &str = "m20261124_000009_gateway_server_capacity";
+const GATEWAY_MYSQL: &str = "m20261216_000017_gateway_mysql_sandbox";
 pub(crate) const LEGACY_GATEWAY_POSTGRES: &str = "m20261124_000008_gateway_postgres";
 const PRE_EXECUTIONS_POSTGRES: &str = "m20261124_000010_gateway_postgres_capacity";
 const PRE_PROVENANCE_POSTGRES: &str = "m20261201_000012_gateway_postgres_executions";
-pub(crate) const GATEWAY_POSTGRES: &str = "m20261209_000014_gateway_postgres_reasoning_provenance";
+const PRE_SANDBOX_POSTGRES: &str = "m20261209_000014_gateway_postgres_reasoning_provenance";
+pub(crate) const GATEWAY_POSTGRES: &str = "m20261216_000016_gateway_postgres_sandbox";
 
 pub(crate) fn pre_executions_marker(backend: DatabaseBackend) -> Option<&'static str> {
     match backend {
@@ -31,11 +35,19 @@ pub(crate) fn pre_provenance_marker(backend: DatabaseBackend) -> Option<&'static
     }
 }
 
+pub(crate) fn pre_sandbox_marker(backend: DatabaseBackend) -> Option<&'static str> {
+    match backend {
+        DatabaseBackend::Sqlite => Some(PRE_SANDBOX_SQLITE),
+        DatabaseBackend::Postgres => Some(PRE_SANDBOX_POSTGRES),
+        DatabaseBackend::MySql => Some(GATEWAY_SERVER),
+    }
+}
+
 pub(crate) fn marker(backend: DatabaseBackend) -> &'static str {
     match backend {
         DatabaseBackend::Sqlite => GATEWAY_SQLITE,
         DatabaseBackend::Postgres => GATEWAY_POSTGRES,
-        DatabaseBackend::MySql => GATEWAY_SERVER,
+        DatabaseBackend::MySql => GATEWAY_MYSQL,
     }
 }
 
@@ -54,6 +66,8 @@ pub(crate) enum State {
     PreExecutions,
     /// Executions without the reasoning provenance index.
     PreProvenance,
+    /// Reasoning provenance without the sandbox container registry.
+    PreSandbox,
     Current,
 }
 
@@ -74,6 +88,7 @@ pub(crate) async fn inspect_archive(db: &impl ConnectionTrait, marker: &str) -> 
             && matches!(
                 marker,
                 GATEWAY_SQLITE
+                    | PRE_SANDBOX_SQLITE
                     | PRE_PROVENANCE_SQLITE
                     | PRE_EXECUTIONS_SQLITE
                     | LEGACY_GATEWAY_SQLITE
@@ -90,6 +105,7 @@ async fn validate_sqlite(db: &impl ConnectionTrait, state: State, serving: bool)
         State::Current => super::sqlite_schema::validate(db, serving).await,
         State::PreExecutions => super::sqlite_schema::validate_pre_executions(db, serving).await,
         State::PreProvenance => super::sqlite_schema::validate_pre_provenance(db, serving).await,
+        State::PreSandbox => super::sqlite_schema::validate_pre_sandbox(db, serving).await,
         State::Legacy => super::sqlite_schema::validate_legacy(db, serving).await,
         State::Empty => Ok(()),
     }
@@ -181,10 +197,12 @@ async fn inspect_marker(db: &impl ConnectionTrait, marker: &str) -> Result<State
     let legacy = legacy_marker(backend);
     let previous = pre_executions_marker(backend);
     let pre_provenance = pre_provenance_marker(backend);
+    let pre_sandbox = pre_sandbox_marker(backend);
     if version != marker
         && version != legacy
         && Some(version.as_str()) != previous
         && Some(version.as_str()) != pre_provenance
+        && Some(version.as_str()) != pre_sandbox
     {
         if backend == DatabaseBackend::Sqlite {
             anyhow::bail!("unsupported database role or format; use a fresh gateway database");
@@ -231,6 +249,8 @@ async fn inspect_marker(db: &impl ConnectionTrait, marker: &str) -> Result<State
         State::PreExecutions
     } else if Some(version.as_str()) == pre_provenance {
         State::PreProvenance
+    } else if Some(version.as_str()) == pre_sandbox {
+        State::PreSandbox
     } else {
         State::Current
     })

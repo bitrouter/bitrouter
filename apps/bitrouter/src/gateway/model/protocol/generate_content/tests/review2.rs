@@ -53,10 +53,11 @@ fn ut_incomplete_json_function_calls_refuse_before_projection() -> Result<()> {
 #[test]
 fn ut_json_call_guard_protects_production_tool_classifier() -> Result<()> {
     use crate::gateway::pipeline::server_tools::classify::{TurnDisposition, classify_turn};
-    let owned = std::collections::BTreeSet::from(["lookup".to_owned()]);
+    use crate::gateway::pipeline::server_tools::toolset::native_call as native_typed;
+    let owns = |name: &str, metadata: &_| name == "lookup" && !native_typed(metadata);
     let complete = GenerateContentAdapter.parse_response(reply(json!([native_call()])))?;
     assert!(
-        matches!(classify_turn(&complete.content,&owned),TurnDisposition::Execute(calls)
+        matches!(classify_turn(&complete.content, owns),TurnDisposition::Execute(calls)
         if calls.len()==1 && calls[0].id=="a" && calls[0].name=="lookup" && calls[0].arguments=="{}")
     );
     let mut raw = reply(json!([native_call()]));

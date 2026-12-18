@@ -6,15 +6,16 @@ use crate::db::store_format::{self, State};
 
 pub(super) struct Migration;
 impl MigrationName for Migration {
+    /// A stable label only. `open` publishes `store_format::marker`, never this name.
     fn name(&self) -> &str {
         store_format::GATEWAY_SERVER
     }
 }
 
 pub(super) async fn open(connection: SchemaManagerConnection<'_>) -> Result<(), DbErr> {
-    // MySQL DDL commits implicitly. Stage only the exactly validated new table
+    // MySQL DDL commits implicitly. Stage only the exactly validated new tables
     // before starting the data/marker transaction. A crash leaves the old
-    // marker and a recognized empty table, so the same upgrade can retry.
+    // marker and recognized empty tables, so the same upgrade can retry.
     if connection.get_database_backend() == DatabaseBackend::MySql {
         let state = store_format::inspect(&connection)
             .await
@@ -28,6 +29,11 @@ pub(super) async fn open(connection: SchemaManagerConnection<'_>) -> Result<(), 
             super::capacity::ensure_table(&manager)
                 .await
                 .map_err(|error| DbErr::Custom(error.to_string()))?;
+            super::sandbox_containers::install(&connection).await?;
+        }
+        if state == State::PreSandbox {
+            crate::db::current_schema::validate_pre_sandbox(&connection).await?;
+            super::sandbox_containers::install(&connection).await?;
         }
     }
     let tx = connection.begin().await?;
@@ -49,6 +55,7 @@ pub(super) async fn open(connection: SchemaManagerConnection<'_>) -> Result<(), 
             }
             super::named_executions::install(&tx).await?;
             super::reasoning_provenance::install(&tx).await?;
+            super::sandbox_containers::install_in(&tx).await?;
             super::capacity::upgrade(&tx)
                 .await
                 .map_err(|error| DbErr::Custom(format!("capacity upgrade: {error:#}")))?;
@@ -59,6 +66,7 @@ pub(super) async fn open(connection: SchemaManagerConnection<'_>) -> Result<(), 
                 crate::db::current_schema::validate_pre_executions(&tx).await?;
             }
             super::reasoning_provenance::install(&tx).await?;
+            super::sandbox_containers::install_in(&tx).await?;
             super::named_executions::upgrade(&tx).await?;
             return validate(&tx).await;
         }
@@ -66,7 +74,15 @@ pub(super) async fn open(connection: SchemaManagerConnection<'_>) -> Result<(), 
             if tx.get_database_backend() != DatabaseBackend::Sqlite {
                 crate::db::current_schema::validate_pre_provenance(&tx).await?;
             }
+            super::sandbox_containers::install_in(&tx).await?;
             super::reasoning_provenance::upgrade(&tx).await?;
+            return validate(&tx).await;
+        }
+        if state == State::PreSandbox {
+            if tx.get_database_backend() != DatabaseBackend::Sqlite {
+                crate::db::current_schema::validate_pre_sandbox(&tx).await?;
+            }
+            super::sandbox_containers::upgrade(&tx).await?;
             return validate(&tx).await;
         }
         if tx.get_database_backend() == DatabaseBackend::Sqlite {

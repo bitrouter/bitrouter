@@ -841,6 +841,22 @@ impl PipelineContext {
         self.events.merge_from(stream.events);
     }
 
+    /// The gateway sandbox container this request used, when it emulated a
+    /// hosted sandbox tool.
+    fn sandbox_container(&self) -> Option<String> {
+        #[cfg(feature = "server-tools")]
+        {
+            crate::gateway::pipeline::server_tools::sandbox::selection::SandboxPlan::of_request(
+                self,
+            )
+            .map(|plan| plan.container_id)
+        }
+        #[cfg(not(feature = "server-tools"))]
+        {
+            None
+        }
+    }
+
     pub(crate) fn required_finalization_context(
         &self,
         streamed: bool,
@@ -894,6 +910,7 @@ impl PipelineContext {
                 self.nonstream_native_response_completed
             },
             credential_authority: self.credential_authority(),
+            sandbox_container: self.sandbox_container(),
         }
     }
 

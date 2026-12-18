@@ -267,10 +267,12 @@ fn known_compatibility_types_are_validated_but_future_profiles_remain_open()
         ("chat_completions", "supports_prefix_completion"),
         ("messages", "unsigned_thinking"),
         ("messages", "deferred_tool_loading"),
+        ("messages", "client_bash_editor"),
         ("responses", "stateless"),
         ("responses", "client_tool_search"),
         ("responses", "hosted_video"),
         ("responses", "client_video"),
+        ("responses", "client_shell"),
     ] {
         value["data"]["providers"][0]["models"][0]["interfaces"][0]["protocol"] = json!(protocol);
         value["data"]["providers"][0]["models"][0]["interfaces"][0]["compatibility"] =
@@ -316,6 +318,12 @@ fn execution_compatibility_features_require_scoped_guards() -> Result<(), Regist
             "messages.deferred_tool_loading.v1",
         ),
         (
+            "messages",
+            "client_bash_editor",
+            json!(true),
+            "messages.client_bash_editor.v1",
+        ),
+        (
             "responses",
             "stateless",
             json!(true),
@@ -339,6 +347,12 @@ fn execution_compatibility_features_require_scoped_guards() -> Result<(), Regist
             json!(true),
             "responses.client_video.v1",
         ),
+        (
+            "responses",
+            "client_shell",
+            json!(true),
+            "responses.client_shell.v1",
+        ),
     ] {
         let mut value = minimal();
         let mut p = provider();
@@ -357,17 +371,23 @@ fn execution_compatibility_features_require_scoped_guards() -> Result<(), Regist
 }
 
 #[test]
-fn video_defaults_and_feature_scope_preserve_older_readers()
+fn opt_in_defaults_and_feature_scope_preserve_older_readers()
 -> Result<(), Box<dyn std::error::Error>> {
-    for (field, feature) in [
-        ("hosted_video", "responses.hosted_video.v1"),
-        ("client_video", "responses.client_video.v1"),
+    for (protocol, field, feature) in [
+        ("responses", "hosted_video", "responses.hosted_video.v1"),
+        ("responses", "client_video", "responses.client_video.v1"),
+        ("responses", "client_shell", "responses.client_shell.v1"),
+        (
+            "messages",
+            "client_bash_editor",
+            "messages.client_bash_editor.v1",
+        ),
     ] {
         let mut earlier = ReaderPolicy::default();
         earlier.features.remove(feature);
         let mut value = minimal();
         let mut p = provider();
-        p["models"][0]["interfaces"] = json!([{"protocol":"responses","operation":"generation"}]);
+        p["models"][0]["interfaces"] = json!([{"protocol":protocol,"operation":"generation"}]);
         value["data"]["providers"] = json!([p]);
         for compatibility in [json!({}), json!({field:false})] {
             let interface = &mut value["data"]["providers"][0]["models"][0]["interfaces"][0];

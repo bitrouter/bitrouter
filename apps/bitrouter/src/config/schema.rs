@@ -76,45 +76,68 @@ mod tests {
     }
 
     #[test]
-    fn video_schema_and_config_preserve_opt_in_defaults() -> anyhow::Result<()> {
+    fn opt_in_compatibility_schema_and_config_preserve_defaults() -> anyhow::Result<()> {
+        use bitrouter_ai::types::ModelCompatibility;
+        /// Reads one typed opt-in from decoded compatibility.
+        type Flag = fn(&ModelCompatibility) -> bool;
         let schema: serde_json::Value = serde_json::from_str(&render()?)?;
-        let responses = &schema["$defs"]["ResponsesCompatibility"];
-        for field in ["hosted_video", "client_video"] {
-            assert_eq!(responses["properties"][field]["type"], "boolean");
+        let flags: [(&str, &str, &str, Flag); 4] = [
+            (
+                "responses",
+                "ResponsesCompatibility",
+                "hosted_video",
+                |c: &ModelCompatibility| c.responses.hosted_video,
+            ),
+            (
+                "responses",
+                "ResponsesCompatibility",
+                "client_video",
+                |c: &ModelCompatibility| c.responses.client_video,
+            ),
+            (
+                "responses",
+                "ResponsesCompatibility",
+                "client_shell",
+                |c: &ModelCompatibility| c.responses.client_shell,
+            ),
+            (
+                "messages",
+                "MessagesCompatibility",
+                "client_bash_editor",
+                |c: &ModelCompatibility| c.messages.client_bash_editor,
+            ),
+        ];
+        for (namespace, definition, field, read) in flags {
+            let object = &schema["$defs"][definition];
+            assert_eq!(object["properties"][field]["type"], "boolean");
             assert!(
-                responses["required"]
+                object["required"]
                     .as_array()
                     .is_none_or(|fields| !fields.iter().any(|name| name == field))
             );
             for (settings, enabled) in [
                 ("{}".to_owned(), false),
-                ("{responses: {}}".to_owned(), false),
-                (format!("{{responses: {{{field}: false}}}}"), false),
-                (format!("{{responses: {{{field}: true}}}}"), true),
+                (format!("{{{namespace}: {{}}}}"), false),
+                (format!("{{{namespace}: {{{field}: false}}}}"), false),
+                (format!("{{{namespace}: {{{field}: true}}}}"), true),
                 // The configuration YAML decoder also accepts quoted booleans.
-                (format!("{{responses: {{{field}: 'false'}}}}"), false),
-                (format!("{{responses: {{{field}: 'true'}}}}"), true),
+                (format!("{{{namespace}: {{{field}: 'false'}}}}"), false),
+                (format!("{{{namespace}: {{{field}: 'true'}}}}"), true),
             ] {
                 let yaml = format!("id: native\ncompatibility: {settings}\n");
                 let model: crate::config::ProviderModel = serde_saphyr::from_str(&yaml)?;
-                let actual = if field == "hosted_video" {
-                    model.compatibility.responses.hosted_video
-                } else {
-                    model.compatibility.responses.client_video
-                };
-                assert_eq!(actual, enabled);
+                assert_eq!(read(&model.compatibility), enabled);
                 let encoded = serde_json::to_value(&model.compatibility)?;
                 assert_eq!(
-                    encoded["responses"].get(field),
+                    encoded[namespace].get(field),
                     enabled.then_some(&serde_json::Value::Bool(true))
                 );
-                let roundtrip: bitrouter_ai::types::ModelCompatibility =
-                    serde_json::from_value(encoded)?;
+                let roundtrip: ModelCompatibility = serde_json::from_value(encoded)?;
                 assert_eq!(roundtrip, model.compatibility);
             }
             for invalid in ["null", "1", "[]", "{}"] {
                 let yaml =
-                    format!("id: native\ncompatibility: {{responses: {{{field}: {invalid}}}}}");
+                    format!("id: native\ncompatibility: {{{namespace}: {{{field}: {invalid}}}}}");
                 assert!(serde_saphyr::from_str::<crate::config::ProviderModel>(&yaml).is_err());
             }
         }
@@ -138,6 +161,38 @@ mod tests {
             let settings: crate::config::tenancy::TenancyConfig = serde_saphyr::from_str(yaml)?;
             assert_eq!(settings.progress_floor_secs, None);
         }
+        Ok(())
+    }
+
+    #[test]
+    fn sandbox_schema_is_closed_and_requires_its_driver_and_network() -> anyhow::Result<()> {
+        let schema: serde_json::Value = serde_json::from_str(&render()?)?;
+        let sandbox = &schema["$defs"]["SandboxSettings"];
+        assert_eq!(sandbox["additionalProperties"], false);
+        let required: Vec<&str> = sandbox["required"]
+            .as_array()
+            .map(|items| items.iter().filter_map(|item| item.as_str()).collect())
+            .unwrap_or_default();
+        assert_eq!(required, ["driver", "network"]);
+        for field in [
+            "responses_idle_ttl_secs",
+            "messages_idle_ttl_secs",
+            "command_timeout_secs",
+            "command_timeout_max_secs",
+            "output_cap",
+            "max_containers",
+            "max_containers_per_user",
+            "max_concurrent_commands",
+        ] {
+            assert_eq!(
+                sandbox["properties"][field]["minimum"].as_f64(),
+                Some(1.0),
+                "{field}"
+            );
+        }
+        let server_tools = &schema["$defs"]["ServerToolsConfig"];
+        assert!(server_tools["properties"]["sandbox"].is_object());
+        assert_ne!(server_tools["additionalProperties"], false);
         Ok(())
     }
 

@@ -1538,6 +1538,20 @@ pub(crate) fn parse_resolved(document: &str) -> Result<Config> {
     let mut config: Config = serde_saphyr::from_str(document)
         .map_err(|e| BitrouterError::bad_request(format!("invalid bitrouter.yaml: {e}")))?;
     resolve_derivations(&mut config)?;
+    if let Some(sandbox) = &config.server_tools.sandbox {
+        sandbox.validate().map_err(|error| {
+            BitrouterError::bad_request(format!("invalid server_tools.sandbox: {error}"))
+        })?;
+        // Containers belong to one operator; tenants reach hosted sandbox
+        // tools through their own outer gateway instead.
+        if config.tenancy.enabled {
+            return Err(BitrouterError::bad_request(
+                "invalid server_tools.sandbox: hosted sandbox tools serve single-owner \
+                 deployments and require tenancy.enabled: false"
+                    .to_owned(),
+            ));
+        }
+    }
     config.tenancy.validate(&config).map_err(|error| {
         BitrouterError::bad_request(format!("invalid tenancy configuration: {error}"))
     })?;

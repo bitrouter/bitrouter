@@ -1662,6 +1662,20 @@ pub fn is_client_video_call(item: &serde_json::Value) -> bool {
     ) && video::output(item, false).is_ok_and(|item| item.is_client_call())
 }
 
+/// Whether a completed provider `output` hands a call to the client: a
+/// function or custom tool call, a client video call, or a native client
+/// call such as a local `shell_call` or an `apply_patch_call`. Such a
+/// response finishes with tool calls.
+pub fn has_client_call(output: &[serde_json::Value]) -> bool {
+    output.iter().any(|item| {
+        matches!(
+            item["type"].as_str(),
+            Some("function_call" | "custom_tool_call")
+        ) || is_client_video_call(item)
+    }) || shell::has_client_call(output)
+        || native_items::has_client_call(output)
+}
+
 pub(crate) fn validate_hosted_video_request(
     prompt: &Prompt,
     protocol: &ApiProtocol,
@@ -2900,15 +2914,9 @@ pub fn failed_terminal(body: &serde_json::Value) -> Option<(ModelError, Option<U
 fn terminal_finish(response: &serde_json::Value) -> Option<FinishReason> {
     match response.get("status")?.as_str()? {
         "completed" => {
-            let has_call = response["output"].as_array().is_some_and(|items| {
-                items.iter().any(|item| {
-                    matches!(
-                        item["type"].as_str(),
-                        Some("function_call" | "custom_tool_call")
-                    ) || is_client_video_call(item)
-                }) || shell::has_client_call(items)
-                    || native_items::has_client_call(items)
-            });
+            let has_call = response["output"]
+                .as_array()
+                .is_some_and(|items| has_client_call(items));
             Some(if has_call {
                 FinishReason::ToolCalls
             } else {

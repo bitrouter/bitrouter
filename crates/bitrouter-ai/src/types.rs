@@ -1314,6 +1314,10 @@ pub struct MessagesCompatibility {
     pub unsigned_thinking: bool,
     /// Honor deferred declarations and chronological loading records.
     pub deferred_tool_loading: bool,
+    /// Accept client tools `bash_20250124` and `text_editor_20250728`; does
+    /// not grant tool capability.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub client_bash_editor: bool,
 }
 
 /// Explicit selected-target Responses capabilities.
@@ -1331,6 +1335,10 @@ pub struct ResponsesCompatibility {
     /// Accept client-executed Responses video; does not grant video capability.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub client_video: bool,
+    /// Accept native `shell` with a local environment and `apply_patch`, and
+    /// emit their client calls; does not grant tool capability.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub client_shell: bool,
 }
 
 /// Chat Completions request-shape compatibility settings.

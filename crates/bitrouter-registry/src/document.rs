@@ -76,10 +76,12 @@ impl Default for ReaderPolicy {
                 "chat_completions.file_format.v1",
                 "messages.unsigned_thinking.v1",
                 "messages.deferred_tool_loading.v1",
+                "messages.client_bash_editor.v1",
                 "responses.stateless.v1",
                 "responses.client_tool_search.v1",
                 "responses.hosted_video.v1",
                 "responses.client_video.v1",
+                "responses.client_shell.v1",
             ]
             .into_iter()
             .map(str::to_owned)
@@ -611,6 +613,12 @@ fn validate_interface_features(interface: &Value, path: &str) -> Result<(), Regi
             "messages.deferred_tool_loading.v1",
         ),
         (
+            "messages",
+            "client_bash_editor",
+            Value::Bool(true),
+            "messages.client_bash_editor.v1",
+        ),
+        (
             "responses",
             "stateless",
             Value::Bool(true),
@@ -633,6 +641,12 @@ fn validate_interface_features(interface: &Value, path: &str) -> Result<(), Regi
             "client_video",
             Value::Bool(true),
             "responses.client_video.v1",
+        ),
+        (
+            "responses",
+            "client_shell",
+            Value::Bool(true),
+            "responses.client_shell.v1",
         ),
     ] {
         if protocol == wire

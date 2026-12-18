@@ -3,6 +3,7 @@
 use serde::Deserialize;
 
 pub mod fusion;
+pub mod sandbox;
 pub mod web_fetch;
 pub mod web_search;
 
@@ -35,6 +36,11 @@ pub struct ServerToolsConfig {
     /// `bitrouter:web_fetch` tool is enabled, served by the configured fetch
     /// backends. Advertised per-request only when the caller declares it.
     pub web_fetch: Option<web_fetch::WebFetchSettings>,
+    /// The operator's own sandbox for hosted sandbox tools (Responses `shell`
+    /// with a container environment, Messages `code_execution`). When set,
+    /// the gateway executes those tools in it instead of delegating them to
+    /// the vendor. A closed mapping: unknown keys are rejected.
+    pub sandbox: Option<sandbox::SandboxSettings>,
 }
 
 #[cfg(test)]

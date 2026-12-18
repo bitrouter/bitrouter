@@ -218,6 +218,15 @@ async fn connect_inner(
                     ))
                 })?;
         }
+        if state == store_format::State::PreSandbox {
+            current_schema::validate_pre_sandbox(&db)
+                .await
+                .map_err(|error| {
+                    BitrouterError::bad_request(format!(
+                        "validating pre-sandbox gateway database: {error}"
+                    ))
+                })?;
+        }
         if state == store_format::State::Legacy {
             current_schema::validate_legacy(&db)
                 .await
