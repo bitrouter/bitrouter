@@ -560,7 +560,7 @@ impl Hosted {
         )?;
         let db = crate::db::connect("sqlite::memory:").await?;
         crate::db::run_migrations(&db).await?;
-        let keys = ContinuationKeySource::fixed(ContinuationKey::from_bytes([7; 32])?);
+        let keys = ContinuationKeySource::fixed(ContinuationKey::from_bytes(rand::random())?);
         let label = format!("bitrouter.test={}", hex::encode(rand::random::<[u8; 8]>()));
         let driver = Arc::new(DockerDriver::new(
             "docker",

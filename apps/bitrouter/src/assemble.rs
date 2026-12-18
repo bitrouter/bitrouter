@@ -2899,7 +2899,7 @@ mod server_tools_tests {
             serde_saphyr::from_str("driver: {kind: docker, image: unused}\nnetwork: none\n")?;
         let db = crate::db::connect("sqlite::memory:").await?;
         crate::db::run_migrations(&db).await?;
-        let keys = ContinuationKeySource::fixed(ContinuationKey::from_bytes([7; 32])?);
+        let keys = ContinuationKeySource::fixed(ContinuationKey::from_bytes(rand::random())?);
         let runtime = Arc::new(SandboxRuntime::start(db, keys, &settings, Audit::default()));
         let mut config = Config::default();
         config.server_tools.sandbox = Some(settings);

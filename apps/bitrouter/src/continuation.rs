@@ -2265,7 +2265,7 @@ impl ContinuationRequestPlan {
                 causal_prefix_commitment: None,
                 sandbox_container: Some(sandbox_container.into()),
                 target_fingerprint: "fingerprint".into(),
-                key: ContinuationKey::from_bytes([7; 32])?,
+                key: ContinuationKey::from_bytes(rand::random())?,
             },
         })
     }
@@ -4456,7 +4456,7 @@ mod tests {
     #[cfg(feature = "server-tools")]
     #[tokio::test]
     async fn a_continuation_carries_the_sandbox_container_its_request_used() -> anyhow::Result<()> {
-        let registry = registry(15).await?;
+        let registry = registry_with_key(ContinuationKey::from_bytes(rand::random())?).await?;
         let runtime =
             ContinuationRuntime::with_auth_appliers(registry.clone(), AuthAppliers::new());
         let mut finalization = finalization_context("sandboxed", 1, "resp-sandboxed");
