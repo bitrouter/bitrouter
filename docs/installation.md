@@ -28,6 +28,31 @@ A binary that reports that alias, or lacks `build-info`, is not the standalone
 service described by these guides. Do not assume a release contains installers
 just because a tag exists. If service assets are absent, build from source.
 
+## Docker
+
+The [BitRouter package](https://github.com/bitrouter/bitrouter/pkgs/container/bitrouter)
+contains the full Linux service for AMD64 and ARM64. Use the exact release tag
+including its leading `v`. Only the latest stable release updates `latest`.
+
+```sh
+image="ghcr.io/bitrouter/bitrouter:${TAG:?Set TAG to a published image tag}"
+docker pull "$image"
+docker run --rm "$image" build-info
+```
+
+The image runs `bitrouter serve` as UID 65532. Mount a writable configuration
+directory containing `bitrouter.yaml` at `/home/nonroot/.bitrouter`. For host
+access, set `server.listen` to `0.0.0.0:4356` inside the container and publish
+the port on host loopback. Configure client authentication before sharing
+access with other machines or containers.
+
+```sh
+docker run --rm -p 127.0.0.1:4356:4356 \
+  -v "$PWD/config:/home/nonroot/.bitrouter" "$image"
+```
+
+To upgrade, pull the new image and recreate the container with the same mount.
+
 ## Build from source
 
 From a checkout of the revision you intend to run, with its required Rust

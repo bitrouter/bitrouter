@@ -330,6 +330,16 @@ jobs:
 
           gh release edit "$RELEASE_TAG" --target "$RELEASE_COMMIT" $PRERELEASE_FLAG --draft=false
 
+  # Publishing with GITHUB_TOKEN does not trigger a release event workflow.
+  # https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/trigger-a-workflow
+  publish-image:
+    needs: [plan, host]
+    if: contains(fromJson(needs.plan.outputs.val).releases.*.app_name, 'bitrouter')
+    permissions:
+      contents: read
+      packages: write
+    uses: ./.github/workflows/docker.yml
+
   publish-homebrew-formula:
     needs:
       - plan
