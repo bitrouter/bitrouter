@@ -67,6 +67,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   after a release that reads them has shipped. Configured providers can opt in
   now. The flags grant no tool capability and change no admission or
   passthrough; writers omit them when false.
+- GitHub Releases now publish a Docker image for Linux AMD64 and ARM64 to
+  `ghcr.io/bitrouter/bitrouter` with the release tag.
 - Native caller-driven Responses video reads with application IDs, typed
   client metadata/media results, explicit one-generation turns, pinned stored
   continuation and existing managed encrypted-reasoning provenance. Selected

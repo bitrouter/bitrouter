@@ -1,0 +1,124 @@
+name: BitRouter container image
+
+on:
+  workflow_call:
+  release:
+    types: [published]
+  pull_request:
+    paths:
+      - .github/workflows/docker.yml
+      - .github/workflows/release.yml
+      - helpers/dist-helper/packaging/Dockerfile
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Test image (${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            target: x86_64-unknown-linux-gnu
+            runner: ubuntu-24.04
+          - arch: arm64
+            target: aarch64-unknown-linux-gnu
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    env:
+      # Exercise the same checks on PRs with a known published release.
+      TAG: ${{ github.event_name == 'pull_request' && 'v1.0.0-beta.4' || github.ref_name }}
+      REVISION: ${{ github.event_name == 'pull_request' && 'eee3fbd647d3dccbfcb798bcc7d6ee2c2e52b72e' || github.sha }}
+      ARCH: ${{ matrix.arch }}
+      TARGET: ${{ matrix.target }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Verify the published full service archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          archive="bitrouter-$TARGET.tar.xz"
+          gh release download "$TAG" -p distribution-manifest.json -p "$archive"
+          digest=$(jq -er --arg tag "$TAG" --arg revision "$REVISION" \
+            --arg target "$TARGET" --arg archive "$archive" '
+            select(.schema == "bitrouter.distribution.v1" and .tag == $tag and .source_revision == $revision)
+            | .products[] | select(.package == "bitrouter")
+            | .distributions[] | select(.profile == "full" and .target == $target and .archive == $archive)
+            | .sha256' distribution-manifest.json)
+          [[ "$digest" =~ ^[0-9a-f]{64}$ ]]
+          printf '%s  %s\n' "$digest" "$archive" | sha256sum --check --strict
+          mkdir -p "context/container-$ARCH"
+          tar -xJf "$archive" -C "context/container-$ARCH" --strip-components=1 "${archive%.tar.xz}/bitrouter"
+      - name: Check the image on its native runner
+        shell: bash
+        run: |
+          docker build -f helpers/dist-helper/packaging/Dockerfile -t bitrouter:test context
+          docker run --rm --network none bitrouter:test --json build-info |
+            jq -e --arg target "$TARGET" --arg revision "$REVISION" --arg version "${TAG#v}" '
+              .product == "bitrouter" and .profile == "full" and .target == $target and
+              .source_revision == $revision and .version == $version'
+
+          mkdir config
+          cat > config/bitrouter.yaml <<'YAML'
+          registry: { enabled: false }
+          server: { listen: "0.0.0.0:4356" }
+          YAML
+          sudo chown 65532:65532 config
+          docker run -d --name gateway -p 127.0.0.1:4356:4356 \
+            -v "$PWD/config:/home/nonroot/.bitrouter" bitrouter:test
+          trap 'docker logs gateway; docker rm -f gateway' EXIT
+          curl -fsS --retry 10 --retry-all-errors --retry-delay 1 http://127.0.0.1:4356/health |
+            jq -e '.status == "ok"'
+      - uses: actions/upload-artifact@v6
+        if: github.ref_type == 'tag'
+        with:
+          name: container-${{ matrix.arch }}
+          path: context/container-${{ matrix.arch }}/bitrouter
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
+
+  publish:
+    needs: verify
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v7
+        with:
+          pattern: container-*
+          path: context
+      # GITHUB_TOKEN links the GHCR package to this repository.
+      # https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-container-registry
+      - name: Publish the multi-platform image to GitHub Packages
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          image="ghcr.io/${GITHUB_REPOSITORY,,}"
+          tag="$GITHUB_REF_NAME"
+          release=$(gh release view "$tag" --json isDraft,isPrerelease)
+          jq -e '.isDraft == false' <<< "$release"
+          tags=(-t "$image:$tag")
+          if jq -e '.isPrerelease == false' <<< "$release"; then
+            latest=$(gh release view --json tagName --jq .tagName)
+            if [[ "$tag" == "$latest" ]]; then
+              tags+=(-t "$image:latest")
+            fi
+          fi
+
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker buildx create --driver docker-container --use
+          docker buildx build --platform linux/amd64,linux/arm64 --push "${tags[@]}" \
+            --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+            --label "org.opencontainers.image.version=${tag#v}" \
+            -f helpers/dist-helper/packaging/Dockerfile context
