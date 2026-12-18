@@ -74,12 +74,11 @@ sends `code_execution_20260120` to a function-dialect target, whose upstream
 calls `bash`, then the editor's `create` command. It reads the hosted blocks
 and the container from `messages.create` or from the stream's final message.
 It sends them back with the container, and the replayed command reads both
-files. The client pins `anthropic-version: 2023-06-01`: the outer Core
-forwards the client's version through Executions, and the inner Core admits
-only that version, not the SDK's default `2026-10-21`. For both clients,
-the upstream sees only the injected client tools, and the replay reaches it
-as exactly the calls and results it produced and saw. Every turn leaves its
-own receipt. Docker is required as above.
+files. The client sends the SDK's default `anthropic-version`
+(`2026-10-21`), which the outer Core forwards through Executions. For both
+clients, the upstream sees only the injected client tools, and the replay
+reaches it as exactly the calls and results it produced and saw. Every turn
+leaves its own receipt. Docker is required as above.
 
 Run `bun run test:behavior` for deterministic coverage. Run
 `bun run test:behavior:live` only with the explicit live consent, dedicated

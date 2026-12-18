@@ -234,9 +234,6 @@ async function anthropicScenario(
     baseURL: run.endpoint,
     apiKey: run.serving.key,
     authToken: null,
-    // The SDK defaults to `2026-10-21`. The outer Core forwards the client's
-    // version through Executions, whose inner Core admits only `2023-06-01`.
-    defaultHeaders: { "anthropic-version": "2023-06-01" },
     maxRetries: 0,
   });
   const params = {

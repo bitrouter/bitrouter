@@ -1298,12 +1298,10 @@ against a fake Responses server):
   as a hosted `shell_call`, and replays its run history into the same
   container through a `container_reference` `shellTool`. The Anthropic SDK
   reads the hosted blocks and the container and sends both back for the next
-  turn. It pins `anthropic-version: 2023-06-01`, the only version the
-  Executions inner Core admits; with the SDK's default `2026-10-21` a two-Core
-  Messages request gets `422 unsupported_input` before any sandbox call.
-  Each replay reaches the upstream as exactly the calls and results it
-  produced and saw. The Python Agents SDK is covered only by the evidence
-  above.
+  turn, with the SDK's default `anthropic-version` (`2026-10-21`), which
+  the outer Core forwards through Executions. Each replay reaches the
+  upstream as exactly the calls and results it produced and saw. The Python
+  Agents SDK is covered only by the evidence above.
 - Loop: unit tests run each script through the streaming and the
   non-streaming loop and check that the response holds what the stream
   shows: truncation at the iteration and error caps, mixed turns in either
