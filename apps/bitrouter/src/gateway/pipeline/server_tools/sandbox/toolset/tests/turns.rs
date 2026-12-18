@@ -11,6 +11,7 @@ use super::super::super::fake::Commands;
 use super::*;
 use crate::gateway::pipeline::executor::StreamPartStream;
 use crate::gateway::pipeline::server_tools::loop_controller::UpstreamTurn;
+use crate::gateway::pipeline::server_tools::scripted::Scripted;
 use crate::gateway::pipeline::server_tools::stream::UpstreamStream;
 use crate::gateway::pipeline::types::ExecutionResult;
 use bitrouter_ai::conversion::protocol::SseEvent;
@@ -204,77 +205,6 @@ async fn a_forced_hosted_tool_choice_becomes_auto_after_a_sandbox_round() -> Tes
         assert_eq!(wire_choice(&adapted, &target)?, expected, "{label}");
     }
     Ok(())
-}
-
-/// Answers each non-streaming turn from a script and keeps its prompts.
-struct JsonUpstream {
-    turns: Mutex<VecDeque<GenerateResult>>,
-    prompts: Mutex<Vec<Prompt>>,
-}
-
-impl JsonUpstream {
-    fn new(turns: Vec<GenerateResult>) -> Self {
-        Self {
-            turns: Mutex::new(turns.into()),
-            prompts: Mutex::new(Vec::new()),
-        }
-    }
-
-    fn prompts(&self) -> Vec<Prompt> {
-        self.prompts
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .clone()
-    }
-}
-
-#[async_trait]
-impl UpstreamTurn for JsonUpstream {
-    async fn run(
-        &self,
-        prompt: &Prompt,
-        _: &std::collections::BTreeSet<String>,
-    ) -> Result<ExecutionResult> {
-        self.prompts
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .push(prompt.clone());
-        let generation = self
-            .turns
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .pop_front()
-            .ok_or_else(|| BitrouterError::internal("no scripted turn left"))?;
-        Ok(ExecutionResult {
-            provider_id: "p".to_owned(),
-            model_id: "m".to_owned(),
-            account_label: None,
-            result: generation.into(),
-            request_duration_ms: 0,
-            upstream_duration_ms: None,
-            server_tool_calls: Vec::new(),
-        })
-    }
-}
-
-/// Streams each turn from a script of decoded parts.
-struct StreamUpstream(Mutex<VecDeque<Vec<StreamPart>>>);
-
-#[async_trait]
-impl UpstreamStream for StreamUpstream {
-    async fn run(
-        &self,
-        _prompt: &Prompt,
-        _: &std::collections::BTreeSet<String>,
-    ) -> Result<StreamPartStream> {
-        let parts = self
-            .0
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .pop_front()
-            .ok_or_else(|| BitrouterError::internal("no scripted turn left"))?;
-        Ok(Box::pin(futures::stream::iter(parts.into_iter().map(Ok))))
-    }
 }
 
 /// Executes the client's `lookup` itself, as if it were a router tool, so a
@@ -498,7 +428,7 @@ async fn serve(
         ApiProtocol::Responses => &ResponsesAdapter,
         _ => &MessagesAdapter,
     };
-    let upstream = JsonUpstream::new(vec![generation]);
+    let upstream = Scripted::new(vec![generation]);
     let outcome = sandbox_loop(Vec::new())
         .await?
         .run_with_provenance(request, ctx, &upstream)
@@ -513,11 +443,7 @@ async fn serve(
     let mut streaming = request.clone();
     streaming.stream = true;
     let stream = Arc::new(sandbox_loop(Vec::new()).await?)
-        .run_stream(
-            &streaming,
-            ctx,
-            Arc::new(StreamUpstream(Mutex::new(VecDeque::from([parts])))),
-        )
+        .run_stream(&streaming, ctx, Arc::new(Scripted::new(vec![parts])))
         .await?;
     let parts = stream
         .collect::<Vec<_>>()
@@ -807,7 +733,7 @@ async fn continued(
     let mut twin = request.clone();
     twin.tools.retain(|tool| tool.name() != "lookup");
     let (answer, _) = messages_turn(&[json!({"type": "text", "text": "done"})], "end_turn")?;
-    let upstream = JsonUpstream::new(vec![turn, answer]);
+    let upstream = Scripted::new(vec![turn, answer]);
     sandbox_loop(vec![Arc::new(StandIn)])
         .await?
         .run_with_provenance(&twin, ctx, &upstream)
@@ -830,7 +756,7 @@ async fn respond(
         ApiProtocol::Responses => &ResponsesAdapter,
         _ => &MessagesAdapter,
     };
-    let upstream = JsonUpstream::new(vec![turn]);
+    let upstream = Scripted::new(vec![turn]);
     let outcome = sandbox_loop(Vec::new())
         .await?
         .run_with_provenance(request, ctx, &upstream)
@@ -1100,7 +1026,7 @@ fn shell_turn() -> anyhow::Result<(GenerateResult, Vec<StreamPart>)> {
 /// Answers each non-streaming turn from a script, and before every turn
 /// after the first checks whether another container is refused.
 struct Probing {
-    turns: JsonUpstream,
+    turns: Scripted<GenerateResult>,
     registry: Arc<ContainerRegistry>,
     refused: Mutex<Vec<bool>>,
 }
@@ -1139,7 +1065,7 @@ async fn a_request_holds_its_container_between_rounds_until_it_ends() -> TestRes
         .unwrap_or_default();
     let ctx = ctx(plan)?;
     let upstream = Probing {
-        turns: JsonUpstream::new(vec![
+        turns: Scripted::new(vec![
             shell_turn()?.0,
             responses_turn(&[message_item("msg_1", "done")])?.0,
         ]),

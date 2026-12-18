@@ -5,7 +5,7 @@ use anyhow::ensure;
 
 use sea_orm::{DatabaseConnection, EntityTrait};
 
-use super::super::fake::FakeDriver;
+use super::super::fake::{FakeDriver, target};
 use super::*;
 use crate::continuation::{ContinuationKey, ContinuationKeySource};
 use crate::gateway::caller::CallerContext;
@@ -18,46 +18,9 @@ use crate::gateway::pipeline::server_tools::toolset::ToolsetRegistry;
 use bitrouter_ai::conversion::protocol::messages::MessagesAdapter;
 use bitrouter_ai::conversion::protocol::responses::ResponsesAdapter;
 use bitrouter_ai::conversion::protocol::{InboundAdapter, OutboundAdapter};
-use bitrouter_ai::types::{
-    GenerationParams, Message, MessagesCompatibility, ModelCompatibility, ResponsesCompatibility,
-    Role, ToolChoice,
-};
+use bitrouter_ai::types::{GenerationParams, Message, Role, ToolChoice};
 
 type TestResult = anyhow::Result<()>;
-
-fn target(protocol: ApiProtocol, client_shell: bool, client_bash_editor: bool) -> RoutingTarget {
-    RoutingTarget {
-        executions: None,
-        registry: None,
-        provider_name: format!("{protocol:?}"),
-        service_id: "m".to_owned(),
-        api_base: "https://example.invalid".to_owned(),
-        api_key: "k".to_owned(),
-        api_protocol: protocol,
-        compatibility: ModelCompatibility {
-            responses: ResponsesCompatibility {
-                client_shell,
-                ..Default::default()
-            },
-            messages: MessagesCompatibility {
-                client_bash_editor,
-                ..Default::default()
-            },
-            ..Default::default()
-        },
-        chat_token_limit_field: None,
-        chat_supports_store: None,
-        chat_supports_stream_options: None,
-        chat_google_extensions: false,
-        reasoning_effort: None,
-        model_constraints: Default::default(),
-        account_label: None,
-        api_key_override: None,
-        api_base_override: None,
-        auth_scheme: Default::default(),
-        headers: Vec::new(),
-    }
-}
 
 /// Every kind of target, labeled.
 fn targets() -> [(&'static str, RoutingTarget); 5] {

@@ -182,21 +182,13 @@ pub(in super::super) fn calls(
     )
 }
 
-fn exited(code: i32, stdout: &str, stderr: &str) -> ExecOutcome {
-    ExecOutcome {
-        status: ExecStatus::Exited(code),
-        stdout: stdout.to_owned(),
-        stderr: stderr.to_owned(),
-    }
-}
-
 /// What a Responses client sees of a call the loop could not run: it exited
 /// 1 with `message` and a [`NOT_RUN`] line on stderr.
 fn not_run(message: &str) -> ExecOutcome {
     if message.is_empty() {
-        exited(1, "", NOT_RUN)
+        ExecOutcome::exited(1, "", NOT_RUN)
     } else {
-        exited(1, "", &format!("{message}\n{NOT_RUN}"))
+        ExecOutcome::exited(1, "", &format!("{message}\n{NOT_RUN}"))
     }
 }
 
@@ -221,16 +213,18 @@ fn outcomes(detail: Option<&Detail>, output: &ToolResultOutput) -> Vec<ExecOutco
         Some(Detail::Commands { commands }) => {
             commands.iter().map(CommandDetail::outcome).collect()
         }
-        Some(Detail::Restart) => vec![exited(0, "", "")],
+        Some(Detail::Restart) => vec![ExecOutcome::exited(0, "", "")],
         Some(Detail::Patch {
             exit_code,
             stdout,
             stderr,
-        }) => vec![exited(*exit_code, stdout, stderr)],
+        }) => vec![ExecOutcome::exited(*exit_code, stdout, stderr)],
         Some(Detail::View { .. } | Detail::Create { .. } | Detail::Edit { .. }) => {
-            vec![exited(0, &result_text(output), "")]
+            vec![ExecOutcome::exited(0, &result_text(output), "")]
         }
-        Some(Detail::EditError { error_message, .. }) => vec![exited(1, "", error_message)],
+        Some(Detail::EditError { error_message, .. }) => {
+            vec![ExecOutcome::exited(1, "", error_message)]
+        }
         Some(Detail::Failed { message }) => vec![not_run(message)],
         None => vec![not_run(&result_text(output))],
     }

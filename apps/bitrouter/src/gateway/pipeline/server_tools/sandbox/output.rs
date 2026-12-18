@@ -6,7 +6,7 @@
 //! line that names the omitted size and the file holding the full output.
 
 /// Most bytes of one stream the gateway holds in memory.
-pub const MEMORY_CAP: u64 = 1024 * 1024;
+const MEMORY_CAP: u64 = 1024 * 1024;
 
 /// One output stream of a command.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

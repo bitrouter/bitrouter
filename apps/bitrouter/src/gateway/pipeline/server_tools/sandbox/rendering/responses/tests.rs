@@ -65,7 +65,7 @@ fn cases() -> Vec<Case> {
             ),
             execution: results::native_shell(
                 &[
-                    exited(0, "a\n", ""),
+                    ExecOutcome::exited(0, "a\n", ""),
                     ExecOutcome {
                         status: ExecStatus::TimedOut,
                         stdout: String::new(),
@@ -83,7 +83,7 @@ fn cases() -> Vec<Case> {
         // A function `shell` call without limits shows them as null.
         Case {
             call: router_call("call_up2", "shell", json!({"commands": ["pwd"]}), none()),
-            execution: results::function_shell(&[exited(0, "/mnt/data\n", "")]),
+            execution: results::function_shell(&[ExecOutcome::exited(0, "/mnt/data\n", "")]),
             action: json!({"commands": ["pwd"], "timeout_ms": null, "max_output_length": null}),
             output: vec![entry(0, "/mnt/data\n", "")],
         },
@@ -139,7 +139,7 @@ fn cases() -> Vec<Case> {
                 json!({"command": "echo hi; echo oops >&2; exit 3"}),
                 none(),
             ),
-            execution: results::bash(&exited(3, "hi\n", "oops\n")),
+            execution: results::bash(&ExecOutcome::exited(3, "hi\n", "oops\n")),
             action: json!({"commands": ["echo hi; echo oops >&2; exit 3"], "timeout_ms": null, "max_output_length": null}),
             output: vec![entry(3, "hi\n", "oops\n")],
         },
@@ -431,7 +431,7 @@ fn item_ids_carry_the_marker_and_differ_between_items_and_requests() -> TestResu
         json!({"command": "ls"}),
         ProviderMetadata::new(),
     );
-    let execution = results::bash(&exited(0, "", ""));
+    let execution = results::bash(&ExecOutcome::exited(0, "", ""));
     let item = |request: &str| -> anyhow::Result<(String, String)> {
         let call_id = match calls(&call, CONTAINER, request).as_deref() {
             Some(
@@ -477,10 +477,10 @@ fn a_not_run_line_reads_back_only_from_a_failure() {
         );
     }
     for outcome in [
-        exited(1, "", "plain"),
-        exited(1, "out", "x\n[not run]"),
-        exited(2, "", "x\n[not run]"),
-        exited(1, "", "x[not run]"),
+        ExecOutcome::exited(1, "", "plain"),
+        ExecOutcome::exited(1, "out", "x\n[not run]"),
+        ExecOutcome::exited(2, "", "x\n[not run]"),
+        ExecOutcome::exited(1, "", "x[not run]"),
         ExecOutcome {
             status: ExecStatus::TimedOut,
             stdout: String::new(),

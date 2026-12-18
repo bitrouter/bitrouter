@@ -18,7 +18,7 @@ use super::driver::{
 };
 
 /// Label on every container this driver creates.
-pub const LABEL: &str = "bitrouter.sandbox=1";
+const LABEL: &str = "bitrouter.sandbox=1";
 
 /// PID 1's child: idles until `docker stop` sends `SIGTERM`.
 const KEEPALIVE: &str = r#"trap "exit 0" TERM; while :; do sleep 3600 & wait $!; done"#;

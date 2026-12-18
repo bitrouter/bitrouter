@@ -95,14 +95,6 @@ fn request<'a>(name: &'a str, command: &'a str) -> ExecRequest<'a> {
     }
 }
 
-fn exited(status: i32, stdout: &str, stderr: &str) -> ExecOutcome {
-    ExecOutcome {
-        status: ExecStatus::Exited(status),
-        stdout: stdout.to_owned(),
-        stderr: stderr.to_owned(),
-    }
-}
-
 #[tokio::test]
 #[ignore = "requires a Docker daemon"]
 async fn a_command_reports_its_streams_status_and_working_directory() -> TestResult {
@@ -115,7 +107,7 @@ async fn a_command_reports_its_streams_status_and_working_directory() -> TestRes
         })
         .await?
         .outcome;
-    assert_eq!(outcome, exited(3, "/tmp\nout\n", "err\n"));
+    assert_eq!(outcome, ExecOutcome::exited(3, "/tmp\nout\n", "err\n"));
     Ok(())
 }
 
@@ -144,7 +136,7 @@ async fn the_command_group_is_killed_but_detached_processes_survive() -> TestRes
     let outcome = container
         .exec("call_1", "sleep 301 & setsid sleep 302 & echo started")
         .await?;
-    assert_eq!(outcome, exited(0, "started\n", ""));
+    assert_eq!(outcome, ExecOutcome::exited(0, "started\n", ""));
     assert_eq!(container.count("sleep 301").await?, 0);
     assert_eq!(container.count("sleep 302").await?, 1);
     Ok(())
@@ -243,7 +235,7 @@ async fn the_session_keeps_its_directory_environment_and_jobs() -> TestResult {
         .session("call_1", "cd /tmp && export GREETING=hello; sleep 304 &")
         .await?;
     let outcome = container.session("call_2", "pwd; echo $GREETING").await?;
-    assert_eq!(outcome, exited(0, "/tmp\nhello\n", ""));
+    assert_eq!(outcome, ExecOutcome::exited(0, "/tmp\nhello\n", ""));
     assert_eq!(container.count("sleep 304").await?, 1);
     Ok(())
 }
@@ -266,7 +258,7 @@ async fn a_session_timeout_kills_the_shell_and_the_next_command_starts_fresh() -
     assert_eq!(container.count("sleep 305").await?, 0);
     assert_eq!(container.count("sleep 306").await?, 0);
     let outcome = container.session("call_3", "pwd").await?;
-    assert_eq!(outcome, exited(0, "/\n", ""));
+    assert_eq!(outcome, ExecOutcome::exited(0, "/\n", ""));
     Ok(())
 }
 
@@ -279,7 +271,7 @@ async fn restart_replaces_the_session() -> TestResult {
     let outcome = container
         .session("call_2", "echo ${GREETING:-unset}")
         .await?;
-    assert_eq!(outcome, exited(0, "unset\n", ""));
+    assert_eq!(outcome, ExecOutcome::exited(0, "unset\n", ""));
     Ok(())
 }
 
@@ -288,9 +280,9 @@ async fn restart_replaces_the_session() -> TestResult {
 async fn exit_in_the_session_reports_its_status_and_a_new_shell_follows() -> TestResult {
     let container = Container::start().await?;
     let outcome = container.session("call_1", "echo bye; exit 7").await?;
-    assert_eq!(outcome, exited(7, "bye\n", ""));
+    assert_eq!(outcome, ExecOutcome::exited(7, "bye\n", ""));
     let outcome = container.session("call_2", "echo again").await?;
-    assert_eq!(outcome, exited(0, "again\n", ""));
+    assert_eq!(outcome, ExecOutcome::exited(0, "again\n", ""));
     Ok(())
 }
 
@@ -369,7 +361,7 @@ async fn suspend_keeps_processes_and_archive_keeps_only_files() -> TestResult {
     assert_eq!(container.count("sleep 307").await?, 0);
     assert_eq!(container.driver.dormancy(container.handle()).await?, None);
     let outcome = container.exec("call_3", "cat /tmp/kept").await?;
-    assert_eq!(outcome, exited(0, "kept\n", ""));
+    assert_eq!(outcome, ExecOutcome::exited(0, "kept\n", ""));
 
     container.driver.destroy(container.handle()).await?;
     // Destroying a container that is already gone succeeds.
@@ -534,7 +526,7 @@ async fn apply_patch_changes_files_through_the_sandbox() -> TestResult {
         .await?;
     assert_eq!(
         listing,
-        exited(
+        ExecOutcome::exited(
             0,
             "./first.txt\n./moved/new.txt\n./new/added.txt\n./update.py\n",
             ""
@@ -986,35 +978,10 @@ impl crate::gateway::pipeline::executor::Executor for RecordingUpstream {
 
 /// A Claude model with the native `bash` and editor tools.
 fn claude_target() -> crate::gateway::pipeline::types::RoutingTarget {
-    use bitrouter_ai::types::{ApiProtocol, MessagesCompatibility, ModelCompatibility};
-
-    crate::gateway::pipeline::types::RoutingTarget {
-        executions: None,
-        registry: None,
-        provider_name: "anthropic".to_owned(),
-        service_id: "claude-haiku-5-5".to_owned(),
-        api_base: "https://example.invalid".to_owned(),
-        api_key: "k".to_owned(),
-        api_protocol: ApiProtocol::Messages,
-        compatibility: ModelCompatibility {
-            messages: MessagesCompatibility {
-                client_bash_editor: true,
-                ..Default::default()
-            },
-            ..Default::default()
-        },
-        chat_token_limit_field: None,
-        chat_supports_store: None,
-        chat_supports_stream_options: None,
-        chat_google_extensions: false,
-        reasoning_effort: None,
-        model_constraints: Default::default(),
-        account_label: None,
-        api_key_override: None,
-        api_base_override: None,
-        auth_scheme: Default::default(),
-        headers: Vec::new(),
-    }
+    let mut target = super::fake::target(bitrouter_ai::types::ApiProtocol::Messages, false, true);
+    target.provider_name = "anthropic".to_owned();
+    target.service_id = "claude-haiku-5-5".to_owned();
+    target
 }
 
 /// A pipeline request from a client of `protocol`, as the HTTP server stamps
@@ -1032,19 +999,9 @@ fn client_request(
 
 /// A GPT model with the native `shell` and `apply_patch` tools.
 fn gpt_target() -> crate::gateway::pipeline::types::RoutingTarget {
-    use bitrouter_ai::types::{ApiProtocol, ModelCompatibility, ResponsesCompatibility};
-
-    let mut target = claude_target();
+    let mut target = super::fake::target(bitrouter_ai::types::ApiProtocol::Responses, true, false);
     target.provider_name = "openai".to_owned();
     target.service_id = "gpt-5.4-mini".to_owned();
-    target.api_protocol = ApiProtocol::Responses;
-    target.compatibility = ModelCompatibility {
-        responses: ResponsesCompatibility {
-            client_shell: true,
-            ..Default::default()
-        },
-        ..Default::default()
-    };
     target
 }
 
@@ -2170,7 +2127,7 @@ async fn a_refusal_printed_inside_a_running_container_runs_nothing_again() -> Te
     );
     assert_eq!(
         container.exec("count", "cat /tmp/runs").await?,
-        exited(0, "ran\n", "")
+        ExecOutcome::exited(0, "ran\n", "")
     );
     assert_eq!(container.driver.dormancy(container.handle()).await?, None);
     Ok(())
@@ -2211,7 +2168,7 @@ async fn output_past_the_driver_bound_fails_the_command_and_kills_it() -> TestRe
         );
     }
     let outcome = container.session("after", "echo again").await?;
-    assert_eq!(outcome, exited(0, "again\n", ""));
+    assert_eq!(outcome, ExecOutcome::exited(0, "again\n", ""));
     Ok(())
 }
 
@@ -2222,7 +2179,7 @@ async fn a_command_past_the_argument_length_limit_runs() -> TestResult {
     let body = "x".repeat(140_000);
     let command = format!("cat >/tmp/big <<'EOF'\n{body}\nEOF\nwc -c </tmp/big");
     let outcome = container.exec("big", &command).await?;
-    assert_eq!(outcome, exited(0, "140001\n", ""));
+    assert_eq!(outcome, ExecOutcome::exited(0, "140001\n", ""));
     Ok(())
 }
 
@@ -2233,17 +2190,17 @@ async fn commands_that_end_the_session_report_their_status() -> TestResult {
     let outcome = container
         .session("call_1", "trap 'echo bye' EXIT; echo hi; exit 3")
         .await?;
-    assert_eq!(outcome, exited(3, "hi\nbye\n", ""));
+    assert_eq!(outcome, ExecOutcome::exited(3, "hi\nbye\n", ""));
     let outcome = container
         .session("call_2", "cd /tmp; exec sh -c 'echo replaced; exit 4'")
         .await?;
-    assert_eq!(outcome, exited(4, "replaced\n", ""));
+    assert_eq!(outcome, ExecOutcome::exited(4, "replaced\n", ""));
     let outcome = container
         .session("call_3", "set -e; false; echo never")
         .await?;
-    assert_eq!(outcome, exited(1, "", ""));
+    assert_eq!(outcome, ExecOutcome::exited(1, "", ""));
     let outcome = container.session("call_4", "pwd").await?;
-    assert_eq!(outcome, exited(0, "/\n", ""));
+    assert_eq!(outcome, ExecOutcome::exited(0, "/\n", ""));
     Ok(())
 }
 
@@ -2340,7 +2297,7 @@ async fn a_patch_move_onto_an_alias_of_its_source_keeps_the_file() -> TestResult
             "[ -L /tmp/w/link.txt ] && [ /tmp/w/hard.txt -ef /tmp/w/a.txt ] && echo kept",
         )
         .await?;
-    assert_eq!(links, exited(0, "kept\n", ""));
+    assert_eq!(links, ExecOutcome::exited(0, "kept\n", ""));
     Ok(())
 }
 
@@ -2498,7 +2455,7 @@ async fn input_cut_short_changes_no_file_and_runs_no_command() -> TestResult {
         (outcomes, state),
         (
             ["write", "create", "exec", "session"].map(|name| (name, "cut short".to_owned())),
-            exited(0, "ORIGINAL\n", "")
+            ExecOutcome::exited(0, "ORIGINAL\n", "")
         )
     );
     Ok(())

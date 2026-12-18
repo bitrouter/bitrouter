@@ -163,6 +163,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Release archives ship a `NOTICE`.** It carries the attribution of
+  OpenAI Codex (Apache-2.0), from which the hosted sandbox's `apply_patch`
+  code derives. The cargo-dist archives and the manual gateway archives both
+  include it beside `LICENSE`.
 - **Gateway stores gain the sandbox container registry.** The new
   `sandbox_containers` table records each hosted sandbox container's owner,
   protocol, driver handle, lifecycle state, expiry and accumulated seconds per

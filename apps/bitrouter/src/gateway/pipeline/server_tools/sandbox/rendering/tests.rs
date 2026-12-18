@@ -206,14 +206,6 @@ fn router_call(id: &str, name: &str, arguments: Value) -> RouterCall {
     }
 }
 
-fn exited(code: i32, stdout: &str, stderr: &str) -> ExecOutcome {
-    ExecOutcome {
-        status: ExecStatus::Exited(code),
-        stdout: stdout.to_owned(),
-        stderr: stderr.to_owned(),
-    }
-}
-
 /// The calls and executions of the measured `t4_editor` and `t5_exit_and_big`
 /// responses, with the measured result content of each call.
 fn measured() -> Vec<(RouterCall, ToolExecution, Value)> {
@@ -304,7 +296,7 @@ fn measured() -> Vec<(RouterCall, ToolExecution, Value)> {
                 "bash",
                 json!({"command": "echo to-stdout; echo to-stderr 1>&2; exit 7"}),
             ),
-            results::bash(&exited(7, "to-stdout\n", "to-stderr\n")),
+            results::bash(&ExecOutcome::exited(7, "to-stdout\n", "to-stderr\n")),
             json!({
                 "type": "bash_code_execution_result",
                 "stdout": "to-stdout\n",
@@ -433,7 +425,7 @@ fn events(frames: &[SseFrame]) -> anyhow::Result<Vec<Value>> {
 #[test]
 fn a_stream_has_whole_blocks_and_the_container_in_the_terminal_delta() -> TestResult {
     let call = router_call("toolu_1", "bash", json!({"command": "echo streamed-ok"}));
-    let execution = results::bash(&exited(0, "streamed-ok\n", ""));
+    let execution = results::bash(&ExecOutcome::exited(0, "streamed-ok\n", ""));
     let mut parts: Vec<StreamPart> = messages_calls(&call)
         .ok_or_else(|| anyhow::anyhow!("no rendering"))?
         .into_iter()

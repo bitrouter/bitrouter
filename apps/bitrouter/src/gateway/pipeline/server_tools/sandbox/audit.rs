@@ -360,7 +360,8 @@ impl Running<'_> {
     /// included only when content capture allows it.
     fn span_event(&self, outcome: &Outcome, size: Option<OutputSize>, duration_ms: u64) {
         let limit = self.call.audit.content_limit;
-        let content = |text: &str| limit.map(|limit| prefix(text, limit).to_owned());
+        let content =
+            |text: &str| limit.map(|limit| text[..text.floor_char_boundary(limit)].to_owned());
         let edit = self.operation.edit();
         let command = self.operation.command().and_then(content);
         let patch = self.operation.patch().and_then(content);
@@ -406,19 +407,6 @@ impl Drop for Running<'_> {
             self.emit(&Outcome::Abandoned, None);
         }
     }
-}
-
-/// The longest prefix of `text` with at most `limit` bytes that ends on a
-/// character boundary.
-fn prefix(text: &str, limit: usize) -> &str {
-    if text.len() <= limit {
-        return text;
-    }
-    let mut end = limit;
-    while !text.is_char_boundary(end) {
-        end -= 1;
-    }
-    &text[..end]
 }
 
 /// One line of the JSONL trail.

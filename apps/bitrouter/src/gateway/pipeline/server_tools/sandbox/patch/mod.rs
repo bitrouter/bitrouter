@@ -3,6 +3,8 @@
 //!
 //! The parser, matcher and replacement logic are copied from Codex's
 //! `codex-rs/apply-patch`; each file names its source and its changes.
+//! OpenAI Codex is Copyright 2025 OpenAI and licensed under Apache-2.0; see
+//! the repository's `NOTICE`.
 //! [`apply_patch`] follows `apply_patch`, `apply_hunks_to_files` and
 //! `print_summary` in openai/codex `codex-rs/apply-patch/src/lib.rs` at
 //! dea51a32737c50287a7e211404691d1c3fce285b (Apache-2.0), with these changes:

@@ -10,11 +10,7 @@ type TestResult = anyhow::Result<()>;
 
 fn exited(code: i32, size: OutputSize) -> Result<Executed, SandboxError> {
     Ok(Executed {
-        outcome: ExecOutcome {
-            status: ExecStatus::Exited(code),
-            stdout: String::new(),
-            stderr: String::new(),
-        },
+        outcome: ExecOutcome::exited(code, "", ""),
         size,
     })
 }
@@ -347,12 +343,4 @@ fn span_events_carry_content_under_full_capture_up_to_its_limit() {
     let events = span_events(Some(11));
     assert!(events.contains("echo secret"), "{events}");
     assert!(!events.contains("echo secret-"), "{events}");
-}
-
-#[test]
-fn a_prefix_ends_on_a_character_boundary() {
-    assert_eq!(prefix("abc", 5), "abc");
-    assert_eq!(prefix("abc", 2), "ab");
-    assert_eq!(prefix("aé", 2), "a");
-    assert_eq!(prefix("é", 0), "");
 }

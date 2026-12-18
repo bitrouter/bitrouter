@@ -1,5 +1,8 @@
 //! Locates a patch chunk's lines in a file, with decreasing strictness.
 //!
+//! OpenAI Codex is Copyright 2025 OpenAI and licensed under Apache-2.0; see
+//! the repository's `NOTICE`.
+//!
 //! Adapted from openai/codex `codex-rs/apply-patch/src/seek_sequence.rs` at
 //! dea51a32737c50287a7e211404691d1c3fce285b (Apache-2.0). Each pass accepts
 //! the same positions as Codex's, in the same order. Changes:

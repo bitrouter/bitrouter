@@ -1,5 +1,6 @@
 //! A test driver that records lifecycle calls. By default it runs no
-//! commands; [`Commands`] selects other answers to scripts.
+//! commands; [`Commands`] selects other answers to scripts. Also the targets
+//! the tests route to ([`target`]).
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Mutex;
@@ -13,6 +14,10 @@ use super::driver::{
     Dormancy, Result, SandboxDriver, SandboxError, SandboxHandle, ShellProcess, ShellRun,
 };
 use super::exec::ROOT;
+use crate::gateway::pipeline::types::RoutingTarget;
+use bitrouter_ai::types::{
+    ApiProtocol, MessagesCompatibility, ModelCompatibility, ResponsesCompatibility,
+};
 
 /// How the fake answers the scripts it is asked to run.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -383,5 +388,45 @@ impl SandboxDriver for FakeDriver {
             return Err(SandboxError::Unavailable("destroy failed".into()));
         }
         Ok(())
+    }
+}
+
+/// A target speaking `protocol`, with the native client tools of OpenAI
+/// (`client_shell`) and of Anthropic (`client_bash_editor`) as given.
+pub(crate) fn target(
+    protocol: ApiProtocol,
+    client_shell: bool,
+    client_bash_editor: bool,
+) -> RoutingTarget {
+    RoutingTarget {
+        executions: None,
+        registry: None,
+        provider_name: format!("{protocol:?}"),
+        service_id: "m".to_owned(),
+        api_base: "https://example.invalid".to_owned(),
+        api_key: "k".to_owned(),
+        api_protocol: protocol,
+        compatibility: ModelCompatibility {
+            responses: ResponsesCompatibility {
+                client_shell,
+                ..Default::default()
+            },
+            messages: MessagesCompatibility {
+                client_bash_editor,
+                ..Default::default()
+            },
+            ..Default::default()
+        },
+        chat_token_limit_field: None,
+        chat_supports_store: None,
+        chat_supports_stream_options: None,
+        chat_google_extensions: false,
+        reasoning_effort: None,
+        model_constraints: Default::default(),
+        account_label: None,
+        api_key_override: None,
+        api_base_override: None,
+        auth_scheme: Default::default(),
+        headers: Vec::new(),
     }
 }

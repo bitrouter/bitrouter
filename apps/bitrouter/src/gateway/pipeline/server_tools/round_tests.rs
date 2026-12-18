@@ -1,7 +1,6 @@
 //! Rounds of the tool loop: ownership of native calls, native results and
 //! renderings, concurrency and per-toolset limits.
 
-use std::collections::VecDeque;
 use std::sync::Mutex;
 use std::time::Duration;
 
@@ -9,9 +8,8 @@ use futures::StreamExt;
 
 use super::*;
 use crate::gateway::caller::CallerContext;
-use crate::gateway::pipeline::executor::StreamPartStream;
 use crate::gateway::pipeline::server_tools::approval::AllowAll;
-use crate::gateway::pipeline::server_tools::stream::UpstreamStream;
+use crate::gateway::pipeline::server_tools::scripted::Scripted;
 use crate::gateway::pipeline::server_tools::toolset::{RouterToolset, ToolLimits};
 use bitrouter_ai::types::{ApiProtocol, GenerateResult, StreamPart};
 
@@ -223,47 +221,6 @@ fn turn(content: Vec<Content>, finish: FinishReason) -> ExecutionResult {
     }
 }
 
-/// Replays canned turns and records the prompts it received.
-struct Scripted {
-    turns: Mutex<VecDeque<ExecutionResult>>,
-    prompts: Mutex<Vec<Prompt>>,
-}
-
-impl Scripted {
-    fn new(turns: Vec<ExecutionResult>) -> Self {
-        Self {
-            turns: Mutex::new(turns.into()),
-            prompts: Mutex::new(Vec::new()),
-        }
-    }
-
-    fn prompts(&self) -> Vec<Prompt> {
-        self.prompts
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .clone()
-    }
-}
-
-#[async_trait]
-impl UpstreamTurn for Scripted {
-    async fn run(
-        &self,
-        prompt: &Prompt,
-        _: &std::collections::BTreeSet<String>,
-    ) -> Result<ExecutionResult> {
-        self.prompts
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .push(prompt.clone());
-        self.turns
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .pop_front()
-            .ok_or_else(|| BitrouterError::internal("no scripted turn left"))
-    }
-}
-
 fn content(result: &ExecutionResult) -> Vec<Content> {
     result
         .result
@@ -273,7 +230,7 @@ fn content(result: &ExecutionResult) -> Vec<Content> {
 }
 
 /// The tool-result message the second upstream turn received.
-fn fed_back(upstream: &Scripted) -> Vec<Content> {
+fn fed_back(upstream: &Scripted<ExecutionResult>) -> Vec<Content> {
     upstream
         .prompts()
         .get(1)
@@ -440,33 +397,6 @@ async fn a_toolsets_limits_replace_the_loop_bounds() {
     );
 }
 
-/// Replays canned streamed turns and records the prompts it received.
-struct ScriptedStream {
-    turns: Mutex<VecDeque<Vec<StreamPart>>>,
-    prompts: Mutex<Vec<Prompt>>,
-}
-
-#[async_trait]
-impl UpstreamStream for ScriptedStream {
-    async fn run(
-        &self,
-        prompt: &Prompt,
-        _: &std::collections::BTreeSet<String>,
-    ) -> Result<StreamPartStream> {
-        self.prompts
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .push(prompt.clone());
-        let parts = self
-            .turns
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .pop_front()
-            .ok_or_else(|| BitrouterError::internal("no scripted turn left"))?;
-        Ok(Box::pin(futures::stream::iter(parts.into_iter().map(Ok))))
-    }
-}
-
 async fn stream_turns(
     tool_loop: ServerToolLoop,
     turns: Vec<Vec<StreamPart>>,
@@ -480,10 +410,7 @@ async fn stream_turns_for(
     base: &Prompt,
     turns: Vec<Vec<StreamPart>>,
 ) -> anyhow::Result<(Vec<StreamPart>, Vec<Prompt>)> {
-    let upstream = Arc::new(ScriptedStream {
-        turns: Mutex::new(turns.into()),
-        prompts: Mutex::new(Vec::new()),
-    });
+    let upstream = Arc::new(Scripted::new(turns));
     let stream = Arc::new(tool_loop)
         .run_stream(base, &context(), upstream.clone())
         .await?;
@@ -492,12 +419,7 @@ async fn stream_turns_for(
         .await
         .into_iter()
         .collect::<Result<Vec<_>>>()?;
-    let prompts = upstream
-        .prompts
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
-        .clone();
-    Ok((parts, prompts))
+    Ok((parts, upstream.prompts()))
 }
 
 fn streamed_call(name: &str, provider_metadata: ProviderMetadata) -> Vec<StreamPart> {

@@ -244,6 +244,18 @@ pub struct ExecOutcome {
     pub stderr: String,
 }
 
+impl ExecOutcome {
+    /// A command that exited with `code`, having written `stdout` and
+    /// `stderr`.
+    pub(super) fn exited(code: i32, stdout: &str, stderr: &str) -> Self {
+        Self {
+            status: ExecStatus::Exited(code),
+            stdout: stdout.to_owned(),
+            stderr: stderr.to_owned(),
+        }
+    }
+}
+
 /// A command that ran, and how much it wrote.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Executed {
@@ -737,11 +749,11 @@ pub(super) async fn kill(target: &Target, pid_file: &str) -> Result<()> {
 
 /// The recorded exit status and rendered streams of the command `name`.
 #[derive(Debug)]
-pub(super) struct Outputs {
-    pub(super) status: Option<i32>,
-    pub(super) stdout: String,
-    pub(super) stderr: String,
-    pub(super) size: OutputSize,
+struct Outputs {
+    status: Option<i32>,
+    stdout: String,
+    stderr: String,
+    size: OutputSize,
 }
 
 impl Outputs {
@@ -760,7 +772,7 @@ impl Outputs {
 
 /// Fetch and render the outputs of the command `name`, then remove its
 /// status file and any stream file too short to have been truncated.
-pub(super) async fn read_outputs(target: &Target, name: &str, cap: usize) -> Result<Outputs> {
+async fn read_outputs(target: &Target, name: &str, cap: usize) -> Result<Outputs> {
     let plan = FetchPlan::for_cap(cap);
     let (whole, end, keep) = (
         plan.whole().to_string(),

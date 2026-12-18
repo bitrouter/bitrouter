@@ -1,6 +1,9 @@
 //! Parses a V4A patch into a list of hunks. It does not check that the patch
 //! can be applied to the files.
 //!
+//! OpenAI Codex is Copyright 2025 OpenAI and licensed under Apache-2.0; see
+//! the repository's `NOTICE`.
+//!
 //! Copied from openai/codex `codex-rs/apply-patch/src/parser.rs` at
 //! 7b3de6304154ea7cbc4575f9e7d9b96a617d2a3d, the last revision before Codex
 //! parsed patches with its streaming parser (Apache-2.0). Changes:

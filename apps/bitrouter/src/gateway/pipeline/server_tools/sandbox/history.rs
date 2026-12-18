@@ -26,7 +26,7 @@ use serde_json::{Value, json};
 
 use super::calls::{Bash, CallKind, SandboxCall, ShellAction};
 use super::edit::{EditCommand, EditError, EditErrorCode, EditOutcome, Hunk, View, resolve};
-use super::exec::{ExecOutcome, ExecStatus};
+use super::exec::ExecOutcome;
 use super::patch::PatchOutcome;
 use super::registry::ClientProtocol;
 use super::rendering::{
@@ -645,14 +645,6 @@ fn result(call_id: &str, name: &str, execution: ToolExecution) -> Content {
     }
 }
 
-fn exited(code: i32, stdout: &str, stderr: &str) -> ExecOutcome {
-    ExecOutcome {
-        status: ExecStatus::Exited(code),
-        stdout: stdout.to_owned(),
-        stderr: stderr.to_owned(),
-    }
-}
-
 impl Recovered {
     /// The call and its result exactly as the upstream produced and saw them.
     fn exact(&self) -> (Vec<Content>, Vec<Content>) {
@@ -699,24 +691,28 @@ impl Recovered {
         Ok(match &self.outcome {
             Outcome::Failed(message) => return Err(message.as_str()),
             Outcome::Command(outcome) => vec![outcome.clone()],
-            Outcome::Restart => vec![exited(0, "", "")],
+            Outcome::Restart => vec![ExecOutcome::exited(0, "", "")],
             Outcome::Commands(outcomes) => outcomes.clone(),
             Outcome::Patch(outcome) => {
-                vec![exited(outcome.exit_code, &outcome.stdout, &outcome.stderr)]
+                vec![ExecOutcome::exited(
+                    outcome.exit_code,
+                    &outcome.stdout,
+                    &outcome.stderr,
+                )]
             }
             Outcome::Edit {
                 outcome: EditOutcome::Failed(error),
                 ..
-            } => vec![exited(1, "", &error.message)],
+            } => vec![ExecOutcome::exited(1, "", &error.message)],
             Outcome::Edit { path, outcome } => {
-                vec![exited(
+                vec![ExecOutcome::exited(
                     0,
                     &result_text(&results::editor(path, outcome).output),
                     "",
                 )]
             }
-            Outcome::EditText(Ok(text)) => vec![exited(0, text, "")],
-            Outcome::EditText(Err(message)) => vec![exited(1, "", message)],
+            Outcome::EditText(Ok(text)) => vec![ExecOutcome::exited(0, text, "")],
+            Outcome::EditText(Err(message)) => vec![ExecOutcome::exited(1, "", message)],
         })
     }
 

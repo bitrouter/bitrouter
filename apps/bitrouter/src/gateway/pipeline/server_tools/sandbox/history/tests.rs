@@ -4,6 +4,7 @@
 
 use serde_json::{Value, json};
 
+use super::super::exec::ExecStatus;
 use super::*;
 use crate::gateway::pipeline::server_tools::classify::RouterCall;
 use crate::gateway::pipeline::server_tools::sandbox::rendering::{
@@ -51,14 +52,6 @@ fn apply_patch_call() -> ProviderMetadata {
         "openai",
         json!({"type": "apply_patch_call", "item": {"status": "completed"}}),
     )
-}
-
-fn exited(code: i32, stdout: &str, stderr: &str) -> ExecOutcome {
-    ExecOutcome {
-        status: ExecStatus::Exited(code),
-        stdout: stdout.to_owned(),
-        stderr: stderr.to_owned(),
-    }
 }
 
 fn timed_out(stdout: &str, stderr: &str) -> ExecOutcome {
@@ -221,13 +214,13 @@ fn cells() -> Vec<(&'static str, Vec<Case>)> {
                 "b1",
                 json!({"command": "echo hi"}),
                 metadata(),
-                results::bash(&exited(0, "hi\n", "")),
+                results::bash(&ExecOutcome::exited(0, "hi\n", "")),
             ),
             bash(
                 "b2",
                 json!({"command": "false; echo oops >&2"}),
                 metadata(),
-                results::bash(&exited(1, "", "oops\n")),
+                results::bash(&ExecOutcome::exited(1, "", "oops\n")),
             ),
             bash(
                 "b3",
@@ -245,13 +238,13 @@ fn cells() -> Vec<(&'static str, Vec<Case>)> {
                 "b5",
                 json!({"command": "exit 124"}),
                 metadata(),
-                results::bash(&exited(124, "", "plain")),
+                results::bash(&ExecOutcome::exited(124, "", "plain")),
             ),
             bash(
                 "b6",
                 json!({"command": "true"}),
                 metadata(),
-                results::bash(&exited(0, "", "")),
+                results::bash(&ExecOutcome::exited(0, "", "")),
             ),
             bash(
                 "b7",
@@ -269,7 +262,7 @@ fn cells() -> Vec<(&'static str, Vec<Case>)> {
                 "b9",
                 json!({"restart": false, "command": "pwd"}),
                 metadata(),
-                results::bash(&exited(0, "/\n", "")),
+                results::bash(&ExecOutcome::exited(0, "/\n", "")),
             ),
             bash(
                 "b10",
@@ -321,14 +314,20 @@ fn cells() -> Vec<(&'static str, Vec<Case>)> {
                 "shell",
                 json!({"commands": ["pwd", "echo two"], "timeout_ms": 1000, "max_output_length": null}),
                 metadata(),
-                ran(&[exited(0, "/mnt/data\n", ""), timed_out("tw", "")], None),
+                ran(
+                    &[
+                        ExecOutcome::exited(0, "/mnt/data\n", ""),
+                        timed_out("tw", ""),
+                    ],
+                    None,
+                ),
             ),
             case(
                 &format!("{name}2"),
                 "shell",
                 json!({"commands": ["ls"]}),
                 metadata(),
-                ran(&[exited(2, "", "ls: nope\n")], None),
+                ran(&[ExecOutcome::exited(2, "", "ls: nope\n")], None),
             ),
             case(
                 &format!("{name}3"),
@@ -336,7 +335,11 @@ fn cells() -> Vec<(&'static str, Vec<Case>)> {
                 json!({"max_output_length": 64, "commands": ["a", "b", "c"], "timeout_ms": null}),
                 metadata(),
                 ran(
-                    &[exited(0, "1\n", ""), exited(0, "", ""), exited(3, "x", "y")],
+                    &[
+                        ExecOutcome::exited(0, "1\n", ""),
+                        ExecOutcome::exited(0, "", ""),
+                        ExecOutcome::exited(3, "x", "y"),
+                    ],
                     Some(64),
                 ),
             ),
@@ -868,7 +871,10 @@ fn upstream_result(id: &str, name: &str, execution: ToolExecution) -> Content {
 
 #[test]
 fn a_conversion_runs_the_same_commands_in_the_target_dialect() -> TestResult {
-    let commands = [exited(0, "/mnt/data\n", ""), timed_out("tw", "")];
+    let commands = [
+        ExecOutcome::exited(0, "/mnt/data\n", ""),
+        timed_out("tw", ""),
+    ];
     // A `shell` call's commands become one `bash` call each.
     let shell = case(
         "call_s",
@@ -919,7 +925,7 @@ fn a_conversion_runs_the_same_commands_in_the_target_dialect() -> TestResult {
     );
 
     // A `bash` call becomes a native `shell_call` with one command.
-    let ran = exited(0, "hi\n", "");
+    let ran = ExecOutcome::exited(0, "hi\n", "");
     let bash = case(
         "toolu_1",
         "bash",
@@ -967,7 +973,7 @@ fn a_conversion_runs_the_same_commands_in_the_target_dialect() -> TestResult {
             vec![upstream_result(
                 "toolu_2",
                 "shell",
-                results::function_shell(&[exited(0, "", "")])
+                results::function_shell(&[ExecOutcome::exited(0, "", "")])
             )]
         )
     );
@@ -1000,7 +1006,7 @@ fn a_conversion_runs_the_same_commands_in_the_target_dialect() -> TestResult {
             vec![upstream_result(
                 "toolu_3",
                 "shell",
-                results::function_shell(&[exited(
+                results::function_shell(&[ExecOutcome::exited(
                     0,
                     "File created successfully at: /notes.txt",
                     ""
@@ -1030,7 +1036,7 @@ fn a_conversion_runs_the_same_commands_in_the_target_dialect() -> TestResult {
             vec![upstream_result(
                 "call_p",
                 "bash",
-                results::bash(&exited(0, SUCCESS, ""))
+                results::bash(&ExecOutcome::exited(0, SUCCESS, ""))
             )]
         )
     );
@@ -1150,14 +1156,17 @@ fn sample(protocol: ClientProtocol) -> anyhow::Result<Prompt> {
         "shell",
         json!({"commands": ["a", "b"]}),
         ProviderMetadata::new(),
-        results::function_shell(&[exited(0, "", ""), exited(0, "", "")]),
+        results::function_shell(&[
+            ExecOutcome::exited(0, "", ""),
+            ExecOutcome::exited(0, "", ""),
+        ]),
     );
     let bash = case(
         "toolu_1",
         "bash",
         json!({"command": "ls"}),
         ProviderMetadata::new(),
-        results::bash(&exited(0, "", "")),
+        results::bash(&ExecOutcome::exited(0, "", "")),
     );
     replay(protocol, &[vec![&shell, &bash]])
 }
@@ -1475,7 +1484,7 @@ fn a_call_that_did_not_run_is_told_from_a_command_that_failed() -> TestResult {
         "bash",
         json!({"command": "cat missing"}),
         ProviderMetadata::new(),
-        results::bash(&exited(1, "", "cat: missing: No such file\n")),
+        results::bash(&ExecOutcome::exited(1, "", "cat: missing: No such file\n")),
     );
     for case in [&failed, &exited_1] {
         let mut prompt = replay(ClientProtocol::Responses, &[vec![case]])?;

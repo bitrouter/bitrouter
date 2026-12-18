@@ -1336,14 +1336,7 @@ impl ObserveHook for OtelExporter {
 /// Truncate a `String` to at most `max` bytes, backing off to the nearest
 /// UTF-8 char boundary so the result is always valid UTF-8.
 fn truncate_utf8(mut s: String, max: usize) -> String {
-    if s.len() <= max {
-        return s;
-    }
-    let mut end = max;
-    while end > 0 && !s.is_char_boundary(end) {
-        end -= 1;
-    }
-    s.truncate(end);
+    s.truncate(s.floor_char_boundary(max));
     s
 }
 

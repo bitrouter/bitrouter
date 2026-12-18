@@ -1,6 +1,8 @@
 //! End-to-end tests of [`apply_patch`] over files kept in memory. Several
 //! follow the tests of openai/codex `codex-rs/apply-patch/src/lib.rs` at
 //! dea51a32737c50287a7e211404691d1c3fce285b, with paths inside a sandbox.
+//! OpenAI Codex is Copyright 2025 OpenAI and licensed under Apache-2.0; see
+//! the repository's `NOTICE`.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Mutex;

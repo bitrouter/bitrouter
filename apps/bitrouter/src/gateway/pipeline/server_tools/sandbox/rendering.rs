@@ -60,9 +60,9 @@ pub(super) fn rendered_for(id: &str) -> Option<ClientProtocol> {
 }
 
 /// The hosted command tool.
-pub(super) const BASH_CODE_EXECUTION: &str = "bash_code_execution";
+const BASH_CODE_EXECUTION: &str = "bash_code_execution";
 /// The hosted editor tool.
-pub(super) const TEXT_EDITOR_CODE_EXECUTION: &str = "text_editor_code_execution";
+const TEXT_EDITOR_CODE_EXECUTION: &str = "text_editor_code_execution";
 /// The command shown for a `bash` restart.
 pub(super) const RESTART_MARKER: &str = "# bitrouter: restart the bash session";
 /// The last stderr line of a timed-out command.

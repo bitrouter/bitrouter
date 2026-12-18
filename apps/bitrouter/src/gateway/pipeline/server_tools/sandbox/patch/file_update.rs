@@ -1,5 +1,8 @@
 //! Applies the chunks of an update hunk to a file's text.
 //!
+//! OpenAI Codex is Copyright 2025 OpenAI and licensed under Apache-2.0; see
+//! the repository's `NOTICE`.
+//!
 //! Copied from openai/codex `codex-rs/apply-patch/src/file_update.rs` at
 //! dea51a32737c50287a7e211404691d1c3fce285b (Apache-2.0). Changes:
 //!
