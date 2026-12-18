@@ -45,7 +45,7 @@ struct Source {
 }
 #[async_trait]
 impl UpstreamTurn for Source {
-    async fn run(&self, _: &Prompt) -> Result<ExecutionResult> {
+    async fn run(&self, _: &Prompt, _: &BTreeSet<String>) -> Result<ExecutionResult> {
         self.turns.fetch_add(1, Ordering::SeqCst);
         self.queue
             .lock()

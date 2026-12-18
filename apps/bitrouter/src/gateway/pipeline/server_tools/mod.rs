@@ -16,6 +16,7 @@
 
 pub mod advisor;
 pub mod approval;
+pub mod candidate;
 pub mod classify;
 pub mod config;
 pub mod declarations;

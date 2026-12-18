@@ -8,6 +8,7 @@
 
 #[cfg(test)]
 use bitrouter_ai::conversion::protocol::SseEvent;
+use std::collections::BTreeSet;
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -30,13 +31,24 @@ use bitrouter_ai::types::{
 /// stream has a concrete, `Send`, `'static` type.
 #[async_trait]
 pub trait UpstreamStream: Send + Sync {
-    /// Open one upstream stream for `prompt`.
-    async fn run(&self, prompt: &Prompt) -> Result<StreamPartStream>;
+    /// Open one upstream stream for `prompt`, which advertises the router
+    /// tools named in `router_tools`. Each fallback candidate receives the
+    /// copy of `prompt` that
+    /// [`prompt_for_target`](super::candidate::prompt_for_target) makes for it.
+    async fn run(
+        &self,
+        prompt: &Prompt,
+        router_tools: &BTreeSet<String>,
+    ) -> Result<StreamPartStream>;
 }
 
 /// Marks the pipeline's actual provider turn, whose HTTP EOF closes routing
 /// custody independently of the enclosing logical server-tool request.
-pub(crate) struct ProviderToolTurn;
+pub(crate) struct ProviderToolTurn {
+    /// The router tools the turn's prompt advertises, from which each
+    /// fallback candidate's copy of the prompt is made.
+    pub(crate) router_tools: BTreeSet<String>,
+}
 
 /// A tool call reconstructed from streamed `ToolCallDelta` fragments.
 struct BufferedCall {
@@ -127,7 +139,7 @@ impl ServerToolLoop {
         // failure can still retain its real downstream status. Later turns are
         // driven inside the stream because earlier narration/tool activity may
         // already have reached the caller.
-        let first_upstream_stream = upstream.run(&working).await?;
+        let first_upstream_stream = upstream.run(&working, &owned).await?;
         let ctx = ctx.clone();
         let loop_ = self;
 
@@ -144,7 +156,7 @@ impl ServerToolLoop {
             loop {
                 let mut upstream_stream = match first_upstream_stream.take() {
                     Some(stream) => stream,
-                    None => match upstream.run(&working).await {
+                    None => match upstream.run(&working, &owned).await {
                         Ok(stream) => stream,
                         Err(mut error) => {
                             let mut opening_usage = UsageAccumulator::default();
@@ -666,7 +678,7 @@ mod tests {
 
     #[async_trait]
     impl UpstreamStream for RawMessages {
-        async fn run(&self, _: &Prompt) -> Result<StreamPartStream> {
+        async fn run(&self, _: &Prompt, _: &BTreeSet<String>) -> Result<StreamPartStream> {
             use crate::gateway::model::protocol::{OutboundAdapter, messages::MessagesAdapter};
             let events = self.0.clone();
             Ok(Box::pin(async_stream::try_stream! {
@@ -799,7 +811,7 @@ mod tests {
 
     #[async_trait]
     impl UpstreamStream for FailingUsageStream {
-        async fn run(&self, _: &Prompt) -> Result<StreamPartStream> {
+        async fn run(&self, _: &Prompt, _: &BTreeSet<String>) -> Result<StreamPartStream> {
             let turn = self
                 .turns
                 .lock()
@@ -883,7 +895,7 @@ mod tests {
 
     #[async_trait]
     impl UpstreamStream for EmbeddedUsageStream {
-        async fn run(&self, _: &Prompt) -> Result<StreamPartStream> {
+        async fn run(&self, _: &Prompt, _: &BTreeSet<String>) -> Result<StreamPartStream> {
             let parts = self
                 .turns
                 .lock()
@@ -1022,7 +1034,7 @@ mod tests {
 
     #[async_trait]
     impl UpstreamStream for ScriptedStream {
-        async fn run(&self, _prompt: &Prompt) -> Result<StreamPartStream> {
+        async fn run(&self, _: &Prompt, _: &BTreeSet<String>) -> Result<StreamPartStream> {
             let parts = self.scripts.lock().unwrap().pop_front().unwrap();
             Ok(Box::pin(futures::stream::iter(parts.into_iter().map(Ok))))
         }
@@ -1032,7 +1044,7 @@ mod tests {
 
     #[async_trait]
     impl UpstreamStream for FailingStartStream {
-        async fn run(&self, _prompt: &Prompt) -> Result<StreamPartStream> {
+        async fn run(&self, _: &Prompt, _: &BTreeSet<String>) -> Result<StreamPartStream> {
             Err(crate::gateway::error::BitrouterError::UpstreamRateLimited {
                 retry_after: Some(9),
                 detail: None,
@@ -1046,7 +1058,7 @@ mod tests {
 
     #[async_trait]
     impl UpstreamStream for FailingSecondTurnStream {
-        async fn run(&self, _prompt: &Prompt) -> Result<StreamPartStream> {
+        async fn run(&self, _: &Prompt, _: &BTreeSet<String>) -> Result<StreamPartStream> {
             if self.calls.fetch_add(1, Ordering::SeqCst) == 0 {
                 let parts = vec![
                     StreamPart::ToolCallDelta {

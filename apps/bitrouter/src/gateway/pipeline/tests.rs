@@ -45,6 +45,9 @@ use {
 
 #[path = "tests_deepseek_prefix.rs"]
 mod deepseek_prefix;
+#[cfg(feature = "server-tools")]
+#[path = "tests_server_tool_errors.rs"]
+mod server_tool_errors;
 #[path = "tests_unified_routing.rs"]
 mod unified_routing;
 
