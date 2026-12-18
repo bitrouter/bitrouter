@@ -111,3 +111,81 @@ async fn stream_only_deployment_refuses_buffered_input_before_claiming_or_sendin
         Ok(())
     }).await
 }
+
+/// `2026-10-21` keeps its own identity and request rules, then reaches the
+/// provider as `2023-06-01`, which every admitted request means the same under.
+#[tokio::test]
+async fn messages_version_2026_10_21_is_checked_then_sent_as_2023_06_01() -> Result<()> {
+    let reply = serde_json::to_string(&json_response("messages", full_usage("messages"))?)?;
+    let mut h = Harness::with_reply("messages", StatusCode::OK, reply, false, None).await?;
+    let client = GatewayClient::new(&h.base, h.credential.secret.as_deref())?;
+    let submission = |body: &Value| -> Result<Submission> {
+        Ok(serde_json::from_value(json!({
+            "spec_version": bitrouter_ai::executions::SPEC_VERSION,
+            "routing": {"policy": h.revision.revision_id},
+            "input": {"protocol": "messages", "body": body}
+        }))?)
+    };
+    let version = |version: &str| MessagesHeaders {
+        version: Some(version.into()),
+        beta: Vec::new(),
+    };
+    let refused = |result: &std::result::Result<Submitted, ExecutionError>, code: &str| {
+        matches!(result, Err(ExecutionError::Service(error))
+            if error.status == 422
+                && error.body.as_ref().is_some_and(|body| body.error.code == code))
+    };
+    let mut sampled = h.request.clone();
+    sampled["temperature"] = json!(1);
+    let request = submission(&h.request)?;
+    ensure!(refused(
+        &client
+            .put_execution(
+                "ex_version",
+                &submission(&sampled)?,
+                Some(&version("2026-10-21"))
+            )
+            .await,
+        "invalid_native_input"
+    ));
+    ensure!(refused(
+        &client
+            .put_execution("ex_version", &request, Some(&version("2027-01-01")))
+            .await,
+        "unsupported_input"
+    ));
+    ensure!(h.calls.load(Ordering::SeqCst) == 0);
+
+    let Submitted::Opened(mut stream) = client
+        .put_execution("ex_version", &request, Some(&version(" 2026-10-21 ")))
+        .await?
+    else {
+        anyhow::bail!("expected the first 2026-10-21 submission");
+    };
+    tokio::time::timeout(TIMEOUT, h.received.recv())
+        .await?
+        .context("provider request")?;
+    while tokio::time::timeout(TIMEOUT, stream.next())
+        .await?
+        .is_some()
+    {}
+    ensure!(
+        h.received_messages_headers
+            .lock()
+            .await
+            .get_all("anthropic-version")
+            .iter()
+            .eq(["2023-06-01"])
+    );
+    // The submitted value stays in the identity: the same body under the
+    // version Core forwarded is different content for this ID.
+    let conflict = client
+        .put_execution("ex_version", &request, Some(&version("2023-06-01")))
+        .await;
+    ensure!(matches!(conflict, Err(ExecutionError::Service(error))
+        if error.status == 409
+            && error.body.as_ref().is_some_and(|body| body.error.code == "id_conflict")));
+    ensure!(h.calls.load(Ordering::SeqCst) == 1);
+    h.fixture.service.shutdown().await?;
+    Ok(())
+}
