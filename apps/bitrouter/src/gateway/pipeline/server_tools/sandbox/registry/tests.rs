@@ -1151,7 +1151,7 @@ async fn a_refusal_the_container_state_does_not_confirm_runs_nothing_again() -> 
     driver.forge_a_refusal();
     let failed = lease.sandbox().exec(&command("echo once")).await;
     assert!(
-        matches!(&failed, Err(SandboxError::Unavailable(message)) if message.contains("but it is running")),
+        matches!(&failed, Err(SandboxError::Unavailable(message)) if message.contains("neither suspended nor stopped")),
         "{failed:?}"
     );
     assert_eq!(driver.ran(), ["echo once"]);

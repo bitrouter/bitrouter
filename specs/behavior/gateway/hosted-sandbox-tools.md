@@ -768,14 +768,15 @@ script runs again, the driver reads the container's state from outside it
 is resumed, from that state, and the script runs again. Scripts refused
 at once share that one resume: a refused script that started before
 another one's confirmed resume runs again without reading the state, since
-the container was dormant then. A container read as running was not
-refused; nothing is resumed, the script does not run again, and the call
-fails with a sandbox error. This leaves one narrow exception: a printed
-refusal believed because the container really was suspended or stopped
-at about the same time, as when another call of it was refused and
-resumed it then, runs that container's own script once more. It repeats
-only what code in that container could run anyway, inside that container,
-so it does not cross an isolation boundary.
+the container was dormant then. A container read as neither suspended
+nor stopped, as while it runs, was not refused; nothing is resumed, the
+script does not run again, and the call fails with a sandbox error. This
+leaves one narrow exception: a printed refusal believed because the
+container really was suspended or stopped at about the same time, as when
+another call of it was refused and resumed it then, runs that container's
+own script once more. It repeats only what code in that container could
+run anyway, inside that container, so it does not cross an isolation
+boundary.
 
 ### Upstream results
 

@@ -2165,7 +2165,7 @@ async fn a_refusal_printed_inside_a_running_container_runs_nothing_again() -> Te
         .output()?;
     assert!(removed.status.success());
     assert!(
-        matches!(&imitated, Err(SandboxError::Unavailable(message)) if message.contains("but it is running")),
+        matches!(&imitated, Err(SandboxError::Unavailable(message)) if message.contains("neither suspended nor stopped")),
         "{imitated:?}"
     );
     assert_eq!(

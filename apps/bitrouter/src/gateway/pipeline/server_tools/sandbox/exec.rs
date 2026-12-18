@@ -30,10 +30,10 @@
 //! container refused to start never started, so once the driver reads the
 //! container as suspended or stopped, it is resumed from that state and the
 //! script runs once more. Code in the container can print the refusal
-//! itself; a container the driver reads as running was not refused, and its
-//! script does not run again. Only a refusal printed while the container
-//! really was dormant, as when another call of it resumed it at that moment,
-//! can repeat that container's own script.
+//! itself; a container the driver reads as neither suspended nor stopped
+//! was not refused, and its script does not run again. Only a refusal
+//! printed while the container really was dormant, as when another call of
+//! it resumed it at that moment, can repeat that container's own script.
 
 use std::future::Future;
 use std::sync::Arc;
@@ -349,8 +349,9 @@ impl Target {
     /// dormant state the driver reads, unless another refused script resumed
     /// it since this one started, which `resumes`, the count of resumes
     /// when it started, tells. Code inside the sandbox can print the refusal
-    /// itself, so a sandbox that the driver reads as running was not
-    /// refused: the script may have run, and fails without running again.
+    /// itself, so a sandbox that the driver reads as neither suspended nor
+    /// stopped was not refused: the script may have run, and fails without
+    /// running again.
     ///
     /// The check and the resume run as a task of their own, so they finish,
     /// and let the scripts refused meanwhile go on, even while the refused
@@ -374,8 +375,9 @@ impl Target {
         }
         let Some(state) = revived(self.driver.dormancy(&self.handle)).await? else {
             return Err(SandboxError::Unavailable(format!(
-                "the sandbox reported the container not running ({message}), but it is \
-                 running; the script may have run, so it does not run again"
+                "the sandbox reported the container not running ({message}), but it reads \
+                 as neither suspended nor stopped; the script may have run, so it does \
+                 not run again"
             )));
         };
         tracing::warn!(
