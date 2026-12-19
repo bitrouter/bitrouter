@@ -228,14 +228,23 @@ mod tests {
     async fn older_formats_land_on_the_current_format_with_the_registry() -> Result<()> {
         for (marker, state, dropped) in [
             (
+                store_format::PRE_OUTPUT_SQLITE,
+                State::PreOutput,
+                vec![super::super::execution_outputs::TABLE],
+            ),
+            (
                 store_format::PRE_PROVENANCE_SQLITE,
                 State::PreProvenance,
-                vec![super::super::reasoning_provenance::TABLE],
+                vec![
+                    super::super::execution_outputs::TABLE,
+                    super::super::reasoning_provenance::TABLE,
+                ],
             ),
             (
                 store_format::PRE_EXECUTIONS_SQLITE,
                 State::PreExecutions,
                 vec![
+                    super::super::execution_outputs::TABLE,
                     super::super::named_executions::TABLE,
                     super::super::reasoning_provenance::TABLE,
                 ],

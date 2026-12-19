@@ -135,6 +135,7 @@ pub(crate) fn legacy_statements(backend: DatabaseBackend) -> Result<Vec<String>>
             t.name.as_str(),
             crate::db::migration::capacity::TABLE
                 | crate::db::migration::named_executions::TABLE
+                | crate::db::migration::execution_outputs::TABLE
                 | crate::db::migration::reasoning_provenance::TABLE
                 | crate::db::migration::sandbox_containers::TABLE
         )
@@ -145,16 +146,11 @@ pub(crate) fn legacy_statements(backend: DatabaseBackend) -> Result<Vec<String>>
 pub(super) async fn validate_sqlite_metadata(
     db: &impl ConnectionTrait,
     selected: Option<&[&str]>,
-    legacy: bool,
-    pre_executions: bool,
-    pre_provenance: bool,
-    pre_sandbox: bool,
+    format: super::sqlite_schema::Format,
 ) -> Result<()> {
     for table in expected(DatabaseBackend::Sqlite)? {
-        if (legacy && table.name == crate::db::migration::capacity::TABLE)
-            || (pre_executions && table.name == crate::db::migration::named_executions::TABLE)
-            || (pre_provenance && table.name == crate::db::migration::reasoning_provenance::TABLE)
-            || (pre_sandbox && table.name == crate::db::migration::sandbox_containers::TABLE)
+        if (format.legacy && table.name == crate::db::migration::capacity::TABLE)
+            || format.lacks(&table.name)
         {
             continue;
         }
@@ -171,17 +167,17 @@ pub(super) async fn validate_sqlite_metadata(
 /// Rejects incomplete catalogs, altered constraints, identity collations,
 /// mutation hooks, and nontransactional storage engines. Performs no writes.
 pub(crate) async fn validate(db: &impl ConnectionTrait) -> Result<(), DbErr> {
-    validate_inner(db, false, false, false, false)
+    validate_inner(db, false, false, false, false, false)
         .await
         .map_err(|error| DbErr::Custom(format!("incompatible current server schema: {error:#}")))
 }
 pub(crate) async fn validate_legacy(db: &impl ConnectionTrait) -> Result<(), DbErr> {
-    validate_inner(db, true, true, true, true)
+    validate_inner(db, true, true, true, true, true)
         .await
         .map_err(|error| DbErr::Custom(format!("incompatible legacy server schema: {error:#}")))
 }
 pub(crate) async fn validate_pre_executions(db: &impl ConnectionTrait) -> Result<(), DbErr> {
-    validate_inner(db, false, true, true, true)
+    validate_inner(db, false, true, true, true, true)
         .await
         .map_err(|error| {
             DbErr::Custom(format!(
@@ -189,8 +185,14 @@ pub(crate) async fn validate_pre_executions(db: &impl ConnectionTrait) -> Result
             ))
         })
 }
+pub(crate) async fn validate_pre_output(db: &impl ConnectionTrait) -> Result<(), DbErr> {
+    validate_inner(db, false, false, false, true, true)
+        .await
+        .map_err(|error| DbErr::Custom(format!("incompatible pre-output server schema: {error:#}")))
+}
+
 pub(crate) async fn validate_pre_provenance(db: &impl ConnectionTrait) -> Result<(), DbErr> {
-    validate_inner(db, false, false, true, true)
+    validate_inner(db, false, false, true, true, true)
         .await
         .map_err(|error| {
             DbErr::Custom(format!(
@@ -200,7 +202,7 @@ pub(crate) async fn validate_pre_provenance(db: &impl ConnectionTrait) -> Result
 }
 /// A MySQL pre-sandbox store may already hold the staged table, which must then match exactly.
 pub(crate) async fn validate_pre_sandbox(db: &impl ConnectionTrait) -> Result<(), DbErr> {
-    validate_inner(db, false, false, false, true)
+    validate_inner(db, false, false, false, false, true)
         .await
         .map_err(|error| {
             DbErr::Custom(format!("incompatible pre-sandbox server schema: {error:#}"))
@@ -218,6 +220,7 @@ async fn validate_inner(
     legacy: bool,
     pre_executions: bool,
     pre_provenance: bool,
+    pre_output: bool,
     pre_sandbox: bool,
 ) -> Result<()> {
     let backend = db.get_database_backend();
@@ -244,6 +247,9 @@ async fn validate_inner(
     }
     if pre_executions {
         expected.retain(|table| table.name != crate::db::migration::named_executions::TABLE);
+    }
+    if pre_output {
+        expected.retain(|table| table.name != crate::db::migration::execution_outputs::TABLE);
     }
     if pre_provenance {
         expected.retain(|table| table.name != crate::db::migration::reasoning_provenance::TABLE);

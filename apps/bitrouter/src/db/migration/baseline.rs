@@ -55,6 +55,7 @@ pub(super) async fn open(connection: SchemaManagerConnection<'_>) -> Result<(), 
             }
             super::named_executions::install(&tx).await?;
             super::reasoning_provenance::install(&tx).await?;
+            super::execution_outputs::install(&tx).await?;
             super::sandbox_containers::install_in(&tx).await?;
             super::capacity::upgrade(&tx)
                 .await
@@ -66,14 +67,24 @@ pub(super) async fn open(connection: SchemaManagerConnection<'_>) -> Result<(), 
                 crate::db::current_schema::validate_pre_executions(&tx).await?;
             }
             super::reasoning_provenance::install(&tx).await?;
+            super::execution_outputs::install(&tx).await?;
             super::sandbox_containers::install_in(&tx).await?;
             super::named_executions::upgrade(&tx).await?;
+            return validate(&tx).await;
+        }
+        if state == State::PreOutput {
+            if tx.get_database_backend() != DatabaseBackend::Sqlite {
+                crate::db::current_schema::validate_pre_output(&tx).await?;
+            }
+            super::sandbox_containers::install_in(&tx).await?;
+            super::execution_outputs::upgrade(&tx).await?;
             return validate(&tx).await;
         }
         if state == State::PreProvenance {
             if tx.get_database_backend() != DatabaseBackend::Sqlite {
                 crate::db::current_schema::validate_pre_provenance(&tx).await?;
             }
+            super::execution_outputs::install(&tx).await?;
             super::sandbox_containers::install_in(&tx).await?;
             super::reasoning_provenance::upgrade(&tx).await?;
             return validate(&tx).await;

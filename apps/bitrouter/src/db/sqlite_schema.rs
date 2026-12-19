@@ -9,45 +9,94 @@ fn sql(s: impl Into<String>) -> Statement {
     Statement::from_string(DatabaseBackend::Sqlite, s)
 }
 
+/// Which tables an older store format lacks, from the oldest step to the newest.
+#[derive(Clone, Copy)]
+pub(super) struct Format {
+    pub(super) legacy: bool,
+    pre_executions: bool,
+    pre_provenance: bool,
+    pre_output: bool,
+    pre_sandbox: bool,
+}
+
+impl Format {
+    const CURRENT: Self = Self {
+        legacy: false,
+        pre_executions: false,
+        pre_provenance: false,
+        pre_output: false,
+        pre_sandbox: false,
+    };
+    const PRE_SANDBOX: Self = Self {
+        pre_sandbox: true,
+        ..Self::CURRENT
+    };
+    const PRE_OUTPUT: Self = Self {
+        pre_output: true,
+        ..Self::PRE_SANDBOX
+    };
+    const PRE_PROVENANCE: Self = Self {
+        pre_provenance: true,
+        ..Self::PRE_OUTPUT
+    };
+    const PRE_EXECUTIONS: Self = Self {
+        pre_executions: true,
+        ..Self::PRE_PROVENANCE
+    };
+    const LEGACY: Self = Self {
+        legacy: true,
+        ..Self::PRE_EXECUTIONS
+    };
+
+    /// Whether this format lacks `table`, one of the tables added after legacy.
+    pub(super) fn lacks(self, table: &str) -> bool {
+        (self.pre_executions && table == super::migration::named_executions::TABLE)
+            || (self.pre_output && table == super::migration::execution_outputs::TABLE)
+            || (self.pre_provenance && table == super::migration::reasoning_provenance::TABLE)
+            || (self.pre_sandbox && table == super::migration::sandbox_containers::TABLE)
+    }
+}
+
 pub(super) async fn validate(db: &impl ConnectionTrait, serving: bool) -> Result<()> {
-    validate_selected(db, serving, None, false, false, false, false).await
+    validate_selected(db, serving, None, Format::CURRENT).await
 }
 
 pub(super) async fn validate_legacy(db: &impl ConnectionTrait, serving: bool) -> Result<()> {
-    validate_selected(db, serving, None, true, true, true, true).await
+    validate_selected(db, serving, None, Format::LEGACY).await
 }
 
 pub(super) async fn validate_pre_executions(
     db: &impl ConnectionTrait,
     serving: bool,
 ) -> Result<()> {
-    validate_selected(db, serving, None, false, true, true, true).await
+    validate_selected(db, serving, None, Format::PRE_EXECUTIONS).await
+}
+
+pub(super) async fn validate_pre_output(db: &impl ConnectionTrait, serving: bool) -> Result<()> {
+    validate_selected(db, serving, None, Format::PRE_OUTPUT).await
 }
 
 pub(super) async fn validate_pre_provenance(
     db: &impl ConnectionTrait,
     serving: bool,
 ) -> Result<()> {
-    validate_selected(db, serving, None, false, false, true, true).await
+    validate_selected(db, serving, None, Format::PRE_PROVENANCE).await
 }
 
 pub(super) async fn validate_pre_sandbox(db: &impl ConnectionTrait, serving: bool) -> Result<()> {
-    validate_selected(db, serving, None, false, false, false, true).await
+    validate_selected(db, serving, None, Format::PRE_SANDBOX).await
 }
 
 /// Validate the exact current objects used by an independent receipt/authority reader.
 pub(super) async fn validate_tables(db: &impl ConnectionTrait, tables: &[&str]) -> Result<()> {
-    validate_selected(db, false, Some(tables), false, false, false, false).await
+    validate_selected(db, false, Some(tables), Format::CURRENT).await
 }
 
 async fn validate_selected(
     db: &impl ConnectionTrait,
     serving: bool,
     selected: Option<&[&str]>,
-    legacy: bool,
-    pre_executions: bool,
-    pre_provenance: bool,
-    pre_sandbox: bool,
+    format: Format,
 ) -> Result<()> {
     ensure!(
         db.get_database_backend() == DatabaseBackend::Sqlite,
@@ -59,7 +108,7 @@ async fn validate_selected(
     // Preserve SQL token boundaries and quoted literals.
     let tokens = regex::Regex::new(r#""(?:[^"]|"")*"|'(?:[^']|'')*'|[a-zA-Z0-9_]+|[^\x09-\x0d ]"#)?;
     let mut expected = BTreeMap::new();
-    let statements = if legacy {
+    let statements = if format.legacy {
         super::current_schema::legacy_statements(DatabaseBackend::Sqlite)?
     } else {
         super::current_schema::statements(DatabaseBackend::Sqlite)?
@@ -75,12 +124,7 @@ async fn validate_selected(
             | ["CREATE", "INDEX", name, "ON", table, ..] => ("index", *name, *table),
             _ => anyhow::bail!("invalid compiled SQLite schema declaration"),
         };
-        if (pre_executions && table.trim_matches('"') == super::migration::named_executions::TABLE)
-            || (pre_provenance
-                && table.trim_matches('"') == super::migration::reasoning_provenance::TABLE)
-            || (pre_sandbox
-                && table.trim_matches('"') == super::migration::sandbox_containers::TABLE)
-        {
+        if format.lacks(table.trim_matches('"')) {
             continue;
         }
         if selected.is_some_and(|tables| !tables.contains(&table.trim_matches('"'))) {
@@ -200,15 +244,7 @@ async fn validate_selected(
         }
     }
     ensure!(expected.is_empty(), "incomplete migration catalog");
-    super::current_schema::validate_sqlite_metadata(
-        db,
-        selected,
-        legacy,
-        pre_executions,
-        pre_provenance,
-        pre_sandbox,
-    )
-    .await?;
+    super::current_schema::validate_sqlite_metadata(db, selected, format).await?;
     require_active_format(db).await
 }
 
