@@ -4182,6 +4182,29 @@
     },
     {
       "availability": {
+        "checked_at": "2026-12-19T01:07:56.346582523Z",
+        "scope": "public",
+        "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
+      },
+      "canonical_id": "bytedance/seedance-2.6",
+      "description": "Seedance 2.6 is a video generation model from ByteDance that creates 4 to 30 second clips at 720p, 1080p, or 4K with optional synchronized audio. It supports text prompts, first...",
+      "interfaces": [],
+      "model_types": [],
+      "name": "ByteDance: Seedance 2.6",
+      "provider_model_id": "bytedance/seedance-2.6",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/description": "catalog",
+          "/model_types": "catalog",
+          "/name": "catalog",
+          "/status": "catalog"
+        },
+        "owner": "catalog"
+      }
+    },
+    {
+      "availability": {
         "checked_at": "2026-11-14T05:57:19.269024984Z",
         "scope": "public",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
@@ -4264,6 +4287,29 @@
     },
     {
       "availability": {
+        "checked_at": "2026-12-19T01:07:56.346582523Z",
+        "scope": "public",
+        "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
+      },
+      "canonical_id": "celeris/celeris-1.1-decision",
+      "description": "Answers yes/no, multiple-choice and scoring questions about text with probabilities.\n\nLearn more in Celeris's docs: https://docs.celeris.ai/",
+      "interfaces": [],
+      "model_types": [],
+      "name": "Celeris: Celeris 1.1 Decision",
+      "provider_model_id": "celeris/celeris-1.1-decision",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/description": "catalog",
+          "/model_types": "catalog",
+          "/name": "catalog",
+          "/status": "catalog"
+        },
+        "owner": "catalog"
+      }
+    },
+    {
+      "availability": {
         "checked_at": "2026-11-14T05:57:19.269024984Z",
         "scope": "public",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
@@ -4297,6 +4343,29 @@
       "model_types": [],
       "name": "Cloudflare: Clef",
       "provider_model_id": "cloudflare/clef",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/description": "catalog",
+          "/model_types": "catalog",
+          "/name": "catalog",
+          "/status": "catalog"
+        },
+        "owner": "catalog"
+      }
+    },
+    {
+      "availability": {
+        "checked_at": "2026-12-12T11:47:37.765663127Z",
+        "scope": "public",
+        "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
+      },
+      "canonical_id": "cloudflare/clef-2",
+      "description": "Clef 2 is Cloudflare's multimodal decision model, served on Workers AI. It turns a state plus a schema of typed questions into decisions, returning a probability for every allowed option...",
+      "interfaces": [],
+      "model_types": [],
+      "name": "Cloudflare: Clef 2",
+      "provider_model_id": "cloudflare/clef-2",
       "status": "active",
       "sync": {
         "field_owners": {
@@ -6080,6 +6149,128 @@
     },
     {
       "availability": {
+        "checked_at": "2026-12-15T15:59:31.745161709Z",
+        "scope": "public",
+        "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
+      },
+      "canonical_id": "deepseek/deepseek-v4.1-flash-1214",
+      "description": "DeepSeek V4.1 Flash 1214 is DeepSeek’s December 14 update for coding agents and computer use. It can call tools in parallel, so an agent can gather results from independent tasks...",
+      "interfaces": [
+        {
+          "capabilities": [
+            "tools",
+            "reasoning",
+            "structured_outputs",
+            "logprobs"
+          ],
+          "input_modalities": [
+            "text",
+            "image"
+          ],
+          "limits": {
+            "context_window": 1048576
+          },
+          "operation": "generation",
+          "output_modalities": [
+            "text"
+          ],
+          "protocol": "chat_completions"
+        }
+      ],
+      "model_types": [
+        "language"
+      ],
+      "name": "DeepSeek: DeepSeek V4.1 Flash 1214",
+      "provider_model_id": "deepseek/deepseek-v4.1-flash-1214",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/description": "catalog",
+          "/model_types": "catalog",
+          "/name": "catalog",
+          "/status": "catalog"
+        },
+        "interface_owners": [
+          {
+            "field_owners": {
+              "/capabilities": "catalog",
+              "/input_modalities": "catalog",
+              "/limits": "catalog",
+              "/operation": "catalog",
+              "/output_modalities": "catalog",
+              "/protocol": "catalog"
+            },
+            "operation": "generation",
+            "protocol": "chat_completions",
+            "protocol_profile": "default"
+          }
+        ],
+        "owner": "catalog"
+      }
+    },
+    {
+      "availability": {
+        "checked_at": "2026-12-18T01:20:17.355252828Z",
+        "scope": "public",
+        "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
+      },
+      "canonical_id": "deepseek/deepseek-v4.1-flash-1214:tee",
+      "description": "DeepSeek V4.1 Flash 1214 is DeepSeek’s December 14 update for coding agents and computer use. It can call tools in parallel, so an agent can gather results from independent tasks...",
+      "interfaces": [
+        {
+          "capabilities": [
+            "tools",
+            "reasoning",
+            "structured_outputs",
+            "logprobs"
+          ],
+          "input_modalities": [
+            "text",
+            "image"
+          ],
+          "limits": {
+            "context_window": 1048576
+          },
+          "operation": "generation",
+          "output_modalities": [
+            "text"
+          ],
+          "protocol": "chat_completions"
+        }
+      ],
+      "model_types": [
+        "language"
+      ],
+      "name": "DeepSeek: DeepSeek V4.1 Flash 1214 (TEE)",
+      "provider_model_id": "deepseek/deepseek-v4.1-flash-1214:tee",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/description": "catalog",
+          "/model_types": "catalog",
+          "/name": "catalog",
+          "/status": "catalog"
+        },
+        "interface_owners": [
+          {
+            "field_owners": {
+              "/capabilities": "catalog",
+              "/input_modalities": "catalog",
+              "/limits": "catalog",
+              "/operation": "catalog",
+              "/output_modalities": "catalog",
+              "/protocol": "catalog"
+            },
+            "operation": "generation",
+            "protocol": "chat_completions",
+            "protocol_profile": "default"
+          }
+        ],
+        "owner": "catalog"
+      }
+    },
+    {
+      "availability": {
         "checked_at": "2026-11-14T05:57:19.269024984Z",
         "scope": "public",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
@@ -6617,6 +6808,29 @@
       "model_types": [],
       "name": "Fish Audio: S2.1 Pro Free (free)",
       "provider_model_id": "fish-audio/s2.1-pro-free:free",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/description": "catalog",
+          "/model_types": "catalog",
+          "/name": "catalog",
+          "/status": "catalog"
+        },
+        "owner": "catalog"
+      }
+    },
+    {
+      "availability": {
+        "checked_at": "2026-12-16T09:45:43.973148437Z",
+        "scope": "public",
+        "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
+      },
+      "canonical_id": "fish-audio/s3-pro",
+      "description": "S3 Pro is Fish Audio's flagship text-to-speech model for low-latency voice agents, with improved naturalness, accuracy and multilingual support over S2.1 Pro.",
+      "interfaces": [],
+      "model_types": [],
+      "name": "Fish Audio: S3 Pro",
+      "provider_model_id": "fish-audio/s3-pro",
       "status": "active",
       "sync": {
         "field_owners": {
@@ -8359,6 +8573,29 @@
     },
     {
       "availability": {
+        "checked_at": "2026-12-16T09:45:43.973148437Z",
+        "scope": "public",
+        "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
+      },
+      "canonical_id": "google/gemini-decision-2",
+      "description": "Gemini Decision 2 is Google's model for the Decisions API, succeeding Gemini Decision 1 with improved accuracy and lower latency across reasoning, tool routing, clustering, ranking, and long-context evaluation. It...",
+      "interfaces": [],
+      "model_types": [],
+      "name": "Google: Gemini Decision 2",
+      "provider_model_id": "google/gemini-decision-2",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/description": "catalog",
+          "/model_types": "catalog",
+          "/name": "catalog",
+          "/status": "catalog"
+        },
+        "owner": "catalog"
+      }
+    },
+    {
+      "availability": {
         "checked_at": "2026-11-14T05:57:19.269024984Z",
         "scope": "public",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
@@ -8423,6 +8660,69 @@
           "/name": "catalog",
           "/status": "catalog"
         },
+        "owner": "catalog"
+      }
+    },
+    {
+      "availability": {
+        "checked_at": "2026-12-19T01:07:56.346582523Z",
+        "scope": "public",
+        "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
+      },
+      "canonical_id": "google/gemini-helium",
+      "description": "Gemini Helium is Google’s successor to Gemini Hydrogen. It accepts text, images, audio, PDFs and video and generates text. It supports reasoning, function calling, JSON Schema outputs and Google Search.",
+      "interfaces": [
+        {
+          "capabilities": [
+            "tools",
+            "reasoning",
+            "structured_outputs"
+          ],
+          "input_modalities": [
+            "audio",
+            "file",
+            "image",
+            "text",
+            "video"
+          ],
+          "limits": {
+            "context_window": 1048576
+          },
+          "operation": "generation",
+          "output_modalities": [
+            "text"
+          ],
+          "protocol": "chat_completions"
+        }
+      ],
+      "model_types": [
+        "language"
+      ],
+      "name": "Google: Gemini Helium",
+      "provider_model_id": "google/gemini-helium",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/description": "catalog",
+          "/model_types": "catalog",
+          "/name": "catalog",
+          "/status": "catalog"
+        },
+        "interface_owners": [
+          {
+            "field_owners": {
+              "/capabilities": "catalog",
+              "/input_modalities": "catalog",
+              "/limits": "catalog",
+              "/operation": "catalog",
+              "/output_modalities": "catalog",
+              "/protocol": "catalog"
+            },
+            "operation": "generation",
+            "protocol": "chat_completions",
+            "protocol_profile": "default"
+          }
+        ],
         "owner": "catalog"
       }
     },
@@ -9061,7 +9361,7 @@
     },
     {
       "availability": {
-        "checked_at": "2026-12-09T06:33:48.897885837Z",
+        "checked_at": "2026-12-19T01:07:56.346582523Z",
         "scope": "public",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
       },
@@ -9081,7 +9381,7 @@
             "video"
           ],
           "limits": {
-            "context_window": 131072
+            "context_window": 262144
           },
           "operation": "generation",
           "output_modalities": [
@@ -9156,6 +9456,29 @@
       "model_types": [],
       "name": "Google: Lyria 3 Pro Preview",
       "provider_model_id": "google/lyria-3-pro-preview",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/description": "catalog",
+          "/model_types": "catalog",
+          "/name": "catalog",
+          "/status": "catalog"
+        },
+        "owner": "catalog"
+      }
+    },
+    {
+      "availability": {
+        "checked_at": "2026-12-16T09:45:43.973148437Z",
+        "scope": "public",
+        "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
+      },
+      "canonical_id": "google/lyria-4",
+      "description": "Full-length songs are priced at $0.10 per song. Lyria 4 is Google's music generation model, available through the Gemini API. Generate full-length songs (45 seconds to 5 minutes) in 48...",
+      "interfaces": [],
+      "model_types": [],
+      "name": "Google: Lyria 4",
+      "provider_model_id": "google/lyria-4",
       "status": "active",
       "sync": {
         "field_owners": {
@@ -9846,7 +10169,6 @@
         "scope": "public",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
       },
-      "canonical_id": "inclusionai/ling-3.0-flash-vl",
       "description": "Ling 3.0 Flash VL builds on Ling 3.0 Flash (124B total / 5.5B active MoE from InclusionAI), further strengthening its language capabilities while adding native visual perception and advanced visual...",
       "interfaces": [
         {
@@ -10081,7 +10403,7 @@
     },
     {
       "availability": {
-        "checked_at": "2026-12-10T10:16:40.277428986Z",
+        "checked_at": "2026-12-12T11:47:37.765663127Z",
         "scope": "public",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
       },
@@ -10092,15 +10414,14 @@
           "capabilities": [
             "tools",
             "reasoning",
-            "structured_outputs",
-            "logprobs"
+            "structured_outputs"
           ],
           "input_modalities": [
             "text",
             "image"
           ],
           "limits": {
-            "context_window": 1048576
+            "context_window": 262144
           },
           "operation": "generation",
           "output_modalities": [
@@ -10467,6 +10788,62 @@
     },
     {
       "availability": {
+        "checked_at": "2026-12-16T09:45:43.973148437Z",
+        "scope": "public",
+        "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
+      },
+      "canonical_id": "juice/juice-1",
+      "description": "Juice 1 is a design model from MagicPath. Given a prompt describing a page, and optionally up to four reference images such as screenshots or logos, it returns one complete...",
+      "interfaces": [
+        {
+          "capabilities": [],
+          "input_modalities": [
+            "text",
+            "image"
+          ],
+          "limits": {
+            "context_window": 32000
+          },
+          "operation": "generation",
+          "output_modalities": [
+            "text"
+          ],
+          "protocol": "chat_completions"
+        }
+      ],
+      "model_types": [
+        "language"
+      ],
+      "name": "MagicPath: Juice 1",
+      "provider_model_id": "juice/juice-1",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/description": "catalog",
+          "/model_types": "catalog",
+          "/name": "catalog",
+          "/status": "catalog"
+        },
+        "interface_owners": [
+          {
+            "field_owners": {
+              "/capabilities": "catalog",
+              "/input_modalities": "catalog",
+              "/limits": "catalog",
+              "/operation": "catalog",
+              "/output_modalities": "catalog",
+              "/protocol": "catalog"
+            },
+            "operation": "generation",
+            "protocol": "chat_completions",
+            "protocol_profile": "default"
+          }
+        ],
+        "owner": "catalog"
+      }
+    },
+    {
+      "availability": {
         "checked_at": "2026-11-14T05:57:19.269024984Z",
         "scope": "public",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
@@ -10685,6 +11062,52 @@
     },
     {
       "availability": {
+        "checked_at": "2026-12-17T02:08:58.361304956Z",
+        "scope": "public",
+        "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
+      },
+      "canonical_id": "langchain/raven-1:free",
+      "description": "raven-1 is LangChain's trajectory model. It takes an agent trajectory (the messages, tool calls, and tool results from an agent run) and returns scores and labels for it rather than...",
+      "interfaces": [],
+      "model_types": [],
+      "name": "LangChain: raven-1 (free)",
+      "provider_model_id": "langchain/raven-1:free",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/description": "catalog",
+          "/model_types": "catalog",
+          "/name": "catalog",
+          "/status": "catalog"
+        },
+        "owner": "catalog"
+      }
+    },
+    {
+      "availability": {
+        "checked_at": "2026-12-19T01:07:56.346582523Z",
+        "scope": "public",
+        "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
+      },
+      "canonical_id": "levanto/sage2",
+      "description": "Sage 2 makes decisions and extracts data from text. Decisions: yes/no, choice, score, tags and sort, each with a probability. Extraction: typed fields such as numbers, dates and durations. Reasoning...",
+      "interfaces": [],
+      "model_types": [],
+      "name": "Levanto: Sage2",
+      "provider_model_id": "levanto/sage2",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/description": "catalog",
+          "/model_types": "catalog",
+          "/name": "catalog",
+          "/status": "catalog"
+        },
+        "owner": "catalog"
+      }
+    },
+    {
+      "availability": {
         "checked_at": "2026-11-14T05:57:19.269024984Z",
         "scope": "public",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
@@ -10779,12 +11202,34 @@
         "scope": "public",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
       },
-      "canonical_id": "liquid/d1.2-ultra",
       "description": "d1.2-ultra is Liquid AI's most capable omnimodal decision model. Designed for complex classification, multimodal understanding, information extraction, and high-stakes automated decision-making.",
       "interfaces": [],
       "model_types": [],
       "name": "LiquidAI: d1.2-ultra",
       "provider_model_id": "liquid/d1.2-ultra",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/description": "catalog",
+          "/model_types": "catalog",
+          "/name": "catalog",
+          "/status": "catalog"
+        },
+        "owner": "catalog"
+      }
+    },
+    {
+      "availability": {
+        "checked_at": "2026-12-16T09:45:43.973148437Z",
+        "scope": "public",
+        "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
+      },
+      "canonical_id": "liquid/d1.3",
+      "description": "Liquid's fast, cost-efficient omnimodal decision model. Built for classification, routing, information extraction, object detection, and automated decision-making at scale.",
+      "interfaces": [],
+      "model_types": [],
+      "name": "LiquidAI: d1.3",
+      "provider_model_id": "liquid/d1.3",
       "status": "active",
       "sync": {
         "field_owners": {
@@ -11779,11 +12224,73 @@
     },
     {
       "availability": {
+        "checked_at": "2026-12-16T09:45:43.973148437Z",
+        "scope": "public",
+        "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
+      },
+      "canonical_id": "meta/muse-ember-1.1",
+      "description": "Muse Ember 1.1 is a lightweight execution model from Meta and the successor to [Muse Ember](/meta/muse-ember). It is suited for high-volume coding and agent work, such as coding subtasks, document...",
+      "interfaces": [
+        {
+          "capabilities": [
+            "tools",
+            "reasoning",
+            "structured_outputs"
+          ],
+          "input_modalities": [
+            "text",
+            "image",
+            "video",
+            "file",
+            "audio"
+          ],
+          "limits": {
+            "context_window": 1048576
+          },
+          "operation": "generation",
+          "output_modalities": [
+            "text"
+          ],
+          "protocol": "chat_completions"
+        }
+      ],
+      "model_types": [
+        "language"
+      ],
+      "name": "Meta: Muse Ember 1.1",
+      "provider_model_id": "meta/muse-ember-1.1",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/description": "catalog",
+          "/model_types": "catalog",
+          "/name": "catalog",
+          "/status": "catalog"
+        },
+        "interface_owners": [
+          {
+            "field_owners": {
+              "/capabilities": "catalog",
+              "/input_modalities": "catalog",
+              "/limits": "catalog",
+              "/operation": "catalog",
+              "/output_modalities": "catalog",
+              "/protocol": "catalog"
+            },
+            "operation": "generation",
+            "protocol": "chat_completions",
+            "protocol_profile": "default"
+          }
+        ],
+        "owner": "catalog"
+      }
+    },
+    {
+      "availability": {
         "checked_at": "2026-12-09T06:33:48.897885837Z",
         "scope": "public",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
       },
-      "canonical_id": "meta/muse-ember-1.1:free",
       "description": "Muse Ember 1.1 is a lightweight execution model from Meta and the successor to [Muse Ember](/meta/muse-ember). It is suited for high-volume coding and agent work, such as coding subtasks, document...",
       "interfaces": [
         {
@@ -11926,6 +12433,29 @@
     },
     {
       "availability": {
+        "checked_at": "2026-12-17T02:08:58.361304956Z",
+        "scope": "public",
+        "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
+      },
+      "canonical_id": "meta/muse-image-2",
+      "description": "Muse Image 2 is an image generation and editing model from Meta and the successor to Muse Image. It creates images from text prompts and edits existing images from plain-language...",
+      "interfaces": [],
+      "model_types": [],
+      "name": "Meta: Muse Image 2",
+      "provider_model_id": "meta/muse-image-2",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/description": "catalog",
+          "/model_types": "catalog",
+          "/name": "catalog",
+          "/status": "catalog"
+        },
+        "owner": "catalog"
+      }
+    },
+    {
+      "availability": {
         "checked_at": "2026-11-14T05:57:19.269024984Z",
         "scope": "public",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
@@ -12054,7 +12584,6 @@
         "scope": "public",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
       },
-      "canonical_id": "meta/muse-spark-1.2-contributor",
       "description": "Muse Spark 1.2 contributor tier is a reasoning model from Meta designed for developers who want to start building at an even lower cost. It’s meaningfully cheaper than Muse Spark...",
       "interfaces": [
         {
@@ -12178,7 +12707,6 @@
         "scope": "public",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
       },
-      "canonical_id": "meta/muse-spark-1.3-contributor",
       "description": "Muse Spark 1.3 Contributor is the cost-efficient contributor tier of Meta’s multimodal reasoning model for experimentation, learning, and early-stage agentic, multi-agent, and coding workflows. It is designed to track information...",
       "interfaces": [
         {
@@ -12295,6 +12823,29 @@
             "protocol_profile": "default"
           }
         ],
+        "owner": "catalog"
+      }
+    },
+    {
+      "availability": {
+        "checked_at": "2026-12-17T02:08:58.361304956Z",
+        "scope": "public",
+        "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
+      },
+      "canonical_id": "meta/muse-video-2",
+      "description": "Muse Video 2 is a video generation model from Meta that renders clips with synchronized audio. It is suited for short-form video, ads, and storyboards: it generates from text, reference...",
+      "interfaces": [],
+      "model_types": [],
+      "name": "Meta: Muse Video 2",
+      "provider_model_id": "meta/muse-video-2",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/description": "catalog",
+          "/model_types": "catalog",
+          "/name": "catalog",
+          "/status": "catalog"
+        },
         "owner": "catalog"
       }
     },
@@ -13559,7 +14110,7 @@
     },
     {
       "availability": {
-        "checked_at": "2026-12-03T21:26:31.829668685Z",
+        "checked_at": "2026-12-18T01:20:17.355252828Z",
         "scope": "public",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
       },
@@ -13569,7 +14120,9 @@
         {
           "capabilities": [
             "tools",
-            "reasoning"
+            "reasoning",
+            "structured_outputs",
+            "logprobs"
           ],
           "input_modalities": [
             "text",
@@ -13577,7 +14130,7 @@
             "video"
           ],
           "limits": {
-            "context_window": 1000000
+            "context_window": 1048576
           },
           "operation": "generation",
           "output_modalities": [
@@ -13954,6 +14507,128 @@
       ],
       "name": "Mistral: Ministral 3 8B 2512",
       "provider_model_id": "mistralai/ministral-8b-2512",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/description": "catalog",
+          "/model_types": "catalog",
+          "/name": "catalog",
+          "/status": "catalog"
+        },
+        "interface_owners": [
+          {
+            "field_owners": {
+              "/capabilities": "catalog",
+              "/input_modalities": "catalog",
+              "/limits": "catalog",
+              "/operation": "catalog",
+              "/output_modalities": "catalog",
+              "/protocol": "catalog"
+            },
+            "operation": "generation",
+            "protocol": "chat_completions",
+            "protocol_profile": "default"
+          }
+        ],
+        "owner": "catalog"
+      }
+    },
+    {
+      "availability": {
+        "checked_at": "2026-12-18T01:20:17.355252828Z",
+        "scope": "public",
+        "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
+      },
+      "canonical_id": "mistralai/mistral-5-flash",
+      "description": "Mistral 5 Flash aka NemoChonk is a frontier multimodal (text and image input) model from Mistral AI built for reasoning, coding, and agentic workloads. It offers a 1M-token context window...",
+      "interfaces": [
+        {
+          "capabilities": [
+            "tools",
+            "reasoning",
+            "structured_outputs",
+            "logprobs"
+          ],
+          "input_modalities": [
+            "text",
+            "image"
+          ],
+          "limits": {
+            "context_window": 1048576
+          },
+          "operation": "generation",
+          "output_modalities": [
+            "text"
+          ],
+          "protocol": "chat_completions"
+        }
+      ],
+      "model_types": [
+        "language"
+      ],
+      "name": "Mistral: Mistral 5 Flash",
+      "provider_model_id": "mistralai/mistral-5-flash",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/description": "catalog",
+          "/model_types": "catalog",
+          "/name": "catalog",
+          "/status": "catalog"
+        },
+        "interface_owners": [
+          {
+            "field_owners": {
+              "/capabilities": "catalog",
+              "/input_modalities": "catalog",
+              "/limits": "catalog",
+              "/operation": "catalog",
+              "/output_modalities": "catalog",
+              "/protocol": "catalog"
+            },
+            "operation": "generation",
+            "protocol": "chat_completions",
+            "protocol_profile": "default"
+          }
+        ],
+        "owner": "catalog"
+      }
+    },
+    {
+      "availability": {
+        "checked_at": "2026-12-18T01:20:17.355252828Z",
+        "scope": "public",
+        "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
+      },
+      "canonical_id": "mistralai/mistral-5-nano",
+      "description": "Mistral 5 Nano aka NemoChonk is a frontier multimodal (text and image input) model from Mistral AI built for reasoning, coding, and agentic workloads in latency-sensitive scenarios. It offers a...",
+      "interfaces": [
+        {
+          "capabilities": [
+            "tools",
+            "reasoning",
+            "structured_outputs",
+            "logprobs"
+          ],
+          "input_modalities": [
+            "text",
+            "image"
+          ],
+          "limits": {
+            "context_window": 1048576
+          },
+          "operation": "generation",
+          "output_modalities": [
+            "text"
+          ],
+          "protocol": "chat_completions"
+        }
+      ],
+      "model_types": [
+        "language"
+      ],
+      "name": "Mistral: Mistral 5 Nano",
+      "provider_model_id": "mistralai/mistral-5-nano",
       "status": "active",
       "sync": {
         "field_owners": {
@@ -16045,6 +16720,68 @@
     },
     {
       "availability": {
+        "checked_at": "2026-12-19T01:07:56.346582523Z",
+        "scope": "public",
+        "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
+      },
+      "canonical_id": "moonshotai/kimi-k3:tee",
+      "description": "Kimi K3 is a 2.8T parameter open-weight multimodal reasoning model from Moonshot AI. It is suited for complex coding, knowledge work, and long-horizon agentic workflows, and is particularly strong at...",
+      "interfaces": [
+        {
+          "capabilities": [
+            "tools",
+            "reasoning",
+            "structured_outputs",
+            "logprobs"
+          ],
+          "input_modalities": [
+            "text",
+            "image",
+            "video"
+          ],
+          "limits": {
+            "context_window": 1048576
+          },
+          "operation": "generation",
+          "output_modalities": [
+            "text"
+          ],
+          "protocol": "chat_completions"
+        }
+      ],
+      "model_types": [
+        "language"
+      ],
+      "name": "MoonshotAI: Kimi K3 (TEE)",
+      "provider_model_id": "moonshotai/kimi-k3:tee",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/description": "catalog",
+          "/model_types": "catalog",
+          "/name": "catalog",
+          "/status": "catalog"
+        },
+        "interface_owners": [
+          {
+            "field_owners": {
+              "/capabilities": "catalog",
+              "/input_modalities": "catalog",
+              "/limits": "catalog",
+              "/operation": "catalog",
+              "/output_modalities": "catalog",
+              "/protocol": "catalog"
+            },
+            "operation": "generation",
+            "protocol": "chat_completions",
+            "protocol_profile": "default"
+          }
+        ],
+        "owner": "catalog"
+      }
+    },
+    {
+      "availability": {
         "checked_at": "2026-11-14T05:57:19.269024984Z",
         "scope": "public",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
@@ -16156,6 +16893,29 @@
             "protocol_profile": "default"
           }
         ],
+        "owner": "catalog"
+      }
+    },
+    {
+      "availability": {
+        "checked_at": "2026-12-15T15:59:31.745161709Z",
+        "scope": "public",
+        "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
+      },
+      "canonical_id": "morph/prism",
+      "description": "Morph's AI text detection model. Answers one fixed noul question (whether the text was written by an AI model) and an optional choice question naming which of 11 providers wrote...",
+      "interfaces": [],
+      "model_types": [],
+      "name": "Morph: Prism",
+      "provider_model_id": "morph/prism",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/description": "catalog",
+          "/model_types": "catalog",
+          "/name": "catalog",
+          "/status": "catalog"
+        },
         "owner": "catalog"
       }
     },
@@ -16290,11 +17050,33 @@
     },
     {
       "availability": {
+        "checked_at": "2026-12-16T09:45:43.973148437Z",
+        "scope": "public",
+        "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
+      },
+      "canonical_id": "nace-ai/drex-max-v2",
+      "description": "Drex Max v2 is a 27B multimodal decision model from Nace.AI, built on Drex Max v1.2 and fine-tuned further for higher accuracy. It evaluates multiple questions against a shared input...",
+      "interfaces": [],
+      "model_types": [],
+      "name": "Nace.AI: Drex Max v2",
+      "provider_model_id": "nace-ai/drex-max-v2",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/description": "catalog",
+          "/model_types": "catalog",
+          "/name": "catalog",
+          "/status": "catalog"
+        },
+        "owner": "catalog"
+      }
+    },
+    {
+      "availability": {
         "checked_at": "2026-11-14T05:57:19.269024984Z",
         "scope": "public",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
       },
-      "canonical_id": "nace-ai/drex-v1.5",
       "description": "Drex v1.5 is a 9B decision model from Nace.AI. Given a state (text or JSON) and typed questions (yes/no, multiple choice, or ordinal score), it returns a calibrated probability for...",
       "interfaces": [],
       "model_types": [],
@@ -16317,7 +17099,6 @@
         "scope": "public",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
       },
-      "canonical_id": "nace-ai/drex-v2.0",
       "description": "Drex v2.0 is a 35B mixture-of-experts decision model (3B active) from Nace.AI, the larger successor to [Drex v1.5](https://openrouter.ai/nace-ai/drex-v1.5). Given a state (text or JSON) and typed questions (yes/no, multiple choice,...",
       "interfaces": [],
       "model_types": [],
@@ -16331,6 +17112,67 @@
           "/name": "catalog",
           "/status": "catalog"
         },
+        "owner": "catalog"
+      }
+    },
+    {
+      "availability": {
+        "checked_at": "2026-12-19T01:07:56.346582523Z",
+        "scope": "public",
+        "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
+      },
+      "canonical_id": "nex-agi/nex-ic",
+      "description": "Nex-IC is a multimodal agentic model from Nex-AGI, built on [DeepSeek-V4.1-Flash-1017](https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash-1017) for the semiconductor industry. Engineered to drive circuit simulators and EDA tools in long-horizon workflows, it supports analog circuit...",
+      "interfaces": [
+        {
+          "capabilities": [
+            "tools",
+            "reasoning",
+            "structured_outputs",
+            "logprobs"
+          ],
+          "input_modalities": [
+            "text",
+            "image"
+          ],
+          "limits": {
+            "context_window": 262144
+          },
+          "operation": "generation",
+          "output_modalities": [
+            "text"
+          ],
+          "protocol": "chat_completions"
+        }
+      ],
+      "model_types": [
+        "language"
+      ],
+      "name": "Nex AGI: Nex-IC",
+      "provider_model_id": "nex-agi/nex-ic",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/description": "catalog",
+          "/model_types": "catalog",
+          "/name": "catalog",
+          "/status": "catalog"
+        },
+        "interface_owners": [
+          {
+            "field_owners": {
+              "/capabilities": "catalog",
+              "/input_modalities": "catalog",
+              "/limits": "catalog",
+              "/operation": "catalog",
+              "/output_modalities": "catalog",
+              "/protocol": "catalog"
+            },
+            "operation": "generation",
+            "protocol": "chat_completions",
+            "protocol_profile": "default"
+          }
+        ],
         "owner": "catalog"
       }
     },
@@ -17184,6 +18026,75 @@
     },
     {
       "availability": {
+        "checked_at": "2026-12-16T09:45:43.973148437Z",
+        "scope": "public",
+        "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
+      },
+      "canonical_id": "nvidia/nemotron-3.5-decision-8b",
+      "description": "Nemotron 3.5 Decision 8B is an 8B-parameter decision model from NVIDIA. Instead of generating text, it reads content passed as `state` and returns typed, probabilistic answers to one or more...",
+      "interfaces": [],
+      "model_types": [],
+      "name": "NVIDIA: Nemotron 3.5 Decision 8B",
+      "provider_model_id": "nvidia/nemotron-3.5-decision-8b",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/description": "catalog",
+          "/model_types": "catalog",
+          "/name": "catalog",
+          "/status": "catalog"
+        },
+        "owner": "catalog"
+      }
+    },
+    {
+      "availability": {
+        "checked_at": "2026-12-16T09:45:43.973148437Z",
+        "scope": "public",
+        "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
+      },
+      "canonical_id": "nvidia/nemotron-3.5-decision-8b:free",
+      "description": "Nemotron 3.5 Decision 8B is an 8B-parameter decision model from NVIDIA. Instead of generating text, it reads content passed as `state` and returns typed, probabilistic answers to one or more...",
+      "interfaces": [],
+      "model_types": [],
+      "name": "NVIDIA: Nemotron 3.5 Decision 8B (free)",
+      "provider_model_id": "nvidia/nemotron-3.5-decision-8b:free",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/description": "catalog",
+          "/model_types": "catalog",
+          "/name": "catalog",
+          "/status": "catalog"
+        },
+        "owner": "catalog"
+      }
+    },
+    {
+      "availability": {
+        "checked_at": "2026-12-12T11:47:37.765663127Z",
+        "scope": "public",
+        "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
+      },
+      "canonical_id": "nvidia/nemotron-3.5-embed-1b",
+      "description": "Nemotron 3.5 Embed 1B is a multimodal embedding model from NVIDIA for multilingual retrieval over text and document page images (tables, charts, infographics). Queries are text and documents can be...",
+      "interfaces": [],
+      "model_types": [],
+      "name": "NVIDIA: Nemotron 3.5 Embed 1B",
+      "provider_model_id": "nvidia/nemotron-3.5-embed-1b",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/description": "catalog",
+          "/model_types": "catalog",
+          "/name": "catalog",
+          "/status": "catalog"
+        },
+        "owner": "catalog"
+      }
+    },
+    {
+      "availability": {
         "checked_at": "2026-11-14T05:57:19.269024984Z",
         "scope": "public",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
@@ -17230,7 +18141,7 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-17T04:24:33.223538646Z",
+        "checked_at": "2026-12-19T01:07:56.346582523Z",
         "scope": "public",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
       },
@@ -17248,7 +18159,7 @@
             "text"
           ],
           "limits": {
-            "context_window": 1048576
+            "context_window": 262144
           },
           "operation": "generation",
           "output_modalities": [
@@ -17343,6 +18254,29 @@
             "protocol_profile": "default"
           }
         ],
+        "owner": "catalog"
+      }
+    },
+    {
+      "availability": {
+        "checked_at": "2026-12-12T11:47:37.765663127Z",
+        "scope": "public",
+        "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
+      },
+      "canonical_id": "nvidia/nemotron-3.5-rerank-8b",
+      "description": "",
+      "interfaces": [],
+      "model_types": [],
+      "name": "NVIDIA: Nemotron 3.5 Rerank 8B",
+      "provider_model_id": "nvidia/nemotron-3.5-rerank-8b",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/description": "catalog",
+          "/model_types": "catalog",
+          "/name": "catalog",
+          "/status": "catalog"
+        },
         "owner": "catalog"
       }
     },
@@ -18425,7 +19359,6 @@
         "scope": "public",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
       },
-      "canonical_id": "openai/gpt-5-image",
       "description": "[GPT-5](https://openrouter.ai/openai/gpt-5) Image combines OpenAI's GPT-5 model with state-of-the-art image generation capabilities. It offers major improvements in reasoning, code quality, and user experience while incorporating GPT Image 1's superior instruction following,...",
       "interfaces": [],
       "model_types": [],
@@ -18592,7 +19525,6 @@
         "scope": "public",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
       },
-      "canonical_id": "openai/gpt-5-pro",
       "description": "GPT-5 Pro is OpenAI’s most advanced model, offering major improvements in reasoning, code quality, and user experience. It is optimized for complex tasks that require step-by-step reasoning, instruction following, and...",
       "interfaces": [
         {
@@ -21637,6 +22569,68 @@
     },
     {
       "availability": {
+        "checked_at": "2026-12-12T11:47:37.765663127Z",
+        "scope": "public",
+        "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
+      },
+      "canonical_id": "openai/gpt-6.3-astra",
+      "description": "GPT-6.3 Astra is the flagship model in the GPT-6.3 series from OpenAI, built for the hardest work. It is suited for agentic coding, frontend and physical engineering, and professional work,...",
+      "interfaces": [
+        {
+          "capabilities": [
+            "tools",
+            "reasoning",
+            "structured_outputs"
+          ],
+          "input_modalities": [
+            "file",
+            "image",
+            "text",
+            "audio"
+          ],
+          "limits": {
+            "context_window": 1050000
+          },
+          "operation": "generation",
+          "output_modalities": [
+            "text"
+          ],
+          "protocol": "chat_completions"
+        }
+      ],
+      "model_types": [
+        "language"
+      ],
+      "name": "OpenAI: GPT-6.3 Astra",
+      "provider_model_id": "openai/gpt-6.3-astra",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/description": "catalog",
+          "/model_types": "catalog",
+          "/name": "catalog",
+          "/status": "catalog"
+        },
+        "interface_owners": [
+          {
+            "field_owners": {
+              "/capabilities": "catalog",
+              "/input_modalities": "catalog",
+              "/limits": "catalog",
+              "/operation": "catalog",
+              "/output_modalities": "catalog",
+              "/protocol": "catalog"
+            },
+            "operation": "generation",
+            "protocol": "chat_completions",
+            "protocol_profile": "default"
+          }
+        ],
+        "owner": "catalog"
+      }
+    },
+    {
+      "availability": {
         "checked_at": "2026-11-14T05:57:19.269024984Z",
         "scope": "public",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
@@ -22145,7 +23139,6 @@
         "scope": "public",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
       },
-      "canonical_id": "openai/o3",
       "description": "o3 is a well-rounded and powerful model across domains. It sets a new standard for math, science, coding, and visual reasoning tasks. It also excels at technical writing and instruction-following....",
       "interfaces": [
         {
@@ -22206,7 +23199,6 @@
         "scope": "public",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
       },
-      "canonical_id": "openai/o3-pro",
       "description": "The o-series of models are trained with reinforcement learning to think before they answer and perform complex reasoning. The o3-pro model uses more compute to think harder and provide consistently...",
       "interfaces": [
         {
@@ -22401,12 +23393,12 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-14T05:57:19.269024984Z",
+        "checked_at": "2026-12-17T02:08:58.361304956Z",
         "scope": "public",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
       },
       "canonical_id": "openrouter/auto",
-      "description": "Auto is OpenRouter’s flagship model router, built for general-purpose usage. It adapts to each request, choosing cost-optimal models and adjusting reasoning effort. It balances task difficulty, benchmark results, live prices,...",
+      "description": "Auto is OpenRouter’s flagship model router, built for general-purpose usage. Each request bills at the routed model's rate (API pricing shows -1). It adapts to each request, choosing cost-optimal models...",
       "interfaces": [],
       "model_types": [],
       "name": "Auto Router",
@@ -22424,12 +23416,12 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-14T05:57:19.269024984Z",
+        "checked_at": "2026-12-17T02:08:58.361304956Z",
         "scope": "public",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
       },
       "canonical_id": "openrouter/auto-beta",
-      "description": "The experimental version of our Auto Router where we test new improvements. Use it to get the latest and greatest version of our general purpose auto router, but expect beta...",
+      "description": "The experimental version of our Auto Router where we test new improvements. Each request bills at the routed model's rate (API pricing shows -1). Use it to get the latest...",
       "interfaces": [],
       "model_types": [],
       "name": "Auto Router (Beta)",
@@ -22447,12 +23439,12 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-14T05:57:19.269024984Z",
+        "checked_at": "2026-12-17T02:08:58.361304956Z",
         "scope": "public",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
       },
       "canonical_id": "openrouter/auto-code",
-      "description": "Auto Code is OpenRouter’s router built specifically for coding agents and harnesses. It uses the same routing engine as the [Auto Router](https://openrouter.ai/openrouter/auto), with every request treated as part of an...",
+      "description": "Auto Code is OpenRouter’s router built specifically for coding agents and harnesses. Each request bills at the routed model's rate (API pricing shows -1). It uses the same routing engine...",
       "interfaces": [],
       "model_types": [],
       "name": "Auto Code",
@@ -22586,12 +23578,12 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-14T05:57:19.269024984Z",
+        "checked_at": "2026-12-17T02:08:58.361304956Z",
         "scope": "public",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
       },
       "canonical_id": "openrouter/fusion",
-      "description": "Fusion turns your prompt into a small multi-model deliberation. A panel of expert models (see below) analyzes your prompt in parallel with web search and web fetch enabled, then a...",
+      "description": "Fusion turns your prompt into a small multi-model deliberation. Each request bills at the rates of the models it calls (API pricing shows -1). A panel of expert models (see...",
       "interfaces": [
         {
           "capabilities": [],
@@ -22641,12 +23633,12 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-14T05:57:19.269024984Z",
+        "checked_at": "2026-12-17T02:08:58.361304956Z",
         "scope": "public",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
       },
       "canonical_id": "openrouter/pareto-code",
-      "description": "The Pareto Router maintains a tiered shortlist of strong coding models, ranked by [Artificial Analysis](https://artificialanalysis.ai/) coding percentiles. Set min_coding_score between 0 and 1 on the [pareto-router plugin](https://openrouter.ai/docs/guides/routing/routers/pareto-router#the-min_coding_score-parameter) to control how...",
+      "description": "The Pareto Router maintains a tiered shortlist of strong coding models, ranked by [Artificial Analysis](https://artificialanalysis.ai/) coding percentiles. Each request bills at the routed model's rate (API pricing shows -1). Set...",
       "interfaces": [
         {
           "capabilities": [
@@ -22962,6 +23954,29 @@
             "protocol_profile": "default"
           }
         ],
+        "owner": "catalog"
+      }
+    },
+    {
+      "availability": {
+        "checked_at": "2026-12-17T02:08:58.361304956Z",
+        "scope": "public",
+        "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
+      },
+      "canonical_id": "perplexity/guardian-1-decider",
+      "description": "Guardian 1 Decider is a decision model from Perplexity for cybersecurity. Instead of generating text, it reads content passed as `state` (text, JSON, or images) and returns typed, probabilistic answers...",
+      "interfaces": [],
+      "model_types": [],
+      "name": "Perplexity: Guardian 1 Decider",
+      "provider_model_id": "perplexity/guardian-1-decider",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/description": "catalog",
+          "/model_types": "catalog",
+          "/name": "catalog",
+          "/status": "catalog"
+        },
         "owner": "catalog"
       }
     },
@@ -27854,6 +28869,29 @@
     },
     {
       "availability": {
+        "checked_at": "2026-12-15T15:59:31.745161709Z",
+        "scope": "public",
+        "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
+      },
+      "canonical_id": "recraft/remove-background",
+      "description": "Recraft Remove Background is Recraft's image tool that removes the background from a photo or illustration and returns the subject on a transparent background. It takes one input image (PNG,...",
+      "interfaces": [],
+      "model_types": [],
+      "name": "Recraft: Remove Background",
+      "provider_model_id": "recraft/remove-background",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/description": "catalog",
+          "/model_types": "catalog",
+          "/name": "catalog",
+          "/status": "catalog"
+        },
+        "owner": "catalog"
+      }
+    },
+    {
+      "availability": {
         "checked_at": "2026-11-14T05:57:19.269024984Z",
         "scope": "public",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
@@ -28954,6 +29992,63 @@
     },
     {
       "availability": {
+        "checked_at": "2026-12-16T09:45:43.973148437Z",
+        "scope": "public",
+        "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
+      },
+      "canonical_id": "scaledown/toolcall-fast:free",
+      "description": "Toolcall-Fast is the same Constrained Decoding Model (CDM) as ScaleDown Toolcall, with input capped at 100k tokens so it responds with lower latency. It is constrained to the tools you...",
+      "interfaces": [
+        {
+          "capabilities": [
+            "tools"
+          ],
+          "input_modalities": [
+            "text"
+          ],
+          "limits": {
+            "context_window": 100000
+          },
+          "operation": "generation",
+          "output_modalities": [
+            "text"
+          ],
+          "protocol": "chat_completions"
+        }
+      ],
+      "model_types": [
+        "language"
+      ],
+      "name": "ScaleDown: Toolcall Fast (free)",
+      "provider_model_id": "scaledown/toolcall-fast:free",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/description": "catalog",
+          "/model_types": "catalog",
+          "/name": "catalog",
+          "/status": "catalog"
+        },
+        "interface_owners": [
+          {
+            "field_owners": {
+              "/capabilities": "catalog",
+              "/input_modalities": "catalog",
+              "/limits": "catalog",
+              "/operation": "catalog",
+              "/output_modalities": "catalog",
+              "/protocol": "catalog"
+            },
+            "operation": "generation",
+            "protocol": "chat_completions",
+            "protocol_profile": "default"
+          }
+        ],
+        "owner": "catalog"
+      }
+    },
+    {
+      "availability": {
         "checked_at": "2026-12-02T11:35:22.174441042Z",
         "scope": "public",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
@@ -29528,6 +30623,52 @@
     },
     {
       "availability": {
+        "checked_at": "2026-12-15T15:59:31.745161709Z",
+        "scope": "public",
+        "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
+      },
+      "canonical_id": "stepfun/stepaudio-3-asr-max",
+      "description": "StepAudio 3 ASR Max is a multilingual automatic speech recognition model from StepFun. It is suited for accurate transcription across Chinese, English, Japanese, Korean, French, and Spanish, including long-form audio...",
+      "interfaces": [],
+      "model_types": [],
+      "name": "StepFun: StepAudio 3 ASR Max",
+      "provider_model_id": "stepfun/stepaudio-3-asr-max",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/description": "catalog",
+          "/model_types": "catalog",
+          "/name": "catalog",
+          "/status": "catalog"
+        },
+        "owner": "catalog"
+      }
+    },
+    {
+      "availability": {
+        "checked_at": "2026-12-15T15:59:31.745161709Z",
+        "scope": "public",
+        "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
+      },
+      "canonical_id": "stepfun/stepaudio-3-tts",
+      "description": "StepAudio 3 TTS is a multilingual text-to-speech model from StepFun. It is suited for natural speech synthesis across English, Chinese, and Japanese, with seven preset voices, adjustable playback speed (0.5x...",
+      "interfaces": [],
+      "model_types": [],
+      "name": "StepFun: StepAudio 3 TTS",
+      "provider_model_id": "stepfun/stepaudio-3-tts",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/description": "catalog",
+          "/model_types": "catalog",
+          "/name": "catalog",
+          "/status": "catalog"
+        },
+        "owner": "catalog"
+      }
+    },
+    {
+      "availability": {
         "checked_at": "2026-11-14T05:57:19.269024984Z",
         "scope": "public",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
@@ -29827,7 +30968,6 @@
         "scope": "public",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
       },
-      "canonical_id": "tencent/hy3",
       "description": "Hy3 is a 295B-parameter Mixture-of-Experts model from Tencent (21B active, 192 experts with top-8 routing) built for reasoning, agentic workflows, and real-world production use. It supports a configurable reasoning effort:...",
       "interfaces": [
         {
@@ -30339,7 +31479,7 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-25T04:51:11.325116214Z",
+        "checked_at": "2026-12-17T02:08:58.361304956Z",
         "scope": "public",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
       },
@@ -30349,8 +31489,7 @@
         {
           "capabilities": [
             "tools",
-            "reasoning",
-            "logprobs"
+            "reasoning"
           ],
           "input_modalities": [
             "text",
@@ -30819,7 +31958,7 @@
     },
     {
       "availability": {
-        "checked_at": "2026-12-08T07:30:48.328526778Z",
+        "checked_at": "2026-12-15T15:59:31.745161709Z",
         "scope": "public",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
       },
@@ -30828,7 +31967,8 @@
       "interfaces": [
         {
           "capabilities": [
-            "reasoning"
+            "reasoning",
+            "structured_outputs"
           ],
           "input_modalities": [
             "text"
@@ -30932,6 +32072,29 @@
       "model_types": [],
       "name": "TypeSafe: Jev 1.14",
       "provider_model_id": "typesafe/jev-1.14",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/description": "catalog",
+          "/model_types": "catalog",
+          "/name": "catalog",
+          "/status": "catalog"
+        },
+        "owner": "catalog"
+      }
+    },
+    {
+      "availability": {
+        "checked_at": "2026-12-17T02:08:58.361304956Z",
+        "scope": "public",
+        "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
+      },
+      "canonical_id": "typesafe/jev-1.16",
+      "description": "Jev 1.16 is a System One decision model from TypeSafe. It answers multiple questions about the same input in parallel, returning probabilities, choices, scores, or bounding boxes. Applications can use...",
+      "interfaces": [],
+      "model_types": [],
+      "name": "TypeSafe: Jev 1.16",
+      "provider_model_id": "typesafe/jev-1.16",
       "status": "active",
       "sync": {
         "field_owners": {
@@ -32977,7 +34140,7 @@
     },
     {
       "availability": {
-        "checked_at": "2026-12-08T07:30:48.328526778Z",
+        "checked_at": "2026-12-15T15:59:31.745161709Z",
         "scope": "public",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
       },
@@ -32987,7 +34150,8 @@
         {
           "capabilities": [
             "tools",
-            "reasoning"
+            "reasoning",
+            "structured_outputs"
           ],
           "input_modalities": [
             "text",
@@ -34635,6 +35799,65 @@
     },
     {
       "availability": {
+        "checked_at": "2026-12-14T09:56:29.331359404Z",
+        "scope": "public",
+        "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
+      },
+      "canonical_id": "z-ai/glm-5.3:free",
+      "description": "GLM-5.3 is a large-scale reasoning model from Z.ai, built for complex software engineering and long-horizon agent tasks. It supports text input and output with a 1M-token context window, and improves...",
+      "interfaces": [
+        {
+          "capabilities": [
+            "tools",
+            "reasoning",
+            "structured_outputs"
+          ],
+          "input_modalities": [
+            "text"
+          ],
+          "limits": {
+            "context_window": 1048576
+          },
+          "operation": "generation",
+          "output_modalities": [
+            "text"
+          ],
+          "protocol": "chat_completions"
+        }
+      ],
+      "model_types": [
+        "language"
+      ],
+      "name": "Z.ai: GLM 5.3 (free)",
+      "provider_model_id": "z-ai/glm-5.3:free",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/description": "catalog",
+          "/model_types": "catalog",
+          "/name": "catalog",
+          "/status": "catalog"
+        },
+        "interface_owners": [
+          {
+            "field_owners": {
+              "/capabilities": "catalog",
+              "/input_modalities": "catalog",
+              "/limits": "catalog",
+              "/operation": "catalog",
+              "/output_modalities": "catalog",
+              "/protocol": "catalog"
+            },
+            "operation": "generation",
+            "protocol": "chat_completions",
+            "protocol_profile": "default"
+          }
+        ],
+        "owner": "catalog"
+      }
+    },
+    {
+      "availability": {
         "checked_at": "2026-12-02T11:35:22.174441042Z",
         "scope": "public",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
@@ -35306,6 +36529,29 @@
     },
     {
       "availability": {
+        "checked_at": "2026-12-16T09:45:43.973148437Z",
+        "scope": "public",
+        "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
+      },
+      "canonical_id": "~google/gemini-decision-latest",
+      "description": "This model always redirects to the latest model in the Gemini Decision family.",
+      "interfaces": [],
+      "model_types": [],
+      "name": "Google: Gemini Decision Latest",
+      "provider_model_id": "~google/gemini-decision-latest",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/description": "catalog",
+          "/model_types": "catalog",
+          "/name": "catalog",
+          "/status": "catalog"
+        },
+        "owner": "catalog"
+      }
+    },
+    {
+      "availability": {
         "checked_at": "2026-11-14T05:57:19.269024984Z",
         "scope": "public",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
@@ -35369,11 +36615,73 @@
     },
     {
       "availability": {
+        "checked_at": "2026-12-19T01:07:56.346582523Z",
+        "scope": "public",
+        "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
+      },
+      "canonical_id": "~google/gemini-helium-latest",
+      "description": "This model always redirects to the latest model in the Gemini Helium family.",
+      "interfaces": [
+        {
+          "capabilities": [
+            "tools",
+            "reasoning",
+            "structured_outputs"
+          ],
+          "input_modalities": [
+            "audio",
+            "file",
+            "image",
+            "text",
+            "video"
+          ],
+          "limits": {
+            "context_window": 1048576
+          },
+          "operation": "generation",
+          "output_modalities": [
+            "text"
+          ],
+          "protocol": "chat_completions"
+        }
+      ],
+      "model_types": [
+        "language"
+      ],
+      "name": "Google: Gemini Helium Latest",
+      "provider_model_id": "~google/gemini-helium-latest",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/description": "catalog",
+          "/model_types": "catalog",
+          "/name": "catalog",
+          "/status": "catalog"
+        },
+        "interface_owners": [
+          {
+            "field_owners": {
+              "/capabilities": "catalog",
+              "/input_modalities": "catalog",
+              "/limits": "catalog",
+              "/operation": "catalog",
+              "/output_modalities": "catalog",
+              "/protocol": "catalog"
+            },
+            "operation": "generation",
+            "protocol": "chat_completions",
+            "protocol_profile": "default"
+          }
+        ],
+        "owner": "catalog"
+      }
+    },
+    {
+      "availability": {
         "checked_at": "2026-12-01T10:34:15.471860369Z",
         "scope": "public",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
       },
-      "canonical_id": "~google/gemini-hydrogen-latest",
       "description": "This model always redirects to the latest model in the Gemini Hydrogen family.",
       "interfaces": [
         {
@@ -35666,6 +36974,68 @@
     },
     {
       "availability": {
+        "checked_at": "2026-12-19T01:07:56.346582523Z",
+        "scope": "public",
+        "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
+      },
+      "canonical_id": "~moonshotai/kimi-latest:tee",
+      "description": "This model always redirects to the latest model in the Kimi family.",
+      "interfaces": [
+        {
+          "capabilities": [
+            "tools",
+            "reasoning",
+            "structured_outputs",
+            "logprobs"
+          ],
+          "input_modalities": [
+            "text",
+            "image",
+            "video"
+          ],
+          "limits": {
+            "context_window": 1048576
+          },
+          "operation": "generation",
+          "output_modalities": [
+            "text"
+          ],
+          "protocol": "chat_completions"
+        }
+      ],
+      "model_types": [
+        "language"
+      ],
+      "name": "MoonshotAI: Kimi Latest (TEE)",
+      "provider_model_id": "~moonshotai/kimi-latest:tee",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/description": "catalog",
+          "/model_types": "catalog",
+          "/name": "catalog",
+          "/status": "catalog"
+        },
+        "interface_owners": [
+          {
+            "field_owners": {
+              "/capabilities": "catalog",
+              "/input_modalities": "catalog",
+              "/limits": "catalog",
+              "/operation": "catalog",
+              "/output_modalities": "catalog",
+              "/protocol": "catalog"
+            },
+            "operation": "generation",
+            "protocol": "chat_completions",
+            "protocol_profile": "default"
+          }
+        ],
+        "owner": "catalog"
+      }
+    },
+    {
+      "availability": {
         "checked_at": "2026-12-01T10:34:15.471860369Z",
         "scope": "public",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
@@ -35728,7 +37098,7 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-14T05:57:19.269024984Z",
+        "checked_at": "2026-12-12T11:47:37.765663127Z",
         "scope": "public",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
       },
@@ -35744,7 +37114,8 @@
           "input_modalities": [
             "file",
             "image",
-            "text"
+            "text",
+            "audio"
           ],
           "limits": {
             "context_window": 1050000
@@ -36028,6 +37399,29 @@
             "protocol_profile": "default"
           }
         ],
+        "owner": "catalog"
+      }
+    },
+    {
+      "availability": {
+        "checked_at": "2026-12-17T02:08:58.361304956Z",
+        "scope": "public",
+        "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
+      },
+      "canonical_id": "~perplexity/guardian-decider-latest",
+      "description": "This model always redirects to the latest model in the Guardian Decider family.",
+      "interfaces": [],
+      "model_types": [],
+      "name": "Perplexity: Guardian Decider Latest",
+      "provider_model_id": "~perplexity/guardian-decider-latest",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/description": "catalog",
+          "/model_types": "catalog",
+          "/name": "catalog",
+          "/status": "catalog"
+        },
         "owner": "catalog"
       }
     },
@@ -36483,6 +37877,65 @@
       ],
       "name": "Z.ai: GLM Latest",
       "provider_model_id": "~z-ai/glm-latest",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/description": "catalog",
+          "/model_types": "catalog",
+          "/name": "catalog",
+          "/status": "catalog"
+        },
+        "interface_owners": [
+          {
+            "field_owners": {
+              "/capabilities": "catalog",
+              "/input_modalities": "catalog",
+              "/limits": "catalog",
+              "/operation": "catalog",
+              "/output_modalities": "catalog",
+              "/protocol": "catalog"
+            },
+            "operation": "generation",
+            "protocol": "chat_completions",
+            "protocol_profile": "default"
+          }
+        ],
+        "owner": "catalog"
+      }
+    },
+    {
+      "availability": {
+        "checked_at": "2026-12-14T09:56:29.331359404Z",
+        "scope": "public",
+        "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
+      },
+      "canonical_id": "~z-ai/glm-latest:free",
+      "description": "This model always redirects to the latest GLM model from Z.ai.",
+      "interfaces": [
+        {
+          "capabilities": [
+            "tools",
+            "reasoning",
+            "structured_outputs"
+          ],
+          "input_modalities": [
+            "text"
+          ],
+          "limits": {
+            "context_window": 1048576
+          },
+          "operation": "generation",
+          "output_modalities": [
+            "text"
+          ],
+          "protocol": "chat_completions"
+        }
+      ],
+      "model_types": [
+        "language"
+      ],
+      "name": "Z.ai: GLM Latest (free)",
+      "provider_model_id": "~z-ai/glm-latest:free",
       "status": "active",
       "sync": {
         "field_owners": {

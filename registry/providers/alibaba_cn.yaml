@@ -321,6 +321,26 @@
     },
     {
       "availability": {
+        "checked_at": "2026-12-11T11:29:00.677348272Z",
+        "scope": "public",
+        "source_url": "https://models.dev/api.json?type=all"
+      },
+      "description": "Open-weight native multimodal MoE model with 124B total and 5.5B active parameters for coding, agent workflows, and document reasoning",
+      "interfaces": [],
+      "name": "Ling 3.2 Air",
+      "provider_model_id": "antdigital/ling-3.2-air",
+      "status": "staging",
+      "sync": {
+        "field_owners": {
+          "/description": "directory",
+          "/name": "directory",
+          "/status": "directory"
+        },
+        "owner": "directory"
+      }
+    },
+    {
+      "availability": {
         "checked_at": "2026-11-14T05:57:03.959409748Z",
         "scope": "public",
         "source_url": "https://models.dev/api.json?type=all"
@@ -471,6 +491,26 @@
     },
     {
       "availability": {
+        "checked_at": "2026-12-18T01:20:06.092623598Z",
+        "scope": "public",
+        "source_url": "https://models.dev/api.json?type=all"
+      },
+      "description": "December 14 update of DeepSeek V4.1 Flash with improved long-horizon agentic tasks, computer use, and project building",
+      "interfaces": [],
+      "name": "DeepSeek V4.1 Flash 1214",
+      "provider_model_id": "deepseek-v4.1-flash-1214",
+      "status": "staging",
+      "sync": {
+        "field_owners": {
+          "/description": "directory",
+          "/name": "directory",
+          "/status": "directory"
+        },
+        "owner": "directory"
+      }
+    },
+    {
+      "availability": {
         "checked_at": "2026-12-01T10:34:01.127376383Z",
         "scope": "public",
         "source_url": "https://models.dev/api.json?type=all"
@@ -580,6 +620,26 @@
           "/description": "directory",
           "/name": "directory"
         }
+      }
+    },
+    {
+      "availability": {
+        "checked_at": "2026-12-16T09:45:30.270056725Z",
+        "scope": "public",
+        "source_url": "https://models.dev/api.json?type=all"
+      },
+      "description": "Open flagship GLM for long-horizon coding agents and million-token context work",
+      "interfaces": [],
+      "name": "GLM-5.2 Fast Preview",
+      "provider_model_id": "glm-5.2-fast-preview",
+      "status": "staging",
+      "sync": {
+        "field_owners": {
+          "/description": "directory",
+          "/name": "directory",
+          "/status": "directory"
+        },
+        "owner": "directory"
       }
     },
     {
@@ -1067,11 +1127,11 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-14T05:57:03.959409748Z",
+        "checked_at": "2026-12-18T01:20:06.092623598Z",
         "scope": "public",
         "source_url": "https://models.dev/api.json?type=all"
       },
-      "description": "Qwen instruction model for multilingual chat, reasoning, and tool use",
+      "description": "Qwen role-playing model for character chat with consistent personas and empathetic dialogue",
       "interfaces": [],
       "name": "Qwen Plus Character",
       "provider_model_id": "qwen-plus-character",
@@ -2419,6 +2479,26 @@
       "interfaces": [],
       "name": "vanchin/deepseek-v4.1-flash",
       "provider_model_id": "vanchin/deepseek-v4.1-flash",
+      "status": "staging",
+      "sync": {
+        "field_owners": {
+          "/description": "directory",
+          "/name": "directory",
+          "/status": "directory"
+        },
+        "owner": "directory"
+      }
+    },
+    {
+      "availability": {
+        "checked_at": "2026-12-17T02:08:45.038736690Z",
+        "scope": "public",
+        "source_url": "https://models.dev/api.json?type=all"
+      },
+      "description": "December 14 update of DeepSeek V4.1 Flash with improved long-horizon agentic tasks, computer use, and project building",
+      "interfaces": [],
+      "name": "vanchin/deepseek-v4.1-flash-1214",
+      "provider_model_id": "vanchin/deepseek-v4.1-flash-1214",
       "status": "staging",
       "sync": {
         "field_owners": {

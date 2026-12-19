@@ -57,6 +57,22 @@
   "models": [
     {
       "availability": {
+        "checked_at": "2026-12-15T15:59:25.309296673Z",
+        "scope": "account",
+        "source_url": "https://api.minimax.io/v1/models"
+      },
+      "interfaces": [],
+      "provider_model_id": "DeepSeek-Flash",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/status": "catalog"
+        },
+        "owner": "catalog"
+      }
+    },
+    {
+      "availability": {
         "checked_at": "2026-11-14T05:57:13.530305655Z",
         "scope": "account",
         "source_url": "https://api.minimax.io/v1/models"
@@ -310,6 +326,22 @@
       },
       "interfaces": [],
       "provider_model_id": "MiniMax-M4",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/status": "catalog"
+        },
+        "owner": "catalog"
+      }
+    },
+    {
+      "availability": {
+        "checked_at": "2026-12-11T11:29:09.771503850Z",
+        "scope": "account",
+        "source_url": "https://api.minimax.io/v1/models"
+      },
+      "interfaces": [],
+      "provider_model_id": "MiniMax-M4-Highspeed",
       "status": "active",
       "sync": {
         "field_owners": {
