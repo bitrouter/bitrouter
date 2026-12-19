@@ -97,6 +97,26 @@
     },
     {
       "availability": {
+        "checked_at": "2026-12-16T09:45:44.839520207Z",
+        "scope": "public",
+        "source_url": "https://inference.phala.com/v1/models"
+      },
+      "description": "DeepSeek V4.1 Flash 1214, served with SGLang in a TDX enclave with NVIDIA confidential computing. Supports image input, reasoning, tool calling and a 1M-token context.",
+      "interfaces": [],
+      "name": "DeepSeek: DeepSeek Flash Latest",
+      "provider_model_id": "deepseek/deepseek-flash-latest",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/description": "catalog",
+          "/name": "catalog",
+          "/status": "catalog"
+        },
+        "owner": "catalog"
+      }
+    },
+    {
+      "availability": {
         "checked_at": "2026-11-14T05:57:20.310111018Z",
         "scope": "public",
         "source_url": "https://inference.phala.com/v1/models"
@@ -145,6 +165,26 @@
       "interfaces": [],
       "name": "DeepSeek: DeepSeek V4.1 Flash 1017",
       "provider_model_id": "deepseek/deepseek-v4.1-flash-1017",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/description": "catalog",
+          "/name": "catalog",
+          "/status": "catalog"
+        },
+        "owner": "catalog"
+      }
+    },
+    {
+      "availability": {
+        "checked_at": "2026-12-16T09:45:44.839520207Z",
+        "scope": "public",
+        "source_url": "https://inference.phala.com/v1/models"
+      },
+      "description": "DeepSeek V4.1 Flash 1214, served with SGLang in a TDX enclave with NVIDIA confidential computing. Supports image input, reasoning, tool calling and a 1M-token context.",
+      "interfaces": [],
+      "name": "DeepSeek: DeepSeek V4.1 Flash 1214",
+      "provider_model_id": "deepseek/deepseek-v4.1-flash-1214",
       "status": "active",
       "sync": {
         "field_owners": {
@@ -313,6 +353,26 @@
     },
     {
       "availability": {
+        "checked_at": "2026-12-16T09:45:44.839520207Z",
+        "scope": "public",
+        "source_url": "https://inference.phala.com/v1/models"
+      },
+      "description": "Kimi K3.1 Pro is Moonshot AI's flagship open-weight multimodal reasoning model and a post-trained successor to Kimi K3, with a 1M-token context window. It is built for long-horizon coding, 3D creation, financial research, and end-to-end agentic knowledge work, with native image and video understanding.",
+      "interfaces": [],
+      "name": "MoonshotAI: Kimi Pro Latest",
+      "provider_model_id": "moonshotai/kimi-pro-latest",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/description": "catalog",
+          "/name": "catalog",
+          "/status": "catalog"
+        },
+        "owner": "catalog"
+      }
+    },
+    {
+      "availability": {
         "checked_at": "2026-11-14T05:57:20.310111018Z",
         "scope": "public",
         "source_url": "https://inference.phala.com/v1/models"
@@ -373,6 +433,26 @@
     },
     {
       "availability": {
+        "checked_at": "2026-12-16T09:45:44.839520207Z",
+        "scope": "public",
+        "source_url": "https://inference.phala.com/v1/models"
+      },
+      "description": "DeepSeek V4.1 Flash 1214, served with SGLang in a TDX enclave with NVIDIA confidential computing. Supports image input, reasoning, tool calling and a 1M-token context. The 1017 Uncensored LoRA is served unmerged on the 1214 base.",
+      "interfaces": [],
+      "name": "Phala: DeepSeek Flash Uncensored Latest",
+      "provider_model_id": "phala/deepseek-flash-uncensored-latest",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/description": "catalog",
+          "/name": "catalog",
+          "/status": "catalog"
+        },
+        "owner": "catalog"
+      }
+    },
+    {
+      "availability": {
         "checked_at": "2026-11-18T03:32:22.808671098Z",
         "scope": "public",
         "source_url": "https://inference.phala.com/v1/models"
@@ -381,6 +461,26 @@
       "interfaces": [],
       "name": "Phala: DeepSeek V4.1 Flash 1017 Uncensored",
       "provider_model_id": "phala/deepseek-v4.1-flash-1017-uncensored",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/description": "catalog",
+          "/name": "catalog",
+          "/status": "catalog"
+        },
+        "owner": "catalog"
+      }
+    },
+    {
+      "availability": {
+        "checked_at": "2026-12-16T09:45:44.839520207Z",
+        "scope": "public",
+        "source_url": "https://inference.phala.com/v1/models"
+      },
+      "description": "DeepSeek V4.1 Flash 1214, served with SGLang in a TDX enclave with NVIDIA confidential computing. Supports image input, reasoning, tool calling and a 1M-token context. The 1017 Uncensored LoRA is served unmerged on the 1214 base.",
+      "interfaces": [],
+      "name": "Phala: DeepSeek V4.1 Flash 1214 Uncensored",
+      "provider_model_id": "phala/deepseek-v4.1-flash-1214-uncensored",
       "status": "active",
       "sync": {
         "field_owners": {
@@ -421,6 +521,46 @@
       "interfaces": [],
       "name": "Phala: GLM 5.3 Uncensored",
       "provider_model_id": "phala/glm-5.3-uncensored",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/description": "catalog",
+          "/name": "catalog",
+          "/status": "catalog"
+        },
+        "owner": "catalog"
+      }
+    },
+    {
+      "availability": {
+        "checked_at": "2026-12-16T09:45:44.839520207Z",
+        "scope": "public",
+        "source_url": "https://inference.phala.com/v1/models"
+      },
+      "description": "Uncensored GLM 5.3: a LoRA adapter on NVIDIA's NVFP4 weights that refuses far less while keeping tool calling and the 1M-token context. Runs in a TEE. Text only; reasoning is always on.",
+      "interfaces": [],
+      "name": "Phala: GLM Uncensored Latest",
+      "provider_model_id": "phala/glm-uncensored-latest",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/description": "catalog",
+          "/name": "catalog",
+          "/status": "catalog"
+        },
+        "owner": "catalog"
+      }
+    },
+    {
+      "availability": {
+        "checked_at": "2026-12-19T01:07:57.498690720Z",
+        "scope": "public",
+        "source_url": "https://inference.phala.com/v1/models"
+      },
+      "description": "Uncensored variant of Kimi K3.1 Pro, built as a lightweight LoRA adapter served unmerged on the official weights. Refuses far less while keeping the base model's capabilities, tool calling, image and video input and 1M-token context. Served with SGLang in a TDX-attested enclave with NVIDIA confidential computing.",
+      "interfaces": [],
+      "name": "Phala: Kimi K3.1 Pro Uncensored",
+      "provider_model_id": "phala/kimi-k3.1-pro-uncensored",
       "status": "active",
       "sync": {
         "field_owners": {
@@ -775,6 +915,26 @@
       "interfaces": [],
       "name": "Z.ai: GLM 5.3 Flash",
       "provider_model_id": "z-ai/glm-5.3-flash",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/description": "catalog",
+          "/name": "catalog",
+          "/status": "catalog"
+        },
+        "owner": "catalog"
+      }
+    },
+    {
+      "availability": {
+        "checked_at": "2026-12-16T09:45:44.839520207Z",
+        "scope": "public",
+        "source_url": "https://inference.phala.com/v1/models"
+      },
+      "description": "GLM-5.3-Flash is Z.ai's natively multimodal 320B MoE model with 18B active parameters, designed for efficient coding, long-horizon agent tasks, visual understanding, and long-context inference. Served as a TEE deployment via Phala.",
+      "interfaces": [],
+      "name": "Z.ai: GLM Flash Latest",
+      "provider_model_id": "z-ai/glm-flash-latest",
       "status": "active",
       "sync": {
         "field_owners": {

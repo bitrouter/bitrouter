@@ -890,6 +890,26 @@
     },
     {
       "availability": {
+        "checked_at": "2026-12-16T09:45:35.381600160Z",
+        "scope": "public",
+        "source_url": "https://models.dev/api.json?type=all"
+      },
+      "description": "Official DeepSeek V4 Flash release with enhanced agentic capabilities and integrated DSpark speculative decoding",
+      "interfaces": [],
+      "name": "DeepSeek-V4-Flash-0731",
+      "provider_model_id": "deepseek-v4-flash-0731",
+      "status": "staging",
+      "sync": {
+        "field_owners": {
+          "/description": "directory",
+          "/name": "directory",
+          "/status": "directory"
+        },
+        "owner": "directory"
+      }
+    },
+    {
+      "availability": {
         "checked_at": "2026-11-14T05:57:09.926609639Z",
         "scope": "public",
         "source_url": "https://models.dev/api.json?type=all"
@@ -951,6 +971,26 @@
           "/description": "directory",
           "/name": "directory"
         }
+      }
+    },
+    {
+      "availability": {
+        "checked_at": "2026-12-16T09:45:35.381600160Z",
+        "scope": "public",
+        "source_url": "https://models.dev/api.json?type=all"
+      },
+      "description": "October 17 update of DeepSeek V4.1 Flash with improved reasoning, coding, agentic tasks, and visual understanding",
+      "interfaces": [],
+      "name": "DeepSeek-V4.1-Flash-1017",
+      "provider_model_id": "deepseek-v4.1-flash-1017",
+      "status": "staging",
+      "sync": {
+        "field_owners": {
+          "/description": "directory",
+          "/name": "directory",
+          "/status": "directory"
+        },
+        "owner": "directory"
       }
     },
     {
@@ -1863,6 +1903,26 @@
     },
     {
       "availability": {
+        "checked_at": "2026-12-17T02:08:50.316061219Z",
+        "scope": "public",
+        "source_url": "https://models.dev/api.json?type=all"
+      },
+      "description": "OpenAI's flagship reasoning model for complex coding, visual design, research and professional work.",
+      "interfaces": [],
+      "name": "GPT-6.3 Astra",
+      "provider_model_id": "gpt-6.3-astra",
+      "status": "staging",
+      "sync": {
+        "field_owners": {
+          "/description": "directory",
+          "/name": "directory",
+          "/status": "directory"
+        },
+        "owner": "directory"
+      }
+    },
+    {
+      "availability": {
         "checked_at": "2026-11-14T05:57:09.926609639Z",
         "scope": "public",
         "source_url": "https://models.dev/api.json?type=all"
@@ -2091,6 +2151,26 @@
       "interfaces": [],
       "name": "Grok 4.20 (Reasoning)",
       "provider_model_id": "grok-4-20-reasoning",
+      "status": "staging",
+      "sync": {
+        "field_owners": {
+          "/description": "directory",
+          "/name": "directory",
+          "/status": "directory"
+        },
+        "owner": "directory"
+      }
+    },
+    {
+      "availability": {
+        "checked_at": "2026-12-19T01:07:46.956559100Z",
+        "scope": "public",
+        "source_url": "https://models.dev/api.json?type=all"
+      },
+      "description": "xAI's Grok for chat, coding, agentic tools, and lower hallucination risk",
+      "interfaces": [],
+      "name": "Grok 4.3",
+      "provider_model_id": "grok-4.3",
       "status": "staging",
       "sync": {
         "field_owners": {
@@ -2365,6 +2445,46 @@
     },
     {
       "availability": {
+        "checked_at": "2026-12-16T09:45:35.381600160Z",
+        "scope": "public",
+        "source_url": "https://models.dev/api.json?type=all"
+      },
+      "description": "Mistral's largest general model for enterprise agents, coding, and multilingual reasoning",
+      "interfaces": [],
+      "name": "Mistral Large 3",
+      "provider_model_id": "mistral-large-3",
+      "status": "staging",
+      "sync": {
+        "field_owners": {
+          "/description": "directory",
+          "/name": "directory",
+          "/status": "directory"
+        },
+        "owner": "directory"
+      }
+    },
+    {
+      "availability": {
+        "checked_at": "2026-12-16T09:45:35.381600160Z",
+        "scope": "public",
+        "source_url": "https://models.dev/api.json?type=all"
+      },
+      "description": "Mistral's 1T-parameter multimodal MoE for reasoning, coding, and agentic work",
+      "interfaces": [],
+      "name": "Mistral Large 4 (latest)",
+      "provider_model_id": "mistral-large-4-latest",
+      "status": "staging",
+      "sync": {
+        "field_owners": {
+          "/description": "directory",
+          "/name": "directory",
+          "/status": "directory"
+        },
+        "owner": "directory"
+      }
+    },
+    {
+      "availability": {
         "checked_at": "2026-11-14T05:57:09.926609639Z",
         "scope": "public",
         "source_url": "https://models.dev/api.json?type=all"
@@ -2373,6 +2493,26 @@
       "interfaces": [],
       "name": "Mistral Medium 3",
       "provider_model_id": "mistral-medium-2505",
+      "status": "staging",
+      "sync": {
+        "field_owners": {
+          "/description": "directory",
+          "/name": "directory",
+          "/status": "directory"
+        },
+        "owner": "directory"
+      }
+    },
+    {
+      "availability": {
+        "checked_at": "2026-12-16T09:45:35.381600160Z",
+        "scope": "public",
+        "source_url": "https://models.dev/api.json?type=all"
+      },
+      "description": "Mistral model for multilingual chat, reasoning, and tool-assisted workflows",
+      "interfaces": [],
+      "name": "Mistral Medium 3.5",
+      "provider_model_id": "mistral-medium-3-5",
       "status": "staging",
       "sync": {
         "field_owners": {

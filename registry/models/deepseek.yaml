@@ -1,5 +1,10 @@
 [
   {
+    "curation": {
+      "checked_at": "2026-10-22T17:30:00Z",
+      "reason": "Migrated reviewed recommendation; current identity and active offer verified",
+      "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
+    },
     "id": "deepseek/deepseek-v4.1-flash",
     "input_modalities": [
       "image",
@@ -11,14 +16,14 @@
     "output_modalities": [
       "text"
     ],
-    "release_date": "2026-09-10",
-    "curation": {
-      "reason": "Migrated reviewed recommendation; current identity and active offer verified",
-      "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
-      "checked_at": "2026-10-22T17:30:00Z"
-    }
+    "release_date": "2026-09-10"
   },
   {
+    "curation": {
+      "checked_at": "2026-10-22T17:30:00Z",
+      "reason": "Migrated reviewed recommendation; current identity and active offer verified",
+      "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
+    },
     "id": "deepseek/deepseek-v4.1-flash-1017",
     "input_modalities": [
       "image",
@@ -30,11 +35,24 @@
     "output_modalities": [
       "text"
     ],
-    "release_date": "2026-10-17",
+    "release_date": "2026-10-17"
+  },
+  {
+    "context_window": 1048576,
     "curation": {
-      "reason": "Migrated reviewed recommendation; current identity and active offer verified",
-      "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
-      "checked_at": "2026-10-22T17:30:00Z"
-    }
+      "checked_at": "2026-12-15T15:59:48.641141743Z",
+      "reason": "Eligible release in approved family retention window",
+      "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
+    },
+    "description": "DeepSeek V4.1 Flash 1214 is DeepSeek’s December 14 update for coding agents and computer use. It can call tools in parallel, so an agent can gather results from independent tasks...",
+    "id": "deepseek/deepseek-v4.1-flash-1214",
+    "input_modalities": [
+      "text",
+      "image"
+    ],
+    "name": "DeepSeek: DeepSeek V4.1 Flash 1214",
+    "output_modalities": [
+      "text"
+    ]
   }
 ]

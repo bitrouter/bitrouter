@@ -434,6 +434,26 @@
     },
     {
       "availability": {
+        "checked_at": "2026-12-15T15:59:29.406834448Z",
+        "scope": "public",
+        "source_url": "https://api.novita.ai/openai/models"
+      },
+      "description": "DeepSeek-V4.1-Flash-1214 is the latest lightweight, cost-effective update to the DeepSeek V4.1 Flash family, jointly trained on NVIDIA GPUs and Huawei Ascend 950DT and open-sourced on HuggingFace, with upgraded Agent capabilities while keeping the same API interface and peak/off-peak pricing; it inherits the Flash role of fast, affordable large-scale text and Agent inference.",
+      "interfaces": [],
+      "name": "DeepSeek V4.1 Flash 1214",
+      "provider_model_id": "deepseek/deepseek-v4.1-flash-1214",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/description": "catalog",
+          "/name": "catalog",
+          "/status": "catalog"
+        },
+        "owner": "catalog"
+      }
+    },
+    {
+      "availability": {
         "checked_at": "2026-11-14T05:57:17.285377385Z",
         "scope": "public",
         "source_url": "https://api.novita.ai/openai/models"
@@ -2332,6 +2352,26 @@
       "interfaces": [],
       "name": "zai-org/glm-5.3-p",
       "provider_model_id": "zai-org/glm-5.3-p",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/description": "catalog",
+          "/name": "catalog",
+          "/status": "catalog"
+        },
+        "owner": "catalog"
+      }
+    },
+    {
+      "availability": {
+        "checked_at": "2026-12-16T09:45:41.868934953Z",
+        "scope": "public",
+        "source_url": "https://api.novita.ai/openai/models"
+      },
+      "description": "GLM-5.4 is Zhipu AI's first flagship model to adopt the Loop Transformer architecture, with newly added visual understanding capabilities, and its programming support has been extended to video production, game development, 3D modeling and mechanical design.",
+      "interfaces": [],
+      "name": "GLM 5.4",
+      "provider_model_id": "zai-org/glm-5.4",
       "status": "active",
       "sync": {
         "field_owners": {

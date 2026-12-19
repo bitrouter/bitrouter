@@ -962,11 +962,11 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-14T05:57:22.713933991Z",
+        "checked_at": "2026-12-11T11:29:17.190450616Z",
         "scope": "public",
         "source_url": "https://models.dev/api.json?type=all"
       },
-      "description": "StepFun flash model for efficient multimodal reasoning, coding, and tool use",
+      "description": "StepFun flash lane for quick reasoning and coding assistance",
       "interfaces": [],
       "name": "stepfun-ai/Step-3.5-Flash",
       "provider_model_id": "stepfun-ai/Step-3.5-Flash",

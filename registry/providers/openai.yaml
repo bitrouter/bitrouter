@@ -997,6 +997,26 @@
       }
     },
     {
+      "availability": {
+        "checked_at": "2026-12-13T09:31:26.410833797Z",
+        "scope": "public",
+        "source_url": "https://models.dev/api.json?type=all"
+      },
+      "description": "GPT-6 Luna paired with a harness tailored to clinical questions; its web search uses a dedicated index of medical sources.",
+      "interfaces": [],
+      "name": "GPT-6 Luna Healthcare",
+      "provider_model_id": "gpt-6-luna-healthcare",
+      "status": "staging",
+      "sync": {
+        "field_owners": {
+          "/description": "directory",
+          "/name": "directory",
+          "/status": "directory"
+        },
+        "owner": "directory"
+      }
+    },
+    {
       "canonical_id": "openai/gpt-6-sol",
       "description": "OpenAI model for complex coding and agentic workflows",
       "interfaces": [
@@ -1206,6 +1226,26 @@
     },
     {
       "availability": {
+        "checked_at": "2026-12-13T09:31:26.410833797Z",
+        "scope": "public",
+        "source_url": "https://models.dev/api.json?type=all"
+      },
+      "description": "GPT-6.1 Terra paired with a harness tailored to clinical questions; its web search uses a dedicated index of medical sources.",
+      "interfaces": [],
+      "name": "GPT-6.1 Terra Healthcare",
+      "provider_model_id": "gpt-6.1-terra-healthcare",
+      "status": "staging",
+      "sync": {
+        "field_owners": {
+          "/description": "directory",
+          "/name": "directory",
+          "/status": "directory"
+        },
+        "owner": "directory"
+      }
+    },
+    {
+      "availability": {
         "checked_at": "2026-11-18T03:32:20.646526642Z",
         "scope": "public",
         "source_url": "https://models.dev/api.json?type=all"
@@ -1274,6 +1314,46 @@
       "interfaces": [],
       "name": "GPT-6.2 Sol Healthcare",
       "provider_model_id": "gpt-6.2-sol-healthcare",
+      "status": "staging",
+      "sync": {
+        "field_owners": {
+          "/description": "directory",
+          "/name": "directory",
+          "/status": "directory"
+        },
+        "owner": "directory"
+      }
+    },
+    {
+      "availability": {
+        "checked_at": "2026-12-12T11:47:37.114387874Z",
+        "scope": "public",
+        "source_url": "https://models.dev/api.json?type=all"
+      },
+      "description": "OpenAI's flagship reasoning model for complex coding, visual design, research and professional work, with native audio understanding.",
+      "interfaces": [],
+      "name": "GPT-6.3 Astra",
+      "provider_model_id": "gpt-6.3-astra",
+      "status": "staging",
+      "sync": {
+        "field_owners": {
+          "/description": "directory",
+          "/name": "directory",
+          "/status": "directory"
+        },
+        "owner": "directory"
+      }
+    },
+    {
+      "availability": {
+        "checked_at": "2026-12-13T09:31:26.410833797Z",
+        "scope": "public",
+        "source_url": "https://models.dev/api.json?type=all"
+      },
+      "description": "GPT-6.3 Astra paired with a harness tailored to clinical questions; its web search uses a dedicated index of medical sources.",
+      "interfaces": [],
+      "name": "GPT-6.3 Astra Healthcare",
+      "provider_model_id": "gpt-6.3-astra-healthcare",
       "status": "staging",
       "sync": {
         "field_owners": {

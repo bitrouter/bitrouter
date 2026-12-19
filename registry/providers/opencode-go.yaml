@@ -136,14 +136,14 @@
     },
     {
       "canonical_id": "deepseek/deepseek-v4.1-flash",
-      "description": "October 17 update of DeepSeek V4.1 Flash with improved reasoning, coding, agentic tasks, and visual understanding",
+      "description": "December 14 update of DeepSeek V4.1 Flash with improved long-horizon agentic tasks, computer use, and project building",
       "interfaces": [
         {
           "operation": "generation",
           "protocol": "chat_completions"
         }
       ],
-      "name": "DeepSeek V4.1 Flash 1017",
+      "name": "DeepSeek V4.1 Flash 1214",
       "provider_model_id": "deepseek-v4.1-flash",
       "status": "active",
       "sync": {
@@ -151,6 +151,26 @@
           "/description": "catalog",
           "/name": "catalog"
         }
+      }
+    },
+    {
+      "availability": {
+        "checked_at": "2026-12-16T09:45:43.360206242Z",
+        "scope": "public",
+        "source_url": "https://opencode.ai/zen/go/v1/models"
+      },
+      "description": "December 14 update of DeepSeek V4.1 Flash with improved long-horizon agentic tasks, computer use, and project building",
+      "interfaces": [],
+      "name": "DeepSeek V4.1 Flash 1214 Fast",
+      "provider_model_id": "deepseek-v4.1-flash-fast",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/description": "catalog",
+          "/name": "catalog",
+          "/status": "catalog"
+        },
+        "owner": "catalog"
       }
     },
     {
@@ -182,6 +202,26 @@
       "interfaces": [],
       "name": "Gemini Decision 1",
       "provider_model_id": "gemini-decision-1",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/description": "catalog",
+          "/name": "catalog",
+          "/status": "catalog"
+        },
+        "owner": "catalog"
+      }
+    },
+    {
+      "availability": {
+        "checked_at": "2026-12-17T02:08:57.973353302Z",
+        "scope": "public",
+        "source_url": "https://opencode.ai/zen/go/v1/models"
+      },
+      "description": "Google's multimodal decision model that returns calibrated probabilities for up to 1,000 yes/no, choice and score questions over shared text, images, audio, video and PDFs",
+      "interfaces": [],
+      "name": "Gemini Decision 2",
+      "provider_model_id": "gemini-decision-2",
       "status": "active",
       "sync": {
         "field_owners": {
@@ -509,6 +549,26 @@
       }
     },
     {
+      "availability": {
+        "checked_at": "2026-12-19T01:07:55.873372222Z",
+        "scope": "public",
+        "source_url": "https://opencode.ai/zen/go/v1/models"
+      },
+      "description": "System One model for fast, typed probabilistic decisions over text or structured state",
+      "interfaces": [],
+      "name": "Jev 1.16",
+      "provider_model_id": "jev-1.16",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/description": "catalog",
+          "/name": "catalog",
+          "/status": "catalog"
+        },
+        "owner": "catalog"
+      }
+    },
+    {
       "canonical_id": "moonshotai/kimi-k2.7-code",
       "description": "Coding-focused Kimi model, stronger on long-horizon repo work with less overthinking",
       "interfaces": [
@@ -762,6 +822,26 @@
       "interfaces": [],
       "name": "MiniMax M4",
       "provider_model_id": "minimax-m4",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/description": "catalog",
+          "/name": "catalog",
+          "/status": "catalog"
+        },
+        "owner": "catalog"
+      }
+    },
+    {
+      "availability": {
+        "checked_at": "2026-12-16T09:45:43.360206242Z",
+        "scope": "public",
+        "source_url": "https://opencode.ai/zen/go/v1/models"
+      },
+      "description": "Muse Ember 1.1 is Meta's efficient reasoning model for high-volume agent work: tool calls, coding subtasks, routing, extraction, and document and image understanding. It improves agentic task completion over Muse Ember 1.0.",
+      "interfaces": [],
+      "name": "Muse Ember 1.1",
+      "provider_model_id": "muse-ember-1.1",
       "status": "active",
       "sync": {
         "field_owners": {
