@@ -625,3 +625,95 @@ async fn named_execution_recovers_unknown_after_an_upstream_send_and_process_exi
     service.shutdown().await?;
     Ok(())
 }
+
+#[tokio::test]
+async fn named_responses_replay_commits_only_opted_in_original_data() -> Result<()> {
+    use sha2::{Digest, Sha256};
+    let body = provider_stream("responses", full_usage("responses"))?.replace("\":", "\": ");
+    let expected = body
+        .lines()
+        .filter_map(|s| s.strip_prefix("data: "))
+        .map(|line| format!("{line}\n"))
+        .collect::<String>();
+    let h = Harness::with_reply("responses", StatusCode::OK, body, true, None).await?;
+    let bearer = h.credential.secret.as_deref().context("test bearer")?;
+    let http = reqwest::Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
+        .build()?;
+    let submission = json!({
+        "spec_version":"executions/1.0.0-beta.3",
+        "routing":{"policy":h.revision.revision_id},
+        "input":{"protocol":"responses","body":h.request}
+    });
+    for (id, retain) in [("ex_log", true), ("ex_default", false)] {
+        let url = format!("{}/v1beta/executions/{id}", h.base);
+        let put = || {
+            http.put(&url)
+                .header("accept", "text/event-stream")
+                .bearer_auth(bearer)
+                .json(&submission)
+        };
+        let retained = || put().header("bitrouter-retain-output", "responses-ndjson-v1");
+        let response = if retain { retained() } else { put() }.send().await?;
+        ensure!(
+            response.status() == StatusCode::CREATED,
+            "submission failed: {}",
+            response.status()
+        );
+        response.bytes().await?;
+        let result = format!("{url}/output");
+        let get = http.get(&result).bearer_auth(bearer).send().await?;
+        if !retain {
+            ensure!(get.status() == StatusCode::NOT_FOUND);
+            continue;
+        }
+        let hash = hex::encode(Sha256::digest(expected.as_bytes()));
+        ensure!(
+            get.status() == StatusCode::OK
+                && get
+                    .headers()
+                    .get("bitrouter-output-sha256")
+                    .is_some_and(|v| v == hash.as_str())
+        );
+        ensure!(get.bytes().await? == expected.as_bytes());
+        ensure!(
+            http.head(&result)
+                .bearer_auth(bearer)
+                .send()
+                .await?
+                .headers()
+                .get("bitrouter-output-sha256")
+                .is_some_and(|v| v == hash.as_str())
+        );
+        ensure!(!http.get(&result).send().await?.status().is_success());
+        ensure!(put().send().await?.status() == StatusCode::CONFLICT);
+        ensure!(retained().send().await?.status() == StatusCode::SEE_OTHER);
+        // Corruption must never return a body. Expiry leaves only the hash readable.
+        use sea_orm::ConnectionTrait;
+        h.fixture
+            .db
+            .execute_unprepared("UPDATE tenancy_execution_outputs SET events='corrupt'")
+            .await?;
+        ensure!(
+            http.get(&result).bearer_auth(bearer).send().await?.status()
+                == StatusCode::SERVICE_UNAVAILABLE
+        );
+        h.fixture
+            .db
+            .execute_unprepared("UPDATE tenancy_execution_outputs SET expires_ms=0")
+            .await?;
+        ensure!(http.get(&result).bearer_auth(bearer).send().await?.status() == StatusCode::GONE);
+        ensure!(
+            http.head(&result)
+                .bearer_auth(bearer)
+                .send()
+                .await?
+                .headers()
+                .get("bitrouter-output-sha256")
+                .is_some_and(|v| v == hash.as_str())
+        );
+    }
+    ensure!(h.calls.load(Ordering::SeqCst) == 2);
+    h.fixture.service.shutdown().await?;
+    Ok(())
+}

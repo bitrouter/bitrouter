@@ -7,6 +7,7 @@ mod identity;
 pub(crate) mod output;
 pub(super) mod projection;
 pub(crate) mod provenance;
+pub(in crate::tenancy) mod retained;
 mod routing;
 pub(super) mod store;
 

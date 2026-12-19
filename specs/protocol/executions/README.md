@@ -267,9 +267,48 @@ model output. An explicit `Accept` that excludes SSE on a first submission
 yields `406` before dispatch. A duplicate returns
 `303 See Other` with that Location. Following it performs a status GET; the
 status representation is not model output. Beta.3 guarantees recovery of the
-execution identity and facts. It does not promise regeneration, output storage
-or stream resumption. Clients can use their original ID even if they never
-received a response header.
+execution identity and facts. Clients can use their original ID even if they
+never received a response header. Output storage requires the opt-in below.
+There is no stream resumption.
+
+### Retained Responses output
+
+A client can send `Bitrouter-Retain-Output: responses-ndjson-v1` on its first
+execution PUT for a streaming Responses request. It participates in the
+submission fingerprint. A duplicate with different retention intent conflicts.
+Repeated or unknown header values, other protocols and non-streaming input
+are invalid. Omission preserves the existing fingerprint and storage behavior.
+
+For a successful native Responses stream, the receipt transaction also inserts
+an immutable SHA-256 commitment and the ordered data records. Each record is
+the exact UTF-8 JSON data payload followed by one LF, including the final LF.
+The commitment covers these bytes, including whitespace. SSE headers,
+delimiters, comments, IDs, private evidence and framing stay out of the log.
+Core discards the whole capture on conversion, multiline data, a counter
+mismatch or size above 4 MiB including delimiters. Failed and unknown attempts
+have no readable result. A crash before the transaction commits can still
+leave an unknown execution. The read path never invokes a model.
+
+`GET /v1beta/executions/{id}/output` returns 200 with
+`application/x-ndjson`, `Bitrouter-Execution-Id` and
+`Bitrouter-Output-Sha256` (lowercase hexadecimal). Verify both headers and the
+digest against the bytes before interpreting any event. `HEAD` returns the
+same commitment without fetching the body. Both require the original
+installation, tenant and principal with current execution read and submit
+authority. Delegated audit-only credentials cannot read these results.
+The caller must also check the original execution receipt and deployment.
+An absent commitment returns 404. A missing or expired body with a commitment
+returns 410 on GET and remains queryable by HEAD. A failed integrity check
+does not return the body.
+
+The read window is 15 minutes from the terminal write. Later retained writes
+clear up to four expired bodies at a time. Idle stores and backups may still
+contain expired data. The digest stays in the execution output table.
+Protect these stores like response data. Operators must upgrade the SQLite
+or PostgreSQL store before use and keep older writers offline.
+The [HTTP fixture](../../../apps/bitrouter/src/tenancy/tests/execution/receipts/named.rs)
+and [storage tests](../../../apps/bitrouter/src/tenancy/executions/retained.rs)
+cover opt-in, identity, byte preservation, bounds and upgrade.
 
 ### Output and inline receipts
 

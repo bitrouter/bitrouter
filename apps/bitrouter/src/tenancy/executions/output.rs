@@ -298,6 +298,7 @@ impl OutputChannel {
         }
         self.progressed(false);
         let bytes = data.len();
+        let raw = data;
         let data = if data == "[DONE]" && streaming {
             Ok(OutputData::Sentinel(ChatSentinel::Done))
         } else {
@@ -326,6 +327,7 @@ impl OutputChannel {
         if let Some(owner) = self.receipt_owner.upgrade()
             && let Some(lifecycle) = &owner.named_lifecycle
         {
+            lifecycle.retained.push(raw);
             lifecycle.observe_output(bytes);
         }
         // A caller that stopped reading never stops the upstream reader. Its
