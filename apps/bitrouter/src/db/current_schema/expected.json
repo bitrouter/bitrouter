@@ -2690,6 +2690,78 @@
     "indexes": []
   },
   {
+    "name": "tenancy_execution_outputs",
+    "owned_only": true,
+    "columns": [
+      {
+        "name": "installation_id",
+        "kind": "varchar(128)",
+        "nullable": false,
+        "binary": true,
+        "automatic": false,
+        "default": null
+      },
+      {
+        "name": "tenant_id",
+        "kind": "varchar(128)",
+        "nullable": false,
+        "binary": true,
+        "automatic": false,
+        "default": null
+      },
+      {
+        "name": "internal_id",
+        "kind": "varchar(128)",
+        "nullable": false,
+        "binary": true,
+        "automatic": false,
+        "default": null
+      },
+      {
+        "name": "sha256",
+        "kind": "varchar(64)",
+        "nullable": false,
+        "binary": true,
+        "automatic": false,
+        "default": null
+      },
+      {
+        "name": "expires_ms",
+        "kind": "bigint",
+        "sqlite_kind": "integer",
+        "nullable": true,
+        "binary": false,
+        "automatic": false,
+        "default": null
+      },
+      {
+        "name": "events",
+        "kind": "text",
+        "nullable": true,
+        "binary": false,
+        "automatic": false,
+        "default": null
+      }
+    ],
+    "primary": [
+      "installation_id",
+      "tenant_id",
+      "internal_id"
+    ],
+    "unique": [],
+    "foreign": [],
+    "checks": [],
+    "indexes": [
+      {
+        "name": "idx_tenancy_execution_outputs_expiry",
+        "columns": [
+          "expires_ms"
+        ],
+        "unique": false
+      }
+    ]
+  },
+  {
     "name": "tenancy_reasoning_provenance",
     "owned_only": true,
     "columns": [

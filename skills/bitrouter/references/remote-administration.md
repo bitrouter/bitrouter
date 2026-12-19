@@ -268,6 +268,13 @@ to `PUT /v1beta/executions/{execution_id}`. Use the route ID as the native
 `model` and the tenant execution credential as the Bearer token.
 See [Control deployment publication](../../../specs/protocol/control/README.md#deployments).
 
+For opted-in native streaming Responses, add
+`Bitrouter-Retain-Output: responses-ndjson-v1` on the original execution PUT.
+Read the successful result from `GET /v1beta/executions/{execution_id}/output`
+with execution read and submit permissions. Verify its ID and SHA-256.
+See [retained output](../../../specs/protocol/executions/README.md#retained-responses-output)
+for retention, size and failure handling.
+
 ## File-configured catalog
 
 For an installation-wide static catalog, set `tenancy.catalog.pool_id`, map

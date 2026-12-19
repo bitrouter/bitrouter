@@ -229,12 +229,15 @@ async fn handle(service: &Service, request: Request) -> Result<Response, Rejecti
     if !valid_id(id) {
         return Err(invalid());
     }
+    let read_output = operation_path == "output";
+    let with_body = method == Method::GET;
     let operation = match (method, operation_path) {
+        (&Method::GET | &Method::HEAD, "output") => Operation::Read,
         (&Method::GET, "") => Operation::Read,
         (&Method::PUT, "fence") => Operation::Fence,
         (&Method::PUT, "cancel") => Operation::Cancel,
         (&Method::PUT, "") => Operation::Submit,
-        (_, path) if !matches!(path, "" | "fence" | "cancel") => return Err(missing()),
+        (_, path) if !matches!(path, "" | "fence" | "cancel" | "output") => return Err(missing()),
         _ => {
             return Err(Rejection(
                 StatusCode::METHOD_NOT_ALLOWED,
@@ -253,6 +256,43 @@ async fn handle(service: &Service, request: Request) -> Result<Response, Rejecti
     let (parts, body) = request.into_parts();
     if matches!(operation, Operation::Read) {
         let claim = lookup(service, &owner, &id).await?.ok_or_else(missing)?;
+        if read_output {
+            owner.check(&service.authority, Operation::Submit)?;
+            let Claim::Admitted { ref execution, .. } = claim else {
+                return Err(missing());
+            };
+            let execution = execution.clone();
+            let facts = view(service, &owner, &id, claim).await?;
+            if !facts
+                .receipt
+                .is_some_and(|r| r.state == bitrouter_ai::executions::Outcome::Succeeded)
+            {
+                return Err(missing());
+            }
+            let _permit = service.read_permit()?;
+            let saved = tokio::time::timeout(
+                MANAGEMENT_TIMEOUT,
+                super::retained::read(&service.db, &owner, &execution, with_body),
+            )
+            .await
+            .map_err(|_| unavailable())?
+            .map_err(|_| unavailable())?
+            .ok_or_else(missing)?;
+            owner.check(&service.authority, Operation::Submit)?;
+            let status = if with_body && saved.events.is_none() {
+                StatusCode::GONE
+            } else {
+                StatusCode::OK
+            };
+            return Response::builder()
+                .status(status)
+                .header(header::CACHE_CONTROL, "private, no-store")
+                .header(header::CONTENT_TYPE, "application/x-ndjson")
+                .header("bitrouter-output-sha256", saved.sha256)
+                .header("bitrouter-execution-id", id)
+                .body(Body::from(saved.events.unwrap_or_default()))
+                .map_err(|_| unavailable());
+        }
         let facts = view(service, &owner, &id, claim).await?;
         return Ok(Json(facts).into_response());
     }
@@ -393,6 +433,15 @@ async fn submit(
     headers: HeaderMap,
     ingress: impl Send,
 ) -> Result<Response, Rejection> {
+    let retain = super::retained::requested(&headers).ok_or_else(invalid)?;
+    if retain
+        && (parsed.submission.input.protocol != bitrouter_ai::executions::Protocol::Responses
+            || serde_json::from_str::<serde_json::Value>(parsed.submission.input.body.as_json())
+                .map_err(|_| invalid())?["stream"]
+                != true)
+    {
+        return Err(invalid());
+    }
     if let Some(original) = lookup(service, &owner, &id).await? {
         return duplicate(&id, original, parsed.fingerprint);
     }
@@ -481,6 +530,14 @@ async fn submit(
         .receipt_owner()
         .map_err(|_| unavailable())?
         .clone();
+    if retain {
+        receipt_owner
+            .named_lifecycle
+            .as_ref()
+            .ok_or_else(unavailable)?
+            .retained
+            .enable();
+    }
     let (output, mut receiver) = OutputChannel::new(
         protocol,
         submission.source_evidence,

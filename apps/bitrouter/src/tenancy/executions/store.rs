@@ -450,7 +450,7 @@ mod tests {
         crate::db::run_migrations(&db).await?;
         let backend = DatabaseBackend::Sqlite;
         db.execute_unprepared(
-            "DROP TABLE tenancy_named_executions; DROP TABLE tenancy_reasoning_provenance",
+            "DROP TABLE tenancy_execution_outputs; DROP TABLE tenancy_named_executions; DROP TABLE tenancy_reasoning_provenance",
         )
         .await?;
         assert!(store_format::inspect(&db).await.is_err());
@@ -483,7 +483,7 @@ async fn postgres_upgrade_and_concurrent_claims_use_the_same_catalog() -> anyhow
     let result = async {
         crate::db::run_migrations(db).await?;
         db.execute_unprepared(
-            "DROP TABLE tenancy_named_executions; DROP TABLE tenancy_reasoning_provenance",
+            "DROP TABLE tenancy_execution_outputs; DROP TABLE tenancy_named_executions; DROP TABLE tenancy_reasoning_provenance",
         )
         .await?;
         let old_marker = store_format::pre_executions_marker(backend)
