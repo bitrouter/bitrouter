@@ -132,6 +132,47 @@ async fn named_seller_error_before_output_is_upstream_attributed() -> Result<()>
 }
 
 #[tokio::test]
+async fn named_responses_reject_malformed_frames_before_a_valid_terminal() -> Result<()> {
+    // Exercise both invalid JSON and a valid Chat sentinel on the wrong protocol.
+    for invalid in ["invalid", "[DONE]"] {
+        let body = provider_stream("responses", full_usage("responses"))?.replacen(
+            "\n\n",
+            &format!("\n\ndata: {invalid}\n\n"),
+            1,
+        );
+        let h = Harness::with_reply("responses", StatusCode::OK, body, true, None).await?;
+        let bearer = h.credential.secret.as_deref().context("test bearer")?;
+        let client = GatewayClient::new(&h.base, Some(bearer))?;
+        let http = reqwest::Client::new();
+        let url = format!("{}/v1beta/executions/{TEST_ID}", h.base);
+        let response = http
+            .put(&url)
+            .header("accept", "text/event-stream")
+            .header("bitrouter-retain-output", "responses-ndjson-v1")
+            .bearer_auth(bearer)
+            .json(&submission_for(&h, "responses")?)
+            .send()
+            .await?;
+        ensure!(response.status() == StatusCode::CREATED);
+        tokio::time::timeout(TIMEOUT, response.bytes()).await??;
+        let (view, receipt) = settled(&client, None).await?;
+        ensure!(view.state == State::Failed, "{view:?}");
+        attributed(&receipt, FailureClass::UpstreamError)?;
+        let output = receipt.output.as_ref().context("output progress")?;
+        ensure!(output.events == 1, "{output:?}");
+        let result = format!("{url}/output");
+        for request in [http.get(&result), http.head(&result)] {
+            let response = request.bearer_auth(bearer).send().await?;
+            ensure!(response.status() == StatusCode::NOT_FOUND);
+            ensure!(!response.headers().contains_key("bitrouter-output-sha256"));
+        }
+        ensure!(h.calls.load(Ordering::SeqCst) == 1);
+        h.fixture.service.shutdown().await?;
+    }
+    Ok(())
+}
+
+#[tokio::test]
 async fn named_disconnect_after_partial_output_is_upstream_attributed() -> Result<()> {
     {
         let script: Script = Arc::new(|| {
