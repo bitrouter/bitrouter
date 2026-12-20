@@ -427,7 +427,10 @@ impl HttpExecutor {
                                         Ok(output) => output,
                                         Err(error) => { drop(tenant_attempt.take()); yield Err(error); return; },
                                     };
-                                    output.native_frame(&sse.data, native_event, native_id).await;
+                                    if let Err(error) = output.native_frame(&sse.data, native_event, native_id).await {
+                                        receipt::body_error(named.as_deref(), &mut tenant_attempt, &error);
+                                        drop(tenant_attempt.take()); yield Err(error); return;
+                                    }
                                 }
                                 for p in parts {
                                     #[cfg(feature = "server-tools")]
@@ -475,7 +478,8 @@ impl HttpExecutor {
                                         Err(error) => { drop(tenant_attempt.take()); yield Err(error); return; },
                                     };
                                     let public = error_scrubber.scrub_body(&sse.data);
-                                    output.native_frame(&public, native_event, native_id).await;
+                                    // Preserve the provider failure even if its public frame is invalid.
+                                    let _ = output.native_frame(&public, native_event, native_id).await;
                                 }
                                 if let Some(output) = named.as_ref().and_then(|execution| execution.named_output()) {
                                     output.record_native_error(&e);

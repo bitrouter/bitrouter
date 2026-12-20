@@ -285,28 +285,41 @@ impl OutputChannel {
     }
 
     pub(crate) async fn native_json(&self, data: &str) {
-        self.output(data, None, None, false).await;
+        if self.output(data, None, None, false).await.is_err() {
+            self.failed.store(true, Ordering::Release);
+        }
     }
 
-    pub(crate) async fn native_frame(&self, data: &str, event: Option<String>, id: Option<String>) {
-        self.output(data, event, id, true).await;
+    pub(crate) async fn native_frame(
+        &self,
+        data: &str,
+        event: Option<String>,
+        id: Option<String>,
+    ) -> crate::gateway::error::Result<()> {
+        self.output(data, event, id, true).await
     }
 
-    async fn output(&self, data: &str, event: Option<String>, id: Option<String>, streaming: bool) {
+    async fn output(
+        &self,
+        raw: &str,
+        event: Option<String>,
+        id: Option<String>,
+        streaming: bool,
+    ) -> crate::gateway::error::Result<()> {
         if self.observed_native_terminal() {
-            return;
+            return Ok(());
         }
         self.progressed(false);
-        let bytes = data.len();
-        let raw = data;
-        let data = if data == "[DONE]" && streaming {
-            Ok(OutputData::Sentinel(ChatSentinel::Done))
-        } else {
-            serde_json::from_str::<OutputData>(data)
+        // A skipped provider event would leave a gap in both the output
+        // counters and the retained log, even if a valid terminal follows.
+        let malformed = || crate::gateway::error::BitrouterError::UpstreamInvalidResponse {
+            message: "malformed upstream model event".into(),
+            usage: None,
         };
-        let Ok(data) = data else {
-            self.failed.store(true, Ordering::Release);
-            return;
+        let data = if raw == "[DONE]" && streaming {
+            OutputData::Sentinel(ChatSentinel::Done)
+        } else {
+            serde_json::from_str(raw).map_err(|_| malformed())?
         };
         let mut output = Output {
             event,
@@ -318,8 +331,7 @@ impl OutputChannel {
             output.terminal = Some(Terminal);
         }
         if !output.valid_for(self.protocol, streaming) {
-            self.failed.store(true, Ordering::Release);
-            return;
+            return Err(malformed());
         }
         if output.terminal.is_some() {
             self.native_terminal.store(true, Ordering::Release);
@@ -328,16 +340,17 @@ impl OutputChannel {
             && let Some(lifecycle) = &owner.named_lifecycle
         {
             lifecycle.retained.push(raw);
-            lifecycle.observe_output(bytes);
+            lifecycle.observe_output(raw.len());
         }
         // A caller that stopped reading never stops the upstream reader. Its
         // frames are dropped while their output still counts as progress.
         if self.failed.load(Ordering::Acquire) {
-            return;
+            return Ok(());
         }
         self.progressed(true);
         self.frame("output", &output).await;
         self.progressed(false);
+        Ok(())
     }
 
     pub(super) async fn receipt(&self, receipt: &Receipt) {
