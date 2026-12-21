@@ -163,6 +163,8 @@ execution within 15 minutes and verify its execution ID and checksum. The SDK
 offers `put_execution_retained` and `execution_output`. The complete caller-format
 log supports all three protocols and compatible conversions, independently of
 the original subscriber; absent output never authorizes a second execution.
+Converted JSON and SSE use the submitted model name, not an internal selector.
+Native same-protocol output is unchanged; historical logs keep their original bytes.
 See the [retention contract](../../../specs/protocol/executions/README.md#retained-caller-format-output).
 
 `ordered_attempt_limit` bounds explicit Executions target lists to 1–64 candidates

@@ -1562,7 +1562,7 @@ impl Executor for HttpExecutor {
             .as_ref()
             .and_then(|execution| execution.named_output())
         {
-            output.select_target(target, &prompt.model)?;
+            output.select_target(target)?;
         }
         tenancy::prepare_google_chat(target, ctx).await?;
         if self.requires_upstream_streaming(target) {

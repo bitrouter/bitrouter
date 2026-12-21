@@ -31,6 +31,10 @@ Keep the same execution ID after an uncertain submission. See the
 [retention contract](../specs/protocol/executions/README.md#retained-caller-format-output)
 for authorization, checksums and the older Responses format.
 
+Converted output keeps the submitted model name in both delivery modes;
+internal router selectors are not exposed. Native same-protocol responses keep
+their original provider fields.
+
 ## Coding-agent integrations
 
 Use the agent's supported gateway/proxy configuration, a compatible model and

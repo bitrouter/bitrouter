@@ -791,6 +791,12 @@ independently of HTTP subscribers and committed with the successful receipt.
 A failed, cancelled, incomplete, or oversized presentation has no recoverable
 complete log. This opt-in is part of the execution identity.
 
+For converted JSON and streaming output, `model` names the submitted
+`input.body.model`, frozen before internal router selection. It does not expose
+an internal selector or seller service ID. Same-protocol native output remains
+unchanged. Retained output preserves the model originally emitted; existing
+logs are never rewritten when upgrading Core.
+
 The original `responses-ndjson-v1` opt-in and its identity remain unchanged.
 Its lines are raw native Responses data, not `Output` objects. The two formats
 are not interchangeable. Both have the existing bounded 15-minute body lifetime;

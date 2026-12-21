@@ -163,7 +163,7 @@ impl HttpExecutor {
             .as_ref()
             .and_then(|execution| execution.named_output())
         {
-            output.select_target(target, &prompt.model)?;
+            output.select_target(target)?;
         }
         super::tenancy::prepare_google_chat(target, ctx).await?;
         let (adapter, transport) = self

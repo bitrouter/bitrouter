@@ -69,6 +69,7 @@ impl NativeAttempt {
 
 pub(in crate::tenancy) struct Conversion {
     pub(super) caller: Protocol,
+    caller_model: String,
     pub(super) target: Option<Protocol>,
     pub(super) deployment_base: Option<Deployment>,
     discovered_ordinal: Option<u16>,
@@ -108,9 +109,10 @@ impl Conversion {
             attempts: self.attempts.clone(),
         }
     }
-    pub fn new(caller: Protocol) -> Self {
+    pub fn new(caller: Protocol, caller_model: String) -> Self {
         Self {
             caller,
+            caller_model,
             target: None,
             deployment_base: None,
             discovered_ordinal: None,
@@ -127,13 +129,7 @@ impl Conversion {
         }
     }
 
-    pub fn select(
-        &mut self,
-        target: Protocol,
-        model: &str,
-        id: &str,
-        deployment: Option<Deployment>,
-    ) -> bool {
+    pub fn select(&mut self, target: Protocol, id: &str, deployment: Option<Deployment>) -> bool {
         self.discovered_ordinal = deployment.as_ref().map(|d| d.ordinal);
         if let Some(deployment) = deployment {
             let same_scope = self.deployment_base.as_ref().is_none_or(|base| {
@@ -159,7 +155,7 @@ impl Conversion {
             let Some(codec) = inbound_adapter_for(&protocols(self.caller).0) else {
                 return false;
             };
-            Some(codec.stream_encoder(id, model))
+            Some(codec.stream_encoder(id, &self.caller_model))
         };
         true
     }
@@ -261,8 +257,10 @@ impl Conversion {
         }
         let caller =
             inbound_adapter_for(&protocols(self.caller).0).ok_or("conversion_internal_error")?;
+        let mut prompt = prompt.clone();
+        prompt.model.clone_from(&self.caller_model);
         let value = caller
-            .render_response(result, prompt, id)
+            .render_response(result, &prompt, id)
             .map_err(classify)?;
         serde_json::to_string(&value).map_err(|_| "conversion_internal_error")
     }

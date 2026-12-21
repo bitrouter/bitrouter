@@ -473,6 +473,10 @@ async fn submit(
     }
     let mut input = parse_native(&submission, &headers)?;
     execution_correlation(&mut input, &id)?;
+    let caller = (
+        protocol,
+        input.generation_prompt().ok_or_else(invalid)?.model.clone(),
+    );
     let (inbound, generation) = protocols(protocol);
     let selected = Selection::resolve(&owner, generation, submission.routing.as_ref())?;
     let binding = service.named_submission(&owner, selected.revision, selected.ordered, &id)?;
@@ -548,7 +552,7 @@ async fn submit(
         }
     }
     let (output, mut receiver) = OutputChannel::new(
-        protocol,
+        caller,
         submission.source_evidence,
         (
             Duration::from_secs(service.execution_settings.stream_idle_timeout_secs),

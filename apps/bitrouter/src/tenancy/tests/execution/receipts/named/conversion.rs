@@ -317,6 +317,7 @@ async fn check_pair(
     let mut original = Vec::new();
     let mut terminals = 0;
     let mut model_output = String::new();
+    let mut saw_caller_model = false;
     let mut done = None;
     while let Some(event) = tokio::time::timeout(TIMEOUT, stream.next()).await? {
         match event? {
@@ -326,6 +327,19 @@ async fn check_pair(
                 terminals += usize::from(output.terminal.is_some());
                 if let OutputData::Json(object) = &output.data {
                     model_output.push_str(object.as_json());
+                    let value: Value = serde_json::from_str(object.as_json())?;
+                    if input != target
+                        && let Some(model) = value
+                            .get("model")
+                            .or_else(|| value.get("response").and_then(|v| v.get("model")))
+                            .or_else(|| value.get("message").and_then(|v| v.get("model")))
+                    {
+                        ensure!(
+                            model == "pinned-route",
+                            "conversion exposed an internal model"
+                        );
+                        saw_caller_model = true;
+                    }
                     if !streaming {
                         let value: Value = serde_json::from_str(object.as_json())?;
                         ensure!(match input {
@@ -346,6 +360,7 @@ async fn check_pair(
         }
     }
     ensure!(terminals == 1 && !model_output.is_empty());
+    ensure!(input == target || saw_caller_model);
     let recovered = client.execution_output(&id).await?;
     let recovered = recovered
         .lines()

@@ -56,7 +56,7 @@ struct Progress {
 
 impl OutputChannel {
     pub(super) fn new(
-        protocol: Protocol,
+        caller: (Protocol, String),
         capture_source: bool,
         (idle, progress_floor): (Duration, Option<Duration>),
         owner: Arc<Owner>,
@@ -64,8 +64,9 @@ impl OutputChannel {
         execution: &Arc<TenantExecution>,
         receipt_owner: &Arc<ReceiptOwner>,
     ) -> (Self, mpsc::Receiver<delivery::DeliveryFrame>) {
+        let (protocol, model) = caller;
         let (sender, receiver) = mpsc::channel(1);
-        let conversion = Arc::new(std::sync::Mutex::new(Conversion::new(protocol)));
+        let conversion = Arc::new(std::sync::Mutex::new(Conversion::new(protocol, model)));
         if let Some(lifecycle) = &receipt_owner.named_lifecycle {
             lifecycle.conversion.get_or_init(|| conversion.clone());
         }
@@ -186,7 +187,6 @@ impl OutputChannel {
     pub(crate) fn select_target(
         &self,
         actual: &crate::gateway::pipeline::types::RoutingTarget,
-        model: &str,
     ) -> crate::gateway::error::Result<()> {
         let target = presentation::native(&actual.api_protocol).ok_or_else(|| {
             crate::gateway::error::BitrouterError::bad_request("unsupported generation protocol")
@@ -201,7 +201,7 @@ impl OutputChannel {
         if self
             .conversion
             .lock()
-            .is_ok_and(|mut state| state.select(target, model, &self.id, deployment))
+            .is_ok_and(|mut state| state.select(target, &self.id, deployment))
         {
             Ok(())
         } else {
