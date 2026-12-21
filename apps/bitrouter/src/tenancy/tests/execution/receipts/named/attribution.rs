@@ -250,14 +250,34 @@ async fn named_caller_disconnect_is_not_attributed_to_the_seller() -> Result<()>
         // The upstream pause stays under the floor; only the caller leaves.
         let h = Harness::scripted(PROTOCOL, script, Some(5), None).await?;
         let client = GatewayClient::new(&h.base, h.credential.secret.as_deref())?;
-        let seen = submit(&client, &submission(&h)?, Some(1)).await?;
-        ensure!(seen.frames.len() == 1 && seen.frames[0].terminal.is_none());
+        let Submitted::Opened(mut events) = client
+            .put_execution_retained(TEST_ID, &submission(&h)?, None)
+            .await?
+        else {
+            anyhow::bail!("expected first retained execution");
+        };
+        let Some(Ok(Event::Output(first))) = tokio::time::timeout(TIMEOUT, events.next()).await?
+        else {
+            anyhow::bail!("expected initial native output");
+        };
+        ensure!(first.terminal.is_none());
+        drop(events);
         let (view, receipt) = settled(&client, None).await?;
         // The disconnect neither cancels nor fails the upstream work.
         ensure!(view.state == State::Succeeded, "{view:?}");
         ensure!(receipt.failure.is_none());
         let output = receipt.output.as_ref().context("output progress")?;
         ensure!(output.events == 4, "{output:?}");
+        let recovered = client.execution_output(TEST_ID).await?;
+        let frames = recovered
+            .lines()
+            .map(serde_json::from_str)
+            .collect::<std::result::Result<Vec<bitrouter_ai::executions::Output>, _>>()?;
+        ensure!(
+            frames.len() == 4 && serde_json::to_value(&frames[0])? == serde_json::to_value(&first)?
+        );
+        ensure!(frames.last().is_some_and(|frame| frame.terminal.is_some()));
+        ensure!(h.calls.load(Ordering::SeqCst) == 1);
         h.fixture.service.shutdown().await?;
     }
     Ok(())

@@ -129,6 +129,11 @@ impl OutputChannel {
                 state.presentation.error = None;
             }
         }
+        if let Some(owner) = self.receipt_owner.upgrade()
+            && let Some(lifecycle) = &owner.named_lifecycle
+        {
+            lifecycle.retained.push_output(&output);
+        }
         self.progressed(true);
         self.frame("output", &output).await;
         self.progressed(false);

@@ -70,6 +70,75 @@ fn created(body: impl Into<Body>) -> Response {
 }
 
 #[tokio::test]
+async fn retained_output_checks_identity_integrity_and_size_before_returning_bytes() -> Test {
+    use sha2::{Digest, Sha256};
+    let body = "{}\n";
+    let checksum = hex::encode(Sha256::digest(body.as_bytes()));
+    for case in [
+        "ok",
+        "foreign",
+        "duplicate",
+        "checksum",
+        "media",
+        "oversized",
+    ] {
+        let calls = Arc::new(AtomicUsize::new(0));
+        let count = calls.clone();
+        let mut headers = axum::http::HeaderMap::new();
+        headers.insert(
+            header::CONTENT_TYPE,
+            if case == "media" {
+                "application/json"
+            } else {
+                "application/x-ndjson"
+            }
+            .parse()?,
+        );
+        headers.insert(
+            "bitrouter-execution-id",
+            if case == "foreign" { "other" } else { "ex_1" }.parse()?,
+        );
+        headers.insert(
+            "bitrouter-output-sha256",
+            if case == "checksum" {
+                "0".repeat(64)
+            } else {
+                checksum.clone()
+            }
+            .parse()?,
+        );
+        if case == "duplicate" {
+            headers.append("bitrouter-execution-id", "ex_1".parse()?);
+        }
+        let listener = TcpListener::bind("127.0.0.1:0").await?;
+        let client = GatewayClient::with_options(
+            &format!("http://{}", listener.local_addr()?),
+            None,
+            bitrouter_sdk::gateway::TransportOptions {
+                max_response_bytes: if case == "oversized" { 2 } else { 1024 },
+                ..Default::default()
+            },
+        )?;
+        let app = Router::new().route(
+            &format!("{LOCATION}/output"),
+            get(move || {
+                count.fetch_add(1, Ordering::SeqCst);
+                let headers = headers.clone();
+                async move { (headers, body) }
+            }),
+        );
+        let task = tokio::spawn(async move { axum::serve(listener, app).await });
+        assert!(client.execution_output("../bad").await.is_err());
+        assert_eq!(calls.load(Ordering::SeqCst), 0);
+        let result = client.execution_output("ex_1").await;
+        assert_eq!(result.is_ok(), case == "ok", "{case}: {result:?}");
+        assert_eq!(calls.load(Ordering::SeqCst), 1);
+        task.abort();
+    }
+    Ok(())
+}
+
+#[tokio::test]
 async fn native_terminal_arrives_while_receipt_is_blocked_in_both_modes() -> Test {
     for (streamed, native) in [(true, SENTINEL), (false, JSON)] {
         let (release, wait) = oneshot::channel();
