@@ -140,7 +140,6 @@ fn invalid_references_duplicate_targets_and_recursive_selectors_are_rejected() {
         "bitrouter/auto",
         "bitrouter/other",
         "bitrouter:auto",
-        "bitrouter:fusion",
     ] {
         let mut value = source();
         value["policies"]["auto"]["tiers"]["economy"]["model"] = json!(model);
@@ -414,8 +413,8 @@ async fn default_tool_and_server_tool_bypass_preserve_admitted_content() -> Resu
         ),
         (
             Some(Tool::ProviderDefined {
-                id: "bitrouter.advisor".into(),
-                name: "advisor".into(),
+                id: "bitrouter.web_search".into(),
+                name: "bitrouter:web_search".into(),
                 args: json!({}),
                 provider_metadata: Default::default(),
             }),

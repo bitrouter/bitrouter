@@ -346,10 +346,10 @@ fn a_tool() -> Tool {
     }
 }
 
-fn fusion_declaration() -> Tool {
+fn web_search_declaration() -> Tool {
     Tool::ProviderDefined {
-        id: "bitrouter.fusion".to_string(),
-        name: "fusion".to_string(),
+        id: "bitrouter.web_search".to_string(),
+        name: "bitrouter:web_search".to_string(),
         args: serde_json::json!({}),
         provider_metadata: ProviderMetadata::new(),
     }
@@ -529,19 +529,17 @@ fn latest_user_turn_routes_by_semantic_role() {
 }
 
 #[test]
-fn fusion_declaration_is_left_untouched() {
+fn web_search_declaration_is_left_untouched() {
     let assessment = semantic_fixture(TaskFamily::CodeReview, NextStep::Verify);
-    // A request carrying the fusion alias's injected declaration is owned by
-    // the fusion flow; the policy table must not re-tier its outer model,
-    // even though the model is colonless and the request carries tools.
+    // Explicit hosted search preserves its selected outer model.
     assert_eq!(
         route(
-            "vendor/fusion-outer",
+            "vendor/search-model",
             vec![user("compare these")],
-            vec![fusion_declaration()],
+            vec![web_search_declaration()],
             &assessment
         ),
-        "vendor/fusion-outer"
+        "vendor/search-model"
     );
 }
 

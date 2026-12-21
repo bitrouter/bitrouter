@@ -1,6 +1,6 @@
 # Diagnose
 
-Real diagnostic flow against the v1 binary. There is no `bro doctor` — diagnostics are composed from `status`, `route`, `models`, `providers list`, and the log file.
+Real diagnostic flow against the v1 binary. There is no `bitrouter doctor` — diagnostics are composed from `status`, `route`, `models`, `providers list`, and the log file.
 
 > **Work one hypothesis at a time.** After each change, re-run `bitrouter status` and the command that originally failed. Don't try the next fix until you've confirmed the current one didn't resolve it — shotgunning multiple changes makes it impossible to attribute the eventual success and often introduces new failures.
 
@@ -25,7 +25,7 @@ Use `bitrouter build-info` to identify the executable on disk and
 `bitrouter status` to inspect the running daemon. After updating, run
 `bitrouter restart` to close admission, drain active requests and start the
 replacement. Use the owning service manager for a foreground or shared
-deployment. After `bro update`, start a new BRO invocation.
+deployment.
 
 ## Symptom: saved settings do not match runtime
 
@@ -65,15 +65,15 @@ For Homebrew, check `brew doctor`. For npm, check the global prefix with
 
 ## Symptom: shell installer fails with SSL error
 
-`curl: (60) SSL certificate problem` means your system trust store is out of date. Update root certificates. To install BRO and the core together, use `brew install bitrouter/tap/bitrouter-bro` or `npm install -g bitrouter-bro`.
+`curl: (60) SSL certificate problem` means your system trust store is out of date. Update root certificates. Install the service with `brew install bitrouter/tap/bitrouter` or `npm install -g bitrouter`.
 
 ## Symptom: brew can't find the formula
 
-`brew install bitrouter/tap/bitrouter-bro` should auto-tap. If it doesn't:
+`brew install bitrouter/tap/bitrouter` should auto-tap. If it doesn't:
 
 ```bash
 brew tap bitrouter/tap
-brew install bitrouter-bro
+brew install bitrouter
 ```
 
 ## Uninstall
@@ -81,8 +81,8 @@ brew install bitrouter-bro
 | Installed via | Remove with |
 |---|---|
 | Shell installer | `rm "$(command -v bitrouter)"` |
-| Homebrew | `brew uninstall bitrouter-bro` removes BRO. Remove the separately installed core with `brew uninstall bitrouter` if unused. |
-| npm | `npm uninstall -g bitrouter-bro` removes both commands installed by the BRO package. |
+| Homebrew | `brew uninstall bitrouter` removes the service. |
+| npm | `npm uninstall -g bitrouter` removes the service package. |
 
 State under `~/.bitrouter/` survives uninstall — `rm -rf ~/.bitrouter` for a clean slate.
 
@@ -166,18 +166,9 @@ bitrouter reload          # re-pushes provider env vars into daemon
 
 `reload` snapshots every env-var-credentialed provider's value from your shell and hands them to the daemon. SIGHUP reloads daemon-side config, but it cannot forward newly exported shell variables. If `bitrouter reload` does not pick up the new value, restart: `bitrouter restart`.
 
-## Symptom: MCP / ACP not working
+## Symptom: MCP not working
 
-```bash
-bitrouter mcp check                 # MCP server liveness, latency, capabilities, tools
-bro acp list                  # inspect the bundled adapter catalog
-```
-
-`mcp check` shows per-server transport, latency, advertised tools, or the error
-inline. `bro acp list` identifies bundled adapters and their routing support.
-Check that the selected adapter's launcher is on PATH (`npx`, `uvx`, etc.).
-Explicit stdio commands use BRO's `acp serve --direct --config agents.yaml`
-configuration, separately from the gateway's `bitrouter.yaml`.
+Run `bitrouter mcp check` to inspect per-server transport, latency, capabilities and tools. BRO ACP launch commands are retired. For agent execution and local tools, inspect the configured [Responses service](../../../docs/orchestration.md).
 
 ## Symptom: degraded latency
 

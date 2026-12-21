@@ -1,33 +1,7 @@
-# ACP controller and native sessions
+# Stateful Responses sessions
 
-BRO serves native workspace sessions and external adapters over local stdio.
-Set `BITROUTER_ENDPOINT` to the gateway origin and provide an authorized
-`BITROUTER_API_KEY` for gateway-bound adapters. The local BRO home is selected
-by `--data-dir` or `BRO_HOME` and defaults to `~/.bro`.
+The BitRouter server owns agent contexts and tool checkpoints. BRO and its ACP session commands are retired. Use [stateful orchestration](../../../docs/orchestration.md) to create, inspect and continue a response.
 
-## Native BRO ACP
+A completed response may still await client function results. Match each result to its original call ID; continue stored state with the returned response ID. Preserve opaque agent messages when replaying a non-stored response. Do not execute hosted collaboration items as client functions.
 
-```sh
-bro acp --workspace PATH serve --model MODEL --read-only
-```
-
-Choose a model exposed by the gateway. Omit `--read-only` to allow the
-controller to receive native effect approval requests. Native ACP sessions
-use BRO threads and their durable checkpoint history. Use `bro thread list`,
-`bro thread history` and `bro thread pending` to inspect retained local work.
-An unresolved effect must be reconciled before the affected turn can continue.
-
-## External adapter
-
-```sh
-bro acp list
-bro acp --workspace PATH serve codex
-bro acp --workspace PATH prompt --agent codex 'Summarize the project'
-```
-
-`serve AGENT` supervises one external adapter for the stdio connection. The ACP
-manager handles permission requests, and the adapter owns its own session
-history. The one-shot prompt emits NDJSON and declines tool permission requests.
-For a local adapter configured by its operator, launch
-`bro acp serve --agent NAME --direct --config agents.yaml`. See [ACP adapter
-configuration](providers.md#acp-agents).
+The server owns configured local tools. A remote server cannot access the client's filesystem unless the client explicitly implements and advertises its own functions. A lost model reply or uncertain tool effect requires reconciliation before continuation.

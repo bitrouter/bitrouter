@@ -1,7 +1,8 @@
 # Remote router administration
 
 Use `--context NAME` to select the router host before choosing an action.
-BRO inference endpoints (`bro --endpoint`) do not select a control host or move agents.
+Responses inference clients select their server with `base_url`; control contexts
+select the separate administration listener.
 The client needs only a named endpoint and its control-token environment variable.
 Provider credentials, router config, and metering stay on the server.
 
@@ -379,7 +380,7 @@ Policy reads default to `active` for every target. Select `--disk` or
 `--view disk` explicitly for host files waiting to be applied. `show` returns
 the complete resubmittable document in `source`; `source_digest`, view,
 availability and router bindings remain separate report metadata. Agent listing is a passive
-catalog read. BRO launches adapters locally.
+catalog read; the service does not launch ACP adapters.
 
 Request intervals require both RFC3339 bounds, span at most seven days, and use
 an inclusive start and exclusive end. Limits are 1–500 rows. Summary filters

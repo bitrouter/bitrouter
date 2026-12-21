@@ -2,7 +2,7 @@
   "name": "bitrouter",
   "displayName": "BitRouter",
   "version": "1.0.0-beta.4",
-  "description": "Configure the OSS BitRouter gateway, call native inference APIs with an endpoint and key, and operate the separate BRO local harness. Includes provider setup and tenant routing policies, not Cloud sign-in or account management.",
+  "description": "Configure BitRouter providers, routing and native inference, including stateful Multi-agent Responses over HTTP/SSE, shared hosted-tool scheduling and explicitly granted deployment-local tools. Read the bundled skill for commands, permissions and recovery.",
   "author": {
     "name": "BitRouterAI"
   },

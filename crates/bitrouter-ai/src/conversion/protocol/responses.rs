@@ -3187,6 +3187,13 @@ impl InboundAdapter for ResponsesAdapter {
         // canonical slot; other formats and sibling keys (e.g. `verbosity`)
         // re-attach to `extra["text"]` to pass through on render.
         let mut extra = req.extra;
+        if let Some(multi_agent) = req.multi_agent {
+            extra.insert(
+                "multi_agent".into(),
+                serde_json::to_value(multi_agent)
+                    .map_err(|_| ModelError::invalid_request("invalid multi-agent controls"))?,
+            );
+        }
         if let Some(options) = req.prompt_cache_options {
             extra.insert(
                 "prompt_cache_options".into(),
@@ -3901,7 +3908,11 @@ fn parse_responses_tool(t: ResponsesTool) -> Option<Tool> {
     }
     Some(Tool::ProviderDefined {
         id: format!("{PROVIDER_ID_OPENAI}.{kind}"),
-        name: t.name.unwrap_or_else(|| kind.clone()),
+        name: if kind.starts_with("bitrouter:") || kind.starts_with("bitrouter.") {
+            kind.clone()
+        } else {
+            t.name.unwrap_or_else(|| kind.clone())
+        },
         args: serde_json::Value::Object(args),
         provider_metadata: ProviderMetadata::new(),
     })

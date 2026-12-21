@@ -15,7 +15,10 @@ console.log(JSON.stringify(result, null, 2));
 function project(plan) {
   const tag = plan.announcement_tag;
   const scoped = tag.match(/(?:^|\/)(bitrouter(?:-bro)?)[-/]v?\d/);
-  const expected = scoped ? [scoped[1]] : ['bitrouter', 'bitrouter-bro'];
+  // Historical two-product manifests remain readable for installer/rollback regressions.
+  // The current Cargo workspace only publishes BitRouter.
+  const legacy = plan.releases.some(release => release.app_name === 'bitrouter-bro');
+  const expected = scoped ? [scoped[1]] : legacy ? ['bitrouter', 'bitrouter-bro'] : ['bitrouter'];
   assert.deepEqual(plan.releases.map(r => r.app_name).sort(), expected);
   const products = plan.releases.map(({ app_name: pkg, app_version: version, artifacts }) => {
     const bin = pkg === 'bitrouter' ? 'bitrouter' : 'bro';

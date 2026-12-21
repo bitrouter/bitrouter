@@ -2,14 +2,11 @@ name: Download test artifacts
 description: Verify the artifacts for this revision and prevent test-time Cargo builds.
 inputs:
   product:
-    description: Suite owning the nextest archive (service or bro)
+    description: Suite owning the service nextest archive
     required: true
   platform:
     description: Runner label used to build the artifacts
     required: true
-  bro-companion:
-    description: Download the Linux BRO executable for the gateway process test
-    default: 'false'
 runs:
   using: composite
   steps:
@@ -18,16 +15,10 @@ runs:
         tool: nextest@0.9.114
     - uses: actions/download-artifact@v4
       with:
-        name: tests-${{ inputs.product }}-${{ inputs.platform }}-${{ github.sha }}
+        name: "tests-${{ inputs.product }}-${{ inputs.platform }}-${{ github.sha }}"
         path: ci-artifacts
-    - uses: actions/download-artifact@v4
-      if: inputs.bro-companion == 'true'
-      with:
-        name: tests-bro-companion-${{ github.sha }}
-        path: ci-companion
     - name: Verify the test artifacts
       env:
-        PRODUCT: ${{ inputs.product }}
-        BRO_COMPANION: ${{ inputs.bro-companion }}
+        PRODUCT: "${{ inputs.product }}"
       shell: bash
       run: bun .github/scripts/ci/archives.ts prepare

@@ -419,7 +419,11 @@ fn parse_messages_tool(mut t: MessagesTool) -> Option<Tool> {
         // A versioned provider tool: `{type:"web_search_20250305", name:"web_search", …config}`.
         return Some(Tool::ProviderDefined {
             id: format!("{PROVIDER_ID_ANTHROPIC}.{kind}"),
-            name: t.name.unwrap_or_else(|| kind.clone()),
+            name: if kind.starts_with("bitrouter:") || kind.starts_with("bitrouter.") {
+                kind.clone()
+            } else {
+                t.name.unwrap_or_else(|| kind.clone())
+            },
             args: serde_json::Value::Object(t.extra.into_iter().collect()),
             provider_metadata,
         });

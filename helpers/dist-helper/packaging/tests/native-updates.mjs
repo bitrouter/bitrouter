@@ -32,7 +32,7 @@ try {
   run('git', ['remote', 'set-url', 'origin', 'https://github.com/bitrouter/bitrouter.git']);
   const cfg = join(work, 'dist-workspace.toml');
   writeFileSync(cfg, readFileSync(cfg, 'utf8').replace('[dist]', '[dist]\nsource-tarball = false'));
-  const apps = ['bitrouter', 'bro'].map(app => join(work, 'apps', app, 'Cargo.toml'));
+  const apps = ['bitrouter'].map(app => join(work, 'apps', app, 'Cargo.toml'));
   const original = apps.map(path => readFileSync(path, 'utf8'));
   const outputs = [];
   for (const version of versions) {
@@ -42,7 +42,7 @@ try {
       assert.match(original[i], /^version\.workspace = true$/m);
       writeFileSync(path, original[i].replace(/^version\.workspace = true$/m, `version = "${version}"`));
     }
-    // Cargo resolves the two local package version changes against the clone's lock.
+    // Cargo resolves the local package version change against the clone's lock.
     run('cargo', ['metadata', '--format-version', '1', '--filter-platform', host], 'ignore');
     const assets = join(work, 'target', 'distrib');
     mkdirSync(assets, { recursive: true });

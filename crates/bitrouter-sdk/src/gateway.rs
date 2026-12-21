@@ -242,9 +242,7 @@ impl GatewayClient {
 
     async fn post<T: DeserializeOwned>(&self, path: &str, request: &impl Serialize) -> Result<T> {
         let response = self
-            .http
-            .post(self.url(path)?)
-            .json(request)
+            .model_post(path, request)?
             .send()
             .await
             .map_err(Error::transport)?;
@@ -268,10 +266,8 @@ impl GatewayClient {
         protocol: Protocol,
     ) -> Result<EventStream<T>> {
         let response = self
-            .http
-            .post(self.url(path)?)
+            .model_post(path, request)?
             .header(header::ACCEPT, "text/event-stream")
-            .json(request)
             .send()
             .await
             .map_err(Error::transport)?;
@@ -285,6 +281,30 @@ impl GatewayClient {
             self.options.max_event_bytes,
             protocol,
         ))
+    }
+
+    fn model_post(&self, path: &str, request: &impl Serialize) -> Result<reqwest::RequestBuilder> {
+        let builder = self.http.post(self.url(path)?).json(request);
+        if path == "v1/responses" {
+            let body = serde_json::to_value(request)
+                .map_err(|_| Error::Request("request cannot be serialized"))?;
+            if body["multi_agent"]["enabled"] == true
+                || body["previous_response_id"]
+                    .as_str()
+                    .is_some_and(|id| id.starts_with("resp_br_"))
+                || body["input"].as_array().is_some_and(|items| {
+                    items.iter().any(|item| {
+                        item["type"] == "agent_message"
+                            && item["content"][0]["encrypted_content"]
+                                .as_str()
+                                .is_some_and(|value| value.starts_with("enc_br_"))
+                    })
+                })
+            {
+                return Ok(builder.header("openai-beta", "responses_multi_agent=v1"));
+            }
+        }
+        Ok(builder)
     }
 
     fn url(&self, path: &str) -> Result<Url> {

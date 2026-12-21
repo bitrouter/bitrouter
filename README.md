@@ -220,10 +220,7 @@ The [frozen study dataset](https://huggingface.co/datasets/BitRouterAI/benchmark
 
 - **Server tools** — configure upstream MCP servers through `bitrouter mcp`.
   Tools run only on routes configured to expose them.
-- **BRO** — a separate local harness for workspace tools, headless tasks,
-  local agent delegation, thread history, and supported external ACP adapters.
-  It connects with a gateway endpoint and client credential; it is not required
-  to use the inference gateway. See the [gateway and BRO command reference](skills/bitrouter/references/cli.md).
+- **Stateful orchestration** — use the [Multi-agent Responses API](docs/orchestration.md) for persistent agent trees, client tools and deployment-local workspace tools.
 
 ## Development
 
@@ -233,8 +230,7 @@ To build the gateway from a checkout of this revision:
 cargo install --locked --path apps/bitrouter
 ```
 
-The optional BRO harness is built separately with
-`cargo install --locked --path apps/bro`.
+BRO is retired. Agent execution now belongs to the BitRouter Responses server.
 
 - [Specifications](specs/README.md) — protocol, behavior and repository rules
 - [Development guide](DEVELOPMENT.md) — workspace architecture and source map

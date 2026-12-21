@@ -2,8 +2,8 @@
 
 Gateway admission and settlement own request identity and usage. Optional
 [trajectory capture](../../../skills/bitrouter/references/cli.md#durable-trajectory-operations) records structural request
-evidence. BRO retains its own thread history, approvals and tool effects in
-its local home.
+evidence. The [Responses orchestrator](../gateway/orchestration.md) retains
+agent context and tool state separately from inference settlement.
 
 ## Evaluation and policy publication
 

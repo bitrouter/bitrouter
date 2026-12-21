@@ -2,15 +2,6 @@ import { spawnSync } from "node:child_process";
 import { rustChecks } from "./crates";
 import { env, setOutput, tasks } from "./process";
 
-const crossProduct = new Set([
-  "apps/bro/Cargo.toml",
-  ...["main", "gateway", "runner", "tree", "acp", "acp/serve"].map(
-    (s) => "apps/bro/src/" + s + ".rs",
-  ),
-  "apps/bitrouter/tests/product_process.rs",
-  "apps/bitrouter/tests/support/product_bro.rs",
-  ".github/scripts/ci-bro-sandbox.sh",
-]);
 const rootDocs = new Set([
   "DEVELOPMENT.md",
   "README.md",
@@ -20,8 +11,7 @@ const rootDocs = new Set([
 ]);
 
 export function selection(paths: string[] | null) {
-  let bro = false,
-    gateway = false,
+  let gateway = false,
     shared = paths === null,
     registry = paths === null,
     website = paths === null;
@@ -32,39 +22,30 @@ export function selection(paths: string[] | null) {
     }
     if (["package.json", "bun.lock", ".github/workflows/ci.yml"].includes(path))
       website = true;
-    if (path.startsWith("apps/bro/registry-dist/")) {
-      bro = registry = true;
-    } else if (path.startsWith("apps/bitrouter/registry-dist/")) {
+    if (path.startsWith("apps/bitrouter/registry-dist/")) {
       gateway = registry = true;
     } else if (/^(?:dist\/)?registry\//.test(path)) registry = true;
     else if (path.startsWith("specs/protocol/")) shared = true;
-    else if (path.startsWith("specs/behavior/bro/")) bro = true;
     else if (path.startsWith("specs/behavior/")) gateway = true;
     else if (path.startsWith("specs/") || rootDocs.has(path)) continue;
-    else if (
-      crossProduct.has(path) ||
-      path.startsWith("apps/bro/src/acp/serve/")
-    )
-      bro = gateway = true;
-    else if (path.startsWith("apps/bro/")) bro = true;
+    else if (path.startsWith("apps/bro/")) gateway = true;
     else if (
       /^(?:helpers\/behavior-upstream|apps\/bitrouter|templates)\//.test(path)
     )
       gateway = true;
     else shared = true;
   }
-  if (shared) bro = gateway = true;
+  if (shared) gateway = true;
   const packages = shared
     ? ["--workspace"]
-    : [
-        ...(bro ? ["-p", "bitrouter-bro"] : []),
-        ...(gateway ? ["-p", "bitrouter"] : []),
-      ];
-  return { bro, gateway, shared, registry, website, "cargo-args": packages.join(" ") };
+    : gateway
+      ? ["-p", "bitrouter"]
+      : [];
+  return { gateway, shared, registry, website, "cargo-args": packages.join(" ") };
 }
 
 function select() {
-  // A rename can affect two products. A missing base must select the full suite.
+  // A rename can affect multiple owners. A missing base selects the full suite.
   const base = process.env.BASE_SHA;
   const diff =
     base && !/^0+$/.test(base)
@@ -90,7 +71,7 @@ function selectedJobs(changes?: Result) {
   const paths = changes?.outputs;
   if (
     !paths ||
-    !["bro", "gateway", "shared", "registry", "website", "gateway-build"].every((k) =>
+    !["gateway", "shared", "registry", "website", "gateway-build"].every((k) =>
       ["true", "false"].includes(paths[k]),
     )
   )
@@ -101,13 +82,13 @@ function selectedJobs(changes?: Result) {
   if (paths.website === "true") required.push("website");
   if (crates.length) required.push("check-crates");
   if (paths["gateway-build"] === "true") required.push("build-gateway-features");
-  if (paths.bro === "true" || paths.gateway === "true")
-    required.push("clippy", "msrv", "doc", "doctest");
-  if (paths.bro === "true") required.push("test-bro");
   if (paths.gateway === "true")
     required.push(
+      "clippy",
+      "msrv",
+      "doc",
+      "doctest",
       "build-gateway",
-      "build-bro-companion",
       "test-gateway",
       "test-native-gateway",
     );

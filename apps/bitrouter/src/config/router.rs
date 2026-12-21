@@ -530,11 +530,6 @@ pub(super) fn validate_router_config(config: &Config) -> Result<()> {
                 "invalid router id '{router_id}' (use a lowercase letter followed by up to 63 lowercase letters, digits, '_' or '-')"
             )));
         }
-        if router_id == "fusion" {
-            return Err(BitrouterError::bad_request(
-                "router id 'fusion' is reserved by server_tools.fusion",
-            ));
-        }
     }
 
     for (router_id, router) in &config.routers {
@@ -604,7 +599,7 @@ fn validate_model_selector(router_id: &str, field: &str, selector: &str) -> Resu
     }
     let recursive = selector.starts_with('@')
         || selector.starts_with(crate::config::resolution::RESERVED_NAMESPACE)
-        || matches!(selector.strip_prefix("bitrouter:"), Some("auto" | "fusion"));
+        || matches!(selector.strip_prefix("bitrouter:"), Some("auto"));
     if recursive {
         return Err(BitrouterError::bad_request(format!(
             "router '{router_id}' {field} cannot reference a router or preset ('{selector}')"
@@ -708,7 +703,7 @@ mod tests {
 
     #[test]
     fn validation_rejects_invalid_and_reserved_router_ids() -> Result<()> {
-        for router_id in ["Uppercase", "nested/path", "has:variant", "fusion"] {
+        for router_id in ["Uppercase", "nested/path", "has:variant"] {
             let mut config = Config::default();
             config
                 .routers

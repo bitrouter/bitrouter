@@ -145,12 +145,12 @@ async fn nine_mib_chat_tool_crosses_tenant_responses_writer_and_commits() -> Res
 async fn tenant_server_tool_stitcher_keeps_received_usage_on_upstream_error() -> Result<()> {
     use crate::gateway::pipeline::{
         operations::HookRegistration,
-        server_tools::{
-            approval::AllowAll, config::ServerToolLoopConfig, loop_controller::ServerToolLoop,
-            toolset::ToolsetRegistry,
-        },
         settlement::{SettlementContext, SettlementRecorder},
         types::{PipelineInput, PipelineRequest},
+    };
+    use crate::orchestrator::server_tools::{
+        approval::AllowAll, config::ServerToolLoopConfig, loop_controller::ServerToolLoop,
+        toolset::ToolsetRegistry,
     };
     use async_trait::async_trait;
     use bitrouter_ai::types::OperationScope;

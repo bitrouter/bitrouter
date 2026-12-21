@@ -7413,10 +7413,10 @@ mod tests {
 
     #[cfg(feature = "server-tools")]
     #[async_trait]
-    impl crate::gateway::pipeline::server_tools::toolset::RouterToolset for SearchTool {
+    impl crate::orchestrator::server_tools::toolset::RouterToolset for SearchTool {
         async fn list_tools(
             &self,
-            _ctx: &crate::gateway::pipeline::server_tools::toolset::ToolContext,
+            _ctx: &crate::orchestrator::server_tools::toolset::ToolContext,
         ) -> PipelineResult<Vec<Tool>> {
             Ok(vec![Tool::Function {
                 name: "search".into(),
@@ -7431,7 +7431,7 @@ mod tests {
             &self,
             _name: &str,
             _arguments: &str,
-            _ctx: &crate::gateway::pipeline::server_tools::toolset::ToolContext,
+            _ctx: &crate::orchestrator::server_tools::toolset::ToolContext,
         ) -> PipelineResult<ToolResultOutput> {
             Ok(ToolResultOutput::Text {
                 value: "search-result".into(),
@@ -7448,10 +7448,10 @@ mod tests {
 
     #[cfg(feature = "server-tools")]
     #[async_trait]
-    impl crate::gateway::pipeline::server_tools::toolset::RouterToolset for FailingSearchTool {
+    impl crate::orchestrator::server_tools::toolset::RouterToolset for FailingSearchTool {
         async fn list_tools(
             &self,
-            _ctx: &crate::gateway::pipeline::server_tools::toolset::ToolContext,
+            _ctx: &crate::orchestrator::server_tools::toolset::ToolContext,
         ) -> PipelineResult<Vec<Tool>> {
             Ok(vec![Tool::Function {
                 name: "search".into(),
@@ -7466,7 +7466,7 @@ mod tests {
             &self,
             _name: &str,
             _arguments: &str,
-            _ctx: &crate::gateway::pipeline::server_tools::toolset::ToolContext,
+            _ctx: &crate::orchestrator::server_tools::toolset::ToolContext,
         ) -> PipelineResult<ToolResultOutput> {
             Err(BitrouterError::internal("synthetic search failure"))
         }
@@ -7530,8 +7530,8 @@ mod tests {
     fn nonstream_server_tool_pipeline(
         registry: ContinuationRegistry,
         upstream: &MockServer,
-        config: crate::gateway::pipeline::server_tools::config::ServerToolLoopConfig,
-        tool: Arc<dyn crate::gateway::pipeline::server_tools::toolset::RouterToolset>,
+        config: crate::orchestrator::server_tools::config::ServerToolLoopConfig,
+        tool: Arc<dyn crate::orchestrator::server_tools::toolset::RouterToolset>,
     ) -> anyhow::Result<Arc<Pipeline>> {
         let runtime = ContinuationRuntime::with_auth_appliers(registry, AuthAppliers::new());
         let mut upstream_target = target("credential");
@@ -7539,10 +7539,10 @@ mod tests {
         let routes = Arc::new(StaticRoutingTable::new());
         routes.insert("gpt-5", vec![upstream_target]);
         let server_loop = Arc::new(
-            crate::gateway::pipeline::server_tools::loop_controller::ServerToolLoop::new(
-                crate::gateway::pipeline::server_tools::toolset::ToolsetRegistry::new(vec![tool]),
+            crate::orchestrator::server_tools::loop_controller::ServerToolLoop::new(
+                crate::orchestrator::server_tools::toolset::ToolsetRegistry::new(vec![tool]),
                 config,
-                Arc::new(crate::gateway::pipeline::server_tools::approval::AllowAll),
+                Arc::new(crate::orchestrator::server_tools::approval::AllowAll),
             ),
         );
         let mut builder = PipelineBuilder::new();
@@ -7696,12 +7696,12 @@ mod tests {
         let routes = Arc::new(StaticRoutingTable::new());
         routes.insert("gpt-5", vec![upstream_target]);
         let server_loop = Arc::new(
-            crate::gateway::pipeline::server_tools::loop_controller::ServerToolLoop::new(
-                crate::gateway::pipeline::server_tools::toolset::ToolsetRegistry::new(vec![
-                    Arc::new(SearchTool),
-                ]),
-                crate::gateway::pipeline::server_tools::config::ServerToolLoopConfig::default(),
-                Arc::new(crate::gateway::pipeline::server_tools::approval::AllowAll),
+            crate::orchestrator::server_tools::loop_controller::ServerToolLoop::new(
+                crate::orchestrator::server_tools::toolset::ToolsetRegistry::new(vec![Arc::new(
+                    SearchTool,
+                )]),
+                crate::orchestrator::server_tools::config::ServerToolLoopConfig::default(),
+                Arc::new(crate::orchestrator::server_tools::approval::AllowAll),
             ),
         );
         let mut builder = PipelineBuilder::new();
@@ -7818,8 +7818,8 @@ mod tests {
     async fn assert_nonstream_synthetic_server_tool_terminal_is_not_resumable(
         request_id: &str,
         expected_reason: &str,
-        config: crate::gateway::pipeline::server_tools::config::ServerToolLoopConfig,
-        tool: Arc<dyn crate::gateway::pipeline::server_tools::toolset::RouterToolset>,
+        config: crate::orchestrator::server_tools::config::ServerToolLoopConfig,
+        tool: Arc<dyn crate::orchestrator::server_tools::toolset::RouterToolset>,
     ) -> anyhow::Result<()> {
         let upstream = MockServer::start().await;
         let state = Arc::new(std::sync::Mutex::new(ToolRoundState::default()));
@@ -7892,7 +7892,7 @@ mod tests {
         assert_nonstream_synthetic_server_tool_terminal_is_not_resumable(
             "nonstream-max-tool-request",
             "max_tool_iterations",
-            crate::gateway::pipeline::server_tools::config::ServerToolLoopConfig {
+            crate::orchestrator::server_tools::config::ServerToolLoopConfig {
                 max_iterations: 0,
                 ..Default::default()
             },
@@ -7908,7 +7908,7 @@ mod tests {
         assert_nonstream_synthetic_server_tool_terminal_is_not_resumable(
             "nonstream-tool-error-request",
             "tool_errors",
-            crate::gateway::pipeline::server_tools::config::ServerToolLoopConfig {
+            crate::orchestrator::server_tools::config::ServerToolLoopConfig {
                 max_consecutive_errors: 1,
                 ..Default::default()
             },
@@ -7921,8 +7921,8 @@ mod tests {
     async fn assert_synthetic_server_tool_terminal_is_not_resumable(
         request_id: &str,
         expected_reason: &str,
-        config: crate::gateway::pipeline::server_tools::config::ServerToolLoopConfig,
-        tool: Arc<dyn crate::gateway::pipeline::server_tools::toolset::RouterToolset>,
+        config: crate::orchestrator::server_tools::config::ServerToolLoopConfig,
+        tool: Arc<dyn crate::orchestrator::server_tools::toolset::RouterToolset>,
     ) -> anyhow::Result<()> {
         let upstream = MockServer::start().await;
         let state = Arc::new(std::sync::Mutex::new(ToolRoundState::default()));
@@ -7940,10 +7940,10 @@ mod tests {
         let routes = Arc::new(StaticRoutingTable::new());
         routes.insert("gpt-5", vec![upstream_target]);
         let server_loop = Arc::new(
-            crate::gateway::pipeline::server_tools::loop_controller::ServerToolLoop::new(
-                crate::gateway::pipeline::server_tools::toolset::ToolsetRegistry::new(vec![tool]),
+            crate::orchestrator::server_tools::loop_controller::ServerToolLoop::new(
+                crate::orchestrator::server_tools::toolset::ToolsetRegistry::new(vec![tool]),
                 config,
-                Arc::new(crate::gateway::pipeline::server_tools::approval::AllowAll),
+                Arc::new(crate::orchestrator::server_tools::approval::AllowAll),
             ),
         );
         let mut builder = PipelineBuilder::new();
@@ -7998,7 +7998,7 @@ mod tests {
     #[tokio::test]
     async fn max_tool_iterations_does_not_publish_intermediate_continuation() -> anyhow::Result<()>
     {
-        let config = crate::gateway::pipeline::server_tools::config::ServerToolLoopConfig {
+        let config = crate::orchestrator::server_tools::config::ServerToolLoopConfig {
             max_iterations: 0,
             ..Default::default()
         };
@@ -8014,7 +8014,7 @@ mod tests {
     #[cfg(feature = "server-tools")]
     #[tokio::test]
     async fn tool_errors_do_not_publish_intermediate_continuation() -> anyhow::Result<()> {
-        let config = crate::gateway::pipeline::server_tools::config::ServerToolLoopConfig {
+        let config = crate::orchestrator::server_tools::config::ServerToolLoopConfig {
             max_consecutive_errors: 1,
             ..Default::default()
         };

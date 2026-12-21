@@ -1,8 +1,8 @@
 //! Pipeline integration tests for the `language_model` pipeline.
 
-#[cfg(feature = "server-tools")]
-use crate::gateway::pipeline::server_tools;
 use crate::gateway::pipeline::{request_checks, settlement, timing};
+#[cfg(feature = "server-tools")]
+use crate::orchestrator::server_tools;
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -4840,12 +4840,10 @@ fn gen_result(content: Vec<Content>) -> GenerateResult {
 #[tokio::test]
 async fn server_tool_loop_resolves_a_router_tool_call()
 -> std::result::Result<(), Box<dyn std::error::Error + Send + Sync>> {
-    use crate::gateway::pipeline::server_tools::approval::AllowAll;
-    use crate::gateway::pipeline::server_tools::config::ServerToolLoopConfig;
-    use crate::gateway::pipeline::server_tools::loop_controller::ServerToolLoop;
-    use crate::gateway::pipeline::server_tools::toolset::{
-        RouterToolset, ToolContext, ToolsetRegistry,
-    };
+    use crate::orchestrator::server_tools::approval::AllowAll;
+    use crate::orchestrator::server_tools::config::ServerToolLoopConfig;
+    use crate::orchestrator::server_tools::loop_controller::ServerToolLoop;
+    use crate::orchestrator::server_tools::toolset::{RouterToolset, ToolContext, ToolsetRegistry};
 
     struct OneTool;
     #[async_trait]
@@ -4927,113 +4925,6 @@ async fn server_tool_loop_resolves_a_router_tool_call()
     Ok(())
 }
 
-#[cfg(feature = "server-tools")]
-#[tokio::test]
-async fn fusion_declaration_is_advertised_and_executed_end_to_end()
--> std::result::Result<(), Box<dyn std::error::Error + Send + Sync>> {
-    // Exercises the full metadata-threading path: the declaration hook parses a
-    // bitrouter:fusion declaration and stashes the resolved config; the loop
-    // snapshots it into the ToolContext; the FusionToolset advertises + runs the
-    // engine; the analysis feeds back and the model writes the final answer.
-    use crate::gateway::pipeline::server_tools::approval::AllowAll;
-    use crate::gateway::pipeline::server_tools::config::ServerToolLoopConfig;
-    use crate::gateway::pipeline::server_tools::declarations::ServerToolDeclarationsHook;
-    use crate::gateway::pipeline::server_tools::fusion::FusionToolset;
-    use crate::gateway::pipeline::server_tools::loop_controller::ServerToolLoop;
-    use crate::gateway::pipeline::server_tools::nested::{
-        NestedOutcome, NestedRequest, NestedRunner,
-    };
-    use crate::gateway::pipeline::server_tools::toolset::{ToolContext, ToolsetRegistry};
-
-    // Scripted nested runner: the judge (response_format set) returns analysis
-    // JSON; a panel member returns a plain answer.
-    struct ScriptedRunner;
-    #[async_trait]
-    impl NestedRunner for ScriptedRunner {
-        async fn run(
-            &self,
-            req: NestedRequest,
-            _c: &ToolContext,
-        ) -> std::result::Result<NestedOutcome, String> {
-            let text = if req.response_format.is_some() {
-                "{\"consensus\":[\"agreed point\"]}".to_string()
-            } else {
-                "panel answer".to_string()
-            };
-            Ok(NestedOutcome {
-                model: req.model,
-                text,
-                usage: Default::default(),
-            })
-        }
-    }
-
-    // A bare bitrouter:fusion declaration, named `fusion` so the loop strips it
-    // before upstream (empty args → single-member panel on the request model).
-    let mut req = request();
-    req.input
-        .generation_prompt_mut()
-        .ok_or_else(|| {
-            crate::gateway::error::BitrouterError::internal("expected generation fixture")
-        })?
-        .tools
-        .push(Tool::ProviderDefined {
-            id: "bitrouter.fusion".to_string(),
-            name: "fusion".to_string(),
-            args: serde_json::json!({}),
-            provider_metadata: Default::default(),
-        });
-
-    let server_loop = Arc::new(ServerToolLoop::new(
-        ToolsetRegistry::new(vec![Arc::new(FusionToolset::new(Arc::new(ScriptedRunner)))]),
-        ServerToolLoopConfig::default(),
-        Arc::new(AllowAll),
-    ));
-
-    // Upstream: turn 1 calls the `fusion` tool; turn 2 writes the final answer.
-    let executor = Arc::new(MockExecutor::new(vec![
-        MockResponse::Generate(gen_result(vec![Content::ToolCall {
-            id: "c1".to_string(),
-            name: "fusion".to_string(),
-            arguments: "{\"prompt\":\"deliberate this\"}".to_string(),
-            provider_executed: false,
-            dynamic: false,
-            provider_metadata: Default::default(),
-        }])),
-        MockResponse::Generate(gen_result(vec![Content::Text {
-            text: "final answer".to_string(),
-            provider_metadata: Default::default(),
-        }])),
-    ]));
-
-    let pipeline = pipeline_with(routing_table(&["openai"]), executor, |b| {
-        b.pre_request_hook(ServerToolDeclarationsHook);
-        b.server_tool_loop(server_loop);
-    });
-
-    let resp = pipeline.execute(req).await.expect("request succeeds");
-    assert!(
-        matches!(&resp.result.generation().ok_or_else(|| crate::gateway::error::BitrouterError::internal("expected generation fixture"))?.content[0], Content::Text { text, .. } if text == "final answer")
-    );
-    // Two upstream turns ran (the fusion tool was executed and fed back).
-    assert_eq!(
-        resp.result
-            .generation()
-            .ok_or_else(|| crate::gateway::error::BitrouterError::internal(
-                "expected generation fixture"
-            ))?
-            .usage
-            .as_ref()
-            .ok_or_else(|| crate::gateway::error::BitrouterError::internal(
-                "usage fixture missing"
-            ))?
-            .prompt_tokens,
-        6
-    );
-
-    Ok(())
-}
-
 #[tokio::test]
 async fn without_loop_a_tool_call_turn_is_returned_unchanged()
 -> std::result::Result<(), Box<dyn std::error::Error + Send + Sync>> {
@@ -5067,12 +4958,10 @@ async fn without_loop_a_tool_call_turn_is_returned_unchanged()
 #[cfg(feature = "server-tools")]
 #[tokio::test]
 async fn server_tool_loop_streams_router_tool_activity() {
-    use crate::gateway::pipeline::server_tools::approval::AllowAll;
-    use crate::gateway::pipeline::server_tools::config::ServerToolLoopConfig;
-    use crate::gateway::pipeline::server_tools::loop_controller::ServerToolLoop;
-    use crate::gateway::pipeline::server_tools::toolset::{
-        RouterToolset, ToolContext, ToolsetRegistry,
-    };
+    use crate::orchestrator::server_tools::approval::AllowAll;
+    use crate::orchestrator::server_tools::config::ServerToolLoopConfig;
+    use crate::orchestrator::server_tools::loop_controller::ServerToolLoop;
+    use crate::orchestrator::server_tools::toolset::{RouterToolset, ToolContext, ToolsetRegistry};
 
     struct OneTool;
     #[async_trait]
@@ -5214,13 +5103,13 @@ async fn server_tool_loop_streams_router_tool_activity() {
 #[tokio::test]
 async fn server_tool_stream_handshake_failure_still_settles_and_observes_end() {
     #[cfg(feature = "server-tools")]
-    use crate::gateway::pipeline::server_tools::approval::AllowAll;
+    use crate::orchestrator::server_tools::approval::AllowAll;
     #[cfg(feature = "server-tools")]
-    use crate::gateway::pipeline::server_tools::config::ServerToolLoopConfig;
+    use crate::orchestrator::server_tools::config::ServerToolLoopConfig;
     #[cfg(feature = "server-tools")]
-    use crate::gateway::pipeline::server_tools::loop_controller::ServerToolLoop;
+    use crate::orchestrator::server_tools::loop_controller::ServerToolLoop;
     #[cfg(feature = "server-tools")]
-    use crate::gateway::pipeline::server_tools::toolset::ToolsetRegistry;
+    use crate::orchestrator::server_tools::toolset::ToolsetRegistry;
 
     #[cfg(feature = "server-tools")]
     let server_loop = Arc::new(ServerToolLoop::new(

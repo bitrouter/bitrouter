@@ -229,10 +229,11 @@ The [embedded Responses codec](../crates/bitrouter-ai/README.md#native-responses
 preserves persistent-reasoning configuration, timing/clock items, input
 configuration updates and native incomplete reasons on the Responses wire.
 These extensions cannot silently translate to Chat Completions or Messages.
-This is not an end-to-end persistent-mode or background-mode service:
-BitRouter adds no task scheduler, deadline renewal, response retrieval/cancel
-routes or WebSocket steering. Do not submit a background task expecting this
-change to provide its query lifecycle. Upstream support, hosted-tool permissions
+These codec extensions add no provider-persistent task lifecycle, deadline
+renewal or WebSocket steering. BitRouter-owned agent execution uses the separate
+[orchestration profile](orchestration.md); provider background tasks remain
+unsupported. Do not submit a background task expecting its query lifecycle.
+Upstream support, hosted-tool permissions
 and encrypted-reasoning replay authority remain separate requirements.
 The existing streaming router-tool loop refuses tool calls combined with native
 extension context instead of silently reordering or dropping that history.

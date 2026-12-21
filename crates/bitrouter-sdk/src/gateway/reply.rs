@@ -250,13 +250,8 @@ impl GatewayClient {
         streaming: bool,
         protocol: Protocol,
     ) -> Result<Reply<T, E>> {
-        self.relay_request(
-            self.http.post(self.url(path)?).json(request),
-            streaming,
-            protocol,
-            None,
-        )
-        .await
+        self.relay_request(self.model_post(path, request)?, streaming, protocol, None)
+            .await
     }
 
     async fn relay_request<T: DeserializeOwned, E: DeserializeOwned + Send + 'static>(

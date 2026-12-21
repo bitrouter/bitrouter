@@ -367,10 +367,11 @@ existence of cached content; listing a skill does not authorize execution.
 Upstream connections use configured server credentials, not a downstream user's
 inference credential. Connection sharing does not confer tenant isolation.
 
-The gateway validates upstream skill names using the same
-[name cases](../../../apps/bitrouter/tests/fixtures/skill-names.json) as BRO. Local file discovery and
-thread selection belong to BRO. The gateway only needs upstream metadata
-to validate and namespace a skill listing.
+The gateway validates upstream skill names using its package-local
+[name cases](../../../apps/bitrouter/tests/fixtures/skill-names.json). MCP skill
+listing uses upstream metadata. Orchestrated agents may read local skill files
+only through an explicitly granted workspace; automatic skill selection is not
+part of the Responses orchestration profile.
 
 Schemas and bounded skills representations are in the [wire types](../../../apps/bitrouter/src/skills/wire.rs).
 The protocol is evolving; callers must use discovered capabilities, tolerate
@@ -390,7 +391,7 @@ model would need an appropriate pool identity and authorization design.
 A native harness uses its own explicit source grants and execution ownership.
 Gateway cache membership, upstream metadata and downloaded skill bytes do not
 confer native consent or workspace authority. Keep those boundaries with
-[harness resource loading](../bro/harness-resources.md).
+[harness resource loading](orchestration.md).
 
 ## Related behavior
 
@@ -416,3 +417,7 @@ Coverage: [terminal delivery and attachment recovery](../../../apps/bitrouter/sr
 [hosted credential storage and origins](../../../apps/bitrouter/src/cloud/account/manager.rs),
 [refresh durability](../../../apps/bitrouter/src/cloud/account/manager/transaction_tests.rs)
 and [zero-config hosted activation and telemetry confinement](../../../apps/bitrouter/src/cloud/mod.rs).
+
+## Stateful orchestration
+
+[Multi-agent Responses](orchestration.md) defines the server-owned execution profile and BRO retirement.

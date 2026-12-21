@@ -43,6 +43,7 @@ mod model_policy;
 
 pub(crate) mod offline;
 pub(crate) mod onboarding;
+pub(crate) mod orchestrator;
 pub(crate) mod output;
 pub(crate) mod paths;
 pub(crate) mod policy;

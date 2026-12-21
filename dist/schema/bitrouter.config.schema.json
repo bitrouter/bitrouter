@@ -758,58 +758,6 @@
         }
       ]
     },
-    "FusionSettings": {
-      "description": "The `server_tools.fusion` config section. Its presence enables the Fusion\nserver tool and the `bitrouter/fusion` model alias; its fields supply the\nalias defaults (the panel/judge a bare `bitrouter/fusion` request expands\nto). An explicit `bitrouter:fusion` declaration on a request overrides these.",
-      "properties": {
-        "alias": {
-          "default": null,
-          "description": "Alias slug (defaults to `bitrouter/fusion`). Custom aliases cannot use\n`@preset`, `bitrouter:`, or the reserved `bitrouter/` namespace.",
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "judge": {
-          "default": null,
-          "description": "Default judge model (defaults to the first panel model).",
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "outer_model": {
-          "default": null,
-          "description": "The model the alias resolves to (defaults to the judge, then the first\npanel model).",
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "panel": {
-          "default": [],
-          "description": "Default panel models the alias expands to.",
-          "items": {
-            "type": "string"
-          },
-          "type": "array"
-        },
-        "synthesizer": {
-          "default": null,
-          "description": "Optional dedicated synthesizer model.",
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "web_tools": {
-          "default": [],
-          "description": "Provider web tools forwarded to every panel member, in\nprovider-namespaced declaration form (e.g. `{type: \"<provider>:<tool>\"}`).",
-          "items": true,
-          "type": "array"
-        }
-      },
-      "type": "object"
-    },
     "GatewayStateConfig": {
       "description": "Gateway authority ownership mode.",
       "oneOf": [
@@ -909,6 +857,34 @@
           "type": "string"
         }
       ]
+    },
+    "LocalToolsConfig": {
+      "additionalProperties": false,
+      "properties": {
+        "allow_shell": {
+          "default": false,
+          "type": "boolean"
+        },
+        "allow_write": {
+          "default": false,
+          "type": "boolean"
+        },
+        "api_key_ids": {
+          "default": [],
+          "description": "Exact authenticated API-key/tenant-credential IDs. Local skip-auth uses the local caller.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "workspace": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "workspace"
+      ],
+      "type": "object"
     },
     "Management": {
       "additionalProperties": false,
@@ -1266,6 +1242,71 @@
       "required": [
         "revision"
       ],
+      "type": "object"
+    },
+    "OrchestratorConfig": {
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "default": true,
+          "type": "boolean"
+        },
+        "local_tools": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/LocalToolsConfig"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Explicit deployment-local filesystem and command authority. Omitted disables local tools."
+        },
+        "max_agents": {
+          "default": 32,
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "max_concurrent_models": {
+          "default": 4,
+          "description": "Maximum simultaneous model calls across a response's entire agent tree.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "max_concurrent_tools": {
+          "default": 16,
+          "description": "Maximum simultaneous safe hosted tools across the entire agent tree.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "max_model_calls": {
+          "default": 128,
+          "description": "Maximum model calls across the complete task, including continuations.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "max_state_bytes": {
+          "default": 16777216,
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "max_tool_calls": {
+          "default": 256,
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "state_dir": {
+          "default": ".bitrouter-orchestrator",
+          "description": "Private persistent state, relative to the configuration directory.",
+          "type": "string"
+        }
+      },
       "type": "object"
     },
     "PatternMap_for_ProtocolList": {
@@ -2336,24 +2377,9 @@
       "type": "object"
     },
     "ServerToolsConfig": {
-      "description": "The OSS `server_tools` config section. Names the MCP servers whose tools\nBitRouter attaches to LLM requests and executes inside the loop, with an\noptional override of the loop's iteration cap. An empty `mcp_servers`\nleaves the pipeline strictly single-shot.",
+      "additionalProperties": false,
+      "description": "The OSS `server_tools` config section. Names the MCP servers whose tools\nBitRouter attaches to LLM requests and executes inside the loop, with an\noptional override of each agent's hosted-tool round limit.",
       "properties": {
-        "advisor": {
-          "default": false,
-          "description": "Enable the `advisor` server tool (consult a stronger model mid-task).\nAdvertised per-request only when the caller declares `bitrouter:advisor`.",
-          "type": "boolean"
-        },
-        "fusion": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/FusionSettings"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "description": "Multi-model deliberation (Fusion). When set, the `bitrouter:fusion`\nserver tool and the `bitrouter/fusion` model alias are enabled."
-        },
         "max_iterations": {
           "default": null,
           "description": "Optional override of the loop's maximum tool-execution rounds.",
@@ -2371,11 +2397,6 @@
             "type": "string"
           },
           "type": "array"
-        },
-        "subagent": {
-          "default": false,
-          "description": "Enable the `subagent` server tool (delegate a task to a worker model).\nAdvertised per-request only when the caller declares `bitrouter:subagent`.",
-          "type": "boolean"
         },
         "web_fetch": {
           "anyOf": [
@@ -3051,7 +3072,7 @@
         "$ref": "#/$defs/AcpAgentConfig"
       },
       "default": {},
-      "description": "Upstream ACP agents, keyed by agent id. Surfaced by the\n`bro agents` CLI (list / check / install). Empty by default.",
+      "description": "Retained upstream ACP agent configuration, keyed by agent id. Empty by default.",
       "type": "object"
     },
     "checkers": {
@@ -3128,6 +3149,10 @@
       "description": "Explicit virtual-model definitions (Strategy 2.2). Optional —\nwhen absent, bare model names fall through to Strategy 3 auto-cascade.",
       "type": "object"
     },
+    "orchestrator": {
+      "$ref": "#/$defs/OrchestratorConfig",
+      "description": "Stateful Responses and multi-agent execution."
+    },
     "plugins": {
       "additionalProperties": true,
       "default": {},
@@ -3195,5 +3220,5 @@
   },
   "title": "BitRouter config",
   "type": "object",
-  "x-bitrouter-spec-version": "configuration/1.0.0-beta.8"
+  "x-bitrouter-spec-version": "configuration/1.0.0-beta.9"
 }
