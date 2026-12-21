@@ -20,25 +20,13 @@ bitrouter-ai = { path = "crates/bitrouter-ai", version = "1.0.0-beta.5", default
 bitrouter-registry = { path = "crates/bitrouter-registry", version = "1.0.0-beta.5" }
 bitrouter-sdk = { path = "crates/bitrouter-sdk", version = "1.0.0-beta.5", default-features = false }
 
-# Safe syscall wrappers. Used by the app's ACP runtime for `killpg(2)` and
-# native runtime process control without requiring unsafe blocks.
+# Safe syscall wrappers for native runtime process control.
 rustix = { version = "1", default-features = false }
 process-wrap = { version = "10", default-features = false }
 
-# Published ACP release pair. Native ingress registers both stable v1 and draft
-# v2; the external-agent controller continues to speak v1.
-agent-client-protocol = { version = "=3.0.0", features = ["process", "stdio", "unstable_session_fork", "unstable_protocol_v2"] }
-agent-client-protocol-conductor = "=3.0.0"
 # Diffs are consumed by workspace tools.
 similar = "3.1"
 shell-words = "1"
-# Controller endpoint setup and lifecycle fixtures retain their extensions.
-# Wire v2 is separately enabled for the native agent implementation.
-agent-client-protocol-schema = { version = "=1.10.2", features = [
-    "unstable_llm_providers",
-    "unstable_session_fork",
-    "unstable_protocol_v2",
-] }
 
 # shared third-party
 anyhow = "1"

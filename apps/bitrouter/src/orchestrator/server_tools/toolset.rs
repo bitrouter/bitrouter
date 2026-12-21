@@ -19,9 +19,10 @@ use bitrouter_ai::types::{Tool, ToolResultOutput};
 ///
 /// Owned rather than a `&PipelineContext` because a server-tool execution can
 /// outlive the borrow: the streaming stitcher moves it into a `'static` stream.
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct ToolContext {
     caller: CallerContext,
+    scheduler: Arc<crate::orchestrator::scheduler::Scheduler>,
     metadata: HashMap<PluginId, serde_json::Value>,
 }
 
@@ -36,6 +37,9 @@ impl ToolContext {
         })?;
         Ok(Self {
             caller,
+            scheduler: Arc::new(crate::orchestrator::scheduler::Scheduler::new(
+                &Default::default(),
+            )),
             metadata: HashMap::from([(
                 super::declarations::declarations_plugin_id().clone(),
                 value,
@@ -47,8 +51,23 @@ impl ToolContext {
     pub fn from_pipeline(ctx: &PipelineContext) -> Self {
         Self {
             caller: ctx.caller().clone(),
+            scheduler: Arc::new(crate::orchestrator::scheduler::Scheduler::new(
+                &Default::default(),
+            )),
             metadata: ctx.metadata().clone(),
         }
+    }
+
+    pub(crate) fn with_scheduler(
+        mut self,
+        scheduler: Arc<crate::orchestrator::scheduler::Scheduler>,
+    ) -> Self {
+        self.scheduler = scheduler;
+        self
+    }
+
+    pub(crate) fn scheduler(&self) -> &Arc<crate::orchestrator::scheduler::Scheduler> {
+        &self.scheduler
     }
 
     /// The authenticated caller.
@@ -71,6 +90,10 @@ impl ToolContext {
 /// own tools.
 #[async_trait]
 pub trait RouterToolset: Send + Sync {
+    /// Unknown remote tools and effects serialize unless their owner explicitly declares a read.
+    fn effect(&self, _name: &str) -> crate::orchestrator::scheduler::Effect {
+        crate::orchestrator::scheduler::Effect::Exclusive
+    }
     /// A stateful orchestrator supplies its budgeted, journaled model driver.
     async fn call_tool_with_runner(
         &self,
@@ -147,7 +170,13 @@ mod fixtures {
     impl ToolContext {
         /// Build a server-tool fixture context from explicit caller and metadata.
         pub fn new(caller: CallerContext, metadata: HashMap<PluginId, serde_json::Value>) -> Self {
-            Self { caller, metadata }
+            Self {
+                caller,
+                metadata,
+                scheduler: Arc::new(crate::orchestrator::scheduler::Scheduler::new(
+                    &Default::default(),
+                )),
+            }
         }
     }
 }

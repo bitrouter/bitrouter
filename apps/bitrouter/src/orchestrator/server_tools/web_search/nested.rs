@@ -74,7 +74,6 @@ impl NestedSearchBackend {
             system: Some(system),
             user: query.to_string(),
             tools: self.tools.clone(),
-            response_format: None,
         };
         let outcome = runner.run(request, ctx).await?;
         Ok(WebSearchResults {

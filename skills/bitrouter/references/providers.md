@@ -375,31 +375,26 @@ Attach an MCP server's tools to LLM requests: BitRouter advertises them to the m
 ```yaml
 server_tools:
   mcp_servers: [ctx7, git]   # ids from mcp_servers: above
-  max_iterations: 10         # optional; max tool rounds per request (default 10)
+  max_iterations: 10         # optional; max hosted-tool rounds per agent (default 10)
 ```
 
-Tool names are prefixed (`<name>__<tool>`, or the server's `tool_prefix`) so they can't collide with the caller's own tools. Empty/unset leaves the pipeline single-shot. Here BitRouter is an MCP *client* consuming upstream tools inside the request loop; this is independent of whether any deployment also exposes its own origin MCP server.
+Tool names are prefixed (`<name>__<tool>`, or the server's `tool_prefix`) so they can't collide with the caller's own tools. Ordinary requests without configured/granted hosted tools or Multi-agent orchestration use one model step. Here BitRouter is an MCP *client* consuming upstream tools inside the request loop; this is independent of whether any deployment also exposes its own origin MCP server.
 
-### Model-backed server tools (advisor / sub-agent / fusion)
+### Agent orchestration
 
-BitRouter can also expose server tools backed by *nested model completions*. Each is advertised only when the caller declares it (a provider-defined tool in the request `tools`, e.g. `{"type":"bitrouter:advisor"}`) and runs on a loop-less sub-pipeline metered to the caller.
+Use Multi-agent Responses for persistent consultation, delegation and
+multi-model work. Every agent uses the same lifecycle and shared scheduler;
+use `spawn_agent`, `send_message`, `followup_task`, `wait_agent`,
+`interrupt_agent` and `list_agents`. See the
+[orchestration guide](../../../docs/orchestration.md).
 
-```yaml
-server_tools:
-  advisor: true               # bitrouter:advisor — consult a stronger model mid-task
-  subagent: true              # bitrouter:subagent — delegate a task to a worker model
-  fusion:                     # bitrouter:fusion — multi-model panel + judge deliberation
-    panel: [anthropic/claude-opus-4.8, openai/gpt-latest, google/gemini-pro]
-    judge: anthropic/claude-opus-4.8
-    # optional: outer_model, alias (default bitrouter/fusion), synthesizer, web_tools
-```
-
-Setting `fusion:` also enables the `bitrouter/fusion` model alias, which expands a request to the configured panel + judge. The judge *compares* the panel's answers (consensus / contradictions / partial coverage / unique insights / blind spots); the calling model writes the final answer from that analysis.
-
-A custom Fusion `alias` may use an ordinary model name, but it cannot start
-with `@` or `bitrouter:` and cannot claim the reserved `bitrouter/` namespace.
-Use the default `bitrouter/fusion` spelling when the alias should live in that
-namespace; conflicting aliases are rejected at startup.
+Legacy advisor/subagent/Fusion settings and the Fusion model alias are removed.
+Old configuration keys are rejected even when false or null. Server-hosted
+MCP, web and granted local tools share orchestration limits: four model calls
+and 16 safe hosted tools concurrently by default. Read-only tools can overlap;
+exclusive effects serialize. Client functions stay client-executed and native
+provider tools remain provider-hosted. Native web search alone retains a
+single nested model step under the same budgets.
 
 ### Built-in web search (BYOK)
 

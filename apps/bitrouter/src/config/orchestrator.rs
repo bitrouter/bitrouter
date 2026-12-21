@@ -11,6 +11,8 @@ pub struct OrchestratorConfig {
     pub state_dir: PathBuf,
     /// Maximum simultaneous model calls across a response's entire agent tree.
     pub max_concurrent_models: usize,
+    /// Maximum simultaneous safe hosted tools across the entire agent tree.
+    pub max_concurrent_tools: usize,
     /// Maximum model calls across the complete task, including continuations.
     pub max_model_calls: usize,
     pub max_tool_calls: usize,
@@ -39,6 +41,7 @@ impl Default for OrchestratorConfig {
             enabled: true,
             state_dir: PathBuf::from(".bitrouter-orchestrator"),
             max_concurrent_models: 4,
+            max_concurrent_tools: 16,
             max_model_calls: 128,
             max_tool_calls: 256,
             max_agents: 32,
@@ -63,6 +66,8 @@ impl OrchestratorConfig {
         if self.state_dir.as_os_str().is_empty()
             || self.max_concurrent_models == 0
             || self.max_concurrent_models > 128
+            || self.max_concurrent_tools == 0
+            || self.max_concurrent_tools > 256
             || self.max_model_calls == 0
             || self.max_tool_calls == 0
             || self.max_agents == 0
@@ -81,6 +86,8 @@ mod tests {
         for yaml in [
             "orchestrator: {max_concurrent_models: 0}",
             "orchestrator: {max_concurrent_models: 129}",
+            "orchestrator: {max_concurrent_tools: 0}",
+            "orchestrator: {max_concurrent_tools: 257}",
             "orchestrator: {max_state_bytes: 4}",
             "orchestrator: {local_tools: {workspace: relative}}",
             "orchestrator: {local_tools: {workspace: /tmp/project, allow_shell: true}}",

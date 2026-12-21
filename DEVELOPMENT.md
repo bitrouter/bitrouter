@@ -134,13 +134,15 @@ dependency.
 | Boundary | Source |
 | --- | --- |
 | HTTP and SSE; authenticated native model steps | [transport](apps/bitrouter/src/orchestrator/http.rs) |
-| WebSocket creation and function-result injection | [WebSocket](apps/bitrouter/src/orchestrator/websocket.rs) |
+| Incremental SSE item and delta projection | [streaming](apps/bitrouter/src/orchestrator/streaming.rs) |
+| Shared bounded model and hosted-tool jobs | [scheduler](apps/bitrouter/src/orchestrator/scheduler.rs) |
+| Encrypted directional agent messages | [messages](apps/bitrouter/src/orchestrator/messages.rs) |
 | Durable scheduling and task budgets | [runtime](apps/bitrouter/src/orchestrator/runtime.rs) |
 | Agent tree and pending tools | [state](apps/bitrouter/src/orchestrator/state.rs) |
 | Hosted collaboration actions | [collaboration](apps/bitrouter/src/orchestrator/collaboration.rs) |
 | Private snapshots and process ownership | [store](apps/bitrouter/src/orchestrator/store.rs) |
 | Deployment-local worker and sandbox | [worker](apps/bitrouter/src/main/local/mod.rs) |
-| Server-owned MCP, Web and model tools | [toolsets](apps/bitrouter/src/orchestrator/server_tools/mod.rs) |
+| Server-hosted MCP and Web tools | [toolsets](apps/bitrouter/src/orchestrator/server_tools/mod.rs) |
 
 BRO is retired. Its local checkpoint format is not an orchestrator snapshot. Old releases and their guides remain available through Git tags; there is no automatic import or replay of unresolved BRO effects.
 

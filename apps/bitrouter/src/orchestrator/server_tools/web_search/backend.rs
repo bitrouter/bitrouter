@@ -66,7 +66,7 @@ pub struct WebSearchResults {
 /// `search` returns a human-readable `Err` (not a [`crate::gateway::error::Result`]) so
 /// the toolset can fail over to the next configured backend and, if all fail,
 /// surface the message to the model as a `status: "error"` tool result — the
-/// same convention the advisor / sub-agent toolsets use.
+/// shared orchestrator convention.
 #[async_trait]
 pub trait WebSearchBackend: Send + Sync {
     async fn search_with_runner(

@@ -73,6 +73,13 @@ impl LocalTools {
         name.starts_with(PREFIX)
     }
 
+    pub fn effect(name: &str) -> super::scheduler::Effect {
+        match name.strip_prefix(PREFIX) {
+            Some("read" | "glob" | "grep") => super::scheduler::Effect::ReadOnly,
+            _ => super::scheduler::Effect::Exclusive,
+        }
+    }
+
     pub async fn execute(
         &self,
         owner: &str,

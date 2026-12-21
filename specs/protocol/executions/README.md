@@ -167,7 +167,7 @@ For example, send the following body to `PUT /v1beta/executions/ex_781` with
   not settled), Messages server tools such as `web_search_*`, `web_fetch_*`
   and `code_execution_*`, Messages `mcp_toolset`, and every other
   provider-defined tool. A BitRouter
-  server-tool declaration such as `bitrouter:advisor` or `bitrouter:fusion` is
+  server-tool declaration such as `bitrouter:web_search` or `bitrouter:web_fetch` is
   refused the same way. Such tools run and bill inside the shared upstream
   account, where the receipt does not fully record their cost, and can resolve
   another tenant's provider objects.

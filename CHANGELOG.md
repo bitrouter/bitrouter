@@ -12,8 +12,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - GitHub Releases now publish a Docker image for Linux AMD64 and ARM64 to
   `ghcr.io/bitrouter/bitrouter` with the release tag.
 - Server-owned Multi-agent Responses orchestration in the existing BitRouter
-  package, with stored agent contexts, client tool continuation, WebSocket
-  injection and explicit deployment-local tools.
+  package, with one agent lifecycle, stored or encrypted client-carried Run
+  persistence, incremental HTTP/SSE, encrypted directional agent messages,
+  client tool continuation and explicit deployment-local tools. Model and
+  hosted-tool concurrency are bounded independently (defaults 4 and 16).
+  Server-hosted MCP, web and local tools share the orchestrator scheduler.
+  Legacy advisor/subagent/Fusion tools, configuration and aliases are removed;
+  old settings fail visibly. WebSocket is deferred to a separate session and
+  context compaction to #1153.
 - Native caller-driven Responses video reads with application IDs, typed
   client metadata/media results, explicit one-generation turns, pinned stored
   continuation and existing managed encrypted-reasoning provenance. Selected

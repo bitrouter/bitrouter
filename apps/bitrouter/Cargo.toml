@@ -121,13 +121,13 @@ anyhow = "1"
 tempfile.workspace = true
 thiserror.workspace = true
 http.workspace = true
-axum = { workspace = true, features = ["ws"] }
+axum.workspace = true
 http-body.workspace = true
 hyper = { workspace = true, features = ["http1", "server"] }
 h2 = { version = "0.4.15", optional = true }
 hyper-util = { workspace = true, features = ["tokio"] }
 futures.workspace = true
-tokio-util = { workspace = true, features = ["compat", "rt"] }
+tokio-util = { workspace = true, features = ["rt"] }
 semver = "1"
 schemars.workspace = true
 
@@ -150,7 +150,6 @@ http-body-util = "0.1"
 criterion = { version = "0.8", features = ["async_tokio"] }
 tonic = { workspace = true, features = ["server", "router"] }
 tokio-stream = { workspace = true, features = ["net"] }
-tokio-tungstenite = "0.29"
 rmcp.workspace = true
 tokio = { workspace = true, features = ["full", "test-util"] }
 wiremock = "0.6"

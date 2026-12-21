@@ -4,7 +4,7 @@
 //! declares `bitrouter:web_search`, BitRouter advertises a single `web_search`
 //! function tool, intercepts the model's calls, runs the query against a
 //! configured search backend, and feeds normalized results back into the loop —
-//! the same server-tool mechanism the advisor / sub-agent / fusion tools use.
+//! the shared orchestrator tool lifecycle.
 //!
 //! Backends come in two flavors behind one [`backend::WebSearchBackend`] seam:
 //! BYOK HTTP search APIs ([`http::HttpSearchBackend`] — Parallel / Exa /

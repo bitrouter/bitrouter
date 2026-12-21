@@ -9,7 +9,6 @@ use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use futures::{StreamExt, stream::FuturesUnordered};
 use serde_json::{Value, json};
 use tokio::sync::mpsc;
-use tokio::sync::oneshot;
 use tokio_util::sync::CancellationToken;
 
 use super::collaboration::{self, PREFIX};
@@ -20,6 +19,9 @@ use crate::config::orchestrator::OrchestratorConfig;
 #[async_trait]
 pub(super) trait Model: Send + Sync {
     async fn generate(&self, request: Value) -> Result<Value>;
+    async fn generate_stream(&self, request: Value, _events: mpsc::Sender<Value>) -> Result<Value> {
+        self.generate(request).await
+    }
     async fn authorize_tool(&self, _owner: &str) -> Result<()> {
         Ok(())
     }
@@ -40,12 +42,6 @@ pub(crate) struct Runtime {
 #[derive(Clone)]
 pub(super) struct Active {
     pub cancel: CancellationToken,
-    pub inject: mpsc::Sender<Injection>,
-}
-
-pub(super) struct Injection {
-    pub items: Vec<Value>,
-    pub reply: oneshot::Sender<std::result::Result<(), String>>,
 }
 
 #[derive(Default)]
@@ -53,6 +49,23 @@ struct PreparedTools {
     owned: std::collections::BTreeSet<String>,
     #[cfg(feature = "server-tools")]
     context: Option<super::server_tools::toolset::ToolContext>,
+}
+
+struct ModelCompletion {
+    name: String,
+    fork: Vec<Value>,
+    prepared_tools: PreparedTools,
+    response: Result<Value>,
+    interrupted: bool,
+}
+
+enum Completion {
+    Model(ModelCompletion),
+    Tool {
+        call_id: String,
+        pending: Pending,
+        result: Result<Value>,
+    },
 }
 
 pub(super) fn replay_checkpoint(request: &Value) -> Option<(usize, &Value)> {
@@ -106,24 +119,24 @@ impl Runtime {
     async fn server_tool(
         &self,
         prepared: &PreparedTools,
-        name: &str,
-        arguments: &str,
-        call_id: &str,
-        run: &mut Run,
+        pending: &Pending,
+        run: Arc<Mutex<Run>>,
+        scheduler: Arc<super::scheduler::Scheduler>,
         model: &dyn Model,
     ) -> Result<Value> {
         #[cfg(feature = "server-tools")]
         if let (Some(tools), Some(context)) = (&self.server_tools, &prepared.context) {
             let call = super::server_tools::classify::RouterCall {
-                id: call_id.into(),
-                name: name.into(),
-                arguments: arguments.into(),
+                id: pending.upstream_call_id.clone(),
+                name: pending.name.clone(),
+                arguments: pending.arguments.clone(),
             };
             let runner = super::nested::Budgeted {
                 runtime: self,
                 model,
-                run: Mutex::new(run),
-                slots: tokio::sync::Semaphore::new(self.config.max_concurrent_models),
+                run,
+                scheduler,
+                intents: Mutex::new(std::collections::BTreeSet::new()),
             };
             let output = match tools.call_one_observed(&call, context, Some(&runner)).await {
                 super::server_tools::loop_controller::ToolCallOutcome::Observed {
@@ -135,16 +148,15 @@ impl Runtime {
             };
             ensure!(
                 runner
-                    .run
+                    .intents
                     .lock()
                     .map_err(|_| anyhow::anyhow!("nested journal unavailable"))?
-                    .nested_intents
                     .is_empty(),
                 "nested model completion requires recovery"
             );
             return Ok(serde_json::to_value(output)?);
         }
-        let _ = (prepared, name, arguments, call_id, run, model);
+        let _ = (prepared, pending, run, scheduler, model);
         anyhow::bail!("server tools are disabled")
     }
 
@@ -436,13 +448,13 @@ impl Runtime {
 
     pub(super) async fn execute(
         &self,
-        mut run: Run,
+        run: Run,
         model: &dyn Model,
         events: Option<mpsc::Sender<Value>>,
         cancel: CancellationToken,
     ) -> Result<Value> {
         let id = run.id()?.to_owned();
-        let (injection, mut inbox) = mpsc::channel(8);
+        let state = Arc::new(Mutex::new(run));
         self.active
             .lock()
             .map_err(|_| anyhow::anyhow!("scheduler unavailable"))?
@@ -450,22 +462,26 @@ impl Runtime {
                 id.clone(),
                 Active {
                     cancel: cancel.clone(),
-                    inject: injection,
                 },
             );
         let outcome = self
-            .drive(&mut run, model, events.as_ref(), &cancel, &mut inbox)
+            .drive(state.clone(), model, events.as_ref(), &cancel)
             .await;
+        let mut run = state
+            .lock()
+            .map_err(|_| anyhow::anyhow!("scheduler unavailable"))?
+            .clone();
         if let Err(error) = outcome {
             if run.uncertain() {
                 run.usage_known = false;
             }
             run.recovery_required = !run.nested_intents.is_empty()
                 || run.tool_intent.is_some()
+                || !run.tool_intents.is_empty()
                 || run.agents.values().any(|a| a.status == Status::ModelIntent);
             run.finish("failed");
             run.response["error"] = json!({"code":if run.recovery_required {"recovery_required"} else if cancel.is_cancelled() {"response_cancelled"} else {"orchestration_failed"}, "message":error.to_string()});
-        } else {
+        } else if run.response["status"] == "in_progress" {
             run.finish("completed");
         }
         if run.request["multi_agent"]["enabled"] == true && run.request["store"] == false {
@@ -508,6 +524,7 @@ impl Runtime {
         if let Some(events) = &events {
             let kind = match run.response["status"].as_str() {
                 Some("completed") => "response.completed",
+                Some("incomplete") => "response.incomplete",
                 _ => "response.failed",
             };
             let _ = events
@@ -519,169 +536,150 @@ impl Runtime {
 
     async fn drive(
         &self,
-        run: &mut Run,
+        state: Arc<Mutex<Run>>,
         model: &dyn Model,
         events: Option<&mpsc::Sender<Value>>,
         cancel: &CancellationToken,
-        inbox: &mut mpsc::Receiver<Injection>,
     ) -> Result<()> {
+        use futures::future::BoxFuture;
+        let scheduler = Arc::new(super::scheduler::Scheduler::new(&self.config));
+        let (upstream_events, mut upstream_inbox) = mpsc::channel::<(String, Value)>(128);
+        let mut stream_state = super::streaming::StreamState::default();
+        let initial = state
+            .lock()
+            .map_err(|_| anyhow::anyhow!("scheduler unavailable"))?
+            .response
+            .clone();
         if let Some(events) = events {
             let _ = events
-                .send(json!({"type":"response.created","response":run.response}))
+                .send(json!({"type":"response.created","response":initial}))
                 .await;
             let _ = events
-                .send(json!({"type":"response.in_progress","response":run.response}))
+                .send(json!({"type":"response.in_progress","response":initial}))
                 .await;
         }
-        let requested = run.request["multi_agent"]["max_concurrent_subagents"]
+        let requested = state
+            .lock()
+            .map_err(|_| anyhow::anyhow!("scheduler unavailable"))?
+            .request["multi_agent"]["max_concurrent_subagents"]
             .as_u64()
             .unwrap_or(3) as usize;
         let concurrency = (requested + 1).min(self.config.max_concurrent_models);
-        let mut running = FuturesUnordered::new();
+        let mut running: FuturesUnordered<BoxFuture<'_, Completion>> = FuturesUnordered::new();
         let mut agent_cancels = BTreeMap::<String, CancellationToken>::new();
+        let mut tool_cancels = BTreeMap::<String, (String, CancellationToken)>::new();
         loop {
             ensure!(!cancel.is_cancelled(), "response cancelled");
-            if running.is_empty() && !run.hosted_pending.is_empty() {
-                let before = run.output().len();
-                let (call_id, pending) = run
-                    .hosted_pending
-                    .first_key_value()
-                    .map(|(id, pending)| (id.clone(), pending.clone()))
-                    .context("missing hosted tool")?;
-                if run
-                    .agents
-                    .get(&pending.agent)
-                    .is_some_and(|agent| agent.status == Status::Interrupted)
-                {
-                    let output = json!({"error":"agent interrupted before tool dispatch"});
-                    run.tool_result(&pending.agent, &pending.upstream_call_id, output.clone())?;
-                    run.hosted_pending.remove(&call_id);
-                    run.push(json!({"type":"mcp_call","name":pending.name,"server_label":"bitrouter",
-                        "arguments":pending.arguments,"output":null,"status":"failed","error":output["error"]}), &pending.agent)?;
-                    self.persist(run)?;
-                    if let Some(events) = events {
-                        for (index, item) in run.output().iter().enumerate().skip(before) {
-                            emit_item(events, index, item).await;
-                        }
-                    }
-                    continue;
-                }
-                let (_, prepared) = self
-                    .prepare_tools(model_request(run, &pending.agent)?, &run.owner)
-                    .await?;
-                ensure!(
-                    prepared.owned.contains(&pending.name),
-                    "hosted tool is no longer available"
-                );
-                model.authorize_tool(&run.owner).await?;
-                run.tool_intent = Some(
-                    json!({"agent":pending.agent,"call_id":call_id,"tool":pending.name,"arguments":pending.arguments}),
-                );
-                self.persist(run)?;
-                let output = tokio::select! {
-                    biased;
-                    _ = cancel.cancelled() => anyhow::bail!("cancelled during hosted tool; completion requires reconciliation"),
-                    result = self.server_tool(&prepared, &pending.name, &pending.arguments, &pending.upstream_call_id, run, model) => result?,
-                };
-                run.tool_result(&pending.agent, &pending.upstream_call_id, output.clone())?;
-                run.hosted_pending.remove(&call_id);
-                run.tool_intent = None;
-                run.push(json!({"type":"mcp_call","id":format!("mcp_{}",uuid::Uuid::new_v4().simple()),"name":pending.name,
-                    "server_label":"bitrouter","arguments":pending.arguments,"output":output.to_string(),"status":"completed","error":null}), &pending.agent)?;
-                if !run
-                    .pending
-                    .values()
-                    .chain(run.hosted_pending.values())
-                    .any(|p| p.agent == pending.agent)
-                {
-                    let agent = run
+            let (ready, tools, updates) = {
+                let mut run = state
+                    .lock()
+                    .map_err(|_| anyhow::anyhow!("scheduler unavailable"))?;
+                for (name, token) in &agent_cancels {
+                    if run
                         .agents
-                        .get_mut(&pending.agent)
-                        .context("missing agent")?;
-                    agent.status = if agent.wait_call.is_some() {
-                        Status::Waiting
-                    } else {
-                        Status::Ready
-                    };
-                }
-                self.persist(run)?;
-                if let Some(events) = events {
-                    for (index, item) in run.output().iter().enumerate().skip(before) {
-                        emit_item(events, index, item).await;
+                        .get(name)
+                        .is_some_and(|agent| agent.status == Status::Interrupted)
+                    {
+                        token.cancel();
                     }
                 }
-                continue;
-            }
-
-            for (name, token) in &agent_cancels {
-                if run
-                    .agents
-                    .get(name)
-                    .is_some_and(|a| a.status == Status::Interrupted)
-                {
-                    token.cancel();
-                }
-            }
-            let before = run.output().len();
-            collaboration::wake_mailboxes(run)?;
-            if run.output().len() > before {
-                self.persist(run)?;
-                if let Some(events) = events {
-                    for (index, item) in run.output().iter().enumerate().skip(before) {
-                        emit_item(events, index, item).await;
+                for (name, token) in tool_cancels.values() {
+                    if run
+                        .agents
+                        .get(name)
+                        .is_some_and(|agent| agent.status == Status::Interrupted)
+                    {
+                        token.cancel();
                     }
                 }
-            }
-            let before = run.output().len();
-            let available = concurrency.saturating_sub(running.len());
-            let mut child_slots = requested.saturating_sub(
-                run.agents
-                    .iter()
-                    .filter(|(name, a)| name.as_str() != ROOT && a.status == Status::ModelIntent)
-                    .count(),
-            );
-            let ready: Vec<_> = run
-                .agents
-                .iter()
-                .filter(|(name, a)| {
-                    a.status == Status::Ready && !agent_cancels.contains_key(name.as_str())
-                })
-                .filter(|(name, _)| {
-                    !run.pending
-                        .values()
-                        .chain(run.hosted_pending.values())
-                        .any(|pending| pending.agent == **name)
-                })
-                .filter(|(name, _)| {
-                    if name.as_str() == ROOT {
-                        true
-                    } else if child_slots > 0 {
-                        child_slots -= 1;
-                        true
-                    } else {
-                        false
-                    }
-                })
-                .take(available)
-                .map(|(name, _)| name.clone())
-                .collect();
-            for name in ready {
-                ensure!(
-                    run.model_calls < self.config.max_model_calls,
-                    "task model-call budget exhausted"
+                let before = run.output().len();
+                collaboration::wake_mailboxes(&mut run, &self.store()?.key)?;
+                let updates = run.output()[before..].to_vec();
+                let mut child_slots = requested.saturating_sub(
+                    agent_cancels
+                        .keys()
+                        .filter(|name| name.as_str() != ROOT)
+                        .count(),
                 );
-                run.model_calls += 1;
-                if let Some(agent) = run.agents.get_mut(&name) {
+                let terminal = run.response["status"] != "in_progress";
+                let ready = run
+                    .agents
+                    .iter()
+                    .filter(|(name, agent)| {
+                        !terminal
+                            && agent.status == Status::Ready
+                            && !agent_cancels.contains_key(name.as_str())
+                            && !run
+                                .pending
+                                .values()
+                                .chain(run.hosted_pending.values())
+                                .any(|pending| pending.agent == **name)
+                    })
+                    .filter(|(name, _)| {
+                        if name.as_str() == ROOT {
+                            true
+                        } else if child_slots > 0 {
+                            child_slots -= 1;
+                            true
+                        } else {
+                            false
+                        }
+                    })
+                    .take(concurrency.saturating_sub(agent_cancels.len()))
+                    .map(|(name, _)| name.clone())
+                    .collect::<Vec<_>>();
+                let mut tools = run
+                    .hosted_pending
+                    .iter()
+                    .filter(|(id, _)| {
+                        !terminal
+                            && !tool_cancels.contains_key(id.as_str())
+                            && !run.hosted_results.contains_key(id.as_str())
+                    })
+                    .map(|(id, pending)| (id.clone(), pending.clone()))
+                    .collect::<Vec<_>>();
+                tools.sort_by_key(|(_, pending)| pending.sequence);
+                if !updates.is_empty() {
+                    self.persist(&run)?;
+                }
+                (ready, tools, updates)
+            };
+            if let Some(events) = events {
+                for item in updates {
+                    let index = state
+                        .lock()
+                        .map_err(|_| anyhow::anyhow!("scheduler unavailable"))?
+                        .output()
+                        .iter()
+                        .position(|v| v["id"] == item["id"])
+                        .unwrap_or(0);
+                    emit_item(events, index, &item).await;
+                }
+            }
+            for name in ready {
+                stream_state.begin(&name);
+                let (request, fork, owner) = {
+                    let mut run = state
+                        .lock()
+                        .map_err(|_| anyhow::anyhow!("scheduler unavailable"))?;
+                    ensure!(
+                        run.model_calls < self.config.max_model_calls,
+                        "task model-call budget exhausted"
+                    );
+                    run.model_calls += 1;
+                    let agent = run.agents.get_mut(&name).context("missing agent")?;
                     agent.followup = false;
                     for message in std::mem::take(&mut agent.mailbox) {
                         agent.history.push(
                             json!({"role":"user","content":format!("Agent message: {message}")}),
                         );
                     }
-                }
-                let mut request = model_request(run, &name)?;
+                    let fork = agent.history.clone();
+                    (model_request(&run, &name)?, fork, run.owner.clone())
+                };
+                let mut request = request;
                 if let Some(local) = &self.local_tools {
-                    let tools = local.declarations(&run.owner).await?;
+                    let tools = local.declarations(&owner).await?;
                     if request.get("tools").is_none() {
                         request["tools"] = json!([]);
                     }
@@ -694,28 +692,96 @@ impl Runtime {
                     );
                     declarations.extend(tools);
                 }
-                let (request, prepared_tools) = self.prepare_tools(request, &run.owner).await?;
-                let mut request = request;
-                let request_id = uuid::Uuid::new_v4().to_string();
-                request["__orchestrator_request_id"] = json!(request_id);
-                let agent = run.agents.get_mut(&name).context("unknown agent")?;
-                agent.request_id = Some(request_id);
-                let fork = agent.history.clone();
-                agent.status = Status::ModelIntent;
-                self.persist(run)?; // The dispatch intent always precedes I/O.
-                let interrupted = CancellationToken::new();
+                let (mut request, prepared) = self.prepare_tools(request, &owner).await?;
+                let hidden = request["tools"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|tool| tool["name"].as_str())
+                    .filter(|name| {
+                        name.starts_with(PREFIX)
+                            || super::local::LocalTools::owns(name)
+                            || prepared.owned.contains(*name)
+                    })
+                    .collect::<Vec<_>>();
+                request["__orchestrator_hidden_tools"] = json!(hidden);
+                let id = uuid::Uuid::new_v4().to_string();
+                request["__orchestrator_request_id"] = json!(id);
+                {
+                    let mut run = state
+                        .lock()
+                        .map_err(|_| anyhow::anyhow!("scheduler unavailable"))?;
+                    let agent = run.agents.get_mut(&name).context("missing agent")?;
+                    agent.request_id = Some(id);
+                    agent.status = Status::ModelIntent;
+                    self.persist(&run)?;
+                }
+                let interrupted = cancel.child_token();
                 agent_cancels.insert(name.clone(), interrupted.clone());
-                running.push(async move {
-                    let response = tokio::select! {
-                        biased;
-                        _ = interrupted.cancelled() => Err(anyhow::anyhow!("agent interrupted")),
-                        response = model.generate(request) => response,
+                let scheduler = scheduler.clone();
+                let live = state.clone();
+                let sender = upstream_events.clone();
+                let streaming = events.is_some();
+                running.push(Box::pin(async move {
+                    let response = async {
+                        let _slot = scheduler.model_slot().await?;
+                        {
+                            let run = live.lock().map_err(|_| anyhow::anyhow!("scheduler unavailable"))?;
+                            if run.response["status"] != "in_progress" { return Ok(json!({"status":run.response["status"],"output":[],"usage":{"input_tokens":0,"output_tokens":0},"incomplete_details":run.response["incomplete_details"],"error":run.response["error"]})); }
+                        }
+                        if !streaming { return model.generate(request).await; }
+                        let (tx, mut rx) = mpsc::channel(64);
+                        let generation = model.generate_stream(request, tx);
+                        tokio::pin!(generation);
+                        loop {
+                            tokio::select! {
+                                biased;
+                                Some(event) = rx.recv() => { let _ = sender.send((name.clone(), event)).await; }
+                                result = &mut generation => {
+                                    while let Ok(event) = rx.try_recv() { let _ = sender.send((name.clone(), event)).await; }
+                                    return result;
+                                }
+                            }
+                        }
                     };
-                    (name, fork, prepared_tools, response)
-                });
+                    let response = tokio::select! { biased; _ = interrupted.cancelled() => Err(anyhow::anyhow!("agent interrupted")), result = response => result };
+                    Completion::Model(ModelCompletion { name, fork, prepared_tools: prepared, response, interrupted: false })
+                }));
+            }
+            for (call_id, pending) in tools {
+                let effect = self.tool_effect(&state, &pending)?;
+                let admission = scheduler.plan_tool(effect)?;
+                let interrupted = cancel.child_token();
+                tool_cancels.insert(
+                    call_id.clone(),
+                    (pending.agent.clone(), interrupted.clone()),
+                );
+                let state = state.clone();
+                let scheduler = scheduler.clone();
+                running.push(Box::pin(async move {
+                    let result = self
+                        .dispatch_tool(
+                            &state,
+                            &scheduler,
+                            (&call_id, &pending),
+                            admission,
+                            model,
+                            &interrupted,
+                        )
+                        .await;
+                    Completion::Tool {
+                        call_id,
+                        pending,
+                        result,
+                    }
+                }));
             }
             if running.is_empty() {
-                if !run.pending.is_empty()
+                let mut run = state
+                    .lock()
+                    .map_err(|_| anyhow::anyhow!("scheduler unavailable"))?;
+                if run.response["status"] != "in_progress"
+                    || !run.pending.is_empty()
                     || run
                         .agents
                         .values()
@@ -723,13 +789,13 @@ impl Runtime {
                 {
                     return Ok(());
                 }
-                // No runnable producer remains. Resolve hosted waits without blocking HTTP tool handoff.
-                let waiting: Vec<_> = run
+                let waiting = run
                     .agents
                     .iter()
                     .filter(|(_, a)| a.status == Status::Waiting)
                     .map(|(name, _)| name.clone())
-                    .collect();
+                    .collect::<Vec<_>>();
+                ensure!(!waiting.is_empty(), "no runnable agent");
                 for name in waiting {
                     run.agents
                         .get_mut(&name)
@@ -737,317 +803,627 @@ impl Runtime {
                         .mailbox
                         .push(json!({"timeout":true}));
                 }
-                ensure!(
-                    run.agents.values().any(|a| a.status == Status::Waiting),
-                    "no runnable agent"
-                );
                 continue;
             }
-            let (name, fork, prepared_tools, response) = tokio::select! {
+            let completion = tokio::select! {
                 biased;
-                _ = cancel.cancelled() => anyhow::bail!("cancelled during model dispatch; completion is unknown"),
-                Some(injection) = inbox.recv() => {
-                    match run.inject(injection.items) {
-                        Ok(()) => match self.persist(run) {
-                            Ok(()) => { let _ = injection.reply.send(Ok(())); }
-                            Err(error) => {
-                                let _ = injection.reply.send(Err("response state could not be committed".into()));
-                                return Err(error);
-                            }
-                        },
-                        Err(error) => { let _ = injection.reply.send(Err(error.to_string())); }
-                    }
+                _ = cancel.cancelled() => {
+                    let aborted = {
+                        let mut run = state.lock().map_err(|_| anyhow::anyhow!("scheduler unavailable"))?;
+                        let mut aborted = Vec::new();
+                        for agent in agent_cancels.keys() { aborted.extend(stream_state.abort(agent, &mut run)?); }
+                        aborted
+                    };
+                    if let Some(events) = events { for event in aborted { let _ = events.send(event).await; } }
+                    anyhow::bail!("cancelled with active dispatches; completion requires reconciliation");
+                },
+                Some((agent, event)) = upstream_inbox.recv() => {
+                    let projected = {
+                        let mut run = state.lock().map_err(|_| anyhow::anyhow!("scheduler unavailable"))?;
+                        stream_state.event(&agent, event, &mut run)?
+                    };
+                    if let Some(events) = events { for event in projected { let _ = events.send(event).await; } }
                     continue;
                 }
-                result = running.next() => result.context("missing model result")?,
+                result = running.next() => result.context("missing dispatch result")?,
             };
-            let interrupted = agent_cancels
-                .remove(&name)
-                .is_some_and(|token| token.is_cancelled());
-            if response.is_err()
-                && (interrupted
-                    || run
-                        .agents
-                        .get(&name)
-                        .is_some_and(|a| a.status == Status::Interrupted))
-            {
-                run.usage_known = false;
-                run.executions.push(json!({"agent":name,
-                    "request_id":run.agents.get(&name).and_then(|agent| agent.request_id.as_deref()),
-                    "status":"interrupted","evidence":null}));
-                self.persist(run)?;
-                continue;
+            let mut projection = Vec::new();
+            while let Ok((agent, event)) = upstream_inbox.try_recv() {
+                let mut run = state
+                    .lock()
+                    .map_err(|_| anyhow::anyhow!("scheduler unavailable"))?;
+                projection.extend(stream_state.event(&agent, event, &mut run)?);
             }
-            if response.is_err() {
-                run.usage_known = false;
-            }
-            let response = response?;
-            run.executions.push(json!({"agent":name,"request_id":run.agents.get(&name).and_then(|a|a.request_id.as_deref()),
-                "evidence":response.get("__orchestrator_execution")}));
-            let usage = &response["usage"];
-            run.input_tokens = run
-                .input_tokens
-                .saturating_add(usage["input_tokens"].as_u64().unwrap_or(0));
-            run.output_tokens = run
-                .output_tokens
-                .saturating_add(usage["output_tokens"].as_u64().unwrap_or(0));
-            run.cached_tokens = run.cached_tokens.saturating_add(
-                usage["input_tokens_details"]["cached_tokens"]
-                    .as_u64()
-                    .unwrap_or(0),
-            );
-            run.reasoning_tokens = run.reasoning_tokens.saturating_add(
-                usage["output_tokens_details"]["reasoning_tokens"]
-                    .as_u64()
-                    .unwrap_or(0),
-            );
-            run.usage_known &= usage["input_tokens"].is_u64() && usage["output_tokens"].is_u64();
-            // A native terminal is observed even when its status is failed or incomplete.
-            if let Some(agent) = run.agents.get_mut(&name)
-                && agent.status != Status::Interrupted
-            {
-                agent.status = Status::Idle;
-            }
-            ensure!(
-                response["status"] == "completed",
-                "upstream response did not complete"
-            );
-            let items = response["output"]
-                .as_array()
-                .context("upstream response has no output")?;
-            let mut call_ids = std::collections::BTreeSet::new();
-            for item in items.iter().filter(|item| item["type"] == "function_call") {
-                let id = item["call_id"]
-                    .as_str()
-                    .filter(|id| !id.is_empty())
-                    .context("tool call identity missing")?;
-                ensure!(call_ids.insert(id), "duplicate native tool call identity");
-            }
-            run.tool_calls = run.tool_calls.saturating_add(
-                items
-                    .iter()
-                    .filter(|i| i["type"] == "function_call")
-                    .count(),
-            );
-            ensure!(
-                run.tool_calls <= self.config.max_tool_calls,
-                "task tool-call budget exhausted"
-            );
-            if run
-                .agents
-                .get(&name)
-                .is_some_and(|a| a.status == Status::Interrupted)
-            {
-                // Preserve the paid result, but do not dispatch its proposed effects.
-                run.agents
-                    .get_mut(&name)
-                    .context("unknown agent")?
-                    .history
-                    .extend(
-                        items
-                            .iter()
-                            .filter(|i| i["type"] != "function_call")
-                            .cloned(),
-                    );
-                self.persist(run)?;
-                continue;
-            }
-            let agent = run.agents.get_mut(&name).context("unknown agent")?;
-            agent.status = Status::Idle;
-            agent.history.extend(items.clone());
-            #[cfg(feature = "server-tools")]
-            if items.iter().any(|item| {
-                item["type"] == "function_call"
-                    && item.get("namespace").is_none_or(Value::is_null)
-                    && item["name"]
-                        .as_str()
-                        .is_some_and(|name| prepared_tools.owned.contains(name))
-            }) {
-                let tools = self
-                    .server_tools
-                    .as_ref()
-                    .context("server tools unavailable")?;
-                ensure!(
-                    agent.server_tool_rounds < tools.config().max_iterations,
-                    "server tool iteration limit exhausted"
-                );
-                agent.server_tool_rounds += 1;
-            }
-            let mut final_text = String::new();
-            for item in items {
-                if item["type"] == "function_call" {
-                    ensure!(
-                        run.request["tool_choice"] != "none",
-                        "model proposed a tool despite tool_choice none"
-                    );
-                    let tool = item["name"].as_str().context("tool name missing")?;
-                    let call_id = item["call_id"]
-                        .as_str()
-                        .context("tool call identity missing")?;
-                    let arguments = item["arguments"]
-                        .as_str()
-                        .context("tool arguments missing")?;
-                    let public_call_id = format!("call_br_{}", uuid::Uuid::new_v4().simple());
-                    let namespaced = item.get("namespace").is_some_and(|v| !v.is_null());
-                    if let Some(action) = tool.strip_prefix(PREFIX)
-                        && run.request["multi_agent"]["enabled"] == true
-                        && !namespaced
-                    {
-                        run.push(json!({"type":"multi_agent_call","id":format!("mac_{}",uuid::Uuid::new_v4().simple()),
-                            "call_id":public_call_id,"action":action,"arguments":arguments}), &name)?;
-                        let output = match collaboration::execute(
-                            run,
-                            &name,
-                            action,
-                            arguments,
-                            call_id,
-                            &fork,
-                            self.config.max_agents,
-                        ) {
+            let mut dispatch_error = None;
+            let updates = {
+                let mut run = state
+                    .lock()
+                    .map_err(|_| anyhow::anyhow!("scheduler unavailable"))?;
+                let before = run.output().len();
+                match completion {
+                    Completion::Model(mut completion) => {
+                        completion.interrupted = agent_cancels
+                            .remove(&completion.name)
+                            .is_some_and(|token| token.is_cancelled());
+                        projection.extend(self.finish_model(
+                            &mut run,
+                            completion,
+                            &agent_cancels,
+                            &mut stream_state,
+                        )?);
+                    }
+                    Completion::Tool {
+                        call_id,
+                        pending,
+                        result,
+                    } => {
+                        tool_cancels.remove(&call_id);
+                        let output = match result {
                             Ok(output) => output,
-                            Err(error) => Some(json!({"error":error.to_string()})),
+                            Err(error) => {
+                                run.push(json!({"type":"mcp_call","name":pending.name,"server_label":if super::local::LocalTools::owns(&pending.name) {"local"} else {"bitrouter"},"arguments":pending.arguments,"output":null,"status":"failed","error":error.to_string()}), &pending.agent)?;
+                                dispatch_error = Some(error);
+                                Value::Null
+                            }
                         };
-                        if let Some(output) = output {
-                            if action == "interrupt_agent"
-                                && let Some(target) = output["interrupted"].as_str()
-                                && let Some(token) = agent_cancels.get(target)
+                        if dispatch_error.is_none() {
+                            run.hosted_results.insert(call_id.clone(), output.clone());
+                            run.tool_intents.remove(&call_id);
+                            let failed = output.get("error").is_some()
+                                || matches!(
+                                    output["type"].as_str(),
+                                    Some("error_text" | "error_json" | "execution_denied")
+                                )
+                                || output["value"]["status"] == "error";
+                            let error = if failed {
+                                Value::String(
+                                    output
+                                        .get("error")
+                                        .or_else(|| output.get("value"))
+                                        .map(|value| {
+                                            value
+                                                .as_str()
+                                                .map(str::to_owned)
+                                                .unwrap_or_else(|| value.to_string())
+                                        })
+                                        .unwrap_or_else(|| output.to_string()),
+                                )
+                            } else {
+                                Value::Null
+                            };
+                            run.push(json!({"type":"mcp_call","id":format!("mcp_{}",uuid::Uuid::new_v4().simple()),"name":pending.name,"server_label":if super::local::LocalTools::owns(&pending.name) {"local"} else {"bitrouter"},"arguments":pending.arguments,"output":output.to_string(),"status":if failed {"failed"} else {"completed"},"error":error}), &pending.agent)?;
+                            let mut batch = run
+                                .hosted_pending
+                                .iter()
+                                .filter(|(_, call)| call.agent == pending.agent)
+                                .map(|(id, call)| (id.clone(), call.clone()))
+                                .collect::<Vec<_>>();
+                            if batch
+                                .iter()
+                                .all(|(id, _)| run.hosted_results.contains_key(id))
                             {
-                                token.cancel();
-                                run.usage_known = false;
+                                batch.sort_by_key(|(_, call)| call.sequence);
+                                for (id, call) in batch {
+                                    let output = run
+                                        .hosted_results
+                                        .remove(&id)
+                                        .context("missing hosted result")?;
+                                    run.tool_result(&call.agent, &call.upstream_call_id, output)?;
+                                    run.hosted_pending.remove(&id);
+                                }
                             }
-                            run.tool_result(&name, call_id, output.clone())?;
-                            run.push(
-                                collaboration::hosted_result(action, &public_call_id, &output),
-                                &name,
-                            )?;
-                            let agent = run.agents.get_mut(&name).context("unknown agent")?;
-                            if agent.status == Status::Idle {
-                                agent.status = Status::Ready;
+                            if !run
+                                .pending
+                                .values()
+                                .chain(run.hosted_pending.values())
+                                .any(|p| p.agent == pending.agent)
+                            {
+                                let agent = run
+                                    .agents
+                                    .get_mut(&pending.agent)
+                                    .context("missing agent")?;
+                                if agent.status != Status::Interrupted {
+                                    agent.status = if agent.wait_call.is_some() {
+                                        Status::Waiting
+                                    } else {
+                                        Status::Ready
+                                    };
+                                }
                             }
-                        } else {
-                            run.agents
-                                .get_mut(&name)
-                                .context("missing waiting agent")?
-                                .wait_public_call = Some(public_call_id);
                         }
-                    } else if prepared_tools.owned.contains(tool) && !namespaced {
-                        ensure!(
-                            !run.hosted_pending.contains_key(&public_call_id),
-                            "duplicate hosted call ID"
-                        );
-                        run.hosted_pending.insert(
-                            public_call_id.clone(),
-                            Pending {
-                                agent: name.clone(),
-                                name: tool.into(),
-                                arguments: arguments.into(),
-                                upstream_call_id: call_id.into(),
-                            },
-                        );
-                        run.agents.get_mut(&name).context("missing agent")?.status =
-                            Status::WaitingTool;
-                    } else if super::local::LocalTools::owns(tool) && !namespaced {
-                        let local = self
-                            .local_tools
-                            .as_ref()
-                            .context("local tools are disabled")?;
-                        model.authorize_tool(&run.owner).await?;
-                        run.tool_intent = Some(
-                            json!({"agent":name,"call_id":call_id,"tool":tool,"arguments":arguments}),
-                        );
-                        self.persist(run)?;
-                        let output = local.execute(&run.owner, tool, arguments, cancel).await?;
-                        run.tool_result(&name, call_id, output.clone())?;
-                        run.tool_intent = None;
-                        run.push(json!({"type":"mcp_call","id":item["id"],"name":tool,
-                            "server_label":"local","arguments":arguments,"output":output.to_string(),"status":"completed","error":null}), &name)?;
-                        if let Some(agent) = run.agents.get_mut(&name)
-                            && agent.status == Status::Idle
+                    }
+                }
+                self.persist(&run)?;
+                run.output()[before..]
+                    .iter()
+                    .enumerate()
+                    .map(|(i, item)| (before + i, item.clone()))
+                    .collect::<Vec<_>>()
+            };
+            let completed_ids = projection
+                .iter()
+                .filter(|event| event["type"] == "response.output_item.done")
+                .filter_map(|event| event["item"]["id"].as_str().map(str::to_owned))
+                .collect::<std::collections::BTreeSet<_>>();
+            if let Some(events) = events {
+                for event in projection {
+                    let _ = events.send(event).await;
+                }
+                for (index, item) in updates {
+                    if !item["id"]
+                        .as_str()
+                        .is_some_and(|id| completed_ids.contains(id))
+                    {
+                        emit_item(events, index, &item).await;
+                    }
+                }
+            }
+            if let Some(error) = dispatch_error {
+                return Err(error);
+            }
+        }
+    }
+
+    fn tool_effect(
+        &self,
+        state: &Arc<Mutex<Run>>,
+        pending: &Pending,
+    ) -> Result<super::scheduler::Effect> {
+        let local = super::local::LocalTools::owns(&pending.name);
+        let parallel = state
+            .lock()
+            .map_err(|_| anyhow::anyhow!("scheduler unavailable"))?
+            .request["parallel_tool_calls"]
+            != false;
+        let effect = if !parallel {
+            super::scheduler::Effect::Exclusive
+        } else if local {
+            super::local::LocalTools::effect(&pending.name)
+        } else {
+            #[cfg(feature = "server-tools")]
+            {
+                self.server_tools
+                    .as_ref()
+                    .map(|tools| tools.effect(&pending.name))
+                    .unwrap_or(super::scheduler::Effect::Exclusive)
+            }
+            #[cfg(not(feature = "server-tools"))]
+            {
+                super::scheduler::Effect::Exclusive
+            }
+        };
+        Ok(effect)
+    }
+
+    async fn dispatch_tool(
+        &self,
+        state: &Arc<Mutex<Run>>,
+        scheduler: &Arc<super::scheduler::Scheduler>,
+        call: (&str, &Pending),
+        admission: super::scheduler::PlannedTool,
+        model: &dyn Model,
+        cancel: &CancellationToken,
+    ) -> Result<Value> {
+        let (call_id, pending) = call;
+        let local = super::local::LocalTools::owns(&pending.name);
+        let _permit = tokio::select! { biased; _ = cancel.cancelled() => return Ok(json!({"error":"agent interrupted before tool dispatch"})), permit = admission.acquire() => permit? };
+        let (owner, request) = {
+            let run = state
+                .lock()
+                .map_err(|_| anyhow::anyhow!("scheduler unavailable"))?;
+            if run.response["status"] != "in_progress"
+                || run
+                    .agents
+                    .get(&pending.agent)
+                    .is_some_and(|agent| agent.status == Status::Interrupted)
+            {
+                return Ok(json!({"error":"agent interrupted before tool dispatch"}));
+            }
+            (run.owner.clone(), model_request(&run, &pending.agent)?)
+        };
+        model.authorize_tool(&owner).await?;
+        if cancel.is_cancelled() {
+            return Ok(json!({"error":"agent interrupted before tool dispatch"}));
+        }
+        let (_, prepared) = self.prepare_tools(request, &owner).await?;
+        ensure!(
+            local || prepared.owned.contains(&pending.name),
+            "hosted tool is no longer available"
+        );
+        {
+            let mut run = state
+                .lock()
+                .map_err(|_| anyhow::anyhow!("scheduler unavailable"))?;
+            if cancel.is_cancelled()
+                || run.response["status"] != "in_progress"
+                || run
+                    .agents
+                    .get(&pending.agent)
+                    .is_some_and(|agent| agent.status == Status::Interrupted)
+            {
+                return Ok(json!({"error":"agent interrupted before tool dispatch"}));
+            }
+            run.tool_intents.insert(call_id.into(), json!({"agent":pending.agent,"call_id":call_id,"tool":pending.name,"arguments":pending.arguments}));
+            self.persist(&run)?;
+        }
+        tokio::select! {
+            biased;
+            _ = cancel.cancelled() => anyhow::bail!("cancelled during hosted tool; completion requires reconciliation"),
+            result = async {
+                if local { self.local_tools.as_ref().context("local tools are disabled")?.execute(&owner, &pending.name, &pending.arguments, cancel).await }
+                else { self.server_tool(&prepared, pending, state.clone(), scheduler.clone(), model).await }
+            } => result,
+        }
+    }
+
+    fn finish_model(
+        &self,
+        run: &mut Run,
+        completion: ModelCompletion,
+        agent_cancels: &BTreeMap<String, CancellationToken>,
+        stream_state: &mut super::streaming::StreamState,
+    ) -> Result<Vec<Value>> {
+        let ModelCompletion {
+            name,
+            fork,
+            prepared_tools,
+            response,
+            interrupted,
+        } = completion;
+        let name = name.as_str();
+        let fork = fork.as_slice();
+        let mut projection = Vec::new();
+        if response.is_err() {
+            projection.extend(stream_state.abort(name, run)?);
+        }
+        if response.is_err()
+            && (interrupted
+                || run
+                    .agents
+                    .get(name)
+                    .is_some_and(|a| a.status == Status::Interrupted))
+        {
+            run.usage_known = false;
+            run.executions.push(json!({"agent":name,
+                    "request_id":run.agents.get(name).and_then(|agent| agent.request_id.as_deref()),
+                    "status":"interrupted","evidence":null}));
+            self.persist(run)?;
+            return Ok(projection);
+        }
+        if response.is_err() {
+            run.usage_known = false;
+        }
+        let response = response?;
+        run.executions.push(json!({"agent":name,"request_id":run.agents.get(name).and_then(|a|a.request_id.as_deref()),
+                "evidence":response.get("__orchestrator_execution")}));
+        let usage = &response["usage"];
+        run.input_tokens = run
+            .input_tokens
+            .saturating_add(usage["input_tokens"].as_u64().unwrap_or(0));
+        run.output_tokens = run
+            .output_tokens
+            .saturating_add(usage["output_tokens"].as_u64().unwrap_or(0));
+        run.cached_tokens = run.cached_tokens.saturating_add(
+            usage["input_tokens_details"]["cached_tokens"]
+                .as_u64()
+                .unwrap_or(0),
+        );
+        run.reasoning_tokens = run.reasoning_tokens.saturating_add(
+            usage["output_tokens_details"]["reasoning_tokens"]
+                .as_u64()
+                .unwrap_or(0),
+        );
+        run.usage_known &= usage["input_tokens"].is_u64() && usage["output_tokens"].is_u64();
+        // A native terminal is observed even when its status is failed or incomplete.
+        if let Some(agent) = run.agents.get_mut(name)
+            && agent.status != Status::Interrupted
+        {
+            agent.status = Status::Idle;
+        }
+        if response["status"] != "completed" {
+            let status = if response["status"] == "incomplete" {
+                "incomplete"
+            } else {
+                "failed"
+            };
+            run.finish(status);
+            run.response["incomplete_details"] = response["incomplete_details"].clone();
+            run.response["error"] = response["error"].clone();
+            if let Some(items) = response["output"].as_array() {
+                for item in items {
+                    if item["type"] == "function_call" {
+                        let tool = item["name"].as_str().unwrap_or("");
+                        if item.get("namespace").is_none_or(Value::is_null)
+                            && (tool.starts_with(PREFIX)
+                                || super::local::LocalTools::owns(tool)
+                                || prepared_tools.owned.contains(tool))
                         {
+                            continue;
+                        }
+                    }
+                    let mut public = stream_state
+                        .public_item(name, item)
+                        .unwrap_or_else(|| item.clone());
+                    if public["type"] == "function_call" {
+                        if stream_state.public_item(name, item).is_none() {
+                            let call_id = format!("call_br_{}", uuid::Uuid::new_v4().simple());
+                            public["id"] = json!(format!("fc_{call_id}"));
+                            public["call_id"] = json!(call_id);
+                        }
+                        public["status"] = json!("incomplete");
+                    }
+                    let public_id = public["id"].clone();
+                    run.push(public, name)?;
+                    let public = if let Some(public) =
+                        run.output().iter().find(|public| public["id"] == public_id)
+                    {
+                        public.clone()
+                    } else {
+                        run.output()
+                            .last()
+                            .context("missing partial output")?
+                            .clone()
+                    };
+                    projection.extend(stream_state.finish_item(name, item, &public, run)?);
+                }
+            }
+            return Ok(projection);
+        }
+        let items = response["output"]
+            .as_array()
+            .context("upstream response has no output")?;
+        let mut call_ids = std::collections::BTreeSet::new();
+        for item in items.iter().filter(|item| item["type"] == "function_call") {
+            let id = item["call_id"]
+                .as_str()
+                .filter(|id| !id.is_empty())
+                .context("tool call identity missing")?;
+            ensure!(call_ids.insert(id), "duplicate native tool call identity");
+        }
+        run.tool_calls = run.tool_calls.saturating_add(
+            items
+                .iter()
+                .filter(|i| i["type"] == "function_call")
+                .count(),
+        );
+        ensure!(
+            run.tool_calls <= self.config.max_tool_calls,
+            "task tool-call budget exhausted"
+        );
+        if run
+            .agents
+            .get(name)
+            .is_some_and(|a| a.status == Status::Interrupted)
+        {
+            // Preserve the paid result, but do not dispatch its proposed effects.
+            run.agents
+                .get_mut(name)
+                .context("unknown agent")?
+                .history
+                .extend(
+                    items
+                        .iter()
+                        .filter(|i| i["type"] != "function_call")
+                        .cloned(),
+                );
+            self.persist(run)?;
+            return Ok(projection);
+        }
+        let agent = run.agents.get_mut(name).context("unknown agent")?;
+        agent.status = Status::Idle;
+        agent.history.extend(items.clone());
+        #[cfg(feature = "server-tools")]
+        if items.iter().any(|item| {
+            item["type"] == "function_call"
+                && item.get("namespace").is_none_or(Value::is_null)
+                && item["name"]
+                    .as_str()
+                    .is_some_and(|name| prepared_tools.owned.contains(name))
+        }) {
+            let tools = self
+                .server_tools
+                .as_ref()
+                .context("server tools unavailable")?;
+            ensure!(
+                agent.server_tool_rounds < tools.config().max_iterations,
+                "server tool iteration limit exhausted"
+            );
+            agent.server_tool_rounds += 1;
+        }
+        let mut final_text = String::new();
+        for item in items {
+            if item["type"] == "function_call" {
+                ensure!(
+                    run.request["tool_choice"] != "none",
+                    "model proposed a tool despite tool_choice none"
+                );
+                let sequence = run.tool_sequence;
+                run.tool_sequence += 1;
+                let tool = item["name"].as_str().context("tool name missing")?;
+                let call_id = item["call_id"]
+                    .as_str()
+                    .context("tool call identity missing")?;
+                let arguments = item["arguments"]
+                    .as_str()
+                    .context("tool arguments missing")?;
+                let public_call_id = stream_state
+                    .public_item(name, item)
+                    .and_then(|item| item["call_id"].as_str().map(str::to_owned))
+                    .unwrap_or_else(|| format!("call_br_{}", uuid::Uuid::new_v4().simple()));
+                let namespaced = item.get("namespace").is_some_and(|v| !v.is_null());
+                if let Some(action) = tool.strip_prefix(PREFIX)
+                    && run.request["multi_agent"]["enabled"] == true
+                    && !namespaced
+                {
+                    run.push(json!({"type":"multi_agent_call","id":format!("mac_{}",uuid::Uuid::new_v4().simple()),
+                            "call_id":public_call_id,"action":action,"arguments":serde_json::to_string(&super::messages::redact(&self.store()?.key, &run.owner, &serde_json::from_str::<Value>(arguments)?)?)?}), name)?;
+                    let output = match collaboration::execute(
+                        run,
+                        name,
+                        action,
+                        arguments,
+                        call_id,
+                        collaboration::ExecutionContext {
+                            fork_history: fork,
+                            max_agents: self.config.max_agents,
+                            key: &self.store()?.key,
+                        },
+                    ) {
+                        Ok(output) => output,
+                        Err(error) => Some(json!({"error":error.to_string()})),
+                    };
+                    if let Some(output) = output {
+                        if action == "interrupt_agent"
+                            && let Some(target) = output["interrupted"].as_str()
+                            && let Some(token) = agent_cancels.get(target)
+                        {
+                            token.cancel();
+                            run.usage_known = false;
+                        }
+                        run.tool_result(name, call_id, output.clone())?;
+                        run.push(
+                            collaboration::hosted_result(
+                                action,
+                                &public_call_id,
+                                &output,
+                                &self.store()?.key,
+                                &run.owner,
+                            )?,
+                            name,
+                        )?;
+                        let agent = run.agents.get_mut(name).context("unknown agent")?;
+                        if agent.status == Status::Idle {
                             agent.status = Status::Ready;
                         }
                     } else {
-                        ensure!(
-                            !run.pending.contains_key(&public_call_id),
-                            "duplicate tool call identity"
-                        );
-                        run.pending.insert(
-                            public_call_id.clone(),
-                            Pending {
-                                agent: name.clone(),
-                                name: tool.into(),
-                                arguments: arguments.into(),
-                                upstream_call_id: call_id.into(),
-                            },
-                        );
-                        run.agents.get_mut(&name).context("unknown agent")?.status =
-                            Status::WaitingTool;
-                        let mut public = item.clone();
-                        public["id"] = json!(format!("fc_{public_call_id}"));
-                        public["call_id"] = json!(public_call_id);
-                        run.push(public, &name)?;
+                        run.agents
+                            .get_mut(name)
+                            .context("missing waiting agent")?
+                            .wait_public_call = Some(public_call_id);
                     }
+                } else if (prepared_tools.owned.contains(tool)
+                    || super::local::LocalTools::owns(tool))
+                    && !namespaced
+                {
+                    ensure!(
+                        !run.hosted_pending.contains_key(&public_call_id),
+                        "duplicate hosted call ID"
+                    );
+                    run.hosted_pending.insert(
+                        public_call_id.clone(),
+                        Pending {
+                            agent: name.to_owned(),
+                            name: tool.into(),
+                            arguments: arguments.into(),
+                            upstream_call_id: call_id.into(),
+                            sequence,
+                        },
+                    );
+                    run.agents.get_mut(name).context("missing agent")?.status = Status::WaitingTool;
                 } else {
-                    if item["type"] == "message"
-                        && let Some(content) = item["content"].as_array()
-                    {
-                        for part in content {
-                            if let Some(text) = part["text"].as_str() {
-                                final_text.push_str(text);
-                            }
-                        }
-                    }
+                    ensure!(
+                        !run.pending.contains_key(&public_call_id),
+                        "duplicate tool call identity"
+                    );
+                    run.pending.insert(
+                        public_call_id.clone(),
+                        Pending {
+                            agent: name.to_owned(),
+                            name: tool.into(),
+                            arguments: arguments.into(),
+                            upstream_call_id: call_id.into(),
+                            sequence,
+                        },
+                    );
+                    run.agents.get_mut(name).context("unknown agent")?.status = Status::WaitingTool;
                     let mut public = item.clone();
-                    if public["type"] == "message" {
-                        let descendant_prefix = format!("{name}/");
-                        let children_running = run.agents.iter().any(|(path, agent)| {
-                            path.starts_with(&descendant_prefix)
-                                && !matches!(agent.status, Status::Idle | Status::Interrupted)
-                        });
-                        let update_pending =
-                            run.agents.get(&name).is_some_and(|agent| agent.followup);
-                        let unfinished = children_running
-                            || update_pending
-                            || items.iter().any(|i| i["type"] == "function_call");
-                        if unfinished || public.get("phase").is_none() {
-                            public["phase"] = json!(if unfinished {
-                                "commentary"
-                            } else {
-                                "final_answer"
-                            });
+                    public["id"] = json!(format!("fc_{public_call_id}"));
+                    public["call_id"] = json!(public_call_id);
+                    let public_id = public["id"].clone();
+                    run.push(public, name)?;
+                    let public = run
+                        .output()
+                        .iter()
+                        .find(|public| public["id"] == public_id)
+                        .context("missing client function")?
+                        .clone();
+                    projection.extend(stream_state.finish_item(name, item, &public, run)?);
+                }
+            } else {
+                if item["type"] == "message"
+                    && let Some(content) = item["content"].as_array()
+                {
+                    for part in content {
+                        if let Some(text) = part["text"].as_str() {
+                            final_text.push_str(text);
                         }
                     }
-                    run.push(public, &name)?;
                 }
-            }
-            if let Some(agent) = run.agents.get_mut(&name)
-                && agent.status == Status::Idle
-                && agent.followup
-            {
-                agent.status = Status::Ready;
-            }
-            if run
-                .agents
-                .get(&name)
-                .is_some_and(|a| a.status == Status::Idle)
-                && let Some(parent) = run.agents[&name].parent.clone()
-            {
-                let parent = run.agents.get_mut(&parent).context("missing parent")?;
-                parent
-                    .mailbox
-                    .push(json!({"author":name,"answer":final_text}));
-                parent.followup = true;
-                if parent.status == Status::Idle {
-                    parent.status = Status::Ready;
+                let mut public = stream_state
+                    .public_item(name, item)
+                    .unwrap_or_else(|| item.clone());
+                if public["type"] == "message" {
+                    let descendant_prefix = format!("{name}/");
+                    let children_running = run.agents.iter().any(|(path, agent)| {
+                        path.starts_with(&descendant_prefix)
+                            && !matches!(agent.status, Status::Idle | Status::Interrupted)
+                    });
+                    let update_pending = run.agents.get(name).is_some_and(|agent| agent.followup);
+                    let unfinished = children_running
+                        || update_pending
+                        || items.iter().any(|i| i["type"] == "function_call");
+                    if unfinished || public.get("phase").is_none() {
+                        public["phase"] = json!(if unfinished {
+                            "commentary"
+                        } else {
+                            "final_answer"
+                        });
+                    }
                 }
-            }
-            self.persist(run)?;
-            if let Some(events) = events {
-                for (index, item) in run.output().iter().enumerate().skip(before) {
-                    emit_item(events, index, item).await;
-                }
+                run.push(public, name)?;
+                let public = stream_state
+                    .public_item(name, item)
+                    .and_then(|public| {
+                        run.output()
+                            .iter()
+                            .find(|item| item["id"] == public["id"])
+                            .cloned()
+                    })
+                    .or_else(|| run.output().last().cloned())
+                    .context("missing model output")?;
+                projection.extend(stream_state.finish_item(name, item, &public, run)?);
             }
         }
+        if let Some(agent) = run.agents.get_mut(name)
+            && agent.status == Status::Idle
+            && agent.followup
+        {
+            agent.status = Status::Ready;
+        }
+        if run
+            .agents
+            .get(name)
+            .is_some_and(|a| a.status == Status::Idle)
+            && let Some(parent) = run.agents[name].parent.clone()
+        {
+            let message = super::messages::item(
+                &self.store()?.key,
+                &run.owner,
+                name,
+                &parent,
+                &json!({"answer":final_text}),
+            )?;
+            run.push(message, &parent)?;
+            let parent = run.agents.get_mut(&parent).context("missing parent")?;
+            parent
+                .mailbox
+                .push(json!({"author":name,"answer":final_text}));
+            parent.followup = true;
+            if parent.status == Status::Idle {
+                parent.status = Status::Ready;
+            }
+        }
+        Ok(projection)
     }
 }
 
@@ -1086,37 +1462,8 @@ fn model_request(run: &Run, name: &str) -> Result<Value> {
     Ok(request)
 }
 
-async fn emit_item(events: &mpsc::Sender<Value>, index: usize, item: &Value) {
-    let agent = &item["agent"];
-    let mut opening = item.clone();
-    if opening.get("status").is_some() {
-        opening["status"] = json!("in_progress");
+pub(super) async fn emit_item(events: &mpsc::Sender<Value>, index: usize, item: &Value) {
+    for event in super::streaming::item_events(index, item) {
+        let _ = events.send(event).await;
     }
-    if opening["type"] == "message" {
-        opening["content"] = json!([]);
-    }
-    if opening["type"] == "function_call" {
-        opening["arguments"] = json!("");
-    }
-    let _ = events.send(json!({"type":"response.output_item.added","output_index":index,"item":opening,"agent":agent})).await;
-    if item["type"] == "message" {
-        if let Some(parts) = item["content"].as_array() {
-            for (content_index, part) in parts.iter().enumerate() {
-                if part["type"] == "output_text" {
-                    let _ = events.send(json!({"type":"response.content_part.added","item_id":item["id"],
-                        "output_index":index,"content_index":content_index,"part":{"type":"output_text","text":"","annotations":[],"logprobs":[]},"agent":agent})).await;
-                    let _ = events.send(json!({"type":"response.output_text.delta","item_id":item["id"],
-                        "output_index":index,"content_index":content_index,"delta":part["text"],"agent":agent})).await;
-                    let _ = events.send(json!({"type":"response.output_text.done","item_id":item["id"],
-                        "output_index":index,"content_index":content_index,"text":part["text"],"agent":agent})).await;
-                    let _ = events.send(json!({"type":"response.content_part.done","item_id":item["id"],
-                        "output_index":index,"content_index":content_index,"part":part,"agent":agent})).await;
-                }
-            }
-        }
-    } else if item["type"] == "function_call" {
-        let _=events.send(json!({"type":"response.function_call_arguments.delta","item_id":item["id"],"output_index":index,"delta":item["arguments"],"agent":agent})).await;
-        let _=events.send(json!({"type":"response.function_call_arguments.done","item_id":item["id"],"output_index":index,"arguments":item["arguments"],"agent":agent})).await;
-    }
-    let _ = events.send(json!({"type":"response.output_item.done","output_index":index,"item":item,"agent":agent})).await;
 }

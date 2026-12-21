@@ -3,6 +3,7 @@ use anyhow::{Context, Result, ensure};
 use serde_json::{Value, json};
 
 use super::state::{Agent, ROOT, Run, Status};
+use crate::runtime_crypto::DeploymentKey;
 
 pub(super) const PREFIX: &str = "bitrouter__";
 const ACTIONS: [&str; 6] = [
@@ -61,15 +62,25 @@ fn target(run: &Run, agent: &str, args: &Value) -> Result<String> {
     Ok(relative)
 }
 
+pub(super) struct ExecutionContext<'a> {
+    pub fork_history: &'a [Value],
+    pub max_agents: usize,
+    pub key: &'a DeploymentKey,
+}
+
 pub(super) fn execute(
     run: &mut Run,
     agent: &str,
     action: &str,
     arguments: &str,
     call_id: &str,
-    fork_history: &[Value],
-    max_agents: usize,
+    context: ExecutionContext<'_>,
 ) -> Result<Option<Value>> {
+    let ExecutionContext {
+        fork_history,
+        max_agents,
+        key,
+    } = context;
     ensure!(ACTIONS.contains(&action), "unknown collaboration action");
     let args: Value = serde_json::from_str(arguments)?;
     ensure!(
@@ -100,7 +111,7 @@ pub(super) fn execute(
                     status: Status::Ready,
                     parent: Some(agent.into()),
                     mailbox: Vec::new(),
-                    last_task_message: message,
+                    last_task_message: message.clone(),
                     wait_call: None,
                     wait_public_call: None,
                     followup: false,
@@ -108,6 +119,10 @@ pub(super) fn execute(
                     server_tool_rounds: 0,
                 },
             );
+            run.push(
+                super::messages::item(key, &run.owner, agent, &name, &json!({"message":message}))?,
+                &name,
+            )?;
             Ok(Some(json!({"task_name":name})))
         }
         "send_message" | "followup_task" => {
@@ -127,7 +142,7 @@ pub(super) fn execute(
                 child.followup = true;
             }
             if action == "followup_task" {
-                child.last_task_message = message;
+                child.last_task_message = message.clone();
                 child.followup = true;
                 if matches!(child.status, Status::Idle | Status::Interrupted) {
                     child.status = if run
@@ -144,6 +159,16 @@ pub(super) fn execute(
                     };
                 }
             }
+            run.push(
+                super::messages::item(
+                    key,
+                    &run.owner,
+                    agent,
+                    &recipient,
+                    &json!({"message":message}),
+                )?,
+                &recipient,
+            )?;
             Ok(Some(json!({"queued":true,"task_name":recipient})))
         }
         "wait_agent" => {
@@ -183,7 +208,10 @@ pub(super) fn execute(
                     .context("missing public wait identity")?;
                 let output = json!({"interrupted":true});
                 run.tool_result(&recipient, &call, output.clone())?;
-                run.push(hosted_result("wait_agent", &public, &output), &recipient)?;
+                run.push(
+                    hosted_result("wait_agent", &public, &output, key, &run.owner)?,
+                    &recipient,
+                )?;
             }
             Ok(Some(json!({"interrupted":recipient})))
         }
@@ -198,13 +226,22 @@ pub(super) fn execute(
     }
 }
 
-pub(super) fn hosted_result(action: &str, call_id: &str, output: &Value) -> Value {
-    json!({"type":"multi_agent_call_output","id":format!("maco_{}",uuid::Uuid::new_v4().simple()),
+pub(super) fn hosted_result(
+    action: &str,
+    call_id: &str,
+    output: &Value,
+    key: &DeploymentKey,
+    owner: &str,
+) -> Result<Value> {
+    let output = super::messages::redact(key, owner, output)?;
+    Ok(
+        json!({"type":"multi_agent_call_output","id":format!("maco_{}",uuid::Uuid::new_v4().simple()),
         "call_id":call_id,"action":action,
-        "output":[{"type":"output_text","text":output.to_string(),"annotations":[],"logprobs":[]}]})
+        "output":[{"type":"output_text","text":output.to_string(),"annotations":[],"logprobs":[]}]}),
+    )
 }
 
-pub(super) fn wake_mailboxes(run: &mut Run) -> Result<()> {
+pub(super) fn wake_mailboxes(run: &mut Run, key: &DeploymentKey) -> Result<()> {
     let names: Vec<_> = run
         .agents
         .iter()
@@ -234,7 +271,78 @@ pub(super) fn wake_mailboxes(run: &mut Run) -> Result<()> {
             Status::Ready
         };
         run.tool_result(&name, &call_id, output.clone())?;
-        run.push(hosted_result("wait_agent", &public_call, &output), &name)?;
+        run.push(
+            hosted_result("wait_agent", &public_call, &output, key, &run.owner)?,
+            &name,
+        )?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn assignments_messages_and_followups_each_record_an_encrypted_directed_message() -> Result<()>
+    {
+        let key = DeploymentKey::from_bytes([42; 32])?;
+        let mut run = Run::new(
+            "owner".into(),
+            json!({"model":"fixture/model","input":"start"}),
+        )?;
+        for (action, arguments) in [
+            (
+                "spawn_agent",
+                json!({"task_name":"worker","message":"private assignment","fork_turns":"none"}),
+            ),
+            (
+                "send_message",
+                json!({"target":"worker","message":"private update"}),
+            ),
+            (
+                "followup_task",
+                json!({"target":"worker","message":"private followup"}),
+            ),
+        ] {
+            execute(
+                &mut run,
+                ROOT,
+                action,
+                &arguments.to_string(),
+                action,
+                ExecutionContext {
+                    fork_history: &[],
+                    max_agents: 8,
+                    key: &key,
+                },
+            )?;
+        }
+        ensure!(run.output().len() == 3);
+        for item in run.output() {
+            ensure!(item["type"] == "agent_message");
+            ensure!(item["author"] == ROOT && item["recipient"] == "/root/worker");
+            ensure!(item["agent"]["agent_name"] == item["recipient"]);
+            ensure!(!item.to_string().contains("private"));
+        }
+        let output = execute(
+            &mut run,
+            ROOT,
+            "list_agents",
+            "{}",
+            "list",
+            ExecutionContext {
+                fork_history: &[],
+                max_agents: 8,
+                key: &key,
+            },
+        )?
+        .context("list did not return")?;
+        let public = hosted_result("list_agents", "list", &output, &key, &run.owner)?;
+        ensure!(!public.to_string().contains("private followup"));
+        // Model context keeps the readable task and message; only the public projection is sealed.
+        ensure!(run.agents["/root/worker"].last_task_message == "private followup");
+        ensure!(run.agents["/root/worker"].mailbox.len() == 2);
+        Ok(())
+    }
 }

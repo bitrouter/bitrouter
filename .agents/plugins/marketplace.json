@@ -1,10 +1,10 @@
 {
   "name": "bitrouter",
-  "description": "Configure BitRouter providers, routing and native inference, including stateful Multi-agent Responses and explicitly granted deployment-local tools. Read the bundled skill for commands, permissions and recovery.",
+  "description": "Configure BitRouter providers, routing and native inference, including stateful Multi-agent Responses over HTTP/SSE, shared hosted-tool scheduling and explicitly granted deployment-local tools. Read the bundled skill for commands, permissions and recovery.",
   "plugins": [
     {
       "name": "bitrouter",
-      "description": "Configure BitRouter providers, routing and native inference, including stateful Multi-agent Responses and explicitly granted deployment-local tools. Read the bundled skill for commands, permissions and recovery.",
+      "description": "Configure BitRouter providers, routing and native inference, including stateful Multi-agent Responses over HTTP/SSE, shared hosted-tool scheduling and explicitly granted deployment-local tools. Read the bundled skill for commands, permissions and recovery.",
       "source": "."
     }
   ]

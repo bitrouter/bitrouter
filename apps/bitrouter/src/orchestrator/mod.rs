@@ -6,12 +6,14 @@ pub mod server_tools;
 mod collaboration;
 pub(crate) mod http;
 mod local;
+mod messages;
 #[cfg(feature = "server-tools")]
 mod nested;
 pub(crate) mod runtime;
+mod scheduler;
 mod state;
 mod store;
-mod websocket;
+mod streaming;
 
 /// A host-only dispatch marker. HTTP clients cannot construct request extensions.
 #[derive(Clone, Copy)]

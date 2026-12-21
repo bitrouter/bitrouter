@@ -132,7 +132,16 @@ impl ServerToolLoop {
         ctx: &ToolContext,
         upstream: Arc<dyn UpstreamStream>,
     ) -> Result<StreamPartStream> {
-        let (working, owned) = self.inject(base, ctx).await?;
+        let ctx = self.context(ctx);
+        let (working, owned) = self.inject(base, &ctx).await?;
+        ctx.scheduler()
+            .reserve_model()
+            .map_err(|error| BitrouterError::internal(error.to_string()))?;
+        let first_slot = ctx
+            .scheduler()
+            .model_slot()
+            .await
+            .map_err(|error| BitrouterError::internal(error.to_string()))?;
         // `Result<StreamPartStream>` is the boundary between fallible request
         // setup and an HTTP response whose status may already be committed.
         // Open the first upstream turn eagerly so an HTTP 429/auth/availability
@@ -140,12 +149,13 @@ impl ServerToolLoop {
         // driven inside the stream because earlier narration/tool activity may
         // already have reached the caller.
         let first_upstream_stream = upstream.run(&working, &owned).await?;
-        let ctx = ctx.clone();
+
         let loop_ = self;
 
         let stream = async_stream::stream! {
             let mut working = working;
             let mut first_upstream_stream = Some(first_upstream_stream);
+            let mut first_slot = Some(first_slot);
             let mut total = Usage::default();
             let mut had_usage = false;
             let mut usage_unavailable = false;
@@ -154,6 +164,13 @@ impl ServerToolLoop {
             let mut consecutive_errors = 0u32;
 
             loop {
+                let model_slot = match first_slot.take() {
+                    Some(slot) => slot,
+                    None => {
+                        if let Err(error) = ctx.scheduler().reserve_model() { yield Err(BitrouterError::internal(error.to_string())); return; }
+                        match ctx.scheduler().model_slot().await { Ok(slot) => slot, Err(error) => { yield Err(BitrouterError::internal(error.to_string())); return; } }
+                    }
+                };
                 let mut upstream_stream = match first_upstream_stream.take() {
                     Some(stream) => stream,
                     None => match upstream.run(&working, &owned).await {
@@ -295,6 +312,7 @@ impl ServerToolLoop {
                     }
                 }
 
+                drop(model_slot);
                 if let Some(usage) = turn_usage.finalized() {
                     add_usage(&mut total, &usage);
                     had_usage = true;
@@ -381,35 +399,15 @@ impl ServerToolLoop {
                     return;
                 }
 
-                // Execute each router call, surfacing the activity.
-                let mut tool_results = Vec::with_capacity(router.len());
-                let mut round_error = false;
+                // Advertise all dispatches, then use the same request-owned effect scheduler as non-streaming turns.
                 for call in &router {
-                    let server_name = loop_.server_name_for(&call.name);
-                    yield Ok(StreamPart::ServerToolCall {
-                        id: call.id.clone(),
-                        name: call.name.clone(),
-                        arguments: call.arguments.clone(),
-                        server_name,
-                        dynamic: true,
-                        provider_metadata: Default::default(),
-                    });
-                    let (output, err) = loop_.call_one(call, &ctx).await;
-                    round_error |= err;
-                    yield Ok(StreamPart::ServerToolResult {
-                        call_id: call.id.clone(),
-                        tool_name: Some(call.name.clone()),
-                        output: output.clone(),
-                        dynamic: true,
-                        provider_metadata: Default::default(),
-                    });
-                    tool_results.push(Content::ToolResult {
-                        call_id: call.id.clone(),
-                        tool_name: Some(call.name.clone()),
-                        output,
-                        dynamic: false,
-                        provider_metadata: ProviderMetadata::new(),
-                    });
+                    yield Ok(StreamPart::ServerToolCall { id: call.id.clone(), name: call.name.clone(), arguments: call.arguments.clone(), server_name: loop_.server_name_for(&call.name), dynamic: true, provider_metadata: Default::default() });
+                }
+                let (tool_results, round_error) = loop_.execute_calls(&router, &ctx, working.params.parallel_tool_calls != Some(false)).await;
+                for result in &tool_results {
+                    if let Content::ToolResult { call_id, tool_name, output, .. } = result {
+                        yield Ok(StreamPart::ServerToolResult { call_id: call_id.clone(), tool_name: tool_name.clone(), output: output.clone(), dynamic: true, provider_metadata: Default::default() });
+                    }
                 }
 
                 // Append the assistant tool-call turn + tool results so the next

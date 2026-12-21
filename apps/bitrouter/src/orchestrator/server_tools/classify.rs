@@ -16,6 +16,24 @@ pub struct RouterCall {
     pub arguments: String,
 }
 
+/// Execution authority remains distinct from the name advertised to a provider.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ToolOwner {
+    ServerHosted,
+    ClientExecuted,
+    ProviderHosted,
+}
+
+pub fn tool_owner(name: &str, provider_executed: bool, owned: &BTreeSet<String>) -> ToolOwner {
+    if provider_executed {
+        ToolOwner::ProviderHosted
+    } else if owned.contains(name) {
+        ToolOwner::ServerHosted
+    } else {
+        ToolOwner::ClientExecuted
+    }
+}
+
 /// What the loop should do after one upstream turn.
 #[derive(Debug, PartialEq, Eq)]
 pub enum TurnDisposition {
@@ -53,10 +71,10 @@ pub fn classify_turn(content: &[Content], owned: &BTreeSet<String>) -> TurnDispo
             ..
         } = block
         {
-            if *provider_executed {
+            if tool_owner(name, *provider_executed, owned) == ToolOwner::ProviderHosted {
                 continue;
             }
-            if owned.contains(name) {
+            if tool_owner(name, *provider_executed, owned) == ToolOwner::ServerHosted {
                 router_calls.push(RouterCall {
                     id: id.clone(),
                     name: name.clone(),

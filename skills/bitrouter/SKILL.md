@@ -47,9 +47,10 @@ Use `--body FILE|-` for a complete native JSON request, without construction fla
 
 ## Run a stateful agent task
 
-Use `POST /v1/responses` with `multi_agent.enabled: true` and `OpenAI-Beta: responses_multi_agent=v1`. The server owns scheduling and collaboration actions. Return only client `function_call_output` items; never execute `multi_agent_call` items yourself. Continue retained state with `previous_response_id`.
+Use `POST /v1/responses` with `multi_agent.enabled: true` and `OpenAI-Beta: responses_multi_agent=v1`. The server owns one agent lifecycle and collaboration actions. Return only client `function_call_output` items; never execute `multi_agent_call` items yourself. Continue retained state with `previous_response_id`.
+Server-hosted local/MCP/web tools share the scheduler with collaboration. Client function tools run in the application; native provider tools run at the provider. Defaults allow four model calls and 16 safe hosted tools concurrently; exclusive effects serialize. WebSocket is deferred, as is compaction (#1153).
 Keep the beta header on stored and opaque continuations, even when `multi_agent` is inherited. For `store: false`, replay the complete output including the encrypted checkpoint before new tool results. Hosted-tool timeouts require reconciliation; do not resubmit an uncertain effect.
 
 Configure deployment-local tools with an absolute `orchestrator.local_tools.workspace`. Reads are the default; writing and sandboxed shell require separate explicit configuration grants. Tools run on the server host. No workspace path supplied by a model grants access.
 
-See [stateful orchestration](../../docs/orchestration.md) for HTTP/SSE, WebSocket, persistence, limits and recovery. The private `--internal-local-tool` worker entry is service IPC, not an agent-facing CLI command.
+See [stateful orchestration](../../docs/orchestration.md) for HTTP/SSE, incremental streaming, persistence, limits and recovery. The private `--internal-local-tool` worker entry is service IPC, not an agent-facing CLI command.

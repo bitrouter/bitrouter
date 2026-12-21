@@ -776,11 +776,9 @@ fn is_explicitly_routed(model: &str) -> bool {
     model.starts_with('@') || model.contains(':') || crate::config::resolution::is_reserved(model)
 }
 
-/// Whether the request carries a bitrouter server-tool declaration — a
-/// provider-defined tool in the bitrouter namespace, e.g. the `fusion` tool the
-/// `bitrouter/fusion` alias injects (id `bitrouter.fusion`) or a caller's
-/// `{"type":"bitrouter:advisor"}`. Such a request is driven by a server-tool
-/// flow that already chose its outer model, so the policy table leaves it alone.
+/// Whether the request carries a BitRouter server-tool declaration, such as
+/// `bitrouter:web_search`. Explicit hosted-tool requests retain their selected
+/// outer model instead of being re-tiered by the policy table.
 fn carries_bitrouter_server_tool(prompt: &Prompt) -> bool {
     prompt.tools.iter().any(|tool| match tool {
         Tool::ProviderDefined { id, name, .. } => {

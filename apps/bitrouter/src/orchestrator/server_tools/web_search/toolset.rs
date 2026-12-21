@@ -120,6 +120,10 @@ impl WebSearchToolset {
 
 #[async_trait]
 impl RouterToolset for WebSearchToolset {
+    fn effect(&self, _name: &str) -> crate::orchestrator::scheduler::Effect {
+        crate::orchestrator::scheduler::Effect::ReadOnly
+    }
+
     async fn list_tools(&self, ctx: &ToolContext) -> Result<Vec<Tool>> {
         let advertise =
             ServerToolDeclarations::from_context(ctx).is_some_and(|d| d.web_search.is_some());
@@ -270,7 +274,6 @@ mod tests {
         if let Some(d) = decl {
             let decls = ServerToolDeclarations {
                 web_search: Some(d),
-                parent_model: "m".to_string(),
                 ..Default::default()
             };
             meta.insert(

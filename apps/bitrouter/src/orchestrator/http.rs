@@ -15,7 +15,8 @@ use axum::{
         sse::{Event, Sse},
     },
 };
-use futures::stream;
+use eventsource_stream::Eventsource;
+use futures::{StreamExt, stream};
 use serde_json::{Value, json};
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
@@ -84,12 +85,11 @@ pub(super) async fn owner(runtime: &Runtime, headers: &HeaderMap) -> Result<Stri
 async fn dispatch(State(transport): State<Transport>, request: Request, next: Next) -> Response {
     let path = request.uri().path();
     let create = path == "/v1/responses" && request.method() == Method::POST;
-    let websocket = path == "/v1/responses" && request.method() == Method::GET;
     let id = path
         .strip_prefix("/v1/responses/")
         .filter(|id| id.starts_with("resp_br_"))
         .map(str::to_owned);
-    if !create && !websocket && id.is_none() {
+    if !create && id.is_none() {
         return next.run(request).await;
     }
     let runtime = &transport.runtime;
@@ -97,29 +97,6 @@ async fn dispatch(State(transport): State<Transport>, request: Request, next: Ne
         Ok(owner) => owner,
         Err(response) => return response,
     };
-    if websocket {
-        use axum::extract::FromRequestParts;
-        let (mut parts, _) = request.into_parts();
-        return match axum::extract::ws::WebSocketUpgrade::from_request_parts(&mut parts, &()).await
-        {
-            Ok(upgrade) => {
-                let runtime = runtime.clone();
-                upgrade
-                    .max_message_size(runtime.config.max_state_bytes)
-                    .on_upgrade(move |socket| {
-                        super::websocket::serve(
-                            socket,
-                            runtime,
-                            transport.backend,
-                            parts.headers,
-                            identity,
-                        )
-                    })
-                    .into_response()
-            }
-            Err(error) => error.into_response(),
-        };
-    }
     if let Some(id) = id {
         let (id, cancel) = id
             .strip_suffix("/cancel")
@@ -267,7 +244,29 @@ impl Model for RouterModel {
         ensure!(identity == expected, "tool owner changed");
         Ok(())
     }
-    async fn generate(&self, mut request: Value) -> Result<Value> {
+    async fn generate(&self, request: Value) -> Result<Value> {
+        self.generate_inner(request, None).await
+    }
+
+    async fn generate_stream(&self, request: Value, events: mpsc::Sender<Value>) -> Result<Value> {
+        self.generate_inner(request, Some(events)).await
+    }
+}
+
+impl RouterModel {
+    async fn generate_inner(
+        &self,
+        mut request: Value,
+        events: Option<mpsc::Sender<Value>>,
+    ) -> Result<Value> {
+        let hidden = request
+            .as_object_mut()
+            .context("invalid model request")?
+            .remove("__orchestrator_hidden_tools")
+            .unwrap_or_else(|| json!([]));
+        if events.is_some() {
+            request["stream"] = json!(true);
+        }
         let request_id = request
             .as_object_mut()
             .context("invalid model request")?
@@ -300,14 +299,129 @@ impl Model for RouterModel {
         let evidence = json!({"status":status.as_u16(),
             "request_id":response.headers().get("x-bitrouter-request-id").and_then(|v|v.to_str().ok()),
             "execution_id":response.headers().get("x-bitrouter-execution-id").or_else(||response.headers().get("bitrouter-execution-id")).and_then(|v|v.to_str().ok())});
-        let bytes = axum::body::to_bytes(response.into_body(), 16 * 1024 * 1024).await?;
-        let mut body: Value = serde_json::from_slice(&bytes).context("invalid model response")?;
+        let streaming = response
+            .headers()
+            .get("content-type")
+            .and_then(|value| value.to_str().ok())
+            .is_some_and(|value| value.starts_with("text/event-stream"));
+        let mut body: Value = if streaming && status.is_success() {
+            read_model_stream(response.into_body(), events.as_ref(), &hidden).await?
+        } else {
+            let bytes = axum::body::to_bytes(response.into_body(), 16 * 1024 * 1024).await?;
+            serde_json::from_slice(&bytes).context("invalid model response")?
+        };
         if !status.is_success() {
             body = json!({"status":"failed","error":{"code":"model_rejected","message":format!("model execution rejected with HTTP {status}")},"usage":null});
         }
         ensure!(body.is_object(), "model response must be an object");
         body["__orchestrator_execution"] = evidence;
         Ok(body)
+    }
+}
+
+async fn read_model_stream(
+    body: Body,
+    events: Option<&mpsc::Sender<Value>>,
+    hidden: &Value,
+) -> Result<Value> {
+    let mut stream = body.into_data_stream().eventsource();
+    let mut terminal = None;
+    let mut visible = std::collections::BTreeSet::new();
+    let mut unresolved = std::collections::BTreeMap::<u64, Vec<Value>>::new();
+    let mut completed = std::collections::BTreeMap::new();
+    let mut bytes = 0_usize;
+    while let Some(event) = stream.next().await {
+        let event = event.context("invalid model event stream")?;
+        bytes = bytes.saturating_add(event.data.len());
+        ensure!(bytes <= 16 * 1024 * 1024, "model stream exceeds byte limit");
+        if event.data == "[DONE]" {
+            break;
+        }
+        let event: Value = serde_json::from_str(&event.data).context("invalid model event")?;
+        let kind = event["type"].as_str().unwrap_or("").to_owned();
+        if matches!(
+            kind.as_str(),
+            "response.completed" | "response.incomplete" | "response.failed"
+        ) {
+            terminal = Some(event["response"].clone());
+            break;
+        }
+        ensure!(kind != "error", "model stream reported an error");
+        if matches!(
+            kind.as_str(),
+            "response.output_item.added" | "response.output_item.done"
+        ) {
+            let item = &event["item"];
+            let index = event["output_index"]
+                .as_u64()
+                .context("model item needs output_index")?;
+            let name = item["name"].as_str().unwrap_or("");
+            if item["type"] == "function_call" && name.is_empty() {
+                unresolved.entry(index).or_default().push(event.clone());
+                continue;
+            }
+            if !hosted_item(item, hidden) {
+                visible.insert(index);
+            }
+            if kind == "response.output_item.done" {
+                completed.insert(index, item.clone());
+                if let Some(pending) = unresolved.remove(&index)
+                    && visible.contains(&index)
+                {
+                    for mut pending in pending {
+                        if pending["type"] == "response.output_item.added" {
+                            pending["item"]["name"] = item["name"].clone();
+                            pending["item"]["call_id"] = item["call_id"].clone();
+                            if let Some(namespace) = item.get("namespace") {
+                                pending["item"]["namespace"] = namespace.clone();
+                            }
+                        }
+                        forward_model_event(events, pending).await;
+                    }
+                }
+            }
+        }
+        if let Some(index) = event["output_index"].as_u64() {
+            if let Some(pending) = unresolved.get_mut(&index) {
+                pending.push(event);
+            } else if visible.contains(&index) {
+                forward_model_event(events, event).await;
+            }
+        }
+    }
+    let mut response = terminal.context("model stream ended before a terminal response")?;
+    ensure!(response.is_object(), "invalid model stream terminal");
+    if !response["output"].is_array() {
+        response["output"] = json!(completed.into_values().collect::<Vec<_>>());
+    }
+    Ok(response)
+}
+
+fn hosted_item(item: &Value, hidden: &Value) -> bool {
+    let name = item["name"].as_str().unwrap_or("");
+    item["type"] == "function_call"
+        && item.get("namespace").is_none_or(Value::is_null)
+        && (name.is_empty()
+            || name.starts_with(super::collaboration::PREFIX)
+            || super::local::LocalTools::owns(name)
+            || hidden
+                .as_array()
+                .is_some_and(|tools| tools.iter().any(|tool| tool == name)))
+}
+
+async fn forward_model_event(events: Option<&mpsc::Sender<Value>>, mut event: Value) {
+    if matches!(
+        event["type"].as_str(),
+        Some("response.output_text.delta" | "response.output_text.done")
+    ) && event.get("logprobs").is_none()
+    {
+        event["logprobs"] = json!([]);
+    }
+    if event["part"]["type"] == "output_text" && event["part"].get("annotations").is_none() {
+        event["part"]["annotations"] = json!([]);
+    }
+    if let Some(events) = events {
+        let _ = events.send(event).await;
     }
 }
 

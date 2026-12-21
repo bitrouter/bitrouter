@@ -63,6 +63,20 @@ provider inherits its parent's explicit scheme; otherwise Messages defaults to
 to configured account slots and selects one credential header. Other transport
 authentication retains its existing behavior. Unsupported values are rejected.
 
+The closed `server_tools` mapping accepts configured MCP servers, the hosted
+web-search/fetch backends and the hosted-tool round limit. Legacy `advisor`,
+`subagent` and `fusion` settings and the Fusion model alias are removed;
+unknown settings fail even when false or null. Migrate consultation, delegation
+and multi-model work to the single Multi-agent Responses lifecycle.
+
+The closed `orchestrator` mapping independently limits concurrent model calls
+(default 4) and safe hosted tools (`max_concurrent_tools`, default 16, range
+1–256). Stored and client-carried encrypted Run persistence use the same
+scheduler. Earlier readers reject the new configuration key; remove it before
+downgrading. New readers reject removed legacy tool settings instead of
+silently disabling them. The [orchestration contract](../../behavior/gateway/orchestration.md)
+owns tool execution and recovery semantics.
+
 Named routers use `bitrouter/<id>`. Selection, defaults and ordered request
 checks are separate. Policy bindings select literal names by exact match.
 

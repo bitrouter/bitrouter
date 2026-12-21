@@ -20,9 +20,8 @@ use crate::gateway::{mcp, pipeline as language_model};
 ///
 /// This is the seam for transforms that must touch the prompt body — its
 /// `tools`, `tool_choice`, or `system` — which the pipeline context exposes
-/// read-only downstream. The `bitrouter/fusion` model alias is the first
-/// consumer: it rewrites the alias model to a real one and attaches the Fusion
-/// declaration. Transforms run in registration order.
+/// read-only downstream. Native-client route selection uses this seam.
+/// Transforms run in registration order.
 pub(crate) trait PromptTransform: Send + Sync {
     /// Rewrite the prompt in place. A transform that does not apply to this
     /// request leaves it untouched.
@@ -241,8 +240,7 @@ impl AppBuilder {
 
     /// Register an ingress-time [`PromptTransform`]. The HTTP server applies it
     /// (and any others, in registration order) after protocol parsing, before
-    /// the request enters the pipeline. Used to wire model aliases such as
-    /// `bitrouter/fusion`.
+    /// the request enters the pipeline.
     pub(crate) fn prompt_transform(mut self, transform: Arc<dyn PromptTransform>) -> Self {
         self.prompt_transforms.push(transform);
         self

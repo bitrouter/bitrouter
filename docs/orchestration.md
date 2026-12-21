@@ -1,7 +1,7 @@
 # Stateful agent orchestration
 
 BitRouter owns agent execution inside the gateway process. BRO is retired in
-this revision. Clients use Responses HTTP/SSE or WebSocket, including the
+this revision. Clients use Responses HTTP JSON or SSE, including the
 OpenAI beta Responses client's `base_url` setting. Provider credentials stay
 in BitRouter; local tools execute on the deployment host.
 
@@ -21,7 +21,11 @@ Send `POST /v1/responses` with your ordinary gateway credential:
 
 Include `OpenAI-Beta: responses_multi_agent=v1`. The model must support function
 tools; it does not need a provider-hosted multi-agent implementation. BitRouter
-implements the collaboration actions and keeps separate agent contexts.
+implements one agent lifecycle for the root and every child, with separate
+contexts, mailboxes, task state and budgets. The six collaboration actions are
+`spawn_agent`, `send_message`, `followup_task`, `wait_agent`, `interrupt_agent`
+and `list_agents`. A spawned agent persists for follow-up turns; delegation,
+consultation and multi-model work use this same lifecycle.
 Include the beta header on every continuation as well, including when
 `multi_agent` is inherited from a stored response or an opaque replay checkpoint.
 
@@ -61,25 +65,39 @@ the existing native gateway path. `orchestrator.enabled: false` disables the
 orchestration transport. Do not infer hosted provider capabilities from this
 server's collaboration support.
 
-## WebSocket
+## Tool execution
 
-Connect to `/v1/responses` with the same authorization and beta headers. Send
-`response.create` events with the normal request members. While a response is
-active, return function results using:
+| Tool category | Executor | Result handling |
+| --- | --- | --- |
+| Server-hosted collaboration, granted local tools, configured MCP, `bitrouter:web_search` and `bitrouter:web_fetch` | BitRouter orchestrator | Executes and resumes the issuing agent |
+| Client `function` tools | Your application | Return `function_call_output` for the outstanding call |
+| Provider-native tools, such as a provider's bare `web_search` | Selected provider | Provider supplies its native result |
 
-```json
-{
-  "type": "response.inject",
-  "response_id": "resp_br_REPLACE_WITH_RETURNED_ID",
-  "input": [{"type":"function_call_output","call_id":"CALL_ID","output":"result"}]
-}
-```
+Chat Completions, Messages and Responses accept explicit `bitrouter:web_search`
+and `bitrouter:web_fetch` declarations, including their `bitrouter.` spellings.
+An ordinary client function named `web_search` stays client-executed. Native
+provider tools remain provider-hosted. MCP and web tools use the same bounded
+scheduler and whole-task budgets as local tools and collaboration. Native web
+search may perform a single metered model step; it does not create a second
+agent lifecycle.
 
-Wait for `response.inject.created`. If `response.inject.failed` reports
-`response_already_completed`, continue the completed response in another
-`response.create` using the returned `input`. A response ID from another
-connection cannot authorize an injection. Disconnecting an observer does not
-turn an unfinished model call into a successful response.
+## Streaming and agent messages
+
+SSE publishes upstream text and function argument deltas while model work is
+still running. Output-item and content-part events delimit those deltas;
+terminal events retain the final output, usage, incomplete details and
+`agent.agent_name` attribution. Check the terminal status even when partial
+text was already received: `response.incomplete` preserves partial output and
+does not imply successful completion. Native Responses fields are preserved
+within the supported codec profile; foreign provider formats retain their
+existing conversion limits.
+
+Actual inter-agent messages are emitted as `agent_message` items with explicit
+`author` and `recipient`. Their `encrypted_content` payload is encrypted for the
+response owner. Public collaboration outputs seal message, answer and task
+text too. These directional messages are distinct from the opaque whole-run
+checkpoint used for stateless continuation. Preserve both when replaying
+output; do not treat an ordinary message as a replacement checkpoint.
 
 ## Deployment-local tools
 
@@ -117,13 +135,22 @@ is not an agent command or a way to grant tools from prompt text.
 
 ## Persistence and limits
 
+Stored and stateless continuation use the same internal Run and scheduler.
+`store: true` retains the Run on the server; `store: false` carries an encrypted,
+owner-bound checkpoint in the client's output history instead of retaining a
+readable response snapshot.
+
 `state_dir` is relative to the configuration directory. Its private files hold
 agent histories, mailboxes, pending functions and checkpoints. Only one process
 may own a state directory. Back it up while the service is stopped. Do not
 point several replicas at this directory.
 
-Defaults cap a task at 32 agents, 128 model dispatches, 256 tool calls and four
-simultaneous model calls. `max_concurrent_subagents` limits active child turns
+Defaults cap a task at 32 agents, 128 model dispatches, 256 tool calls, four
+simultaneous model calls and 16 simultaneous hosted tools.
+`max_concurrent_models` and `max_concurrent_tools` are separate deployment
+limits. Read-only tools may overlap; local writes, shell commands and MCP
+tools serialize against other hosted effects. Model work can continue while
+independent tools are awaiting results. `max_concurrent_subagents` limits active child turns
 across the entire tree. `max_state_bytes` defaults to 16 MiB. These deployment
 limits also apply across stored continuations. Opaque stateless replay additionally
 limits the compressed checkpoint to 1 MiB; use stored mode for larger tasks.
@@ -145,14 +172,22 @@ Ordinary server-tool loops count observed error results toward their
 consecutive-error budget.
 
 This profile supports the six hosted collaboration actions, stored and opaque
-replay, HTTP JSON/SSE, WebSocket function-result injection, and native/client
-function tools. Background execution, Conversations and context compaction
-are not supported by this profile. Explicit requests for them are rejected.
-Streaming output is emitted at completed model-step boundaries. This is a
-wire-compatible subset of the evolving upstream beta, not a claim of complete
-OpenAI-hosted feature parity.
+replay, HTTP JSON/SSE and native/client function tools. WebSocket transport is
+reserved for a future session and is not mounted. Background execution and
+Conversations are unsupported. Context compaction is deferred to
+[issue #1153](https://github.com/bitrouter/bitrouter/issues/1153); explicit
+compaction requests fail before dispatch. The profile follows the evolving
+upstream beta within these stated limits.
 
 ## Migrating from BRO
+
+The legacy `server_tools.advisor`, `server_tools.subagent` and
+`server_tools.fusion` settings are removed, including the Fusion model alias.
+Old settings are rejected even when set to false or null. Remove them and use
+Multi-agent Responses with `spawn_agent` and follow-up actions. Older binaries
+do not support the new scheduler limits; remove new keys before downgrading
+and use their matching release guides. Previously written orchestration
+checkpoints are local implementation state, not a portable migration format.
 
 This revision no longer builds or publishes `bro`. The `bro task`, `thread`,
 `agent`, `skills`, `core` and ACP command trees are retired. Use the Responses

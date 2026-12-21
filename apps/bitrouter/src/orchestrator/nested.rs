@@ -1,10 +1,9 @@
-//! Legacy model tools use the same durable task budget and authenticated model transport.
-use std::sync::Mutex;
+//! Nested web search calls use the same durable task budget and authenticated model transport.
+use std::sync::{Arc, Mutex};
 
 use anyhow::{Result, ensure};
 use async_trait::async_trait;
 use serde_json::json;
-use tokio::sync::Semaphore;
 
 use super::runtime::{Model, Runtime};
 use super::server_tools::nested::{NestedOutcome, NestedRequest, NestedRunner};
@@ -15,14 +14,15 @@ use bitrouter_ai::types::{Content, GenerationParams, Message, Prompt, ProviderMe
 pub(super) struct Budgeted<'a> {
     pub runtime: &'a Runtime,
     pub model: &'a dyn Model,
-    pub run: Mutex<&'a mut Run>,
-    pub slots: Semaphore,
+    pub run: Arc<Mutex<Run>>,
+    pub scheduler: Arc<super::scheduler::Scheduler>,
+    pub intents: Mutex<std::collections::BTreeSet<String>>,
 }
 
 impl Budgeted<'_> {
     async fn dispatch(&self, request: NestedRequest) -> Result<NestedOutcome> {
         use bitrouter_ai::conversion::protocol::OutboundAdapter;
-        let _slot = self.slots.acquire().await?;
+        let _slot = self.scheduler.model_slot().await?;
         let prompt = Prompt {
             model: request.model.clone(),
             system: request.system,
@@ -30,7 +30,7 @@ impl Budgeted<'_> {
             messages: vec![Message::text(Role::User, request.user)],
             tools: request.tools,
             params: GenerationParams::default(),
-            response_format: request.response_format,
+            response_format: None,
             tool_choice: None,
             stream: false,
         };
@@ -49,6 +49,10 @@ impl Budgeted<'_> {
                 "task model-call budget exhausted or recovery required"
             );
             run.model_calls += 1;
+            self.intents
+                .lock()
+                .map_err(|_| anyhow::anyhow!("nested journal unavailable"))?
+                .insert(id.clone());
             run.nested_intents
                 .insert(id.clone(), json!({"model":request.model,"request_id":id}));
             self.runtime.persist(&run)?;
@@ -60,6 +64,10 @@ impl Budgeted<'_> {
                 .lock()
                 .map_err(|_| anyhow::anyhow!("nested journal unavailable"))?;
             run.nested_intents.remove(&id);
+            self.intents
+                .lock()
+                .map_err(|_| anyhow::anyhow!("nested journal unavailable"))?
+                .remove(&id);
             run.executions.push(json!({"request_id":id,"model":request.model,"evidence":response.get("__orchestrator_execution")}));
             let usage = &response["usage"];
             run.input_tokens = run

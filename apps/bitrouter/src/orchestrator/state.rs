@@ -37,6 +37,8 @@ pub(super) struct Pending {
     pub name: String,
     pub arguments: String,
     pub upstream_call_id: String,
+    #[serde(default)]
+    pub sequence: usize,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -48,6 +50,10 @@ pub(super) struct Run {
     pub agents: BTreeMap<String, Agent>,
     pub pending: BTreeMap<String, Pending>,
     pub hosted_pending: BTreeMap<String, Pending>,
+    #[serde(default)]
+    pub hosted_results: BTreeMap<String, Value>,
+    #[serde(default)]
+    pub tool_sequence: usize,
     pub nested_intents: BTreeMap<String, Value>,
     pub executions: Vec<Value>,
     pub model_calls: usize,
@@ -59,11 +65,14 @@ pub(super) struct Run {
     pub usage_known: bool,
     pub recovery_required: bool,
     pub tool_intent: Option<Value>,
+    #[serde(default)]
+    pub tool_intents: BTreeMap<String, Value>,
 }
 
 impl Run {
     pub fn uncertain(&self) -> bool {
         self.tool_intent.is_some()
+            || !self.tool_intents.is_empty()
             || !self.nested_intents.is_empty()
             || self
                 .agents
@@ -149,6 +158,8 @@ impl Run {
             agents: BTreeMap::from([(ROOT.into(), root)]),
             pending: BTreeMap::new(),
             hosted_pending: BTreeMap::new(),
+            hosted_results: BTreeMap::new(),
+            tool_sequence: 0,
             nested_intents: BTreeMap::new(),
             executions: Vec::new(),
             model_calls: 0,
@@ -160,6 +171,7 @@ impl Run {
             usage_known: true,
             recovery_required: false,
             tool_intent: None,
+            tool_intents: BTreeMap::new(),
         };
         run.begin_response(None);
         Ok(run)
@@ -176,6 +188,11 @@ impl Run {
             "object":"response", "created_at":chrono::Utc::now().timestamp(),
             "status":"in_progress", "error":null,"incomplete_details":null,
             "model":self.request["model"], "output":[], "usage":null,
+            "access_programs":self.request.get("access_programs").cloned().unwrap_or(Value::Null),
+            "instructions":self.request.get("instructions").cloned().unwrap_or(Value::Null),
+            "temperature":self.request.get("temperature").cloned().unwrap_or(Value::Null),
+            "top_p":self.request.get("top_p").cloned().unwrap_or(Value::Null),
+            "tool_choice":self.request.get("tool_choice").cloned().unwrap_or(json!("auto")),
             "previous_response_id":previous, "store":self.request.get("store").and_then(Value::as_bool).unwrap_or(true),
             "parallel_tool_calls":self.request.get("parallel_tool_calls").and_then(Value::as_bool).unwrap_or(true),"metadata":self.request.get("metadata").cloned().unwrap_or(json!({})),
             "tools":self.request.get("tools").cloned().unwrap_or(json!([])),
@@ -194,14 +211,41 @@ impl Run {
         if matches!(
             item["type"].as_str(),
             Some("message" | "reasoning" | "mcp_call")
-        ) {
+        ) && !item["id"]
+            .as_str()
+            .is_some_and(|id| id.starts_with("item_br_"))
+        {
             item["id"] = json!(format!("item_br_{}", uuid::Uuid::new_v4().simple()));
         }
+        if item["type"] == "message" {
+            if item.get("status").is_none() {
+                item["status"] = json!("completed");
+            }
+            if let Some(parts) = item["content"].as_array_mut() {
+                for part in parts {
+                    if part["type"] == "output_text" {
+                        if part.get("annotations").is_none() {
+                            part["annotations"] = json!([]);
+                        }
+                        if part.get("logprobs").is_none() {
+                            part["logprobs"] = json!([]);
+                        }
+                    }
+                }
+            }
+        }
         item["agent"] = json!({"agent_name":agent});
-        self.response["output"]
+        let output = self.response["output"]
             .as_array_mut()
-            .ok_or_else(|| anyhow::anyhow!("invalid response output"))?
-            .push(item);
+            .ok_or_else(|| anyhow::anyhow!("invalid response output"))?;
+        if let Some(existing) = output
+            .iter_mut()
+            .find(|existing| item["id"].is_string() && existing["id"] == item["id"])
+        {
+            *existing = item;
+        } else {
+            output.push(item);
+        }
         Ok(())
     }
 

@@ -15,7 +15,7 @@ use crate::gateway::pipeline::execution::Pipeline;
 use crate::gateway::pipeline::types::PipelineRequest;
 use crate::orchestrator::server_tools::toolset::ToolContext;
 use bitrouter_ai::types::{
-    Content, GenerationParams, Message, Prompt, ProviderMetadata, ResponseFormat, Role, Tool, Usage,
+    Content, GenerationParams, Message, Prompt, ProviderMetadata, Role, Tool, Usage,
 };
 
 /// One nested completion.
@@ -29,8 +29,6 @@ pub struct NestedRequest {
     pub user: String,
     /// Server tools the nested model may use (e.g. forwarded web_search).
     pub tools: Vec<Tool>,
-    /// Optional structured-output contract (used by the Fusion judge).
-    pub response_format: Option<ResponseFormat>,
 }
 
 /// A nested completion's final text, the serving model, and its usage.
@@ -79,6 +77,14 @@ impl NestedRunner for PipelineNestedRunner {
         request: NestedRequest,
         ctx: &ToolContext,
     ) -> std::result::Result<NestedOutcome, String> {
+        ctx.scheduler()
+            .reserve_model()
+            .map_err(|error| error.to_string())?;
+        let _slot = ctx
+            .scheduler()
+            .model_slot()
+            .await
+            .map_err(|error| error.to_string())?;
         let prompt = Prompt {
             model: request.model.clone(),
             system: request.system,
@@ -86,7 +92,7 @@ impl NestedRunner for PipelineNestedRunner {
             messages: vec![Message::text(Role::User, request.user)],
             tools: request.tools,
             params: GenerationParams::default(),
-            response_format: request.response_format,
+            response_format: None,
             tool_choice: None,
             stream: false,
         };
@@ -114,32 +120,5 @@ impl NestedRunner for PipelineNestedRunner {
             text,
             usage: generation.usage.clone().unwrap_or_default(),
         })
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use bitrouter_ai::types::ResponseFormat;
-
-    fn assert_send_sync<T: Send + Sync>() {}
-
-    #[test]
-    fn seam_types_are_send_sync_and_carry_response_format() {
-        assert_send_sync::<NestedRequest>();
-        assert_send_sync::<NestedOutcome>();
-        let req = NestedRequest {
-            model: "test/model".into(),
-            system: None,
-            user: "hi".into(),
-            tools: vec![],
-            response_format: Some(ResponseFormat::JsonSchema {
-                name: Some("analysis".into()),
-                description: None,
-                strict: Some(true),
-                schema: serde_json::json!({ "type": "object" }),
-            }),
-        };
-        assert!(req.response_format.is_some());
     }
 }

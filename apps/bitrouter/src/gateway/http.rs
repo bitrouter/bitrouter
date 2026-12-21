@@ -59,8 +59,7 @@ pub struct AppState {
     /// Optional Prometheus-style metrics renderer; `GET /metrics` reads this.
     pub metrics_renderer: Option<Arc<dyn MetricsRenderer>>,
     /// Ingress-time prompt transforms, applied in order after protocol parsing
-    /// and before a request enters the pipeline (e.g. the `bitrouter/fusion`
-    /// model alias).
+    /// and before a request enters the pipeline.
     pub prompt_transforms: Vec<Arc<dyn crate::gateway::assembly::PromptTransform>>,
 }
 

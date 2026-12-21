@@ -658,22 +658,41 @@ impl InboundAdapter for ChatCompletionsAdapter {
             });
         }
 
-        // Chat Completions is function-only on the wire — there is no
-        // provider-defined ("server") tool envelope, so every entry parses to a
-        // `Tool::Function`. The `strict` flag is captured into the canonical slot
-        // (previously dropped here).
-        // <https://platform.openai.com/docs/api-reference/chat/create#chat-create-tools>
+        // Chat functions remain client-executed. Explicit BitRouter web-tool
+        // extensions select server execution before rendering a native request.
         let tools = req
             .tools
             .into_iter()
-            .map(|t| crate::types::Tool::Function {
-                name: t.function.name,
-                description: t.function.description,
-                parameters: t.function.parameters,
-                strict: t.function.strict,
-                // Chat Completions has no per-tool `cache_control`; no provider
-                // metadata to lift here.
-                provider_metadata: ProviderMetadata::new(),
+            .map(|mut t| {
+                if let Some(kind) = t.extra.get("type").and_then(serde_json::Value::as_str)
+                    && matches!(
+                        kind,
+                        "bitrouter:web_search"
+                            | "bitrouter.web_search"
+                            | "bitrouter:web_fetch"
+                            | "bitrouter.web_fetch"
+                    )
+                {
+                    let name = kind.to_owned();
+                    let id = name.replace(':', ".");
+                    t.extra.remove("type");
+                    t.extra.remove("name");
+                    return Tool::ProviderDefined {
+                        id,
+                        name,
+                        args: serde_json::Value::Object(t.extra.into_iter().collect()),
+                        provider_metadata: ProviderMetadata::new(),
+                    };
+                }
+                Tool::Function {
+                    name: t.function.name,
+                    description: t.function.description,
+                    parameters: t.function.parameters,
+                    strict: t.function.strict,
+                    // Chat Completions has no per-tool `cache_control`; no provider
+                    // metadata to lift here.
+                    provider_metadata: ProviderMetadata::new(),
+                }
             })
             .collect();
 
@@ -2767,5 +2786,62 @@ mod stream_error_tests {
             error,
             Err(ModelError::Provider { status: 502, .. })
         ));
+    }
+}
+
+#[cfg(test)]
+mod hosted_web_tool_tests {
+    use super::*;
+    use crate::conversion::protocol::messages::MessagesAdapter;
+    use crate::conversion::protocol::responses::ResponsesAdapter;
+    use serde_json::json;
+
+    #[test]
+    fn explicit_bitrouter_web_tools_keep_server_ownership_on_all_wires() -> Result<()> {
+        for kind in [
+            "bitrouter:web_search",
+            "bitrouter.web_search",
+            "bitrouter:web_fetch",
+            "bitrouter.web_fetch",
+        ] {
+            let declaration = json!({"type":kind,"name":"custom_display_name","backend":"fixture"});
+            let requests: [(&dyn InboundAdapter, serde_json::Value); 3] = [
+                (
+                    &ChatCompletionsAdapter,
+                    json!({"model":"fixture/model","messages":[],"tools":[declaration.clone()]}),
+                ),
+                (
+                    &MessagesAdapter,
+                    json!({"model":"fixture/model","max_tokens":64,"messages":[],"tools":[declaration.clone()]}),
+                ),
+                (
+                    &ResponsesAdapter,
+                    json!({"model":"fixture/model","input":"test","tools":[declaration]}),
+                ),
+            ];
+            for (adapter, body) in requests {
+                let prompt = adapter.parse_request(body)?;
+                let Some(Tool::ProviderDefined { name, args, .. }) = prompt.tools.first() else {
+                    return Err(ModelError::invalid_request(
+                        "hosted web tool parsed as a client function",
+                    ));
+                };
+                assert_eq!(name, kind);
+                assert_eq!(args["backend"], "fixture");
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn a_client_web_search_function_remains_client_executed() -> Result<()> {
+        let prompt = ChatCompletionsAdapter.parse_request(json!({
+            "model":"fixture/model", "messages":[],
+            "tools":[{"type":"function","function":{"name":"web_search","parameters":{"type":"object"}}}]
+        }))?;
+        assert!(
+            matches!(prompt.tools.first(), Some(Tool::Function { name, .. }) if name == "web_search")
+        );
+        Ok(())
     }
 }

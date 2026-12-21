@@ -42,6 +42,7 @@ pub struct ServerToolLoop {
     registry: ToolsetRegistry,
     config: ServerToolLoopConfig,
     approval: Arc<dyn ApprovalPolicy>,
+    limits: crate::config::orchestrator::OrchestratorConfig,
 }
 
 /// Response and provenance from a non-streaming server-tool loop. The pipeline
@@ -71,7 +72,30 @@ impl ServerToolLoop {
             registry,
             config,
             approval,
+            limits: Default::default(),
         }
+    }
+
+    pub(crate) fn with_orchestrator_config(
+        mut self,
+        limits: crate::config::orchestrator::OrchestratorConfig,
+    ) -> Self {
+        self.limits = limits;
+        self
+    }
+
+    pub(crate) fn context(&self, ctx: &ToolContext) -> ToolContext {
+        ctx.clone()
+            .with_scheduler(Arc::new(crate::orchestrator::scheduler::Scheduler::new(
+                &self.limits,
+            )))
+    }
+
+    pub(crate) fn effect(&self, name: &str) -> crate::orchestrator::scheduler::Effect {
+        self.registry
+            .resolve(name)
+            .map(|set| set.effect(name))
+            .unwrap_or(crate::orchestrator::scheduler::Effect::Exclusive)
     }
 
     /// The loop's bounds.
@@ -103,8 +127,8 @@ impl ServerToolLoop {
     ///
     /// The strip predicate is membership in the advertised set (`owned`), matched
     /// by the declaration's tail name: a toolset may own a declaration under a
-    /// namespaced name (e.g. `bitrouter:fusion`) while advertising the bare
-    /// executable (`fusion`), and the namespaced declaration must still be
+    /// namespaced name (e.g. `bitrouter:fixture_tool`) while advertising the bare
+    /// executable (`fixture_tool`), and the namespaced declaration must still be
     /// stripped. Crucially, a provider-defined tool the registry *could* own but
     /// is **not** advertising this request (e.g. a caller's native `web_search`
     /// when `bitrouter:web_search` was not declared) is left untouched, so the
@@ -146,7 +170,8 @@ impl ServerToolLoop {
         ctx: &ToolContext,
         upstream: &dyn UpstreamTurn,
     ) -> Result<ServerToolLoopOutcome> {
-        let (mut working, owned) = self.inject(base, ctx).await?;
+        let ctx = self.context(ctx);
+        let (mut working, owned) = self.inject(base, &ctx).await?;
 
         let mut total = Usage::default();
         let mut had_usage = false;
@@ -156,7 +181,17 @@ impl ServerToolLoop {
         let mut server_calls: Vec<ServerToolCall> = Vec::new();
 
         loop {
-            let mut result = upstream.run(&working, &owned).await?;
+            ctx.scheduler()
+                .reserve_model()
+                .map_err(|error| BitrouterError::internal(error.to_string()))?;
+            let mut result = {
+                let _slot = ctx
+                    .scheduler()
+                    .model_slot()
+                    .await
+                    .map_err(|error| BitrouterError::internal(error.to_string()))?;
+                upstream.run(&working, &owned).await?
+            };
             let generation = result.result.generation_mut().ok_or_else(|| {
                 BitrouterError::internal("server tool loop requires a generation result")
             })?;
@@ -195,7 +230,9 @@ impl ServerToolLoop {
                         });
                     }
                     record_provider_calls(&mut server_calls, &generation.content);
-                    let (tool_results, had_error) = self.execute_calls(&calls, ctx).await;
+                    let (tool_results, had_error) = self
+                        .execute_calls(&calls, &ctx, base.params.parallel_tool_calls != Some(false))
+                        .await;
                     // v1: status uses the turn's aggregate error flag, not per-call.
                     // Denied calls and a single failing call among siblings are both
                     // surfaced as Error/Ok at turn granularity; per-call status
@@ -228,23 +265,24 @@ impl ServerToolLoop {
         }
     }
 
-    /// Execute one router-owned call: approval gate, then the owning toolset
-    /// under the per-tool timeout. Returns the result output and whether it
-    /// errored. Shared by the non-streaming loop and the stream stitcher.
-    pub(crate) async fn call_one(
-        &self,
-        call: &RouterCall,
-        ctx: &ToolContext,
-    ) -> (ToolResultOutput, bool) {
-        self.call_one_with_runner(call, ctx, None).await
-    }
-
-    pub(crate) async fn call_one_with_runner(
+    async fn call_admitted(
         &self,
         call: &RouterCall,
         ctx: &ToolContext,
         runner: Option<&dyn super::nested::NestedRunner>,
+        admission: crate::orchestrator::scheduler::PlannedTool,
     ) -> (ToolResultOutput, bool) {
+        let _permit = match admission.acquire().await {
+            Ok(permit) => permit,
+            Err(error) => {
+                return (
+                    ToolResultOutput::ErrorText {
+                        value: error.to_string(),
+                    },
+                    true,
+                );
+            }
+        };
         match self.call_one_observed(call, ctx, runner).await {
             ToolCallOutcome::Observed { output, failed } => (output, failed),
             ToolCallOutcome::Unconfirmed(value) => (ToolResultOutput::ErrorText { value }, true),
@@ -312,27 +350,79 @@ impl ServerToolLoop {
 
     /// Execute each router-owned call, returning the tool-result content blocks
     /// and whether any call produced an error.
-    async fn execute_calls(&self, calls: &[RouterCall], ctx: &ToolContext) -> (Vec<Content>, bool) {
-        let mut results = Vec::with_capacity(calls.len());
-        let mut had_error = false;
-        for call in calls {
-            let (output, err) = self.call_one(call, ctx).await;
-            had_error |= err;
-            results.push(Content::ToolResult {
-                call_id: call.id.clone(),
-                tool_name: Some(call.name.clone()),
-                output,
-                dynamic: false,
-                provider_metadata: ProviderMetadata::new(),
-            });
-        }
-        (results, had_error)
+    pub(crate) async fn execute_calls(
+        &self,
+        calls: &[RouterCall],
+        ctx: &ToolContext,
+        parallel: bool,
+    ) -> (Vec<Content>, bool) {
+        use futures::{StreamExt, stream};
+        let limit = if parallel {
+            self.limits.max_concurrent_tools
+        } else {
+            1
+        };
+        let planned = calls
+            .iter()
+            .cloned()
+            .enumerate()
+            .map(|(index, call)| {
+                let effect = if parallel {
+                    self.effect(&call.name)
+                } else {
+                    crate::orchestrator::scheduler::Effect::Exclusive
+                };
+                let admission = ctx.scheduler().plan_tool(effect);
+                (index, call, admission)
+            })
+            .collect::<Vec<_>>();
+        let mut results = stream::iter(planned.into_iter().map(
+            |(index, call, admission)| async move {
+                let (output, failed) = match admission {
+                    Ok(admission) => match ctx.scheduler().reserve_tool() {
+                        Ok(()) => self.call_admitted(&call, ctx, None, admission).await,
+                        Err(error) => (
+                            ToolResultOutput::ErrorText {
+                                value: error.to_string(),
+                            },
+                            true,
+                        ),
+                    },
+                    Err(error) => (
+                        ToolResultOutput::ErrorText {
+                            value: error.to_string(),
+                        },
+                        true,
+                    ),
+                };
+                (
+                    index,
+                    Content::ToolResult {
+                        call_id: call.id,
+                        tool_name: Some(call.name),
+                        output,
+                        dynamic: false,
+                        provider_metadata: ProviderMetadata::new(),
+                    },
+                    failed,
+                )
+            },
+        ))
+        .buffer_unordered(limit)
+        .collect::<Vec<_>>()
+        .await;
+        results.sort_by_key(|(index, _, _)| *index);
+        let failed = results.iter().any(|(_, _, failed)| *failed);
+        (
+            results.into_iter().map(|(_, content, _)| content).collect(),
+            failed,
+        )
     }
 }
 
 /// The bare tail of a (possibly namespaced) tool name: the final `:`/`.`
-/// segment. Matches a `bitrouter:fusion` declaration against the advertised
-/// bare `fusion`, while leaving an unrelated provider tail (e.g.
+/// segment. Matches a `bitrouter:fixture_tool` declaration against the advertised
+/// bare `fixture_tool`, while leaving an unrelated provider tail (e.g.
 /// `web_search_20250305`) distinct from `web_search`.
 fn tool_tail(name: &str) -> &str {
     name.rsplit([':', '.']).next().unwrap_or(name)
@@ -731,7 +821,7 @@ mod tests {
     #[tokio::test]
     async fn inject_strips_namespaced_declaration_owned_under_a_bare_name() {
         // A toolset that owns by tail-match (like the Fusion toolset) advertises
-        // the bare `fusion` but also owns the namespaced `bitrouter:fusion`. The
+        // the bare `fixture_tool` but also owns the namespaced `bitrouter:fixture_tool`. The
         // namespaced provider-defined declaration must be stripped so it never
         // reaches the upstream as an unknown server tool.
         struct TailToolset;
@@ -739,7 +829,7 @@ mod tests {
         impl RouterToolset for TailToolset {
             async fn list_tools(&self, _c: &ToolContext) -> Result<Vec<Tool>> {
                 Ok(vec![Tool::Function {
-                    name: "fusion".to_string(),
+                    name: "fixture_tool".to_string(),
                     description: None,
                     parameters: serde_json::json!({ "type": "object" }),
                     strict: None,
@@ -757,7 +847,7 @@ mod tests {
                 })
             }
             fn owns(&self, name: &str) -> bool {
-                name.rsplit([':', '.']).next().unwrap_or(name) == "fusion"
+                name.rsplit([':', '.']).next().unwrap_or(name) == "fixture_tool"
             }
         }
 
@@ -768,16 +858,16 @@ mod tests {
         );
         let mut base = base_prompt();
         base.tools.push(Tool::ProviderDefined {
-            id: "bitrouter.fusion".to_string(),
-            name: "bitrouter:fusion".to_string(),
+            id: "bitrouter.fixture_tool".to_string(),
+            name: "bitrouter:fixture_tool".to_string(),
             args: serde_json::json!({}),
             provider_metadata: ProviderMetadata::new(),
         });
         let (working, _owned) = loop_.inject(&base, &tool_ctx()).await.unwrap();
-        // Only the advertised bare `fusion` function remains.
+        // Only the advertised bare `fixture_tool` function remains.
         assert_eq!(working.tools.len(), 1);
         assert!(
-            matches!(&working.tools[0], Tool::Function { name, .. } if name == "fusion"),
+            matches!(&working.tools[0], Tool::Function { name, .. } if name == "fixture_tool"),
             "namespaced declaration stripped; executable function advertised"
         );
     }
@@ -977,11 +1067,11 @@ mod tests {
 
     #[tokio::test]
     async fn run_records_executed_router_call() -> Result<()> {
-        // Turn 1: model requests a router-owned tool ("subagent").
+        // Turn 1: model requests a router-owned tool ("fixture_tool").
         // Turn 2: model returns final text — loop terminates Done.
-        let loop_ = loop_with(&["subagent"], false, ServerToolLoopConfig::default());
+        let loop_ = loop_with(&["fixture_tool"], false, ServerToolLoopConfig::default());
         let upstream = ScriptedUpstream::new(vec![
-            exec(vec![tool_call("subagent")]),
+            exec(vec![tool_call("fixture_tool")]),
             exec(vec![text("done")]),
         ]);
         let outcome = loop_
@@ -991,7 +1081,7 @@ mod tests {
         let result = outcome.result;
         let calls = &result.server_tool_calls;
         assert_eq!(calls.len(), 1, "exactly one server-tool call recorded");
-        assert_eq!(calls[0].name, "subagent");
+        assert_eq!(calls[0].name, "fixture_tool");
         assert_eq!(calls[0].kind, ServerToolKind::Router);
         assert_eq!(calls[0].status, ServerToolStatus::Ok);
         Ok(())
@@ -999,13 +1089,13 @@ mod tests {
 
     #[tokio::test]
     async fn run_records_intermediate_provider_call() -> Result<()> {
-        // Turn 1: model issues BOTH a router-owned call ("subagent", provider_executed=false)
+        // Turn 1: model issues BOTH a router-owned call ("fixture_tool", provider_executed=false)
         // AND a provider-executed call ("web_search", provider_executed=true).
         // classify_turn skips provider_executed blocks when deciding disposition, so
         // the turn classifies as Execute.  Before this fix the provider-executed call
         // was silently dropped; after the fix it must appear in server_tool_calls.
         // Turn 2: model returns final text — loop terminates Done.
-        let loop_ = loop_with(&["subagent"], false, ServerToolLoopConfig::default());
+        let loop_ = loop_with(&["fixture_tool"], false, ServerToolLoopConfig::default());
 
         let provider_call = Content::ToolCall {
             id: "web_search-1".to_string(),
@@ -1017,7 +1107,7 @@ mod tests {
         };
 
         let upstream = ScriptedUpstream::new(vec![
-            exec(vec![tool_call("subagent"), provider_call]),
+            exec(vec![tool_call("fixture_tool"), provider_call]),
             exec(vec![text("done")]),
         ]);
         let outcome = loop_
@@ -1028,7 +1118,7 @@ mod tests {
 
         let calls = &result.server_tool_calls;
 
-        // Expect exactly two recorded entries: one Router ("subagent") and one
+        // Expect exactly two recorded entries: one Router ("fixture_tool") and one
         // Provider ("web_search").
         assert_eq!(
             calls.len(),
@@ -1038,15 +1128,17 @@ mod tests {
 
         let router_entry = calls
             .iter()
-            .find(|c| c.name == "subagent")
-            .expect("Router entry for 'subagent' must be present");
+            .find(|c| c.name == "fixture_tool")
+            .ok_or_else(|| BitrouterError::internal("router fixture tool record missing"))?;
         assert_eq!(router_entry.kind, ServerToolKind::Router);
         assert_eq!(router_entry.status, ServerToolStatus::Ok);
 
         let provider_entry = calls
             .iter()
             .find(|c| c.name == "web_search")
-            .expect("Provider entry for 'web_search' must be present (intermediate-turn fix)");
+            .ok_or_else(|| {
+                BitrouterError::internal("intermediate provider web search record missing")
+            })?;
         assert_eq!(provider_entry.kind, ServerToolKind::Provider);
         assert_eq!(provider_entry.status, ServerToolStatus::Ok);
         Ok(())

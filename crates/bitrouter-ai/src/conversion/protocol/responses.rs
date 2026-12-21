@@ -3908,7 +3908,11 @@ fn parse_responses_tool(t: ResponsesTool) -> Option<Tool> {
     }
     Some(Tool::ProviderDefined {
         id: format!("{PROVIDER_ID_OPENAI}.{kind}"),
-        name: t.name.unwrap_or_else(|| kind.clone()),
+        name: if kind.starts_with("bitrouter:") || kind.starts_with("bitrouter.") {
+            kind.clone()
+        } else {
+            t.name.unwrap_or_else(|| kind.clone())
+        },
         args: serde_json::Value::Object(args),
         provider_metadata: ProviderMetadata::new(),
     })
