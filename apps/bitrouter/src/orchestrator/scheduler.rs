@@ -134,13 +134,14 @@ impl Scheduler {
 
     #[cfg(feature = "server-tools")]
     fn reserve(counter: &AtomicUsize, limit: usize, kind: &str) -> Result<()> {
-        ensure!(
-            counter
-                .fetch_update(Ordering::AcqRel, Ordering::Acquire, |n| (n < limit)
-                    .then_some(n + 1))
-                .is_ok(),
-            "task {kind}-call budget exhausted"
-        );
-        Ok(())
+        let mut used = counter.load(Ordering::Acquire);
+        loop {
+            ensure!(used < limit, "task {kind}-call budget exhausted");
+            match counter.compare_exchange_weak(used, used + 1, Ordering::AcqRel, Ordering::Acquire)
+            {
+                Ok(_) => return Ok(()),
+                Err(current) => used = current,
+            }
+        }
     }
 }
