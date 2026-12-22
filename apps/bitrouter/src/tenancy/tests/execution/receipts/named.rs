@@ -14,6 +14,8 @@ mod attribution;
 mod cancel;
 mod client_video;
 #[cfg(unix)]
+mod continuation;
+#[cfg(unix)]
 mod conversion;
 mod delegated;
 mod reasoning;
@@ -304,7 +306,18 @@ async fn named_responses_and_messages_preserve_native_output_and_receipts() -> R
                     anyhow::bail!("expected native {protocol} JSON");
                 };
                 let data: Value = serde_json::from_str(body.as_json())?;
-                ensure!(&frame.event == event && &frame.id == id && &data == expected_data);
+                let mut expected_data = expected_data.clone();
+                if protocol == "responses" {
+                    let response = if expected_data.get("response").is_some_and(Value::is_object) {
+                        &mut expected_data["response"]
+                    } else {
+                        &mut expected_data
+                    };
+                    if response.get("id").is_some() {
+                        response["id"] = bitrouter_ai::conversion::protocol::responses::encode_gateway_continuation_id(TEST_ID)?.into();
+                    }
+                }
+                ensure!(&frame.event == event && &frame.id == id && data == expected_data);
                 ensure!(frame.terminal.is_some() == (index + 1 == expected.len()));
                 if streaming && frame.terminal.is_some() {
                     ensure!(frame.event.as_deref() == Some(terminator));

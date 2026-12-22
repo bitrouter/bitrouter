@@ -114,8 +114,12 @@ impl TenantExecution {
     ) -> Result<()> {
         self.route.apply_generation_defaults(&mut request.input);
         if self.route.is_ordered() {
-            super::ordered_prompt(request.input.generation_prompt())
-                .map_err(|code| self.reject(code))?;
+            super::ordered_prompt(
+                request.input.generation_prompt(),
+                request.inbound_protocol == Some(bitrouter_ai::types::ApiProtocol::Responses)
+                    && self.named_http_continuation(),
+            )
+            .map_err(|code| self.reject(code))?;
         }
         #[cfg(feature = "eval-publication")]
         let registration = match self.observation.get() {
@@ -148,7 +152,7 @@ impl TenantExecution {
                 exporter.clone(),
             ));
         }
-        let http_continuation = if self.route.is_ordered() {
+        let http_continuation = if self.route.is_ordered() && !self.named_http_continuation() {
             None
         } else {
             Some(

@@ -34,6 +34,8 @@ pub(crate) struct OutputChannel {
     receipt_owner: Weak<ReceiptOwner>,
     execution: Weak<TenantExecution>,
     protocol: Protocol,
+    continuation: bool,
+    response_parent: Option<String>,
     conversion: Arc<std::sync::Mutex<Conversion>>,
     evidence_authority: std::sync::OnceLock<Arc<crate::tenancy::authority::live::Authority>>,
     capture_source: bool,
@@ -56,7 +58,7 @@ struct Progress {
 
 impl OutputChannel {
     pub(super) fn new(
-        caller: (Protocol, String),
+        caller: (Protocol, String, Option<String>),
         capture_source: bool,
         (idle, progress_floor): (Duration, Option<Duration>),
         owner: Arc<Owner>,
@@ -64,7 +66,7 @@ impl OutputChannel {
         execution: &Arc<TenantExecution>,
         receipt_owner: &Arc<ReceiptOwner>,
     ) -> (Self, mpsc::Receiver<delivery::DeliveryFrame>) {
-        let (protocol, model) = caller;
+        let (protocol, model, response_parent) = caller;
         let (sender, receiver) = mpsc::channel(1);
         let conversion = Arc::new(std::sync::Mutex::new(Conversion::new(protocol, model)));
         if let Some(lifecycle) = &receipt_owner.named_lifecycle {
@@ -83,6 +85,8 @@ impl OutputChannel {
                 receipt_owner: Arc::downgrade(receipt_owner),
                 execution: Arc::downgrade(execution),
                 protocol,
+                continuation: execution.named_http_continuation(),
+                response_parent,
                 idle,
                 progress_floor,
                 progress: std::sync::Mutex::new(Progress {

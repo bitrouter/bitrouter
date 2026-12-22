@@ -35,6 +35,14 @@ impl TenantExecution {
         rank: usize,
         target: &RoutingTarget,
     ) -> Result<(), BitrouterError> {
+        let rank = if let Some(original) = self.http_continuation_rank.get() {
+            if rank != 0 {
+                return Err(self.reject(ErrorCode::Forbidden));
+            }
+            *original
+        } else {
+            rank
+        };
         if let Some(catalog) = self.service.resources.configured() {
             let credential = self
                 .route

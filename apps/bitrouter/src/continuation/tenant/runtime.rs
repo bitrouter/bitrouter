@@ -55,6 +55,14 @@ pub(crate) struct Runtime {
         Mutex<Option<bitrouter_ai::conversion::protocol::responses::AssistantTurnCommitment>>,
 }
 impl Runtime {
+    pub(crate) fn public_id(&self, request_id: &str) -> PipelineResult<String> {
+        let request_id = if self.execution.named_http_continuation() {
+            self.execution.http_request_id()
+        } else {
+            request_id
+        };
+        Ok(encode_gateway_continuation_id(request_id)?)
+    }
     fn error(&self, code: ErrorCode) -> BitrouterError {
         self.execution.reject(code)
     }
@@ -219,7 +227,7 @@ impl Runtime {
         if self.current()?.is_some() {
             return Err(self.error(ErrorCode::InvalidRequest));
         }
-        let public = encode_gateway_continuation_id(ctx.request_id())?;
+        let public = self.public_id(ctx.request_id())?;
         let ticket = self
             .port()
             .state
@@ -337,16 +345,28 @@ impl Runtime {
                 .as_ref()
                 .ok_or_else(|| self.error(ErrorCode::InvalidRequest))?;
             let mut approved = Vec::new();
-            for target in chain.iter() {
+            let mut original_rank = None;
+            for (rank, target) in chain.iter().enumerate() {
                 if self
                     .matches_binding(target, &live.binding)
                     .map_err(|e| self.error(e))?
                 {
                     approved.push(target.clone());
+                    original_rank = Some(rank);
                 }
             }
             if approved.is_empty() {
                 return Err(self.error(ErrorCode::InvalidRequest));
+            }
+            if self.execution.named_http_continuation() && self.execution.route().is_ordered() {
+                if approved.len() != 1 {
+                    return Err(self.error(ErrorCode::InvalidRequest));
+                }
+                self.execution
+                    .pin_http_continuation_rank(
+                        original_rank.ok_or_else(|| self.error(ErrorCode::InvalidRequest))?,
+                    )
+                    .map_err(|code| self.error(code))?;
             }
             *chain = approved;
         }

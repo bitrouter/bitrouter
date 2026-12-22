@@ -211,7 +211,10 @@ impl Service {
         }
         let revision = self.retained_execution(&submission).await?;
         let route = if let Some(selected) = submission.binding.selection.as_ref() {
-            ordered_prompt(Some(prompt))?;
+            ordered_prompt(
+                Some(prompt),
+                x == Protocol::Responses && self.http_continuation.state.enabled(),
+            )?;
             if prompt.model != selected.route.resource_id.as_str() {
                 return Err(ErrorCode::InvalidRequest.into());
             }

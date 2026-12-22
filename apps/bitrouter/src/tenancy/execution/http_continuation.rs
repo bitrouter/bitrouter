@@ -55,6 +55,31 @@ impl Access {
     }
 }
 impl TenantExecution {
+    pub(crate) fn named_http_continuation(&self) -> bool {
+        self.submission.named && self.http_port().state.enabled()
+    }
+    pub(crate) fn http_request_id(&self) -> &str {
+        if self.submission.named {
+            self.submission.binding.correlation_id.as_str()
+        } else {
+            self.id().as_str()
+        }
+    }
+    pub(crate) fn pin_http_continuation_rank(&self, rank: usize) -> Result<(), ErrorCode> {
+        if !self.submission.named || !self.route.is_ordered() {
+            return Ok(());
+        }
+        if self
+            .route
+            .ordered_ordinals()
+            .is_none_or(|ordinals| rank >= ordinals.len())
+        {
+            return Err(ErrorCode::Forbidden);
+        }
+        self.http_continuation_rank
+            .set(rank)
+            .map_err(|_| ErrorCode::Forbidden)
+    }
     pub(crate) fn http_owner(&self) -> Owner {
         Owner {
             installation: self.installation_id().clone(),

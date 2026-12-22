@@ -407,6 +407,18 @@ fn parse_native(
     if !members_forwarded(protocol, &value) || stored_reasoning(protocol, &value) {
         return Err(provider_side());
     }
+    if protocol == bitrouter_ai::executions::Protocol::Responses
+        && value
+            .get("previous_response_id")
+            .filter(|parent| !parent.is_null())
+            .is_some_and(|parent| {
+                parent.as_str().is_none_or(|parent| {
+                    crate::tenancy::continuation::http::codec::validate_public(parent).is_err()
+                })
+            })
+    {
+        return Err(invalid_native());
+    }
     let input = crate::gateway::http::parse_input(&inbound, value).map_err(|_| invalid_native())?;
     if let crate::gateway::pipeline::types::PipelineInput::Generation(prompt) = &input
         && (bitrouter_ai::conversion::protocol::responses::has_persistent_reasoning(prompt)
@@ -476,6 +488,14 @@ async fn submit(
     let caller = (
         protocol,
         input.generation_prompt().ok_or_else(invalid)?.model.clone(),
+        input.generation_prompt().and_then(|prompt| {
+            prompt
+                .params
+                .extra
+                .get("previous_response_id")
+                .and_then(serde_json::Value::as_str)
+                .map(str::to_owned)
+        }),
     );
     let (inbound, generation) = protocols(protocol);
     let selected = Selection::resolve(&owner, generation, submission.routing.as_ref())?;
@@ -1155,6 +1175,7 @@ fn members_forwarded(
         Protocol::Responses => &[
             "model",
             "input",
+            "previous_response_id",
             "instructions",
             "tools",
             "tool_choice",

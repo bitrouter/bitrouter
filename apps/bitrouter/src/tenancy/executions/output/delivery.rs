@@ -23,6 +23,59 @@ impl DeliveryFrame {
 }
 
 impl OutputChannel {
+    fn response_identity(&self, data: &str) -> crate::gateway::error::Result<String> {
+        if !self.continuation || self.protocol != Protocol::Responses {
+            return Ok(data.to_owned());
+        }
+        type Object = std::collections::BTreeMap<String, Box<serde_json::value::RawValue>>;
+        let unavailable = || crate::gateway::error::BitrouterError::UpstreamUnavailable;
+        let mut value: Object = serde_json::from_str(data)
+            .map_err(|_| crate::gateway::error::BitrouterError::UpstreamUnavailable)?;
+        let root = value.get("object").is_some_and(|raw| {
+            serde_json::from_str::<String>(raw.get()).is_ok_and(|kind| kind == "response")
+        });
+        let nested = !root
+            && value
+                .get("response")
+                .is_some_and(|raw| raw.get().starts_with('{'));
+        if !nested && !root {
+            return Ok(data.to_owned());
+        }
+        let mut response: Object = if nested {
+            serde_json::from_str(value.get("response").ok_or_else(unavailable)?.get())
+                .map_err(|_| unavailable())?
+        } else {
+            std::mem::take(&mut value)
+        };
+        if !response.contains_key("id") {
+            return Ok(data.to_owned());
+        }
+        let id = bitrouter_ai::conversion::protocol::responses::encode_gateway_continuation_id(
+            &self.id,
+        )?;
+        response.insert(
+            "id".into(),
+            serde_json::value::to_raw_value(&id).map_err(|_| unavailable())?,
+        );
+        if response.contains_key("previous_response_id") || self.response_parent.is_some() {
+            response.insert(
+                "previous_response_id".into(),
+                serde_json::value::to_raw_value(&self.response_parent)
+                    .map_err(|_| unavailable())?,
+            );
+        }
+        if nested {
+            value.insert(
+                "response".into(),
+                serde_json::value::to_raw_value(&response).map_err(|_| unavailable())?,
+            );
+        } else {
+            value = response;
+        }
+        serde_json::to_string(&value)
+            .map_err(|_| crate::gateway::error::BitrouterError::UpstreamUnavailable)
+    }
+
     pub(crate) async fn capture_json(
         &self,
         data: &str,
@@ -40,6 +93,7 @@ impl OutputChannel {
         };
         match projected {
             Ok(projected) => {
+                let projected = self.response_identity(&projected)?;
                 let mut slot = self
                     .complete_json
                     .lock()
@@ -153,7 +207,7 @@ impl OutputChannel {
         }
         let target = self.conversion.lock().ok().and_then(|c| c.target);
         let Some(target) = target else { return Ok(()) };
-        let Some(native) = Self::native(data, event, id, target, true, true) else {
+        let Some(mut native) = Self::native(data, event, id, target, true, true) else {
             self.record_upstream(FailureClass::UpstreamError);
             return Err(
                 crate::gateway::error::BitrouterError::UpstreamInvalidResponse {
@@ -188,6 +242,10 @@ impl OutputChannel {
             return Ok(());
         }
         if target == self.protocol {
+            if self.continuation && self.protocol == Protocol::Responses {
+                native.data = serde_json::from_str(&self.response_identity(data)?)
+                    .map_err(|_| crate::gateway::error::BitrouterError::UpstreamUnavailable)?;
+            }
             self.emit_output(native).await;
             return Ok(());
         }
