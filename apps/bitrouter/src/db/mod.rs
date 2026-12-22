@@ -209,6 +209,15 @@ async fn connect_inner(
                     ))
                 })?;
         }
+        if state == store_format::State::PreOutput {
+            current_schema::validate_pre_output(&db)
+                .await
+                .map_err(|error| {
+                    BitrouterError::bad_request(format!(
+                        "validating pre-output gateway database: {error}"
+                    ))
+                })?;
+        }
         if state == store_format::State::PreProvenance {
             current_schema::validate_pre_provenance(&db)
                 .await

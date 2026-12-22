@@ -10,30 +10,34 @@ fn sql(s: impl Into<String>) -> Statement {
 }
 
 pub(super) async fn validate(db: &impl ConnectionTrait, serving: bool) -> Result<()> {
-    validate_selected(db, serving, None, false, false, false).await
+    validate_selected(db, serving, None, false, false, false, false).await
 }
 
 pub(super) async fn validate_legacy(db: &impl ConnectionTrait, serving: bool) -> Result<()> {
-    validate_selected(db, serving, None, true, true, true).await
+    validate_selected(db, serving, None, true, true, true, true).await
 }
 
 pub(super) async fn validate_pre_executions(
     db: &impl ConnectionTrait,
     serving: bool,
 ) -> Result<()> {
-    validate_selected(db, serving, None, false, true, true).await
+    validate_selected(db, serving, None, false, true, true, true).await
+}
+
+pub(super) async fn validate_pre_output(db: &impl ConnectionTrait, serving: bool) -> Result<()> {
+    validate_selected(db, serving, None, false, false, false, true).await
 }
 
 pub(super) async fn validate_pre_provenance(
     db: &impl ConnectionTrait,
     serving: bool,
 ) -> Result<()> {
-    validate_selected(db, serving, None, false, false, true).await
+    validate_selected(db, serving, None, false, false, true, true).await
 }
 
 /// Validate the exact current objects used by an independent receipt/authority reader.
 pub(super) async fn validate_tables(db: &impl ConnectionTrait, tables: &[&str]) -> Result<()> {
-    validate_selected(db, false, Some(tables), false, false, false).await
+    validate_selected(db, false, Some(tables), false, false, false, false).await
 }
 
 async fn validate_selected(
@@ -43,6 +47,7 @@ async fn validate_selected(
     legacy: bool,
     pre_executions: bool,
     pre_provenance: bool,
+    pre_output: bool,
 ) -> Result<()> {
     ensure!(
         db.get_database_backend() == DatabaseBackend::Sqlite,
@@ -71,6 +76,7 @@ async fn validate_selected(
             _ => anyhow::bail!("invalid compiled SQLite schema declaration"),
         };
         if (pre_executions && table.trim_matches('"') == super::migration::named_executions::TABLE)
+            || (pre_output && table.trim_matches('"') == super::migration::execution_outputs::TABLE)
             || (pre_provenance
                 && table.trim_matches('"') == super::migration::reasoning_provenance::TABLE)
         {
@@ -199,6 +205,7 @@ async fn validate_selected(
         legacy,
         pre_executions,
         pre_provenance,
+        pre_output,
     )
     .await?;
     require_active_format(db).await

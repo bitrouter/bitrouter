@@ -167,6 +167,13 @@ impl OutputChannel {
                 },
             );
         }
+        if target == self.protocol
+            && !native_failure
+            && let Some(owner) = self.receipt_owner.upgrade()
+            && let Some(lifecycle) = &owner.named_lifecycle
+        {
+            lifecycle.retained.push(data);
+        }
         self.observe_source(data.len(), terminal || native_failure);
         if native_failure {
             self.native_failed(data.len()).await;

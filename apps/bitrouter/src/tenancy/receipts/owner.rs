@@ -32,6 +32,7 @@ pub(in crate::tenancy) struct NamedLifecycle {
     pub terminal_at: std::sync::OnceLock<chrono::DateTime<chrono::Utc>>,
     /// Valid native output observed from the upstream, recorded with the terminal.
     pub output: Mutex<NamedOutput>,
+    pub retained: crate::tenancy::executions::retained::Capture,
     /// The first classified cause of a failure, before its terminal is prepared.
     pub cause: std::sync::OnceLock<NamedCause>,
     /// Reasoning items completed attempts produced, recorded with the terminal.
@@ -87,6 +88,8 @@ impl NamedLifecycle {
             bytes: output.bytes,
             last_output_at: output.last_at.map(|at| at.to_rfc3339()),
         };
+        self.retained
+            .seal(outcome == Outcome::Completed, output.events, output.bytes);
         let failure = matches!(outcome, Outcome::Failed | Outcome::Cancelled).then(|| {
             let cause = self.cause.get();
             let status = last_attempt.as_ref().and_then(|(_, status)| *status);

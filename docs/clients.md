@@ -21,6 +21,15 @@ a deployment, pass its immutable reference as the only entry in
 `routing.targets`. Core checks compatibility on that submission and presents
 the output in the caller's protocol. See the [Executions contract](../specs/protocol/executions/README.md).
 
+For short-term recovery of a native streaming Responses execution, include
+`Bitrouter-Retain-Output: responses-ndjson-v1` on the initial PUT. After a
+successful receipt, use the same execution credential to GET
+`/v1beta/executions/{id}/output` within 15 minutes. Check the execution ID and
+SHA-256 header against the exact response bytes before decoding NDJSON. HEAD
+can verify a locally saved copy after the body expires. See the
+[output limits and storage policy](../specs/protocol/executions/README.md#retained-responses-output).
+An absent result gives no permission to resubmit inference.
+
 ## Credentials
 
 For the fresh loopback setup with `server.skip_auth: true`, SDKs that require

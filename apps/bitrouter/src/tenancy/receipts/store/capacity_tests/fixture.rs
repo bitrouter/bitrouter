@@ -153,6 +153,7 @@ impl Fixture {
         capacity::initialize(&tx, &Inventory::default(), false).await?;
         crate::db::migration::named_executions::install(&tx).await?;
         crate::db::migration::reasoning_provenance::install(&tx).await?;
+        crate::db::migration::execution_outputs::install(&tx).await?;
         Ok(tx)
     }
 
@@ -161,6 +162,7 @@ impl Fixture {
             capacity::TABLE,
             crate::db::migration::named_executions::TABLE,
             crate::db::migration::reasoning_provenance::TABLE,
+            crate::db::migration::execution_outputs::TABLE,
         ] {
             tx.execute_unprepared(&format!("DROP TABLE {table}"))
                 .await?;

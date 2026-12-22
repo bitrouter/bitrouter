@@ -24,6 +24,9 @@ pub(super) fn fingerprint(
     hash.update(IDENTITY_REVISION);
     hash.update([0]);
     hash.update(digest(raw, 0)?);
+    if headers.contains_key(super::retained::HEADER) {
+        hash.update(b"\0retain-output:responses-ndjson-v1");
+    }
     if messages {
         for name in ["anthropic-version", "anthropic-beta"] {
             let values = headers.get_all(name);
