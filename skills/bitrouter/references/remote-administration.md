@@ -157,6 +157,18 @@ publish the configuration with `protocol_policy: {"mode":"same_protocol"}`.
 An omitted policy allows any supported, representable protocol pair. See the
 [routing policy and wire contract](../../../specs/protocol/executions/protocol-conversion.md).
 
+For bounded output recovery, opt in on the first PUT with
+`bitrouter-retain-output: execution-output-ndjson-v1`. Read `/output` on the same
+execution within 15 minutes and verify its execution ID and checksum. The SDK
+offers `put_execution_retained` and `execution_output`. The complete caller-format
+log supports all three protocols and compatible conversions, independently of
+the original subscriber; absent output never authorizes a second execution.
+Converted JSON and SSE use the submitted model name, not an internal selector.
+Native same-protocol output is unchanged; historical logs keep their original bytes.
+Converted buffered Responses receive missing output item IDs, message status and
+text annotations before publication and retention; existing native fields stay intact.
+See the [retention contract](../../../specs/protocol/executions/README.md#retained-caller-format-output).
+
 `ordered_attempt_limit` bounds explicit Executions target lists to 1–64 candidates
 (default 8). Hosts serving longer reviewed fallback chains can opt into 64;
 ordinary submissions keep their eight-attempt bound. This work budget does

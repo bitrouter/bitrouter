@@ -217,14 +217,43 @@ impl GatewayClient {
         submission: &Submission,
         messages: Option<&MessagesHeaders>,
     ) -> Result<Submitted> {
+        self.submit_execution(id, submission, messages, false).await
+    }
+
+    /// Submit once and retain the validated caller-format output for recovery.
+    /// The retained log contains serialized `Output` records, including event
+    /// names and terminal markers, for buffered and streaming requests.
+    ///
+    /// # Errors
+    /// Returns submission or transport errors. Query the same ID after uncertainty.
+    pub async fn put_execution_retained(
+        &self,
+        id: &str,
+        submission: &Submission,
+        messages: Option<&MessagesHeaders>,
+    ) -> Result<Submitted> {
+        self.submit_execution(id, submission, messages, true).await
+    }
+
+    async fn submit_execution(
+        &self,
+        id: &str,
+        submission: &Submission,
+        messages: Option<&MessagesHeaders>,
+        retain: bool,
+    ) -> Result<Submitted> {
         let url = self.execution_url(id)?;
         let headers = messages_headers(submission.input.protocol, messages)?;
         let stream = stream_mode(submission)?;
-        let response = self
+        let mut request = self
             .http
             .put(url.clone())
             .header(header::ACCEPT, "text/event-stream")
-            .headers(headers)
+            .headers(headers);
+        if retain {
+            request = request.header("bitrouter-retain-output", "execution-output-ndjson-v1");
+        }
+        let response = request
             .json(submission)
             .send()
             .await
@@ -238,6 +267,48 @@ impl GatewayClient {
             &self.options,
         )
         .await
+    }
+
+    /// Read the original retained log and verify its execution identity and checksum.
+    /// This does not submit, retry, or infer successful delivery from a receipt.
+    ///
+    /// # Errors
+    /// Fails for absent, expired, oversized, corrupt, or unauthorized output.
+    pub async fn execution_output(&self, id: &str) -> Result<String> {
+        use sha2::{Digest, Sha256};
+        if !valid_id(id) {
+            return Err(ClientError::Request("invalid execution ID").into());
+        }
+        let response = self
+            .http
+            .get(self.url(&format!("{PATH}/{id}/output"))?)
+            .send()
+            .await
+            .map_err(ClientError::transport)?;
+        if response.status() != StatusCode::OK {
+            return Err(execution_error(response, self.options.max_response_bytes).await);
+        }
+        let headers = response.headers();
+        if !transport::has_content_type(&response, "application/x-ndjson")
+            || headers.get_all("bitrouter-execution-id").iter().count() != 1
+            || !headers
+                .get("bitrouter-execution-id")
+                .is_some_and(|v| v == id)
+            || headers.get_all("bitrouter-output-sha256").iter().count() != 1
+        {
+            return Err(ClientError::Response("invalid retained output identity").into());
+        }
+        let checksum = headers
+            .get("bitrouter-output-sha256")
+            .and_then(|v| v.to_str().ok())
+            .unwrap_or("")
+            .to_owned();
+        let bytes = transport::body(response, self.options.max_response_bytes).await?;
+        if checksum != hex::encode(Sha256::digest(&bytes)) {
+            return Err(ClientError::Response("invalid retained output checksum").into());
+        }
+        String::from_utf8(bytes)
+            .map_err(|_| ClientError::Response("invalid retained output UTF-8").into())
     }
 
     /// Get the latest state of a named execution using current read authority.

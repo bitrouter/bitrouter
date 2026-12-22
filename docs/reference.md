@@ -21,6 +21,22 @@ Documentation on `main` can be newer than your released binary.
 - [Native request checks for custom hosts](../skills/bitrouter/references/request-checks.md).
 - [Public Rust SDK](../crates/bitrouter-sdk/README.md).
 
+Named Executions can retain validated output for recovery. Submit with
+`bitrouter-retain-output: execution-output-ndjson-v1`, or use the SDK's
+`put_execution_retained`, then read the same execution's `/output` endpoint
+with `execution_output`. This supports Messages, Chat Completions and Responses,
+including compatible conversions and buffered requests. Read within 15 minutes;
+retention is bounded to 4 MiB and requires a successful, complete presentation.
+Keep the same execution ID after an uncertain submission. See the
+[retention contract](../specs/protocol/executions/README.md#retained-caller-format-output)
+for authorization, checksums and the older Responses format.
+
+Converted output keeps the submitted model name in both delivery modes;
+internal router selectors are not exposed. Native same-protocol responses keep
+their original provider fields.
+Converted buffered Responses receive missing output item IDs, message status and
+text annotations before publication and retention; existing native fields stay intact.
+
 ## Coding-agent integrations
 
 Use the agent's supported gateway/proxy configuration, a compatible model and
