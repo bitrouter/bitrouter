@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
 pub mod audio;
+pub mod input_tokens;
 pub mod video;
 
 /// Responses request body

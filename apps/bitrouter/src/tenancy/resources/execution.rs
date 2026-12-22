@@ -485,6 +485,26 @@ impl RetainedPolicy {
 }
 
 impl RetainedRoute {
+    /// Counting has no policy selection, input rewriting or fallback. A
+    /// deployment may narrow a larger root to its one immutable candidate.
+    pub(in crate::tenancy) fn input_count_target(
+        &self,
+    ) -> std::result::Result<RoutingTarget, ErrorCode> {
+        if self.policy().is_some() || !self.overrides().is_empty() {
+            return Err(ErrorCode::CapabilityMismatch);
+        }
+        let mut chains = self.selected_chains();
+        let (_, indices) = chains.next().ok_or(ErrorCode::NotFound)?;
+        if chains.next().is_some() || indices.len() != 1 {
+            return Err(ErrorCode::CapabilityMismatch);
+        }
+        self.data
+            .candidates
+            .get(indices[0])
+            .map(|candidate| candidate.target.clone())
+            .ok_or(ErrorCode::AuthorityUnavailable)
+    }
+
     #[cfg(any(feature = "otel-http", feature = "otel-grpc"))]
     pub(crate) fn inbound_protocol(&self) -> Option<&ApiProtocol> {
         match &self.selection {

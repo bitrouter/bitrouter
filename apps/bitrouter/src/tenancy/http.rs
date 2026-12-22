@@ -74,6 +74,18 @@ pub(crate) fn retired_execution_body(body: &serde_json::Value) -> bool {
 
 async fn dispatch_request(service: Service, request: Request, next: Next) -> Response {
     let path = request.uri().path();
+    let count_protocol = match path {
+        crate::gateway::input_tokens::PATH => {
+            Some(crate::gateway::input_tokens::Protocol::Responses)
+        }
+        crate::gateway::input_tokens::MESSAGES_PATH => {
+            Some(crate::gateway::input_tokens::Protocol::Messages)
+        }
+        _ => None,
+    };
+    if let Some(protocol) = count_protocol {
+        return super::execution::input_tokens::dispatch(&service, request, protocol).await;
+    }
     if super::executions::http::handles(path) {
         return super::executions::http::dispatch(&service, request).await;
     }

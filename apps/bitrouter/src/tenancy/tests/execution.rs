@@ -21,6 +21,7 @@ mod evaluation;
 mod google_chat;
 mod http_continuation;
 mod ingress;
+mod input_tokens;
 mod lifecycle_http;
 mod model_policy;
 mod oauth_cases;

@@ -7,6 +7,8 @@
 | POST `/v1/chat/completions` | [Chat Completions](https://platform.openai.com/docs/api-reference/chat) |
 | POST `/v1/messages` | [Messages](https://platform.claude.com/docs/en/api/messages) |
 | POST `/v1/responses` | [Responses](https://platform.openai.com/docs/api-reference/responses) |
+| POST `/v1/responses/input_tokens` | [Responses input counting](https://developers.openai.com/api/docs/guides/token-counting) |
+| POST `/v1/messages/count_tokens` | [Messages input counting](https://platform.claude.com/docs/en/api/messages/count_tokens) |
 | POST `/v1/decisions` | Decisions, using the [public DTOs](../../../crates/bitrouter-ai/src/decisions.rs) |
 | GET `/v1/models` | Available only when model listing is enabled |
 | GET `/health`, `/metrics` | Host health and metrics; not inference protocols |
@@ -19,6 +21,93 @@ unsupported conversion or operation must fail rather than silently claim faithfu
 execution. The current set of accepted fields, extension handling and failure
 behavior is described by the relevant public DTO and adapter; callers should
 consult the corresponding vendor specification for the base protocol.
+
+### Explicit input counting
+
+The standalone gateway exposes OpenAI's and Anthropic's native count operations independently
+of generation. Clients require an explicit model or a fixed alias resolving to
+exactly one target in the count endpoint's native protocol. Dynamic policies, multiple candidates/accounts,
+account rotation, model overrides, configured request checks, gateway tool
+expansion and subscription-specific authentication are unsupported. Native
+provider availability is established by the count call, never inferred from
+support for response generation. No local estimate or generation fallback runs.
+
+The count request admits the native `input`, `instructions`, `tools`,
+`tool_choice`, `parallel_tool_calls`, `personality`, `reasoning`, `text` and
+`truncation` parameters. `previous_response_id` and `conversation` must be absent
+or null; send inline history. Generation controls including `max_output_tokens`,
+`stream` and `store` fail before provider dispatch. Supported native input and
+tools use the same Responses codec and selected model mapping as generation;
+only count parameters reach `/responses/input_tokens`. Instruction/tool-only
+counts do not acquire a synthetic empty input. Images/files remain provider
+inputs; the gateway does not download media or proxy uploads.
+
+Local authentication and API-key model/tool policy remain enforced. Tenant
+counts require current route and CredentialUse grants and a static retained
+credential; revocation and destination egress checks cover the actual send.
+Tenancy may also accept a `deploy1_` reference as `model`: it must name the
+caller's installation/tenant, a root in the same native protocol and exactly one immutable
+candidate. This reuses the existing deployment grammar and confers no grants.
+Counting creates no execution ID, receipt, attempt or inference usage charge.
+It does not consume generation admission profiles or prove future cache hits.
+
+Requests are bounded at 16 MiB and counting has a 60-second local deadline
+(tenant submission bounds apply on the owned path). Successful upstream JSON
+is bounded at 64 KiB and must contain `object: "response.input_tokens"` and a
+nonnegative integer `input_tokens`; zero is valid. Unknown or malformed counts
+are errors. Upstream requests do not follow redirects or automatically retry.
+The SDK exposes `GatewayClient::count_response_input_tokens` with public types
+in `bitrouter_ai::protocol::responses::input_tokens`.
+
+Static upstream authentication includes explicitly configured no-auth targets;
+caller authorization and retained-credential grants remain required on owned
+paths. Provider URLs with query strings or fragments are refused before send,
+and the final native count path is checked. Malformed tool declarations that
+the codec cannot retain are refused, including `additional_tools` declarations.
+
+`POST /v1/messages/count_tokens` accepts required `model`/`messages` and optional
+`system`, `tools`, `tool_choice`, `thinking`, `output_config`, `cache_control`
+and `speed`. Every other top-level parameter is refused, including generation
+controls such as `max_tokens`, sampling and `stream`. Native blocks use the same
+Messages codec, target mapping and admission as generation; automatic output
+defaults never enter the provider's count body. Client tool inputs are ordinary
+JSON, not media blocks to inspect or rewrite.
+Native system block arrays retain their order, individual cache boundaries and
+TTLs in both counting and generation. Canonical system edits do not replay
+stale original block text.
+
+The count path shares Messages version admission with Executions: absent,
+`2023-06-01` and `2026-10-21` are admitted once; unsupported/repeated versions
+or version-invalid native bodies fail before provider dispatch. Provider-bound
+version normalization and Messages beta forwarding match generation. The owned
+path accepts `x-api-key` or Bearer and rejects ambiguous credentials. Provider
+authentication uses the selected target credential, never the client's key.
+
+Count-specific admission refuses URL/file image/document sources (including
+inside tool results), MCP connectors, gateway-expanded tools and the server
+tool families web search/fetch, code execution and tool search. Server-tool and
+MCP history blocks are also refused. Inline/base64
+media, client tools and native advisor definitions remain subject to codec and
+upstream support. No media fetch or tool execution occurs. Unsupported contents
+are errors, never silently removed to obtain a partial count.
+
+Successful Messages JSON is bounded at 64 KiB and contains a nonnegative integer
+`input_tokens`, with zero allowed and no required object discriminator. The
+gateway returns only the native response fields. Anthropic's result is a native
+estimate, not a promise about generated usage, billing or cache realization;
+counting does not warm prompt caches. The Rust method is
+`GatewayClient::count_message_tokens`, with public DTOs under
+`bitrouter_ai::protocol::messages::count_tokens`.
+
+Both count operations accept and return the optional HTTP header
+`bitrouter-input-profile` with exactly one `sha256:` plus 64 lowercase hex
+digits. A request pin reaches the native target; the reply must echo the same
+profile. Malformed/repeated caller headers fail with 400, malformed upstream
+headers or a missing/mismatched requested echo fail as invalid upstream (502).
+Without a request pin, absent upstream profile headers remain compatible.
+Native response JSON is unchanged. Profile transparency supports an explicitly
+configured Cloud local-model count target without adding an OSS tokenizer or
+automatic profile-pin forwarding on generation.
 
 ### Native hosted video
 
@@ -406,7 +495,7 @@ Project ID: `gateway`
 
 The [streaming tool loop](../streaming-tool-loop/README.md) exercises native extraction between two Core processes. Comparing saved and active state after a rejected remote reload still needs coverage.
 
-Coverage: [terminal delivery and attachment recovery](../../../apps/bitrouter/src/gateway/pipeline/executor/executions/tests.rs),
+Coverage: [terminal delivery and attachment recovery](../../../apps/bitrouter/src/gateway/pipeline/executor/executions/tests.rs), [official OpenAI SDK input counting](input-tokens.test.ts), [official Anthropic SDK native counting](messages-count.test.ts), [native Messages system boundaries](../../../crates/bitrouter-ai/tests/messages_system.rs), [tenant count authorization and receipt isolation](../../../apps/bitrouter/src/tenancy/tests/execution/input_tokens.rs), [input profile forwarding](../../../apps/bitrouter/src/gateway/input_tokens/tests.rs),
 [explicit Chat prefix target admission and fallback](../../../apps/bitrouter/src/gateway/pipeline/tests_deepseek_prefix.rs),
 [native Chat prefix/control fidelity](../../../crates/bitrouter-ai/tests/deepseek_chat.rs),
 [MCP skill relay](../../../apps/bitrouter/src/tests/mcp_skills_gateway.rs),

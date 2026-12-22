@@ -1,5 +1,7 @@
 //! Public messages request contracts.
 
+pub mod count_tokens;
+
 use crate::types::ReasoningEffort;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;

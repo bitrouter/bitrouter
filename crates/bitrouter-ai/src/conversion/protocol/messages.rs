@@ -40,6 +40,9 @@ use crate::types::{
 /// SDK's `providerOptions.anthropic.cacheControl` naming.
 /// <https://docs.anthropic.com/en/docs/build-with-claude/prompt-caching>
 const ANTHROPIC_CACHE_CONTROL: &str = "cacheControl";
+/// Original native system blocks, including every cache boundary. Reused only
+/// while their text still matches the canonical system instruction.
+const ANTHROPIC_SYSTEM_BLOCKS: &str = "systemBlocks";
 /// The metadata key, within the `anthropic` namespace, under which a **client
 /// function tool's** unmodelled wire fields ride as a JSON object.
 ///
@@ -517,21 +520,40 @@ fn parse_system(value: &serde_json::Value) -> String {
     }
 }
 
-/// Lift a `cache_control` breakpoint off Anthropic's `system` field into a
-/// [`ProviderMetadata`] under `anthropic.cacheControl`. The system prefix is the
-/// highest-value, most common prompt-cache breakpoint; a string system carries
-/// none, while an array system carries it on a `{type:"text", text,
-/// cache_control}` block. The last block that carries `cache_control` wins — the
-/// cache boundary is the cumulative prefix up to the final breakpoint.
-/// <https://docs.anthropic.com/en/docs/build-with-claude/prompt-caching>
+/// Keep every native system block for same-wire rendering. The legacy final
+/// breakpoint remains available to callers constructing canonical prompts.
 fn parse_system_metadata(value: &serde_json::Value) -> ProviderMetadata {
     match value {
-        serde_json::Value::Array(blocks) => blocks
-            .iter()
-            .rev()
-            .map(parse_cache_control)
-            .find(|m| !m.is_empty())
-            .unwrap_or_default(),
+        serde_json::Value::Array(blocks) => {
+            let mut metadata = blocks
+                .iter()
+                .rev()
+                .map(parse_cache_control)
+                .find(|m| !m.is_empty())
+                .unwrap_or_default();
+            let blocks = blocks
+                .iter()
+                .cloned()
+                .map(|mut block| {
+                    if block
+                        .get("type")
+                        .and_then(serde_json::Value::as_str)
+                        .is_none()
+                        && let Some(fields) = block.as_object_mut()
+                    {
+                        fields.insert("type".into(), "text".into());
+                    }
+                    block
+                })
+                .collect::<Vec<_>>();
+            set_provider_metadata(
+                &mut metadata,
+                PROVIDER_ID_ANTHROPIC,
+                ANTHROPIC_SYSTEM_BLOCKS,
+                blocks.into(),
+            );
+            metadata
+        }
         // A plain-string system has no place to carry `cache_control`.
         _ => ProviderMetadata::new(),
     }
@@ -1298,7 +1320,7 @@ impl InboundAdapter for MessagesDialect {
             .system
             .as_ref()
             .map(parse_system)
-            .filter(|s| !s.is_empty());
+            .filter(|system| !system.is_empty());
         // Lift any system-block `cache_control` breakpoint into the parallel
         // metadata slot so the highest-value prompt-cache point (the system
         // prefix) survives — a bare `system: Option<String>` would flatten it.
@@ -1554,7 +1576,22 @@ impl OutboundAdapter for MessagesDialect {
         }
         let mut req = serde_json::Map::new();
         req.insert("model".into(), prompt.model.clone().into());
-        if let Some(system) = &prompt.system {
+        let original_blocks =
+            provider_namespace(&prompt.system_provider_metadata, PROVIDER_ID_ANTHROPIC)
+                .and_then(|metadata| metadata.get(ANTHROPIC_SYSTEM_BLOCKS))
+                .filter(|blocks| {
+                    blocks.as_array().is_some_and(|blocks| {
+                        blocks
+                            .iter()
+                            .all(|block| block["type"] == "text" && block["text"].is_string())
+                    })
+                })
+                .filter(|blocks| {
+                    parse_system(blocks) == prompt.system.as_deref().unwrap_or_default()
+                });
+        if let Some(blocks) = original_blocks {
+            req.insert("system".into(), blocks.clone());
+        } else if let Some(system) = &prompt.system {
             // When a system-prompt `cache_control` breakpoint round-tripped,
             // re-render `system` as a cached `[{type:"text", text,
             // cache_control}]` block (the Anthropic array form) rather than a

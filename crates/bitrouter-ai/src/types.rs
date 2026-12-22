@@ -1526,9 +1526,9 @@ pub struct Prompt {
     /// system block may carry `cache_control` (`{"type":"ephemeral"}`), and the
     /// system prefix is the highest-value, most common cache breakpoint. It rides
     /// here under `system_provider_metadata["anthropic"]["cacheControl"]` so the
-    /// Messages adapter can re-render the system as a cached
-    /// `[{type:"text", text, cache_control}]` block instead of a bare string,
-    /// which a plain `Option<String>` would otherwise flatten away.
+    /// Messages adapter can re-render the system as a cached block. Native
+    /// block arrays also ride under `anthropic.systemBlocks`, retaining every
+    /// boundary and TTL while their text matches the canonical instruction.
     /// <https://docs.anthropic.com/en/docs/build-with-claude/prompt-caching>
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub system_provider_metadata: ProviderMetadata,

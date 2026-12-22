@@ -199,6 +199,22 @@ impl GatewayClient {
         self.post("v1/responses", request).await
     }
 
+    /// Count the native input of one explicit Responses target, without generation.
+    pub async fn count_response_input_tokens(
+        &self,
+        request: &bitrouter_ai::protocol::responses::input_tokens::CountRequest,
+    ) -> Result<bitrouter_ai::protocol::responses::input_tokens::CountResponse> {
+        self.post("v1/responses/input_tokens", request).await
+    }
+
+    /// Count one explicit native Messages input without creating a message.
+    pub async fn count_message_tokens(
+        &self,
+        request: &bitrouter_ai::protocol::messages::count_tokens::CountRequest,
+    ) -> Result<bitrouter_ai::protocol::messages::count_tokens::CountResponse> {
+        self.post("v1/messages/count_tokens", request).await
+    }
+
     pub async fn decisions(&self, request: &DecisionRequest) -> Result<DecisionsResponse> {
         self.post("v1/decisions", request).await
     }

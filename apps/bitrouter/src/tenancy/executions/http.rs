@@ -364,7 +364,10 @@ fn parse_native(
 ) -> Result<crate::gateway::pipeline::types::PipelineInput, Rejection> {
     let protocol = submission.input.protocol;
     let version = if protocol == bitrouter_ai::executions::Protocol::Messages {
-        Some(wire::MessagesVersion::of(headers).ok_or(ErrorCode::CapabilityMismatch)?)
+        Some(
+            crate::gateway::model::protocol::messages::version::MessagesVersion::of(headers)
+                .ok_or(ErrorCode::CapabilityMismatch)?,
+        )
     } else {
         None
     };
