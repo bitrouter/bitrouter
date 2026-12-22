@@ -58,6 +58,7 @@ fn admission_failure(error: &anyhow::Error) -> Response {
     let code = [
         "invalid_history",
         "legacy_checkpoint_unsupported",
+        "unsupported_harness_capability",
         "unsupported_value",
     ]
     .into_iter()
@@ -201,6 +202,36 @@ async fn dispatch(State(transport): State<Transport>, request: Request, next: Ne
         );
     }
     let streaming = document["stream"] == true;
+    let parent = match document["previous_response_id"].as_str() {
+        Some(id) => match runtime.load_response(&identity, id) {
+            Ok(run) => Some(run),
+            Err(_) => return failure(StatusCode::BAD_REQUEST, "previous response is unavailable"),
+        },
+        None => None,
+    };
+    let selected_team =
+        match super::team::admission(&runtime.config, &identity, &document, parent.as_ref()) {
+            Ok(team) => team,
+            Err(error) => return admission_failure(&error),
+        };
+    if selected_team
+        .as_ref()
+        .is_some_and(|team| super::team::contains_acp(&runtime.config, team))
+    {
+        if runtime.tenancy.is_some() {
+            return admission_failure(&anyhow::anyhow!(
+                "unsupported_harness_capability: ACP cannot enforce tenant inference routes"
+            ));
+        }
+        if let Err(error) = crate::auth::hook::AuthHook::new(runtime.db.clone())
+            .authorize_unmetered(&parts.headers, runtime.skip_auth)
+            .await
+        {
+            return admission_failure(&anyhow::anyhow!(
+                "unsupported_harness_capability: ACP caller authorization failed: {error}"
+            ));
+        }
+    }
     let run = match runtime.prepare_with_beta(identity, document, multi_agent_beta(&parts.headers))
     {
         Ok(run) => run,
@@ -217,6 +248,9 @@ async fn dispatch(State(transport): State<Transport>, request: Request, next: Ne
         let task =
             tokio::spawn(async move { runtime.execute(run, &driver, None, cancellation).await });
         return match task.await {
+            Ok(Ok(response)) if response["error"]["code"] == "unsupported_harness_capability" => {
+                (StatusCode::BAD_REQUEST, Json(response)).into_response()
+            }
             Ok(Ok(response)) => Json(response).into_response(),
             Ok(Err(_)) | Err(_) => failure(
                 StatusCode::SERVICE_UNAVAILABLE,
@@ -257,6 +291,17 @@ pub(super) struct RouterModel {
 
 #[async_trait]
 impl Model for RouterModel {
+    async fn authorize_acp(&self, expected: &str) -> Result<()> {
+        self.authorize_tool(expected).await?;
+        ensure!(
+            self.runtime.tenancy.is_none(),
+            "unsupported_harness_capability: ACP cannot enforce tenant routes"
+        );
+        crate::auth::hook::AuthHook::new(self.runtime.db.clone())
+            .authorize_unmetered(&self.headers, self.runtime.skip_auth)
+            .await?;
+        Ok(())
+    }
     async fn authorize_tool(&self, expected: &str) -> Result<()> {
         let identity = owner(&self.runtime, &self.headers)
             .await

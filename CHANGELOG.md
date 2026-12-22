@@ -20,8 +20,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Legacy advisor/subagent/Fusion tools, configuration and aliases are removed;
   old settings fail visibly. WebSocket is deferred to a separate session and
   context compaction to #1153.
-- Configured orchestration teams with server-owned member models,
-  explicit caller grants and continuation binding checks. Legacy `enc_br_` whole-Run replay
+- Configured orchestration teams with server-owned member models/harnesses,
+  explicit caller grants and continuation binding checks. Experimental local
+  Codex ACP v2 uses per-Response ephemeral sessions, verified model selection
+  and host-bound collaboration MCP. It requires stored mode and an explicit
+  unmetered-inference grant. Adapter usage remains unknown, and credential
+  policy or quota restrictions stop ACP admission. Legacy `enc_br_` whole-Run replay
   is rejected. Clients preserve full public history and genuine encrypted
   agent messages. Stored parents cannot switch directly to `store:false`.
 - Native caller-driven Responses video reads with application IDs, typed

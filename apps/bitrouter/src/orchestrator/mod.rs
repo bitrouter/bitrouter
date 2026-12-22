@@ -3,6 +3,9 @@
 #[cfg(feature = "server-tools")]
 pub mod server_tools;
 
+mod acp;
+mod acp_bridge;
+mod acp_process;
 mod collaboration;
 pub(crate) mod http;
 mod local;

@@ -5,7 +5,7 @@ description: >
   its CLI — a self-hosted LLM proxy on 127.0.0.1:4356 routing OpenAI- or
   Anthropic-shaped traffic to any provider, via a coding-agent subscription,
   hosted BitRouter, or your own keys. Covers gateway setup, provider
-  credentials, native API calls, MCP configuration, multi-agent Responses, configured teams, local workspace tools,
+  credentials, native API calls, MCP configuration, multi-agent Responses, configured teams, experimental local ACP, local workspace tools,
   routing, and local spend. Cloud sign-in and account management are not shipped.
   Trigger on bitrouter.yaml, port 4356, brk_ keys, "replace litellm", or
   pointing a coding agent at a proxy.
@@ -53,6 +53,8 @@ Keep the beta header on every continuation. Native `store: false` requires compl
 
 Select a preconfigured team with `bitrouter.team`. `model` remains Root's actual model and members use server-configured models. A named-team `spawn_agent` selects an admitted `agent` definition and names its instance with `task_name`. Never supply model, harness, command or environment overrides. Stored continuation inherits its team binding and stops on configuration drift or revoked grants.
 
+Experimental local ACP is off by default. It supports only the reviewed `@agentclientprotocol/codex-acp` 2.17.0 with ACP v2 and requires explicit caller/executable/workspace grants, exact model mapping and `allow_unmetered_inference:true`. Any team containing ACP requires storage. Sessions last at most one Response. Adapter inference is unmetered, usage unknown, and keys with policy/spend/rate constraints or tenant routes are rejected. Local processes retain host operating-system privileges. Read [team and ACP setup](references/orchestration.md) before configuring it.
+
 Configure deployment-local tools with an absolute `orchestrator.local_tools.workspace`. Reads are the default; writing and sandboxed shell require separate explicit configuration grants. Tools run on the server host. No workspace path supplied by a model grants access.
 
-See [orchestration setup and continuation](references/orchestration.md) and the [full guide](../../docs/orchestration.md). The private local-tool worker is service IPC. Public callers use Responses.
+See [orchestration setup and continuation](references/orchestration.md) and the [full guide](../../docs/orchestration.md). The private local-tool worker and ACP MCP relay are service IPC. Public callers use Responses.
