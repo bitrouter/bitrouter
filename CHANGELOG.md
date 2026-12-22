@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Responses through Core Executions now support owner-bound
+  `previous_response_id` continuation, public response IDs and pinning to the
+  producing upstream credential and model in JSON and SSE. Client-supplied full
+  history remains supported; Conversations objects are not introduced.
 - GitHub Releases now publish a Docker image for Linux AMD64 and ARM64 to
   `ghcr.io/bitrouter/bitrouter` with the release tag.
 - Native caller-driven Responses video reads with application IDs, typed
