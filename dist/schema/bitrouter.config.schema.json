@@ -124,6 +124,7 @@
       "additionalProperties": false,
       "properties": {
         "harness": {
+          "description": "Native execution is the only supported harness in this profile.",
           "type": "string"
         },
         "model": {
@@ -763,16 +764,6 @@
       },
       "type": "object"
     },
-    "ExperimentalConfig": {
-      "additionalProperties": false,
-      "properties": {
-        "acp": {
-          "default": false,
-          "type": "boolean"
-        }
-      },
-      "type": "object"
-    },
     "FallbackRule": {
       "description": "Ordered fallback permission; uncertainty never authorizes another attempt.",
       "oneOf": [
@@ -802,60 +793,6 @@
           },
           "required": [
             "mode"
-          ],
-          "type": "object"
-        }
-      ]
-    },
-    "HarnessConfig": {
-      "oneOf": [
-        {
-          "additionalProperties": false,
-          "properties": {
-            "allow_unmetered_inference": {
-              "default": false,
-              "description": "Explicitly accept adapter inference outside gateway token metering and routing.",
-              "type": "boolean"
-            },
-            "args": {
-              "default": [],
-              "items": {
-                "type": "string"
-              },
-              "type": "array"
-            },
-            "command": {
-              "description": "Exact executable grant; shell expansion and command strings are unsupported.",
-              "type": "string"
-            },
-            "env": {
-              "additionalProperties": {
-                "type": "string"
-              },
-              "default": {},
-              "description": "Environment is explicitly supplied by the deployment, never by a model.",
-              "type": "object"
-            },
-            "models": {
-              "additionalProperties": {
-                "type": "string"
-              },
-              "description": "Gateway model ID to adapter model ID. Every requested model must match exactly.",
-              "type": "object"
-            },
-            "type": {
-              "const": "acp",
-              "type": "string"
-            },
-            "workspace": {
-              "type": "string"
-            }
-          },
-          "required": [
-            "type",
-            "command",
-            "workspace",
-            "models"
           ],
           "type": "object"
         }
@@ -1341,20 +1278,6 @@
         "enabled": {
           "default": true,
           "type": "boolean"
-        },
-        "experimental": {
-          "$ref": "#/$defs/ExperimentalConfig",
-          "default": {
-            "acp": false
-          }
-        },
-        "harnesses": {
-          "additionalProperties": {
-            "$ref": "#/$defs/HarnessConfig"
-          },
-          "default": {},
-          "description": "Host-owned execution adapters. `native` is built in and cannot be replaced.",
-          "type": "object"
         },
         "local_tools": {
           "anyOf": [

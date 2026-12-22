@@ -421,6 +421,5 @@ and [zero-config hosted activation and telemetry confinement](../../../apps/bitr
 ## Stateful orchestration
 
 [Multi-agent Responses](orchestration.md) defines stored and Native public-history
-continuation, configured teams, experimental temporary local ACP and BRO
-retirement. The ACP collaboration MCP bridge is private to one response.
+continuation, configured teams and BRO retirement.
 Public callers use Responses, and plugins register the shipped skill alone.

@@ -21,46 +21,14 @@ pub struct OrchestratorConfig {
     pub max_state_bytes: usize,
     /// Explicit deployment-local filesystem and command authority. Omitted disables local tools.
     pub local_tools: Option<LocalToolsConfig>,
-    pub experimental: ExperimentalConfig,
-    /// Host-owned execution adapters. `native` is built in and cannot be replaced.
-    pub harnesses: BTreeMap<String, HarnessConfig>,
     pub agents: BTreeMap<String, AgentConfig>,
     pub teams: BTreeMap<String, TeamConfig>,
-}
-
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
-#[serde(default, deny_unknown_fields)]
-pub struct ExperimentalConfig {
-    pub acp: bool,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
-#[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
-pub enum HarnessConfig {
-    Acp(AcpHarnessConfig),
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct AcpHarnessConfig {
-    /// Explicitly accept adapter inference outside gateway token metering and routing.
-    #[serde(default)]
-    pub allow_unmetered_inference: bool,
-    /// Exact executable grant; shell expansion and command strings are unsupported.
-    pub command: PathBuf,
-    #[serde(default)]
-    pub args: Vec<String>,
-    /// Environment is explicitly supplied by the deployment, never by a model.
-    #[serde(default)]
-    pub env: BTreeMap<String, String>,
-    pub workspace: PathBuf,
-    /// Gateway model ID to adapter model ID. Every requested model must match exactly.
-    pub models: BTreeMap<String, String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct AgentConfig {
+    /// Native execution is the only supported harness in this profile.
     pub harness: String,
     /// Required for members; Root always uses the request's model.
     #[serde(default)]
@@ -106,8 +74,6 @@ impl Default for OrchestratorConfig {
             max_agents: 32,
             max_state_bytes: 16 * 1024 * 1024,
             local_tools: None,
-            experimental: ExperimentalConfig::default(),
-            harnesses: BTreeMap::new(),
             agents: BTreeMap::new(),
             teams: BTreeMap::new(),
         }
@@ -123,38 +89,15 @@ impl OrchestratorConfig {
                     .bytes()
                     .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
         };
-        for (name, HarnessConfig::Acp(harness)) in &self.harnesses {
-            if !valid_name(name)
-                || name == "native"
-                || !harness.command.is_absolute()
-                || !harness.workspace.is_absolute()
-                || harness.models.is_empty()
-                || harness
-                    .models
-                    .iter()
-                    .any(|(model, adapter)| model.trim().is_empty() || adapter.trim().is_empty())
-                || harness
-                    .env
-                    .keys()
-                    .any(|key| key.is_empty() || key.contains(['=', '\0']))
-                || harness
-                    .args
-                    .iter()
-                    .chain(harness.env.values())
-                    .any(|value| value.contains('\0'))
-            {
-                return Err("ACP harnesses require named absolute executable/workspace grants and exact model mappings".into());
-            }
-        }
         for (name, agent) in &self.agents {
             if !valid_name(name)
-                || agent.harness != "native" && !self.harnesses.contains_key(&agent.harness)
+                || agent.harness != "native"
                 || agent
                     .model
                     .as_ref()
                     .is_some_and(|model| model.trim().is_empty())
             {
-                return Err("invalid orchestrator agent or unknown harness".into());
+                return Err("invalid orchestrator agent or unsupported harness".into());
             }
         }
         for (name, team) in &self.teams {
@@ -202,7 +145,7 @@ impl OrchestratorConfig {
 #[cfg(test)]
 mod tests {
     #[test]
-    fn teams_validate_references_models_and_exact_harness_grants() -> anyhow::Result<()> {
+    fn teams_validate_references_models_and_caller_grants() -> anyhow::Result<()> {
         let valid = "orchestrator:\n  agents:\n    lead: {harness: native}\n    reviewer: {harness: native, model: provider/review}\n  teams:\n    engineering: {root: lead, members: [reviewer], local: true}\n";
         crate::config::parse_resolved(valid)?;
         for invalid in [
@@ -211,23 +154,11 @@ mod tests {
             valid.replace("members: [reviewer]", "members: [missing]"),
             valid.replace("members: [reviewer]", "members: [reviewer, reviewer]"),
             valid.replace("members: [reviewer]", "members: [lead]"),
-            valid.replace("harness: native, model: provider/review", "harness: native"),
+            valid.replace("model: provider/review", ""),
         ] {
             assert!(
                 crate::config::parse_resolved(&invalid).is_err(),
                 "accepted invalid team: {invalid}"
-            );
-        }
-        for invalid in [
-            "orchestrator: {harnesses: {native: {type: acp, command: /bin/true, workspace: /tmp, models: {provider/model: adapter}}}}",
-            "orchestrator: {harnesses: {codex: {type: acp, command: relative, workspace: /tmp, models: {provider/model: adapter}}}}",
-            "orchestrator: {harnesses: {codex: {type: acp, command: /bin/true, workspace: relative, models: {provider/model: adapter}}}}",
-            "orchestrator: {harnesses: {codex: {type: remote, url: 'https://example.test'}}}",
-            "server: {skip_auth: true, listen: '0.0.0.0:4356'}\norchestrator: {harnesses: {codex: {type: acp, command: /bin/true, workspace: /tmp, models: {provider/model: adapter}}}}",
-        ] {
-            assert!(
-                crate::config::parse_resolved(invalid).is_err(),
-                "accepted invalid harness: {invalid}"
             );
         }
         Ok(())

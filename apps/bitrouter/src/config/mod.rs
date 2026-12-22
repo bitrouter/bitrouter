@@ -169,7 +169,7 @@ impl Config {
         self.orchestrator
             .validate()
             .map_err(BitrouterError::bad_request)?;
-        if (self.orchestrator.local_tools.is_some() || !self.orchestrator.harnesses.is_empty())
+        if self.orchestrator.local_tools.is_some()
             && self.server.skip_auth
             && !self
                 .server
@@ -178,7 +178,7 @@ impl Config {
                 .is_ok_and(|address| address.ip().is_loopback())
         {
             return Err(BitrouterError::bad_request(
-                "unauthenticated local execution requires a loopback listen address",
+                "unauthenticated local tools require a loopback listen address",
             ));
         }
         for grant in self.skills.mcp_sources.values() {

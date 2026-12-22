@@ -1,13 +1,13 @@
 //! Host-owned teams bind logical identities to execution grants across Responses.
 use std::collections::BTreeMap;
 
-use anyhow::{Context, Result, bail, ensure};
+use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
 use super::state::{ROOT, Run};
-use crate::config::orchestrator::{AcpHarnessConfig, HarnessConfig, OrchestratorConfig};
+use crate::config::orchestrator::OrchestratorConfig;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub(super) struct TeamBinding {
@@ -15,17 +15,6 @@ pub(super) struct TeamBinding {
     pub fingerprint: String,
     pub root: String,
     pub members: Vec<String>,
-}
-
-pub(super) enum AgentBinding {
-    Native {
-        model: String,
-    },
-    Acp {
-        config: AcpHarnessConfig,
-        model: String,
-        adapter_model: String,
-    },
 }
 
 pub(super) fn requested(request: &Value) -> Result<Option<&str>> {
@@ -46,12 +35,7 @@ pub(super) fn requested(request: &Value) -> Result<Option<&str>> {
     Ok(Some(name))
 }
 
-fn resolve(
-    config: &OrchestratorConfig,
-    owner: &str,
-    name: &str,
-    model: &str,
-) -> Result<TeamBinding> {
+fn resolve(config: &OrchestratorConfig, owner: &str, name: &str) -> Result<TeamBinding> {
     let team = config
         .teams
         .get(name)
@@ -67,60 +51,17 @@ fn resolve(
         "unsupported_value: team is unavailable"
     );
     let mut definitions = BTreeMap::new();
-    let mut harnesses = BTreeMap::new();
     for definition in std::iter::once(&team.root).chain(&team.members) {
         let agent = config
             .agents
             .get(definition)
             .context("unsupported_value: team agent is unavailable")?;
-        let selected_model = if definition == &team.root {
-            model
-        } else {
-            agent
-                .model
-                .as_deref()
-                .context("unsupported_value: member model is required")?
-        };
         definitions.insert(definition, agent);
-        if agent.harness != "native" {
-            ensure!(
-                config.experimental.acp,
-                "unsupported_harness_capability: experimental ACP is disabled"
-            );
-            let harness = config
-                .harnesses
-                .get(&agent.harness)
-                .context("unsupported_harness_capability: harness is unavailable")?;
-            let HarnessConfig::Acp(acp) = harness;
-            ensure!(
-                acp.allow_unmetered_inference,
-                "unsupported_harness_capability: unmetered adapter inference requires explicit deployment permission"
-            );
-            ensure!(
-                acp.models.contains_key(selected_model),
-                "unsupported_harness_capability: harness does not permit the selected model"
-            );
-            let command = acp
-                .command
-                .canonicalize()
-                .context("unsupported_harness_capability: executable grant is unavailable")?;
-            let workspace = acp
-                .workspace
-                .canonicalize()
-                .context("unsupported_harness_capability: workspace grant is unavailable")?;
-            ensure!(
-                command.is_file() && workspace.is_dir(),
-                "unsupported_harness_capability: invalid executable or workspace grant"
-            );
-            harnesses.insert(
-                &agent.harness,
-                json!({"config":harness,"command":command,"workspace":workspace}),
-            );
-        }
     }
+    // Preserve native stored bindings when the optional adapter extension is
+    // installed with its defaults and no execution grants have changed.
     let fingerprint = hex::encode(Sha256::digest(serde_json::to_vec(&json!({
-        "team":team,"agents":definitions,"harnesses":harnesses,
-        "acp":config.experimental.acp,
+        "team":team,"agents":definitions,"harnesses":{},"acp":false,
         "local_tools":config.local_tools,
         "limits":[config.max_model_calls,config.max_tool_calls,config.max_agents,config.max_state_bytes]
     }))?));
@@ -158,49 +99,14 @@ pub(super) fn admission(
             || previous.is_some_and(|run| run.request["multi_agent"]["enabled"] == true),
         "unsupported_value: team requires multi_agent.enabled"
     );
-    let model = request["model"].as_str().context("model is required")?;
-    let resolved = resolve(config, owner, name, model)?;
+    let resolved = resolve(config, owner, name)?;
     if let Some(old) = inherited {
         ensure!(
             old == &resolved,
             "unsupported_value: team configuration or grants changed"
         );
     }
-    let has_acp = std::iter::once(&resolved.root)
-        .chain(&resolved.members)
-        .any(|name| {
-            config
-                .agents
-                .get(name)
-                .is_some_and(|agent| agent.harness != "native")
-        });
-    ensure!(
-        !has_acp || request["store"] != false,
-        "unsupported_value: store=false is unavailable for teams containing ACP"
-    );
-    ensure!(
-        !has_acp || request.get("access_programs").is_none_or(Value::is_null),
-        "unsupported_harness_capability: ACP cannot enforce gateway access programs"
-    );
-    let tool_choice = request
-        .get("tool_choice")
-        .or_else(|| previous.and_then(|run| run.request.get("tool_choice")));
-    ensure!(
-        !has_acp || tool_choice.is_none_or(|choice| choice.is_null() || choice == "auto"),
-        "unsupported_harness_capability: ACP cannot enforce tool_choice"
-    );
     Ok(Some(resolved))
-}
-
-pub(super) fn contains_acp(config: &OrchestratorConfig, team: &TeamBinding) -> bool {
-    std::iter::once(&team.root)
-        .chain(&team.members)
-        .any(|name| {
-            config
-                .agents
-                .get(name)
-                .is_some_and(|agent| agent.harness != "native")
-        })
 }
 
 pub(super) fn apply(run: &mut Run, selected: Option<TeamBinding>) -> Result<()> {
@@ -229,12 +135,10 @@ pub(super) fn apply(run: &mut Run, selected: Option<TeamBinding>) -> Result<()> 
     Ok(())
 }
 
-pub(super) fn binding(config: &OrchestratorConfig, run: &Run, name: &str) -> Result<AgentBinding> {
+pub(super) fn binding(config: &OrchestratorConfig, run: &Run, name: &str) -> Result<String> {
     let root_model = run.request["model"].as_str().context("model is required")?;
     let Some(team) = &run.team else {
-        return Ok(AgentBinding::Native {
-            model: root_model.into(),
-        });
+        return Ok(root_model.into());
     };
     let definition = run
         .agents
@@ -254,22 +158,8 @@ pub(super) fn binding(config: &OrchestratorConfig, run: &Run, name: &str) -> Res
     } else {
         agent.model.clone().context("member model is required")?
     };
-    if agent.harness == "native" {
-        return Ok(AgentBinding::Native { model });
-    }
-    let Some(HarnessConfig::Acp(acp)) = config.harnesses.get(&agent.harness) else {
-        bail!("unsupported_harness_capability: harness is unavailable");
-    };
-    let adapter_model = acp
-        .models
-        .get(&model)
-        .cloned()
-        .context("unsupported_harness_capability: model is unavailable")?;
-    Ok(AgentBinding::Acp {
-        config: acp.clone(),
-        model,
-        adapter_model,
-    })
+
+    Ok(model)
 }
 
 #[cfg(test)]
@@ -327,12 +217,8 @@ mod tests {
         apply(&mut run, selected)?;
         let key = DeploymentKey::from_bytes([42; 32])?;
         collaboration::execute(&mut run,ROOT,"spawn_agent", &json!({"agent":"reviewer","task_name":"review_api","message":"review","fork_turns":"none"}).to_string(),"spawn",ExecutionContext {fork_history:&[],max_agents:8,key:&key})?;
-        ensure!(
-            matches!(binding(&config,&run,ROOT)?,AgentBinding::Native {model} if model == "provider/root")
-        );
-        ensure!(
-            matches!(binding(&config,&run,"/root/review_api")?,AgentBinding::Native {model} if model == "provider/review")
-        );
+        ensure!(binding(&config, &run, ROOT)? == "provider/root");
+        ensure!(binding(&config, &run, "/root/review_api")? == "provider/review");
         let tools = collaboration::tools_for(&run);
         ensure!(tools[0]["parameters"]["properties"]["agent"]["enum"] == json!(["reviewer"]));
         for args in [
@@ -404,123 +290,6 @@ mod tests {
             )
             .is_err()
         );
-        Ok(())
-    }
-
-    #[test]
-    fn acp_requires_explicit_experiment_metering_permission_and_storage() -> Result<()> {
-        let root = tempfile::tempdir()?;
-        let mut config = config();
-        config
-            .agents
-            .get_mut("reviewer")
-            .context("missing reviewer")?
-            .harness = "codex".into();
-        config.harnesses.insert(
-            "codex".into(),
-            HarnessConfig::Acp(AcpHarnessConfig {
-                command: std::env::current_exe()?,
-                args: Vec::new(),
-                env: BTreeMap::new(),
-                workspace: root.path().into(),
-                models: BTreeMap::from([("provider/review".into(), "adapter-review".into())]),
-                allow_unmetered_inference: false,
-            }),
-        );
-        ensure!(admission(&config, &owner(), &request(), None).is_err());
-        config.experimental.acp = true;
-        ensure!(admission(&config, &owner(), &request(), None).is_err());
-        let Some(HarnessConfig::Acp(harness)) = config.harnesses.get_mut("codex") else {
-            bail!("missing harness")
-        };
-        harness.allow_unmetered_inference = true;
-        ensure!(admission(&config, &owner(), &request(), None)?.is_some());
-        let mut disabled = request();
-        disabled["store"] = json!(false);
-        let error = admission(&config, &owner(), &disabled, None)
-            .err()
-            .context("store=false accepted")?;
-        ensure!(error.to_string().starts_with("unsupported_value: store="));
-        let mut programs = request();
-        programs["access_programs"] = json!({});
-        ensure!(admission(&config, &owner(), &programs, None).is_err());
-        for choice in [
-            json!("none"),
-            json!("required"),
-            json!({"type":"function","name":"read"}),
-        ] {
-            let mut constrained = request();
-            constrained["tool_choice"] = choice.clone();
-            let error = admission(&config, &owner(), &constrained, None)
-                .err()
-                .context("ACP accepted tool_choice")?;
-            ensure!(
-                error
-                    .to_string()
-                    .contains("unsupported_harness_capability: ACP cannot enforce tool_choice")
-            );
-            let mut previous = Run::new(owner(), request())?;
-            previous.request["tool_choice"] = choice;
-            previous.team = admission(&config, &owner(), &request(), None)?;
-            let next = json!({"model":"provider/root","input":"continue"});
-            ensure!(
-                admission(&config, &owner(), &next, Some(&previous)).is_err(),
-                "inherited ACP tool_choice was ignored"
-            );
-            let mut reset = next;
-            reset["tool_choice"] = json!("auto");
-            admission(&config, &owner(), &reset, Some(&previous))?;
-        }
-        for choice in [Value::Null, json!("auto")] {
-            let mut allowed = request();
-            allowed["tool_choice"] = choice;
-            admission(&config, &owner(), &allowed, None)?;
-        }
-        Ok(())
-    }
-
-    #[test]
-    fn dormant_harnesses_do_not_block_native_storage_but_selected_workspaces_are_isolated()
-    -> Result<()> {
-        let root = tempfile::tempdir()?;
-        let mut config = config();
-        config.state_dir = root.path().join("state");
-        config.harnesses.insert(
-            "codex".into(),
-            HarnessConfig::Acp(AcpHarnessConfig {
-                command: std::env::current_exe()?,
-                args: Vec::new(),
-                env: BTreeMap::new(),
-                workspace: root.path().join("not-installed"),
-                models: BTreeMap::from([("provider/review".into(), "adapter-review".into())]),
-                allow_unmetered_inference: true,
-            }),
-        );
-        let runtime = |config| {
-            super::super::runtime::Runtime::new(
-                config,
-                sea_orm::DatabaseConnection::Disconnected,
-                None,
-                true,
-            )
-        };
-        runtime(config.clone()).prepare(owner(), request())?;
-        let Some(HarnessConfig::Acp(harness)) = config.harnesses.get_mut("codex") else {
-            bail!("missing harness")
-        };
-        harness.workspace = root.path().into();
-        runtime(config.clone()).prepare(owner(), request())?;
-        config.experimental.acp = true;
-        config
-            .agents
-            .get_mut("reviewer")
-            .context("missing reviewer")?
-            .harness = "codex".into();
-        let error = runtime(config)
-            .prepare(owner(), request())
-            .err()
-            .context("selected workspace accepted private state")?;
-        ensure!(error.to_string().contains("outside the ACP workspace"));
         Ok(())
     }
 }
