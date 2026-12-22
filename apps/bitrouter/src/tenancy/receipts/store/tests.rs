@@ -292,7 +292,7 @@ async fn startup_inventory_rejects_understated_bytes_and_hidden_unknown_before_a
     Ok(())
 }
 
-#[cfg(any(feature = "db-postgres", feature = "db-mysql"))]
+#[cfg(feature = "db-postgres")]
 mod server;
 
 mod counts;

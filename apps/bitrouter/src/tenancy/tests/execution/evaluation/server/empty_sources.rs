@@ -1,8 +1,7 @@
-//! Full native audits and the MySQL test fallback cannot hide foreign sources.
 use super::*;
 use crate::tenancy::receipts::store::{archive::Charge, obligations};
 use sea_orm::{
-    ConnectionTrait, DatabaseBackend, Value,
+    ConnectionTrait, Value,
     sea_query::{Alias, Query},
 };
 
@@ -27,14 +26,7 @@ pub(super) async fn check(database: &mut database::Fixture) -> Result<()> {
             )
             .await?;
             populate(tx, table).await?;
-            if tx.get_database_backend() == DatabaseBackend::MySql {
-                rejected(
-                    tx,
-                    FREE,
-                    &format!("server test source must be empty: {table}"),
-                )
-                .await
-            } else {
+            {
                 let installation = "installation".try_into()?;
                 let error = obligations::validate(tx, &installation, FREE)
                     .await

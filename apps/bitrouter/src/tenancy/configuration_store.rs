@@ -13,7 +13,7 @@ use bitrouter_ai::tenancy::{
     validation::Validate,
 };
 use sea_orm::{
-    ConnectionTrait, DatabaseBackend, QueryResult, SqlErr, Value,
+    ConnectionTrait, DatabaseBackend, QueryResult, Value,
     sea_query::{Alias, Expr, Func, OnConflict, Query, SelectStatement},
 };
 use serde::{Serialize, de::DeserializeOwned};
@@ -253,11 +253,6 @@ fn bounded_columns(
     columns: &[(&str, usize)],
 ) -> Result<()> {
     for (name, limit) in columns {
-        // Guard projection in SQL, not after allocating an arbitrary TEXT cell.
-        // SQLite length(TEXT) counts characters; length(BLOB) counts bytes.
-        // https://sqlite.org/lang_corefunc.html#length
-        // https://www.postgresql.org/docs/current/functions-string.html
-        // https://dev.mysql.com/doc/refman/8.4/en/string-functions.html#function_octet-length
         let length = if backend == DatabaseBackend::Sqlite {
             Func::cust(Alias::new("length"))
                 .arg(Expr::col(Alias::new(*name)).cast_as(Alias::new("BLOB")))
@@ -391,12 +386,9 @@ async fn insert_immutable(
         .into_table(Alias::new(table))
         .columns(fields.iter().map(|(name, _)| Alias::new(*name)))
         .values(fields.iter().map(|(_, value)| value.clone().into()))?
-        // The key is the sole unique constraint. MySQL uses self-assignment,
-        // never INSERT IGNORE, so unrelated SQL errors are not suppressed.
-        // https://docs.rs/sea-query/0.32.7/sea_query/query/struct.OnConflict.html#method.do_nothing_on
         .on_conflict(
             OnConflict::columns(keys.iter().map(|name| Alias::new(*name)))
-                .do_nothing_on(keys.iter().map(|name| Alias::new(*name)))
+                .do_nothing()
                 .to_owned(),
         );
     db.execute(db.get_database_backend().build(&insert)).await?;
@@ -429,9 +421,6 @@ pub(super) async fn insert_resource(
 ) -> Result<()> {
     let fields = resource_fields(record)?;
     insert_immutable(db, RESOURCES, &RESOURCE_KEY, &fields).await?;
-    // A MySQL repeatable-read snapshot may predate a concurrent winning insert.
-    // Use the current locking read after the no-op write.
-    // https://dev.mysql.com/doc/refman/8.4/en/innodb-locking-reads.html
     let row = resource_row(db, &record.reference, true)
         .await?
         .context("inserted resource is unavailable")?;
@@ -710,29 +699,16 @@ pub(super) async fn set_active(
                 revision.as_str().into(),
                 next.into(),
             ])?;
-        if backend != DatabaseBackend::MySql {
-            // PostgreSQL aborts a transaction after a unique-constraint error.
-            // Handle only the expected tenant-PK collision inside the statement.
-            query.on_conflict(
-                OnConflict::column(Alias::new("tenant_id"))
-                    .do_nothing()
-                    .to_owned(),
-            );
-        }
+        // PostgreSQL aborts a transaction after a unique-constraint error.
+        // Handle only the expected tenant-PK collision inside the statement.
+        query.on_conflict(
+            OnConflict::column(Alias::new("tenant_id"))
+                .do_nothing()
+                .to_owned(),
+        );
         match db.execute(backend.build(&query)).await {
             Ok(result) if result.rows_affected() == 1 => {}
             Ok(_) => return Err(RevisionConflict.into()),
-            // InnoDB rolls back only the duplicate-key statement. Retain the
-            // plain INSERT: SQLx enables FOUND_ROWS, so a no-op MySQL upsert
-            // could report one affected row and falsely pass this absence CAS.
-            // https://dev.mysql.com/doc/refman/8.4/en/innodb-error-handling.html
-            // https://dev.mysql.com/doc/refman/8.4/en/insert-on-duplicate.html
-            Err(error)
-                if backend == DatabaseBackend::MySql
-                    && matches!(error.sql_err(), Some(SqlErr::UniqueConstraintViolation(_))) =>
-            {
-                return Err(RevisionConflict.into());
-            }
             Err(error) => return Err(error.into()),
         }
     }

@@ -297,7 +297,6 @@ mod tests {
             DistributionProfile::Full,
             &[
                 "core",
-                "db-mysql",
                 "db-postgres",
                 "harness",
                 "mcp",

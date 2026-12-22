@@ -6,13 +6,12 @@ pub(crate) const TABLE: &str = "tenancy_reasoning_provenance";
 pub(crate) async fn available(db: &impl ConnectionTrait) -> Result<bool, DbErr> {
     let backend = db.get_database_backend();
     let sql = match backend {
-        DatabaseBackend::Sqlite => {
-            "SELECT 1 FROM main.sqlite_schema WHERE name = 'tenancy_reasoning_provenance' AND type = 'table'"
-        }
         DatabaseBackend::Postgres => {
             "SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = current_schema() AND c.relname = 'tenancy_reasoning_provenance' AND c.relkind = 'r'"
         }
-        DatabaseBackend::MySql => return Ok(false),
+        _ => {
+            "SELECT 1 FROM main.sqlite_schema WHERE name = 'tenancy_reasoning_provenance' AND type = 'table'"
+        }
     };
     Ok(db
         .query_one(Statement::from_string(backend, sql))
@@ -23,7 +22,7 @@ pub(crate) async fn available(db: &impl ConnectionTrait) -> Result<bool, DbErr> 
 /// Create the table and its index from the current schema definition.
 pub(crate) async fn install(db: &impl ConnectionTrait) -> Result<(), DbErr> {
     let backend = db.get_database_backend();
-    if backend == DatabaseBackend::MySql || available(db).await? {
+    if available(db).await? {
         return Ok(());
     }
     let table = format!("CREATE TABLE \"{TABLE}\" ");

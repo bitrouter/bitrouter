@@ -6,7 +6,7 @@ use bitrouter_ai::tenancy::{
 use sea_orm::{DatabaseConnection, Statement, TransactionTrait};
 use serde_json::json;
 
-#[cfg(any(feature = "db-postgres", feature = "db-mysql"))]
+#[cfg(feature = "db-postgres")]
 #[path = "server_tests.rs"]
 mod server;
 

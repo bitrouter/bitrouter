@@ -405,12 +405,7 @@ impl Worker {
                     outcome = "started",
                     "tenant startup validation"
                 );
-                let inventory = if self.db.get_database_backend() != sea_orm::DatabaseBackend::MySql
-                {
-                    crate::db::migration::capacity::load(&tx).await
-                } else {
-                    crate::tenancy::receipts::store::inventory(&tx, &initial.installation).await
-                };
+                let inventory = crate::db::migration::capacity::load(&tx).await;
                 control
                     .rollback(tx)
                     .await

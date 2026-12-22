@@ -126,9 +126,6 @@ pub(super) async fn ensure_inline(
     tenant: &TenantId,
     id: &ExecutionId,
 ) -> Result<()> {
-    if db.get_database_backend() == DatabaseBackend::MySql {
-        return Ok(());
-    }
     ensure!(
         !present(db, TABLE, installation, tenant, id).await?,
         "orphan or duplicate receipt archive"

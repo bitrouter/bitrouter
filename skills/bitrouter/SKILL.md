@@ -33,6 +33,8 @@ OSS has no `cloud` or root `login`/`logout`/`whoami`/`api` commands, no hosted `
 
 Only custom hosts can register [native request checks](references/request-checks.md). The official binary does not ship a regex checker.
 
+Gateway storage supports SQLite (default) and PostgreSQL (`db-postgres`). MySQL is unsupported. See [database setup and upgrades](references/databases.md).
+
 ## Call a gateway API
 
 Set `BITROUTER_ENDPOINT` and `BITROUTER_API_KEY` for the selected gateway. For hosted inference use `https://api.bitrouter.ai/v1` and a Console API key. The endpoint defaults to `http://127.0.0.1:4356`; an unavailable target fails without starting a daemon or falling back. Calls require no local gateway config or saved account credentials and do not read them.

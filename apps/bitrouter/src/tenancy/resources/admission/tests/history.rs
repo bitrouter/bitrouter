@@ -158,12 +158,6 @@ async fn admission_batch_deduplicates_group_keys_and_rejects_foreign_witnesses()
         "unexpected admission index seek {details:?}"
     );
     ensure!(!details.iter().any(|detail| detail.contains("TEMP B-TREE")));
-    let mysql = index::page_query(DatabaseBackend::MySql, Some(&cursor));
-    ensure!(mysql.sql.matches(" > ?").count() == 5, "{}", mysql.sql);
-    ensure!(
-        mysql.sql.contains("`tenancy_admission_index`.`resource_kind` = ? AND `tenancy_admission_index`.`resource_id` > ?"),
-        "{}", mysql.sql
-    );
 
     // The target is authentic, but its foreign PK must still prevent startup.
     let tx = db.begin().await?;

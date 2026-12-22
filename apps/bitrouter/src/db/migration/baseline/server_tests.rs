@@ -1,4 +1,4 @@
-//! Real isolated PostgreSQL/MySQL baseline and refusal campaigns; no old binary.
+//! Real isolated PostgreSQL baseline and refusal campaigns; no old binary.
 use super::super::server_fixture::OwnedServer;
 use super::*;
 use anyhow::{Context, Result, ensure};
@@ -9,55 +9,6 @@ use sea_orm::DatabaseConnection;
 #[ignore = "requires dedicated PostgreSQL CREATEDB; no fallback"]
 async fn postgres_current_baseline_catalog_and_refusal() -> Result<()> {
     campaign(DatabaseBackend::Postgres).await
-}
-
-#[cfg(feature = "db-mysql")]
-#[tokio::test]
-#[ignore = "requires dedicated MySQL CREATE DATABASE; no fallback"]
-async fn mysql_current_baseline_catalog_and_refusal() -> Result<()> {
-    campaign(DatabaseBackend::MySql).await
-}
-
-#[cfg(feature = "db-mysql")]
-#[tokio::test]
-#[ignore = "requires dedicated MySQL CREATE DATABASE; no fallback"]
-async fn mysql_capacity_upgrade_retries_staged_empty_table_but_refuses_stale_state() -> Result<()> {
-    let fixture = OwnedServer::new(
-        DatabaseBackend::MySql,
-        "BITROUTER_TEST_MIGRATION_DATABASE_URL",
-    )
-    .await?;
-    let checked = async {
-        let db = &fixture.database;
-        super::super::Migrator::up(db, None).await?;
-        db.execute_unprepared("DROP TABLE tenancy_receipt_capacity")
-            .await?;
-        let legacy = sea_orm::sea_query::Query::update()
-            .table(sea_orm::sea_query::Alias::new("seaql_migrations"))
-            .value(
-                sea_orm::sea_query::Alias::new("version"),
-                store_format::LEGACY_GATEWAY_SERVER,
-            )
-            .to_owned();
-        db.execute(DatabaseBackend::MySql.build(&legacy)).await?;
-        // DDL survives a crash before the data transaction starts. The strict
-        // legacy validator must recognize exactly this intermediate schema.
-        super::super::capacity::ensure_table(&SchemaManager::new(db)).await?;
-        crate::db::current_schema::validate_legacy(db).await?;
-        super::super::Migrator::up(db, None).await?;
-        ensure!(store_format::inspect(db).await? == State::Current);
-        ensure!(super::super::capacity::load(db).await?.live_bytes == 0);
-
-        // A stale/nonempty projection under the old marker is never adopted,
-        // reset to zero, or published as a completed upgrade.
-        db.execute(DatabaseBackend::MySql.build(&legacy)).await?;
-        ensure!(super::super::Migrator::up(db, None).await.is_err());
-        ensure!(store_format::inspect(db).await? == State::Legacy);
-        ensure!(super::super::capacity::load(db).await?.live_bytes == 0);
-        Ok(())
-    }
-    .await;
-    fixture.finish(checked).await
 }
 
 async fn campaign(backend: DatabaseBackend) -> Result<()> {
@@ -98,13 +49,8 @@ async fn campaign(backend: DatabaseBackend) -> Result<()> {
                 .is_some()
             );
         }
-        if backend == DatabaseBackend::MySql {
-            mysql_metering_restart(&fixture).await?;
-        }
-        let drop_index = match backend {
-            DatabaseBackend::Postgres => "DROP INDEX idx_requests_user_created",
-            _ => "DROP INDEX idx_requests_user_created ON requests",
-        };
+
+        let drop_index = "DROP INDEX idx_requests_user_created";
         db.execute_unprepared(drop_index).await?;
         ensure!(
             super::super::Migrator::up(db, None).await.is_err(),
@@ -136,10 +82,7 @@ async fn campaign(backend: DatabaseBackend) -> Result<()> {
         db.execute_unprepared("INSERT INTO unrelated_records(id) VALUES ('existing-record')")
             .await?;
         let before = super::super::Migrator::get_migration_models(db).await?;
-        let catalog = match backend {
-            DatabaseBackend::Postgres => "SELECT table_name FROM information_schema.tables WHERE table_schema=current_schema() ORDER BY table_name",
-            _ => "SELECT TABLE_NAME AS table_name FROM information_schema.tables WHERE TABLE_SCHEMA=DATABASE() ORDER BY TABLE_NAME",
-        };
+        let catalog = "SELECT table_name FROM information_schema.tables WHERE table_schema=current_schema() ORDER BY table_name";
         let tables = || async {
             db.query_all(Statement::from_string(backend, catalog)).await?.into_iter().map(|row| row.try_get::<String>("","table_name")).collect::<Result<Vec<_>, DbErr>>()
         };
@@ -174,14 +117,6 @@ async fn campaign(backend: DatabaseBackend) -> Result<()> {
             "ALTER TABLE tenancy_dispatch_intents ALTER COLUMN tenant_id TYPE varchar(128) COLLATE \"default\"".to_owned(),
             "ALTER TABLE tenancy_dispatch_intents ENABLE ROW LEVEL SECURITY".to_owned(),
             "CREATE FUNCTION unexpected_intent_trigger() RETURNS trigger LANGUAGE plpgsql AS $$BEGIN RETURN NEW; END$$; CREATE TRIGGER unexpected_intent_trigger BEFORE INSERT ON tenancy_dispatch_intents FOR EACH ROW EXECUTE FUNCTION unexpected_intent_trigger()".to_owned(),
-        ]),
-        DatabaseBackend::MySql => corruptions.extend([
-            "ALTER TABLE tenancy_dispatch_intents DROP PRIMARY KEY".to_owned(),
-            "ALTER TABLE tenancy_dispatch_intents MODIFY tenant_id varchar(128) CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci NOT NULL".to_owned(),
-            // The integer primary key fits MyISAM's index limit, so the
-            // catalog validator gets to reject the nontransactional engine.
-            "ALTER TABLE provider_continuation_key_epoch ENGINE=MyISAM".to_owned(),
-            "CREATE TRIGGER unexpected_intent_trigger BEFORE INSERT ON tenancy_dispatch_intents FOR EACH ROW SET NEW.byte_count = NEW.byte_count".to_owned(),
         ]),
         _ => anyhow::bail!("server campaign backend"),
     }
@@ -308,45 +243,6 @@ async fn postgres_authority_snapshot(db: &DatabaseConnection) -> Result<String> 
 
 /// Earlier gateways could inherit case/accent folding or PAD SPACE semantics.
 /// Refusal must preserve the real settlement and the already-issued marker.
-async fn mysql_metering_restart(fixture: &OwnedServer) -> Result<()> {
-    let db = &fixture.database;
-    db.execute_unprepared("INSERT INTO requests(request_id,user_id,api_key_id,model_id,provider_id,prompt_tokens,completion_tokens,reasoning_tokens,estimated_charge_micro_usd,created_at) VALUES('Paid-A','Owner','Key','model','provider',11,3,0,17,'2026-11-18T00:00:00Z')").await?;
-    let original = super::super::Migrator::get_migration_models(db).await?;
-    for (name, comparison) in [
-        ("request_id", "utf8mb4_0900_ai_ci"),
-        ("api_key_id", "utf8mb4_bin"),
-    ] {
-        db.execute_unprepared(&format!("ALTER TABLE requests MODIFY {name} VARCHAR(255) CHARACTER SET utf8mb4 COLLATE {comparison} NOT NULL")).await?;
-        let error = crate::db::connect(&fixture.url)
-            .await
-            .err()
-            .context("gateway opened incompatible metering catalog")?;
-        ensure!(
-            error
-                .to_string()
-                .contains(&format!("requests.{name} requires utf8mb4_0900_bin")),
-            "{error}"
-        );
-        ensure!(crate::db::run_migrations(db).await.is_err());
-        ensure!(super::super::Migrator::get_migration_models(db).await? == original);
-        let row = db
-            .query_one(Statement::from_string(
-                DatabaseBackend::MySql,
-                "SELECT request_id,user_id,api_key_id,estimated_charge_micro_usd FROM requests",
-            ))
-            .await?
-            .context("settlement missing after refusal")?;
-        ensure!(
-            row.try_get::<String>("", "request_id")? == "Paid-A"
-                && row.try_get::<String>("", "user_id")? == "Owner"
-                && row.try_get::<String>("", "api_key_id")? == "Key"
-                && row.try_get::<i64>("", "estimated_charge_micro_usd")? == 17
-        );
-        db.execute_unprepared(&format!("ALTER TABLE requests MODIFY {name} VARCHAR(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_bin NOT NULL")).await?;
-    }
-    crate::db::connect(&fixture.url).await?.close().await?;
-    Ok(())
-}
 
 #[cfg(feature = "db-postgres")]
 #[tokio::test]
