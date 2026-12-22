@@ -10,12 +10,9 @@ const consumerLock = "apps/bitrouter/tests/fixtures/sdk_consumer/Cargo.lock";
 const consumerManifest = consumerLock.replace(/Cargo.lock$/, "Cargo.toml");
 const schema = "dist/schema/bitrouter.config.schema.json";
 
-test("the gateway and BRO carry identical package-local skill name cases", () => {
-  const cases = (app: string) =>
-    JSON.parse(read(`apps/${app}/tests/fixtures/skill-names.json`));
-  const bro = cases("bro");
-  expect(bro.length).toBeGreaterThan(0);
-  expect(cases("bitrouter")).toEqual(bro);
+test("the shipped gateway retains package-local skill name cases", () => {
+  const cases = JSON.parse(read("apps/bitrouter/tests/fixtures/skill-names.json"));
+  expect(cases.length).toBeGreaterThan(0);
 });
 
 test("release-plz leaves a draft with SemVer prerelease classification for the asset publisher", () => {

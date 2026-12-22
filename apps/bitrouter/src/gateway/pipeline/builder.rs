@@ -24,10 +24,10 @@ use crate::gateway::pipeline::routing::DefaultFallbackPolicy;
 use crate::gateway::pipeline::routing::FallbackPolicy;
 use crate::gateway::pipeline::routing::ModelSelector;
 use crate::gateway::pipeline::routing::RoutingTable;
-#[cfg(feature = "server-tools")]
-use crate::gateway::pipeline::server_tools::loop_controller::ServerToolLoop;
 use crate::gateway::pipeline::settlement::RequiredFinalizer;
 use crate::gateway::pipeline::settlement::SettlementRecorder;
+#[cfg(feature = "server-tools")]
+use crate::orchestrator::server_tools::loop_controller::ServerToolLoop;
 use bitrouter_ai::types::ModelOperation;
 use bitrouter_ai::types::OperationScope;
 

@@ -147,6 +147,8 @@ impl<E: Executor> AggregatingExecutor<E> {
     /// fan-out and prefix-routed methods.
     fn direct_request(request: &McpRequest, member: &AggregateMember) -> McpRequest {
         McpRequest {
+            #[cfg(feature = "mcp")]
+            observe_tool_errors: request.observe_tool_errors,
             selector: ServerSelector::Direct(member.server_name.clone()),
             method: request.method.clone(),
             params: request.params.clone(),

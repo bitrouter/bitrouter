@@ -235,6 +235,7 @@ fn build_targets(
                 capabilities: model.capabilities.clone(),
                 token_limits: model.token_limits.clone(),
                 input_token_counting: model.input_token_counting,
+                compaction_backend: model.compaction_backend,
                 source: Some("provider_model_config".into()),
             },
         )

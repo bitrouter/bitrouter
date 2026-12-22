@@ -427,6 +427,7 @@ impl Weight {
             capabilities,
             token_limits,
             input_token_counting: _,
+            compaction_backend: _,
             source,
         } = model_constraints;
         let ModelTokenLimits {

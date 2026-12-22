@@ -23,7 +23,7 @@ default = ["eval-publication", "mcp", "server-tools", "otel-http", "db-postgres"
 http2 = ["axum/http2", "reqwest/http2", "bitrouter-sdk/http2", "dep:h2"]
 # Publish gateway trajectory evidence to the Eval ledger.
 eval-publication = []
-mcp = ["dep:rmcp", "dep:process-wrap"]
+mcp = ["dep:rmcp"]
 server-tools = ["mcp"]
 db-postgres = ["sea-orm/sqlx-postgres", "sea-orm-migration/sqlx-postgres"]
 db-mysql = ["sea-orm/sqlx-mysql", "sea-orm-migration/sqlx-mysql"]
@@ -55,6 +55,11 @@ otel-grpc = [
 ]
 
 [dependencies]
+atomicwrites.workspace = true
+globset.workspace = true
+ignore.workspace = true
+same-file = "1"
+similar.workspace = true
 bitrouter-update.workspace = true
 registry-json.workspace = true
 bitrouter-registry.workspace = true
@@ -78,7 +83,7 @@ tonic = { workspace = true, optional = true }
 tracing-opentelemetry = { workspace = true, optional = true }
 
 # Optional MCP client and request-local server transports.
-process-wrap = { workspace = true, optional = true, features = ["tokio1", "process-group", "job-object", "kill-on-drop"] }
+process-wrap = { workspace = true, features = ["tokio1", "process-group", "job-object", "kill-on-drop"] }
 rmcp = { workspace = true, optional = true }
 regex.workspace = true
 bitrouter-ai = { workspace = true, features = ["contracts", "conversion", "schema"] }
@@ -116,22 +121,22 @@ anyhow = "1"
 tempfile.workspace = true
 thiserror.workspace = true
 http.workspace = true
-axum = { workspace = true, features = ["ws"] }
+axum.workspace = true
 http-body.workspace = true
 hyper = { workspace = true, features = ["http1", "server"] }
 h2 = { version = "0.4.15", optional = true }
 hyper-util = { workspace = true, features = ["tokio"] }
 futures.workspace = true
-tokio-util = { workspace = true, features = ["compat", "rt"] }
+tokio-util = { workspace = true, features = ["rt"] }
 semver = "1"
 schemars.workspace = true
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = ["Win32_Foundation"] }
-atomicwrites.workspace = true
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Wdk_Foundation", "Wdk_Storage_FileSystem", "Win32_Security", "Win32_Storage_FileSystem", "Win32_System_IO"] }
 winapi-util = "0.1"
 
 [target.'cfg(unix)'.dependencies]
+libc = "0.2"
 rustix = { workspace = true, features = ["process", "event", "termios", "fs"] }
 
 [build-dependencies]
@@ -145,7 +150,6 @@ http-body-util = "0.1"
 criterion = { version = "0.8", features = ["async_tokio"] }
 tonic = { workspace = true, features = ["server", "router"] }
 tokio-stream = { workspace = true, features = ["net"] }
-tokio-tungstenite = "0.29"
 rmcp.workspace = true
 tokio = { workspace = true, features = ["full", "test-util"] }
 wiremock = "0.6"

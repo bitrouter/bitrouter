@@ -30,18 +30,18 @@ use crate::gateway::pipeline::request_checks::{
     RequestCheckBinding, RequestCheckerRunner, content_fragments, decision_content_fragments,
 };
 use crate::gateway::pipeline::routing::{FallbackPolicy, ModelResolution, RoutingTable};
-#[cfg(feature = "server-tools")]
-use crate::gateway::pipeline::server_tools::candidate::prompt_for_target;
-#[cfg(feature = "server-tools")]
-use crate::gateway::pipeline::server_tools::loop_controller::{ServerToolLoop, UpstreamTurn};
-#[cfg(feature = "server-tools")]
-use crate::gateway::pipeline::server_tools::stream::UpstreamStream;
-#[cfg(feature = "server-tools")]
-use crate::gateway::pipeline::server_tools::toolset::ToolContext;
 use crate::gateway::pipeline::settlement::{
     DeliveryAcknowledgement, RequiredDeliveryHandshake, RequiredFinalizationContext,
     RequiredFinalizationReceipt, RequiredFinalizer, SettlementContext, SettlementRecorder,
 };
+#[cfg(feature = "server-tools")]
+use crate::orchestrator::server_tools::candidate::prompt_for_target;
+#[cfg(feature = "server-tools")]
+use crate::orchestrator::server_tools::loop_controller::{ServerToolLoop, UpstreamTurn};
+#[cfg(feature = "server-tools")]
+use crate::orchestrator::server_tools::stream::UpstreamStream;
+#[cfg(feature = "server-tools")]
+use crate::orchestrator::server_tools::toolset::ToolContext;
 use bitrouter_ai::types::OperationScope;
 
 use crate::gateway::pipeline::stream::{StreamOutcome, StreamProcessor};
@@ -678,9 +678,11 @@ impl UpstreamStream for PipelineStreamUpstream {
         router_tools: &std::collections::BTreeSet<String>,
     ) -> Result<StreamPartStream> {
         let mut ctx = self.context.fork_for_prompt(prompt.clone());
-        ctx.insert_extension(Arc::new(super::server_tools::stream::ProviderToolTurn {
-            router_tools: router_tools.clone(),
-        }));
+        ctx.insert_extension(Arc::new(
+            crate::orchestrator::server_tools::stream::ProviderToolTurn {
+                router_tools: router_tools.clone(),
+            },
+        ));
         let execution = self
             .pipeline
             .execute_stream_with_fallback(&self.chain, &ctx)
@@ -995,7 +997,9 @@ impl Pipeline {
                     server_tool_loop: Some(server_loop),
                     ..
                 },
-            ) if run_server_tools => {
+            ) if run_server_tools
+                && ctx.extension::<crate::orchestrator::ModelStep>().is_none() =>
+            {
                 let tool_ctx = ToolContext::from_pipeline(&ctx);
                 let upstream = PipelineUpstream {
                     pipeline: self,
@@ -1362,7 +1366,9 @@ impl Pipeline {
                 Self {
                     server_tool_loop: Some(server_loop),
                     ..
-                } if run_server_tools => {
+                } if run_server_tools
+                    && ctx.extension::<crate::orchestrator::ModelStep>().is_none() =>
+                {
                     let tool_ctx = ToolContext::from_pipeline(&ctx);
                     let upstream_impl: Arc<dyn UpstreamStream> = Arc::new(PipelineStreamUpstream {
                         pipeline: self.clone(),
@@ -1640,6 +1646,15 @@ impl Pipeline {
             .map_err(EntryPreparationFailure::route)?;
         self.validate_binding_operation(ctx, &binding)
             .map_err(EntryPreparationFailure::pre_request)?;
+        if super::compaction::control(ctx).is_some()
+            && (binding.resolution.policy.is_some() || !binding.request_checks.is_empty())
+        {
+            return Err(EntryPreparationFailure::pre_request(
+                BitrouterError::bad_request(
+                    "compaction route policies and request checks are not qualified",
+                ),
+            ));
+        }
         self.run_router_preparation(ctx)
             .await
             .map_err(EntryPreparationFailure::pre_request)?;
@@ -1672,14 +1687,56 @@ impl Pipeline {
                 .map_err(EntryPreparationFailure::pre_request)?;
         }
 
+        // Preparation hooks may rewrite an unguarded selector. Qualify the
+        // effective binding too, before any checker or semantic policy egress.
+        if super::compaction::control(ctx).is_some()
+            && (binding.resolution.policy.is_some() || !binding.request_checks.is_empty())
+        {
+            return Err(EntryPreparationFailure::pre_request(
+                BitrouterError::bad_request(
+                    "compaction route policies and request checks are not qualified",
+                ),
+            ));
+        }
         self.run_request_checks(ctx, &binding.request_checks)
             .await
             .map_err(EntryPreparationFailure::request_check)?;
         self.observe_after(Phase::PreRequest, ctx).await;
 
-        self.resolve_route(ctx, binding)
+        let mut chain = self
+            .resolve_route(ctx, binding)
             .await
-            .map_err(EntryPreparationFailure::route)
+            .map_err(EntryPreparationFailure::route)?;
+        if let Some(control) = super::compaction::control(ctx) {
+            let target = chain.first().ok_or_else(|| {
+                EntryPreparationFailure::route(BitrouterError::bad_request(
+                    "compaction target unavailable",
+                ))
+            })?;
+            let prompt = ctx
+                .require_generation_prompt()
+                .map_err(EntryPreparationFailure::route)?;
+            let admission = self
+                .executor
+                .prepare_compaction(target, prompt, prompt.stream, ctx)
+                .await
+                .map_err(EntryPreparationFailure::route)?;
+            control
+                .record(|evidence| evidence.admission = Some(admission.clone()))
+                .map_err(EntryPreparationFailure::route)?;
+            let Some(expected) = &control.expected else {
+                return Err(EntryPreparationFailure::pre_request(
+                    BitrouterError::bad_request("compaction_prepared"),
+                ));
+            };
+            if !expected.permits(&admission) {
+                return Err(EntryPreparationFailure::pre_request(
+                    BitrouterError::bad_request("compaction_prepared_request_changed"),
+                ));
+            }
+            chain.truncate(1);
+        }
+        Ok(chain)
     }
 
     async fn run_pre_resolution(&self, ctx: &mut PipelineContext) -> Result<()> {
@@ -2437,7 +2494,9 @@ impl Pipeline {
             // A loop turn's candidate is admitted and sent its own copy of
             // the prompt.
             #[cfg(feature = "server-tools")]
-            let candidate = match ctx.extension::<super::server_tools::stream::ProviderToolTurn>() {
+            let candidate = match ctx
+                .extension::<crate::orchestrator::server_tools::stream::ProviderToolTurn>()
+            {
                 Some(turn) => prompt_for_target(prompt, &turn.router_tools, &target.api_protocol),
                 None => std::borrow::Cow::Borrowed(prompt),
             };
@@ -2630,6 +2689,9 @@ impl Pipeline {
         err: &BitrouterError,
         target: &RoutingTarget,
     ) -> FallbackDecision {
+        if super::compaction::control(ctx).is_some() {
+            return FallbackDecision::Fail(err.clone());
+        }
         // Never replace an ambiguous remote execution with a second physical generation.
         if target.executions.as_ref().is_some_and(|mode| {
             mode.deployment.is_some()

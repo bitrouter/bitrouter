@@ -1,5 +1,5 @@
-// Run against two native builds of both CLIs. Each directory must contain bro
-// and bitrouter from one version. DIST may point to the pinned dist executable.
+// Run against two native BitRouter builds. Historical two-product directories
+// also exercise legacy BRO update receipts. DIST may select the pinned dist.
 // node helpers/dist-helper/packaging/tests/update.mjs <old-bin-dir> <new-bin-dir>
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
@@ -21,7 +21,10 @@ const scripts = fileURLToPath(new URL('../', import.meta.url));
 const root = tempRoot('product update ');
 const windows = process.platform === 'win32';
 const ext = windows ? '.exe' : '';
-const names = { bitrouter: 'bitrouter', 'bitrouter-bro': 'bro' };
+const names = archiveMode
+  ? Object.fromEntries(JSON.parse(readFileSync(join(before, 'distribution-plan.json'))).products.map(p => [p.package, p.executable]))
+  : {bitrouter:'bitrouter', ...(existsSync(join(before,'bro'+ext)) ? {'bitrouter-bro':'bro'} : {})};
+const pairs = Object.keys(names).map(pkg => [pkg,Object.keys(names).find(other=>other!==pkg)]);
 const finalName = 'distribution-manifest.json';
 const legacyName = 'distribution-plan.json';
 const config = join(root, 'config');
@@ -102,14 +105,16 @@ async function prepare(dir, legacy) {
     native[pkg] = info;
   }
   const { version, target, source_revision } = native.bitrouter;
-  assert.equal(native['bitrouter-bro'].version, version);
-  assert.equal(native['bitrouter-bro'].source_revision, source_revision);
+  if (native['bitrouter-bro']) {
+    assert.equal(native['bitrouter-bro'].version, version);
+    assert.equal(native['bitrouter-bro'].source_revision, source_revision);
+  }
   const tag = 'v' + version;
   const work = join(root, tag);
   const dist = process.env.DIST || 'dist';
   const build = (cmd, args) => execFileSync(cmd, args, { cwd: work, encoding: 'utf8',
     env: { ...process.env, CARGO_TARGET_DIR: join(work, 'target'), BITROUTER_BUILD_REVISION: source_revision } });
-  write(join(work, 'Cargo.toml'), '[workspace]\nmembers = ["bitrouter","bitrouter-bro"]\nresolver="3"\n[profile.dist]\ninherits="release"\n');
+  write(join(work, 'Cargo.toml'), '[workspace]\nmembers = '+JSON.stringify(Object.keys(names))+'\nresolver="3"\n[profile.dist]\ninherits="release"\n');
   write(join(work, 'dist-workspace.toml'), readFileSync(join(scripts, '../../../dist-workspace.toml'), 'utf8')
     .replace('[dist]', '[dist]\nsource-tarball = false'));
   build('git', ['init', '-q']);
@@ -182,7 +187,7 @@ async function update(pkg, flags, refusal) {
     await assert.rejects(command, e => (assert.match(e.stdout + e.stderr, refusal), true));
   } else return JSON.parse((await command).stdout);
 }
-function state(pkg) { return [digest(bin(pkg)), digest(receipt(pkg))]; }
+function state(pkg) { if (!pkg) return null; return [digest(bin(pkg)), digest(receipt(pkg))]; }
 
 async function exerciseMissingWindowsCore({ coreBin, coreReceipt, nextReceipt, call, digest, requestCount }) {
   const published = readFileSync(coreReceipt);
@@ -281,7 +286,7 @@ try {
   write(join(safeEnv.BITROUTER_HOME, 'bitrouter.yaml'), '{}\n');
   const prepareRelease = archiveMode ? fromArchives : prepare;
   const old = await prepareRelease(before, true), next = await prepareRelease(after, false);
-  await exerciseStandaloneCore(old, next);
+  if (names['bitrouter-bro']) await exerciseStandaloneCore(old, next);
   for (const pkg of Object.keys(names)) {
     const script = join(old.output, pkg + '-installer.' + (windows ? 'ps1' : 'sh'));
     const args = windows ? ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', script,
@@ -289,7 +294,7 @@ try {
     execFileSync(windows ? 'powershell.exe' : 'sh', args, { cwd: root,
       env: { ...safeEnv, INSTALLER_DOWNLOAD_URL: pathToFileURL(old.output).href } });
   }
-  for (const [pkg, peer] of [Object.keys(names), Object.keys(names).reverse()]) {
+  for (const [pkg, peer] of pairs) {
     const peerBefore = state(peer), original = state(pkg);
     assert.equal((await update(pkg, ['--check'])).target_version, next.version);
     assert.deepEqual(state(pkg), original);
@@ -301,7 +306,7 @@ try {
     assert.equal(digest(bin(pkg)), original[0]);
     assert.equal(JSON.parse(readFileSync(receipt(pkg))).binary_sha256, original[0]);
     assert.deepEqual(state(peer), peerBefore);
-    assert.equal(JSON.parse(execFileSync(bin(peer), ['--json', 'build-info'], { env: safeEnv })).product, peer);
+    if (peer) assert.equal(JSON.parse(execFileSync(bin(peer), ['--json', 'build-info'], { env: safeEnv })).product, peer);
     console.log(`Verified ${names[pkg]} update ${old.version} -> ${next.version} -> ${old.version} and unchanged ${names[peer]}`);
     // A process stopped after the executable swap has the old published
     // receipt and the matching candidate still in the installer journal.
@@ -335,7 +340,7 @@ try {
       { ...JSON.parse(record), binaries: ['bro' + ext], binary_aliases: { ['bro' + ext]: ['bitrouter' + ext] } },
       { ...JSON.parse(record), install_prefix: root },
       { ...JSON.parse(record), binary_sha256: '0'.repeat(64) },
-      { ...JSON.parse(record), source: JSON.parse(readFileSync(receipt(peer))).source },
+      { ...JSON.parse(record), source: peer ? JSON.parse(readFileSync(receipt(peer))).source : {app_name:"retired-product",owner:"foreign"} },
     ]) {
       write(receipt(pkg), JSON.stringify(bad));
       const count = requests.length;
@@ -358,7 +363,7 @@ try {
     // Exercise the actual executable identity check with a valid archive and checksum.
     const alternate = join(root, 'wrong ' + pkg, dist.archive);
     mkdirSync(dirname(alternate));
-    await pack(alternate, join(next.binaries, names[peer] + ext), dist.binary);
+    await pack(alternate, join(peer ? next.binaries : old.binaries, names[peer ?? pkg] + ext), dist.binary);
     const archiveURL = '/' + next.tag + '/' + dist.archive;
     const goodArchive = files.get(archiveURL);
     files.set(archiveURL, alternate);
@@ -375,7 +380,7 @@ try {
     assert.deepEqual(state(peer), peerBefore);
   }
   // Package-scoped publications carry only the assets for the named product.
-  for (const [pkg, peer] of [Object.keys(names), Object.keys(names).reverse()]) {
+  for (const [pkg, peer] of pairs) {
     const tag = pkg + '-' + next.tag;
     const plan = JSON.parse(readFileSync(next.inventory));
     plan.tag = tag;
@@ -387,7 +392,7 @@ try {
     release(tag, [inventory, ...next.entry.assets.filter(a => namesForProduct.has(a.name))
       .map(a => join(next.output, a.name))], true);
     assert.equal((await update(pkg, ['--tag', tag, '--check'])).target_version, next.version);
-    await update(peer, ['--tag', tag, '-y'], /not a release for this product/);
+    if (peer) await update(peer, ['--tag', tag, '-y'], /not a release for this product/);
   }
   const validManifest = readFileSync(next.inventory);
   const { schema, ...unversioned } = JSON.parse(validManifest);
@@ -419,7 +424,7 @@ try {
   assert.ok(requests.some(path => path.startsWith('/' + old.tag + '/') && path.endsWith('.sha256')));
   assert.ok(!requests.some(path => path.startsWith('/' + next.tag + '/') && path.endsWith('.sha256')));
   assert.ok(!existsSync(safeEnv.BRO_HOME));
-  console.log('Passed both CLI upgrades, pinned rollbacks, peer isolation and release/receipt refusal checks.');
+  console.log('Passed installed product upgrades, pinned rollbacks, peer isolation and release/receipt refusal checks.');
 } finally {
   server.close();
   rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });

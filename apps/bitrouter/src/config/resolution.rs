@@ -48,12 +48,7 @@ pub(super) fn resolve_routers(
     routers: &HashMap<String, RouterConfig>,
     checkers: &HashMap<String, CheckerConfig>,
 ) -> Result<RouterResolution> {
-    if raw_model.starts_with('@')
-        || matches!(
-            raw_model.strip_prefix("bitrouter:"),
-            Some("auto" | "fusion")
-        )
-    {
+    if raw_model.starts_with('@') || matches!(raw_model.strip_prefix("bitrouter:"), Some("auto")) {
         return Err(BitrouterError::bad_request(
             "unsupported router selector; use bitrouter/<id>",
         ));

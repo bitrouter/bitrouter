@@ -123,7 +123,7 @@ pub(crate) fn compile(source: &Document) -> Result<CompiledPolicy> {
             ensure!(
                 !target.model.starts_with('@')
                     && !crate::config::resolution::is_reserved(&target.model)
-                    && !matches!(target.model.as_str(), "bitrouter:auto" | "bitrouter:fusion"),
+                    && !matches!(target.model.as_str(), "bitrouter:auto"),
                 "policy targets cannot refer to a router or preset"
             );
             ensure!(

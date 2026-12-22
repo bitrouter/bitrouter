@@ -12,7 +12,7 @@ import { join } from "node:path";
 import { env, run, tasks } from "./process";
 import { verifyBinary } from "./archives";
 
-function suite(name: "bro" | "service", args: string[]) {
+function suite(name: "service", args: string[]) {
   const workspace = env("GITHUB_WORKSPACE"),
     target = join(workspace, "target"),
     restore = join(workspace, "ci-tests");
@@ -50,17 +50,10 @@ function suite(name: "bro" | "service", args: string[]) {
   const examples = join(target, "debug", "examples");
   process.env.BITROUTER_TEST_EXAMPLES_DIR = examples;
   const suffix = process.platform === "win32" ? ".exe" : "";
-  if (name === "bro") {
-    const binary = join(target, "debug", "bro" + suffix);
-    process.env.BITROUTER_TEST_BRO = binary;
-    if (!existsSync(join(examples, "bro_acp_fixture" + suffix)))
-      throw new Error("Missing BRO ACP fixture");
-    verifyBinary(binary, "bitrouter-bro");
-  } else {
-    const binary = join(target, "debug", "bitrouter" + suffix);
-    process.env.BITROUTER_TEST_GATEWAY_BINARY = binary;
-    verifyBinary(binary, "bitrouter");
-  }
+
+  const binary = join(target, "debug", "bitrouter" + suffix);
+  process.env.BITROUTER_TEST_GATEWAY_BINARY = binary;
+  verifyBinary(binary, "bitrouter");
   const report = join(metadata, "ci", "junit.xml");
   rmSync(report, { force: true });
   try {
@@ -150,25 +143,11 @@ function database(backend: "mysql" | "postgres") {
   }
 }
 tasks({
-  bro: () => {
-    const args = ["--test-threads", "2"];
-    if (env("RUNNER_OS") === "Linux")
-      process.env.BRO_TEST_REQUIRE_WORKSPACE_SANDBOX = "1";
-    else args.push("-E", env("FILTER"));
-    suite("bro", args);
-  },
   native: () => suite("service", ["--test-threads", "2", "-E", env("FILTER")]),
   modules: () =>
     suite("service", ["--test-threads", "4", "-E", "kind(lib) | kind(bin)"]),
   integration: () =>
     suite("service", ["--test-threads", "2", "-E", "kind(test)"]),
-  routing: () =>
-    suite("service", [
-      "--run-ignored",
-      "only",
-      "-E",
-      "binary(=product_process)",
-    ]),
   postgres: () => database("postgres"),
   mysql: () => database("mysql"),
 });

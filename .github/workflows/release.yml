@@ -397,7 +397,6 @@ jobs:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
     if: >-
       ${{ contains(fromJson(needs.plan.outputs.val).releases.*.app_name, 'bitrouter') &&
-          contains(fromJson(needs.plan.outputs.val).releases.*.app_name, 'bitrouter-bro') &&
           (!fromJson(needs.plan.outputs.val).announcement_is_prerelease || fromJson(needs.plan.outputs.val).publish_prereleases) }}
     steps:
       - name: Fetch npm packages
@@ -407,7 +406,7 @@ jobs:
           path: npm/
           merge-multiple: true
       - uses: oven-sh/setup-bun@v2
-      - run: bun publish --access public --tag latest ./npm/bitrouter-bro-npm-package.tar.gz
+      - run: bun publish --access public --tag latest ./npm/bitrouter-npm-package.tar.gz
         env:
           NPM_CONFIG_REGISTRY: https://registry.npmjs.org
           NPM_CONFIG_TOKEN: ${{ secrets.NPM_TOKEN }}

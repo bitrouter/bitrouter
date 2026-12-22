@@ -37,45 +37,37 @@ use crate::gateway::model::protocol::OutboundDispatch;
 use crate::gateway::pipeline::builder::PipelineBuilder;
 use crate::gateway::pipeline::executor::HttpExecutor;
 use crate::gateway::pipeline::operations::HookStage;
+use crate::gateway::providers::auth::AuthAppliers;
 #[cfg(feature = "server-tools")]
-use crate::gateway::pipeline::server_tools::advisor::AdvisorToolset;
+use crate::orchestrator::server_tools::approval::AllowAll;
 #[cfg(feature = "server-tools")]
-use crate::gateway::pipeline::server_tools::approval::AllowAll;
+use crate::orchestrator::server_tools::config::ServerToolLoopConfig;
 #[cfg(feature = "server-tools")]
-use crate::gateway::pipeline::server_tools::config::ServerToolLoopConfig;
-#[cfg(feature = "server-tools")]
-use crate::gateway::pipeline::server_tools::declarations::{
+use crate::orchestrator::server_tools::declarations::{
     ServerToolDeclarationsHook, forwarded_tools,
 };
 #[cfg(feature = "server-tools")]
-use crate::gateway::pipeline::server_tools::fusion::FusionToolset;
+use crate::orchestrator::server_tools::loop_controller::ServerToolLoop;
 #[cfg(feature = "server-tools")]
-use crate::gateway::pipeline::server_tools::fusion::alias::FusionAliasConfig;
+use crate::orchestrator::server_tools::mcp_toolset::McpRouterToolset;
 #[cfg(feature = "server-tools")]
-use crate::gateway::pipeline::server_tools::loop_controller::ServerToolLoop;
+use crate::orchestrator::server_tools::nested::{NestedRunner, PipelineNestedRunner};
 #[cfg(feature = "server-tools")]
-use crate::gateway::pipeline::server_tools::mcp_toolset::McpRouterToolset;
+use crate::orchestrator::server_tools::toolset::{RouterToolset, ToolsetRegistry};
 #[cfg(feature = "server-tools")]
-use crate::gateway::pipeline::server_tools::nested::{NestedRunner, PipelineNestedRunner};
+use crate::orchestrator::server_tools::web_fetch::backend::WebFetchBackend;
 #[cfg(feature = "server-tools")]
-use crate::gateway::pipeline::server_tools::sub_agent::SubAgentToolset;
+use crate::orchestrator::server_tools::web_fetch::http::{HttpFetchBackend, HttpFetchEngine};
 #[cfg(feature = "server-tools")]
-use crate::gateway::pipeline::server_tools::toolset::{RouterToolset, ToolsetRegistry};
+use crate::orchestrator::server_tools::web_fetch::toolset::WebFetchToolset;
 #[cfg(feature = "server-tools")]
-use crate::gateway::pipeline::server_tools::web_fetch::backend::WebFetchBackend;
+use crate::orchestrator::server_tools::web_search::backend::WebSearchBackend;
 #[cfg(feature = "server-tools")]
-use crate::gateway::pipeline::server_tools::web_fetch::http::{HttpFetchBackend, HttpFetchEngine};
+use crate::orchestrator::server_tools::web_search::http::{HttpEngine, HttpSearchBackend};
 #[cfg(feature = "server-tools")]
-use crate::gateway::pipeline::server_tools::web_fetch::toolset::WebFetchToolset;
+use crate::orchestrator::server_tools::web_search::nested::NestedSearchBackend;
 #[cfg(feature = "server-tools")]
-use crate::gateway::pipeline::server_tools::web_search::backend::WebSearchBackend;
-#[cfg(feature = "server-tools")]
-use crate::gateway::pipeline::server_tools::web_search::http::{HttpEngine, HttpSearchBackend};
-#[cfg(feature = "server-tools")]
-use crate::gateway::pipeline::server_tools::web_search::nested::NestedSearchBackend;
-#[cfg(feature = "server-tools")]
-use crate::gateway::pipeline::server_tools::web_search::toolset::WebSearchToolset;
-use crate::gateway::providers::auth::AuthAppliers;
+use crate::orchestrator::server_tools::web_search::toolset::WebSearchToolset;
 use bitrouter_ai::types::OperationScope;
 
 use crate::gateway::observability::metrics::MetricsRenderer;
@@ -272,9 +264,6 @@ fn validate_host_configuration_inner(config: &Config, resolve_telemetry: bool) -
     anyhow::ensure!(
         cfg!(feature = "server-tools")
             || (tools.mcp_servers.is_empty()
-                && !tools.advisor
-                && !tools.subagent
-                && tools.fusion.is_none()
                 && tools.web_search.is_none()
                 && tools.web_fetch.is_none()),
         "selected server_tools require the server-tools feature"
@@ -509,12 +498,6 @@ async fn assemble_app(
     let request_checks = Arc::new(
         crate::request_checks::RequestCheckRuntime::activate_with_registrations(config, native)?,
     );
-    // Validate and construct ingress aliases before opening the database or
-    // performing any other startup work. Named routers and reserved
-    // `bitrouter/` addresses resolve before custom transforms.
-    #[cfg(feature = "server-tools")]
-    let fusion_alias = build_fusion_alias(config)?;
-
     // ---- database + migrations ----
     // `database.url` may name any backend sea-orm supports (sqlite /
     // postgres / mysql); `crate::db::connect` handles the per-backend
@@ -853,22 +836,24 @@ async fn assemble_app(
     #[cfg(not(feature = "mcp"))]
     let mcp_executor: Option<Arc<dyn crate::gateway::mcp::Executor>> = None;
 
-    // Nested-completion runner for the advisor / sub-agent / fusion server tools
-    // — built when any of them is configured. Their nested calls run on a
-    // dedicated, loop-less sub-completion pipeline (so a worker cannot recursively
-    // invoke another server tool), reusing the same routing table and upstream
-    // executor as the main pipeline. The metering recorder is attached so each
-    // nested completion is billed to the same caller as the parent request (no
-    // auth or policy hooks — a nested call is a sub-operation of an
-    // already-authorised request, and the parent principal rides the caller).
+    // Native web search uses a loop-less model step through the gateway.
+    // All other hosted tools execute directly under the orchestrator.
     #[cfg(feature = "server-tools")]
-    let server_tools_enabled = config.server_tools.fusion.is_some()
-        || config.server_tools.advisor
-        || config.server_tools.subagent
-        || config.server_tools.web_search.is_some()
-        || config.server_tools.web_fetch.is_some();
+    let server_tools_enabled =
+        config.server_tools.web_search.is_some() || config.server_tools.web_fetch.is_some();
     #[cfg(feature = "server-tools")]
-    let nested_runner: Option<Arc<dyn NestedRunner>> = if server_tools_enabled {
+    let needs_nested_runner = config
+        .server_tools
+        .web_search
+        .as_ref()
+        .is_some_and(|settings| {
+            settings
+                .backends
+                .iter()
+                .any(|backend| matches!(backend, WebSearchBackendConfig::Native { .. }))
+        });
+    #[cfg(feature = "server-tools")]
+    let nested_runner: Option<Arc<dyn NestedRunner>> = if needs_nested_runner {
         let mut sub = PipelineBuilder::new();
         sub.routing_table(routing_table.clone())
             .executor(executor.clone())
@@ -886,14 +871,12 @@ async fn assemble_app(
         None
     };
 
-    // Server-side tool loop — wired when `server_tools.mcp_servers` names a
-    // configured MCP server and/or a nested server tool (advisor / sub-agent /
-    // fusion) is enabled. Reuses the MCP executor/routing built above; here
-    // BitRouter is an MCP *client* that executes the model's tool calls inside
-    // the LLM loop (distinct from the `/mcp` gateway above).
+    // Register configured MCP and web tools with the orchestrator.
     #[cfg(feature = "server-tools")]
     let server_tool_loop =
         build_server_tool_loop(config, &mcp_routing, &mcp_executor, nested_runner);
+    #[cfg(feature = "server-tools")]
+    let orchestration_tools = server_tool_loop.clone();
 
     let policy_decision_recorder =
         crate::gateway::routing::decision_log::PolicyDecisionJsonlRecorder::from_env()
@@ -1085,11 +1068,7 @@ async fn assemble_app(
                     OperationScope::Both,
                 );
             }
-            // Server-tool declaration capture is pure
-            // observation: it parses any advisor / sub-agent / fusion
-            // declaration (or the one the fusion alias injected) off the prompt
-            // and stashes it, before auth, so the toolsets can read it
-            // regardless of credential state.
+            // Capture request-scoped web-tool declarations before authorization.
             #[cfg(feature = "server-tools")]
             if server_tools_enabled {
                 lm.pre_resolution_hook(ServerToolDeclarationsHook);
@@ -1169,18 +1148,10 @@ async fn assemble_app(
             }
             // Server-side tool loop (router-executed MCP tools), when configured.
             #[cfg(feature = "server-tools")]
-            if let Some(server_loop) = server_tool_loop {
+            if let Some(server_loop) = server_tool_loop.clone() {
                 lm.server_tool_loop(server_loop);
             }
         });
-    // The bitrouter/fusion model alias: an ingress prompt transform that
-    // rewrites the alias onto a real outer model and attaches the Fusion
-    // declaration. Wired only when `server_tools.fusion` resolves an alias.
-    #[cfg(feature = "server-tools")]
-    let app = match fusion_alias {
-        Some(transform) => app.prompt_transform(transform),
-        None => app,
-    };
     let app = match decision_runtime {
         Some(runtime) => app.decision_model(runtime),
         None => app,
@@ -1189,8 +1160,7 @@ async fn assemble_app(
     // rewrites genuine Claude Code traffic (identity system prompt + a bare
     // Claude model) onto the explicit `claude-code:<model>` route, sending it to
     // the subscription provider. Registered unconditionally — it reads the
-    // prompt and no-ops on everything else. Transform order is irrelevant here
-    // (it and the fusion alias touch unrelated requests).
+    // prompt and no-ops on everything else.
     let app = app.prompt_transform(
         Arc::new(crate::claude_code::ClaudeCodeRouter) as Arc<dyn PromptTransform>
     );
@@ -1259,6 +1229,26 @@ async fn assemble_app(
         Some(service) => app.with_tenancy(service.clone()),
         None => app,
     };
+    let app = if config.orchestrator.enabled {
+        let mut settings = config.orchestrator.clone();
+        if settings.state_dir.is_relative() {
+            settings.state_dir = config_path
+                .and_then(std::path::Path::parent)
+                .unwrap_or(std::path::Path::new("."))
+                .join(&settings.state_dir);
+        }
+        let runtime = crate::orchestrator::runtime::Runtime::new(
+            settings,
+            db.clone(),
+            tenancy.clone(),
+            config.server.skip_auth,
+        );
+        #[cfg(feature = "server-tools")]
+        let runtime = runtime.with_server_tools(orchestration_tools);
+        app.with_orchestrator(runtime)
+    } else {
+        app
+    };
     let continuation_registry = match &tenancy {
         Some(service) => service.continuation_registry().clone(),
         None => continuation_registry.context("Local continuation registry unavailable")?,
@@ -1289,16 +1279,6 @@ async fn assemble_app(
         otel_init_error,
         ignored_config,
     })
-}
-
-#[cfg(feature = "server-tools")]
-fn build_fusion_alias(config: &Config) -> Result<Option<Arc<dyn PromptTransform>>> {
-    let Some(settings) = config.server_tools.fusion.as_ref() else {
-        return Ok(None);
-    };
-    FusionAliasConfig::validate_settings(settings)?;
-    Ok(FusionAliasConfig::from_settings(settings)
-        .map(|alias| Arc::new(alias) as Arc<dyn PromptTransform>))
 }
 
 /// Merge the provider registry into `config`, then re-apply built-in defaults
@@ -1338,9 +1318,8 @@ pub(crate) async fn merge_registry_into(config: &mut Config) {
 ///
 /// Each named MCP server is attached as an [`McpRouterToolset`] using a `Direct`
 /// selector and the server's `tool_prefix` (default `"{name}__"`), so router
-/// tool names cannot collide with the caller's own tools. When `nested_runner`
-/// is provided, the enabled advisor / sub-agent / fusion toolsets are added over
-/// it (each advertised only when the request declares it).
+/// tool names cannot collide with the caller's own tools. The optional nested
+/// runner serves only the provider-native web-search backend.
 #[cfg(feature = "server-tools")]
 fn build_server_tool_loop(
     config: &Config,
@@ -1377,21 +1356,6 @@ fn build_server_tool_loop(
                 "server_tools.mcp_servers is set but no mcp_servers are configured; \
                  MCP server tools are disabled"
             );
-        }
-    }
-
-    // Nested server tools (advisor / sub-agent / fusion) over the shared runner.
-    // Each toolset advertises only when the request declares it, so it is safe
-    // to register every enabled one.
-    if let Some(runner) = &nested_runner {
-        if settings.advisor {
-            sets.push(Arc::new(AdvisorToolset::new(runner.clone())));
-        }
-        if settings.subagent {
-            sets.push(Arc::new(SubAgentToolset::new(runner.clone())));
-        }
-        if settings.fusion.is_some() {
-            sets.push(Arc::new(FusionToolset::new(runner.clone())));
         }
     }
 
@@ -1434,11 +1398,10 @@ fn build_server_tool_loop(
     if let Some(max) = settings.max_iterations {
         loop_config.max_iterations = max;
     }
-    Some(Arc::new(ServerToolLoop::new(
-        ToolsetRegistry::new(sets),
-        loop_config,
-        Arc::new(AllowAll),
-    )))
+    Some(Arc::new(
+        ServerToolLoop::new(ToolsetRegistry::new(sets), loop_config, Arc::new(AllowAll))
+            .with_orchestrator_config(config.orchestrator.clone()),
+    ))
 }
 
 /// Build the live `web_search` backends from `settings`, in the configured
@@ -2752,12 +2715,10 @@ mod otel_config_tests {
 mod server_tools_tests {
     use std::sync::Arc;
 
-    use crate::gateway::pipeline::server_tools::nested::{
-        NestedOutcome, NestedRequest, NestedRunner,
-    };
-    use crate::gateway::pipeline::server_tools::toolset::ToolContext;
+    use crate::orchestrator::server_tools::nested::{NestedOutcome, NestedRequest, NestedRunner};
+    use crate::orchestrator::server_tools::toolset::ToolContext;
 
-    use super::{Config, build_fusion_alias, build_server_tool_loop};
+    use super::{Config, build_server_tool_loop};
 
     struct NoopRunner;
     #[async_trait::async_trait]
@@ -2786,40 +2747,8 @@ mod server_tools_tests {
         let mut config = Config::default();
         config.server_tools.mcp_servers = vec!["docs".to_string()];
         // server_tools names a server but no MCP executor/routing was built,
-        // and Fusion is not enabled.
+        // and no web tool is enabled.
         assert!(build_server_tool_loop(&config, &None, &None, None).is_none());
-    }
-
-    #[test]
-    fn loop_built_for_a_nested_server_tool_even_without_mcp() {
-        // Any enabled nested server tool, plus a runner, builds the loop.
-        let mut fusion_cfg = Config::default();
-        fusion_cfg.server_tools.fusion = Some(Default::default());
-        let runner: Arc<dyn NestedRunner> = Arc::new(NoopRunner);
-        assert!(build_server_tool_loop(&fusion_cfg, &None, &None, Some(runner)).is_some());
-
-        let mut advisor_cfg = Config::default();
-        advisor_cfg.server_tools.advisor = true;
-        let runner2: Arc<dyn NestedRunner> = Arc::new(NoopRunner);
-        assert!(build_server_tool_loop(&advisor_cfg, &None, &None, Some(runner2)).is_some());
-    }
-
-    #[test]
-    fn assembly_rejects_a_fusion_alias_that_hijacks_reserved_routing() {
-        let mut config = Config::default();
-        config.server_tools.fusion = Some(crate::config::server_tools::fusion::FusionSettings {
-            alias: Some("bitrouter/auto".to_string()),
-            outer_model: Some("anthropic/claude-opus-4.8".to_string()),
-            ..Default::default()
-        });
-
-        let result = build_fusion_alias(&config);
-        let error = match result {
-            Ok(_) => panic!("reserved Fusion alias must fail app assembly"),
-            Err(error) => error,
-        };
-        assert!(error.to_string().contains("server_tools.fusion.alias"));
-        assert!(error.to_string().contains("bitrouter/auto"));
     }
 
     #[test]
@@ -2865,7 +2794,7 @@ mod server_tools_tests {
     #[test]
     fn web_fetch_http_backend_with_explicit_key_builds_loop_without_runner() {
         use crate::config::server_tools::web_fetch::{WebFetchBackendConfig, WebFetchSettings};
-        // A web_fetch-only config (no advisor/subagent/fusion/web_search) must
+        // A web_fetch-only config must
         // still build the server-tool loop, proving server_tools_enabled covers
         // web_fetch. An HTTP backend with an explicit key resolves without a
         // nested runner.

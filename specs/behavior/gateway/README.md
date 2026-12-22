@@ -28,7 +28,8 @@ server-executed `video_read` tool on positively video-capable interfaces declari
 tools/video support is insufficient. Source uploads remain the provider's Files
 API/account responsibility. Native metadata/read JSON/SSE items, ordering and
 authority-pinned stored continuation are preserved without a gateway media
-decoder or orchestration loop. Background and compaction remain unsupported.
+decoder or orchestration loop. Background and compaction remain unsupported
+in this hosted-video profile.
 Client-owned video uses the separate default-false `client_video` capability
 contract and caller-driven one-generation turns, including narrowly admitted
 managed client replay under existing encrypted-reasoning provenance.
@@ -367,10 +368,11 @@ existence of cached content; listing a skill does not authorize execution.
 Upstream connections use configured server credentials, not a downstream user's
 inference credential. Connection sharing does not confer tenant isolation.
 
-The gateway validates upstream skill names using the same
-[name cases](../../../apps/bitrouter/tests/fixtures/skill-names.json) as BRO. Local file discovery and
-thread selection belong to BRO. The gateway only needs upstream metadata
-to validate and namespace a skill listing.
+The gateway validates upstream skill names using its package-local
+[name cases](../../../apps/bitrouter/tests/fixtures/skill-names.json). MCP skill
+listing uses upstream metadata. Orchestrated agents may read local skill files
+only through an explicitly granted workspace; automatic skill selection is not
+part of the Responses orchestration profile.
 
 Schemas and bounded skills representations are in the [wire types](../../../apps/bitrouter/src/skills/wire.rs).
 The protocol is evolving; callers must use discovered capabilities, tolerate
@@ -390,7 +392,7 @@ model would need an appropriate pool identity and authorization design.
 A native harness uses its own explicit source grants and execution ownership.
 Gateway cache membership, upstream metadata and downloaded skill bytes do not
 confer native consent or workspace authority. Keep those boundaries with
-[harness resource loading](../bro/harness-resources.md).
+[harness resource loading](orchestration.md).
 
 ## Related behavior
 
@@ -407,6 +409,7 @@ Project ID: `gateway`
 The [streaming tool loop](../streaming-tool-loop/README.md) exercises native extraction between two Core processes. Comparing saved and active state after a rejected remote reload still needs coverage.
 
 Coverage: [terminal delivery and attachment recovery](../../../apps/bitrouter/src/gateway/pipeline/executor/executions/tests.rs),
+[Responses compaction and shipped-process replay](../../../apps/bitrouter/tests/orchestrator_process.rs),
 [explicit Chat prefix target admission and fallback](../../../apps/bitrouter/src/gateway/pipeline/tests_deepseek_prefix.rs),
 [native Chat prefix/control fidelity](../../../crates/bitrouter-ai/tests/deepseek_chat.rs),
 [MCP skill relay](../../../apps/bitrouter/src/tests/mcp_skills_gateway.rs),
@@ -416,3 +419,8 @@ Coverage: [terminal delivery and attachment recovery](../../../apps/bitrouter/sr
 [hosted credential storage and origins](../../../apps/bitrouter/src/cloud/account/manager.rs),
 [refresh durability](../../../apps/bitrouter/src/cloud/account/manager/transaction_tests.rs)
 and [zero-config hosted activation and telemetry confinement](../../../apps/bitrouter/src/cloud/mod.rs).
+
+## Stateful orchestration
+
+[Multi-agent Responses](orchestration.md) defines the server-owned execution profile and BRO retirement.
+[Context compaction](compaction.md) defines automatic, explicit-trigger and standalone operation, target/counting qualification and replay.

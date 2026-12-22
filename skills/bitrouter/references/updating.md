@@ -1,6 +1,6 @@
-# Updating BitRouter and BRO
+# Updating BitRouter
 
-Use `bitrouter update` for the service and `bro update` for the local harness. The managed shell installers write independent receipts for the two executables. On a joint release the BRO PowerShell installer installs both products with separate receipts. Use `-BroOnly` to install just BRO. Check `bitrouter --json build-info` or `bro --json build-info` for the product, version, target and source revision.
+Use `bitrouter update` for the service. Check `bitrouter --json build-info` for the product, version, target and source revision. BRO is retired; its old installation receipts and data are not converted by this update.
 
 Local builds without release or Cargo package metadata report an unknown source revision.
 
@@ -13,9 +13,9 @@ Before replacement, the updater verifies the installed binary digest, receipt pr
 
 Homebrew and npm installations delegate to the package manager. A Cargo installation without a release receipt delegates to Cargo. A manual archive installation requires a manual update. Reduced service profiles (`gateway` and custom builds) report a source-install command with the exact effective features. For a manual archive replacement, verify the archive checksum and the new executable’s build information. Use the matching gateway distribution. An existing shared installation requires an explicit migration before running the single-instance release.
 
-If your global npm prefix already has the standalone `bitrouter` package, run `npm uninstall -g bitrouter` before `npm install -g bitrouter-bro`. The current joint package owns both command shims.
+If an older `bitrouter-bro` npm package owns your command shims, uninstall that package before installing the standalone `bitrouter` package.
 
-After `bitrouter update` installs the replacement, run `bitrouter restart`. Restart closes admission and drains in-flight requests, including streams, before starting the new process. Use the owning service manager for a foreground gateway. Check `bitrouter status` to verify the running version. Start a new BRO invocation after `bro update`.
+After `bitrouter update` installs the replacement, run `bitrouter restart`. Restart closes admission and drains in-flight requests, including streams, before starting the new process. Use the owning service manager for a foreground gateway. Check `bitrouter status` to verify the running version.
 
 `bitrouter status` can show a cached release nudge for the full service profile. Set `BITROUTER_NO_UPDATE_CHECK=1` to disable it.
 

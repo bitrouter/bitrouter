@@ -74,6 +74,9 @@ impl CaptureIngress {
 #[async_trait]
 impl PreRequestHook for CaptureIngress {
     async fn check(&self, ctx: &mut PipelineContext) -> Result<HookDecision> {
+        if crate::gateway::pipeline::compaction::inspection(ctx) {
+            return Ok(HookDecision::Allow);
+        }
         if ctx.extension::<CapturedRequest>().is_some() {
             return self.revalidate_context(ctx).await;
         }

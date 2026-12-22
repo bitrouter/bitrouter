@@ -203,9 +203,6 @@ async fn unavailable_ingress_rejects_before_assembly_reload_or_preflight_effects
     if !cfg!(feature = "server-tools") {
         for selection in [
             "  mcp_servers: [fixture]\n",
-            "  advisor: true\n",
-            "  subagent: true\n",
-            "  fusion: {}\n",
             "  web_search: {}\n",
             "  web_fetch: {}\n",
         ] {

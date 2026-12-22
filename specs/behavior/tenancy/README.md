@@ -32,8 +32,8 @@ and literal policy name.
 External evaluators run against a verified configuration and submit facts
 through the tenant Eval exchange. Generic tenant, model-policy and local
 gateway evidence have separate scopes. Publishing a new source and activating
-its configuration require explicit authorization and compare-and-swap. BRO
-retains workspace context and agent state in its local home.
+its configuration require explicit authorization and compare-and-swap. The
+[Responses orchestrator](../gateway/orchestration.md) owns agent context and tool state.
 
 | Component | Responsibility |
 | --- | --- |
@@ -354,8 +354,8 @@ unchanged or temporarily increase writes. Admission uses a fresh volume free-spa
 probe plus outstanding physical write estimates; maintenance retains its own
 write custody and cannot manufacture free-space credit from a predicted ratio.
 
-BRO stores its local checkpoints independently of the gateway database. Its
-thread history and tool effects do not share the gateway's receipt storage or
+Orchestrator snapshots are stored independently of the gateway database. Their
+agent histories and tool intents do not share the gateway's receipt storage or
 physical write budget. Gateway receipt completion retains its own protected
 maintenance path.
 

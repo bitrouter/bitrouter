@@ -24,7 +24,6 @@ jobs:
       startsWith(github.event.pull_request.head.ref, 'release-plz/')) }}
     runs-on: ubuntu-24.04
     outputs:
-      bro: ${{ steps.paths.outputs.bro }}
       gateway: ${{ steps.paths.outputs.gateway }}
       shared: ${{ steps.paths.outputs.shared }}
       registry: ${{ steps.paths.outputs.registry }}
@@ -227,81 +226,6 @@ jobs:
         retention-days: 2
         overwrite: true
 
-  build-bro-companion:
-    name: build Linux BRO companion
-    needs: changes
-    if: needs.changes.outputs.gateway == 'true'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    env:
-      BITROUTER_BUILD_REVISION: ${{ github.sha }}
-    steps:
-    - uses: actions/checkout@v6
-    - uses: oven-sh/setup-bun@v2
-    - uses: actions-rust-lang/setup-rust-toolchain@v1
-      with:
-        toolchain: 1.99.1
-        cache-on-failure: false
-        cache-save-if: ${{ github.event_name != 'pull_request' }}
-        cache-key: ci-bro-v3
-    - name: Build the Linux BRO companion
-      run: bun .github/scripts/ci/archives.ts build bro-companion
-    - uses: actions/upload-artifact@v4
-      with:
-        name: tests-bro-companion-${{ github.sha }}
-        path: ci-companion/
-        if-no-files-found: error
-        compression-level: 0
-        retention-days: 2
-        overwrite: true
-  test-bro:
-    name: build and test BRO (${{ matrix.os }})
-    needs: changes
-    if: needs.changes.outputs.bro == 'true'
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 60
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-        - os: ubuntu-24.04
-        - os: macos-latest
-          filter: test(/^macos_shell_copy::/) | test(/^tools::shell::macos::tests::/)
-            | test(=tools::tests::dropped_shell_future_stops_unix_descendants) | test(=tools::tests::shell_grant_does_not_follow_a_running_commands_replaced_root)
-            | (binary(=native_boundaries) & (test(=approved_shell_can_work_only_in_its_grant_without_bro_credentials) | test(=timed_out_operator_check_retains_unknown_effect_and_fences_resume)))
-            | (binary(=acp_serve) & test(=manager_eof_reaps_adapter_descendant_during_unanswered_prompt))
-        - os: windows-latest
-          filter: test(/^tools::file_tests::/) | test(=runner_tests::published_tool_intent_keeps_the_open_directory_until_dispatch_finishes)
-            | (binary(=home_owner) & test(=linked_threads_directory_is_rejected_before_any_bro_writes))
-            | (binary(=native_boundaries) & (test(=approved_shell_can_work_only_in_its_grant_without_bro_credentials) | test(=write_and_edit_publish_nested_file_before_checkpoint_confirmation) | test(=approval_is_bound_to_directory_identity_across_processes)))
-            | (binary(=acp_serve) & test(=manager_eof_reaps_adapter_descendant_during_unanswered_prompt))
-            | (binary(=invocation) & test(=renamed_bro_cannot_claim_the_official_receipt))
-    env:
-      BITROUTER_BUILD_REVISION: ${{ github.sha }}
-    steps:
-    - uses: actions/checkout@v6
-    - uses: oven-sh/setup-bun@v2
-    - uses: actions-rust-lang/setup-rust-toolchain@v1
-      with:
-        toolchain: 1.99.1
-        cache-on-failure: false
-        cache-save-if: ${{ github.event_name != 'pull_request' }}
-        cache-key: ci-bro-v3
-    - name: Check BRO build and test dependency boundaries
-      if: runner.os == 'Linux'
-      run: bun .github/scripts/ci/dependencies.ts bro
-    - uses: taiki-e/install-action@v2
-      with:
-        tool: nextest@0.9.114
-    - name: Build the BRO test executables
-      run: bun .github/scripts/ci/archives.ts build bro
-    - name: Provision the Linux workspace sandbox
-      if: runner.os == 'Linux'
-      run: bash .github/scripts/ci-bro-sandbox.sh
-    - name: Run the BRO suite
-      env:
-        FILTER: ${{ matrix.filter }}
-      run: bun .github/scripts/ci/nextest.ts bro
   test-native-gateway:
     name: build and test gateway (${{ matrix.os }})
     needs: changes
@@ -315,7 +239,7 @@ jobs:
         - os: macos-latest
           filter: test(=tests::daemon::status_route_and_stop_roundtrip_over_the_control_socket) | test(=tests::daemon::concurrent_clients_are_all_served) | test(=tests::daemon::socket_file_has_owner_only_permissions)
             | test(=tests::host_lifecycle::sigterm_control_error_drains_inflight_inference_before_nonzero_exit) | binary(=mcp_config_pty) | test(/^tests::onboarding_pty::/)
-            | binary(=native_cli)
+            | binary(=native_cli) | (kind(bin) & test(/^local::/)) | binary(=orchestrator_process)
         - os: windows-latest
           filter: test(=tenancy::ownership::unsupported_claim_tests::native_recovery_connector_refuses_before_creating_non_unix_authority)
             | test(=providers::cli_install::tests::install_command_is_the_official_native_installer) | test(=paths::tests::replacing_private_file_overwrites_existing_destination_on_windows)
@@ -326,7 +250,7 @@ jobs:
             | test(=policy_source::files_tests::current_source_history_cas_and_exact_rollback)
             | test(=db::tests::relative_sqlite_urls_anchor_to_config_home_and_preserve_queries)
             | (binary(=invocation) & test(=gateway_help_and_status_use_the_service_identity))
-            | binary(=native_cli)
+            | binary(=native_cli) | (kind(bin) & test(/^local::/)) | binary(=orchestrator_process)
     env:
       BITROUTER_BUILD_REVISION: ${{ github.sha }}
     steps:
@@ -350,7 +274,7 @@ jobs:
 
   test-gateway:
     name: test gateway (ubuntu-24.04, full)
-    needs: [build-gateway, build-bro-companion]
+    needs: [build-gateway]
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     services:
@@ -380,7 +304,10 @@ jobs:
       with:
         product: service
         platform: ubuntu-24.04
-        bro-companion: 'true'
+    - name: Provision the local tool sandbox
+      id: sandbox
+      if: "!cancelled() && steps.archives.outcome == 'success'"
+      run: bash .github/scripts/ci-local-sandbox.sh
     - name: Run the all-feature gateway module tests
       run: bun .github/scripts/ci/nextest.ts modules
     - name: Run the all-feature gateway integration tests
@@ -396,13 +323,6 @@ jobs:
         BITROUTER_TEST_GATEWAY_BINARY: ${{ github.workspace }}/target/debug/bitrouter
         BITROUTER_TEST_BEHAVIOR_UPSTREAM: ${{ github.workspace }}/ci-artifacts/bitrouter-behavior-upstream
       run: bun .github/scripts/ci/behavior.ts deterministic
-    - name: Install the BRO process-test sandbox
-      id: sandbox
-      if: "!cancelled() && steps.archives.outcome == 'success'"
-      run: bash .github/scripts/ci-bro-sandbox.sh
-    - name: Run gateway routing through the BRO harness
-      if: "!cancelled() && steps.sandbox.outcome == 'success'"
-      run: bun .github/scripts/ci/nextest.ts routing
     - name: Verify gateway behavior against PostgreSQL
       if: "!cancelled() && steps.archives.outcome == 'success'"
       run: bun .github/scripts/ci/nextest.ts postgres
@@ -431,7 +351,7 @@ jobs:
     - uses: taiki-e/install-action@v2
       with:
         tool: nextest@0.9.114
-    - run: cargo nextest run --locked --workspace --exclude bitrouter --exclude bitrouter-bro --all-features --retries 0 --no-fail-fast --no-tests fail
+    - run: cargo nextest run --locked --workspace --exclude bitrouter --all-features --retries 0 --no-fail-fast --no-tests fail
   feature-isolation:
     name: public-library-boundaries
     runs-on: ubuntu-latest
@@ -546,10 +466,8 @@ jobs:
     - check-crates
     - build-gateway-features
     - build-gateway
-    - build-bro-companion
-    - test-gateway
     - test-native-gateway
-    - test-bro
+    - test-gateway
     - test-libraries
     - feature-isolation
     - sdk-public-api

@@ -148,7 +148,7 @@ pub(crate) fn tool_stream_turn(
     ctx: &crate::gateway::pipeline::context::PipelineContext,
     target: &RoutingTarget,
 ) -> Option<profile::StreamTurn> {
-    ctx.extension::<crate::gateway::pipeline::server_tools::stream::ProviderToolTurn>()?;
+    ctx.extension::<crate::orchestrator::server_tools::stream::ProviderToolTurn>()?;
     Some(profile::StreamTurn::new(
         ctx.extension::<profile::Profile>()?.as_ref().clone(),
         target.clone(),

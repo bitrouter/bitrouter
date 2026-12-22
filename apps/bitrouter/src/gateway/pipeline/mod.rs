@@ -54,13 +54,12 @@ mod private_payload;
 mod provider_technical;
 pub mod request_checks;
 pub mod routing;
-#[cfg(feature = "server-tools")]
-pub mod server_tools;
 pub mod settlement;
 pub mod stream;
 mod tasks;
 pub mod timing;
 pub mod types;
 
+pub(crate) mod compaction;
 #[cfg(test)]
 mod tests;

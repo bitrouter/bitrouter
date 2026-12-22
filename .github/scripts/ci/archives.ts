@@ -44,21 +44,7 @@ async function build() {
     mac = env("RUNNER_OS") === "macOS";
   process.env.CARGO_TARGET_DIR = "target";
   let pkg: string, targets: string[], archive: string[];
-  if (suite === "bro-companion") {
-    run("cargo", [
-      "build",
-      "-p",
-      "bitrouter-bro",
-      "--locked",
-      "--all-features",
-      "--bin",
-      "bro",
-    ]);
-    mkdirSync("ci-companion", { recursive: true });
-    copyFileSync("target/debug/bro", "ci-companion/bro");
-    await record("ci-companion", ["bro"]);
-    return;
-  } else if (suite === "service") {
+  if (suite === "service") {
     pkg = "bitrouter";
     targets = mac
       ? ["--example", "onboarding_fixture"]
@@ -69,25 +55,11 @@ async function build() {
       "--profile",
       "ci-service",
       ...(mac
-        ? ["--lib", "--test", "mcp_config_pty", "--test", "native_cli"]
+        ? ["--lib", "--bin", "bitrouter", "--test", "orchestrator_process", "--test", "mcp_config_pty", "--test", "native_cli"]
         : windows
-          ? ["--lib", "--test", "invocation", "--test", "native_cli"]
+          ? ["--lib", "--bin", "bitrouter", "--test", "orchestrator_process", "--test", "invocation", "--test", "native_cli"]
           : []),
     ];
-  } else if (suite === "bro") {
-    pkg = "bitrouter-bro";
-    targets = ["--example", "bro_acp_fixture"];
-    archive = ["--profile", "ci-bro"];
-    if (windows || mac)
-      archive.push(
-        "--bin",
-        "bro",
-        "--test",
-        "native_boundaries",
-        "--test",
-        "acp_serve",
-      );
-    if (windows) archive.push("--test", "home_owner", "--test", "invocation");
   } else throw new Error("Unknown test suite " + suite);
   const flags = ["-p", pkg, "--locked", "--all-features"];
   if (targets.length) run("cargo", ["build", ...flags, ...targets]);
@@ -114,13 +86,6 @@ async function prepare() {
   const files = [suite + ".tar.zst"];
   if (suite === "service") files.push("bitrouter-behavior-upstream");
   await verify("ci-artifacts", files);
-  if (env("BRO_COMPANION") === "true") {
-    await verify("ci-companion", ["bro"]);
-    const binary = join(workspace, "ci-companion", "bro");
-    chmodSync(binary, 0o755);
-    verifyBinary(binary, "bitrouter-bro");
-    appendFileSync(env("GITHUB_ENV"), "BITROUTER_TEST_BRO=" + binary + "\n");
-  }
   // Test consumers may compile small fixtures with rustc but must use prebuilt Cargo artifacts.
   const blocker = join(env("RUNNER_TEMP"), "ci-no-build");
   mkdirSync(blocker, { recursive: true });

@@ -814,6 +814,42 @@ impl Service {
             .map(|identity| identity.caller)
     }
 
+    pub(crate) async fn orchestrator_owner(
+        &self,
+        headers: &::http::HeaderMap,
+    ) -> Result<String, Failure> {
+        let token = http::bearer(headers)?;
+        let identity = self.authenticate_live(token).await?;
+        self.authority
+            .read()
+            .map_err(Failure::from)?
+            .check(&identity.lease, |view| {
+                let facts = view.facts();
+                let principal = facts.principal(&identity.caller, Utc::now())?;
+                Ok(match &identity.caller {
+                    model::Caller::Installation(id) => serde_json::json!([
+                        facts.installation,
+                        principal,
+                        format!("installation:{id}"),
+                        ""
+                    ])
+                    .to_string(),
+                    model::Caller::Credential(id) => {
+                        let credential =
+                            facts.credentials.get(id).ok_or(ErrorCode::Unauthorized)?;
+                        let access =
+                            facts.effective(&identity.caller, &credential.tenant, Utc::now())?;
+                        if !access.permits(Permission::ExecutionSubmit) {
+                            return Err(ErrorCode::Forbidden);
+                        }
+                        serde_json::json!([facts.installation, principal, id, credential.revision])
+                            .to_string()
+                    }
+                })
+            })
+            .map_err(Failure::from)
+    }
+
     async fn authenticate_live(
         &self,
         token: &str,

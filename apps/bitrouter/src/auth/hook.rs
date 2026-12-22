@@ -71,6 +71,26 @@ enum Authentication {
 }
 
 impl AuthHook {
+    /// Authenticate stateful response reads with the same credential rules as inference.
+    pub(crate) async fn response_caller(
+        &self,
+        headers: &HeaderMap,
+        skip_auth: bool,
+    ) -> Result<CallerContext> {
+        let initial = if skip_auth {
+            CallerContext::local()
+        } else {
+            CallerContext::anonymous()
+        };
+        match self.authenticate(headers, &initial).await? {
+            Authentication::Local => Ok(initial),
+            Authentication::Authenticated { caller, .. } => Ok(caller),
+            Authentication::Denied(message) => {
+                Err(crate::gateway::error::BitrouterError::Unauthorized(message))
+            }
+        }
+    }
+
     /// Build an `AuthHook` over a database connection. The database must
     /// already carry this module's tables (`crate::db::run_migrations`).
     pub fn new(db: DatabaseConnection) -> Self {

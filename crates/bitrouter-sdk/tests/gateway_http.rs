@@ -22,6 +22,33 @@ type TestResult<T = ()> = Result<T, Box<dyn StdError + Send + Sync>>;
 #[path = "gateway_http/relay.rs"]
 mod relay;
 
+#[tokio::test]
+async fn standalone_compaction_retains_the_whole_window_and_validates_usage() -> TestResult {
+    use bitrouter_ai::protocol::responses::ResponsesCompactRequest;
+    let body = json!({"id":"cmp-example","object":"response.compaction","created_at":1,
+        "output":[{"id":"input-msg","type":"message","role":"user","status":"completed","content":[{"type":"input_text","text":"constraint"}]},{"id":"memory","type":"compaction","encrypted_content":"opaque"}],
+        "usage":{"input_tokens":4,"output_tokens":2,"total_tokens":6,"input_tokens_details":{"cached_tokens":0,"cache_write_tokens":0},"output_tokens_details":{"reasoning_tokens":0}}});
+    let mut invalid = body.clone();
+    invalid["usage"]["total_tokens"] = json!(99);
+    let server = serve(vec![Reply::json(body.clone()), Reply::json(invalid)]).await?;
+    let client = GatewayClient::new(&server.url, Some("client-key"))?;
+    let request: ResponsesCompactRequest = serde_json::from_value(
+        json!({"model":"fixture","input":[{"role":"user","content":"constraint"}]}),
+    )?;
+    let response = client.compact_responses(&request).await?;
+    assert_eq!(serde_json::to_value(response)?, body);
+    assert!(matches!(
+        client.compact_responses(&request).await,
+        Err(Error::Response(_))
+    ));
+    let records = server.records.lock().await;
+    assert_eq!(records.len(), 2);
+    assert_eq!(records[0].path, "/v1/responses/compact");
+    assert_eq!(records[0].credential.as_deref(), Some("Bearer client-key"));
+    assert!(records[0].multi_agent_beta.is_none());
+    Ok(())
+}
+
 struct Reply {
     status: u16,
     headers: Vec<(&'static str, String)>,
@@ -48,6 +75,7 @@ struct Recorded {
     target: String,
     method: String,
     credential: Option<String>,
+    multi_agent_beta: Option<String>,
     body: Vec<u8>,
 }
 struct Server {
@@ -81,6 +109,11 @@ async fn serve(replies: Vec<Reply>) -> TestResult<Server> {
                         .headers
                         .get("authorization")
                         .and_then(|v| v.to_str().ok())
+                        .map(str::to_owned),
+                    multi_agent_beta: parts
+                        .headers
+                        .get("openai-beta")
+                        .and_then(|value| value.to_str().ok())
                         .map(str::to_owned),
                     body: body.to_vec(),
                 });
@@ -129,6 +162,35 @@ fn responses_request(stream: bool) -> TestResult<ResponsesRequest> {
     Ok(serde_json::from_value(
         json!({"model":"route", "stream":stream, "input":"hello"}),
     )?)
+}
+
+#[tokio::test]
+async fn multi_agent_beta_covers_creation_stored_continuation_and_opaque_replay() -> TestResult {
+    let response = json!({"id":"resp_fixture","object":"response","model":"route","status":"completed",
+        "output":[{"type":"message","role":"assistant","content":[{"type":"output_text","text":"done"}]}]});
+    let server = serve((0..4).map(|_| Reply::json(response.clone())).collect()).await?;
+    let client = GatewayClient::new(&server.url, None)?;
+    for body in [
+        json!({"model":"route","input":"hello","multi_agent":{"enabled":true}}),
+        json!({"model":"route","input":[],"previous_response_id":"resp_br_fixture"}),
+        json!({"model":"route","store":false,"input":[{"type":"agent_message","content":[{"type":"encrypted_content","encrypted_content":"enc_br_fixture"}]}]}),
+        json!({"model":"route","input":"ordinary native request"}),
+    ] {
+        let request: ResponsesRequest = serde_json::from_value(body)?;
+        client.responses(&request).await?;
+    }
+    let records = server.records.lock().await;
+    for (index, record) in records.iter().enumerate() {
+        assert_eq!(
+            record.multi_agent_beta.as_deref(),
+            if index < 3 {
+                Some("responses_multi_agent=v1")
+            } else {
+                None
+            }
+        );
+    }
+    Ok(())
 }
 
 #[tokio::test]

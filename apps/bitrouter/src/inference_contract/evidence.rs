@@ -17,6 +17,9 @@ pub struct NativeRouteConstraints {
     /// Opt-in counting contract for this exact provider/model.
     #[serde(default)]
     pub input_token_counting: Option<InputTokenCounting>,
+    /// A qualified native compaction implementation, independent of counting.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub compaction_backend: Option<crate::config::model::CompactionBackend>,
     /// No source means that the routing table supplied no authoritative facts.
     pub source: Option<String>,
 }

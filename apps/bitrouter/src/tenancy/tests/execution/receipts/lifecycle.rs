@@ -29,6 +29,7 @@ async fn handler(
             ApiProtocol::ChatCompletions,
             input,
             ingress,
+            None,
         )
         .await
     })

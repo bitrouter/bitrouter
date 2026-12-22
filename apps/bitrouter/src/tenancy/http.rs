@@ -123,6 +123,10 @@ async fn dispatch_request(service: Service, request: Request, next: Next) -> Res
         "/v1/decisions" => bitrouter_ai::types::ApiProtocol::Decisions,
         _ => return Failure::from(ErrorCode::Forbidden).into_response(),
     };
+    let orchestrated = request
+        .extensions()
+        .get::<crate::orchestrator::ModelStep>()
+        .cloned();
     let (parts, body) = request.into_parts();
     if one_header(&parts.headers, "origin").is_err()
         || one_header(&parts.headers, "host").is_err()
@@ -173,6 +177,7 @@ async fn dispatch_request(service: Service, request: Request, next: Next) -> Res
         inbound,
         input,
         ingress,
+        orchestrated,
     )
     .await
 }

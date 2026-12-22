@@ -16,7 +16,6 @@ changelog_include = [           # Include workspace changes in the bitrouter cha
     "bitrouter-ai",
     "bitrouter-registry",
     "bitrouter-sdk",
-    "bitrouter-bro",
     "bitrouter-update",
 ]
 git_tag_name = "v{{ version }}"     # Customize the git tag name (e.g. v1.0.0 instead of bitrouter-v1.0.0)
