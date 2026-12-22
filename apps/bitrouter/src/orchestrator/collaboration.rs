@@ -54,7 +54,7 @@ pub(super) fn tools_for(run: &Run) -> Vec<Value> {
 pub(super) fn instructions(run: &Run) -> String {
     let selection = if let Some(team) = &run.team {
         format!(
-            "Select a configured member with spawn_agent.agent from: {}. The host owns each member's model.",
+            "Select a configured member with spawn_agent.agent from: {}. The host owns each member's model and harness.",
             team.members.join(", ")
         )
     } else {

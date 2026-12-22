@@ -2,7 +2,8 @@
 
 BitRouter owns logical agents, mailboxes and scheduling inside the gateway.
 Clients use `POST /v1/responses` over HTTP JSON or SSE. Each agent runs through
-Native inference and can survive several Responses.
+Native inference or an explicitly configured experimental local ACP harness.
+An agent can survive several Responses. Each ACP process belongs to one Response.
 
 ## Create and continue
 
@@ -40,6 +41,7 @@ attributed public history. Orphaned calls/results fail with `invalid_history`.
 | --- | --- | --- |
 | Omitted `store` or `true`, after orchestration is selected | `previous_response_id` and incremental input | Server Run, consumed task budgets and pending intents |
 | Native `store: false` | Complete public history followed by new input | Current request's grants and budgets. No retained Run |
+| Any team containing ACP | Stored continuation only | Team/configuration binding plus the server Run |
 
 Stored continuation repeats the Root `model` and beta header.
 
@@ -130,7 +132,7 @@ retention follow their respective systems' policies.
 `model` selects Root's actual model. `bitrouter.team` selects a server-defined
 team. This extension is consumed by BitRouter and removed from upstream Native
 requests. Without a team, Native children inherit Root's model. Named teams
-assign member models in server configuration.
+assign member models and harnesses in server configuration.
 
 ```yaml
 orchestrator:
@@ -177,12 +179,120 @@ A model cannot override models, commands, environments, credentials or harnesses
 
 Stored continuation inherits the selected team and verifies its configuration
 fingerprint and current caller grant before dispatch. A different team, changed
-member configuration or revoked grant stops continuation. Restart to
+member/harness configuration or revoked grant stops continuation. Restart to
 apply configuration changes. Reconcile existing work before starting a fresh
 Run under a changed team. Native public-history requests are new Runs and must
 select their team again under current grants.
 History identifying a configured member fails with `invalid_history` when
 `bitrouter.team` is missing.
+
+## Experimental local ACP
+
+ACP is off by default. The operator must install the reviewed
+`@agentclientprotocol/codex-acp` version `2.17.0` with ACP v2 and separately
+authorize local execution and unmetered inference. Other adapter identities
+and versions are rejected by this experimental profile.
+These paths and model names are placeholders to replace with verified values.
+
+```yaml
+server:
+  listen: 127.0.0.1:4356
+  skip_auth: true
+orchestrator:
+  state_dir: /absolute/private/bitrouter-state
+  experimental:
+    acp: true
+  harnesses:
+    codex:
+      type: acp
+      command: /absolute/bin/codex-acp
+      args: []
+      env: {}
+      workspace: /absolute/project
+      models:
+        provider/review-model: adapter-review-model-id
+      allow_unmetered_inference: true
+  agents:
+    lead:
+      harness: native
+    reviewer:
+      harness: codex
+      model: provider/review-model
+  teams:
+    engineering:
+      root: lead
+      members: [reviewer]
+      local: true
+      api_key_ids: []
+```
+
+`native` is built in and cannot be replaced. Harness commands and workspaces
+must be absolute. Keep `state_dir` outside all granted workspaces. An
+unauthenticated deployment with local execution must bind to loopback. ACP is
+local stdio on the BitRouter host, with that process's operating-system
+privileges. Local stdio provides no process isolation. Adapter credentials and
+files are separate
+from the Native local-tool grant below. The child receives a small platform
+PATH/home/temp environment plus operator-supplied `env`. Home may expose the
+operator's existing Codex credentials. Adapter stderr is discarded by BitRouter.
+The adapter and provider apply their own retention policies.
+
+Every configured ACP member is probed before any team model prompt. The driver
+requires its supported Codex identity, ACP v2, advertised ephemeral sessions,
+model options and MCP stdio. It previews the mapped model, requests that exact
+adapter model when creating the session, and checks the returned selection.
+Root can also use ACP, but its requested `model` must have an exact entry in
+that harness's `models` mapping. Unsupported capability or model selection
+fails and the driver stops setup.
+The adapter must also initialize its response-local MCP relay bound to its
+execution grant and receive `tools/list` successfully before any team model prompt.
+
+A team containing ACP requires stored mode even if no ACP member is ultimately
+scheduled. Omitted `store` becomes true. Explicit false fails before process
+creation. Each logical ACP instance has its own temporary session, reused only
+within the current Response. Sessions close and managed processes are stopped
+and reaped at response end. A later Response keeps the logical agent and its
+authorized history, then opens a new ephemeral session. Recovery uses the
+authorized history and logical state.
+
+The private response-local MCP bridge exposes the six collaboration actions
+and binds identity in the host. Model-supplied caller/agent overrides are
+rejected. The driver disables Codex's own multi-agent feature and rejects
+announced native delegation. Native agents remain the path for application
+`function_call` handoffs and configured BitRouter toolsets. The ACP bridge
+exports its six collaboration actions. While an ACP agent waits for
+mail, it releases its model slot so a Native child can run.
+
+`allow_unmetered_inference` explicitly permits unmetered adapter inference.
+ACP prompts count toward BitRouter's model-dispatch budget. The adapter's
+internal model calls, routing, tokens and spend cannot be verified. A response
+that uses ACP inference has unknown aggregate usage (`usage: null`). Enforcing
+gateway inference requires Native execution. Tenant inference routes, request
+access programs
+and API keys with bound policy, spend or rate limits are rejected for ACP.
+Use Native execution when those guarantees are required.
+Teams containing ACP accept only an omitted, null or `auto` `tool_choice`.
+Other choices fail before process creation, including choices inherited by a
+continuation.
+
+The shared `max_tool_calls` gate applies before dispatch to host collaboration.
+Codex-owned native tools are reported by the adapter. BitRouter counts those
+reports against the same budget and can stop on excess, but this is a reactive
+limit after a tool may have run. Sanitized `mcp_call` progress exposes identity,
+name and status without private arguments/results. These records describe
+observed work. Permission checks for adapter-owned tools remain with Codex.
+
+Completion requires more than prompt acknowledgement. It requires
+settled foreground work, no announced background or unresolved tool work, and
+confirmed session cleanup. Pending permission/elicitation, unmanaged delegation,
+blocked or unknown state, cancellation, transport loss and uncertain cleanup
+stop the response. An ACP wait that requires client tool results from a later
+Response also stops with `recovery_required`. Unsettled work announced during
+session closure fails with `recovery_required`. An unconfirmed handoff returns `failed` with
+`recovery_required`. Reconcile the operation before starting a new session or
+attempting effects again. Remote ACP, Sandbox, cross-response live sessions and
+WebSocket remain unsupported. The private MCP relay entry is service IPC.
+Public callers use the Responses API.
 
 ## Native tool execution
 
@@ -246,8 +356,9 @@ result. A timeout or lost reply may hide a completed effect.
 | --- | --- | --- |
 | Invalid or ambiguous public history | 400 `invalid_history` | Repair complete history. Do not fall back to plain inference |
 | Old `enc_br_` whole-Run checkpoint | 400 `legacy_checkpoint_unsupported` | Upgrade the client and submit supported public history |
-| Stored parent with `store:false` | 400 `unsupported_value`, `param: store` | Use storage or start a Native Run from full history |
+| ACP team with `store:false`, or stored parent with `store:false` | 400 `unsupported_value`, `param: store` | Use storage or start a Native Run from full history |
 | Unknown/unauthorized team or changed binding | 400 `unsupported_value` | Check current deployment grants/configuration |
+| Unsupported ACP model/capability/authority | JSON 400 `unsupported_harness_capability`. SSE failure terminal after headers | Choose an authorized compatible harness |
 | Unknown effect or incomplete handoff | Response `failed`, `recovery_required` | Reconcile external state before new work |
 
 Disable automatic retries for agent-producing requests. A new POST may create
@@ -275,12 +386,13 @@ preserved. Older clients must retain
 the full public input/output sequence. If that sequence is unavailable, start a
 new task. The old ciphertext cannot supply it. Existing stored Runs retain their
 stored continuation path subject to current grants and recovery checks. New
-team configuration keys require this implementation. Older readers
+team/harness configuration keys require this implementation. Older readers
 reject them. Remove those keys before downgrading and keep each binary with
 its matching configuration and state. Do not replay new public-history output
 through an older checkpoint-only client.
 
 BRO's CLI, legacy advisor/subagent/Fusion settings and automatic skill workflow
-remain retired. Removed settings fail even when false or null.
+remain retired. Removed settings fail even when false or null. The experimental
+server-owned ACP path uses its own configuration under `orchestrator`.
 Existing `~/.bro` data is untouched and is not imported or
 replayed. Use its matching release to inspect old state and unresolved effects.
