@@ -132,6 +132,65 @@ fn responses_request(stream: bool) -> TestResult<ResponsesRequest> {
 }
 
 #[tokio::test]
+async fn counts_response_input_without_generation_and_validates_the_reply() -> TestResult {
+    use bitrouter_ai::protocol::responses::input_tokens::CountRequest;
+    let body = json!({"model":"provider/model", "input":[{"role":"user","content":"hello"}],
+        "instructions":"Be brief", "tools":null, "parallel_tool_calls":false});
+    let server = serve(vec![
+        Reply::json(json!({"object":"response.input_tokens","input_tokens":0})),
+        Reply::json(json!({"object":"response.input_tokens","input_tokens":-1})),
+        Reply::json(json!({"object":"response","input_tokens":1})),
+    ])
+    .await?;
+    let request: CountRequest = serde_json::from_value(body.clone())?;
+    let client = GatewayClient::new(&format!("{}/prefix/v1", server.url), Some("client-key"))?;
+    assert_eq!(
+        client
+            .count_response_input_tokens(&request)
+            .await?
+            .input_tokens,
+        0
+    );
+    assert!(client.count_response_input_tokens(&request).await.is_err());
+    assert!(client.count_response_input_tokens(&request).await.is_err());
+    let records = server.records.lock().await;
+    assert_eq!(records.len(), 3);
+    for record in records.iter() {
+        assert_eq!(record.path, "/prefix/v1/responses/input_tokens");
+        assert_eq!(record.credential.as_deref(), Some("Bearer client-key"));
+        assert_eq!(serde_json::from_slice::<Value>(&record.body)?, body);
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn counts_message_tokens_without_generation_and_validates_the_reply() -> TestResult {
+    use bitrouter_ai::protocol::messages::count_tokens::CountRequest;
+    let body = json!({"model":"provider/model","system":"brief","messages":[{"role":"user","content":"hello"}],"thinking":{"type":"adaptive"},"cache_control":{"type":"ephemeral"}});
+    let server = serve(vec![
+        Reply::json(json!({"input_tokens":0})),
+        Reply::json(json!({"input_tokens":-1})),
+        Reply::json(json!({"input_tokens":1.5})),
+        Reply::json(json!({"usage":{"input_tokens":1}})),
+    ])
+    .await?;
+    let client = GatewayClient::new(&format!("{}/prefix/v1", server.url), Some("client-key"))?;
+    let request: CountRequest = serde_json::from_value(body.clone())?;
+    assert_eq!(client.count_message_tokens(&request).await?.input_tokens, 0);
+    for _ in 0..3 {
+        assert!(client.count_message_tokens(&request).await.is_err());
+    }
+    let records = server.records.lock().await;
+    assert_eq!(records.len(), 4);
+    for record in records.iter() {
+        assert_eq!(record.path, "/prefix/v1/messages/count_tokens");
+        assert_eq!(record.credential.as_deref(), Some("Bearer client-key"));
+        assert_eq!(serde_json::from_slice::<Value>(&record.body)?, body);
+    }
+    Ok(())
+}
+
+#[tokio::test]
 async fn typed_responses_audio_sends_native_json_and_sse_without_rewriting() -> TestResult {
     use bitrouter_ai::protocol::responses::audio::{
         ResponsesAudioFormat, ResponsesInputAudio, ResponsesInputAudioKind,

@@ -9,6 +9,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Preserve optional immutable input-profile headers on both native count APIs,
+  including fixed Cloud Spare model targets. Validate requested pins and upstream
+  echoes without extending native SDK response JSON or adding local tokenizers.
+
+- Native Anthropic counting at `POST /v1/messages/count_tokens` and the Rust
+  SDK's `count_message_tokens`, for one fixed Messages target. Preserves native
+  blocks, credentials, version admission and beta headers while excluding
+  generation parameters, unsupported media/server tools and execution receipts.
+- Native Messages system arrays retain each block and cache TTL in generation
+  and counting. Counts refuse ambiguous provider URL paths, malformed tool
+  declarations and unsupported server-tool history before provider dispatch.
+
+- Native OpenAI input counting at `POST /v1/responses/input_tokens` and the
+  Rust SDK's `count_response_input_tokens`, for one explicit Responses target
+  with static credentials. Counts use native request preparation and current
+  authorization without generation, fallback estimates or execution receipts.
+
 - Responses through Core Executions now support owner-bound
   `previous_response_id` continuation, public response IDs and pinning to the
   producing upstream credential and model in JSON and SSE. Client-supplied full

@@ -983,9 +983,39 @@ impl OutboundAdapter for GenerateContentAdapter {
                 "persistent reasoning has no GenerateContent projection",
             ));
         }
-        if !prompt.system_provider_metadata.is_empty()
-            || prompt.params.parallel_tool_calls.is_some()
-        {
+        // Native text-block replay data adds no foreign system semantics.
+        // Cache controls and all other metadata retain the existing refusal.
+        let unsupported_system_metadata =
+            prompt
+                .system_provider_metadata
+                .iter()
+                .any(|(provider, value)| {
+                    provider != "anthropic"
+                        || value.as_object().is_none_or(|fields| {
+                            fields.iter().any(|(name, value)| {
+                                name != "systemBlocks"
+                                    || !value.as_array().is_some_and(|blocks| {
+                                        blocks.iter().all(|block| {
+                                            block.as_object().is_some_and(|fields| {
+                                                fields.iter().all(|(name, value)| {
+                                                    matches!(name.as_str(), "type" | "text")
+                                                        || (matches!(
+                                                            name.as_str(),
+                                                            "cache_control" | "citations"
+                                                        ) && value.is_null())
+                                                        || (name == "citations"
+                                                            && value
+                                                                .as_array()
+                                                                .is_some_and(Vec::is_empty))
+                                                })
+                                            }) && block["type"] == "text"
+                                                && block["text"].is_string()
+                                        })
+                                    })
+                            })
+                        })
+                });
+        if unsupported_system_metadata || prompt.params.parallel_tool_calls.is_some() {
             return Err(ModelError::invalid_request(
                 "unrepresentable native request metadata or parallel tool constraint",
             ));

@@ -20,9 +20,11 @@
     "@ai-sdk/anthropic": "4.0.107",
     "@ai-sdk/openai": "4.0.122",
     "@anthropic-ai/claude-code": "2.1.331",
+    "@anthropic-ai/sdk": "1.24.0",
     "@earendil-works/pi-coding-agent": "1.6.0",
     "@openai/codex": "0.172.0",
     "ai": "7.0.181",
+    "openai": "7.80.0",
     "vite": "8.0.0",
     "vitest": "5.1.1"
   }

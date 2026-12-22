@@ -36,6 +36,7 @@ use bitrouter_ai::decisions::DecisionResult;
 use bitrouter_ai::types::{ApiProtocol, GenerateResult, Prompt, StreamPart};
 
 pub(crate) mod executions;
+pub(crate) mod input_tokens;
 pub(super) mod receipt;
 mod response_body;
 mod stream_bridge;
@@ -1431,6 +1432,15 @@ fn apply_provider_headers(
     ctx: &PipelineContext,
     account_scope: bool,
 ) {
+    apply_provider_header_rules(request, target, ctx.headers(), account_scope);
+}
+
+fn apply_provider_header_rules(
+    request: &mut reqwest::Request,
+    target: &RoutingTarget,
+    headers: &http::HeaderMap,
+    account_scope: bool,
+) {
     for rule in &target.headers {
         let name = rule.name();
         if is_continuation_scope_header(name.as_str()) != account_scope {
@@ -1438,12 +1448,7 @@ fn apply_provider_headers(
         }
         request.headers_mut().remove(name);
         if rule.passthrough() {
-            let inbound = ctx
-                .headers()
-                .get_all(name)
-                .iter()
-                .cloned()
-                .collect::<Vec<_>>();
+            let inbound = headers.get_all(name).iter().cloned().collect::<Vec<_>>();
             if !inbound.is_empty() {
                 for value in inbound {
                     request.headers_mut().append(name.clone(), value);
@@ -1506,15 +1511,18 @@ fn forward_inbound_anthropic_beta(
     target: &RoutingTarget,
     ctx: &PipelineContext,
 ) {
+    forward_anthropic_beta_headers(request, target, ctx.headers());
+}
+
+fn forward_anthropic_beta_headers(
+    request: &mut reqwest::Request,
+    target: &RoutingTarget,
+    headers: &http::HeaderMap,
+) {
     if target.api_protocol != ApiProtocol::Messages {
         return;
     }
-    let inbound: Vec<_> = ctx
-        .headers()
-        .get_all("anthropic-beta")
-        .iter()
-        .cloned()
-        .collect();
+    let inbound: Vec<_> = headers.get_all("anthropic-beta").iter().cloned().collect();
     for value in inbound {
         request.headers_mut().append("anthropic-beta", value);
     }
