@@ -74,8 +74,7 @@ async fn turn(
 }
 
 #[tokio::test]
-async fn named_client_video_does_not_admit_hosted_history_files_or_stored_parent_ids() -> Result<()>
-{
+async fn named_client_video_does_not_admit_hosted_history_files_or_raw_parent_ids() -> Result<()> {
     let h = harness(false).await?;
     let mut cases = Vec::new();
     let mut hosted = flow::request(false, false);

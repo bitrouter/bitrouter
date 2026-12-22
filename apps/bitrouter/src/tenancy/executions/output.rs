@@ -34,6 +34,8 @@ pub(crate) struct OutputChannel {
     receipt_owner: Weak<ReceiptOwner>,
     execution: Weak<TenantExecution>,
     protocol: Protocol,
+    continuation: bool,
+    response_parent: Option<String>,
     conversion: Arc<std::sync::Mutex<Conversion>>,
     evidence_authority: std::sync::OnceLock<Arc<crate::tenancy::authority::live::Authority>>,
     capture_source: bool,
@@ -56,7 +58,7 @@ struct Progress {
 
 impl OutputChannel {
     pub(super) fn new(
-        protocol: Protocol,
+        (protocol, response_parent): (Protocol, Option<String>),
         capture_source: bool,
         (idle, progress_floor): (Duration, Option<Duration>),
         owner: Arc<Owner>,
@@ -82,6 +84,8 @@ impl OutputChannel {
                 receipt_owner: Arc::downgrade(receipt_owner),
                 execution: Arc::downgrade(execution),
                 protocol,
+                continuation: execution.named_http_continuation(),
+                response_parent,
                 idle,
                 progress_floor,
                 progress: std::sync::Mutex::new(Progress {

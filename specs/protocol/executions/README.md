@@ -185,7 +185,8 @@ For example, send the following body to `PUT /v1beta/executions/ex_781` with
   `top_logprobs`, `logit_bias`, `stream`, `stream_options`, `store`,
   `parallel_tool_calls`, `user`, `metadata`, `modalities`, `audio`,
   `prediction`, `verbosity`, `safety_identifier`, `prompt_cache_key` and
-  `prompt_cache_retention`. For Responses: `model`, `input`, `instructions`, `tools`, `tool_choice`,
+  `prompt_cache_retention`. For Responses: `model`, `input`, `previous_response_id`,
+  `instructions`, `tools`, `tool_choice`,
   `temperature`, `top_p`, `max_output_tokens`, `max_tool_calls`, `reasoning`,
   `text`, `top_logprobs`, `include`, `truncation`, `stream`, `stream_options`,
   `store`, `background`, `parallel_tool_calls`, `user`, `metadata`,
@@ -243,13 +244,35 @@ For example, send the following body to `PUT /v1beta/executions/ex_781` with
 - Client video uses that same reasoning provenance without another proof format.
   Each caller-submitted metadata/read result starts one new execution and one
   generation. Full ordered replay with proven ciphertext is not a stored
-  continuation: `previous_response_id`, conversation hydration, hosted tools and
-  provider-file admission remain excluded. Pending client video calls can occur
+  continuation. Conversation hydration, hosted tools and provider-file admission
+  remain excluded. Pending client video calls can occur
   in native `status: completed`; receipts classify them as `tool_calls` without
   rewriting native output status. Missing/unproven reasoning retains the
   preceding drop/refusal rules. `compatibility.responses.stateless` still
   forbids ciphertext, including proven content; ordinary HTTP `store: false`
   does not enable that separate dialect.
+- Responses also support `previous_response_id` for a provider-confirmed stored
+  response. This is distinct from client-supplied full history: Core retains
+  only the existing owner-bound continuation metadata, not a new transcript.
+  JSON and SSE response identifiers use the public `brc_` encoding of the
+  caller-addressed execution ID, rather than exposing the provider response ID.
+  A follow-up passes that public identifier and only its new input.
+  - The existing continuation authority checks installation, tenant, principal,
+    route, credential revision, effective authentication and producing model.
+    A raw provider ID, another owner's ID, an expired mapping or an unavailable
+    origin cannot authorize an upstream send. `store: false` creates no mapping.
+  - The currently authorized target list must still contain the original
+    Responses target. Core narrows it to that target, preserves its original
+    deployment ordinal for admission and receipts, and never falls back to a
+    different provider after a continuation failure.
+  - Successful mapping publication uses the existing required-finalization and
+    delivery acknowledgement path. Client cancellation, lost delivery and
+    unconfirmed work retain its existing compensation and recovery fences.
+  - Only response and parent identifiers are rewritten on the native wire;
+    source evidence and opted-in retained source frames keep their original
+    provider identities. Existing mappings remain readable without migration.
+    Older servers reject a continuation submission; full-history requests stay
+    compatible in both directions. Conversations API objects remain unsupported.
 - A Messages submission names `anthropic-version` `2023-06-01` or
   `2026-10-21` at most once. An absent header means `2023-06-01`. Another
   value, or more than one, fails before dispatch with `422 unsupported_input`.
@@ -775,6 +798,9 @@ Client video verification: [JSON/SSE client handoffs, receipts and proven replay
 and [public stored continuation](../../../apps/bitrouter/src/tenancy/tests/execution/http_continuation/client_video.rs)
 exercise explicit three-generation workflows, pending completed responses,
 unknown/foreign reasoning and refused hosted/provider objects.
+
+Stored continuation verification: [JSON/SSE origin binding through caller-addressed executions](../../../apps/bitrouter/src/tenancy/tests/execution/receipts/named/continuation.rs)
+and the [existing owner, delivery and recovery suites](../../../apps/bitrouter/src/tenancy/tests/execution/http_continuation.rs).
 
 Project ID: `executions`
 
