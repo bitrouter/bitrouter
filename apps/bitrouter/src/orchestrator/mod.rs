@@ -4,6 +4,7 @@
 pub mod server_tools;
 
 mod collaboration;
+mod compaction;
 pub(crate) mod http;
 mod local;
 mod messages;
@@ -16,8 +17,10 @@ mod store;
 mod streaming;
 
 /// A host-only dispatch marker. HTTP clients cannot construct request extensions.
-#[derive(Clone, Copy)]
-pub(crate) struct ModelStep;
+#[derive(Clone, Default)]
+pub(crate) struct ModelStep(
+    pub Option<std::sync::Arc<crate::gateway::pipeline::compaction::Dispatch>>,
+);
 
 /// Ownership includes the tenant installation and immutable credential revision;
 /// tools receive the authenticated principal/key rather than the serialized binding.

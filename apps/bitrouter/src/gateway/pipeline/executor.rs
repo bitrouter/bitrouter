@@ -35,6 +35,7 @@ use bitrouter_ai::decisions::DecisionRequest;
 use bitrouter_ai::decisions::DecisionResult;
 use bitrouter_ai::types::{ApiProtocol, GenerateResult, Prompt, StreamPart};
 
+mod compaction;
 pub(crate) mod executions;
 pub(super) mod receipt;
 mod response_body;
@@ -54,6 +55,7 @@ fn record_native_dispatch(
         attempts.dispatched(target.registry.is_some());
     }
 
+    compaction::sent(ctx)?;
     Ok(())
 }
 
@@ -108,6 +110,19 @@ pub trait Executor: Send + Sync {
         _ctx: &PipelineContext,
     ) -> Result<bitrouter_ai::conversion::conversion_report::ConversionReport> {
         self.preflight(target, prompt, stream)
+    }
+
+    /// Count and bind a context-managed request without generating a response.
+    async fn prepare_compaction(
+        &self,
+        _target: &RoutingTarget,
+        _prompt: &Prompt,
+        _stream: bool,
+        _ctx: &PipelineContext,
+    ) -> Result<super::compaction::Admission> {
+        Err(BitrouterError::bad_request(
+            "compaction_accounting_unavailable",
+        ))
     }
 
     /// Validate native Decisions support without authentication or I/O.
@@ -1051,7 +1066,31 @@ impl HttpExecutor {
                     output.request_encoding_failed();
                 }
             })
-            .map(|(body, _)| body)
+            .map(|(mut body, _)| {
+                if super::compaction::control(ctx).is_some()
+                    && target.api_protocol == ApiProtocol::Responses
+                    && body.get("max_output_tokens").is_none()
+                    && let Some(limit) = target.model_constraints.token_limits.max_output_tokens
+                {
+                    body["max_output_tokens"] = serde_json::json!(limit);
+                }
+                if target.api_protocol == ApiProtocol::Messages
+                    && let Some(control) = super::compaction::control(ctx)
+                    && target.model_constraints.compaction_backend.is_some()
+                {
+                    if let Some(limit) = prompt
+                        .params
+                        .max_tokens
+                        .map(u64::from)
+                        .or(target.model_constraints.token_limits.max_output_tokens)
+                    {
+                        body["max_tokens"] = limit.into();
+                    }
+                    control.native.render(&mut body)?;
+                }
+                Ok(body)
+            })
+            .and_then(|body| body)
     }
 
     fn render_execution_with_report(
@@ -1090,7 +1129,18 @@ impl HttpExecutor {
         &self,
         input: &RequestBuildInput<'_>,
     ) -> Result<tenancy::AuthenticatedRequest> {
-        self.build_authenticated_request_inner(input).await
+        let request = self.build_authenticated_request_inner(input).await?;
+        if let Some(control) = super::compaction::control(input.ctx) {
+            let expected = control.expected.as_ref().ok_or_else(|| {
+                BitrouterError::bad_request("compaction request has no dispatch admission")
+            })?;
+            if super::compaction::binding(&request)? != expected.body {
+                return Err(BitrouterError::bad_request(
+                    "compaction_prepared_request_changed",
+                ));
+            }
+        }
+        Ok(request)
     }
 
     async fn build_authenticated_request_inner(
@@ -1129,6 +1179,7 @@ impl HttpExecutor {
             ),
         };
         apply_provider_headers(&mut applied, input.target, input.ctx, false);
+        compaction::native_headers(applied.headers_mut(), input.target, input.ctx)?;
         if input.target.executions.is_some() {
             applied.headers_mut().insert(
                 http::header::ACCEPT,
@@ -1189,6 +1240,9 @@ impl HttpExecutor {
         rejected_authorization: Option<&reqwest::header::HeaderValue>,
         ctx: &PipelineContext,
     ) -> Result<bool> {
+        if super::compaction::control(ctx).is_some() {
+            return Ok(false);
+        }
         if let Some(execution) = tenancy::execution(ctx) {
             execution
                 .revalidate()
@@ -1255,7 +1309,10 @@ impl HttpExecutor {
         Option<crate::tenancy::receipts::journal::AttemptPermit>,
     )> {
         let managed = tenancy::has_execution(ctx);
-        let (client, _) = self.client_for(target, managed);
+        let (client, _) = self.client_for(
+            target,
+            managed || crate::gateway::pipeline::compaction::control(ctx).is_some(),
+        );
         let cancellation = tenancy::cancellation(ctx)?;
         let url = transport.endpoint_url(&target.model_target(), false);
         if managed {
@@ -1522,6 +1579,16 @@ fn forward_inbound_anthropic_beta(
 
 #[async_trait]
 impl Executor for HttpExecutor {
+    async fn prepare_compaction(
+        &self,
+        target: &RoutingTarget,
+        prompt: &Prompt,
+        stream: bool,
+        ctx: &PipelineContext,
+    ) -> Result<super::compaction::Admission> {
+        self.prepare_context_request(target, prompt, stream, ctx)
+            .await
+    }
     fn preflight_managed(
         &self,
         target: &RoutingTarget,
@@ -1583,7 +1650,10 @@ impl Executor for HttpExecutor {
         let trace_headers = ctx.take_outbound_trace_headers();
 
         let managed = tenancy::has_execution(ctx);
-        let (client, _) = self.client_for(target, managed);
+        let (client, _) = self.client_for(
+            target,
+            managed || crate::gateway::pipeline::compaction::control(ctx).is_some(),
+        );
         if managed {
             // The guarded client is in use; IP-literal hosts never reach its resolver.
             self.egress
@@ -1711,6 +1781,8 @@ impl Executor for HttpExecutor {
                 error_scrubber.scrub_error(error)
             })?;
 
+            compaction::reply(ctx, status.as_u16(), &text)?;
+
             if status.is_success() {
                 break (
                     text,
@@ -1725,6 +1797,7 @@ impl Executor for HttpExecutor {
             receipt::error_json_text(&mut tenant_attempt, &target.api_protocol, &text)?;
             if status == reqwest::StatusCode::UNAUTHORIZED
                 && !attempted_auth_refresh
+                && super::compaction::control(ctx).is_none()
                 && self
                     .refresh_auth_after_unauthorized(target, rejected_authorization.as_ref(), ctx)
                     .await

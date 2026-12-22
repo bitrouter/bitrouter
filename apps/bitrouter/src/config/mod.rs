@@ -1279,6 +1279,10 @@ pub struct ProviderModel {
     /// invoke it. API wire compatibility alone does not enable counting.
     #[serde(default)]
     pub input_token_counting: Option<crate::config::model::InputTokenCounting>,
+    /// Explicitly qualified native compaction. Requires Messages counting and
+    /// verified limits; absence retains the generic Responses backend.
+    #[serde(default)]
+    pub compaction_backend: Option<crate::config::model::CompactionBackend>,
     /// Positively verified qualitative effort levels for this exact route.
     /// Absence means unknown, not unsupported.
     #[serde(default)]
@@ -1815,6 +1819,7 @@ pub async fn discover_models(config: &mut Config) {
                         capabilities: Vec::new(),
                         token_limits: Default::default(),
                         input_token_counting: None,
+                        compaction_backend: None,
                         reasoning_effort: None,
                         compatibility: ModelCompatibility::default(),
                     })

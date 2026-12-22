@@ -2,6 +2,40 @@
 use super::*;
 use axum::routing::post;
 
+fn scripted_backend(backend: Router) -> Router {
+    backend.layer(axum::middleware::from_fn(
+        |request: Request, next: Next| async move {
+            let control = request
+                .extensions()
+                .get::<super::super::ModelStep>()
+                .and_then(|step| step.0.clone());
+            if let Some(control) = control {
+                if control.expected.is_none() {
+                    let bytes =
+                        match axum::body::to_bytes(request.into_body(), 16 * 1024 * 1024).await {
+                            Ok(bytes) => bytes,
+                            Err(_) => return StatusCode::BAD_REQUEST.into_response(),
+                        };
+                    let admission = serde_json::from_slice::<Value>(&bytes)
+                        .map_err(anyhow::Error::from)
+                        .and_then(|request| {
+                            super::super::compaction::tests::fixture_admission(&request)
+                        });
+                    if let Ok(admission) = admission {
+                        let _ = control.record(|evidence| evidence.admission = Some(admission));
+                    }
+                    return StatusCode::NO_CONTENT.into_response();
+                }
+                let _ = control.record(|evidence| {
+                    evidence.sent = true;
+                    evidence.terminal = true;
+                });
+            }
+            next.run(request).await
+        },
+    ))
+}
+
 fn fixture_response(items: Vec<Value>) -> Value {
     json!({"id":format!("resp_{}",uuid::Uuid::new_v4().simple()),"object":"response","model":"fixture/model","status":"completed",
         "output":items,"usage":{"input_tokens":2,"output_tokens":1}})
@@ -104,7 +138,10 @@ fn application(root: &std::path::Path, skip_auth: bool) -> Router {
         None,
         skip_auth,
     ));
-    router(runtime, Router::new().route("/v1/responses", post(model)))
+    router(
+        runtime,
+        scripted_backend(Router::new().route("/v1/responses", post(model))),
+    )
 }
 
 #[tokio::test]
@@ -147,7 +184,7 @@ async fn sse_text_delta_arrives_before_the_inner_gateway_finishes() -> Result<()
         None,
         true,
     ));
-    let response = router(runtime, backend)
+    let response = router(runtime, scripted_backend(backend))
         .oneshot(
             Request::builder()
                 .method(Method::POST)
@@ -278,7 +315,7 @@ async fn incomplete_model_output_survives_json_and_sse_without_executing_hosted_
         }));
         let mut input = request();
         input["stream"] = json!(streaming);
-        let response = router(runtime.clone(), backend)
+        let response = router(runtime.clone(), scripted_backend(backend))
             .oneshot(
                 Request::builder()
                     .method(Method::POST)
@@ -395,7 +432,7 @@ async fn concurrent_agent_streams_keep_reserved_indices_and_ids_at_fast_completi
         None,
         true,
     ));
-    let response = router(runtime, backend)
+    let response = router(runtime, scripted_backend(backend))
         .oneshot(
             Request::builder()
                 .method(Method::POST)
@@ -467,7 +504,10 @@ async fn native_requests_keep_the_inference_limit_before_orchestration_classific
         None,
         true,
     ));
-    let app = router(runtime, Router::new().route("/v1/responses", post(model)));
+    let app = router(
+        runtime,
+        scripted_backend(Router::new().route("/v1/responses", post(model))),
+    );
     let mut body = json!({"model":"fixture/model","input":"x".repeat(8192)});
     for stored in [false, true] {
         body["store"] = json!(stored);

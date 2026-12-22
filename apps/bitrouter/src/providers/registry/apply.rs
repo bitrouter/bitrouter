@@ -643,6 +643,7 @@ fn build_models(provider: &RegistryProvider) -> Vec<ProviderModel> {
             capabilities: m.capabilities.clone(),
             token_limits: Default::default(),
             input_token_counting: None,
+            compaction_backend: None,
             reasoning_effort: m.reasoning_effort.clone(),
             compatibility: m.compatibility.clone(),
         })
@@ -1195,6 +1196,7 @@ mod tests {
                 pricing_by_protocol: std::collections::HashMap::new(),
                 token_limits: Default::default(),
                 input_token_counting: None,
+                compaction_backend: None,
                 capabilities: Vec::new(),
                 reasoning_effort: None,
                 compatibility: Default::default(),

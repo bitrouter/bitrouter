@@ -1335,7 +1335,7 @@ async fn responses(
         headers,
         ApiProtocol::Responses,
         input,
-        step.is_some(),
+        step.map(|axum::Extension(step)| step),
     )
     .await
 }
@@ -1369,7 +1369,7 @@ async fn handle_input(
     inbound: ApiProtocol,
     input: Result<PipelineInput>,
 ) -> Response {
-    handle_input_with_mode(state, headers, inbound, input, false).await
+    handle_input_with_mode(state, headers, inbound, input, None).await
 }
 
 async fn handle_input_with_mode(
@@ -1377,7 +1377,7 @@ async fn handle_input_with_mode(
     mut headers: HeaderMap,
     inbound: ApiProtocol,
     input: Result<PipelineInput>,
-    orchestrated: bool,
+    orchestrated: Option<crate::orchestrator::ModelStep>,
 ) -> Response {
     if crate::tenancy::http::retired_execution_headers(&headers) {
         return BitrouterError::bad_request("retired execution directives are no longer accepted")
@@ -1454,7 +1454,7 @@ async fn execute_input(
     input: PipelineInput,
     request_id: String,
     client_request_id: bool,
-    orchestrated: bool,
+    orchestrated: Option<crate::orchestrator::ModelStep>,
 ) -> Response {
     let (input, original_model) = match input {
         PipelineInput::Generation(prompt) => {
@@ -1508,8 +1508,8 @@ async fn execute_input(
     req.request_id = request_id.clone();
     req.original_model = original_model;
     req.headers = headers;
-    if orchestrated {
-        req.extensions.insert(crate::orchestrator::ModelStep);
+    if let Some(step) = orchestrated {
+        req.extensions.insert(Arc::new(step));
     }
     // Carry the inbound wire protocol so route resolution can prefer a native,
     // same-protocol upstream — a faithful round-trip instead of a lossy
@@ -1536,7 +1536,7 @@ pub(crate) async fn handle_tenant(
     inbound: ApiProtocol,
     input: PipelineInput,
     ingress: impl Send,
-    orchestrated: bool,
+    orchestrated: Option<crate::orchestrator::ModelStep>,
 ) -> Response {
     let raw_model: &str = match &input {
         PipelineInput::Generation(prompt) => &prompt.model,
@@ -1570,8 +1570,8 @@ pub(crate) async fn handle_tenant(
     req.request_id = request_id.clone();
     req.original_model = raw_model.to_owned();
     req.headers = headers;
-    if orchestrated {
-        req.extensions.insert(crate::orchestrator::ModelStep);
+    if let Some(step) = orchestrated {
+        req.extensions.insert(Arc::new(step));
     }
     req.inbound_protocol = Some(inbound.clone());
     if let Err(error) = execution.attach(pipeline.clone(), &mut req) {

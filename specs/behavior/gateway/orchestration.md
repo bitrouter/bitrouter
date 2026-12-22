@@ -93,8 +93,10 @@ work shares task budgets and model slots. `parallel_tool_calls: false` limits
 a model step's tool admission; it does not disable independent agent work.
 
 WebSocket is not exposed by this revision and is a separate future session
-task. Background execution and Conversations remain unsupported. Compaction
-is deferred to [#1153](https://github.com/bitrouter/bitrouter/issues/1153).
+task. Background execution and Conversations remain unsupported.
+[Context compaction](compaction.md) defines the three entry points and the
+initial target/counting qualification boundary, including implicit Multi-agent
+automatic compaction. Unqualified routes fail before inference.
 Explicit unsupported requests fail before dispatch.
 
 SSE output is incremental while model work runs. Output-item/content-part

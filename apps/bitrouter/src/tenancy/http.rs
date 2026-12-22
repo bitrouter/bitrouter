@@ -126,7 +126,7 @@ async fn dispatch_request(service: Service, request: Request, next: Next) -> Res
     let orchestrated = request
         .extensions()
         .get::<crate::orchestrator::ModelStep>()
-        .is_some();
+        .cloned();
     let (parts, body) = request.into_parts();
     if one_header(&parts.headers, "origin").is_err()
         || one_header(&parts.headers, "host").is_err()

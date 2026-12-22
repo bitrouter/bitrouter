@@ -29,6 +29,8 @@ pub(super) struct Agent {
     pub request_id: Option<String>,
     #[serde(default)]
     pub server_tool_rounds: u32,
+    #[serde(default)]
+    pub memory: super::compaction::Memory,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -67,11 +69,33 @@ pub(super) struct Run {
     pub tool_intent: Option<Value>,
     #[serde(default)]
     pub tool_intents: BTreeMap<String, Value>,
+    #[serde(default)]
+    pub context: super::compaction::ContextState,
+    #[serde(default)]
+    pub cache_write_tokens: u64,
 }
 
 impl Run {
+    pub fn forced_compaction_committed(&self) -> bool {
+        self.context.enabled
+            && self.context.mode != super::compaction::Mode::Automatic
+            && self.context.phase == super::compaction::Phase::Completed
+            && self.response["status"] == "completed"
+            && self.context.children.values().any(|child| {
+                child.summary
+                    && child.phase == super::compaction::Phase::Accepted
+                    && self.response["id"].as_str() == Some(child.parent.as_str())
+                    && child.accepted_generation.is_some_and(|generation| {
+                        self.agents
+                            .get(&child.agent)
+                            .is_some_and(|agent| agent.memory.generation == generation)
+                    })
+            })
+    }
+
     pub fn uncertain(&self) -> bool {
-        self.tool_intent.is_some()
+        self.context.uncertain()
+            || self.tool_intent.is_some()
             || !self.tool_intents.is_empty()
             || !self.nested_intents.is_empty()
             || self
@@ -148,6 +172,7 @@ impl Run {
             followup: false,
             request_id: None,
             server_tool_rounds: 0,
+            memory: Default::default(),
         };
         request["input"] = json!([]);
         let mut run = Self {
@@ -172,6 +197,8 @@ impl Run {
             recovery_required: false,
             tool_intent: None,
             tool_intents: BTreeMap::new(),
+            context: Default::default(),
+            cache_write_tokens: 0,
         };
         run.begin_response(None);
         Ok(run)
@@ -182,7 +209,10 @@ impl Run {
         self.output_tokens = 0;
         self.cached_tokens = 0;
         self.reasoning_tokens = 0;
+        self.cache_write_tokens = 0;
         self.usage_known = true;
+        self.context.phase = super::compaction::Phase::Admitted;
+        self.context.children.clear();
         self.response = json!({
             "id":format!("resp_br_{}",uuid::Uuid::new_v4().simple()),
             "object":"response", "created_at":chrono::Utc::now().timestamp(),
@@ -263,11 +293,12 @@ impl Run {
     }
 
     pub fn finish(&mut self, status: &str) {
+        self.context.phase = super::compaction::Phase::Completed;
         self.response["status"] = json!(status);
         self.response["usage"] = json!({
             "input_tokens":self.input_tokens,"output_tokens":self.output_tokens,
             "total_tokens":self.input_tokens.saturating_add(self.output_tokens),
-            "input_tokens_details":{"cached_tokens":self.cached_tokens},
+            "input_tokens_details":{"cached_tokens":self.cached_tokens,"cache_write_tokens":self.cache_write_tokens},
             "output_tokens_details":{"reasoning_tokens":self.reasoning_tokens}
         });
         if !self.usage_known {

@@ -43,6 +43,8 @@ use {
     bitrouter_ai::routing::RouterRequestIdentity,
 };
 
+#[path = "tests_compaction.rs"]
+mod compaction;
 #[path = "tests_deepseek_prefix.rs"]
 mod deepseek_prefix;
 #[cfg(feature = "server-tools")]

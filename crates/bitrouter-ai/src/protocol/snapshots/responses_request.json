@@ -4,6 +4,15 @@
   "description": "Responses request body\n(<https://platform.openai.com/docs/api-reference/responses/create>).\n\nPublic so clients and extensions can derive an\nOpenAPI schema from the canonical wire shape without redeclaring it.\n\n`input` stays `serde_json::Value` on purpose — the Responses API accepts\neither a plain string or a heterogeneous item array (Codex multi-turn,\n#454-3), and the deeper walk happens in `parse_input` (private). Mirrors\nhow Anthropic's `system` / `content` are typed. Native audio parts have a\ntyped builder/contract in [`audio`] and are constrained in the input schema.",
   "type": "object",
   "properties": {
+    "context_management": {
+      "type": [
+        "array",
+        "null"
+      ],
+      "items": {
+        "$ref": "#/$defs/ResponsesContextManagement"
+      }
+    },
     "multi_agent": {
       "anyOf": [
         {
@@ -449,6 +458,32 @@
     }
   ],
   "$defs": {
+    "ResponsesContextManagement": {
+      "description": "The context-management policy understood by Responses create. An omitted\nthreshold uses the deployment's target-relative default.",
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "compact_threshold": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "uint64",
+              "minimum": 1
+            },
+            "type": {
+              "type": "string",
+              "const": "compaction"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type"
+          ]
+        }
+      ]
+    },
     "ResponsesMultiAgent": {
       "description": "OpenAI's Responses Multi-agent beta request controls.",
       "type": "object",

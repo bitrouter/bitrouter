@@ -36,6 +36,10 @@ pub(crate) fn router(runtime: Arc<Runtime>, backend: Router) -> Router {
     backend
         .clone()
         .route(
+            "/v1/responses/compact",
+            axum::routing::any(|| async { StatusCode::METHOD_NOT_ALLOWED }),
+        )
+        .route(
             "/v1/responses/{response_id}",
             axum::routing::any(|| async { StatusCode::NOT_FOUND }),
         )
@@ -50,7 +54,8 @@ pub(crate) fn router(runtime: Arc<Runtime>, backend: Router) -> Router {
 }
 
 fn failure(status: StatusCode, message: &str) -> Response {
-    (status, Json(json!({"error":{"type":"invalid_request_error","code":"orchestrator_error","message":message,"param":null}}))).into_response()
+    let code = super::compaction::error_code(message).unwrap_or("orchestrator_error");
+    (status, Json(json!({"error":{"type":"invalid_request_error","code":code,"message":message,"param":null}}))).into_response()
 }
 
 pub(super) fn multi_agent_beta(headers: &HeaderMap) -> bool {
@@ -85,11 +90,12 @@ pub(super) async fn owner(runtime: &Runtime, headers: &HeaderMap) -> Result<Stri
 async fn dispatch(State(transport): State<Transport>, request: Request, next: Next) -> Response {
     let path = request.uri().path();
     let create = path == "/v1/responses" && request.method() == Method::POST;
+    let compact = path == "/v1/responses/compact" && request.method() == Method::POST;
     let id = path
         .strip_prefix("/v1/responses/")
         .filter(|id| id.starts_with("resp_br_"))
         .map(str::to_owned);
-    if !create && id.is_none() {
+    if !create && !compact && id.is_none() {
         return next.run(request).await;
     }
     let runtime = &transport.runtime;
@@ -159,22 +165,71 @@ async fn dispatch(State(transport): State<Transport>, request: Request, next: Ne
             Ok(bytes) => bytes,
             Err(_) => return failure(StatusCode::PAYLOAD_TOO_LARGE, "request exceeds byte limit"),
         };
-    let document: Value = match serde_json::from_slice(&bytes) {
+    let mut document: Value = match serde_json::from_slice(&bytes) {
         Ok(document) => document,
         Err(_) => return failure(StatusCode::BAD_REQUEST, "invalid JSON"),
     };
+    if compact {
+        let driver = RouterModel {
+            runtime: runtime.clone(),
+            backend: transport.backend.clone(),
+            headers: parts.headers,
+        };
+        let runtime = runtime.clone();
+        return match tokio::spawn(async move {
+            runtime.compact_window(identity, document, &driver).await
+        })
+        .await
+        {
+            Ok(Ok(response)) => Json(response).into_response(),
+            Ok(Err(error)) => {
+                if let Some(failure) = error.downcast_ref::<super::compaction::WindowFailure>() {
+                    let status = if failure.uncertain {
+                        StatusCode::SERVICE_UNAVAILABLE
+                    } else {
+                        StatusCode::BAD_REQUEST
+                    };
+                    let code = if failure.uncertain {
+                        "recovery_required"
+                    } else {
+                        super::compaction::error_code(&failure.message)
+                            .unwrap_or("compaction_failed")
+                    };
+                    (status,Json(json!({"error":{"type":"compaction_error","code":code,"message":failure.message,"operation":failure.operation,"param":null}}))).into_response()
+                } else {
+                    failure(StatusCode::BAD_REQUEST, &error.to_string())
+                }
+            }
+            Err(_) => failure(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "compaction worker unavailable",
+            ),
+        };
+    }
+    if let Err(error) = super::compaction::policy(&document) {
+        return failure(StatusCode::BAD_REQUEST, &error.to_string());
+    }
     if document["store"] != true
         && document["multi_agent"]["enabled"] != true
         && !document["previous_response_id"]
             .as_str()
             .is_some_and(|id| id.starts_with("resp_br_"))
         && super::runtime::replay_checkpoint(&document).is_none()
+        && !super::compaction::selected(&document)
     {
+        if document.get("context_management").is_some() {
+            if let Some(object) = document.as_object_mut() {
+                object.remove("context_management");
+            }
+            return next
+                .run(Request::from_parts(parts, Body::from(document.to_string())))
+                .await;
+        }
         return next
             .run(Request::from_parts(parts, Body::from(bytes)))
             .await;
     }
-    if bytes.len() > runtime.config.max_state_bytes {
+    if !super::compaction::selected(&document) && bytes.len() > runtime.config.max_state_bytes {
         return failure(
             StatusCode::PAYLOAD_TOO_LARGE,
             "orchestration request exceeds byte limit",
@@ -237,6 +292,118 @@ pub(super) struct RouterModel {
 
 #[async_trait]
 impl Model for RouterModel {
+    async fn prepare(
+        &self,
+        request: Value,
+    ) -> Result<crate::gateway::pipeline::compaction::Admission> {
+        self.prepare_native(
+            request,
+            crate::gateway::pipeline::compaction::anthropic::Action::Task,
+        )
+        .await
+    }
+
+    async fn prepare_native(
+        &self,
+        mut request: Value,
+        action: crate::gateway::pipeline::compaction::anthropic::Action,
+    ) -> Result<crate::gateway::pipeline::compaction::Admission> {
+        let call =
+            crate::gateway::pipeline::compaction::anthropic::Call::take(action, &mut request)?;
+        let control = Arc::new(crate::gateway::pipeline::compaction::Dispatch::with_native(
+            None, call,
+        ));
+        let outcome = self
+            .dispatch_inner(request, None, Some(control.clone()))
+            .await;
+        let evidence = control
+            .evidence
+            .lock()
+            .map_err(|_| anyhow::anyhow!("dispatch evidence unavailable"))?;
+        if let Some(admission) = &evidence.admission {
+            return Ok(admission.clone());
+        }
+        match outcome {
+            Err(error) => anyhow::bail!("compaction_accounting_unavailable: {error}"),
+            Ok(_) => anyhow::bail!("compaction_accounting_unavailable"),
+        }
+    }
+
+    async fn send_prepared(
+        &self,
+        request: Value,
+        admission: crate::gateway::pipeline::compaction::Admission,
+        events: Option<mpsc::Sender<Value>>,
+    ) -> super::runtime::ModelOutcome {
+        self.send_native_prepared(
+            request,
+            admission,
+            crate::gateway::pipeline::compaction::anthropic::Action::Task,
+            events,
+        )
+        .await
+    }
+
+    async fn send_native_prepared(
+        &self,
+        mut request: Value,
+        admission: crate::gateway::pipeline::compaction::Admission,
+        action: crate::gateway::pipeline::compaction::anthropic::Action,
+        events: Option<mpsc::Sender<Value>>,
+    ) -> super::runtime::ModelOutcome {
+        let call =
+            match crate::gateway::pipeline::compaction::anthropic::Call::take(action, &mut request)
+            {
+                Ok(call) => call,
+                Err(error) => {
+                    return super::runtime::ModelOutcome {
+                        certainty: crate::gateway::pipeline::compaction::Certainty::NotDispatched,
+                        response: Err(error.into()),
+                        evidence: Value::Null,
+                    };
+                }
+            };
+        let control = Arc::new(crate::gateway::pipeline::compaction::Dispatch::with_native(
+            Some(admission),
+            call,
+        ));
+        let mut response = self
+            .dispatch_inner(request, events, Some(control.clone()))
+            .await;
+        if let Ok(body) = &mut response {
+            let evidence = control
+                .evidence
+                .lock()
+                .map_err(|_| anyhow::anyhow!("dispatch evidence unavailable"));
+            match evidence {
+                Ok(evidence) => {
+                    body["usage"] = evidence.usage.clone().unwrap_or(Value::Null);
+                    if let Some(native) = &evidence.native {
+                        body["__orchestrator_native_compaction"] = json!(native);
+                        if native.stop_reason == "compaction" {
+                            body["status"] = json!("completed");
+                        }
+                        if native.stop_reason == "max_tokens" {
+                            body["status"] = json!("incomplete");
+                        }
+                    }
+                }
+                Err(error) => {
+                    return super::runtime::ModelOutcome {
+                        certainty: control.certainty(),
+                        response: Err(error),
+                        evidence: Value::Null,
+                    };
+                }
+            }
+        }
+        let evidence = control.evidence.lock().map(|evidence| json!({"status":evidence.status,"usage":evidence.usage,"native_usage":evidence.native_usage,"native_stop_reason":evidence.native.as_ref().map(|reply|&reply.stop_reason),"admission":evidence.admission,"gateway":evidence.gateway})).unwrap_or(Value::Null);
+        super::runtime::ModelOutcome {
+            certainty: control.certainty(),
+            response,
+            evidence,
+        }
+    }
     async fn authorize_tool(&self, expected: &str) -> Result<()> {
         let identity = owner(&self.runtime, &self.headers)
             .await
@@ -256,8 +423,17 @@ impl Model for RouterModel {
 impl RouterModel {
     async fn generate_inner(
         &self,
+        request: Value,
+        events: Option<mpsc::Sender<Value>>,
+    ) -> Result<Value> {
+        self.dispatch_inner(request, events, None).await
+    }
+
+    async fn dispatch_inner(
+        &self,
         mut request: Value,
         events: Option<mpsc::Sender<Value>>,
+        control: Option<Arc<crate::gateway::pipeline::compaction::Dispatch>>,
     ) -> Result<Value> {
         let hidden = request
             .as_object_mut()
@@ -276,7 +452,9 @@ impl RouterModel {
             .method(Method::POST)
             .uri("/v1/responses")
             .body(Body::from(serde_json::to_vec(&request)?))?;
-        message.extensions_mut().insert(super::ModelStep);
+        message
+            .extensions_mut()
+            .insert(super::ModelStep(control.clone()));
         *message.headers_mut() = self.headers.clone();
         message
             .headers_mut()
@@ -299,6 +477,9 @@ impl RouterModel {
         let evidence = json!({"status":status.as_u16(),
             "request_id":response.headers().get("x-bitrouter-request-id").and_then(|v|v.to_str().ok()),
             "execution_id":response.headers().get("x-bitrouter-execution-id").or_else(||response.headers().get("bitrouter-execution-id")).and_then(|v|v.to_str().ok())});
+        if let Some(control) = &control {
+            control.record(|record| record.gateway = Some(evidence.clone()))?;
+        }
         let streaming = response
             .headers()
             .get("content-type")
@@ -310,6 +491,14 @@ impl RouterModel {
             let bytes = axum::body::to_bytes(response.into_body(), 16 * 1024 * 1024).await?;
             serde_json::from_slice(&bytes).context("invalid model response")?
         };
+        if !status.is_success() && control.is_some() {
+            anyhow::bail!(
+                "model execution rejected with HTTP {status}: {}",
+                body["error"]["message"]
+                    .as_str()
+                    .unwrap_or("gateway rejected the request")
+            );
+        }
         if !status.is_success() {
             body = json!({"status":"failed","error":{"code":"model_rejected","message":format!("model execution rejected with HTTP {status}")},"usage":null});
         }

@@ -22,6 +22,33 @@ type TestResult<T = ()> = Result<T, Box<dyn StdError + Send + Sync>>;
 #[path = "gateway_http/relay.rs"]
 mod relay;
 
+#[tokio::test]
+async fn standalone_compaction_retains_the_whole_window_and_validates_usage() -> TestResult {
+    use bitrouter_ai::protocol::responses::ResponsesCompactRequest;
+    let body = json!({"id":"cmp-example","object":"response.compaction","created_at":1,
+        "output":[{"id":"input-msg","type":"message","role":"user","status":"completed","content":[{"type":"input_text","text":"constraint"}]},{"id":"memory","type":"compaction","encrypted_content":"opaque"}],
+        "usage":{"input_tokens":4,"output_tokens":2,"total_tokens":6,"input_tokens_details":{"cached_tokens":0,"cache_write_tokens":0},"output_tokens_details":{"reasoning_tokens":0}}});
+    let mut invalid = body.clone();
+    invalid["usage"]["total_tokens"] = json!(99);
+    let server = serve(vec![Reply::json(body.clone()), Reply::json(invalid)]).await?;
+    let client = GatewayClient::new(&server.url, Some("client-key"))?;
+    let request: ResponsesCompactRequest = serde_json::from_value(
+        json!({"model":"fixture","input":[{"role":"user","content":"constraint"}]}),
+    )?;
+    let response = client.compact_responses(&request).await?;
+    assert_eq!(serde_json::to_value(response)?, body);
+    assert!(matches!(
+        client.compact_responses(&request).await,
+        Err(Error::Response(_))
+    ));
+    let records = server.records.lock().await;
+    assert_eq!(records.len(), 2);
+    assert_eq!(records[0].path, "/v1/responses/compact");
+    assert_eq!(records[0].credential.as_deref(), Some("Bearer client-key"));
+    assert!(records[0].multi_agent_beta.is_none());
+    Ok(())
+}
+
 struct Reply {
     status: u16,
     headers: Vec<(&'static str, String)>,

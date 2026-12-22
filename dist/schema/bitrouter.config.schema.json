@@ -415,6 +415,21 @@
       ],
       "description": "A request-check implementation explicitly linked by a custom host."
     },
+    "CompactionBackend": {
+      "description": "Operator-qualified native compaction for a concrete Messages model.",
+      "oneOf": [
+        {
+          "const": "anthropic_on_demand",
+          "description": "BitRouter schedules Anthropic's signed on-demand summaries.",
+          "type": "string"
+        },
+        {
+          "const": "anthropic_threshold",
+          "description": "Prefer native threshold compaction; on-demand handles forced or low thresholds.",
+          "type": "string"
+        }
+      ]
+    },
     "ContinuationConfig": {
       "description": "Always-active durable provider continuation lifecycle settings.",
       "properties": {
@@ -854,6 +869,11 @@
         {
           "const": "responses",
           "description": "POST /responses/input_tokens on the same provider endpoint.",
+          "type": "string"
+        },
+        {
+          "const": "messages",
+          "description": "POST /messages/count_tokens. The provider documents an estimate.",
           "type": "string"
         }
       ]
@@ -1749,6 +1769,18 @@
             "$ref": "#/$defs/Capability"
           },
           "type": "array"
+        },
+        "compaction_backend": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CompactionBackend"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Explicitly qualified native compaction. Requires Messages counting and\nverified limits; absence retains the generic Responses backend."
         },
         "compatibility": {
           "$ref": "#/$defs/ModelCompatibility",

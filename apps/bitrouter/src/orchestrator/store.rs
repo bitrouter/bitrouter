@@ -116,7 +116,13 @@ impl Store {
         ensure!(bytes.len() <= self.max_bytes, "state exceeds byte limit");
         let run: Run = serde_json::from_slice(&bytes)?;
         ensure!(
-            run.format == "bitrouter-orchestrator/1" && run.owner == owner && run.id()? == id,
+            matches!(
+                run.format.as_str(),
+                "bitrouter-orchestrator/1"
+                    | "bitrouter-orchestrator/2"
+                    | "bitrouter-orchestrator/3"
+            ) && run.owner == owner
+                && run.id()? == id,
             "response not found"
         );
         Ok(run)

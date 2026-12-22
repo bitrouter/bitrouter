@@ -39,6 +39,22 @@ impl Budgeted<'_> {
         let id = uuid::Uuid::new_v4().to_string();
         body["store"] = json!(false);
         body["__orchestrator_request_id"] = json!(id);
+        let context_managed = self
+            .run
+            .lock()
+            .map_err(|_| anyhow::anyhow!("nested journal unavailable"))?
+            .context
+            .enabled;
+        let admission = if context_managed {
+            let admission = self.model.prepare(body.clone()).await?;
+            ensure!(
+                admission.input_tokens <= admission.safe_input,
+                "compaction_context_limit_exceeded"
+            );
+            Some(admission)
+        } else {
+            None
+        };
         {
             let mut run = self
                 .run
@@ -54,10 +70,50 @@ impl Budgeted<'_> {
                 .map_err(|_| anyhow::anyhow!("nested journal unavailable"))?
                 .insert(id.clone());
             run.nested_intents
-                .insert(id.clone(), json!({"model":request.model,"request_id":id}));
+                .insert(id.clone(), json!({"model":request.model,"request_id":id,"admission":admission,"phase":"dispatch_intent"}));
             self.runtime.persist(&run)?;
         }
-        let response = self.model.generate(body).await?;
+        let response = if let Some(admission) = admission {
+            let outcome = self.model.send_prepared(body, admission, None).await;
+            if outcome.certainty == crate::gateway::pipeline::compaction::Certainty::Unconfirmed {
+                let mut run = self
+                    .run
+                    .lock()
+                    .map_err(|_| anyhow::anyhow!("nested journal unavailable"))?;
+                if let Some(intent) = run.nested_intents.get_mut(&id) {
+                    intent["evidence"] = outcome.evidence;
+                    intent["certainty"] = json!(outcome.certainty);
+                }
+                run.usage_known = false;
+                self.runtime.persist(&run)?;
+                anyhow::bail!("nested model completion requires recovery");
+            }
+            if outcome.certainty == crate::gateway::pipeline::compaction::Certainty::NotDispatched
+                || outcome.response.is_err()
+            {
+                let mut run = self
+                    .run
+                    .lock()
+                    .map_err(|_| anyhow::anyhow!("nested journal unavailable"))?;
+                run.nested_intents.remove(&id);
+                self.intents
+                    .lock()
+                    .map_err(|_| anyhow::anyhow!("nested journal unavailable"))?
+                    .remove(&id);
+                if outcome.certainty
+                    == crate::gateway::pipeline::compaction::Certainty::NotDispatched
+                {
+                    run.model_calls = run.model_calls.saturating_sub(1);
+                } else {
+                    run.usage_known = false;
+                }
+                run.executions.push(json!({"request_id":id,"model":request.model,"evidence":outcome.evidence,"certainty":outcome.certainty}));
+                self.runtime.persist(&run)?;
+            }
+            outcome.response?
+        } else {
+            self.model.generate(body).await?
+        };
         {
             let mut run = self
                 .run
@@ -87,6 +143,14 @@ impl Budgeted<'_> {
                     .unwrap_or(0),
             );
             run.usage_known &= usage["input_tokens"].is_u64() && usage["output_tokens"].is_u64();
+            if context_managed {
+                run.usage_known &= super::compaction::usage(&response).is_ok();
+                run.cache_write_tokens = run.cache_write_tokens.saturating_add(
+                    usage["input_tokens_details"]["cache_write_tokens"]
+                        .as_u64()
+                        .unwrap_or(0),
+                );
+            }
             self.runtime.persist(&run)?;
         }
         ensure!(

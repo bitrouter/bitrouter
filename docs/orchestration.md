@@ -60,8 +60,8 @@ implement request idempotency: a new POST creates a new response. After uncertai
 delivery, inspect a known stored response ID and reconcile effects before
 submitting the task again. The BitRouter SDK does not automatically retry.
 
-Ordinary requests without Multi-agent or explicit `store: true` continue to use
-the existing native gateway path. `orchestrator.enabled: false` disables the
+Ordinary requests without Multi-agent, explicit `store: true` or compaction
+selection continue to use the existing native gateway path. `orchestrator.enabled: false` disables the
 orchestration transport. Do not infer hosted provider capabilities from this
 server's collaboration support.
 
@@ -174,10 +174,98 @@ consecutive-error budget.
 This profile supports the six hosted collaboration actions, stored and opaque
 replay, HTTP JSON/SSE and native/client function tools. WebSocket transport is
 reserved for a future session and is not mounted. Background execution and
-Conversations are unsupported. Context compaction is deferred to
-[issue #1153](https://github.com/bitrouter/bitrouter/issues/1153); explicit
-compaction requests fail before dispatch. The profile follows the evolving
+Conversations are unsupported. Context compaction supports the qualified
+profile described below. The profile follows the evolving
 upstream beta within these stated limits.
+
+## Context compaction
+
+BitRouter generates continuation summaries internally when the provider has no
+native compaction. Clients do not execute a compaction tool. The generic summary
+backend requires static native Responses routes with declared token counting and
+context/output limits, for example these fields on an operator-verified model:
+
+```yaml
+token_limits:
+  context_window: 100000
+  max_output_tokens: 4096
+input_token_counting: responses
+```
+
+These numbers are illustrative, not the limits of a real model. Verify limits
+and `/responses/input_tokens` support for the exact provider/account before
+configuring them. Other wires, tenant-managed/remote execution, route policies,
+request checks and dynamic body shaping are not yet qualified for this backend.
+Unavailable accounting fails before inference. Existing Multi-agent routes now
+need these declarations, including for short requests.
+
+For a verified Anthropic Messages model, use `input_token_counting: messages`
+and `compaction_backend: anthropic_on_demand` or `anthropic_threshold` alongside
+the verified limits. Both preferences expose the same three Responses entry
+points. On-demand asks Anthropic for a signed summary; threshold uses native
+automatic compaction with a pause so BitRouter can commit the summary and
+retain recent turns before continuing. Forced operations always use on-demand.
+Thresholds below 50,000 and signed-summary continuations also use on-demand,
+because native threshold cannot accept a signed block. The preference is an
+explicit model setting, not inferred from the provider name.
+
+Messages token counts are estimates. BitRouter labels their progress as
+estimated; provider context admission remains authoritative. This initial
+native profile binds API version `2026-10-21` and both compaction betas, supports
+text/client functions and top-level `instructions`, and disables omitted
+thinking. Explicit effort other than `none`, input system/developer messages,
+media, caching and provider server tools/MCP fail before inference. Native
+memory uses v3 Run state and version 2 capsules; older binaries reject these
+versions. Native usage includes compaction iterations without counting root
+usage twice. See [native qualification](../specs/behavior/gateway/compaction.md#anthropic-native-profile).
+
+For one conversation, opt in with
+`context_management: [{"type":"compaction","compact_threshold":60000}]` in a
+normal create request. Omit the threshold to use 70% of the selected safe input
+budget. Multi-agent enables automatic compaction independently for each agent.
+Automatic mode emits a `compaction` item and continues inference; summary work
+adds tokens, latency and counting traffic. The initial summarizer allowance is
+at most 4096 output tokens. Summaries preserve visible information on a
+best-effort basis and can lose useful detail.
+
+To compact immediately, append `{"type":"compaction_trigger"}` as the last
+input item. This finishes after compaction without a task answer. With
+`store:true`, continue its ordinary response ID. Multi-agent explicit triggers
+are not supported. Failed/no-progress forced compaction reports failure.
+
+For a client-managed window, send `POST /v1/responses/compact` with `model` and
+your full `input` history. The SDK exposes `GatewayClient::compact_responses`.
+The JSON `response.compaction` contains the complete replacement `output` array
+and observed usage. Replace your window with that entire array, then append
+new input. Its object ID is not a stored Response ID. The endpoint accepts no
+`stream`, `store`, trigger or Multi-agent controls. An optional authorized
+`previous_response_id` is a read-only source; resolve its outstanding tools
+through ordinary continuation first.
+
+Single-conversation create compaction capsules support full output replay or
+replay from the latest create compaction boundary. Keep subsequent output
+items, including a fresh `configuration_update` when present, in order.
+Effort and format updates remain explicit replay authority. Automatic
+compaction retains supported dynamic function declarations; a forced trigger
+or standalone operation clears their active snapshot. Supply request-level
+tools again on turns that need them. Standalone rejects configuration updates,
+including active overrides in a stored source. Forced summaries currently
+support plain text; incompatible structured formats fail explicitly.
+
+Compaction-only selection defaults to `store:false` and grants no deployment
+local tools. Existing stored/Multi-agent profiles keep their own defaults and
+grants. A single-conversation capsule is context, not a whole-Run checkpoint.
+Opaque reasoning/file references additionally require their verified source
+affinity; unknown imported affinity is rejected. Capsules work only with the
+issuing deployment, original owner and matching logical model.
+
+Compaction-aware summary and task steps each use one pinned physical target.
+There are no hidden inference retries/fallback after preflight, for JSON or
+SSE. An uncertain reply preserves intent and requires recovery. Counters are
+cumulative within a continuation branch; forked successors/replayed checkpoints
+are separately charged and have no aggregate lineage allowance. Missing usage
+details are not invented: create aggregation becomes null and standalone
+compaction fails. See the [complete contract](../specs/behavior/gateway/compaction.md).
 
 ## Migrating from BRO
 

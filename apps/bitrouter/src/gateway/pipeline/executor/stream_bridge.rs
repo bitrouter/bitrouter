@@ -181,7 +181,10 @@ impl HttpExecutor {
         let trace_headers = ctx.take_outbound_trace_headers();
 
         let managed = super::tenancy::has_execution(ctx);
-        let (client, _) = self.client_for(target, managed);
+        let (client, _) = self.client_for(
+            target,
+            managed || crate::gateway::pipeline::compaction::control(ctx).is_some(),
+        );
         if managed {
             // The guarded client is in use; IP-literal hosts never reach its resolver.
             self.egress
@@ -316,6 +319,7 @@ impl HttpExecutor {
             let text = response_body::read(response, ctx)
                 .await
                 .map_err(|error| error_scrubber.scrub_error(error))?;
+            super::compaction::reply(ctx, status.as_u16(), &text)?;
             receipt::error_json_text(&mut tenant_attempt, &target.api_protocol, &text)?;
             if status == reqwest::StatusCode::UNAUTHORIZED
                 && !attempted_auth_refresh
@@ -352,6 +356,7 @@ impl HttpExecutor {
             .cloned();
         #[cfg(feature = "server-tools")]
         let mut tool_turn = crate::tenancy::routing::tool_stream_turn(ctx, target);
+        let context_dispatch = crate::gateway::pipeline::compaction::control(ctx);
 
         let stream = async_stream::stream! {
             use eventsource_stream::Eventsource;
@@ -415,8 +420,18 @@ impl HttpExecutor {
                             },
                             data: ev.data,
                         };
+                        if protocol == ApiProtocol::Messages
+                            && let Some(control) = &context_dispatch
+                            && let Ok(event) = serde_json::from_str::<serde_json::Value>(&sse.data)
+                            && let Err(error) = control.observe_messages_event(&event)
+                        { yield Err(error); return; }
                         match decoder.decode(&sse) {
                             Ok(parts) => {
+                                if let Some(control) = &context_dispatch
+                                    && let Ok(event) = serde_json::from_str::<serde_json::Value>(&sse.data)
+                                    && matches!(event["type"].as_str(), Some("response.completed" | "response.incomplete" | "response.failed"))
+                                    && let Err(error) = control.observe_native(200, &event["response"])
+                                { yield Err(error); return; }
                                 if let Err(error) = receipt::batch(&tenant_attempt, &parts, held_terminal.is_some()).and_then(|()| receipt::event(&mut tenant_attempt, &protocol, &sse)) { drop(tenant_attempt.take()); yield Err(error); return; }
                                 // The decoder accepted these counters even
                                 // while completion awaits transport EOF.

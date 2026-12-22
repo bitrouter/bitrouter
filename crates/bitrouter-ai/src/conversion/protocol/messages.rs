@@ -2542,6 +2542,58 @@ fn render_message_with(m: &Message, dialect: MessagesDialect) -> serde_json::Val
 }
 
 fn checked_fields(value: &serde_json::Value) -> Result<[Option<u64>; 7]> {
+    let Some(iterations) = value.get("iterations") else {
+        return checked_plain_fields(value);
+    };
+    use super::usage::{MAX_TOKENS, invalid};
+    let iterations = iterations.as_array().ok_or_else(invalid)?;
+    if iterations.is_empty() {
+        // An initial streaming snapshot can precede the sampling iterations.
+        return checked_plain_fields(value);
+    }
+    checked_plain_fields(value)?;
+    let mut totals = [Some(0_u64); 7];
+    for iteration in iterations {
+        if !matches!(iteration["type"].as_str(), Some("compaction" | "message"))
+            || iteration.get("iterations").is_some()
+        {
+            return Err(invalid());
+        }
+        for (total, counter) in totals.iter_mut().zip(checked_plain_fields(iteration)?) {
+            *total = match (*total, counter) {
+                (Some(total), Some(counter)) => Some(
+                    total
+                        .checked_add(counter)
+                        .filter(|n| *n <= MAX_TOKENS)
+                        .ok_or_else(invalid)?,
+                ),
+                _ => None,
+            };
+        }
+    }
+    // The top-level counters exclude compaction, so they must not be added a
+    // second time. Keep the original object in Usage.raw for settlement audit.
+    let mut combined = serde_json::json!({});
+    for (name, counter) in [
+        "input_tokens",
+        "output_tokens",
+        "cache_read_input_tokens",
+        "cache_creation_input_tokens",
+    ]
+    .into_iter()
+    .zip(totals)
+    {
+        if let Some(counter) = counter {
+            combined[name] = counter.into();
+        }
+    }
+    if let Some(search) = totals[4] {
+        combined["server_tool_use"] = serde_json::json!({"web_search_requests":search});
+    }
+    checked_plain_fields(&combined)
+}
+
+fn checked_plain_fields(value: &serde_json::Value) -> Result<[Option<u64>; 7]> {
     use super::usage::{MAX_TOKENS, invalid, optional_number};
     if value.is_null() {
         return Ok([None; 7]);
@@ -2647,6 +2699,43 @@ pub(crate) fn checked_usage(value: Option<&serde_json::Value>) -> Result<Option<
         return Ok(None);
     };
     usage_from_fields(checked_fields(value)?, value.clone())
+}
+
+#[cfg(test)]
+#[test]
+fn compaction_iterations_include_summary_cost_without_double_counting_top_level() -> Result<()> {
+    let raw = serde_json::json!({"input_tokens":20,"output_tokens":3,
+    "cache_read_input_tokens":0,"cache_creation_input_tokens":0,
+    "iterations":[
+        {"type":"compaction","input_tokens":100,"output_tokens":9,"cache_read_input_tokens":20,"cache_creation_input_tokens":5},
+        {"type":"message","input_tokens":20,"output_tokens":3,"cache_read_input_tokens":0,"cache_creation_input_tokens":0}
+    ]});
+    let usage =
+        checked_usage(Some(&raw))?.ok_or_else(|| ModelError::invalid_request("missing usage"))?;
+    assert_eq!(usage.prompt_tokens, 145);
+    assert_eq!(usage.completion_tokens, 12);
+    assert_eq!(usage.cache_read_tokens, 20);
+    assert_eq!(usage.cache_write_tokens, 5);
+    assert_eq!(usage.raw.as_deref(), Some(&raw));
+    Ok(())
+}
+
+#[cfg(test)]
+#[test]
+fn compaction_iterations_reject_invalid_and_overflowing_counters() {
+    for iterations in [
+        serde_json::json!({}),
+        serde_json::json!([{"type":"unknown","input_tokens":1,"output_tokens":1}]),
+        serde_json::json!([{"type":"compaction","input_tokens":-1,"output_tokens":1}]),
+        serde_json::json!([{"type":"compaction","input_tokens":u64::MAX,"output_tokens":1}]),
+    ] {
+        assert!(
+            checked_usage(Some(
+                &serde_json::json!({"input_tokens":0,"output_tokens":0,"iterations":iterations})
+            ))
+            .is_err()
+        );
+    }
 }
 
 #[cfg(test)]

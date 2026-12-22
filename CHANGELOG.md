@@ -18,8 +18,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   hosted-tool concurrency are bounded independently (defaults 4 and 16).
   Server-hosted MCP, web and local tools share the orchestrator scheduler.
   Legacy advisor/subagent/Fusion tools, configuration and aliases are removed;
-  old settings fail visibly. WebSocket is deferred to a separate session and
-  context compaction to #1153.
+  old settings fail visibly. WebSocket is deferred to a separate session.
+- Responses compaction through automatic context management, a final explicit
+  trigger and the standalone compact endpoint, with generic provider summaries,
+  owner-bound context replay, complete standalone usage and per-branch budgets.
+  Generic summaries require static native Responses token counting and
+  verified context/output limits. Anthropic Messages models can explicitly
+  enable native on-demand or paused threshold compaction with estimated token
+  counting, signed replay and complete iteration usage; native state uses v3.
+  Multi-agent enables automatic compaction and
+  now requires that accounting; compaction-aware model steps pin one physical
+  target without hidden retries/fallback. Compaction-only selection defaults
+  to no readable snapshot or added local grants. V2 state requires a matching
+  reader; forced modes reset historical configuration/tool declarations.
 - Native caller-driven Responses video reads with application IDs, typed
   client metadata/media results, explicit one-generation turns, pinned stored
   continuation and existing managed encrypted-reasoning provenance. Selected

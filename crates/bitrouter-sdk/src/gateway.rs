@@ -13,7 +13,10 @@ use bitrouter_ai::{
         chat_completions::{ChatChunk, ChatRequest, ChatResponse},
         decisions::DecisionsResponse,
         messages::{MessagesEvent, MessagesRequest, MessagesResponse},
-        responses::{ResponsesEvent, ResponsesRequest, ResponsesResponse},
+        responses::{
+            ResponsesCompactRequest, ResponsesCompaction, ResponsesEvent, ResponsesRequest,
+            ResponsesResponse,
+        },
     },
 };
 use reqwest::{Response, header};
@@ -197,6 +200,28 @@ impl GatewayClient {
     pub async fn responses(&self, request: &ResponsesRequest) -> Result<ResponsesResponse> {
         require_stream(request.stream, false)?;
         self.post("v1/responses", request).await
+    }
+
+    /// Compact a single conversation without generating a task answer or
+    /// creating a stored Response. Continue with the complete returned window.
+    pub async fn compact_responses(
+        &self,
+        request: &ResponsesCompactRequest,
+    ) -> Result<ResponsesCompaction> {
+        let response: ResponsesCompaction = self.post("v1/responses/compact", request).await?;
+        let usage = &response.usage;
+        if response.object != "response.compaction"
+            || usage.input_tokens.checked_add(usage.output_tokens) != Some(usage.total_tokens)
+            || !usage
+                .input_tokens_details
+                .cached_tokens
+                .checked_add(usage.input_tokens_details.cache_write_tokens)
+                .is_some_and(|total| total <= usage.input_tokens)
+            || usage.output_tokens_details.reasoning_tokens > usage.output_tokens
+        {
+            return Err(Error::Response("invalid compaction response"));
+        }
+        Ok(response)
     }
 
     pub async fn decisions(&self, request: &DecisionRequest) -> Result<DecisionsResponse> {

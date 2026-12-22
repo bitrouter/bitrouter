@@ -7,6 +7,73 @@ use std::collections::HashMap;
 pub mod audio;
 pub mod video;
 
+/// The context-management policy understood by Responses create. An omitted
+/// threshold uses the deployment's target-relative default.
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
+pub enum ResponsesContextManagement {
+    Compaction {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "schema", schemars(range(min = 1)))]
+        compact_threshold: Option<u64>,
+    },
+}
+
+/// Standalone compaction accepts a context window, not arbitrary create fields.
+#[derive(Deserialize, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct ResponsesCompactRequest {
+    pub model: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub input: Option<serde_json::Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub previous_response_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub instructions: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reasoning: Option<ResponsesReasoningConfig>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tools: Vec<ResponsesTool>,
+}
+
+/// Full next input window. Retained input items are intentionally not narrowed
+/// to the generated-output union. Replay the entire array in order.
+#[derive(Deserialize, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct ResponsesCompaction {
+    pub id: String,
+    #[cfg_attr(feature = "schema", schemars(extend("const" = "response.compaction")))]
+    pub object: String,
+    pub created_at: u64,
+    pub output: Vec<serde_json::Value>,
+    pub usage: ResponsesCompactionUsage,
+}
+
+#[derive(Deserialize, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct ResponsesCompactionUsage {
+    pub input_tokens: u64,
+    pub input_tokens_details: ResponsesCompactionInputDetails,
+    pub output_tokens: u64,
+    pub output_tokens_details: ResponsesCompactionOutputDetails,
+    pub total_tokens: u64,
+}
+
+#[derive(Deserialize, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct ResponsesCompactionInputDetails {
+    pub cached_tokens: u64,
+    pub cache_write_tokens: u64,
+}
+
+#[derive(Deserialize, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct ResponsesCompactionOutputDetails {
+    pub reasoning_tokens: u64,
+}
+
 /// OpenAI's Responses Multi-agent beta request controls.
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
@@ -42,6 +109,12 @@ pub struct ResponsesAgent {
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[cfg_attr(feature = "schema", schemars(transform = video_request_schema))]
 pub struct ResponsesRequest {
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "super::present_nullable"
+    )]
+    pub context_management: Option<Option<Vec<ResponsesContextManagement>>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub multi_agent: Option<ResponsesMultiAgent>,
     #[serde(default)]
@@ -554,6 +627,11 @@ pub struct ResponsesEvent {
 }
 
 redacted_contract_debug!(
+    ResponsesCompactRequest,
+    ResponsesCompaction,
+    ResponsesCompactionUsage,
+    ResponsesCompactionInputDetails,
+    ResponsesCompactionOutputDetails,
     ResponsesRequest,
     ResponsesResponse,
     ResponsesOutputItem,

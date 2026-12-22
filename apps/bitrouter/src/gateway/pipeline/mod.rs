@@ -60,5 +60,6 @@ mod tasks;
 pub mod timing;
 pub mod types;
 
+pub(crate) mod compaction;
 #[cfg(test)]
 mod tests;

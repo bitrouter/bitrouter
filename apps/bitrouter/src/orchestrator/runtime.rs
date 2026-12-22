@@ -15,6 +15,13 @@ use super::collaboration::{self, PREFIX};
 use super::state::{Pending, ROOT, Run, Status};
 use super::store::Store;
 use crate::config::orchestrator::OrchestratorConfig;
+use crate::gateway::pipeline::compaction::{Admission, Certainty};
+
+pub(super) struct ModelOutcome {
+    pub certainty: Certainty,
+    pub response: Result<Value>,
+    pub evidence: Value,
+}
 
 #[async_trait]
 pub(super) trait Model: Send + Sync {
@@ -24,6 +31,64 @@ pub(super) trait Model: Send + Sync {
     }
     async fn authorize_tool(&self, _owner: &str) -> Result<()> {
         Ok(())
+    }
+    async fn prepare(&self, request: Value) -> Result<Admission> {
+        #[cfg(test)]
+        {
+            super::compaction::tests::fixture_admission(&request)
+        }
+        #[cfg(not(test))]
+        {
+            let _ = request;
+            anyhow::bail!("compaction_accounting_unavailable")
+        }
+    }
+    async fn prepare_native(
+        &self,
+        request: Value,
+        action: crate::gateway::pipeline::compaction::anthropic::Action,
+    ) -> Result<Admission> {
+        ensure!(
+            action == crate::gateway::pipeline::compaction::anthropic::Action::Task,
+            "native compaction backend unavailable"
+        );
+        self.prepare(request).await
+    }
+    async fn send_native_prepared(
+        &self,
+        request: Value,
+        admission: Admission,
+        action: crate::gateway::pipeline::compaction::anthropic::Action,
+        events: Option<mpsc::Sender<Value>>,
+    ) -> ModelOutcome {
+        if action != crate::gateway::pipeline::compaction::anthropic::Action::Task {
+            return ModelOutcome {
+                certainty: Certainty::NotDispatched,
+                response: Err(anyhow::anyhow!("native compaction backend unavailable")),
+                evidence: Value::Null,
+            };
+        }
+        self.send_prepared(request, admission, events).await
+    }
+    async fn send_prepared(
+        &self,
+        request: Value,
+        _admission: Admission,
+        events: Option<mpsc::Sender<Value>>,
+    ) -> ModelOutcome {
+        let response = match events {
+            Some(events) => self.generate_stream(request, events).await,
+            None => self.generate(request).await,
+        };
+        ModelOutcome {
+            certainty: if response.is_ok() {
+                Certainty::Observed
+            } else {
+                Certainty::Unconfirmed
+            },
+            evidence: response.as_ref().ok().cloned().unwrap_or(Value::Null),
+            response,
+        }
     }
 }
 
@@ -57,6 +122,7 @@ struct ModelCompletion {
     prepared_tools: PreparedTools,
     response: Result<Value>,
     interrupted: bool,
+    context_only: bool,
 }
 
 enum Completion {
@@ -218,6 +284,9 @@ impl Runtime {
                 run.recovery_required = true;
                 run.finish("failed");
                 run.response["error"] = json!({"code":"recovery_required","message":"the previous worker stopped with an unresolved dispatch or effect"});
+            } else if run.context.enabled {
+                run.finish("failed");
+                run.response["error"] = json!({"code":"operation_interrupted","message":"the previous response has no committed terminal"});
             } else {
                 // Close only the old HTTP projection. A new authorized request may drive its known next step.
                 run.finish("completed");
@@ -270,10 +339,10 @@ impl Runtime {
             request.get("conversation").is_none_or(Value::is_null),
             "conversation is not supported; use previous_response_id"
         );
-        ensure!(
-            request.get("context_management").is_none_or(Value::is_null),
-            "context_management is not supported"
-        );
+        super::compaction::policy(&request)?;
+        let context_selection = super::compaction::selected(&request);
+        let forced = super::compaction::take_trigger(&mut request)?;
+        let original = request.clone();
         if request["multi_agent"]["enabled"] == true {
             ensure!(
                 multi_agent_beta,
@@ -307,7 +376,8 @@ impl Runtime {
                         .as_array()
                         .is_some_and(|tools| tools.iter().all(|tool| !tool["name"]
                             .as_str()
-                            .is_some_and(|name| name.starts_with(PREFIX))))
+                            .is_some_and(|name| name.starts_with(PREFIX)
+                                || super::local::LocalTools::owns(name))))
                 ),
             "reserved collaboration tool name"
         );
@@ -334,7 +404,12 @@ impl Runtime {
             let decoded = zstd::bulk::decompress(&bytes, self.config.max_state_bytes)?;
             let run: Run = serde_json::from_slice(&decoded)?;
             ensure!(
-                run.format == "bitrouter-orchestrator/1",
+                matches!(
+                    run.format.as_str(),
+                    "bitrouter-orchestrator/1"
+                        | "bitrouter-orchestrator/2"
+                        | "bitrouter-orchestrator/3"
+                ),
                 "unsupported replay format"
             );
             let rest = request["input"]
@@ -400,7 +475,9 @@ impl Runtime {
                     outputs.insert(call_id, item);
                 } else {
                     ensure!(
-                        item["role"] == "user"
+                        item["type"] == "configuration_update"
+                            || item["type"] == "additional_tools"
+                            || item["role"] == "user"
                             || item["role"] == "developer"
                             || item["role"] == "system",
                         "continuation accepts new messages and pending tool results only"
@@ -418,6 +495,10 @@ impl Runtime {
                 root.history.extend(prompts);
                 root.status = Status::Ready;
             }
+            // Developer request tools are request-scoped on the v2 profile.
+            if run.context.enabled && request.get("tools").is_none() {
+                run.request["tools"] = json!([]);
+            }
             // Inherit immutable execution configuration. Explicit per-response parameters may change.
             for name in [
                 "stream",
@@ -432,16 +513,32 @@ impl Runtime {
                 "reasoning",
                 "text",
                 "parallel_tool_calls",
+                "context_management",
             ] {
                 if let Some(value) = request.get(name) {
+                    if name == "store" && value.is_null() {
+                        continue;
+                    }
                     run.request[name] = value.clone();
                 }
             }
             run.begin_response(previous.as_deref());
+            let local_tools = !run.context.enabled || run.context.local_tools;
+            self.configure_context(&mut run, &original, forced, local_tools)?;
             self.persist(&run)?;
             return Ok(run);
         }
-        let run = Run::new(owner, request)?;
+        let local_tools = request["store"] == true || request["multi_agent"]["enabled"] == true;
+        if context_selection
+            && request.get("store").is_none_or(Value::is_null)
+            && request["multi_agent"]["enabled"] != true
+        {
+            request["store"] = json!(false);
+        }
+        let memory = self.restore_context(&owner, &mut request)?;
+        let mut run = Run::new(owner, request)?;
+        run.agents.get_mut(ROOT).context("missing root")?.memory = memory;
+        self.configure_context(&mut run, &original, forced, local_tools)?;
         self.persist(&run)?;
         Ok(run)
     }
@@ -471,18 +568,26 @@ impl Runtime {
             .lock()
             .map_err(|_| anyhow::anyhow!("scheduler unavailable"))?
             .clone();
-        if let Err(error) = outcome {
+        if let Err(error) = outcome
+            && !run.forced_compaction_committed()
+        {
             if run.uncertain() {
                 run.usage_known = false;
             }
             run.recovery_required = !run.nested_intents.is_empty()
                 || run.tool_intent.is_some()
                 || !run.tool_intents.is_empty()
-                || run.agents.values().any(|a| a.status == Status::ModelIntent);
+                || run.agents.values().any(|a| a.status == Status::ModelIntent)
+                || run.context.uncertain();
             run.finish("failed");
-            run.response["error"] = json!({"code":if run.recovery_required {"recovery_required"} else if cancel.is_cancelled() {"response_cancelled"} else {"orchestration_failed"}, "message":error.to_string()});
+            run.response["error"] = json!({"code":if run.recovery_required {"recovery_required"} else if cancel.is_cancelled() {"response_cancelled"} else {super::compaction::error_code(&error.to_string()).unwrap_or("orchestration_failed")}, "message":error.to_string()});
         } else if run.response["status"] == "in_progress" {
-            run.finish("completed");
+            if run.context.enabled && run.context.mode != super::compaction::Mode::Automatic {
+                run.finish("failed");
+                run.response["error"] = json!({"code":"operation_interrupted","message":"forced compaction has no accepted current child"});
+            } else {
+                run.finish("completed");
+            }
         }
         if run.request["multi_agent"]["enabled"] == true && run.request["store"] == false {
             let checkpoint = (|| -> Result<Value> {
@@ -658,15 +763,17 @@ impl Runtime {
             }
             for name in ready {
                 stream_state.begin(&name);
-                let (request, fork, owner) = {
+                let (request, fork, owner, context, context_only, local_tools) = {
                     let mut run = state
                         .lock()
                         .map_err(|_| anyhow::anyhow!("scheduler unavailable"))?;
-                    ensure!(
-                        run.model_calls < self.config.max_model_calls,
-                        "task model-call budget exhausted"
-                    );
-                    run.model_calls += 1;
+                    if !run.context.enabled {
+                        ensure!(
+                            run.model_calls < self.config.max_model_calls,
+                            "task model-call budget exhausted"
+                        );
+                        run.model_calls += 1;
+                    }
                     let agent = run.agents.get_mut(&name).context("missing agent")?;
                     agent.followup = false;
                     for message in std::mem::take(&mut agent.mailbox) {
@@ -675,10 +782,20 @@ impl Runtime {
                         );
                     }
                     let fork = agent.history.clone();
-                    (model_request(&run, &name)?, fork, run.owner.clone())
+                    (
+                        model_request(&run, &name)?,
+                        fork,
+                        run.owner.clone(),
+                        run.context.enabled,
+                        run.context.enabled
+                            && run.context.mode != super::compaction::Mode::Automatic,
+                        !run.context.enabled || run.context.local_tools,
+                    )
                 };
                 let mut request = request;
-                if let Some(local) = &self.local_tools {
+                if let Some(local) = &self.local_tools
+                    && local_tools
+                {
                     let tools = local.declarations(&owner).await?;
                     if request.get("tools").is_none() {
                         request["tools"] = json!([]);
@@ -713,7 +830,9 @@ impl Runtime {
                         .map_err(|_| anyhow::anyhow!("scheduler unavailable"))?;
                     let agent = run.agents.get_mut(&name).context("missing agent")?;
                     agent.request_id = Some(id);
-                    agent.status = Status::ModelIntent;
+                    if !context {
+                        agent.status = Status::ModelIntent;
+                    }
                     self.persist(&run)?;
                 }
                 let interrupted = cancel.child_token();
@@ -722,16 +841,30 @@ impl Runtime {
                 let live = state.clone();
                 let sender = upstream_events.clone();
                 let streaming = events.is_some();
+                let output_events = events.cloned();
                 running.push(Box::pin(async move {
+                    let result = {
                     let response = async {
                         let _slot = scheduler.model_slot().await?;
                         {
                             let run = live.lock().map_err(|_| anyhow::anyhow!("scheduler unavailable"))?;
-                            if run.response["status"] != "in_progress" { return Ok(json!({"status":run.response["status"],"output":[],"usage":{"input_tokens":0,"output_tokens":0},"incomplete_details":run.response["incomplete_details"],"error":run.response["error"]})); }
+                            if run.response["status"] != "in_progress" { return Ok((json!({"status":run.response["status"],"output":[],"usage":{"input_tokens":0,"output_tokens":0},"incomplete_details":run.response["incomplete_details"],"error":run.response["error"]}), fork.clone())); }
                         }
-                        if !streaming { return model.generate(request).await; }
+                        if !streaming {
+                            if context {
+                                let (response, fork) = self.context_model_step(&live, &name, model, request, (output_events.as_ref(), None), &interrupted).await?;
+                                return Ok((response.unwrap_or_else(|| json!({"status":"completed","output":[]})), fork));
+                            }
+                            return model.generate(request).await.map(|response| (response, fork.clone()));
+                        }
                         let (tx, mut rx) = mpsc::channel(64);
-                        let generation = model.generate_stream(request, tx);
+                        request["stream"] = json!(true);
+                        let generation = async {
+                            if context {
+                                let (response, fork) = self.context_model_step(&live, &name, model, request, (output_events.as_ref(), Some(tx)), &interrupted).await?;
+                                Ok((response.unwrap_or_else(|| json!({"status":"completed","output":[]})), fork))
+                            } else { model.generate_stream(request, tx).await.map(|response| (response, fork.clone())) }
+                        };
                         tokio::pin!(generation);
                         loop {
                             tokio::select! {
@@ -744,8 +877,18 @@ impl Runtime {
                             }
                         }
                     };
-                    let response = tokio::select! { biased; _ = interrupted.cancelled() => Err(anyhow::anyhow!("agent interrupted")), result = response => result };
-                    Completion::Model(ModelCompletion { name, fork, prepared_tools: prepared, response, interrupted: false })
+                    tokio::pin!(response);
+                    tokio::select! {
+                        biased;
+                        _ = interrupted.cancelled() => {
+                            let committed = context_only && live.lock().map(|run| run.forced_compaction_committed()).unwrap_or(false);
+                            if committed { response.await } else { Err(anyhow::anyhow!("agent interrupted")) }
+                        },
+                        result = &mut response => result,
+                    }
+                    };
+                    let (response, fork) = match result { Ok((response, fork)) => (Ok(response), fork), Err(error) => (Err(error), fork) };
+                    Completion::Model(ModelCompletion { name, fork, prepared_tools: prepared, response, interrupted: false, context_only })
                 }));
             }
             for (call_id, pending) in tools {
@@ -808,6 +951,10 @@ impl Runtime {
             let completion = tokio::select! {
                 biased;
                 _ = cancel.cancelled() => {
+                    let committed = state.lock().map_err(|_| anyhow::anyhow!("scheduler unavailable"))?.forced_compaction_committed();
+                    if committed {
+                        running.next().await.context("missing committed compaction")?
+                    } else {
                     let aborted = {
                         let mut run = state.lock().map_err(|_| anyhow::anyhow!("scheduler unavailable"))?;
                         let mut aborted = Vec::new();
@@ -816,6 +963,7 @@ impl Runtime {
                     };
                     if let Some(events) = events { for event in aborted { let _ = events.send(event).await; } }
                     anyhow::bail!("cancelled with active dispatches; completion requires reconciliation");
+                    }
                 },
                 Some((agent, event)) = upstream_inbox.recv() => {
                     let projected = {
@@ -1069,10 +1217,14 @@ impl Runtime {
             prepared_tools,
             response,
             interrupted,
+            context_only,
         } = completion;
         let name = name.as_str();
         let fork = fork.as_slice();
         let mut projection = Vec::new();
+        if context_only && response.is_ok() {
+            return Ok(projection);
+        }
         if response.is_err() {
             projection.extend(stream_state.abort(name, run)?);
         }
@@ -1094,6 +1246,15 @@ impl Runtime {
             run.usage_known = false;
         }
         let response = response?;
+        if run.context.enabled
+            && let Some(child) = run
+                .agents
+                .get(name)
+                .and_then(|agent| agent.request_id.as_ref())
+                .and_then(|id| run.context.children.get_mut(id))
+        {
+            child.phase = super::compaction::Phase::Completed;
+        }
         run.executions.push(json!({"agent":name,"request_id":run.agents.get(name).and_then(|a|a.request_id.as_deref()),
                 "evidence":response.get("__orchestrator_execution")}));
         let usage = &response["usage"];
@@ -1114,6 +1275,14 @@ impl Runtime {
                 .unwrap_or(0),
         );
         run.usage_known &= usage["input_tokens"].is_u64() && usage["output_tokens"].is_u64();
+        if run.context.enabled {
+            run.usage_known &= super::compaction::usage(&response).is_ok();
+            run.cache_write_tokens = run.cache_write_tokens.saturating_add(
+                usage["input_tokens_details"]["cache_write_tokens"]
+                    .as_u64()
+                    .unwrap_or(0),
+            );
+        }
         // A native terminal is observed even when its status is failed or incomplete.
         if let Some(agent) = run.agents.get_mut(name)
             && agent.status != Status::Interrupted
@@ -1211,6 +1380,23 @@ impl Runtime {
         }
         let agent = run.agents.get_mut(name).context("unknown agent")?;
         agent.status = Status::Idle;
+        if run.context.enabled {
+            if super::compaction::bound_context(&json!(items)) {
+                agent.memory.affinity = agent
+                    .request_id
+                    .as_ref()
+                    .and_then(|id| run.context.children.get(id))
+                    .map(|child| child.admission.target.clone());
+            }
+            agent.memory.groups.push(super::compaction::Group {
+                id: agent
+                    .request_id
+                    .clone()
+                    .context("model group identity missing")?,
+                start: agent.history.len(),
+                calls: BTreeMap::new(),
+            });
+        }
         agent.history.extend(items.clone());
         #[cfg(feature = "server-tools")]
         if items.iter().any(|item| {
@@ -1240,6 +1426,12 @@ impl Runtime {
                 let sequence = run.tool_sequence;
                 run.tool_sequence += 1;
                 let tool = item["name"].as_str().context("tool name missing")?;
+                ensure!(
+                    !super::local::LocalTools::owns(tool)
+                        || !run.context.enabled
+                        || run.context.local_tools,
+                    "local tool is not eligible for this execution profile"
+                );
                 let call_id = item["call_id"]
                     .as_str()
                     .context("tool call identity missing")?;
@@ -1250,6 +1442,14 @@ impl Runtime {
                     .public_item(name, item)
                     .and_then(|item| item["call_id"].as_str().map(str::to_owned))
                     .unwrap_or_else(|| format!("call_br_{}", uuid::Uuid::new_v4().simple()));
+                if run.context.enabled {
+                    run.agents
+                        .get_mut(name)
+                        .and_then(|agent| agent.memory.groups.last_mut())
+                        .context("missing model group")?
+                        .calls
+                        .insert(call_id.into(), public_call_id.clone());
+                }
                 let namespaced = item.get("namespace").is_some_and(|v| !v.is_null());
                 if let Some(action) = tool.strip_prefix(PREFIX)
                     && run.request["multi_agent"]["enabled"] == true
@@ -1362,7 +1562,13 @@ impl Runtime {
                 let mut public = stream_state
                     .public_item(name, item)
                     .unwrap_or_else(|| item.clone());
-                if public["type"] == "message" {
+                // Synthetic Responses phases have no Messages replay form.
+                // Native single-conversation output must round-trip directly;
+                // Multi-agent keeps its separate scheduler phase contract.
+                if public["type"] == "message"
+                    && !(run.request["multi_agent"]["enabled"] != true
+                        && response.get("__orchestrator_native_compaction").is_some())
+                {
                     let descendant_prefix = format!("{name}/");
                     let children_running = run.agents.iter().any(|(path, agent)| {
                         path.starts_with(&descendant_prefix)
@@ -1445,6 +1651,12 @@ fn model_request(run: &Run, name: &str) -> Result<Value> {
         "input".into(),
         json!(run.agents.get(name).context("unknown agent")?.history),
     );
+    run.agents
+        .get(name)
+        .context("unknown agent")?
+        .memory
+        .controls
+        .apply(&mut request)?;
     if run.request["multi_agent"]["enabled"] == true {
         let instructions = request["instructions"].as_str().unwrap_or("");
         request["instructions"] = json!(format!(

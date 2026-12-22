@@ -98,6 +98,18 @@ pub(super) fn execute(
             let name = format!("{agent}/{task}");
             ensure!(!run.agents.contains_key(&name), "agent already exists");
             let message = text(&args, "message")?.to_owned();
+            let mut memory = if args["fork_turns"] == "none" {
+                Default::default()
+            } else {
+                run.agents
+                    .get(agent)
+                    .context("unknown parent")?
+                    .memory
+                    .clone()
+            };
+            memory
+                .groups
+                .retain(|group| group.start < fork_history.len());
             let mut history = match args["fork_turns"].as_str().unwrap_or("all") {
                 "all" => fork_history.to_vec(),
                 "none" => Vec::new(),
@@ -117,6 +129,7 @@ pub(super) fn execute(
                     followup: false,
                     request_id: None,
                     server_tool_rounds: 0,
+                    memory,
                 },
             );
             run.push(

@@ -53,6 +53,45 @@ fn responses_request_schema_is_stable() -> std::result::Result<(), Box<dyn std::
 }
 
 #[test]
+fn compaction_schema_retains_input_messages_and_requires_complete_usage()
+-> std::result::Result<(), Box<dyn std::error::Error>> {
+    use serde_json::json;
+    let response = json!({"id":"cmp-example","object":"response.compaction","created_at":1,
+        "output":[{"id":"msg-input","type":"message","status":"completed","role":"user","content":[{"type":"input_text","text":"Preserve constraint A-117."}]},{"type":"compaction","id":"cmp-memory","encrypted_content":"opaque"}],
+        "usage":{"input_tokens":100,"output_tokens":20,"total_tokens":120,"input_tokens_details":{"cached_tokens":0,"cache_write_tokens":0},"output_tokens_details":{"reasoning_tokens":0}}});
+    let schema = serde_json::to_value(schemars::schema_for!(responses::ResponsesCompaction))?;
+    let validator = jsonschema::validator_for(&schema)?;
+    assert!(validator.is_valid(&response));
+    let typed: responses::ResponsesCompaction = serde_json::from_value(response.clone())?;
+    assert_eq!(serde_json::to_value(typed)?, response);
+    for pointer in [
+        "/usage/input_tokens_details/cached_tokens",
+        "/usage/input_tokens_details/cache_write_tokens",
+        "/usage/output_tokens_details/reasoning_tokens",
+    ] {
+        let mut missing = response.clone();
+        let (parent, key) = pointer.rsplit_once('/').ok_or("bad fixture pointer")?;
+        missing
+            .pointer_mut(parent)
+            .and_then(serde_json::Value::as_object_mut)
+            .ok_or("missing fixture details")?
+            .remove(key);
+        assert!(!validator.is_valid(&missing));
+        assert!(serde_json::from_value::<responses::ResponsesCompaction>(missing).is_err());
+    }
+    let mut wrong = response;
+    wrong["object"] = json!("response");
+    assert!(!validator.is_valid(&wrong));
+    assert!(
+        serde_json::from_value::<responses::ResponsesCompactRequest>(
+            json!({"model":"fixture","input":"hello","store":true})
+        )
+        .is_err()
+    );
+    Ok(())
+}
+
+#[test]
 fn responses_audio_schema_constrains_sources_pcm_and_roles()
 -> std::result::Result<(), Box<dyn std::error::Error>> {
     use serde_json::json;

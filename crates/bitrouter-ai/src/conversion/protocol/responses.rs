@@ -3138,9 +3138,16 @@ impl InboundAdapter for ResponsesAdapter {
         // The envelope deserializes strictly; `input` stays `Value` and is
         // checked by ingress admission before parse_input can omit a shape.
         // Known Codex-style heterogeneous items remain supported.
-        let req: ResponsesRequest = serde_json::from_value(body.clone())
+        let mut req: ResponsesRequest = serde_json::from_value(body.clone())
             .map_err(|_| ModelError::invalid_request("failed to deserialize ResponsesRequest"))?;
         ingress_admission(&body).require_admitted()?;
+        if let Some(context) = req.context_management.take() {
+            req.extra.insert(
+                "context_management".into(),
+                serde_json::to_value(context)
+                    .map_err(|_| ModelError::invalid_request("invalid context management"))?,
+            );
+        }
 
         let messages = parse_input(&req.input)?;
         let system = req.instructions.filter(|s| !s.is_empty());

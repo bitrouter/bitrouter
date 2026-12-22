@@ -140,6 +140,11 @@ impl GatewayRequestTracker {
             ctx.emit(CanonicalRequestReplayRejected);
             anyhow::bail!("request lacks an authenticated gateway principal");
         };
+        // Counting authenticates the same caller/controller but is not an
+        // inference execution and must not consume its durable request ID.
+        if crate::gateway::pipeline::compaction::inspection(ctx) {
+            return Ok(());
+        }
         let observed = match self
             .inventory
             .begin(&principal, controller, ctx.request_id())

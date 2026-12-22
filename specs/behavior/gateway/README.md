@@ -28,7 +28,8 @@ server-executed `video_read` tool on positively video-capable interfaces declari
 tools/video support is insufficient. Source uploads remain the provider's Files
 API/account responsibility. Native metadata/read JSON/SSE items, ordering and
 authority-pinned stored continuation are preserved without a gateway media
-decoder or orchestration loop. Background and compaction remain unsupported.
+decoder or orchestration loop. Background and compaction remain unsupported
+in this hosted-video profile.
 Client-owned video uses the separate default-false `client_video` capability
 contract and caller-driven one-generation turns, including narrowly admitted
 managed client replay under existing encrypted-reasoning provenance.
@@ -408,6 +409,7 @@ Project ID: `gateway`
 The [streaming tool loop](../streaming-tool-loop/README.md) exercises native extraction between two Core processes. Comparing saved and active state after a rejected remote reload still needs coverage.
 
 Coverage: [terminal delivery and attachment recovery](../../../apps/bitrouter/src/gateway/pipeline/executor/executions/tests.rs),
+[Responses compaction and shipped-process replay](../../../apps/bitrouter/tests/orchestrator_process.rs),
 [explicit Chat prefix target admission and fallback](../../../apps/bitrouter/src/gateway/pipeline/tests_deepseek_prefix.rs),
 [native Chat prefix/control fidelity](../../../crates/bitrouter-ai/tests/deepseek_chat.rs),
 [MCP skill relay](../../../apps/bitrouter/src/tests/mcp_skills_gateway.rs),
@@ -421,3 +423,4 @@ and [zero-config hosted activation and telemetry confinement](../../../apps/bitr
 ## Stateful orchestration
 
 [Multi-agent Responses](orchestration.md) defines the server-owned execution profile and BRO retirement.
+[Context compaction](compaction.md) defines automatic, explicit-trigger and standalone operation, target/counting qualification and replay.

@@ -22,6 +22,18 @@ pub struct ModelTokenLimits {
 pub enum InputTokenCounting {
     /// POST /responses/input_tokens on the same provider endpoint.
     Responses,
+    /// POST /messages/count_tokens. The provider documents an estimate.
+    Messages,
+}
+
+/// Operator-qualified native compaction for a concrete Messages model.
+#[derive(schemars::JsonSchema, Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CompactionBackend {
+    /// BitRouter schedules Anthropic's signed on-demand summaries.
+    AnthropicOnDemand,
+    /// Prefer native threshold compaction; on-demand handles forced or low thresholds.
+    AnthropicThreshold,
 }
 
 /// Exact qualitative reasoning-effort support for one provider/model route.
