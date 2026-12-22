@@ -22,7 +22,7 @@ Not every release has the same CLI surface or standalone service assets.
 - [Routing](routing.md) — model selectors, provider fallback and named policies.
 - [Operations and troubleshooting](operations.md) — lifecycle, configuration
   activation, updates and safe deployment.
-- [Stateful orchestration](orchestration.md) — Multi-agent Responses, continuation and local tools.
+- [Agent orchestration](orchestration.md) — Multi-agent Responses, Native history, configured teams and experimental local ACP.
 - [Reference](reference.md) — CLI, schema, protocol and integration sources.
 
 ## Related material

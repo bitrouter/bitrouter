@@ -120,6 +120,26 @@
       ],
       "type": "object"
     },
+    "AgentConfig": {
+      "additionalProperties": false,
+      "properties": {
+        "harness": {
+          "type": "string"
+        },
+        "model": {
+          "default": null,
+          "description": "Required for members; Root always uses the request's model.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "harness"
+      ],
+      "type": "object"
+    },
     "ApiProtocol": {
       "description": "Wire protocol. Known values: `chat_completions`, `messages`, `responses`, `decisions`; any other string names an externally-registered (outbound-only) custom protocol.",
       "examples": [
@@ -743,6 +763,16 @@
       },
       "type": "object"
     },
+    "ExperimentalConfig": {
+      "additionalProperties": false,
+      "properties": {
+        "acp": {
+          "default": false,
+          "type": "boolean"
+        }
+      },
+      "type": "object"
+    },
     "FallbackRule": {
       "description": "Ordered fallback permission; uncertainty never authorizes another attempt.",
       "oneOf": [
@@ -772,6 +802,60 @@
           },
           "required": [
             "mode"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "HarnessConfig": {
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "allow_unmetered_inference": {
+              "default": false,
+              "description": "Explicitly accept adapter inference outside gateway token metering and routing.",
+              "type": "boolean"
+            },
+            "args": {
+              "default": [],
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "command": {
+              "description": "Exact executable grant; shell expansion and command strings are unsupported.",
+              "type": "string"
+            },
+            "env": {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "default": {},
+              "description": "Environment is explicitly supplied by the deployment, never by a model.",
+              "type": "object"
+            },
+            "models": {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "description": "Gateway model ID to adapter model ID. Every requested model must match exactly.",
+              "type": "object"
+            },
+            "type": {
+              "const": "acp",
+              "type": "string"
+            },
+            "workspace": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "command",
+            "workspace",
+            "models"
           ],
           "type": "object"
         }
@@ -1247,9 +1331,30 @@
     "OrchestratorConfig": {
       "additionalProperties": false,
       "properties": {
+        "agents": {
+          "additionalProperties": {
+            "$ref": "#/$defs/AgentConfig"
+          },
+          "default": {},
+          "type": "object"
+        },
         "enabled": {
           "default": true,
           "type": "boolean"
+        },
+        "experimental": {
+          "$ref": "#/$defs/ExperimentalConfig",
+          "default": {
+            "acp": false
+          }
+        },
+        "harnesses": {
+          "additionalProperties": {
+            "$ref": "#/$defs/HarnessConfig"
+          },
+          "default": {},
+          "description": "Host-owned execution adapters. `native` is built in and cannot be replaced.",
+          "type": "object"
         },
         "local_tools": {
           "anyOf": [
@@ -1260,6 +1365,7 @@
               "type": "null"
             }
           ],
+          "default": null,
           "description": "Explicit deployment-local filesystem and command authority. Omitted disables local tools."
         },
         "max_agents": {
@@ -1305,6 +1411,13 @@
           "default": ".bitrouter-orchestrator",
           "description": "Private persistent state, relative to the configuration directory.",
           "type": "string"
+        },
+        "teams": {
+          "additionalProperties": {
+            "$ref": "#/$defs/TeamConfig"
+          },
+          "default": {},
+          "type": "object"
         }
       },
       "type": "object"
@@ -2462,6 +2575,38 @@
           "type": "string"
         }
       ]
+    },
+    "TeamConfig": {
+      "additionalProperties": false,
+      "properties": {
+        "api_key_ids": {
+          "default": [],
+          "description": "Exact authenticated API-key/tenant-credential IDs, not bearer secrets.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "local": {
+          "default": false,
+          "description": "Permit the synthetic local caller explicitly.",
+          "type": "boolean"
+        },
+        "members": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "root": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "root"
+      ],
+      "type": "object"
     },
     "TenancyConfig": {
       "additionalProperties": false,

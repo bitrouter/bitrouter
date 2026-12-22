@@ -4,8 +4,6 @@ use std::sync::{Arc, Mutex};
 
 use anyhow::{Context, Result, ensure};
 use async_trait::async_trait;
-use base64::Engine;
-use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use futures::{StreamExt, stream::FuturesUnordered};
 use serde_json::{Value, json};
 use tokio::sync::mpsc;
@@ -24,6 +22,9 @@ pub(super) trait Model: Send + Sync {
     }
     async fn authorize_tool(&self, _owner: &str) -> Result<()> {
         Ok(())
+    }
+    async fn authorize_acp(&self, owner: &str) -> Result<()> {
+        self.authorize_tool(owner).await
     }
 }
 
@@ -59,27 +60,36 @@ struct ModelCompletion {
     interrupted: bool,
 }
 
+struct ToolOutput {
+    output: Value,
+    failed: bool,
+}
+
+impl ToolOutput {
+    fn local(output: Value) -> Self {
+        let failed = output.get("error").is_some()
+            || matches!(
+                output["type"].as_str(),
+                Some("error_text" | "error_json" | "execution_denied")
+            )
+            || output["value"]["status"] == "error";
+        Self { output, failed }
+    }
+}
+
 enum Completion {
     Model(ModelCompletion),
     Tool {
         call_id: String,
         pending: Pending,
-        result: Result<Value>,
+        result: Result<ToolOutput>,
     },
 }
 
-pub(super) fn replay_checkpoint(request: &Value) -> Option<(usize, &Value)> {
-    request["input"]
-        .as_array()?
-        .iter()
-        .enumerate()
-        .rev()
-        .find(|(_, item)| {
-            item["type"] == "agent_message"
-                && item["content"][0]["encrypted_content"]
-                    .as_str()
-                    .is_some_and(|value| value.starts_with("enc_br_"))
-        })
+struct ModelStreams {
+    state: super::streaming::StreamState,
+    sender: mpsc::Sender<(String, Value)>,
+    inbox: mpsc::Receiver<(String, Value)>,
 }
 
 impl Runtime {
@@ -123,7 +133,7 @@ impl Runtime {
         run: Arc<Mutex<Run>>,
         scheduler: Arc<super::scheduler::Scheduler>,
         model: &dyn Model,
-    ) -> Result<Value> {
+    ) -> Result<ToolOutput> {
         #[cfg(feature = "server-tools")]
         if let (Some(tools), Some(context)) = (&self.server_tools, &prepared.context) {
             let call = super::server_tools::classify::RouterCall {
@@ -138,14 +148,16 @@ impl Runtime {
                 scheduler,
                 intents: Mutex::new(std::collections::BTreeSet::new()),
             };
-            let output = match tools.call_one_observed(&call, context, Some(&runner)).await {
-                super::server_tools::loop_controller::ToolCallOutcome::Observed {
-                    output, ..
-                } => output,
-                super::server_tools::loop_controller::ToolCallOutcome::Unconfirmed(message) => {
-                    anyhow::bail!("hosted tool completion requires recovery: {message}")
-                }
-            };
+            let (output, failed) =
+                match tools.call_one_observed(&call, context, Some(&runner)).await {
+                    super::server_tools::loop_controller::ToolCallOutcome::Observed {
+                        output,
+                        failed,
+                    } => (output, failed),
+                    super::server_tools::loop_controller::ToolCallOutcome::Unconfirmed(message) => {
+                        anyhow::bail!("hosted tool completion requires recovery: {message}")
+                    }
+                };
             ensure!(
                 runner
                     .intents
@@ -154,7 +166,10 @@ impl Runtime {
                     .is_empty(),
                 "nested model completion requires recovery"
             );
-            return Ok(serde_json::to_value(output)?);
+            return Ok(ToolOutput {
+                output: serde_json::to_value(output)?,
+                failed,
+            });
         }
         let _ = (prepared, pending, run, scheduler, model);
         anyhow::bail!("server tools are disabled")
@@ -204,6 +219,31 @@ impl Runtime {
         Ok(store)
     }
 
+    fn validate_team_workspaces(&self, team: Option<&super::team::TeamBinding>) -> Result<()> {
+        let Some(team) = team else {
+            return Ok(());
+        };
+        for definition in std::iter::once(&team.root).chain(&team.members) {
+            let agent = self
+                .config
+                .agents
+                .get(definition)
+                .context("team agent unavailable")?;
+            if let Some(crate::config::orchestrator::HarnessConfig::Acp(harness)) =
+                self.config.harnesses.get(&agent.harness)
+            {
+                ensure!(
+                    !self
+                        .store()?
+                        .root
+                        .starts_with(harness.workspace.canonicalize()?),
+                    "unsupported_harness_capability: orchestrator state must be outside the ACP workspace"
+                );
+            }
+        }
+        Ok(())
+    }
+
     pub(super) fn load_response(&self, owner: &str, id: &str) -> Result<Run> {
         let store = self.store()?;
         let active = self
@@ -246,11 +286,19 @@ impl Runtime {
         multi_agent_beta: bool,
     ) -> Result<Run> {
         ensure!(request.is_object(), "request must be an object");
+        super::replay::reject_legacy(&request)?;
+        let history = super::replay::has_history(&request);
+        if history {
+            ensure!(
+                multi_agent_beta && request["multi_agent"]["enabled"] == true,
+                "invalid_history: public history requires multi_agent.enabled and OpenAI-Beta: responses_multi_agent=v1"
+            );
+        }
         ensure!(
-            !crate::tenancy::http::retired_execution_body(&request)
-                && request.get("bitrouter").is_none(),
+            !crate::tenancy::http::retired_execution_body(&request),
             "unsupported Responses members"
         );
+        super::team::requested(&request)?;
         let _: bitrouter_ai::protocol::responses::ResponsesRequest =
             serde_json::from_value(request.clone())?;
         ensure!(
@@ -312,40 +360,34 @@ impl Runtime {
             "reserved collaboration tool name"
         );
         let previous = request["previous_response_id"].as_str().map(str::to_owned);
-        let replay = replay_checkpoint(&request).map(|(index, item)| (index, item.clone()));
-        ensure!(
-            replay.is_none() || multi_agent_beta,
-            "agent replay requires OpenAI-Beta: responses_multi_agent=v1"
-        );
-        let restored = if let Some(id) = &previous {
-            Some(self.load_response(&owner, id)?)
-        } else if let Some((index, checkpoint)) = replay {
-            let encoded = checkpoint["content"][0]["encrypted_content"]
-                .as_str()
-                .context("invalid replay checkpoint")?;
-            let sealed: crate::runtime_crypto::SealedSecret = serde_json::from_slice(
-                &URL_SAFE_NO_PAD
-                    .decode(encoded.strip_prefix("enc_br_").context("invalid replay")?)?,
-            )?;
-            let bytes = self
-                .store()?
-                .key
-                .open_bound("orchestrator.replay", &owner, &sealed)?;
-            let decoded = zstd::bulk::decompress(&bytes, self.config.max_state_bytes)?;
-            let run: Run = serde_json::from_slice(&decoded)?;
+        if previous.is_none() && request["multi_agent"]["enabled"] == true && !history {
             ensure!(
-                run.format == "bitrouter-orchestrator/1",
-                "unsupported replay format"
+                !request["input"]
+                    .as_array()
+                    .is_some_and(|items| items.iter().any(|item| matches!(
+                        item["type"].as_str(),
+                        Some("function_call" | "function_call_output")
+                    ))),
+                "invalid_history: client functions require attributed public history or a stored parent"
             );
-            let rest = request["input"]
-                .as_array()
-                .context("invalid replay input")?[index + 1..]
-                .to_vec();
-            request["input"] = json!(rest);
-            Some(run)
-        } else {
-            None
-        };
+        }
+        if history {
+            ensure!(
+                previous.is_none(),
+                "invalid_history: public history cannot accompany previous_response_id"
+            );
+        }
+        ensure!(
+            previous.is_none() || request["store"] != false,
+            "unsupported_value: store=false cannot continue a stored parent; submit complete public history"
+        );
+        let restored = previous
+            .as_ref()
+            .map(|id| self.load_response(&owner, id))
+            .transpose()?;
+        let selected_team =
+            super::team::admission(&self.config, &owner, &request, restored.as_ref())?;
+        self.validate_team_workspaces(selected_team.as_ref())?;
         if let Some(mut run) = restored {
             if run.request["multi_agent"]["enabled"] == true {
                 ensure!(
@@ -416,7 +458,11 @@ impl Runtime {
             if !prompts.is_empty() {
                 let root = run.agents.get_mut(ROOT).context("missing root")?;
                 root.history.extend(prompts);
-                root.status = Status::Ready;
+                root.status = if root.wait_call.is_some() {
+                    Status::Waiting
+                } else {
+                    Status::Ready
+                };
             }
             // Inherit immutable execution configuration. Explicit per-response parameters may change.
             for name in [
@@ -437,11 +483,18 @@ impl Runtime {
                     run.request[name] = value.clone();
                 }
             }
+            super::team::apply(&mut run, selected_team)?;
             run.begin_response(previous.as_deref());
             self.persist(&run)?;
             return Ok(run);
         }
-        let run = Run::new(owner, request)?;
+        let mut run = if history {
+            super::replay::rehydrate(owner, request, &self.store()?.key, &self.config)
+                .context("invalid_history")?
+        } else {
+            Run::new(owner, request)?
+        };
+        super::team::apply(&mut run, selected_team)?;
         self.persist(&run)?;
         Ok(run)
     }
@@ -464,9 +517,35 @@ impl Runtime {
                     cancel: cancel.clone(),
                 },
             );
-        let outcome = self
-            .drive(state.clone(), model, events.as_ref(), &cancel)
-            .await;
+        let mut sessions = super::acp::Sessions::new();
+        let outcome = async {
+            self.prepare_acp(&state, model, &cancel, &mut sessions)
+                .await?;
+            self.drive(
+                state.clone(),
+                model,
+                events.as_ref(),
+                &cancel,
+                &mut sessions,
+            )
+            .await
+        }
+        .await;
+        let cleanup = super::acp::close_all(sessions).await;
+        let outcome = match cleanup {
+            Ok(()) => outcome,
+            Err(error) => Err(error),
+        };
+        let outcome = outcome.and_then(|()| {
+            let run = state
+                .lock()
+                .map_err(|_| anyhow::anyhow!("scheduler unavailable"))?;
+            ensure!(
+                !run.nested_intents.keys().any(|key| key.starts_with("acp:")),
+                "recovery_required: ACP prompt did not produce a settled handoff"
+            );
+            Ok(())
+        });
         let mut run = state
             .lock()
             .map_err(|_| anyhow::anyhow!("scheduler unavailable"))?
@@ -475,46 +554,22 @@ impl Runtime {
             if run.uncertain() {
                 run.usage_known = false;
             }
-            run.recovery_required = !run.nested_intents.is_empty()
+            run.recovery_required = error.to_string().contains("recovery_required")
+                || !run.nested_intents.is_empty()
                 || run.tool_intent.is_some()
                 || !run.tool_intents.is_empty()
                 || run.agents.values().any(|a| a.status == Status::ModelIntent);
             run.finish("failed");
-            run.response["error"] = json!({"code":if run.recovery_required {"recovery_required"} else if cancel.is_cancelled() {"response_cancelled"} else {"orchestration_failed"}, "message":error.to_string()});
-        } else if run.response["status"] == "in_progress" {
-            run.finish("completed");
-        }
-        if run.request["multi_agent"]["enabled"] == true && run.request["store"] == false {
-            let checkpoint = (|| -> Result<Value> {
-                let bytes = serde_json::to_vec(&run)?;
-                ensure!(
-                    bytes.len() <= self.config.max_state_bytes,
-                    "replay state exceeds byte limit"
-                );
-                let compressed = zstd::bulk::compress(&bytes, 3)?;
-                let sealed =
-                    self.store()?
-                        .key
-                        .seal_bound("orchestrator.replay", &run.owner, &compressed)?;
-                Ok(
-                    json!({"type":"agent_message","id":format!("amsg_{}",uuid::Uuid::new_v4().simple()),
-                    "author":ROOT,"recipient":ROOT,
-                    "content":[{"type":"encrypted_content","encrypted_content":format!("enc_br_{}", URL_SAFE_NO_PAD.encode(serde_json::to_vec(&sealed)?))}]}),
-                )
-            })();
-            match checkpoint {
-                Ok(item) => {
-                    let index = run.output().len();
-                    run.push(item, ROOT)?;
-                    if let Some(events) = &events {
-                        emit_item(events, index, &run.output()[index]).await;
-                    }
-                }
-                Err(_) => {
-                    run.finish("failed");
-                    run.response["error"] = json!({"code":"replay_limit_exceeded","message":"opaque replay state exceeds its limit; use stored orchestration"});
-                }
+            run.response["error"] = json!({"code":if run.recovery_required {"recovery_required"} else if error.to_string().contains("unsupported_harness_capability") {"unsupported_harness_capability"} else if cancel.is_cancelled() {"response_cancelled"} else {"orchestration_failed"}, "message":error.to_string()});
+        } else {
+            let status = match run.response["status"].as_str() {
+                Some("in_progress") => "completed",
+                Some(status) => status,
+                None => "failed",
             }
+            .to_owned();
+            // A sibling can settle after the first terminal model response.
+            run.finish(&status);
         }
         let committed = self.persist(&run);
         if let Ok(mut active) = self.active.lock() {
@@ -534,17 +589,139 @@ impl Runtime {
         Ok(run.response)
     }
 
+    async fn prepare_acp(
+        &self,
+        state: &Arc<Mutex<Run>>,
+        model: &dyn Model,
+        cancel: &CancellationToken,
+        sessions: &mut super::acp::Sessions,
+    ) -> Result<()> {
+        let (owner, definitions, tools) = {
+            let run = state
+                .lock()
+                .map_err(|_| anyhow::anyhow!("scheduler unavailable"))?;
+            let definitions = if let Some(team) = &run.team {
+                std::iter::once(team.root.clone())
+                    .chain(team.members.clone())
+                    .map(|definition| {
+                        let agent = self
+                            .config
+                            .agents
+                            .get(&definition)
+                            .context("team member unavailable")?;
+                        let model = if definition == team.root {
+                            run.request["model"]
+                                .as_str()
+                                .context("root model missing")?
+                        } else {
+                            agent.model.as_deref().context("member model missing")?
+                        };
+                        let harness = self.config.harnesses.get(&agent.harness);
+                        let selected =
+                            if let Some(crate::config::orchestrator::HarnessConfig::Acp(config)) =
+                                harness
+                            {
+                                Some((
+                                    config.clone(),
+                                    config
+                                        .models
+                                        .get(model)
+                                        .context("ACP model unavailable")?
+                                        .clone(),
+                                ))
+                            } else {
+                                None
+                            };
+                        Ok((definition, selected))
+                    })
+                    .collect::<Result<Vec<_>>>()?
+            } else {
+                Vec::new()
+            };
+            (
+                run.owner.clone(),
+                definitions,
+                super::collaboration::tools_for(&run),
+            )
+        };
+        // Validate every selected ACP member before any native or adapter prompt.
+        ensure!(
+            definitions.len() <= self.config.max_agents,
+            "team exceeds agent limit"
+        );
+        for (definition, selected) in definitions {
+            if let Some((config, model_name)) = selected {
+                model.authorize_acp(&owner).await?;
+                let session = tokio::select! { _ = cancel.cancelled() => anyhow::bail!("response cancelled"), result = super::acp::Session::open(&config,&model_name,tools.clone()) => result? };
+                sessions.insert(
+                    format!("definition:{definition}"),
+                    Arc::new(tokio::sync::Mutex::new(session)),
+                );
+            }
+        }
+        Ok(())
+    }
+
     async fn drive(
         &self,
         state: Arc<Mutex<Run>>,
         model: &dyn Model,
         events: Option<&mpsc::Sender<Value>>,
         cancel: &CancellationToken,
+        sessions: &mut super::acp::Sessions,
+    ) -> Result<()> {
+        let (sender, inbox) = mpsc::channel(128);
+        let mut streams = ModelStreams {
+            state: super::streaming::StreamState::default(),
+            sender,
+            inbox,
+        };
+        let outcome = self
+            .drive_pending(state.clone(), model, events, cancel, sessions, &mut streams)
+            .await;
+        if outcome.is_err() {
+            // Dispatch futures have been dropped. Drain their already-forwarded
+            // deltas before closing every open item, including sibling agents.
+            let projected = {
+                let mut run = state
+                    .lock()
+                    .map_err(|_| anyhow::anyhow!("scheduler unavailable"))?;
+                let mut projected = Vec::new();
+                while let Ok((agent, event)) = streams.inbox.try_recv() {
+                    projected.extend(if event["type"] == "acp.public_event" {
+                        vec![event["event"].clone()]
+                    } else {
+                        streams.state.event(&agent, event, &mut run)?
+                    });
+                }
+                projected.extend(streams.state.abort_all(&mut run)?);
+                projected
+            };
+            if let Some(events) = events {
+                for event in projected {
+                    let _ = events.send(event).await;
+                }
+            }
+        }
+        outcome
+    }
+
+    async fn drive_pending(
+        &self,
+        state: Arc<Mutex<Run>>,
+        model: &dyn Model,
+        events: Option<&mpsc::Sender<Value>>,
+        cancel: &CancellationToken,
+        sessions: &mut super::acp::Sessions,
+        streams: &mut ModelStreams,
     ) -> Result<()> {
         use futures::future::BoxFuture;
         let scheduler = Arc::new(super::scheduler::Scheduler::new(&self.config));
-        let (upstream_events, mut upstream_inbox) = mpsc::channel::<(String, Value)>(128);
-        let mut stream_state = super::streaming::StreamState::default();
+        let ModelStreams {
+            state: stream_state,
+            sender: upstream_events,
+            inbox: upstream_inbox,
+        } = streams;
         let initial = state
             .lock()
             .map_err(|_| anyhow::anyhow!("scheduler unavailable"))?
@@ -564,10 +741,13 @@ impl Runtime {
             .request["multi_agent"]["max_concurrent_subagents"]
             .as_u64()
             .unwrap_or(3) as usize;
+        // Model permits enforce inference concurrency. An ACP member waiting on
+        // a hosted MCP action remains an active future but releases its permit.
         let concurrency = (requested + 1).min(self.config.max_concurrent_models);
         let mut running: FuturesUnordered<BoxFuture<'_, Completion>> = FuturesUnordered::new();
         let mut agent_cancels = BTreeMap::<String, CancellationToken>::new();
         let mut tool_cancels = BTreeMap::<String, (String, CancellationToken)>::new();
+        let mut tool_tails = BTreeMap::<String, tokio::sync::oneshot::Receiver<()>>::new();
         loop {
             ensure!(!cancel.is_cancelled(), "response cancelled");
             let (ready, tools, updates) = {
@@ -598,9 +778,23 @@ impl Runtime {
                 let mut child_slots = requested.saturating_sub(
                     agent_cancels
                         .keys()
-                        .filter(|name| name.as_str() != ROOT)
+                        .filter(|name| {
+                            name.as_str() != ROOT
+                                && run
+                                    .agents
+                                    .get(*name)
+                                    .is_none_or(|agent| agent.status != Status::Waiting)
+                        })
                         .count(),
                 );
+                let active_count = agent_cancels
+                    .keys()
+                    .filter(|name| {
+                        run.agents
+                            .get(*name)
+                            .is_none_or(|agent| agent.status != Status::Waiting)
+                    })
+                    .count();
                 let terminal = run.response["status"] != "in_progress";
                 let ready = run
                     .agents
@@ -625,7 +819,7 @@ impl Runtime {
                             false
                         }
                     })
-                    .take(concurrency.saturating_sub(agent_cancels.len()))
+                    .take(concurrency.saturating_sub(active_count))
                     .map(|(name, _)| name.clone())
                     .collect::<Vec<_>>();
                 let mut tools = run
@@ -675,9 +869,59 @@ impl Runtime {
                         );
                     }
                     let fork = agent.history.clone();
-                    (model_request(&run, &name)?, fork, run.owner.clone())
+                    (
+                        model_request(&self.config, &run, &name)?,
+                        fork,
+                        run.owner.clone(),
+                    )
                 };
                 let mut request = request;
+                let binding = {
+                    let run = state
+                        .lock()
+                        .map_err(|_| anyhow::anyhow!("scheduler unavailable"))?;
+                    super::team::binding(&self.config, &run, &name)?
+                };
+                let acp = if let super::team::AgentBinding::Acp {
+                    config,
+                    adapter_model,
+                    ..
+                } = binding
+                {
+                    model.authorize_acp(&owner).await?;
+                    let session = if let Some(session) = sessions.get(&name) {
+                        session.clone()
+                    } else {
+                        let definition = state
+                            .lock()
+                            .map_err(|_| anyhow::anyhow!("scheduler unavailable"))?
+                            .agents
+                            .get(&name)
+                            .and_then(|agent| agent.definition.clone())
+                            .context("ACP definition missing")?;
+                        let session = if let Some(session) =
+                            sessions.remove(&format!("definition:{definition}"))
+                        {
+                            session
+                        } else {
+                            let tools = {
+                                let run = state
+                                    .lock()
+                                    .map_err(|_| anyhow::anyhow!("scheduler unavailable"))?;
+                                super::collaboration::tools_for(&run)
+                            };
+                            Arc::new(tokio::sync::Mutex::new(
+                                tokio::select! { _ = cancel.cancelled() => anyhow::bail!("response cancelled"), result = super::acp::Session::open(&config,&adapter_model,tools) => result? },
+                            ))
+                        };
+                        sessions.insert(name.clone(), session.clone());
+                        session
+                    };
+                    request["__acp_model"] = json!(adapter_model);
+                    Some(session)
+                } else {
+                    None
+                };
                 if let Some(local) = &self.local_tools {
                     let tools = local.declarations(&owner).await?;
                     if request.get("tools").is_none() {
@@ -714,6 +958,12 @@ impl Runtime {
                     let agent = run.agents.get_mut(&name).context("missing agent")?;
                     agent.request_id = Some(id);
                     agent.status = Status::ModelIntent;
+                    if acp.is_some() {
+                        run.nested_intents.insert(
+                            format!("acp:{name}"),
+                            json!({"agent":name,"harness":"codex-acp","status":"prompt_intent"}),
+                        );
+                    }
                     self.persist(&run)?;
                 }
                 let interrupted = cancel.child_token();
@@ -724,6 +974,10 @@ impl Runtime {
                 let streaming = events.is_some();
                 running.push(Box::pin(async move {
                     let response = async {
+                        if let Some(session) = acp {
+                            let context = super::acp_bridge::Context { runtime:self, model, run:live.clone(),agent:name.clone(),events:sender.clone(),cancel:interrupted.clone() };
+                            return session.lock().await.prompt(request,context,scheduler).await;
+                        }
                         let _slot = scheduler.model_slot().await?;
                         {
                             let run = live.lock().map_err(|_| anyhow::anyhow!("scheduler unavailable"))?;
@@ -749,8 +1003,24 @@ impl Runtime {
                 }));
             }
             for (call_id, pending) in tools {
-                let effect = self.tool_effect(&state, &pending)?;
+                let effect = self.tool_effect(&pending);
                 let admission = scheduler.plan_tool(effect)?;
+                // Keep per-agent proposal order without turning independent reads
+                // into global write fences. Effect plans still cover every call.
+                let (predecessor, finished) = if state
+                    .lock()
+                    .map_err(|_| anyhow::anyhow!("scheduler unavailable"))?
+                    .request["parallel_tool_calls"]
+                    == false
+                {
+                    let (finished, next) = tokio::sync::oneshot::channel();
+                    (
+                        tool_tails.insert(pending.agent.clone(), next),
+                        Some(finished),
+                    )
+                } else {
+                    (None, None)
+                };
                 let interrupted = cancel.child_token();
                 tool_cancels.insert(
                     call_id.clone(),
@@ -759,6 +1029,13 @@ impl Runtime {
                 let state = state.clone();
                 let scheduler = scheduler.clone();
                 running.push(Box::pin(async move {
+                    if let Some(predecessor) = predecessor {
+                        tokio::select! {
+                            biased;
+                            _ = interrupted.cancelled() => {},
+                            _ = predecessor => {},
+                        }
+                    }
                     let result = self
                         .dispatch_tool(
                             &state,
@@ -769,12 +1046,42 @@ impl Runtime {
                             &interrupted,
                         )
                         .await;
+                    // Dropping also releases the next call on interruption/error.
+                    drop(finished);
                     Completion::Tool {
                         call_id,
                         pending,
                         result,
                     }
                 }));
+            }
+            {
+                let mut run = state
+                    .lock()
+                    .map_err(|_| anyhow::anyhow!("scheduler unavailable"))?;
+                let parked = !agent_cancels.is_empty()
+                    && tool_cancels.is_empty()
+                    && agent_cancels.keys().all(|name| {
+                        run.agents
+                            .get(name)
+                            .is_some_and(|agent| agent.status == Status::Waiting)
+                    });
+                let runnable = run
+                    .agents
+                    .values()
+                    .any(|agent| matches!(agent.status, Status::Ready | Status::ModelIntent));
+                if parked && !runnable {
+                    ensure!(
+                        run.pending.is_empty(),
+                        "recovery_required: an ACP wait cannot cross a client tool handoff"
+                    );
+                    for agent in run.agents.values_mut().filter(|agent| {
+                        agent.status == Status::Waiting && agent.wait_call.is_some()
+                    }) {
+                        agent.mailbox.push(json!({"timeout":true}));
+                    }
+                    continue;
+                }
             }
             if running.is_empty() {
                 let mut run = state
@@ -808,19 +1115,12 @@ impl Runtime {
             let completion = tokio::select! {
                 biased;
                 _ = cancel.cancelled() => {
-                    let aborted = {
-                        let mut run = state.lock().map_err(|_| anyhow::anyhow!("scheduler unavailable"))?;
-                        let mut aborted = Vec::new();
-                        for agent in agent_cancels.keys() { aborted.extend(stream_state.abort(agent, &mut run)?); }
-                        aborted
-                    };
-                    if let Some(events) = events { for event in aborted { let _ = events.send(event).await; } }
                     anyhow::bail!("cancelled with active dispatches; completion requires reconciliation");
                 },
                 Some((agent, event)) = upstream_inbox.recv() => {
                     let projected = {
                         let mut run = state.lock().map_err(|_| anyhow::anyhow!("scheduler unavailable"))?;
-                        stream_state.event(&agent, event, &mut run)?
+                        if event["type"] == "acp.public_event" { vec![event["event"].clone()] } else { stream_state.event(&agent, event, &mut run)? }
                     };
                     if let Some(events) = events { for event in projected { let _ = events.send(event).await; } }
                     continue;
@@ -832,7 +1132,18 @@ impl Runtime {
                 let mut run = state
                     .lock()
                     .map_err(|_| anyhow::anyhow!("scheduler unavailable"))?;
-                projection.extend(stream_state.event(&agent, event, &mut run)?);
+                projection.extend(if event["type"] == "acp.public_event" {
+                    vec![event["event"].clone()]
+                } else {
+                    stream_state.event(&agent, event, &mut run)?
+                });
+            }
+            // These events have updated StreamState's delivery ledger. Publish
+            // them before processing a completion that may return an error.
+            if let Some(events) = events {
+                for event in projection.drain(..) {
+                    let _ = events.send(event).await;
+                }
             }
             let mut dispatch_error = None;
             let updates = {
@@ -849,7 +1160,7 @@ impl Runtime {
                             &mut run,
                             completion,
                             &agent_cancels,
-                            &mut stream_state,
+                            stream_state,
                         )?);
                     }
                     Completion::Tool {
@@ -858,23 +1169,26 @@ impl Runtime {
                         result,
                     } => {
                         tool_cancels.remove(&call_id);
-                        let output = match result {
+                        let ToolOutput { output, failed } = match result {
                             Ok(output) => output,
                             Err(error) => {
                                 run.push(json!({"type":"mcp_call","name":pending.name,"server_label":if super::local::LocalTools::owns(&pending.name) {"local"} else {"bitrouter"},"arguments":pending.arguments,"output":null,"status":"failed","error":error.to_string()}), &pending.agent)?;
                                 dispatch_error = Some(error);
-                                Value::Null
+                                ToolOutput {
+                                    output: Value::Null,
+                                    failed: true,
+                                }
                             }
                         };
                         if dispatch_error.is_none() {
                             run.hosted_results.insert(call_id.clone(), output.clone());
                             run.tool_intents.remove(&call_id);
-                            let failed = output.get("error").is_some()
-                                || matches!(
-                                    output["type"].as_str(),
-                                    Some("error_text" | "error_json" | "execution_denied")
-                                )
-                                || output["value"]["status"] == "error";
+                            if !super::local::LocalTools::owns(&pending.name) {
+                                run.agents
+                                    .get_mut(&pending.agent)
+                                    .context("missing agent")?
+                                    .server_tool_round_failed |= failed;
+                            }
                             let error = if failed {
                                 Value::String(
                                     output
@@ -903,6 +1217,33 @@ impl Runtime {
                                 .all(|(id, _)| run.hosted_results.contains_key(id))
                             {
                                 batch.sort_by_key(|(_, call)| call.sequence);
+                                #[cfg(feature = "server-tools")]
+                                if batch
+                                    .iter()
+                                    .any(|(_, call)| !super::local::LocalTools::owns(&call.name))
+                                {
+                                    let agent = run
+                                        .agents
+                                        .get_mut(&pending.agent)
+                                        .context("missing agent")?;
+                                    agent.server_tool_consecutive_errors =
+                                        if std::mem::take(&mut agent.server_tool_round_failed) {
+                                            agent.server_tool_consecutive_errors.saturating_add(1)
+                                        } else {
+                                            0
+                                        };
+                                    let limit = self
+                                        .server_tools
+                                        .as_ref()
+                                        .context("server tools unavailable")?
+                                        .config()
+                                        .max_consecutive_errors;
+                                    if agent.server_tool_consecutive_errors >= limit {
+                                        run.finish("incomplete");
+                                        run.response["incomplete_details"] =
+                                            json!({"reason":"tool_errors"});
+                                    }
+                                }
                                 for (id, call) in batch {
                                     let output = run
                                         .hosted_results
@@ -964,20 +1305,9 @@ impl Runtime {
         }
     }
 
-    fn tool_effect(
-        &self,
-        state: &Arc<Mutex<Run>>,
-        pending: &Pending,
-    ) -> Result<super::scheduler::Effect> {
+    fn tool_effect(&self, pending: &Pending) -> super::scheduler::Effect {
         let local = super::local::LocalTools::owns(&pending.name);
-        let parallel = state
-            .lock()
-            .map_err(|_| anyhow::anyhow!("scheduler unavailable"))?
-            .request["parallel_tool_calls"]
-            != false;
-        let effect = if !parallel {
-            super::scheduler::Effect::Exclusive
-        } else if local {
+        if local {
             super::local::LocalTools::effect(&pending.name)
         } else {
             #[cfg(feature = "server-tools")]
@@ -991,8 +1321,7 @@ impl Runtime {
             {
                 super::scheduler::Effect::Exclusive
             }
-        };
-        Ok(effect)
+        }
     }
 
     async fn dispatch_tool(
@@ -1003,10 +1332,10 @@ impl Runtime {
         admission: super::scheduler::PlannedTool,
         model: &dyn Model,
         cancel: &CancellationToken,
-    ) -> Result<Value> {
+    ) -> Result<ToolOutput> {
         let (call_id, pending) = call;
         let local = super::local::LocalTools::owns(&pending.name);
-        let _permit = tokio::select! { biased; _ = cancel.cancelled() => return Ok(json!({"error":"agent interrupted before tool dispatch"})), permit = admission.acquire() => permit? };
+        let _permit = tokio::select! { biased; _ = cancel.cancelled() => return Ok(ToolOutput::local(json!({"error":"agent interrupted before tool dispatch"}))), permit = admission.acquire() => permit? };
         let (owner, request) = {
             let run = state
                 .lock()
@@ -1017,13 +1346,20 @@ impl Runtime {
                     .get(&pending.agent)
                     .is_some_and(|agent| agent.status == Status::Interrupted)
             {
-                return Ok(json!({"error":"agent interrupted before tool dispatch"}));
+                return Ok(ToolOutput::local(
+                    json!({"error":"agent interrupted before tool dispatch"}),
+                ));
             }
-            (run.owner.clone(), model_request(&run, &pending.agent)?)
+            (
+                run.owner.clone(),
+                model_request(&self.config, &run, &pending.agent)?,
+            )
         };
         model.authorize_tool(&owner).await?;
         if cancel.is_cancelled() {
-            return Ok(json!({"error":"agent interrupted before tool dispatch"}));
+            return Ok(ToolOutput::local(
+                json!({"error":"agent interrupted before tool dispatch"}),
+            ));
         }
         let (_, prepared) = self.prepare_tools(request, &owner).await?;
         ensure!(
@@ -1041,7 +1377,9 @@ impl Runtime {
                     .get(&pending.agent)
                     .is_some_and(|agent| agent.status == Status::Interrupted)
             {
-                return Ok(json!({"error":"agent interrupted before tool dispatch"}));
+                return Ok(ToolOutput::local(
+                    json!({"error":"agent interrupted before tool dispatch"}),
+                ));
             }
             run.tool_intents.insert(call_id.into(), json!({"agent":pending.agent,"call_id":call_id,"tool":pending.name,"arguments":pending.arguments}));
             self.persist(&run)?;
@@ -1050,7 +1388,7 @@ impl Runtime {
             biased;
             _ = cancel.cancelled() => anyhow::bail!("cancelled during hosted tool; completion requires reconciliation"),
             result = async {
-                if local { self.local_tools.as_ref().context("local tools are disabled")?.execute(&owner, &pending.name, &pending.arguments, cancel).await }
+                if local { self.local_tools.as_ref().context("local tools are disabled")?.execute(&owner, &pending.name, &pending.arguments, cancel).await.map(ToolOutput::local) }
                 else { self.server_tool(&prepared, pending, state.clone(), scheduler.clone(), model).await }
             } => result,
         }
@@ -1073,9 +1411,6 @@ impl Runtime {
         let name = name.as_str();
         let fork = fork.as_slice();
         let mut projection = Vec::new();
-        if response.is_err() {
-            projection.extend(stream_state.abort(name, run)?);
-        }
         if response.is_err()
             && (interrupted
                 || run
@@ -1083,6 +1418,7 @@ impl Runtime {
                     .get(name)
                     .is_some_and(|a| a.status == Status::Interrupted))
         {
+            projection.extend(stream_state.abort(name, run)?);
             run.usage_known = false;
             run.executions.push(json!({"agent":name,
                     "request_id":run.agents.get(name).and_then(|agent| agent.request_id.as_deref()),
@@ -1094,6 +1430,9 @@ impl Runtime {
             run.usage_known = false;
         }
         let response = response?;
+        if response["status"] == "completed" {
+            run.nested_intents.remove(&format!("acp:{name}"));
+        }
         run.executions.push(json!({"agent":name,"request_id":run.agents.get(name).and_then(|a|a.request_id.as_deref()),
                 "evidence":response.get("__orchestrator_execution")}));
         let usage = &response["usage"];
@@ -1228,7 +1567,12 @@ impl Runtime {
                 agent.server_tool_rounds < tools.config().max_iterations,
                 "server tool iteration limit exhausted"
             );
+            ensure!(
+                agent.server_tool_consecutive_errors < tools.config().max_consecutive_errors,
+                "server tool consecutive-error limit exhausted"
+            );
             agent.server_tool_rounds += 1;
+            agent.server_tool_round_failed = false;
         }
         let mut final_text = String::new();
         for item in items {
@@ -1427,7 +1771,7 @@ impl Runtime {
     }
 }
 
-fn model_request(run: &Run, name: &str) -> Result<Value> {
+fn model_request(config: &OrchestratorConfig, run: &Run, name: &str) -> Result<Value> {
     let mut request = run.request.clone();
     let object = request.as_object_mut().context("invalid stored request")?;
     for key in [
@@ -1436,11 +1780,17 @@ fn model_request(run: &Run, name: &str) -> Result<Value> {
         "background",
         "conversation",
         "context_management",
+        "bitrouter",
     ] {
         object.remove(key);
     }
     object.insert("store".into(), json!(false));
     object.insert("stream".into(), json!(false));
+    let model = match super::team::binding(config, run, name)? {
+        super::team::AgentBinding::Native { model }
+        | super::team::AgentBinding::Acp { model, .. } => model,
+    };
+    object.insert("model".into(), json!(model));
     object.insert(
         "input".into(),
         json!(run.agents.get(name).context("unknown agent")?.history),
@@ -1449,7 +1799,7 @@ fn model_request(run: &Run, name: &str) -> Result<Value> {
         let instructions = request["instructions"].as_str().unwrap_or("");
         request["instructions"] = json!(format!(
             "{instructions}\n{}\nYour agent name is {name}.",
-            collaboration::instructions()
+            collaboration::instructions(run)
         ));
         if request.get("tools").is_none() {
             request["tools"] = json!([]);
@@ -1457,7 +1807,7 @@ fn model_request(run: &Run, name: &str) -> Result<Value> {
         request["tools"]
             .as_array_mut()
             .context("tools must be an array")?
-            .extend(collaboration::tools());
+            .extend(collaboration::tools_for(run));
     }
     Ok(request)
 }

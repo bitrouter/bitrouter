@@ -207,6 +207,71 @@ async fn sse_text_delta_arrives_before_the_inner_gateway_finishes() -> Result<()
 }
 
 #[tokio::test]
+async fn disconnected_upstream_closes_partial_text_before_failed_terminal() -> Result<()> {
+    let root = tempfile::tempdir()?;
+    let backend = Router::new().route("/v1/responses", post(|| async {
+        let events = [
+            json!({"type":"response.output_item.added","output_index":0,"item":{"type":"message","id":"partial","role":"assistant","status":"in_progress","content":[]}}),
+            json!({"type":"response.content_part.added","output_index":0,"item_id":"partial","content_index":0,"part":{"type":"output_text","text":"","annotations":[],"logprobs":[]}}),
+            json!({"type":"response.output_text.delta","output_index":0,"item_id":"partial","content_index":0,"delta":"retained text"}),
+        ];
+        Sse::new(stream::iter(events.into_iter().map(|event| Ok::<_, Infallible>(Event::default().data(event.to_string())))))
+    }));
+    let service = Arc::new(Runtime::new(
+        crate::config::orchestrator::OrchestratorConfig {
+            state_dir: root.path().join("state"),
+            ..Default::default()
+        },
+        sea_orm::DatabaseConnection::Disconnected,
+        None,
+        true,
+    ));
+    let response = post_native_history(&router(service, backend), &request(), true).await?;
+    ensure!(response.status() == StatusCode::OK);
+    let bytes = tokio::time::timeout(
+        std::time::Duration::from_secs(3),
+        axum::body::to_bytes(response.into_body(), 1024 * 1024),
+    )
+    .await??;
+    let events = std::str::from_utf8(&bytes)?
+        .lines()
+        .filter_map(|line| line.strip_prefix("data: "))
+        .map(serde_json::from_str::<Value>)
+        .collect::<std::result::Result<Vec<_>, _>>()?;
+    let terminal = events.last().context("missing failure terminal")?;
+    ensure!(terminal["type"] == "response.failed" && terminal["response"]["usage"].is_null());
+    let item = &terminal["response"]["output"][0];
+    ensure!(item["content"][0]["text"] == "retained text" && item["status"] == "incomplete");
+    for (kind, field, expected) in [
+        ("response.output_text.done", "text", json!("retained text")),
+        (
+            "response.content_part.done",
+            "part",
+            item["content"][0].clone(),
+        ),
+        ("response.output_item.done", "item", item.clone()),
+    ] {
+        let done = events
+            .iter()
+            .filter(|event| event["type"] == kind)
+            .collect::<Vec<_>>();
+        ensure!(
+            done.len() == 1 && done[0][field] == expected,
+            "partial lifecycle did not close consistently: {kind}"
+        );
+    }
+    ensure!(
+        events
+            .iter()
+            .filter(|event| event["type"] == "response.output_text.delta")
+            .count()
+            == 1,
+        "partial text delta was repeated during failure"
+    );
+    Ok(())
+}
+
+#[tokio::test]
 async fn unnamed_hosted_function_openings_do_not_leak_argument_fragments() -> Result<()> {
     for name in [
         "bitrouter__send_message",
@@ -499,7 +564,7 @@ async fn native_requests_keep_the_inference_limit_before_orchestration_classific
 }
 
 #[tokio::test]
-async fn stored_and_opaque_continuations_inherit_multi_agent_and_require_its_beta() -> Result<()> {
+async fn stored_and_public_continuations_require_multi_agent_beta() -> Result<()> {
     for stored in [true, false] {
         let root = tempfile::tempdir()?;
         let app = application(root.path(), true);
@@ -526,12 +591,17 @@ async fn stored_and_opaque_continuations_inherit_multi_agent_and_require_its_bet
         if stored {
             continuation["previous_response_id"] = first["id"].clone();
         } else {
-            let mut replay = first["output"]
-                .as_array()
-                .context("missing opaque output")?
-                .clone();
+            let mut replay = vec![json!({"role":"user","content":"hello"})];
+            replay.extend(
+                first["output"]
+                    .as_array()
+                    .context("missing public output")?
+                    .clone(),
+            );
             replay.push(output);
             continuation["input"] = json!(replay);
+            continuation["tools"] = input["tools"].clone();
+            continuation["multi_agent"] = input["multi_agent"].clone();
         }
         let rejected = app
             .clone()
@@ -770,5 +840,575 @@ async fn stored_response_routes_read_cancel_and_delete_the_owned_snapshot() -> R
         response.status() == StatusCode::NOT_FOUND,
         "deleted response remained readable"
     );
+    Ok(())
+}
+
+async fn post_native_history(app: &Router, body: &Value, beta: bool) -> Result<Response> {
+    let mut request = Request::builder()
+        .method(Method::POST)
+        .uri("/v1/responses")
+        .header("content-type", "application/json");
+    if beta {
+        request = request.header("openai-beta", "responses_multi_agent=v1");
+    }
+    Ok(app
+        .clone()
+        .oneshot(request.body(Body::from(body.to_string()))?)
+        .await?)
+}
+
+#[tokio::test]
+async fn native_history_admission_returns_structured_errors_before_dispatch() -> Result<()> {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    let root = tempfile::tempdir()?;
+    let calls = Arc::new(AtomicUsize::new(0));
+    let dispatched = calls.clone();
+    let backend = Router::new().route(
+        "/v1/responses",
+        post(move || {
+            let dispatched = dispatched.clone();
+            async move {
+                dispatched.fetch_add(1, Ordering::SeqCst);
+                Json(fixture_response(Vec::new()))
+            }
+        }),
+    );
+    let service = Arc::new(Runtime::new(
+        crate::config::orchestrator::OrchestratorConfig {
+            state_dir: root.path().join("state"),
+            ..Default::default()
+        },
+        sea_orm::DatabaseConnection::Disconnected,
+        None,
+        true,
+    ));
+    let app = router(service, backend);
+    let legacy = json!({"model":"fixture/model","input":[{"type":"agent_message","id":"legacy","author":"/root","recipient":"/root","content":[{"type":"encrypted_content","encrypted_content":"enc_br_legacy"}]}]});
+    let history = json!({"model":"fixture/model","input":[
+        {"role":"user","content":"read once"},
+        {"type":"function_call","id":"fc_read","call_id":"read","name":"read","arguments":"{}","status":"completed","agent":{"agent_name":"/root"}},
+        {"type":"function_call_output","call_id":"read","output":"done"}
+    ]});
+    for (mut body, beta, enabled, code) in [
+        (legacy, false, false, "legacy_checkpoint_unsupported"),
+        (history.clone(), false, false, "invalid_history"),
+        (history.clone(), true, false, "invalid_history"),
+        (history, false, true, "invalid_history"),
+        (
+            json!({"model":"fixture/model","input":[{"type":"function_call_output","call_id":"orphan","output":"done"}]}),
+            true,
+            true,
+            "invalid_history",
+        ),
+        (
+            json!({"model":"fixture/model","input":[
+            {"role":"user","content":"read"},
+            {"type":"function_call","id":"fc_orphan","call_id":"orphan","name":"read","arguments":"{}"},
+            {"type":"function_call_output","call_id":"orphan","output":"done"}]}),
+            true,
+            true,
+            "invalid_history",
+        ),
+    ] {
+        if enabled {
+            body["multi_agent"] = json!({"enabled":true});
+        }
+        let response = post_native_history(&app, &body, beta).await?;
+        ensure!(response.status() == StatusCode::BAD_REQUEST);
+        let error: Value = serde_json::from_slice(
+            &axum::body::to_bytes(response.into_body(), 1024 * 1024).await?,
+        )?;
+        ensure!(
+            error["error"]["type"] == "invalid_request_error" && error["error"]["code"] == code,
+            "history admission returned the wrong structured error: {error}"
+        );
+        ensure!(error["error"]["param"].is_null());
+    }
+    ensure!(
+        calls.load(Ordering::SeqCst) == 0,
+        "rejected history reached the model"
+    );
+    ensure!(
+        !root.path().join("state").exists(),
+        "rejected history created state"
+    );
+    let ordinary = json!({"model":"fixture/model","input":"enc_br_ is an old prefix"});
+    ensure!(post_native_history(&app, &ordinary, false).await?.status() == StatusCode::OK);
+    ensure!(
+        calls.load(Ordering::SeqCst) == 1,
+        "ordinary text was mistaken for a checkpoint"
+    );
+    let ordinary_result = json!({"model":"fixture/model","input":[{"type":"function_call_output","call_id":"ordinary","output":"done"}]});
+    ensure!(
+        post_native_history(&app, &ordinary_result, false)
+            .await?
+            .status()
+            == StatusCode::OK
+    );
+    ensure!(
+        calls.load(Ordering::SeqCst) == 2,
+        "ordinary inference was restricted by Multi-agent history admission"
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn named_native_history_requires_team_and_resumes_the_member_model() -> Result<()> {
+    use crate::config::orchestrator::{AgentConfig, OrchestratorConfig, TeamConfig};
+    use std::collections::BTreeMap;
+
+    for streaming in [false, true] {
+        let root = tempfile::tempdir()?;
+        let calls = Arc::new(std::sync::Mutex::new(Vec::<Value>::new()));
+        let captured = calls.clone();
+        let backend = Router::new().route("/v1/responses", post(move |Json(body): Json<Value>| {
+            let captured = captured.clone();
+            async move {
+                if let Ok(mut calls) = captured.lock() { calls.push(body.clone()); }
+                let history = body["input"].as_array().cloned().unwrap_or_default();
+                let settled = |name: &str| history.iter().any(|call| call["name"] == name
+                    && history.iter().any(|item| item["type"] == "function_call_output" && item["call_id"] == call["call_id"]));
+                let function = |name: &str, id: &str, args: Value| json!({"type":"function_call","id":format!("fc_{id}"),
+                    "call_id":id,"name":name,"arguments":args.to_string(),"status":"completed"});
+                let message = |text: &str| json!({"type":"message","id":format!("msg_{text}"),"role":"assistant","status":"completed",
+                    "content":[{"type":"output_text","text":text,"annotations":[],"logprobs":[]}]});
+                let child = body["instructions"].as_str().is_some_and(|value| value.ends_with("/root/reviewer."));
+                let output = if child {
+                    if settled("read") { vec![message("reviewed")] } else { vec![function("read", "A", json!({}))] }
+                } else if settled("bitrouter__wait_agent") { vec![message("done")] }
+                else if settled("bitrouter__spawn_agent") { vec![function("bitrouter__wait_agent", "wait", json!({}))] }
+                else { vec![function("bitrouter__spawn_agent", "spawn", json!({"agent":"reviewer","task_name":"reviewer","message":"review","fork_turns":"none"}))] };
+                Json(fixture_response(output))
+            }
+        }));
+        let service = Arc::new(Runtime::new(
+            OrchestratorConfig {
+                state_dir: root.path().join("state"),
+                max_concurrent_models: 1,
+                agents: BTreeMap::from([
+                    (
+                        "lead".into(),
+                        AgentConfig {
+                            harness: "native".into(),
+                            model: None,
+                        },
+                    ),
+                    (
+                        "reviewer".into(),
+                        AgentConfig {
+                            harness: "native".into(),
+                            model: Some("provider/review".into()),
+                        },
+                    ),
+                ]),
+                teams: BTreeMap::from([(
+                    "engineering".into(),
+                    TeamConfig {
+                        root: "lead".into(),
+                        members: vec!["reviewer".into()],
+                        local: true,
+                        api_key_ids: Vec::new(),
+                    },
+                )]),
+                ..Default::default()
+            },
+            sea_orm::DatabaseConnection::Disconnected,
+            None,
+            true,
+        ));
+        let app = router(service, backend);
+        let mut body = json!({"model":"provider/root","input":"review","store":false,"stream":streaming,
+            "multi_agent":{"enabled":true},"bitrouter":{"team":"engineering"},
+            "tools":[{"type":"function","name":"read","parameters":{"type":"object"}}]});
+        let first =
+            native_terminal(post_native_history(&app, &body, true).await?, streaming).await?;
+        ensure!(
+            first["status"] == "completed",
+            "initial team request failed: {first}"
+        );
+        let mut history = vec![json!({"role":"user","content":"review"})];
+        let output = first["output"].as_array().context("missing team output")?;
+        let call = output
+            .iter()
+            .find(|item| item["type"] == "function_call" && item["name"] == "read")
+            .context("missing reviewer call")?;
+        history.extend(output.clone());
+        history.push(json!({"type":"function_call_output","call_id":call["call_id"],"output":"review result"}));
+        body["input"] = json!(history);
+        body.as_object_mut()
+            .context("invalid request")?
+            .remove("bitrouter");
+        let rejected = post_native_history(&app, &body, true).await?;
+        ensure!(rejected.status() == StatusCode::BAD_REQUEST);
+        let error: Value = serde_json::from_slice(
+            &axum::body::to_bytes(rejected.into_body(), 1024 * 1024).await?,
+        )?;
+        ensure!(
+            error["error"]["code"] == "invalid_history",
+            "missing team returned the wrong error: {error}"
+        );
+        ensure!(
+            calls
+                .lock()
+                .map_err(|_| anyhow::anyhow!("model log unavailable"))?
+                .len()
+                == 3,
+            "missing team reached a model"
+        );
+        body["bitrouter"] = json!({"team":"engineering"});
+        let resumed =
+            native_terminal(post_native_history(&app, &body, true).await?, streaming).await?;
+        ensure!(
+            resumed["status"] == "completed",
+            "named-team continuation failed: {resumed}"
+        );
+        let calls = calls
+            .lock()
+            .map_err(|_| anyhow::anyhow!("model log unavailable"))?;
+        ensure!(
+            calls.len() == 5
+                && calls[3]["model"] == "provider/review"
+                && calls[4]["model"] == "provider/root",
+            "named-team replay changed the member model or repeated work"
+        );
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn stored_parent_cannot_switch_to_unstored_history_mode() -> Result<()> {
+    let root = tempfile::tempdir()?;
+    let app = application(root.path(), true);
+    let mut body = request();
+    body["store"] = json!(true);
+    body["stream"] = json!(false);
+    let response = post_native_history(&app, &body, true).await?;
+    ensure!(response.status() == StatusCode::OK);
+    let first: Value =
+        serde_json::from_slice(&axum::body::to_bytes(response.into_body(), 1024 * 1024).await?)?;
+    let next = json!({"model":"fixture/model","store":false,"previous_response_id":first["id"],
+        "multi_agent":{"enabled":true},"input":[{"type":"function_call_output","call_id":first["output"][0]["call_id"],"output":"echo result"}]});
+    let response = post_native_history(&app, &next, true).await?;
+    ensure!(response.status() == StatusCode::BAD_REQUEST);
+    let error: Value =
+        serde_json::from_slice(&axum::body::to_bytes(response.into_body(), 1024 * 1024).await?)?;
+    ensure!(
+        error["error"]["code"] == "unsupported_value" && error["error"]["param"] == "store",
+        "mode switch returned the wrong structured error: {error}"
+    );
+    let id = first["id"].as_str().context("missing response id")?;
+    let response = app
+        .oneshot(
+            Request::builder()
+                .uri(format!("/v1/responses/{id}"))
+                .body(Body::empty())?,
+        )
+        .await?;
+    ensure!(response.status() == StatusCode::OK);
+    let preserved: Value =
+        serde_json::from_slice(&axum::body::to_bytes(response.into_body(), 1024 * 1024).await?)?;
+    ensure!(
+        preserved == first,
+        "rejected mode switch modified its stored parent"
+    );
+    Ok(())
+}
+
+async fn native_terminal(response: Response, streaming: bool) -> Result<Value> {
+    ensure!(
+        response.status() == StatusCode::OK,
+        "native response rejected: {}",
+        response.status()
+    );
+    if !streaming {
+        return Ok(serde_json::from_slice(
+            &axum::body::to_bytes(response.into_body(), 1024 * 1024).await?,
+        )?);
+    }
+    let mut stream = response.into_body().into_data_stream().eventsource();
+    let mut terminal = None;
+    let mut items = Vec::new();
+    while let Some(event) = stream.next().await {
+        let event: Value = serde_json::from_str(&event?.data)?;
+        if event["type"] == "response.output_item.done" {
+            items.push(event["item"].clone());
+        }
+        if matches!(
+            event["type"].as_str(),
+            Some("response.completed" | "response.failed" | "response.incomplete")
+        ) {
+            ensure!(terminal.is_none(), "duplicate SSE terminal");
+            terminal = Some(event["response"].clone());
+        }
+    }
+    let terminal = terminal.context("SSE terminal missing")?;
+    ensure!(
+        terminal["output"] == json!(items),
+        "SSE final items differ from authoritative output"
+    );
+    Ok(terminal)
+}
+
+#[tokio::test]
+async fn native_three_turn_json_and_sse_share_public_history_waits_and_fresh_usage() -> Result<()> {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    for stored in [false, true] {
+        for streaming in [false, true] {
+            let root = tempfile::tempdir()?;
+            let calls = Arc::new(AtomicUsize::new(0));
+            let model_calls = calls.clone();
+            let backend = Router::new().route("/v1/responses", post(move |Json(body): Json<Value>| {
+                let calls = model_calls.clone();
+                async move {
+                    calls.fetch_add(1, Ordering::SeqCst);
+                    let history = body["input"].as_array().cloned().unwrap_or_default();
+                    let settled = |name: &str| history.iter().any(|call| call["type"] == "function_call" && call["name"] == name
+                        && history.iter().any(|result| result["type"] == "function_call_output" && result["call_id"] == call["call_id"]));
+                    let function = |name: &str, id: &str, args: Value| json!({"type":"function_call","id":format!("fc_{id}"),"call_id":id,
+                        "name":name,"arguments":args.to_string(),"status":"completed"});
+                    let message = |text: &str| json!({"type":"message","id":format!("msg_{text}"),"role":"assistant","status":"completed",
+                        "content":[{"type":"output_text","text":text,"annotations":[],"logprobs":[]}]});
+                    let child = body["instructions"].as_str().is_some_and(|instructions| instructions.ends_with("/root/reviewer."));
+                    let items = if child {
+                        if settled("read_a") && settled("read_b") { vec![message("reviewed")] }
+                        else { vec![function("read_a", "A", json!({})), function("read_b", "B", json!({}))] }
+                    } else if settled("bitrouter__wait_agent") { vec![message("verified")] }
+                    else if settled("bitrouter__spawn_agent") { vec![function("bitrouter__wait_agent", "wait", json!({}))] }
+                    else { vec![function("bitrouter__spawn_agent", "spawn", json!({"task_name":"reviewer","message":"read both","fork_turns":"none"}))] };
+                    Json(fixture_response(items))
+                }
+            }));
+            let service = Arc::new(Runtime::new(
+                crate::config::orchestrator::OrchestratorConfig {
+                    state_dir: root.path().join("state"),
+                    max_concurrent_models: 1,
+                    ..Default::default()
+                },
+                sea_orm::DatabaseConnection::Disconnected,
+                None,
+                true,
+            ));
+            let app = router(service, backend);
+            let mut history = vec![json!({"role":"user","content":"review both"})];
+            let mut previous = None::<Value>;
+            let mut public_calls = std::collections::BTreeMap::<String, Value>::new();
+            for turn in 0..3 {
+                let mut increment = Vec::new();
+                if turn > 0 {
+                    let tool = if turn == 1 { "read_b" } else { "read_a" };
+                    let call_id = public_calls.get(tool).context("child function missing")?;
+                    increment.push(json!({"type":"function_call_output","call_id":call_id,"output":format!("result-{tool}")}));
+                    history.extend(increment.clone());
+                }
+                let mut body = json!({"model":"fixture/model","store":stored,"stream":streaming,
+                    "multi_agent":{"enabled":true,"max_concurrent_subagents":1},
+                    "tools":[{"type":"function","name":"read_a","parameters":{"type":"object"}},
+                        {"type":"function","name":"read_b","parameters":{"type":"object"}}],
+                    "input":if stored && turn > 0 { increment } else { history.clone() }});
+                if stored && let Some(parent) = &previous {
+                    body["previous_response_id"] = parent["id"].clone();
+                }
+                let terminal =
+                    native_terminal(post_native_history(&app, &body, true).await?, streaming)
+                        .await?;
+                ensure!(
+                    terminal["status"] == "completed",
+                    "native continuation failed: {terminal}"
+                );
+                sdk_response_fields(&terminal)?;
+                ensure!(
+                    terminal["store"] == stored && !terminal.to_string().contains("enc_br_"),
+                    "whole-run checkpoint leaked"
+                );
+                ensure!(
+                    terminal["usage"]["input_tokens"] == [6, 0, 4][turn]
+                        && terminal["usage"]["output_tokens"] == [3, 0, 2][turn],
+                    "historical usage was counted in turn {turn}: {terminal}"
+                );
+                let output = terminal["output"]
+                    .as_array()
+                    .context("missing terminal output")?;
+                if turn == 0 {
+                    for item in output.iter().filter(|item| item["type"] == "function_call") {
+                        ensure!(
+                            item["agent"]["agent_name"] == "/root/reviewer",
+                            "client function ownership changed"
+                        );
+                        public_calls.insert(
+                            item["name"]
+                                .as_str()
+                                .context("missing tool name")?
+                                .to_owned(),
+                            item["call_id"].clone(),
+                        );
+                    }
+                    ensure!(public_calls.len() == 2);
+                    ensure!(
+                        output.iter().any(|item| item["type"] == "multi_agent_call"
+                            && item["action"] == "wait_agent")
+                    );
+                } else if turn == 1 {
+                    ensure!(
+                        output.is_empty(),
+                        "partial tool result woke an agent or emitted a checkpoint"
+                    );
+                } else {
+                    for (name, text) in [("/root/reviewer", "reviewed"), ("/root", "verified")] {
+                        ensure!(
+                            output
+                                .iter()
+                                .filter(|item| item["type"] == "message"
+                                    && item["agent"]["agent_name"] == name
+                                    && item["content"][0]["text"] == text)
+                                .count()
+                                == 1,
+                            "agent output was lost or duplicated"
+                        );
+                    }
+                    ensure!(
+                        output
+                            .iter()
+                            .filter(|item| item["type"] == "multi_agent_call_output"
+                                && item["action"] == "wait_agent")
+                            .count()
+                            == 1
+                    );
+                }
+                let id = terminal["id"].as_str().context("missing response id")?;
+                let fetched = app
+                    .clone()
+                    .oneshot(
+                        Request::builder()
+                            .uri(format!("/v1/responses/{id}"))
+                            .body(Body::empty())?,
+                    )
+                    .await?;
+                ensure!(
+                    fetched.status()
+                        == if stored {
+                            StatusCode::OK
+                        } else {
+                            StatusCode::NOT_FOUND
+                        },
+                    "storage mode changed response visibility"
+                );
+                history.extend(output.clone());
+                previous = Some(terminal);
+            }
+            ensure!(
+                calls.load(Ordering::SeqCst) == 5,
+                "public history repeated an old model turn"
+            );
+        }
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn completed_public_assistant_history_reaches_chat_on_third_json_and_sse_turn() -> Result<()>
+{
+    use bitrouter_ai::conversion::protocol::{InboundAdapter, OutboundAdapter};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    for stored in [false, true] {
+        for streaming in [false, true] {
+            let root = tempfile::tempdir()?;
+            let calls = Arc::new(AtomicUsize::new(0));
+            let dispatched = calls.clone();
+            let backend = Router::new().route("/v1/responses", post(move |Json(body): Json<Value>| {
+                let dispatched = dispatched.clone();
+                async move {
+                    // Exercise real cross-protocol admission before our deterministic model.
+                    // Public scheduler phases used to make this fail on the third turn.
+                    let converted = (|| -> Result<Value> {
+                        let prompt = bitrouter_ai::conversion::protocol::responses::ResponsesAdapter.parse_request(body.clone())?;
+                        Ok(bitrouter_ai::conversion::protocol::chat_completions::ChatCompletionsAdapter.render_request(&prompt)?)
+                    })();
+                    if let Err(error) = converted {
+                        return failure(StatusCode::BAD_REQUEST, &error.to_string());
+                    }
+                    dispatched.fetch_add(1, Ordering::SeqCst);
+                    model(Json(body)).await.into_response()
+                }
+            }));
+            let app = router(
+                Arc::new(Runtime::new(
+                    crate::config::orchestrator::OrchestratorConfig {
+                        state_dir: root.path().join("state"),
+                        ..Default::default()
+                    },
+                    sea_orm::DatabaseConnection::Disconnected,
+                    None,
+                    true,
+                )),
+                backend,
+            );
+            let mut body = request();
+            body["stream"] = json!(streaming);
+            body["store"] = json!(stored);
+            let first =
+                native_terminal(post_native_history(&app, &body, true).await?, streaming).await?;
+            ensure!(first["status"] == "completed");
+            let result = json!({"type":"function_call_output","call_id":first["output"][0]["call_id"],"output":"echo result"});
+            let mut history = vec![json!({"role":"user","content":"call echo"})];
+            history.extend(
+                first["output"]
+                    .as_array()
+                    .context("first output missing")?
+                    .clone(),
+            );
+            history.push(result.clone());
+            body["input"] = if stored {
+                json!([result])
+            } else {
+                json!(history)
+            };
+            if stored {
+                body["previous_response_id"] = first["id"].clone();
+            }
+            let second =
+                native_terminal(post_native_history(&app, &body, true).await?, streaming).await?;
+            ensure!(
+                second["status"] == "completed" && second["output"][0]["phase"] == "final_answer",
+                "missing public scheduler phase: {second}"
+            );
+            history.extend(
+                second["output"]
+                    .as_array()
+                    .context("second output missing")?
+                    .clone(),
+            );
+            history.push(json!({"role":"user","content":"repeat your summary"}));
+            body["input"] = if stored {
+                json!("repeat your summary")
+            } else {
+                json!(history)
+            };
+            if stored {
+                body["previous_response_id"] = second["id"].clone();
+            }
+            let third =
+                native_terminal(post_native_history(&app, &body, true).await?, streaming).await?;
+            ensure!(
+                third["status"] == "completed",
+                "completed public history could not reach Chat: {third}"
+            );
+            ensure!(
+                third["output"]
+                    .as_array()
+                    .is_some_and(|output| output.len() == 1)
+                    && third["output"][0]["content"][0]["text"] == "echo confirmed"
+                    && third["output"][0]["phase"] == "final_answer"
+                    && third["output"][0]["agent"]["agent_name"] == "/root"
+            );
+            ensure!(third["usage"]["input_tokens"] == 2 && third["usage"]["output_tokens"] == 1);
+            ensure!(
+                calls.load(Ordering::SeqCst) == 3,
+                "third prompt replayed an old model turn"
+            );
+        }
+    }
     Ok(())
 }

@@ -3,17 +3,22 @@
 #[cfg(feature = "server-tools")]
 pub mod server_tools;
 
+mod acp;
+mod acp_bridge;
+mod acp_process;
 mod collaboration;
 pub(crate) mod http;
 mod local;
 mod messages;
 #[cfg(feature = "server-tools")]
 mod nested;
+mod replay;
 pub(crate) mod runtime;
 mod scheduler;
 mod state;
 mod store;
 mod streaming;
+mod team;
 
 /// A host-only dispatch marker. HTTP clients cannot construct request extensions.
 #[derive(Clone, Copy)]

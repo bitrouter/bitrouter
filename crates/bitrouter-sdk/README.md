@@ -46,6 +46,22 @@ that distinction is unnecessary. Default wire-payload diagnostics redact their
 contents. A Responses `response.failed` event remains a typed terminal response with its
 failure status/error. A top-level stream error is an SDK `Error::Stream`.
 
+For BitRouter [Multi-agent Responses](../../docs/orchestration.md),
+`responses`/`stream_responses` add `OpenAI-Beta: responses_multi_agent=v1` when
+the body enables Multi-agent, names a `resp_br_` parent or contains recognized
+public agent history. The caller supplies `multi_agent.enabled`, collects
+history, executes functions and handles retries. A Native `store:false` caller resubmits
+initial input and each completed response's final output exactly once,
+preserving call IDs, attribution and encrypted directed messages. Whole-Run
+checkpoints are unsupported. A stored parent cannot switch to `store:false`.
+
+The ordinary `ResponsesRequest` accepts `bitrouter: {"team":"configured-name"}`
+through its extra fields. Root's `model` stays the actual requested model.
+Member models/harnesses and caller grants belong to the server. Any selected
+ACP team requires storage and an explicit server unmetered-inference opt-in.
+Adapter model selection does not attest gateway routing, token usage or spend.
+Only Native execution can provide the gateway's regular inference metering.
+
 ## Building another HTTP gateway
 
 `chat_reply`, `messages_reply` and `responses_reply` select JSON/SSE from the

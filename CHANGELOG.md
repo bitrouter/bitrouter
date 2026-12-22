@@ -12,14 +12,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - GitHub Releases now publish a Docker image for Linux AMD64 and ARM64 to
   `ghcr.io/bitrouter/bitrouter` with the release tag.
 - Server-owned Multi-agent Responses orchestration in the existing BitRouter
-  package, with one agent lifecycle, stored or encrypted client-carried Run
-  persistence, incremental HTTP/SSE, encrypted directional agent messages,
+  package, with one agent lifecycle, stored Runs or Native public-history
+  continuation, incremental HTTP/SSE, encrypted directional agent messages,
   client tool continuation and explicit deployment-local tools. Model and
   hosted-tool concurrency are bounded independently (defaults 4 and 16).
   Server-hosted MCP, web and local tools share the orchestrator scheduler.
   Legacy advisor/subagent/Fusion tools, configuration and aliases are removed;
   old settings fail visibly. WebSocket is deferred to a separate session and
   context compaction to #1153.
+- Configured orchestration teams with server-owned member models/harnesses,
+  explicit caller grants and continuation binding checks. Experimental local
+  Codex ACP v2 uses per-Response ephemeral sessions, verified model selection
+  and host-bound collaboration MCP. It requires stored mode and an explicit
+  unmetered-inference grant. Adapter usage remains unknown, and credential
+  policy or quota restrictions stop ACP admission. Legacy `enc_br_` whole-Run replay
+  is rejected. Clients preserve full public history and genuine encrypted
+  agent messages. Stored parents cannot switch directly to `store:false`.
 - Native caller-driven Responses video reads with application IDs, typed
   client metadata/media results, explicit one-generation turns, pinned stored
   continuation and existing managed encrypted-reasoning provenance. Selected
@@ -59,7 +67,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Synchronize orchestration recovery with completion, retain unconfirmed hosted
   effects, and keep mailbox updates behind outstanding function results. Preserve
   native Responses body limits and valid tool-free requests, enforce hosted-tool
-  iteration limits, and restore opaque continuations with inherited beta checks.
+  iteration limits, and validate Native public history with explicit beta checks.
   Observed tool error results now count toward the ordinary server loop's
   existing consecutive-error budget.
 - **Native tool items round-trip on same-protocol routes.** Responses

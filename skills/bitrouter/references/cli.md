@@ -208,7 +208,7 @@ Saving validates a private candidate (including static MCP/host and policy rules
 
 The server retains tool results and fences unresolved effects in its orchestration state.
 Its Chat Completions context renders text/error text directly, JSON/error JSON
-as JSON text, and execution denials as their reason. Inspect the checkpoint for
+as JSON text, and execution denials as their reason. Inspect stored state for
 the original typed outcome; model-visible text alone is not a durable success
 or failure receipt. The complete serialized request is bounded to 512 KiB.
 

@@ -294,10 +294,10 @@ impl GatewayClient {
                     .is_some_and(|id| id.starts_with("resp_br_"))
                 || body["input"].as_array().is_some_and(|items| {
                     items.iter().any(|item| {
-                        item["type"] == "agent_message"
-                            && item["content"][0]["encrypted_content"]
-                                .as_str()
-                                .is_some_and(|value| value.starts_with("enc_br_"))
+                        matches!(
+                            item["type"].as_str(),
+                            Some("agent_message" | "multi_agent_call" | "multi_agent_call_output")
+                        ) || item.get("agent").is_some()
                     })
                 })
             {

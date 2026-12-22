@@ -5,7 +5,7 @@ description: >
   its CLI — a self-hosted LLM proxy on 127.0.0.1:4356 routing OpenAI- or
   Anthropic-shaped traffic to any provider, via a coding-agent subscription,
   hosted BitRouter, or your own keys. Covers gateway setup, provider
-  credentials, native API calls, MCP configuration, stateful multi-agent Responses, local workspace tools,
+  credentials, native API calls, MCP configuration, multi-agent Responses, configured teams, experimental local ACP, local workspace tools,
   routing, and local spend. Cloud sign-in and account management are not shipped.
   Trigger on bitrouter.yaml, port 4356, brk_ keys, "replace litellm", or
   pointing a coding agent at a proxy.
@@ -45,12 +45,16 @@ bitrouter chat completions create --model provider/model --input 'Hello' --strea
 
 Use `--body FILE|-` for a complete native JSON request, without construction flags. Streaming defaults to JSONL; `--output raw` emits text only. Always check exit status: partial text is not success. Use `--endpoint`, not Control `--context`; use `--output`, not administration `--json`/`--human`. See [native inference](references/cli.md#native-inference-client).
 
-## Run a stateful agent task
+## Run an agent task
 
 Use `POST /v1/responses` with `multi_agent.enabled: true` and `OpenAI-Beta: responses_multi_agent=v1`. The server owns one agent lifecycle and collaboration actions. Return only client `function_call_output` items; never execute `multi_agent_call` items yourself. Continue retained state with `previous_response_id`.
 Server-hosted local/MCP/web tools share the scheduler with collaboration. Client function tools run in the application; native provider tools run at the provider. Defaults allow four model calls and 16 safe hosted tools concurrently; exclusive effects serialize. WebSocket is deferred, as is compaction (#1153).
-Keep the beta header on stored and opaque continuations, even when `multi_agent` is inherited. For `store: false`, replay the complete output including the encrypted checkpoint before new tool results. Hosted-tool timeouts require reconciliation; do not resubmit an uncertain effect.
+Keep the beta header on every continuation. Native `store: false` requires complete supported public input/output history, original attribution/IDs and genuine encrypted agent messages. Repeat `multi_agent.enabled`, model and current tools. The old `enc_br_` whole-Run checkpoint is rejected. A stored parent cannot continue with `store:false`. Public history creates a new Run under current budgets. Stored mode retains task limits and intent. Hosted-tool timeouts require reconciliation.
+
+Select a preconfigured team with `bitrouter.team`. `model` remains Root's actual model and members use server-configured models. A named-team `spawn_agent` selects an admitted `agent` definition and names its instance with `task_name`. Never supply model, harness, command or environment overrides. Stored continuation inherits its team binding and stops on configuration drift or revoked grants.
+
+Experimental local ACP is off by default. It supports only the reviewed `@agentclientprotocol/codex-acp` 2.17.0 with ACP v2 and requires explicit caller/executable/workspace grants, exact model mapping and `allow_unmetered_inference:true`. Any team containing ACP requires storage. Sessions last at most one Response. Adapter inference is unmetered, usage unknown, and keys with policy/spend/rate constraints or tenant routes are rejected. Local processes retain host operating-system privileges. Read [team and ACP setup](references/orchestration.md) before configuring it.
 
 Configure deployment-local tools with an absolute `orchestrator.local_tools.workspace`. Reads are the default; writing and sandboxed shell require separate explicit configuration grants. Tools run on the server host. No workspace path supplied by a model grants access.
 
-See [stateful orchestration](../../docs/orchestration.md) for HTTP/SSE, incremental streaming, persistence, limits and recovery. The private `--internal-local-tool` worker entry is service IPC, not an agent-facing CLI command.
+See [orchestration setup and continuation](references/orchestration.md) and the [full guide](../../docs/orchestration.md). The private local-tool worker and ACP MCP relay are service IPC. Public callers use Responses.

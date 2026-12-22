@@ -220,7 +220,7 @@ The [frozen study dataset](https://huggingface.co/datasets/BitRouterAI/benchmark
 
 - **Server tools** — configure upstream MCP servers through `bitrouter mcp`.
   Tools run only on routes configured to expose them.
-- **Stateful orchestration** — use the [Multi-agent Responses API](docs/orchestration.md) for persistent agent trees, client tools and deployment-local workspace tools.
+- **Agent orchestration** — use the [Multi-agent Responses API](docs/orchestration.md) for stored agents or Native public-history continuation, configured teams and explicitly granted local tools. Local Codex ACP execution is experimental and unmetered.
 
 ## Development
 

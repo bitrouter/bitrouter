@@ -71,6 +71,60 @@ enum Authentication {
 }
 
 impl AuthHook {
+    /// Local ACP inference cannot enforce gateway policy, spend or request-rate limits.
+    /// A credential with any such restriction is therefore ineligible for this adapter.
+    pub(crate) async fn authorize_unmetered(
+        &self,
+        headers: &HeaderMap,
+        skip_auth: bool,
+    ) -> Result<()> {
+        use sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
+        let initial = if skip_auth {
+            CallerContext::local()
+        } else {
+            CallerContext::anonymous()
+        };
+        let record = match self.authenticate(headers, &initial).await? {
+            Authentication::Authenticated { record, .. } => record,
+            Authentication::Local => return Ok(()),
+            Authentication::Denied(message) => {
+                return Err(crate::gateway::error::BitrouterError::Unauthorized(message));
+            }
+        };
+        let row = crate::auth::entities::api_keys::Entity::find()
+            .filter(crate::auth::entities::api_keys::Column::Id.eq(&record.id))
+            .one(&self.db)
+            .await
+            .map_err(|error| {
+                crate::gateway::error::BitrouterError::internal(format!(
+                    "ACP authorization lookup: {error}"
+                ))
+            })?
+            .ok_or_else(|| {
+                crate::gateway::error::BitrouterError::Unauthorized("API key is unavailable".into())
+            })?;
+        let expiry = db::key_limits(
+            row.active,
+            row.expires_at.as_deref(),
+            row.spend_limit_micro_usd,
+            row.rpm_limit,
+        )?;
+        if row.active != 1
+            || expiry.is_some_and(|expires| expires <= Utc::now())
+            || row.user_id != record.user_id
+        {
+            return Err(crate::gateway::error::BitrouterError::Unauthorized(
+                "API key authorization changed".into(),
+            ));
+        }
+        if row.policy_id.is_some() || row.spend_limit_micro_usd.is_some() || row.rpm_limit.is_some()
+        {
+            return Err(crate::gateway::error::BitrouterError::bad_request(
+                "unsupported_harness_capability: ACP cannot enforce credential policy or metering restrictions",
+            ));
+        }
+        Ok(())
+    }
     /// Authenticate stateful response reads with the same credential rules as inference.
     pub(crate) async fn response_caller(
         &self,
@@ -312,5 +366,57 @@ impl McpPreRequestHook for AuthHook {
                 Ok(HookDecision::Allow)
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod unmetered_tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn adapter_authorization_rejects_policy_and_quota_keys() -> anyhow::Result<()> {
+        let db = crate::db::connect("sqlite::memory:").await?;
+        crate::db::run_migrations(&db).await?;
+        crate::auth::db::upsert_user(&db, "adapter-user").await?;
+        for (index, policy, spend, rpm) in [
+            (0, None, None, None),
+            (1, Some("policy"), None, None),
+            (2, None, Some(1), None),
+            (3, None, None, Some(1)),
+        ] {
+            let key = crate::auth::keys::generate();
+            crate::auth::db::insert_api_key(
+                &db,
+                &crate::auth::db::NewApiKey {
+                    id: format!("key-{index}"),
+                    key_hash: key.hash,
+                    user_id: "adapter-user".into(),
+                    policy_id: policy.map(str::to_owned),
+                    spend_limit_micro_usd: spend,
+                    rpm_limit: rpm,
+                },
+            )
+            .await?;
+            let mut headers = HeaderMap::new();
+            headers.insert("authorization", format!("Bearer {}", key.secret).parse()?);
+            let accepted = AuthHook::new(db.clone())
+                .authorize_unmetered(&headers, false)
+                .await
+                .is_ok();
+            anyhow::ensure!(
+                accepted == (index == 0),
+                "wrong adapter authorization for key {index}"
+            );
+        }
+        anyhow::ensure!(
+            AuthHook::new(db.clone())
+                .authorize_unmetered(&HeaderMap::new(), false)
+                .await
+                .is_err()
+        );
+        AuthHook::new(db)
+            .authorize_unmetered(&HeaderMap::new(), true)
+            .await?;
+        Ok(())
     }
 }

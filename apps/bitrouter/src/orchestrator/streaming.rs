@@ -69,6 +69,15 @@ impl StreamState {
         Ok(events)
     }
 
+    pub fn abort_all(&mut self, run: &mut Run) -> Result<Vec<Value>> {
+        let agents = self.agents.keys().cloned().collect::<Vec<_>>();
+        let mut events = Vec::new();
+        for agent in agents {
+            events.extend(self.abort(&agent, run)?);
+        }
+        Ok(events)
+    }
+
     pub fn event(&mut self, agent: &str, mut event: Value, run: &mut Run) -> Result<Vec<Value>> {
         let kind = event["type"].as_str().unwrap_or("").to_owned();
         let Some(native_index) = event["output_index"].as_u64() else {

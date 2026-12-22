@@ -18,6 +18,9 @@ pub(super) enum Status {
 
 #[derive(Clone, Serialize, Deserialize)]
 pub(super) struct Agent {
+    /// Host configuration identity, distinct from this instance's logical path.
+    #[serde(default)]
+    pub definition: Option<String>,
     pub history: Vec<Value>,
     pub status: Status,
     pub parent: Option<String>,
@@ -29,6 +32,10 @@ pub(super) struct Agent {
     pub request_id: Option<String>,
     #[serde(default)]
     pub server_tool_rounds: u32,
+    #[serde(default)]
+    pub server_tool_consecutive_errors: u32,
+    #[serde(default)]
+    pub server_tool_round_failed: bool,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -43,6 +50,8 @@ pub(super) struct Pending {
 
 #[derive(Clone, Serialize, Deserialize)]
 pub(super) struct Run {
+    #[serde(default)]
+    pub team: Option<super::team::TeamBinding>,
     pub format: String,
     pub owner: String,
     pub response: Value,
@@ -138,6 +147,7 @@ impl Run {
             .map(ToString::to_string)
             .unwrap_or_default();
         let root = Agent {
+            definition: None,
             history: input,
             status: Status::Ready,
             parent: None,
@@ -148,9 +158,12 @@ impl Run {
             followup: false,
             request_id: None,
             server_tool_rounds: 0,
+            server_tool_consecutive_errors: 0,
+            server_tool_round_failed: false,
         };
         request["input"] = json!([]);
         let mut run = Self {
+            team: None,
             format: "bitrouter-orchestrator/1".into(),
             owner,
             response: Value::Null,

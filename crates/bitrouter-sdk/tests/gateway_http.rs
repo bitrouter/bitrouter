@@ -138,7 +138,7 @@ fn responses_request(stream: bool) -> TestResult<ResponsesRequest> {
 }
 
 #[tokio::test]
-async fn multi_agent_beta_covers_creation_stored_continuation_and_opaque_replay() -> TestResult {
+async fn multi_agent_beta_covers_creation_stored_continuation_and_public_replay() -> TestResult {
     let response = json!({"id":"resp_fixture","object":"response","model":"route","status":"completed",
         "output":[{"type":"message","role":"assistant","content":[{"type":"output_text","text":"done"}]}]});
     let server = serve((0..4).map(|_| Reply::json(response.clone())).collect()).await?;
@@ -146,7 +146,7 @@ async fn multi_agent_beta_covers_creation_stored_continuation_and_opaque_replay(
     for body in [
         json!({"model":"route","input":"hello","multi_agent":{"enabled":true}}),
         json!({"model":"route","input":[],"previous_response_id":"resp_br_fixture"}),
-        json!({"model":"route","store":false,"input":[{"type":"agent_message","content":[{"type":"encrypted_content","encrypted_content":"enc_br_fixture"}]}]}),
+        json!({"model":"route","store":false,"multi_agent":{"enabled":true},"input":[{"role":"user","content":"hello"},{"type":"function_call","id":"fc_fixture","call_id":"call_fixture","name":"read","arguments":"{}","agent":{"agent_name":"/root"}},{"type":"function_call_output","call_id":"call_fixture","output":"done"}]}),
         json!({"model":"route","input":"ordinary native request"}),
     ] {
         let request: ResponsesRequest = serde_json::from_value(body)?;

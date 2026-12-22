@@ -137,6 +137,10 @@ dependency.
 | Incremental SSE item and delta projection | [streaming](apps/bitrouter/src/orchestrator/streaming.rs) |
 | Shared bounded model and hosted-tool jobs | [scheduler](apps/bitrouter/src/orchestrator/scheduler.rs) |
 | Encrypted directional agent messages | [messages](apps/bitrouter/src/orchestrator/messages.rs) |
+| Pure Native public-history reconstruction | [replay](apps/bitrouter/src/orchestrator/replay.rs) |
+| Team admission, configured members and execution bindings | [team](apps/bitrouter/src/orchestrator/team.rs) |
+| Experimental local ACP v2 session lifecycle | [ACP](apps/bitrouter/src/orchestrator/acp.rs) |
+| Response-local collaboration MCP and process cleanup | [bridge](apps/bitrouter/src/orchestrator/acp_bridge.rs), [process](apps/bitrouter/src/orchestrator/acp_process.rs) |
 | Durable scheduling and task budgets | [runtime](apps/bitrouter/src/orchestrator/runtime.rs) |
 | Agent tree and pending tools | [state](apps/bitrouter/src/orchestrator/state.rs) |
 | Hosted collaboration actions | [collaboration](apps/bitrouter/src/orchestrator/collaboration.rs) |
@@ -145,5 +149,13 @@ dependency.
 | Server-hosted MCP and Web tools | [toolsets](apps/bitrouter/src/orchestrator/server_tools/mod.rs) |
 
 BRO is retired. Its local checkpoint format is not an orchestrator snapshot. Old releases and their guides remain available through Git tags; there is no automatic import or replay of unresolved BRO effects.
+
+Native `store:false` reconstructs context from public history without replaying
+effects or restoring a whole Run. Stored continuation retains task budgets and
+pending intent. Named teams bind server-owned member models/harnesses. Root
+always uses the request model. Experimental ACP requires stored Runs and an
+explicit unmetered-inference grant, owns sessions per Response and cannot
+enforce gateway routing or metered credential policies. See the
+[orchestration contract](specs/behavior/gateway/orchestration.md).
 
 See the [protocol index](specs/protocol/README.md) and [repository rules](specs/repository/README.md).

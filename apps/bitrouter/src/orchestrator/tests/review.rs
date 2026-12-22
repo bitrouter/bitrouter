@@ -8,6 +8,175 @@ use std::sync::Arc;
 use std::time::Duration;
 
 #[test]
+fn older_snapshots_default_new_error_round_counters() -> Result<()> {
+    let directory = tempfile::tempdir()?;
+    let service = runtime(directory.path());
+    let run = service.prepare("a".into(), request(true))?;
+    let mut snapshot = serde_json::to_value(run)?;
+    let agent = snapshot["agents"][ROOT]
+        .as_object_mut()
+        .context("missing root")?;
+    agent.remove("server_tool_consecutive_errors");
+    agent.remove("server_tool_round_failed");
+    let recovered: crate::orchestrator::state::Run = serde_json::from_value(snapshot)?;
+    ensure!(
+        recovered.agents[ROOT].server_tool_consecutive_errors == 0
+            && !recovered.agents[ROOT].server_tool_round_failed,
+        "legacy defaults changed"
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn model_disconnect_closes_its_partial_stream_and_open_siblings() -> Result<()> {
+    struct Disconnect {
+        sibling_started: tokio::sync::Semaphore,
+    }
+    async fn partial(events: &tokio::sync::mpsc::Sender<Value>, text: &str) -> Result<()> {
+        events.send(json!({"type":"response.output_item.added","output_index":0,"item":{"id":"native_partial","type":"message","role":"assistant","status":"in_progress","content":[]}})).await?;
+        events.send(json!({"type":"response.content_part.added","output_index":0,"content_index":0,"part":{"type":"output_text","text":"","annotations":[],"logprobs":[]}})).await?;
+        events.send(json!({"type":"response.output_text.delta","output_index":0,"content_index":0,"delta":text})).await?;
+        Ok(())
+    }
+    #[async_trait]
+    impl Model for Disconnect {
+        async fn generate(&self, request: Value) -> Result<Value> {
+            if request["input"]
+                .as_array()
+                .context("missing history")?
+                .iter()
+                .any(|item| item["type"] == "function_call_output")
+            {
+                return Ok(response(vec![message("root done")]));
+            }
+            Ok(response(vec![
+                call(
+                    "bitrouter__spawn_agent",
+                    "spawn_failing",
+                    json!({"task_name":"failing","message":"inspect","fork_turns":"none"}),
+                ),
+                call(
+                    "bitrouter__spawn_agent",
+                    "spawn_pending",
+                    json!({"task_name":"pending","message":"inspect","fork_turns":"none"}),
+                ),
+            ]))
+        }
+        async fn generate_stream(
+            &self,
+            request: Value,
+            events: tokio::sync::mpsc::Sender<Value>,
+        ) -> Result<Value> {
+            let instructions = request["instructions"]
+                .as_str()
+                .context("missing instructions")?;
+            if instructions.ends_with("/root/pending.") {
+                partial(&events, "sibling partial").await?;
+                self.sibling_started.add_permits(1);
+                return std::future::pending().await;
+            }
+            if instructions.ends_with("/root/failing.") {
+                let _started = self.sibling_started.acquire().await?;
+                partial(&events, "disconnected partial").await?;
+                anyhow::bail!("upstream disconnected after a text delta");
+            }
+            self.generate(request).await
+        }
+    }
+    let directory = tempfile::tempdir()?;
+    let service = runtime(directory.path());
+    let (events, mut stream) = tokio::sync::mpsc::channel(256);
+    let mut body = request(true);
+    body["multi_agent"]["max_concurrent_subagents"] = json!(2);
+    let result = tokio::time::timeout(
+        Duration::from_secs(5),
+        service.execute(
+            service.prepare("a".into(), body)?,
+            &Disconnect {
+                sibling_started: tokio::sync::Semaphore::new(0),
+            },
+            Some(events),
+            CancellationToken::new(),
+        ),
+    )
+    .await??;
+    ensure!(
+        result["status"] == "failed" && result["usage"].is_null(),
+        "disconnect was not a failed unknown-usage terminal: {result}"
+    );
+    let mut observed = Vec::new();
+    while let Some(event) = stream.recv().await {
+        observed.push(event);
+    }
+    ensure!(
+        observed
+            .last()
+            .is_some_and(|event| event["type"] == "response.failed" && event["response"] == result),
+        "terminal snapshot disagreed with returned response"
+    );
+    for (agent, text) in [
+        ("/root/failing", "disconnected partial"),
+        ("/root/pending", "sibling partial"),
+    ] {
+        let item = result["output"]
+            .as_array()
+            .context("missing output")?
+            .iter()
+            .find(|item| item["agent"]["agent_name"] == agent && item["type"] == "message")
+            .context("missing partial item")?;
+        ensure!(
+            item["status"] == "incomplete" && item["content"][0]["text"] == text,
+            "partial output was lost or completed successfully: {item}"
+        );
+        for kind in [
+            "response.output_item.added",
+            "response.content_part.added",
+            "response.output_text.delta",
+            "response.output_text.done",
+            "response.content_part.done",
+            "response.output_item.done",
+        ] {
+            let matching = observed
+                .iter()
+                .filter(|event| {
+                    // The initial directed task has the same agent attribution
+                    // and its own item lifecycle. Count only the partial message.
+                    event["type"] == kind
+                        && event["agent"]["agent_name"] == agent
+                        && (event["item"]["id"] == item["id"] || event["item_id"] == item["id"])
+                })
+                .collect::<Vec<_>>();
+            ensure!(
+                matching.len() == 1,
+                "disconnect produced {} {kind} events for {agent}'s partial message",
+                matching.len()
+            );
+            let event = matching[0];
+            if kind == "response.output_item.done" {
+                ensure!(
+                    event["item"] == *item,
+                    "item terminal disagreed with failed snapshot"
+                );
+            } else if kind == "response.output_item.added" {
+                ensure!(
+                    event["item"]["id"] == item["id"],
+                    "item opening changed identity"
+                );
+            } else {
+                ensure!(
+                    event["item_id"] == item["id"],
+                    "done event changed item identity"
+                );
+                if kind == "response.output_text.delta" {
+                    ensure!(event["delta"] == text, "disconnect dropped the text delta");
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn snapshot_reads_wait_for_the_completion_registry_lock() -> Result<()> {
     let directory = tempfile::tempdir()?;
     let service = Arc::new(runtime(directory.path()));
@@ -228,6 +397,7 @@ mod hosted {
     enum Effect {
         Reply,
         Rejected,
+        RejectedJson,
         RejectedParams,
         Lost,
         Timeout,
@@ -265,6 +435,9 @@ mod hosted {
                 }),
                 Effect::Rejected => Ok(ToolResultOutput::ErrorText {
                     value: "observed remote rejection".into(),
+                }),
+                Effect::RejectedJson => Ok(ToolResultOutput::ErrorJson {
+                    value: json!({"reason":"observed remote rejection"}),
                 }),
                 Effect::RejectedParams => {
                     Err(BitrouterError::bad_request("confirmed invalid params"))
@@ -509,6 +682,295 @@ mod hosted {
             result["status"] == "failed" && calls.load(Ordering::SeqCst) == 1,
             "continuation replenished the deployment allowance: {result}"
         );
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn observed_error_rounds_stop_dispatch_and_survive_storage() -> Result<()> {
+        struct Repeating;
+        #[async_trait]
+        impl Model for Repeating {
+            async fn generate(&self, request: Value) -> Result<Value> {
+                let round = request["input"]
+                    .as_array()
+                    .context("missing history")?
+                    .len();
+                Ok(response(vec![
+                    call("effect", &format!("one_{round}"), json!({})),
+                    call("effect", &format!("two_{round}"), json!({})),
+                ]))
+            }
+        }
+        for effect in [
+            Effect::Rejected,
+            Effect::RejectedJson,
+            Effect::RejectedParams,
+        ] {
+            let directory = tempfile::tempdir()?;
+            let (service, calls) = configured(directory.path(), effect, true, 10);
+            let result = service
+                .execute(
+                    service.prepare("a".into(), request(true))?,
+                    &Repeating,
+                    None,
+                    CancellationToken::new(),
+                )
+                .await?;
+            ensure!(
+                result["status"] == "incomplete"
+                    && result["incomplete_details"]["reason"] == "tool_errors",
+                "observed errors did not exhaust the error-round budget: {result}"
+            );
+            ensure!(
+                calls.load(Ordering::SeqCst) == 6,
+                "parallel errors consumed more than one error round or exceeded the limit"
+            );
+            let saved = service
+                .store()?
+                .load("a", result["id"].as_str().context("missing id")?)?;
+            ensure!(
+                saved.agents[ROOT].server_tool_consecutive_errors == 3
+                    && saved.tool_intents.is_empty()
+                    && !saved.recovery_required,
+                "confirmed error rounds were lost or treated as uncertain"
+            );
+            ensure!(
+                result["output"]
+                    .as_array()
+                    .context("missing output")?
+                    .iter()
+                    .filter(|item| item["type"] == "mcp_call" && item["status"] == "failed")
+                    .count()
+                    == 6,
+                "an observed tool error lost its failure status"
+            );
+            let next = service.prepare("a".into(), json!({"model":"fixture/model","previous_response_id":result["id"],"input":"try again"}));
+            // Incomplete parents cannot continue automatically.
+            ensure!(
+                next.is_err(),
+                "an incomplete error-limited parent was admitted"
+            );
+        }
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn stored_error_counters_survive_continuation_and_reset_on_success() -> Result<()> {
+        struct Mixed;
+        #[async_trait]
+        impl Model for Mixed {
+            async fn generate(&self, request: Value) -> Result<Value> {
+                let history = request["input"].as_array().context("missing history")?;
+                if history
+                    .last()
+                    .is_some_and(|item| item["type"] == "function_call_output")
+                {
+                    return Ok(response(vec![message("observed")]));
+                }
+                Ok(response(vec![call(
+                    "effect",
+                    &format!("round_{}", history.len()),
+                    json!({}),
+                )]))
+            }
+        }
+        let directory = tempfile::tempdir()?;
+        let (service, _) = configured(directory.path(), Effect::Rejected, true, 10);
+        let first = service
+            .execute(
+                service.prepare("a".into(), request(true))?,
+                &Mixed,
+                None,
+                CancellationToken::new(),
+            )
+            .await?;
+        let saved = service
+            .store()?
+            .load("a", first["id"].as_str().context("missing id")?)?;
+        ensure!(
+            saved.agents[ROOT].server_tool_consecutive_errors == 1,
+            "stored error round missing"
+        );
+        let next = service.prepare(
+            "a".into(),
+            json!({"model":"fixture/model","previous_response_id":first["id"],"input":"retry"}),
+        )?;
+        let second = service
+            .execute(next, &Mixed, None, CancellationToken::new())
+            .await?;
+        let saved = service
+            .store()?
+            .load("a", second["id"].as_str().context("missing id")?)?;
+        ensure!(
+            saved.agents[ROOT].server_tool_consecutive_errors == 2,
+            "continuation replenished the error budget"
+        );
+        drop(service);
+        let (success, _) = configured(directory.path(), Effect::Reply, true, 10);
+        let next = success.prepare("a".into(), json!({"model":"fixture/model","previous_response_id":second["id"],"input":"retry after repair"}))?;
+        let third = success
+            .execute(next, &Mixed, None, CancellationToken::new())
+            .await?;
+        let saved = success
+            .store()?
+            .load("a", third["id"].as_str().context("missing id")?)?;
+        ensure!(
+            saved.agents[ROOT].server_tool_consecutive_errors == 0,
+            "successful round did not reset consecutive errors"
+        );
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn independent_agents_keep_read_concurrency_and_separate_error_rounds() -> Result<()> {
+        struct Reads {
+            first: tokio::sync::Barrier,
+            parallel: bool,
+            completed: std::sync::Mutex<std::collections::BTreeSet<String>>,
+        }
+        #[async_trait]
+        impl RouterToolset for Reads {
+            fn effect(&self, _: &str) -> crate::orchestrator::scheduler::Effect {
+                crate::orchestrator::scheduler::Effect::ReadOnly
+            }
+            fn owns(&self, name: &str) -> bool {
+                name == "inspect"
+            }
+            async fn list_tools(
+                &self,
+                _: &ToolContext,
+            ) -> crate::gateway::error::Result<Vec<Tool>> {
+                Ok(vec![Tool::Function {
+                    name: "inspect".into(),
+                    description: None,
+                    parameters: json!({"type":"object"}),
+                    strict: None,
+                    provider_metadata: ProviderMetadata::new(),
+                }])
+            }
+            async fn call_tool(
+                &self,
+                _: &str,
+                arguments: &str,
+                _: &ToolContext,
+            ) -> crate::gateway::error::Result<ToolResultOutput> {
+                let args: Value = serde_json::from_str(arguments)
+                    .map_err(|error| BitrouterError::internal(error.to_string()))?;
+                let agent = args["agent"]
+                    .as_str()
+                    .ok_or_else(|| BitrouterError::internal("missing agent"))?;
+                if args["index"] == 1 {
+                    // A global Exclusive fence deadlocks here: both agents need
+                    // their first read to enter before either can complete.
+                    self.first.wait().await;
+                    self.completed
+                        .lock()
+                        .map_err(|_| BitrouterError::internal("fixture lock unavailable"))?
+                        .insert(agent.into());
+                } else if !self.parallel
+                    && !self
+                        .completed
+                        .lock()
+                        .map_err(|_| BitrouterError::internal("fixture lock unavailable"))?
+                        .contains(agent)
+                {
+                    return Err(BitrouterError::internal(
+                        "same-agent calls overlapped despite parallel_tool_calls:false",
+                    ));
+                }
+                if agent == ROOT && args["index"] == 1 {
+                    Ok(ToolResultOutput::ErrorJson {
+                        value: json!({"reason":"confirmed rejection"}),
+                    })
+                } else {
+                    Ok(ToolResultOutput::Text {
+                        value: "observed".into(),
+                    })
+                }
+            }
+        }
+        struct Propose;
+        #[async_trait]
+        impl Model for Propose {
+            async fn generate(&self, request: Value) -> Result<Value> {
+                let child = request["instructions"]
+                    .as_str()
+                    .is_some_and(|value| value.ends_with("/root/worker."));
+                let history = request["input"].as_array().context("missing history")?;
+                if history
+                    .iter()
+                    .any(|item| item["type"] == "function_call_output" && item["call_id"] == "two")
+                {
+                    return Ok(response(vec![message("both results observed")]));
+                }
+                let agent = if child { "/root/worker" } else { ROOT };
+                let mut calls = Vec::new();
+                if !child {
+                    calls.push(call(
+                        "bitrouter__spawn_agent",
+                        "spawn",
+                        json!({"task_name":"worker","message":"inspect","fork_turns":"none"}),
+                    ));
+                }
+                calls.extend([
+                    call("inspect", "one", json!({"agent":agent,"index":1})),
+                    call("inspect", "two", json!({"agent":agent,"index":2})),
+                ]);
+                Ok(response(calls))
+            }
+        }
+        for parallel in [false, true] {
+            let directory = tempfile::tempdir()?;
+            let tools = ServerToolLoop::new(
+                ToolsetRegistry::new(vec![Arc::new(Reads {
+                    first: tokio::sync::Barrier::new(2),
+                    parallel,
+                    completed: std::sync::Mutex::new(std::collections::BTreeSet::new()),
+                })]),
+                ServerToolLoopConfig::default(),
+                Arc::new(AllowAll),
+            );
+            let service = runtime(directory.path()).with_server_tools(Some(Arc::new(tools)));
+            let mut body = request(true);
+            body["parallel_tool_calls"] = json!(parallel);
+            let result = tokio::time::timeout(
+                Duration::from_secs(5),
+                service.execute(
+                    service.prepare("a".into(), body)?,
+                    &Propose,
+                    None,
+                    CancellationToken::new(),
+                ),
+            )
+            .await??;
+            ensure!(
+                result["status"] == "completed",
+                "independent read scheduling failed: {result}"
+            );
+            let saved = service
+                .store()?
+                .load("a", result["id"].as_str().context("missing id")?)?;
+            ensure!(
+                saved.agents[ROOT].server_tool_consecutive_errors == 1
+                    && saved.agents["/root/worker"].server_tool_consecutive_errors == 0,
+                "out-of-order success overwrote an error or another agent's error counter"
+            );
+            let calls = result["output"]
+                .as_array()
+                .context("missing output")?
+                .iter()
+                .filter(|item| item["type"] == "mcp_call")
+                .collect::<Vec<_>>();
+            ensure!(
+                calls.len() == 4
+                    && calls
+                        .iter()
+                        .filter(|item| item["status"] == "failed")
+                        .count()
+                        == 1,
+                "observed error projection changed"
+            );
+        }
         Ok(())
     }
 }

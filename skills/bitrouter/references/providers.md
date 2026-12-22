@@ -387,6 +387,8 @@ multi-model work. Every agent uses the same lifecycle and shared scheduler;
 use `spawn_agent`, `send_message`, `followup_task`, `wait_agent`,
 `interrupt_agent` and `list_agents`. See the
 [orchestration guide](../../../docs/orchestration.md).
+Named teams bind member models on the server. `model` remains Root's actual
+model. See [team setup and public-history continuation](orchestration.md).
 
 Legacy advisor/subagent/Fusion settings and the Fusion model alias are removed.
 Old configuration keys are rejected even when false or null. Server-hosted
@@ -435,7 +437,12 @@ BYOK extraction happens on the provider's infrastructure (BitRouter does not der
 
 ## ACP agents
 
-The standalone BRO adapter launcher is retired. This revision runs agent tasks through the [stateful Responses server](../../../docs/orchestration.md). External clients may still connect to the gateway using their own supported API configuration. The server does not launch ACP adapters from this legacy configuration.
+The standalone BRO adapter launcher is retired. The Responses service supports
+experimental trusted local ACP only through `orchestrator.experimental`,
+`harnesses`, `agents` and `teams`, with explicit caller and unmetered-inference
+grants. See [team and ACP setup](orchestration.md). It does not revive legacy
+adapter configuration or client launcher commands. External API clients remain
+independent of the service's temporary ACP sessions.
 
 ## Apply changes
 

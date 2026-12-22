@@ -71,8 +71,8 @@ and multi-model work to the single Multi-agent Responses lifecycle.
 
 The closed `orchestrator` mapping independently limits concurrent model calls
 (default 4) and safe hosted tools (`max_concurrent_tools`, default 16, range
-1–256). Stored and client-carried encrypted Run persistence use the same
-scheduler. Earlier readers reject the new configuration key; remove it before
+1–256). Stored Runs and new Native Runs reconstructed from public history use
+the same scheduler. Earlier readers reject the new configuration key. Remove it before
 downgrading. New readers reject removed legacy tool settings instead of
 silently disabling them. The [orchestration contract](../../behavior/gateway/orchestration.md)
 owns tool execution and recovery semantics.
@@ -185,15 +185,47 @@ The schema defines dispatch, agent and byte budgets. All counts must be positive
 model concurrency is at most 128 and snapshot capacity is at least 4096 bytes.
 Budgets apply across stored continuations. Relative `state_dir` paths resolve
 against the configuration directory. The directory must have a single process
-owner and be outside any granted tool workspace.
+owner and be outside any granted local-tool or ACP workspace. Native public
+history starts a new request's task budgets.
 
 An omitted/null `local_tools` grants no deployment-local tools. A configured
 grant requires an absolute workspace. Read tools are the default; writing and
 shell require explicit booleans, and shell additionally requires writing.
 Exact `api_key_ids` grant authenticated callers. Unauthenticated local callers
 require a loopback listener. Model prompts cannot widen these grants.
-See the [user guide](../../../docs/orchestration.md) for configuration examples,
-compatibility scope and migration from the retired BRO application.
+
+`experimental.acp` defaults false. `harnesses`, `agents` and `teams` default to
+empty maps. `native` is a reserved built-in harness name. A configured harness
+has `type: acp`, absolute `command` and `workspace`, optional `args`/`env`, an
+exact `models` map from request/gateway model IDs to adapter model IDs, and
+`allow_unmetered_inference` (default false). Both ACP and unmetered inference
+must be explicitly enabled before a selected ACP team can run. There is no
+remote URL, Sandbox or persistent-session setting. Only the reviewed
+`@agentclientprotocol/codex-acp` version `2.17.0` with ACP v2 is supported.
+
+Each named `agent` declares `harness` and optional `model`. A team declares
+`root`, distinct `members`, `local` (default false) and `api_key_ids` (default
+empty). Every referenced definition/harness must exist. Members require a
+configured model. Root uses the request's actual model even when its definition
+contains one. `bitrouter.team` selects the team. The current caller requires
+the explicit synthetic-local or exact authenticated-key grant. Model-supplied
+execution overrides are rejected. Member instances retain their definition
+and stored Runs bind the team configuration fingerprint. Drift or revoked
+grants stop continuation.
+
+A team containing ACP requires storage for the whole Run. Omitted `store`
+means true, and explicit false fails before process launch. Adapter inference is
+unmetered, with unknown token usage. Prompts consume the dispatch budget but
+do not prove gateway routing, internal call counts or spend. Tenant routes,
+request access programs and keys with policy/spend/rate restrictions are not
+eligible. Local stdio retains the operator process's privileges and provides
+no process isolation. An unauthenticated harness-enabled deployment requires loopback.
+Each Response owns its temporary sessions and closes/reaps them at its end.
+Logical agent identity may outlive the session. This does not grant Native
+workspace tools or import the retired BRO launcher configuration.
+
+See the [user guide](../../../docs/orchestration.md) for YAML, exact capability
+gates, storage-mode migration and the scope of retained authority.
 
 ## Tenancy and routing
 
@@ -453,6 +485,15 @@ can parse the remaining YAML. Do not replay new snapshots with an old binary;
 keep the old binary, configuration and matching state together. Without the
 mapping, ordinary native inference retains its previous behavior; explicit
 stored or Multi-agent requests now select server-owned orchestration by default.
+
+The orchestration revision adds closed `experimental`, `harnesses`, `agents`
+and `teams` mappings. Existing Native-only configurations keep their execution
+path. Earlier readers reject these new keys. Remove them before downgrade.
+The new runtime no longer produces or accepts `enc_br_` whole-Run checkpoints.
+Clients use complete supported public history while preserving genuine
+`enc_msg_br_` messages. A stored parent cannot switch directly to `store:false`.
+Keep binaries, client continuation formats, configuration and private state
+matched. No silent snapshot conversion or durable ACP fallback is provided.
 
 Beta.8 adds the optional tenancy mapping `secret_env` for operator-pool
 credentials read from the Core environment. Omission keeps it empty, so no

@@ -58,10 +58,12 @@ impl Model for Delegation {
             .as_array()
             .context("missing model history")?;
         if instructions.ends_with("/root/reader.") {
-            if history
-                .iter()
-                .any(|i| i["type"] == "function_call_output" && i["call_id"] == "client_read")
-            {
+            if history.iter().any(|i| {
+                i["type"] == "function_call_output"
+                    && history.iter().any(|call| {
+                        call["name"] == "read_marker" && call["call_id"] == i["call_id"]
+                    })
+            }) {
                 return Ok(response(vec![message("verified child result")]));
             }
             return Ok(response(vec![call(
@@ -70,16 +72,20 @@ impl Model for Delegation {
                 json!({"path":"marker"}),
             )]));
         }
-        if history
-            .iter()
-            .any(|i| i["type"] == "function_call_output" && i["call_id"] == "wait_child")
-        {
+        if history.iter().any(|i| {
+            i["type"] == "function_call_output"
+                && history.iter().any(|call| {
+                    call["name"] == "bitrouter__wait_agent" && call["call_id"] == i["call_id"]
+                })
+        }) {
             return Ok(response(vec![message("root final")]));
         }
-        if history
-            .iter()
-            .any(|i| i["type"] == "function_call_output" && i["call_id"] == "spawn_child")
-        {
+        if history.iter().any(|i| {
+            i["type"] == "function_call_output"
+                && history.iter().any(|call| {
+                    call["name"] == "bitrouter__spawn_agent" && call["call_id"] == i["call_id"]
+                })
+        }) {
             return Ok(response(vec![call(
                 "bitrouter__wait_agent",
                 "wait_child",
@@ -164,7 +170,254 @@ async fn child_function_result_survives_restart_and_resumes_the_correct_agent() 
 }
 
 #[tokio::test]
-async fn stateless_agent_checkpoint_is_encrypted_and_bound_to_its_owner() -> Result<()> {
+async fn stored_result_and_new_task_preserve_root_wait_until_child_finishes() -> Result<()> {
+    use super::state::{ROOT, Status};
+
+    struct OrderedDelegation {
+        inner: Delegation,
+        agents: std::sync::Mutex<Vec<String>>,
+    }
+    #[async_trait]
+    impl Model for OrderedDelegation {
+        async fn generate(&self, request: Value) -> Result<Value> {
+            let history = request["input"].as_array().context("missing history")?;
+            for wait in history
+                .iter()
+                .filter(|item| item["name"] == "bitrouter__wait_agent")
+            {
+                ensure!(
+                    history
+                        .iter()
+                        .any(|item| item["type"] == "function_call_output"
+                            && item["call_id"] == wait["call_id"]),
+                    "model received an unresolved hosted wait"
+                );
+            }
+            let child = request["instructions"]
+                .as_str()
+                .is_some_and(|value| value.ends_with("/root/reader."));
+            self.agents
+                .lock()
+                .map_err(|_| anyhow::anyhow!("model log unavailable"))?
+                .push(if child { "reader" } else { "root" }.into());
+            self.inner.generate(request).await
+        }
+    }
+
+    let dir = tempfile::tempdir()?;
+    let service = runtime(dir.path());
+    let model = OrderedDelegation {
+        inner: Delegation(AtomicUsize::new(0)),
+        agents: std::sync::Mutex::new(Vec::new()),
+    };
+    let first = service
+        .execute(
+            service.prepare("owner".into(), request(true))?,
+            &model,
+            None,
+            CancellationToken::new(),
+        )
+        .await?;
+    ensure!(
+        first["status"] == "completed",
+        "initial response failed: {first}"
+    );
+    let id = first["id"].as_str().context("missing response id")?;
+    ensure!(
+        service.load_response("owner", id)?.agents[ROOT]
+            .wait_call
+            .is_some()
+    );
+    drop(service);
+
+    let service = runtime(dir.path());
+    let next = service.prepare("owner".into(), json!({"model":"fixture/model","previous_response_id":id,
+        "input":[{"type":"function_call_output","call_id":client_call(&first,"read_marker")?,"output":"value"},
+            {"role":"user","content":"also explain your conclusion"}]}))?;
+    ensure!(
+        next.agents[ROOT].status == Status::Waiting,
+        "new task bypassed Root's hosted wait"
+    );
+    model
+        .agents
+        .lock()
+        .map_err(|_| anyhow::anyhow!("model log unavailable"))?
+        .clear();
+    let final_response = service
+        .execute(next, &model, None, CancellationToken::new())
+        .await?;
+    ensure!(
+        final_response["status"] == "completed",
+        "continuation failed: {final_response}"
+    );
+    ensure!(
+        *model
+            .agents
+            .lock()
+            .map_err(|_| anyhow::anyhow!("model log unavailable"))?
+            == ["reader", "root"],
+        "Root dispatched before the child delivered its answer"
+    );
+    ensure!(
+        model.inner.0.load(Ordering::SeqCst) == 5,
+        "continuation repeated a model step"
+    );
+    ensure!(
+        final_response["output"]
+            .as_array()
+            .is_some_and(|items| items
+                .iter()
+                .any(|item| item["type"] == "multi_agent_call_output"
+                    && item["action"] == "wait_agent")),
+        "hosted wait did not settle"
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn incomplete_response_usage_settles_after_delayed_siblings() -> Result<()> {
+    use super::{
+        collaboration,
+        state::{ROOT, Status},
+    };
+    use std::{sync::Arc, time::Duration};
+    use tower::ServiceExt;
+
+    struct DelayedUsage {
+        started: tokio::sync::Notify,
+        release: tokio::sync::Notify,
+        known: bool,
+    }
+    #[async_trait]
+    impl Model for DelayedUsage {
+        async fn generate(&self, request: Value) -> Result<Value> {
+            if request["instructions"]
+                .as_str()
+                .is_some_and(|value| value.ends_with("/root/fast."))
+            {
+                self.started.notified().await;
+                Ok(
+                    json!({"status":"incomplete","incomplete_details":{"reason":"max_output_tokens"},
+                    "output":[message("partial")],"usage":{"input_tokens":3,"output_tokens":2}}),
+                )
+            } else {
+                self.started.notify_one();
+                self.release.notified().await;
+                Ok(json!({"status":"completed","output":[message("delayed")],
+                    "usage":if self.known { json!({"input_tokens":7,"output_tokens":4}) } else { Value::Null }}))
+            }
+        }
+    }
+
+    for known in [false, true] {
+        for streaming in [false, true] {
+            let dir = tempfile::tempdir()?;
+            let service = Arc::new(runtime(dir.path()));
+            let owner = json!(["local", "local"]).to_string();
+            let mut input = request(true);
+            input["multi_agent"]["max_concurrent_subagents"] = json!(2);
+            let mut run = service.prepare(owner.clone(), input)?;
+            run.agents.get_mut(ROOT).context("missing root")?.status = Status::Idle;
+            for task in ["fast", "slow"] {
+                collaboration::execute(
+                    &mut run,
+                    ROOT,
+                    "spawn_agent",
+                    &json!({"task_name":task,"message":"report","fork_turns":"none"}).to_string(),
+                    task,
+                    collaboration::ExecutionContext {
+                        fork_history: &[],
+                        max_agents: 8,
+                        key: &service.store()?.key,
+                    },
+                )?;
+            }
+            let id = run.id()?.to_owned();
+            let model = Arc::new(DelayedUsage {
+                started: tokio::sync::Notify::new(),
+                release: tokio::sync::Notify::new(),
+                known,
+            });
+            let (tx, mut events) = tokio::sync::mpsc::channel(128);
+            let engine = service.clone();
+            let driver = model.clone();
+            let execution = tokio::spawn(async move {
+                engine
+                    .execute(
+                        run,
+                        driver.as_ref(),
+                        streaming.then_some(tx),
+                        CancellationToken::new(),
+                    )
+                    .await
+            });
+            tokio::time::timeout(Duration::from_secs(2), async {
+                loop {
+                    let active = service
+                        .active
+                        .lock()
+                        .map_err(|_| anyhow::anyhow!("scheduler unavailable"))?
+                        .contains_key(&id);
+                    if active
+                        && service.load_response(&owner, &id)?.response["status"] == "incomplete"
+                    {
+                        break Ok::<(), anyhow::Error>(());
+                    }
+                    tokio::task::yield_now().await;
+                }
+            })
+            .await??;
+            model.release.notify_one();
+            let final_response =
+                tokio::time::timeout(Duration::from_secs(2), execution).await???;
+            ensure!(
+                final_response["status"] == "incomplete"
+                    && final_response["incomplete_details"]["reason"] == "max_output_tokens"
+            );
+            if known {
+                ensure!(
+                    final_response["usage"]["input_tokens"] == 10
+                        && final_response["usage"]["output_tokens"] == 6,
+                    "late sibling usage was lost: {final_response}"
+                );
+            } else {
+                ensure!(
+                    final_response["usage"].is_null(),
+                    "late unknown usage became a known total"
+                );
+            }
+            let mut terminal = None;
+            while let Some(event) = events.recv().await {
+                if event["type"] == "response.incomplete" {
+                    terminal = Some(event["response"].clone());
+                }
+            }
+            ensure!(
+                !streaming || terminal.as_ref() == Some(&final_response),
+                "SSE terminal usage differed from JSON"
+            );
+            let response = super::http::router(service, axum::Router::new())
+                .oneshot(
+                    axum::http::Request::builder()
+                        .uri(format!("/v1/responses/{id}"))
+                        .body(axum::body::Body::empty())?,
+                )
+                .await?;
+            ensure!(response.status() == axum::http::StatusCode::OK);
+            let stored: Value = serde_json::from_slice(
+                &axum::body::to_bytes(response.into_body(), 1024 * 1024).await?,
+            )?;
+            ensure!(
+                stored == final_response,
+                "GET returned stale terminal usage"
+            );
+        }
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn stateless_public_history_preserves_encrypted_messages_and_agent_context() -> Result<()> {
     let dir = tempfile::tempdir()?;
     let service = runtime(dir.path());
     let model = Delegation(AtomicUsize::new(0));
@@ -189,22 +442,29 @@ async fn stateless_agent_checkpoint_is_encrypted_and_bound_to_its_owner() -> Res
         first["output"].as_array().is_some_and(|items| replay_event
             .as_ref()
             .is_some_and(|item| items.contains(item))),
-        "SSE consumers did not receive the opaque replay checkpoint"
+        "SSE consumers did not receive the directed encrypted message"
     );
     ensure!(
         service.store()?.load("a", id).is_err(),
         "store=false retained a response"
     );
-    let mut input = first["output"]
-        .as_array()
-        .context("missing output")?
-        .clone();
+    ensure!(
+        !first.to_string().contains("enc_br_"),
+        "whole-run checkpoint was emitted"
+    );
+    let mut input = vec![json!({"role":"user","content":"inspect marker"})];
+    input.extend(
+        first["output"]
+            .as_array()
+            .context("missing output")?
+            .clone(),
+    );
     input.push(json!({"type":"function_call_output","call_id":client_call(&first,"read_marker")?,"output":"value"}));
     let mut next = request(false);
     next["input"] = json!(input);
     ensure!(
         service.prepare("b".into(), next.clone()).is_err(),
-        "checkpoint crossed owners"
+        "encrypted message crossed owners"
     );
     let run = service.prepare("a".into(), next)?;
     let final_response = service

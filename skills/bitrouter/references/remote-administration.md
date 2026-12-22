@@ -372,8 +372,9 @@ bitrouter --context workstation requests --limit 50 --provider openai \
 Policy reads default to `active` for every target. Select `--disk` or
 `--view disk` explicitly for host files waiting to be applied. `show` returns
 the complete resubmittable document in `source`; `source_digest`, view,
-availability and router bindings remain separate report metadata. Agent listing is a passive
-catalog read; the service does not launch ACP adapters.
+availability and router bindings remain separate report metadata. Agent listing
+is a passive catalog read and does not launch ACP adapters. Optional server-owned
+ACP execution uses the separate [orchestration configuration](orchestration.md).
 
 Request intervals require both RFC3339 bounds, span at most seven days, and use
 an inclusive start and exclusive end. Limits are 1–500 rows. Summary filters
