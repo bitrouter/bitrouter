@@ -9783,6 +9783,40 @@ fn messages_system_without_cache_control_renders_as_string() {
     assert_eq!(rendered["system"], "plain system");
 }
 
+#[test]
+fn messages_system_replay_metadata_keeps_generate_content_text_conversion()
+-> crate::gateway::model::error::Result<()> {
+    let body = serde_json::json!({"model":"fixture","system":[{"type":"text","text":"A"},{"type":"text","text":"B"}],"messages":[{"role":"user","content":"hello"}]});
+    for optional in [
+        serde_json::json!({}),
+        serde_json::json!({"cache_control":null,"citations":null}),
+        serde_json::json!({"citations":[]}),
+    ] {
+        let mut input = body.clone();
+        input["system"][0]
+            .as_object_mut()
+            .ok_or_else(|| ModelError::invalid_request("missing system block"))?
+            .extend(
+                optional
+                    .as_object()
+                    .ok_or_else(|| ModelError::invalid_request("missing optional fields"))?
+                    .clone(),
+            );
+        let prompt = messages::MessagesAdapter.parse_request(input)?;
+        let rendered = generate_content::GenerateContentAdapter.render_request(&prompt)?;
+        assert_eq!(rendered["systemInstruction"]["parts"][0]["text"], "A\nB");
+    }
+    let mut cached = body;
+    cached["system"][0]["cache_control"] = ephemeral();
+    let prompt = messages::MessagesAdapter.parse_request(cached)?;
+    assert!(
+        generate_content::GenerateContentAdapter
+            .render_request(&prompt)
+            .is_err()
+    );
+    Ok(())
+}
+
 /// The OpenAI image `detail` hint round-trips through **Responses** symmetrically
 /// with Chat Completions: parsed off an `input_image` part under
 /// `provider_metadata["openai"]["detail"]` and rendered back onto `input_image`.

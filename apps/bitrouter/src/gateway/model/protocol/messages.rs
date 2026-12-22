@@ -1,5 +1,7 @@
 //! Core HTTP transport and shared Messages codec adapter.
 
+pub(crate) mod version;
+
 use super::Transport;
 use crate::gateway::model::error::{ModelError, Result};
 use crate::gateway::model::target::{AuthScheme, ModelTarget};
@@ -120,7 +122,7 @@ impl Transport for MessagesTransport {
         }
         headers.insert(
             "anthropic-version",
-            reqwest::header::HeaderValue::from_static("2023-06-01"),
+            reqwest::header::HeaderValue::from_static(version::DEFAULT_API_VERSION),
         );
         Ok(request)
     }

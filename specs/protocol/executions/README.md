@@ -805,3 +805,37 @@ and the [existing owner, delivery and recovery suites](../../../apps/bitrouter/s
 Project ID: `executions`
 
 Coverage: [nine protocol pairs across buffered and streaming requests](../../../apps/bitrouter/src/tenancy/tests/execution/receipts/named/conversion.rs), [native transport extraction and recovery](../../../apps/bitrouter/src/gateway/pipeline/executor/executions/tests.rs), [HTTP SDK contract](../../../crates/bitrouter-sdk/tests/executions_http.rs), [admission fingerprint compatibility](../../../apps/bitrouter/src/tenancy/executions/wire.rs), [gateway delivery and restart recovery](../../../apps/bitrouter/src/tenancy/tests/execution/receipts/named.rs), [output and failure evidence with pre-upgrade recovery](../../../apps/bitrouter/src/tenancy/tests/execution/receipts/named/attribution.rs), [forwarded client tools](../../../apps/bitrouter/src/tenancy/tests/execution/receipts/named/tools.rs), [reasoning replay to its producing credential](../../../apps/bitrouter/src/tenancy/tests/execution/receipts/named/reasoning.rs), [reasoning provenance storage and per-target projection](../../../apps/bitrouter/src/tenancy/executions/provenance/tests.rs), [beta.3 usage counts](../../../apps/bitrouter/src/tenancy/tests/execution/receipts/named/usage.rs), [usage count consistency](../../../apps/bitrouter/src/tenancy/executions/projection.rs), [caller cancel](../../../apps/bitrouter/src/tenancy/tests/execution/receipts/named/cancel.rs), [delegated recovery by an audit reader](../../../apps/bitrouter/src/tenancy/tests/execution/receipts/named/delegated.rs), [direct PUT admission and Messages versions](../../../apps/bitrouter/src/tenancy/tests/execution/receipts/named/admission.rs), and [a Control-published singleton target](../../../apps/bitrouter/src/tenancy/tests/resources/pinned_attribution.rs).
+
+### Retained caller-format output
+
+`bitrouter-retain-output: execution-output-ndjson-v1` on the first PUT opts in
+for all three input protocols, in buffered or streaming mode and across compatible
+protocol conversions. `GET /v1beta/executions/{id}/output` returns one serialized
+`Output` object per NDJSON line, in original presentation order. Event names,
+IDs, sentinels and the terminal marker are retained. The output is captured
+independently of HTTP subscribers and committed with the successful receipt.
+A failed, cancelled, incomplete, or oversized presentation has no recoverable
+complete log. This opt-in is part of the execution identity.
+
+For converted JSON and streaming output, `model` names the submitted
+`input.body.model`, frozen before internal router selection. It does not expose
+an internal selector or seller service ID. Same-protocol native output remains
+unchanged. Retained output preserves the model originally emitted; existing
+logs are never rewritten when upgrading Core.
+Converted buffered Responses receive missing output item IDs, message status and
+text annotations before publication and retention; existing native fields stay intact.
+
+The original `responses-ndjson-v1` opt-in and its identity remain unchanged.
+Its lines are raw native Responses data, not `Output` objects. The two formats
+are not interchangeable. Both have the existing bounded 15-minute body lifetime;
+expiry returns 410 while HEAD can still read the committed checksum. Reading
+output requires current submit authority, rather than a receipt-only audit reader.
+The SDK exposes `put_execution_retained` and `execution_output`; neither retries.
+
+For reservation correlation across protocol conversion, Executions recognizes
+native `metadata` containing exactly `bitrouter_reservation_id` and
+`bitrouter_execution_id`. The reservation is a nonempty string of at most 128
+bytes and the execution ID must match the PUT path; a malformed closed pair
+is rejected before admission. Core preserves this pair on the target wire.
+These values grant no authority. Other metadata retains the normal protocol
+conversion admission rules, and all metadata remains part of submission identity.

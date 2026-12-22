@@ -1089,6 +1089,13 @@ async fn assemble_app(
     let db_for_mcp_auth = db.clone();
     let session_context = SessionContextHook::default();
     let request_checks_for_pipeline = request_checks.clone();
+    let input_counter = crate::gateway::input_tokens::LocalCounter::new(
+        routing_table.clone(),
+        executor.clone(),
+        AuthHook::new(db.clone()).with_tenancy(tenancy_enabled),
+        PolicyHook::new(policy_store.clone(), Some(metering_store.clone())),
+        config.server.skip_auth,
+    );
     let app = App::builder()
         .skip_auth(config.server.skip_auth)
         .metrics_renderer(metrics_renderer)
@@ -1286,7 +1293,10 @@ async fn assemble_app(
         }
         _ => app,
     };
-    let app = app.build().context("building the App")?;
+    let app = app
+        .build()
+        .context("building the App")?
+        .with_input_counter(input_counter);
 
     // Start the authority actor only after every other fallible assembly step.
     // Failed startup must not leave a detached owner behind during a retry.

@@ -46,6 +46,7 @@ pub(crate) trait PromptTransform: Send + Sync {
 /// A fully assembled application: one pipeline per enabled protocol, plus the
 /// injected infrastructure.
 pub struct App {
+    input_counter: Option<Arc<super::input_tokens::LocalCounter>>,
     /// Installed only by successful product assembly; never an embedding setter.
     tenancy: Option<crate::tenancy::Service>,
     language_model: Option<Arc<language_model::execution::Pipeline>>,
@@ -61,10 +62,19 @@ pub struct App {
 
 impl App {
     pub(crate) fn owned_inference_router(&self, router: axum::Router) -> axum::Router {
+        let router = match &self.input_counter {
+            Some(counter) => counter.mount(router),
+            None => router,
+        };
         match &self.tenancy {
             Some(service) => crate::tenancy::http::inference_router(router, service.clone()),
             None => router,
         }
+    }
+
+    pub(crate) fn with_input_counter(mut self, counter: super::input_tokens::LocalCounter) -> Self {
+        self.input_counter = Some(Arc::new(counter));
+        self
     }
 
     pub(super) fn owned_transport_limits(&self) -> Option<super::transport::Limits> {
@@ -276,6 +286,7 @@ impl AppBuilder {
         };
 
         Ok(App {
+            input_counter: None,
             tenancy: None,
             language_model,
             mcp,

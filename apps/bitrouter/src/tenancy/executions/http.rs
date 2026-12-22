@@ -364,7 +364,10 @@ fn parse_native(
 ) -> Result<crate::gateway::pipeline::types::PipelineInput, Rejection> {
     let protocol = submission.input.protocol;
     let version = if protocol == bitrouter_ai::executions::Protocol::Messages {
-        Some(wire::MessagesVersion::of(headers).ok_or(ErrorCode::CapabilityMismatch)?)
+        Some(
+            crate::gateway::model::protocol::messages::version::MessagesVersion::of(headers)
+                .ok_or(ErrorCode::CapabilityMismatch)?,
+        )
     } else {
         None
     };
@@ -446,7 +449,11 @@ async fn submit(
     ingress: impl Send,
 ) -> Result<Response, Rejection> {
     let retain = super::retained::requested(&headers).ok_or_else(invalid)?;
+    let caller_output = headers
+        .get(super::retained::HEADER)
+        .is_some_and(|value| value == super::retained::OUTPUT_FORMAT);
     if retain
+        && !caller_output
         && (parsed.submission.input.protocol != bitrouter_ai::executions::Protocol::Responses
             || serde_json::from_str::<serde_json::Value>(parsed.submission.input.body.as_json())
                 .map_err(|_| invalid())?["stream"]
@@ -479,7 +486,20 @@ async fn submit(
     if submission.source_evidence {
         owner.check_evidence(&service.authority)?;
     }
-    let input = parse_native(&submission, &headers)?;
+    let mut input = parse_native(&submission, &headers)?;
+    execution_correlation(&mut input, &id)?;
+    let caller = (
+        protocol,
+        input.generation_prompt().ok_or_else(invalid)?.model.clone(),
+        input.generation_prompt().and_then(|prompt| {
+            prompt
+                .params
+                .extra
+                .get("previous_response_id")
+                .and_then(serde_json::Value::as_str)
+                .map(str::to_owned)
+        }),
+    );
     let (inbound, generation) = protocols(protocol);
     let selected = Selection::resolve(&owner, generation, submission.routing.as_ref())?;
     let binding = service.named_submission(&owner, selected.revision, selected.ordered, &id)?;
@@ -543,25 +563,19 @@ async fn submit(
         .map_err(|_| unavailable())?
         .clone();
     if retain {
-        receipt_owner
+        let capture = &receipt_owner
             .named_lifecycle
             .as_ref()
             .ok_or_else(unavailable)?
-            .retained
-            .enable();
+            .retained;
+        if caller_output {
+            capture.enable_output();
+        } else {
+            capture.enable();
+        }
     }
     let (output, mut receiver) = OutputChannel::new(
-        (
-            protocol,
-            input.generation_prompt().and_then(|prompt| {
-                prompt
-                    .params
-                    .extra
-                    .get("previous_response_id")
-                    .and_then(serde_json::Value::as_str)
-                    .map(str::to_owned)
-            }),
-        ),
+        caller,
         submission.source_evidence,
         (
             Duration::from_secs(service.execution_settings.stream_idle_timeout_secs),
@@ -671,6 +685,52 @@ async fn submit(
         Body::from_stream(stream),
     )
         .into_response())
+}
+
+/// These correlation values identify a market attempt, never its authority.
+/// Only the closed internal metadata shape is shared between native wires;
+/// arbitrary caller metadata keeps the ordinary conversion restrictions.
+fn execution_correlation(
+    input: &mut crate::gateway::pipeline::types::PipelineInput,
+    id: &str,
+) -> Result<(), Rejection> {
+    let Some(prompt) = input.generation_prompt_mut() else {
+        return Ok(());
+    };
+    let Some(metadata) = prompt
+        .params
+        .extra
+        .get("metadata")
+        .and_then(serde_json::Value::as_object)
+    else {
+        return Ok(());
+    };
+    if metadata.len() != 2
+        || !metadata.contains_key("bitrouter_reservation_id")
+        || !metadata.keys().all(|key| {
+            ["bitrouter_reservation_id", "bitrouter_execution_id"].contains(&key.as_str())
+        })
+    {
+        return Ok(());
+    }
+    if metadata
+        .get("bitrouter_execution_id")
+        .and_then(serde_json::Value::as_str)
+        != Some(id)
+        || !metadata
+            .get("bitrouter_reservation_id")
+            .and_then(serde_json::Value::as_str)
+            .is_some_and(|id| !id.is_empty() && id.len() <= 128)
+    {
+        return Err(invalid());
+    }
+    if let Some(metadata) = prompt.params.extra.remove("metadata") {
+        prompt
+            .params
+            .supplemental_extra
+            .insert("metadata".into(), metadata);
+    }
+    Ok(())
 }
 
 /// Stop the caller's running execution, then report the state it reached. Work

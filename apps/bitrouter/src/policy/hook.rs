@@ -47,7 +47,12 @@ impl PolicyHook {
 }
 
 impl PolicyHook {
-    async fn evaluate(&self, ctx: &PipelineContext, model: &str) -> Result<HookDecision> {
+    async fn evaluate(
+        &self,
+        ctx: &PipelineContext,
+        model: &str,
+        include_usage: bool,
+    ) -> Result<HookDecision> {
         let policy_id = Self::policy_id(ctx);
         // No policy bound → no constraints (the combination is permissive).
         let ids: Vec<&str> = policy_id.as_deref().into_iter().collect();
@@ -79,6 +84,12 @@ impl PolicyHook {
                     violation.to_string(),
                 )));
             }
+        }
+
+        // Counts retain model, expiry and tool restrictions but do not create
+        // inference usage or depend on inference spend/rate admission.
+        if !include_usage {
+            return Ok(HookDecision::Allow);
         }
 
         // 4. spend ceiling — only enforceable with a MeteringStore
@@ -119,6 +130,10 @@ impl PolicyHook {
 
         Ok(HookDecision::Allow)
     }
+
+    pub(crate) async fn check_input_count(&self, ctx: &PipelineContext) -> Result<HookDecision> {
+        self.evaluate(ctx, ctx.model(), false).await
+    }
 }
 
 struct FrozenPolicyBinding {
@@ -133,7 +148,7 @@ impl PreRequestHook for PolicyHook {
             model: ctx.model().into(),
             policy_id: Self::policy_id(ctx),
         };
-        let result = self.evaluate(ctx, &binding.model).await?;
+        let result = self.evaluate(ctx, &binding.model, true).await?;
         if matches!(&result, HookDecision::Allow) {
             ctx.insert_extension(Arc::new(binding));
         }
@@ -153,6 +168,53 @@ impl PreRequestHook for PolicyHook {
         }
         // Stage 1 checks the normalized selector, not the later policy-selected
         // model. Preserve that contract while rechecking live policy and spend.
-        self.evaluate(ctx, &binding.model).await
+        self.evaluate(ctx, &binding.model, true).await
+    }
+}
+
+#[cfg(test)]
+mod input_count_tests {
+    use super::*;
+    use crate::gateway::{caller::CallerContext, pipeline::types::PipelineRequest};
+    use crate::policy::Policy;
+
+    #[tokio::test]
+    async fn input_counts_enforce_model_rules_without_inference_spend_or_rate_reads() -> Result<()>
+    {
+        let store = Arc::new(PolicyStore::from_policies([Policy {
+            id: "count-policy".into(),
+            allowed_models: Some(vec!["allowed".into()]),
+            max_spend_micro_usd: Some(0),
+            max_requests_per_minute: Some(0),
+            ..Default::default()
+        }]));
+        let hook = PolicyHook::new(
+            store,
+            Some(MeteringStore::new(
+                sea_orm::DatabaseConnection::Disconnected,
+            )),
+        );
+        let mut ctx = PipelineContext::new(PipelineRequest::new(
+            "allowed",
+            CallerContext::local(),
+            crate::gateway::input_tokens::parse(
+                serde_json::json!({"model":"allowed", "input":"hello"}),
+            )?
+            .1,
+        ));
+        ctx.set_metadata(
+            &PluginId::new("bitrouter-auth"),
+            serde_json::json!({"policy_id":"count-policy"}),
+        );
+        assert!(matches!(
+            hook.check_input_count(&ctx).await?,
+            HookDecision::Allow
+        ));
+        ctx.set_model("denied");
+        assert!(matches!(
+            hook.check_input_count(&ctx).await?,
+            HookDecision::Deny(_)
+        ));
+        Ok(())
     }
 }

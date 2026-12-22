@@ -45,6 +45,8 @@ bitrouter chat completions create --model provider/model --input 'Hello' --strea
 
 Use `--body FILE|-` for a complete native JSON request, without construction flags. Streaming defaults to JSONL; `--output raw` emits text only. Always check exit status: partial text is not success. Use `--endpoint`, not Control `--context`; use `--output`, not administration `--json`/`--human`. See [native inference](references/cli.md#native-inference-client).
 
+OpenAI SDKs can call `responses.inputTokens.count` at `/v1/responses/input_tokens`; Anthropic SDKs use `messages.countTokens` at `/v1/messages/count_tokens`. Counting requires one fixed target in the same native protocol with static credentials. Use inline history and omit generation controls. There is no count CLI command. See [input counting](references/input-counting.md).
+
 ## Run a local task
 
 Install BRO separately with `cargo install --locked --path apps/bro` from source. Set `BITROUTER_ENDPOINT` to the gateway origin and `BITROUTER_API_KEY` to its client bearer token. The default origin is `http://127.0.0.1:4356`. BRO stores its own state under `BRO_HOME` or `~/.bro`.

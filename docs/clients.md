@@ -9,6 +9,8 @@ requests. This is not a promise that every provider-specific feature translates.
 | --- | --- | --- |
 | OpenAI Chat Completions | `/v1/chat/completions` | `http://127.0.0.1:4356/v1` |
 | OpenAI Responses | `/v1/responses` | `http://127.0.0.1:4356/v1` |
+| OpenAI input counting | `/v1/responses/input_tokens` | `http://127.0.0.1:4356/v1` |
+| Anthropic input counting | `/v1/messages/count_tokens` | `http://127.0.0.1:4356` |
 | OpenAI Decisions | `/v1/decisions` | `http://127.0.0.1:4356/v1` |
 | Anthropic Messages | `/v1/messages` | `http://127.0.0.1:4356` |
 
@@ -29,6 +31,106 @@ SHA-256 header against the exact response bytes before decoding NDJSON. HEAD
 can verify a locally saved copy after the body expires. See the
 [output limits and storage policy](../specs/protocol/executions/README.md#retained-responses-output).
 An absent result gives no permission to resubmit inference.
+
+## Count input tokens
+
+Use an OpenAI API-key provider and an explicit selector from `bitrouter models`:
+
+```ts
+import OpenAI from "openai";
+
+const client = new OpenAI({
+  baseURL: "http://127.0.0.1:4356/v1",
+  apiKey: "unused", // Use an authorized gateway key when authentication is enabled.
+});
+const count = await client.responses.inputTokens.count({
+  model: "REPLACE_WITH_AN_EXPLICIT_MODEL_SELECTOR",
+  instructions: "Be brief.",
+  input: "Hello",
+});
+console.log(count.input_tokens);
+```
+
+Include the same instructions, tools, schemas and media inputs you will use for
+generation. The gateway prepares the supported native Responses input and
+calls that target's `/responses/input_tokens`. The provider must support this
+operation. Unsupported targets fail without generating a response or inventing
+an estimate. Counts do not predict output length, cache hits or final charges.
+
+This first version requires one fixed Responses target with static credentials.
+Policies, fallback chains, rotating accounts, configured model overrides,
+gateway-managed tools and subscription providers are unsupported. Use inline
+history; non-null `previous_response_id` and `conversation` are refused. Keep
+`max_output_tokens`, `store` and `stream` on generation requests only. Media
+files and IDs must already belong to the selected provider account. Counting
+does not upload files or fetch URLs in the gateway.
+
+The Rust SDK method is `GatewayClient::count_response_input_tokens`, taking a
+`bitrouter_ai::protocol::responses::input_tokens::CountRequest`. Counting does
+not create an execution or usage receipt. See the
+[gateway contract](../specs/behavior/gateway/README.md#explicit-input-counting).
+
+### Model input profile pins
+
+Both count paths preserve an optional `bitrouter-input-profile` header from
+upstreams such as a Cloud build supporting registered Spare model counts. Read
+it through `.withResponse()`, then send it in the count call's request headers
+to require the same immutable input profile. Values use
+`sha256:<64 lowercase hex>`. Invalid/duplicate headers return 400; a missing
+or mismatched upstream echo for a requested pin returns 502. The native JSON
+shape is unchanged. Counting remains one fixed native target; the OSS gateway
+does not load local model tokenizers. Profile pins on generation are a separate
+direct Cloud capability, without automatic OSS generation header forwarding.
+
+### Anthropic Messages counting
+
+Use the official Anthropic SDK with the gateway origin, an authorized gateway
+key and one explicit Messages target with static credentials:
+
+```ts
+import Anthropic from "@anthropic-ai/sdk";
+
+const client = new Anthropic({
+  baseURL: "http://127.0.0.1:4356",
+  apiKey: "REPLACE_WITH_YOUR_GATEWAY_KEY",
+});
+const count = await client.messages.countTokens({
+  model: "REPLACE_WITH_AN_EXPLICIT_MESSAGES_SELECTOR",
+  system: "Be brief.",
+  messages: [{ role: "user", content: "Hello" }],
+});
+console.log(count.input_tokens);
+```
+
+Do not append `/v1` to this SDK's base URL. The count response contains only
+`input_tokens`; it has no Responses `object` discriminator. The Rust SDK
+method is `GatewayClient::count_message_tokens`, using
+`bitrouter_ai::protocol::messages::count_tokens::CountRequest`.
+
+Include native client tools, tool history, thinking blocks/signatures,
+`thinking`, `output_config` and cache-control fields used for generation.
+Counts retain the existing Messages version rules and beta headers. Native
+system arrays retain each block's cache boundary and TTL. Omit
+generation controls such as `max_tokens`, sampling, `stream` and background
+options. A tenant credential can be sent as `x-api-key`; do not combine it
+with `Authorization` on the owned path.
+
+Images and PDFs must use supported inline/base64 sources. URL and Files API
+sources, MCP connectors/history, server-tool history, web search/fetch, code execution and tool search
+server tools are refused. Native client-side bash/editor/computer tool
+definitions and the native advisor tool remain subject to upstream support.
+The gateway never downloads media or executes tools to obtain a count.
+
+Anthropic describes its count as an estimate that may differ slightly from
+generated input usage. Counting does not warm prompt caches or predict cache
+hits, output length or the final charge. See
+[Anthropic's token-counting guide](https://platform.claude.com/docs/en/build-with-claude/token-counting).
+Cross-protocol counting, subscription authentication, BYOK through Cloud and
+Spare market model counting are separate work.
+
+Static upstream authentication includes explicitly configured no-auth targets.
+Gateway and tenant authorization still apply. Count targets cannot use provider
+base URLs containing query strings or fragments.
 
 ## Credentials
 

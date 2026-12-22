@@ -42,6 +42,7 @@ pub(crate) mod deadline;
 pub(super) mod generation_defaults;
 mod google_chat;
 pub(crate) mod http_continuation;
+pub(in crate::tenancy) mod input_tokens;
 pub(crate) mod lifecycle;
 pub(in crate::tenancy) mod named;
 mod oauth;
@@ -52,6 +53,7 @@ mod profile;
 /// current credential record, never from caller-controlled headers or JSON.
 #[derive(Clone)]
 pub(crate) struct Submission {
+    purpose: SubmissionPurpose,
     caller: Caller,
     authority: super::authority::live::Lease,
     preparation: super::authority::live::DependencyIntent,
@@ -62,6 +64,12 @@ pub(crate) struct Submission {
     named: bool,
     deadline: deadline::Deadline,
     cancelled: tokio_util::sync::CancellationToken,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum SubmissionPurpose {
+    Generation,
+    InputCount,
 }
 
 /// Validated version-independent identity, separated from frozen public DTOs.
@@ -177,7 +185,9 @@ impl Service {
         guard.check(&submission.authority, |view| {
             let state = view.facts();
             if !self.dispatch_ready(state)
-                || (submission.binding.selection.is_some() && !self.ordered_dispatch_ready(state))
+                || (submission.purpose == SubmissionPurpose::Generation
+                    && submission.binding.selection.is_some()
+                    && !self.ordered_dispatch_ready(state))
                 || submission.binding.installation_id != state.installation
                 || submission.binding.instance_id != self.instance
                 || submission.binding.capability_revision != self.capability_revision(state)?
@@ -376,6 +386,7 @@ impl Service {
             })
             .map_err(Failure::from)?;
         let submission = Submission {
+            purpose: SubmissionPurpose::Generation,
             caller: authenticated.caller,
             authority: authenticated.lease,
             preparation,
@@ -434,6 +445,7 @@ impl Service {
             return Err(ErrorCode::CapacityExceeded.into());
         }
         let submission = Submission {
+            purpose: SubmissionPurpose::Generation,
             caller: owner.auth.caller.clone(),
             authority: owner.auth.lease.clone(),
             preparation: super::authority::live::DependencyIntent::Fresh,
@@ -662,6 +674,9 @@ impl Service {
         lease: super::admission::Lease,
         #[cfg(feature = "eval-publication")] eval_publication: bool,
     ) -> Result<Arc<TenantExecution>, Failure> {
+        if submission.purpose != SubmissionPurpose::Generation {
+            return Err(ErrorCode::CapabilityMismatch.into());
+        }
         // Waiting for capacity never extends a token/binding lifetime. The
         // exact submitted revision remains pinned even after activation changes.
         self.with_dispatch_view(&submission, |view| {

@@ -131,7 +131,7 @@ async fn publisher_limits_and_cross_protocol_tool_calls_share_the_pinned_target(
 async fn published_bindings_convert_all_pairs_and_recover_the_original_attempt() -> Result<()> {
     for (target, generation, native, path) in WIRES {
         let count = Arc::new(AtomicUsize::new(0));
-        let router = counted_provider(target, native, path, count.clone())?;
+        let router = counted_provider(target, native, path, count.clone(), true)?;
         with_published_target(
             Default::default(),
             router,
@@ -168,7 +168,7 @@ async fn published_bindings_convert_all_pairs_and_recover_the_original_attempt()
 async fn discovered_and_policy_routes_preserve_published_deployment_identity() -> Result<()> {
     for (target, generation, native, path) in WIRES {
         let count = Arc::new(AtomicUsize::new(0));
-        let router = counted_provider(target, native, path, count.clone())?;
+        let router = counted_provider(target, native, path, count.clone(), false)?;
         with_published_target(
             Default::default(),
             router,
@@ -233,6 +233,7 @@ fn counted_provider(
     native: &str,
     path: &str,
     counter: Arc<AtomicUsize>,
+    require_correlation: bool,
 ) -> Result<Router> {
     let complete = json_response(native, full_usage(native))?.to_string();
     let streamed = provider_stream(native, full_usage(native))?;
@@ -240,7 +241,12 @@ fn counted_provider(
         path,
         post(move |Json(request): Json<Value>| {
             counter.fetch_add(1, Ordering::SeqCst);
-            let ok = request["model"] == "model-a"
+            let correlation = request
+                .get("metadata")
+                .and_then(|m| m.get("bitrouter_reservation_id"));
+            let ok = (!require_correlation || correlation == Some(&json!("reservation-1")))
+                && correlation.is_none_or(|v| v == "reservation-1")
+                && request["model"] == "model-a"
                 && match target {
                     Protocol::Responses => {
                         request.get("input").is_some() && request.get("messages").is_none()
@@ -250,6 +256,13 @@ fn counted_provider(
                     }
                     Protocol::ChatCompletions => request["messages"].is_array(),
                 };
+            let ok = ok
+                && (request["metadata"]["bitrouter_execution_id"]
+                    .as_str()
+                    .is_none_or(|id| {
+                        !id.starts_with("pair-")
+                            || request["metadata"]["bitrouter_reservation_id"] == "reservation-1"
+                    }));
             let reply = if !ok {
                 (StatusCode::BAD_REQUEST, "incorrect native model or body").into_response()
             } else if request["stream"] == true {
@@ -291,21 +304,68 @@ async fn check_pair(
     submission.protocol_policy = ProtocolPolicy::default();
     ensure!(count.load(Ordering::SeqCst) == before);
     let id = format!("pair-{input:?}-{streaming}");
-    let Submitted::Opened(mut stream) = client.put_execution(&id, &submission, None).await? else {
+    let mut native = body(input, streaming);
+    native["metadata"] =
+        json!({"bitrouter_reservation_id":"reservation-1","bitrouter_execution_id":id});
+    submission.input.body = serde_json::from_value(native)?;
+    let Submitted::Opened(mut stream) = client
+        .put_execution_retained(&id, &submission, None)
+        .await?
+    else {
         anyhow::bail!("expected first admission");
     };
+    let mut original = Vec::new();
     let mut terminals = 0;
     let mut model_output = String::new();
+    let mut saw_caller_model = false;
     let mut done = None;
     while let Some(event) = tokio::time::timeout(TIMEOUT, stream.next()).await? {
         match event? {
             Event::Output(output) => {
+                original.push(serde_json::to_value(&output)?);
                 ensure!(terminals == 0 && output.valid_for(input, streaming));
                 terminals += usize::from(output.terminal.is_some());
                 if let OutputData::Json(object) = &output.data {
                     model_output.push_str(object.as_json());
+                    let value: Value = serde_json::from_str(object.as_json())?;
+                    if input != target
+                        && let Some(model) = value
+                            .get("model")
+                            .or_else(|| value.get("response").and_then(|v| v.get("model")))
+                            .or_else(|| value.get("message").and_then(|v| v.get("model")))
+                    {
+                        ensure!(
+                            model == "pinned-route",
+                            "conversion exposed an internal model"
+                        );
+                        saw_caller_model = true;
+                    }
                     if !streaming {
                         let value: Value = serde_json::from_str(object.as_json())?;
+                        if input == Protocol::Responses && input != target {
+                            let items = value["output"]
+                                .as_array()
+                                .context("converted Responses output")?;
+                            let mut ids = std::collections::BTreeSet::new();
+                            for item in items {
+                                let id = item["id"]
+                                    .as_str()
+                                    .filter(|id| !id.is_empty())
+                                    .context("converted item identity")?;
+                                ensure!(ids.insert(id), "duplicate converted item identity");
+                                if item["type"] == "message" {
+                                    ensure!(item["status"] == "completed");
+                                    for part in
+                                        item["content"].as_array().context("message content")?
+                                    {
+                                        ensure!(
+                                            part["type"] != "output_text"
+                                                || part["annotations"].is_array()
+                                        );
+                                    }
+                                }
+                            }
+                        }
                         ensure!(match input {
                             Protocol::ChatCompletions => value["choices"].is_array(),
                             Protocol::Messages =>
@@ -324,6 +384,16 @@ async fn check_pair(
         }
     }
     ensure!(terminals == 1 && !model_output.is_empty());
+    ensure!(input == target || saw_caller_model);
+    let recovered = client.execution_output(&id).await?;
+    let recovered = recovered
+        .lines()
+        .map(serde_json::from_str::<Value>)
+        .collect::<std::result::Result<Vec<_>, _>>()?;
+    ensure!(
+        original == recovered,
+        "recovered output differs from original caller presentation"
+    );
     let receipt = done.context("missing receipt")?;
     ensure!(receipt.state == Outcome::Succeeded && receipt.input_protocol == Some(input));
     ensure!(
@@ -342,11 +412,16 @@ async fn check_pair(
     );
     ensure!(client.get_execution(&id).await?.receipt.as_ref() == Some(receipt.as_ref()));
     ensure!(matches!(
-        client.put_execution(&id, &submission, None).await?,
+        client
+            .put_execution_retained(&id, &submission, None)
+            .await?,
         Submitted::Existing
     ));
     ensure!(count.load(Ordering::SeqCst) == before + 1);
     if input == target && !streaming {
+        let mut native = body(input, streaming);
+        native["metadata"] = json!({"bitrouter_reservation_id":"reservation-1","bitrouter_execution_id":"same-native"});
+        submission.input.body = serde_json::from_value(native)?;
         submission.protocol_policy = ProtocolPolicy::SameProtocol {};
         let Submitted::Opened(mut events) = client
             .put_execution("same-native", &submission, None)
