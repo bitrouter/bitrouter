@@ -34,6 +34,8 @@ for authorization, checksums and the older Responses format.
 Converted output keeps the submitted model name in both delivery modes;
 internal router selectors are not exposed. Native same-protocol responses keep
 their original provider fields.
+Converted buffered Responses receive missing output item IDs, message status and
+text annotations before publication and retention; existing native fields stay intact.
 
 ## Coding-agent integrations
 

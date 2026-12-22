@@ -342,6 +342,30 @@ async fn check_pair(
                     }
                     if !streaming {
                         let value: Value = serde_json::from_str(object.as_json())?;
+                        if input == Protocol::Responses && input != target {
+                            let items = value["output"]
+                                .as_array()
+                                .context("converted Responses output")?;
+                            let mut ids = std::collections::BTreeSet::new();
+                            for item in items {
+                                let id = item["id"]
+                                    .as_str()
+                                    .filter(|id| !id.is_empty())
+                                    .context("converted item identity")?;
+                                ensure!(ids.insert(id), "duplicate converted item identity");
+                                if item["type"] == "message" {
+                                    ensure!(item["status"] == "completed");
+                                    for part in
+                                        item["content"].as_array().context("message content")?
+                                    {
+                                        ensure!(
+                                            part["type"] != "output_text"
+                                                || part["annotations"].is_array()
+                                        );
+                                    }
+                                }
+                            }
+                        }
                         ensure!(match input {
                             Protocol::ChatCompletions => value["choices"].is_array(),
                             Protocol::Messages =>

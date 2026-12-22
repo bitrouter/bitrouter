@@ -796,6 +796,8 @@ For converted JSON and streaming output, `model` names the submitted
 an internal selector or seller service ID. Same-protocol native output remains
 unchanged. Retained output preserves the model originally emitted; existing
 logs are never rewritten when upgrading Core.
+Converted buffered Responses receive missing output item IDs, message status and
+text annotations before publication and retention; existing native fields stay intact.
 
 The original `responses-ndjson-v1` opt-in and its identity remain unchanged.
 Its lines are raw native Responses data, not `Output` objects. The two formats

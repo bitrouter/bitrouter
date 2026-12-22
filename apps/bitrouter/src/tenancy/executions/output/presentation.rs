@@ -259,9 +259,12 @@ impl Conversion {
             inbound_adapter_for(&protocols(self.caller).0).ok_or("conversion_internal_error")?;
         let mut prompt = prompt.clone();
         prompt.model.clone_from(&self.caller_model);
-        let value = caller
+        let mut value = caller
             .render_response(result, &prompt, id)
             .map_err(classify)?;
+        if self.caller == Protocol::Responses {
+            complete_response_items(&mut value)?;
+        }
         serde_json::to_string(&value).map_err(|_| "conversion_internal_error")
     }
 
@@ -298,4 +301,47 @@ fn classify(error: bitrouter_ai::conversion::error::ModelError) -> &'static str 
         }
         _ => "conversion_internal_error",
     }
+}
+
+/// Converted canonical content may have no Responses item identity. Assign it
+/// once before publishing and retaining the caller's complete presentation.
+fn complete_response_items(value: &mut serde_json::Value) -> Result<(), &'static str> {
+    let status = match value.get("status").and_then(serde_json::Value::as_str) {
+        Some(status @ ("completed" | "incomplete")) => serde_json::json!(status),
+        _ => return Err("output_unrepresentable"),
+    };
+    let items = value
+        .get_mut("output")
+        .and_then(serde_json::Value::as_array_mut)
+        .ok_or("conversion_internal_error")?;
+    for item in items {
+        let item = item.as_object_mut().ok_or("conversion_internal_error")?;
+        if item.get("id").is_none_or(serde_json::Value::is_null) {
+            let prefix = match item.get("type").and_then(serde_json::Value::as_str) {
+                Some("message") => "msg",
+                Some("reasoning") => "rs",
+                Some("function_call") => "fc",
+                _ => "item",
+            };
+            item.insert(
+                "id".into(),
+                format!("{prefix}_{}", uuid::Uuid::new_v4()).into(),
+            );
+        }
+        if item.get("type").and_then(serde_json::Value::as_str) == Some("message") {
+            item.entry("status").or_insert_with(|| status.clone());
+            for part in item
+                .get_mut("content")
+                .and_then(serde_json::Value::as_array_mut)
+                .ok_or("conversion_internal_error")?
+            {
+                let part = part.as_object_mut().ok_or("conversion_internal_error")?;
+                if part.get("type").and_then(serde_json::Value::as_str) == Some("output_text") {
+                    part.entry("annotations")
+                        .or_insert_with(|| serde_json::json!([]));
+                }
+            }
+        }
+    }
+    Ok(())
 }

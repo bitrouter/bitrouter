@@ -165,6 +165,8 @@ log supports all three protocols and compatible conversions, independently of
 the original subscriber; absent output never authorizes a second execution.
 Converted JSON and SSE use the submitted model name, not an internal selector.
 Native same-protocol output is unchanged; historical logs keep their original bytes.
+Converted buffered Responses receive missing output item IDs, message status and
+text annotations before publication and retention; existing native fields stay intact.
 See the [retention contract](../../../specs/protocol/executions/README.md#retained-caller-format-output).
 
 `ordered_attempt_limit` bounds explicit Executions target lists to 1–64 candidates
