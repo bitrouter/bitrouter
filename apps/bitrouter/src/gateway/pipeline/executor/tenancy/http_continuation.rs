@@ -59,7 +59,8 @@ impl Proof {
             && self.live.causal_prefix.as_deref().is_none_or(|root| {
                 ctx.causal_prefix_commitment.as_ref().map(|p| p.as_str()) == Some(root)
             })
-            && responses::encode_gateway_continuation_id(&ctx.request_id)
+            && runtime
+                .public_id(&ctx.request_id)
                 .is_ok_and(|id| id == self.public_id)
             && runtime
                 .matches_binding(target, &self.live.binding)
@@ -103,7 +104,7 @@ impl Input {
         let plan = ctx.extension::<CausalPrefixPlan>();
         Some(Self {
             owner: runtime.owner(),
-            public_id: responses::encode_gateway_continuation_id(ctx.request_id()).ok()?,
+            public_id: runtime.public_id(ctx.request_id()).ok()?,
             effective_model: ctx.model().to_owned(),
             effective_effort: prompt.params.reasoning_effort,
             seed: ContinuationSeed::new(&prompt.messages, plan.as_deref()),

@@ -105,6 +105,7 @@ pub(crate) struct TenantExecution {
     journal: std::sync::OnceLock<Arc<super::receipts::journal::Journal>>,
     rejection: Mutex<Option<ErrorCode>>,
     hop: Mutex<Option<Arc<super::operational::Hop>>>,
+    http_continuation_rank: std::sync::OnceLock<usize>,
     google_chat: google_chat::Contexts,
     preparation_claimed: AtomicBool,
     entered: AtomicBool,
@@ -507,7 +508,13 @@ impl Service {
             );
         }
         if submission.binding.selection.is_some() {
-            ordered_prompt(input.generation_prompt()).map_err(Failure::from)?;
+            ordered_prompt(
+                input.generation_prompt(),
+                submission.named
+                    && *inbound == ApiProtocol::Responses
+                    && self.http_continuation.state.enabled(),
+            )
+            .map_err(Failure::from)?;
         }
         self.admit_execution(submission, model, inbound).await
     }
@@ -680,6 +687,7 @@ impl Service {
             journal: std::sync::OnceLock::new(),
             rejection: Mutex::new(None),
             hop: Mutex::new(None),
+            http_continuation_rank: std::sync::OnceLock::new(),
             google_chat: Default::default(),
             preparation_claimed: AtomicBool::new(false),
             entered: AtomicBool::new(false),
@@ -1276,7 +1284,10 @@ fn one_header<'a>(headers: &'a HeaderMap, name: &str) -> Result<Option<&'a str>,
     Ok(value)
 }
 
-fn ordered_prompt(prompt: Option<&bitrouter_ai::types::Prompt>) -> Result<(), ErrorCode> {
+fn ordered_prompt(
+    prompt: Option<&bitrouter_ai::types::Prompt>,
+    http_continuation: bool,
+) -> Result<(), ErrorCode> {
     let prompt = prompt.ok_or(ErrorCode::CapabilityMismatch)?;
     if [
         "previous_response_id",
@@ -1286,6 +1297,13 @@ fn ordered_prompt(prompt: Option<&bitrouter_ai::types::Prompt>) -> Result<(), Er
     ]
     .iter()
     .any(|field| {
+        if *field == "previous_response_id" && http_continuation {
+            return prompt
+                .params
+                .supplemental_extra
+                .get(*field)
+                .is_some_and(|value| !value.is_null());
+        }
         [&prompt.params.extra, &prompt.params.supplemental_extra]
             .iter()
             .any(|values| values.get(*field).is_some_and(|value| !value.is_null()))
