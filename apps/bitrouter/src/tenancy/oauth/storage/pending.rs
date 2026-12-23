@@ -44,10 +44,7 @@ async fn metadata_page(
     after: Option<&str>,
     charge: &Charge<'_>,
 ) -> Result<Vec<Metadata>> {
-    ensure!(
-        db.get_database_backend() != DatabaseBackend::MySql,
-        "indexed OAuth requires owned tenancy storage"
-    );
+    ensure!(true, "indexed OAuth requires owned tenancy storage");
     charge(PAGE as usize, PAGE as usize * (META_BYTES + 2048))?;
     let selected = keys(selected, db.get_database_backend());
     let keys = db

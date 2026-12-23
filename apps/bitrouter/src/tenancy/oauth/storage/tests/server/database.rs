@@ -15,18 +15,14 @@ pub(super) struct Fixture {
 impl Fixture {
     pub(super) async fn create() -> Result<Self> {
         let source = std::env::var("BITROUTER_TEST_DATABASE_URL")
-            .context("set a dedicated PG/MySQL test URL with CREATE/DROP DATABASE privileges")?;
+            .context("set a dedicated PostgreSQL test URL with CREATE/DROP DATABASE privileges")?;
         let mut target = url::Url::parse(&source)?;
         let backend = match target.scheme() {
             "postgres" | "postgresql" => {
                 ensure!(cfg!(feature = "db-postgres"), "enable db-postgres");
                 DatabaseBackend::Postgres
             }
-            "mysql" => {
-                ensure!(cfg!(feature = "db-mysql"), "enable db-mysql");
-                DatabaseBackend::MySql
-            }
-            _ => anyhow::bail!("fixture requires PostgreSQL or MySQL"),
+            _ => anyhow::bail!("fixture requires PostgreSQL"),
         };
         ensure!(
             !target.path().trim_matches('/').is_empty(),
@@ -49,9 +45,6 @@ impl Fixture {
         // existing database or use FORCE/KILL against another connection.
         let sql = match backend {
             DatabaseBackend::Postgres => format!("CREATE DATABASE \"{name}\" TEMPLATE template0"),
-            DatabaseBackend::MySql => {
-                format!("CREATE DATABASE `{name}` CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_bin")
-            }
             _ => anyhow::bail!("unsupported fixture backend"),
         };
         let created =
@@ -80,7 +73,6 @@ impl Fixture {
         self.pools.push(db.clone());
         let sql = match self.backend {
             DatabaseBackend::Postgres => "SELECT current_database() AS name",
-            DatabaseBackend::MySql => "SELECT DATABASE() AS name",
             _ => anyhow::bail!("unsupported fixture backend"),
         };
         let actual = db
@@ -97,11 +89,6 @@ impl Fixture {
             DatabaseBackend::Postgres => {
                 &["SET statement_timeout = '10s'", "SET lock_timeout = '5s'"]
             }
-            DatabaseBackend::MySql => &[
-                "SET SESSION innodb_lock_wait_timeout = 5",
-                "SET SESSION lock_wait_timeout = 5",
-                "SET SESSION max_execution_time = 10000",
-            ],
             _ => anyhow::bail!("unsupported fixture backend"),
         };
         for sql in settings {
@@ -122,7 +109,6 @@ impl Fixture {
         if closed {
             let sql = match self.backend {
                 DatabaseBackend::Postgres => format!("DROP DATABASE \"{}\"", self.name),
-                DatabaseBackend::MySql => format!("DROP DATABASE `{}`", self.name),
                 _ => String::new(),
             };
             cleanup.push(
@@ -183,8 +169,6 @@ fn pool_size(db: &DatabaseConnection) -> Result<u32> {
         DatabaseConnection::SqlxPostgresPoolConnection(_) => {
             Ok(db.get_postgres_connection_pool().size())
         }
-        #[cfg(feature = "db-mysql")]
-        DatabaseConnection::SqlxMySqlPoolConnection(_) => Ok(db.get_mysql_connection_pool().size()),
         _ => Err(anyhow::anyhow!("fixture pool backend unavailable")),
     }
 }

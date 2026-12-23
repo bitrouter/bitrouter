@@ -119,11 +119,10 @@ pub(super) fn exact(backend: DatabaseBackend, name: &str, value: &str) -> Simple
     // Old columns retain their historical collation. This predicate compares
     // their bytes, including case, trailing spaces, ciphertext and timestamps.
     let sql = match backend {
-        DatabaseBackend::Sqlite => format!("CAST({name} AS BLOB) = CAST(? AS BLOB)"),
-        DatabaseBackend::MySql => format!("CAST({name} AS BINARY) = CAST(? AS BINARY)"),
         DatabaseBackend::Postgres => {
             format!("{name} COLLATE \"C\" = CAST($1 AS TEXT) COLLATE \"C\"")
         }
+        _ => format!("CAST({name} AS BLOB) = CAST(? AS BLOB)"),
     };
     Expr::cust_with_values(sql, [value])
 }
@@ -438,11 +437,7 @@ mod query_tests {
     #[test]
     fn exact_predicate_binds_values_with_backend_placeholder_numbering() -> Result<()> {
         let value = "Case ' ; -- trailing  ";
-        for backend in [
-            DatabaseBackend::Sqlite,
-            DatabaseBackend::Postgres,
-            DatabaseBackend::MySql,
-        ] {
+        for backend in [DatabaseBackend::Sqlite, DatabaseBackend::Postgres] {
             let query = Query::select()
                 .expr(Expr::val("preceding parameter"))
                 .from(Alias::new(TABLE))

@@ -19,7 +19,7 @@ use bitrouter_ai::tenancy::{
 };
 use chrono::{DateTime, Utc};
 use sea_orm::{
-    ConnectionTrait, DatabaseBackend, DatabaseConnection, DatabaseTransaction, QueryResult, Value,
+    ConnectionTrait, DatabaseConnection, DatabaseTransaction, QueryResult, Value,
     sea_query::{Alias, Asterisk, Expr, OnConflict, Query},
 };
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
@@ -637,7 +637,7 @@ async fn ensure_empty_authority(db: &impl ConnectionTrait) -> Result<()> {
             "authority has no installation identity"
         );
     }
-    if db.get_database_backend() != DatabaseBackend::MySql {
+    {
         for table in ["tenancy_receipt_archive", "tenancy_unknown_obligations"] {
             let query = Query::select()
                 .expr(Expr::val(1_i32))

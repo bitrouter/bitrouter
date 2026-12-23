@@ -90,11 +90,7 @@ async fn preflight(
     charge(2, 1024)?;
     let backend = db.get_database_backend();
     let json_bytes = octets(backend, "evidence_json");
-    let cast = if backend == DatabaseBackend::MySql {
-        "SIGNED"
-    } else {
-        "BIGINT"
-    };
+    let cast = "BIGINT";
     let mut query = scope(receipt);
     query.expr_as(Expr::cust(format!(
         "CASE WHEN {json_bytes} BETWEEN 1 AND {MAX_BYTES} AND {}=64 AND {}=64 THEN CAST({json_bytes} AS {cast}) ELSE NULL END",
@@ -210,7 +206,7 @@ pub(in crate::tenancy::receipts) async fn validate_inline(
     expected: &str,
     charge: Option<&Charge<'_>>,
 ) -> Result<Evidence> {
-    if db.get_database_backend() != DatabaseBackend::MySql {
+    {
         let uncharged = |_, _| Ok(());
         let measured = store::archive::usage_metadata(
             db,
@@ -246,7 +242,7 @@ async fn load(
     expected: &str,
     charge: Option<&Charge<'_>>,
 ) -> Result<Evidence> {
-    if db.get_database_backend() != DatabaseBackend::MySql {
+    {
         if let Some(charge) = charge {
             charge(1, 256)?;
         }
@@ -437,11 +433,7 @@ async fn preflight_ordered(
     charge(2, 1024)?;
     let backend = db.get_database_backend();
     let json_bytes = octets(backend, "evidence_json");
-    let cast = if backend == DatabaseBackend::MySql {
-        "SIGNED"
-    } else {
-        "BIGINT"
-    };
+    let cast = "BIGINT";
     let mut query = ordered_scope(receipt);
     query.expr_as(Expr::cust(format!(
         "CASE WHEN {json_bytes} BETWEEN 1 AND {max_bytes} AND {}=64 AND {}=64 THEN CAST({json_bytes} AS {cast}) ELSE NULL END",

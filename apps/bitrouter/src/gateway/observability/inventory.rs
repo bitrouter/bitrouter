@@ -10,11 +10,11 @@ use crate::storage::execution::ExecutionOutcome;
 use crate::storage::execution::ExecutionSettlement;
 use crate::storage::gateway_records::GatewayRecords;
 use crate::storage::gateway_records::digest;
-#[cfg(all(test, any(feature = "db-postgres", feature = "db-mysql")))]
+#[cfg(all(test, feature = "db-postgres"))]
 use crate::storage::gateway_records::records;
 use crate::storage::write::Write;
 
-#[cfg(all(test, any(feature = "db-postgres", feature = "db-mysql")))]
+#[cfg(all(test, feature = "db-postgres"))]
 mod server_tests;
 
 pub(crate) const INVENTORY_KIND: &str = "gateway_request";
