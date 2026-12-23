@@ -413,7 +413,8 @@ async fn rust_sdk_upload_replay_list_download_and_delete() -> Result<()> {
     );
     ensure!(sdk.file(&file.id).await? == file);
     ensure!(sdk.file_content(&file.id).await? == b"original");
-    ensure!(sdk.files(None, 1).await?.data == [file.clone()]);
+    let page = sdk.files(None, 1).await?;
+    ensure!(page.data.as_slice() == std::slice::from_ref(&file));
     ensure!(sdk.delete_file(&file.id).await?.deleted);
     ensure!(sdk.file(&file.id).await.is_err());
     Ok(())
