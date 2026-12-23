@@ -72,6 +72,7 @@ impl Default for ReaderPolicy {
         Self {
             features: [
                 "pricing.metered.v1",
+                "pricing.cache_write_1h.v1",
                 "chat_completions.prefix_completion.v1",
                 "chat_completions.file_format.v1",
                 "messages.unsigned_thinking.v1",
@@ -732,7 +733,7 @@ fn validate_price(price: &Value, path: &str) -> Result<(), RegistryError> {
                 for (field, known) in [
                     (
                         "input_tokens",
-                        &["no_cache", "cache_read", "cache_write"][..],
+                        &["no_cache", "cache_read", "cache_write", "cache_write_1h"][..],
                     ),
                     ("output_tokens", &["text", "reasoning"][..]),
                 ] {

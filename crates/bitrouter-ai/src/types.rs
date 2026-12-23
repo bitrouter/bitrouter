@@ -1554,6 +1554,25 @@ pub struct Prompt {
     pub stream: bool,
 }
 
+/// Anthropic Messages reports a partition of the aggregate cache writes.
+/// <https://platform.claude.com/docs/en/build-with-claude/prompt-caching>
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CacheCreation {
+    /// Tokens written with the five-minute TTL.
+    pub ephemeral_5m_input_tokens: u64,
+    /// Tokens written with the one-hour TTL.
+    pub ephemeral_1h_input_tokens: u64,
+}
+
+impl CacheCreation {
+    /// Reject incomplete or overlapping partitions of a reported total.
+    pub fn matches_total(self, total: u64) -> bool {
+        self.ephemeral_5m_input_tokens
+            .checked_add(self.ephemeral_1h_input_tokens)
+            == Some(total)
+    }
+}
+
 /// Mutually exclusive token buckets used by settlement and cost evidence.
 ///
 /// `output_tokens` excludes reasoning tokens, while the three input buckets
@@ -1566,6 +1585,9 @@ pub struct NormalizedUsage {
     pub cache_read_tokens: u64,
     /// Input tokens written to a provider cache.
     pub cache_write_tokens: u64,
+    /// Optional provider-reported split of cache_write_tokens by TTL.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cache_creation: Option<CacheCreation>,
     /// Non-reasoning output tokens.
     pub output_tokens: u64,
     /// Reasoning output tokens.
@@ -1577,6 +1599,8 @@ pub struct NormalizedUsage {
 pub enum UsageNormalizationError {
     /// Cache-read and cache-write subsets exceed the prompt-token total.
     InputBucketsOverlap,
+    /// Cache-write TTL counts do not partition the aggregate.
+    InvalidCacheCreation,
     /// The reasoning subset exceeds the completion-token total.
     OutputBucketsOverlap,
 }
@@ -1653,6 +1677,9 @@ pub struct Usage {
     /// corresponding write-side counter.
     #[serde(default, skip_serializing_if = "is_zero_u64")]
     pub cache_write_tokens: u64,
+    /// Optional provider-reported split of cache_write_tokens by TTL.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cache_creation: Option<CacheCreation>,
     /// Provider-executed web-search calls this turn. Maps to Anthropic
     /// Messages `usage.server_tool_use.web_search_requests`
     /// (<https://docs.anthropic.com/en/api/messages>). Default 0 when the
@@ -1680,6 +1707,12 @@ impl Usage {
     /// Convert inclusive provider totals into non-overlapping settlement
     /// buckets, rejecting internally inconsistent provider reports.
     pub fn normalized_buckets(&self) -> Result<NormalizedUsage, UsageNormalizationError> {
+        if self
+            .cache_creation
+            .is_some_and(|split| !split.matches_total(self.cache_write_tokens))
+        {
+            return Err(UsageNormalizationError::InvalidCacheCreation);
+        }
         let cached_input = self
             .cache_read_tokens
             .checked_add(self.cache_write_tokens)
@@ -1694,6 +1727,7 @@ impl Usage {
             uncached_input_tokens: self.prompt_tokens - cached_input,
             cache_read_tokens: self.cache_read_tokens,
             cache_write_tokens: self.cache_write_tokens,
+            cache_creation: self.cache_creation,
             output_tokens,
             reasoning_tokens: self.reasoning_tokens,
         })
@@ -2403,6 +2437,7 @@ mod tests {
                 uncached_input_tokens: 40,
                 cache_read_tokens: 40,
                 cache_write_tokens: 20,
+                cache_creation: None,
                 output_tokens: 20,
                 reasoning_tokens: 10,
             })

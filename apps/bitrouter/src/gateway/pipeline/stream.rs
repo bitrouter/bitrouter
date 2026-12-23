@@ -237,6 +237,9 @@ pub struct UsagePricingBracket {
     pub cache_read_micro_usd_per_token: Option<f64>,
     /// Cache-write prompt-token rate; missing falls back to `input`.
     pub cache_write_micro_usd_per_token: Option<f64>,
+    /// Micro-USD per one-hour cache-write token. No fallback to the default TTL.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cache_write_1h_micro_usd_per_token: Option<f64>,
     /// Non-reasoning completion-token rate.
     pub output_micro_usd_per_token: Option<f64>,
     /// Reasoning-token rate; missing falls back to `output`.
@@ -325,16 +328,20 @@ impl UsagePricing {
         if usage.web_search_count > 0 {
             return None;
         }
+        let n = usage.normalized_buckets().ok()?;
+        let long = n
+            .cache_creation
+            .map_or(0, |split| split.ephemeral_1h_input_tokens);
         if let Some(price) = &self.registry_price {
             use bitrouter_registry::{
                 document::ReaderPolicy,
                 pricing::{TokenUsage, charge},
             };
-            let n = usage.normalized_buckets().ok()?;
             let tokens = TokenUsage {
                 uncached_input: Some(n.uncached_input_tokens),
                 cache_read: Some(n.cache_read_tokens),
                 cache_write: Some(n.cache_write_tokens),
+                cache_write_1h: long,
                 non_reasoning_output: Some(n.output_tokens),
                 reasoning_output: Some(n.reasoning_tokens),
             };
@@ -350,23 +357,26 @@ impl UsagePricing {
         let bracket = self.bracket_for(usage.prompt_tokens);
         let input_rate = valid_rate(bracket.input_micro_usd_per_token)?;
         let output_rate = valid_rate(bracket.output_micro_usd_per_token)?;
-        let cache_total = usage
-            .cache_read_tokens
-            .checked_add(usage.cache_write_tokens)?;
-        let uncached_input = usage.prompt_tokens.checked_sub(cache_total)?;
-        let text_output = usage
-            .completion_tokens
-            .checked_sub(usage.reasoning_tokens)?;
         let cache_read_rate =
             optional_rate(bracket.cache_read_micro_usd_per_token)?.unwrap_or(input_rate);
-        let cache_write_rate =
-            optional_rate(bracket.cache_write_micro_usd_per_token)?.unwrap_or(input_rate);
+        let short = n.cache_write_tokens - long;
+        let cache_write_rate = if short > 0 && n.cache_creation.is_some() {
+            valid_rate(bracket.cache_write_micro_usd_per_token)?
+        } else {
+            optional_rate(bracket.cache_write_micro_usd_per_token)?.unwrap_or(input_rate)
+        };
+        let hour_rate = if long > 0 {
+            valid_rate(bracket.cache_write_1h_micro_usd_per_token)?
+        } else {
+            0.0
+        };
         let reasoning_rate =
             optional_rate(bracket.reasoning_output_micro_usd_per_token)?.unwrap_or(output_rate);
-        let cost = uncached_input as f64 * input_rate
+        let cost = n.uncached_input_tokens as f64 * input_rate
             + usage.cache_read_tokens as f64 * cache_read_rate
-            + usage.cache_write_tokens as f64 * cache_write_rate
-            + text_output as f64 * output_rate
+            + short as f64 * cache_write_rate
+            + long as f64 * hour_rate
+            + n.output_tokens as f64 * output_rate
             + usage.reasoning_tokens as f64 * reasoning_rate;
         cost.is_finite()
             .then(|| num_rational::BigRational::from_float(cost))
@@ -469,7 +479,12 @@ impl UsageAccumulator {
                         if self
                             .priced_winner
                             .as_ref()
-                            .is_none_or(|(winner, _)| cost >= *winner)
+                            .is_none_or(|(winner, previous)| {
+                                // A later TTL split supersedes provisional aggregate pricing.
+                                cost >= *winner
+                                    || (usage.cache_creation.is_some()
+                                        && previous.cache_creation.is_none())
+                            })
                         {
                             self.priced_winner = Some((cost, usage.clone()));
                         }
@@ -871,6 +886,28 @@ mod tests {
         pricing.base.output_micro_usd_per_token = Some(1.0);
         pricing.base.cache_read_micro_usd_per_token = Some(0.1);
         pricing
+    }
+
+    #[test]
+    fn late_cache_write_ttl_split_supersedes_an_aggregate_only_snapshot() {
+        let mut pricing = asymmetric_pricing();
+        pricing.base.cache_write_micro_usd_per_token = Some(3.0);
+        pricing.base.cache_write_1h_micro_usd_per_token = Some(2.0);
+        let mut accumulator = UsageAccumulator::default();
+        accumulator.set_pricing(Some(pricing));
+        let mut reported = usage(248, 1);
+        reported.cache_write_tokens = 248;
+        accumulator.observe(&StreamPart::Usage {
+            usage: reported.clone(),
+        });
+        reported.cache_creation = Some(bitrouter_ai::types::CacheCreation {
+            ephemeral_5m_input_tokens: 148,
+            ephemeral_1h_input_tokens: 100,
+        });
+        accumulator.observe(&StreamPart::Usage {
+            usage: reported.clone(),
+        });
+        assert_eq!(accumulator.finalized(), Some(reported));
     }
 
     #[tokio::test]

@@ -17,6 +17,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Configure Chat streaming usage capture and client delivery independently
+  with `server.chat_stream_usage`. The gateway still requests usage by
+  default and forwards available final counts to Chat clients.
+
 - Preserve optional immutable input-profile headers on both native count APIs,
   including fixed Cloud Spare model targets. Validate requested pins and upstream
   echoes without extending native SDK response JSON or adding local tokenizers.
@@ -65,6 +69,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   retrieval/cancellation service; provider and replay-authority checks remain.
 
 ### Fixed
+
+- Messages cost estimates now price five-minute and one-hour cache writes
+  separately in JSON and streaming responses. A missing one-hour rate leaves
+  a nonzero one-hour write unpriced. Aggregate-only reports keep the prior rate.
 
 - **Executions admit `anthropic-version: 2026-10-21`.** Current Anthropic
   SDKs send this version by default. A two-Core arrangement copies it into the

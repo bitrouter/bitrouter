@@ -236,6 +236,31 @@ required. On these native targets it needs positive `file_input`, not an invente
 image type or a vision grant. See [native configuration admission](../../protocol/configuration/README.md#explicit-native-compatibility)
 and [configured media admission checks](../../../apps/bitrouter/src/gateway/catalog/tests_native_media.rs).
 
+## Chat streaming usage
+
+For ordinary streaming inference, including tenant-backed requests, the
+[gateway configuration](../../protocol/configuration/README.md#application-yaml)
+controls the two sides independently. Snapshot the client's Chat Completions
+`stream_options.include_usage` before applying route defaults, transforms or
+provider compatibility. Other inbound protocols have no Chat preference.
+
+- **Capture** applies per Chat Completions upstream attempt. `force` requests
+  usage even if the caller omitted the flag or sent `false`. `passthrough`
+  preserves the original `true`, `false` or omission. Preserve unrelated
+  options in both modes. A target declaring `supports_stream_options: false`
+  receives no `stream_options` in either mode.
+- **Exposure** applies to Chat Completions clients regardless of the chosen
+  upstream protocol. `always` sends available usage, `respect_client` sends
+  it only for an explicit `true`, and `suppress` omits it. Deliver at most one
+  [usage-only chunk](https://platform.openai.com/docs/api-reference/chat/create#chat-create-stream_options)
+  with `choices: []` after the finish chunk and before `[DONE]`. Preserve
+  other frames, usage observations and internal metering. Missing provider
+  usage or interruption must never generate a zero or estimated usage chunk.
+
+Other protocols retain their native usage behavior on their respective side.
+These policies do not change nonstreaming output or the separate
+[named Executions contract](../../protocol/executions/README.md).
+
 ## Executions upstream
 
 A normal `bitrouter serve` instance can route a generation hop to another Core.
@@ -496,6 +521,7 @@ Project ID: `gateway`
 The [streaming tool loop](../streaming-tool-loop/README.md) exercises native extraction between two Core processes. Comparing saved and active state after a rejected remote reload still needs coverage.
 
 Coverage: [terminal delivery and attachment recovery](../../../apps/bitrouter/src/gateway/pipeline/executor/executions/tests.rs), [official OpenAI SDK input counting](input-tokens.test.ts), [official Anthropic SDK native counting](messages-count.test.ts), [native Messages system boundaries](../../../crates/bitrouter-ai/tests/messages_system.rs), [tenant count authorization and receipt isolation](../../../apps/bitrouter/src/tenancy/tests/execution/input_tokens.rs), [input profile forwarding](../../../apps/bitrouter/src/gateway/input_tokens/tests.rs),
+[Chat streaming usage and metering](../../../apps/bitrouter/src/tests/e2e/chat_stream_usage.rs),
 [explicit Chat prefix target admission and fallback](../../../apps/bitrouter/src/gateway/pipeline/tests_deepseek_prefix.rs),
 [native Chat prefix/control fidelity](../../../crates/bitrouter-ai/tests/deepseek_chat.rs),
 [MCP skill relay](../../../apps/bitrouter/src/tests/mcp_skills_gateway.rs),

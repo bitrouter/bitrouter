@@ -304,7 +304,10 @@ fn known_price_path(path: &[String]) -> bool {
         "input_tokens" => {
             path.len() == 1
                 || (path.len() == 2
-                    && matches!(path[1].as_str(), "no_cache" | "cache_read" | "cache_write"))
+                    && matches!(
+                        path[1].as_str(),
+                        "no_cache" | "cache_read" | "cache_write" | "cache_write_1h"
+                    ))
         }
         "output_tokens" => {
             path.len() == 1 || (path.len() == 2 && matches!(path[1].as_str(), "text" | "reasoning"))

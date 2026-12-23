@@ -13,6 +13,8 @@
 //! a three-protocol upstream and a three-provider config, so it lives here
 //! rather than in its own file.
 
+mod chat_stream_usage;
+
 use super::decision;
 
 use crate::config;

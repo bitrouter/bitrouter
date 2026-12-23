@@ -942,6 +942,7 @@ impl PipelineContext {
             reasoning_tokens: usage.reasoning_tokens,
             cache_read_tokens: usage.cache_read_tokens,
             cache_write_tokens: usage.cache_write_tokens,
+            cache_creation: usage.cache_creation,
             usage_origin: usage.origin,
             raw_usage: usage.raw.as_deref().cloned(),
             web_search_count: usage.web_search_count,

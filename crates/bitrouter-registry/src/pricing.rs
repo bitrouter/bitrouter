@@ -67,6 +67,8 @@ pub struct TokenUsage {
     pub cache_read: Option<u64>,
     /// Input tokens written to cache, excluded from other input categories.
     pub cache_write: Option<u64>,
+    /// One-hour subset of cache_write. Zero for legacy aggregate reports.
+    pub cache_write_1h: u64,
     /// Output excluding the reasoning subset.
     pub non_reasoning_output: Option<u64>,
     /// Reasoning output excluded from non-reasoning output.
@@ -129,11 +131,16 @@ fn token_charge(price: &Value, usage: &TokenUsage) -> Result<BigRational, Regist
                 .rev()
                 .find(|tier| integer(&tier["above_input_tokens"]).is_some_and(|n| input_total > n))
         });
+    let short = usage
+        .cache_write
+        .and_then(|all| all.checked_sub(usage.cache_write_1h))
+        .ok_or_else(|| unavailable("One-hour writes exceed aggregate cache writes"))?;
     let mut total = BigRational::zero();
     for (group, name, count) in [
         ("input_tokens", "no_cache", usage.uncached_input),
         ("input_tokens", "cache_read", usage.cache_read),
-        ("input_tokens", "cache_write", usage.cache_write),
+        ("input_tokens", "cache_write", Some(short)),
+        ("input_tokens", "cache_write_1h", Some(usage.cache_write_1h)),
         ("output_tokens", "text", usage.non_reasoning_output),
         ("output_tokens", "reasoning", usage.reasoning_output),
     ] {
@@ -252,6 +259,47 @@ mod tests {
     }
 
     #[test]
+    fn cache_write_ttls_use_disjoint_rates_and_count_the_aggregate_once()
+    -> Result<(), RegistryError> {
+        let mut price = json!({
+            "kind":"token","currency":"USD","requires":["pricing.cache_write_1h.v1"],
+            "input_tokens":{"no_cache":1,"cache_read":0.1,"cache_write":1.25,"cache_write_1h":2},
+            "output_tokens":{"text":5},
+            "context_tiers":[{"above_input_tokens":278,"input_tokens":{"cache_write_1h":3}}]
+        });
+        let mut tokens = TokenUsage {
+            uncached_input: Some(10),
+            cache_read: Some(20),
+            cache_write: Some(248),
+            cache_write_1h: 100,
+            non_reasoning_output: Some(1),
+            reasoning_output: Some(0),
+        };
+        let cost = |price: &Value, tokens: &TokenUsage| {
+            charge(
+                price,
+                tokens,
+                &BTreeMap::new(),
+                None,
+                &ReaderPolicy::default(),
+            )
+        };
+        // 10 + 2 + 148 × 1.25 + 100 × 2 + 5 micro-USD at the threshold.
+        assert_eq!(cost(&price, &tokens)?, decimal("0.000402")?);
+        tokens.uncached_input = Some(11);
+        assert_eq!(cost(&price, &tokens)?, decimal("0.000503")?);
+        tokens.cache_write_1h = 249;
+        assert!(cost(&price, &tokens).is_err());
+        price["input_tokens"] = json!({"no_cache":1,"cache_read":0.1,"cache_write":1.25});
+        tokens.uncached_input = Some(10);
+        tokens.cache_write_1h = 100;
+        assert!(cost(&price, &tokens).is_err());
+        tokens.cache_write_1h = 0;
+        assert_eq!(cost(&price, &tokens)?, decimal("0.000327")?);
+        Ok(())
+    }
+
+    #[test]
     fn cached_and_reasoning_subsets_are_disjoint_and_tiers_inherit_only_base()
     -> Result<(), RegistryError> {
         let price = json!({"kind":"token","currency":"USD","input_tokens":{"no_cache":2,"cache_read":1},"output_tokens":{"text":4,"reasoning":8},"context_tiers":[{"above_input_tokens":100,"input_tokens":{"no_cache":3}}]});
@@ -259,6 +307,7 @@ mod tests {
             uncached_input: Some(100),
             cache_read: Some(20),
             cache_write: Some(0),
+            cache_write_1h: 0,
             non_reasoning_output: Some(5),
             reasoning_output: Some(5),
         };

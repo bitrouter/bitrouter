@@ -875,7 +875,21 @@ impl InboundAdapter for ChatCompletionsAdapter {
     }
 
     fn stream_encoder(&self, request_id: &str, model: &str) -> Box<dyn StreamEncoder> {
+        self.stream_encoder_with_usage(request_id, model, true)
+    }
+}
+
+impl ChatCompletionsAdapter {
+    /// Control the final usage-only chunk independently of provider capture.
+    /// The stream still consumes all usage and terminal parts.
+    pub fn stream_encoder_with_usage(
+        &self,
+        request_id: &str,
+        model: &str,
+        emit_usage: bool,
+    ) -> Box<dyn StreamEncoder> {
         Box::new(ChatStreamEncoder {
+            emit_usage,
             request_id: request_id.to_string(),
             model: model.to_string(),
             role_sent: false,
@@ -1684,6 +1698,7 @@ fn complete_usage(value: &serde_json::Value) -> Option<Usage> {
         reasoning_tokens,
         cache_read_tokens: input.cache_read.unwrap_or(0),
         cache_write_tokens: cache_write,
+        cache_creation: None,
         web_search_count: 0,
         origin: UsageOrigin::ProviderReported,
         raw: Some(Box::new(value.clone())),
@@ -2149,6 +2164,7 @@ struct ChatToolCallState {
 
 /// Encodes canonical stream parts into Chat Completions `data:` SSE chunks.
 struct ChatStreamEncoder {
+    emit_usage: bool,
     request_id: String,
     model: String,
     role_sent: bool,
@@ -2325,7 +2341,7 @@ impl StreamEncoder for ChatStreamEncoder {
                 }
             }
             StreamPart::Usage { usage } => {
-                if !self.usage_unavailable {
+                if self.emit_usage && !self.usage_unavailable {
                     self.pending_usage = Some(usage.clone());
                 }
             }
@@ -2409,7 +2425,7 @@ impl StreamEncoder for ChatStreamEncoder {
                 let delta = self.open_delta();
                 let reason_str = finish_reason_str(finish_reason.as_ref().unwrap_or(&reason));
                 frames.push(self.chunk(serde_json::Value::Object(delta), Some(&reason_str)));
-                let usage = if self.usage_unavailable {
+                let usage = if !self.emit_usage || self.usage_unavailable {
                     None
                 } else {
                     usage.clone().or_else(|| self.pending_usage.take())
