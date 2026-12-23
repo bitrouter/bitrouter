@@ -265,14 +265,7 @@ pub async fn load_config(source: &ConfigSource) -> Result<crate::config::Config>
         ConfigSource::File(path) => crate::config::load(path)
             .await
             .with_context(|| format!("loading {}", path.display())),
-        ConfigSource::Default { .. } => {
-            let mut cfg = crate::providers::apply::zero_config();
-            // Layered on top of the env-var-driven auto-enable: a signed-in
-            // user (credentials file present) gets the `bitrouter` provider
-            // even without `$BITROUTER_API_KEY` in their shell.
-            crate::cloud::enable_in_zero_config(&mut cfg);
-            Ok(cfg)
-        }
+        ConfigSource::Default { .. } => Ok(crate::providers::apply::zero_config()),
     }?;
     crate::policy_source::apply_defaults(
         &mut config,

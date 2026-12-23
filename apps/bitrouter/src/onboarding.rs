@@ -6,7 +6,6 @@ use std::collections::BTreeSet;
 
 use std::path::PathBuf;
 
-use crate::cloud::account::credentials::default_credentials_path;
 use crate::commands::invocation;
 use crate::gateway::providers::auth::file::snapshot::CredentialStore;
 use crate::gateway::providers::hosted::PROVIDER_ID;
@@ -40,17 +39,15 @@ const PROBE_ENV_VARS: &[(&str, &str)] = &[
 pub struct ProbeSignals {
     /// BYOK env var **names** present in the environment (e.g. `OPENAI_API_KEY`).
     pub env_keys: Vec<String>,
-    /// Whether the cloud session file (`account-credentials.json`) exists.
-    pub cloud_session: bool,
     /// Provider ids with at least one stored credential (subscription session,
     /// pasted key, …) in the local credential store.
     pub subscription_providers: Vec<String>,
 }
 
 impl ProbeSignals {
-    /// "Configured" = at least one of the three local signals is present.
+    /// A provider credential is available locally.
     pub fn is_configured(&self) -> bool {
-        !self.env_keys.is_empty() || self.cloud_session || !self.subscription_providers.is_empty()
+        !self.env_keys.is_empty() || !self.subscription_providers.is_empty()
     }
 
     /// The provider ids implied by the detected env keys (e.g. `OPENAI_API_KEY`
@@ -68,12 +65,9 @@ impl ProbeSignals {
     }
 
     /// Every provider id onboarding can treat as already-usable: detected env
-    /// providers, an active cloud session (`bitrouter`), and store providers.
+    /// providers and store providers.
     fn already_configured(&self) -> BTreeSet<String> {
         let mut set: BTreeSet<String> = self.env_provider_ids().into_iter().collect();
-        if self.cloud_session {
-            set.insert(PROVIDER_ID.to_string());
-        }
         for id in &self.subscription_providers {
             set.insert(id.clone());
         }
@@ -81,26 +75,24 @@ impl ProbeSignals {
     }
 }
 
-/// Run the network-free credential probe (§5). Reads, in order: the BYOK env
-/// vars, the cloud credentials file's existence, and the local credential
-/// store's provider list. Performs **no** network I/O and never loads the
-/// registry.
+/// Detect upstream credentials locally without loading the registry.
 pub fn probe() -> ProbeSignals {
     let env_keys = detected_env_keys(|name| std::env::var(name).ok().filter(|v| !v.is_empty()));
-    // File-existence check only — never reads/validates the token, never calls
-    // the network.
-    let cloud_session = default_credentials_path()
-        .map(|p| p.exists())
-        .unwrap_or(false);
     // A local marker check: the credential store is a single on-disk JSON file;
     // `providers()` lists ids with a stored credential without any refresh or
     // network call. An unresolved/unreadable store is simply "none".
     let subscription_providers = crate::provider_credentials::load_default()
-        .map(|store| store.providers().into_iter().map(String::from).collect())
+        .map(|store| {
+            store
+                .providers()
+                .into_iter()
+                .filter(|id| *id != PROVIDER_ID)
+                .map(String::from)
+                .collect()
+        })
         .unwrap_or_default();
     ProbeSignals {
         env_keys,
-        cloud_session,
         subscription_providers,
     }
 }
@@ -299,9 +291,6 @@ pub struct OnboardingStatusReport {
 impl OnboardingStatusReport {
     fn from_signals(signals: &ProbeSignals) -> Self {
         let mut parts = Vec::new();
-        if signals.cloud_session {
-            parts.push("cloud session".to_string());
-        }
         if !signals.subscription_providers.is_empty() {
             parts.push(format!(
                 "providers: {}",
@@ -879,7 +868,7 @@ fn build_snippet(listen: &str) -> Snippet {
 // =====================================================================
 
 /// Clears stored provider credentials after confirmation (or with `--yes`).
-/// Existing Cloud account credentials remain available to the gateway.
+/// Leave the separate account credential file untouched.
 async fn reset_credentials(assume_yes: bool, interactive: bool) -> Result<()> {
     let mut store = crate::provider_credentials::load_default().ok();
 
@@ -1044,14 +1033,6 @@ mod tests {
             }
             .is_configured()
         );
-        // cloud session file alone
-        assert!(
-            ProbeSignals {
-                cloud_session: true,
-                ..Default::default()
-            }
-            .is_configured()
-        );
         // a stored subscription/provider credential alone
         assert!(
             ProbeSignals {
@@ -1063,16 +1044,14 @@ mod tests {
     }
 
     #[test]
-    fn already_configured_maps_env_cloud_and_store() {
+    fn already_configured_maps_env_and_store() {
         let signals = ProbeSignals {
             env_keys: vec!["OPENAI_API_KEY".to_string(), "GEMINI_API_KEY".to_string()],
-            cloud_session: true,
             subscription_providers: vec!["claude-code".to_string()],
         };
         let set = signals.already_configured();
         assert!(set.contains("openai"));
         assert!(set.contains("google")); // GEMINI_API_KEY → google
-        assert!(set.contains("bitrouter")); // cloud session
         assert!(set.contains("claude-code"));
     }
 
@@ -1279,7 +1258,6 @@ mod tests {
     fn status_report_lists_signals_and_hint() -> Result<()> {
         let signals = ProbeSignals {
             env_keys: vec!["OPENAI_API_KEY".to_string()],
-            cloud_session: true,
             subscription_providers: vec![],
         };
         let report = OnboardingStatusReport::from_signals(&signals);

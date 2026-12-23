@@ -61,7 +61,7 @@ database:
 # Built-in providers auto-enable when their env var is set. An entry
 # with `inherit_defaults: true` (the workspace default) plus an empty
 # body is enough — `api_base`, `api_protocol`, `api_key`, and the
-# routable models all flow from the built-in catalog. Comment a line
+# routable models all flow from the provider registry. Comment a line
 # out (or set `active: false`) to disable a provider you don't want.
 providers:
   openai: {}        # uses OPENAI_API_KEY
@@ -200,22 +200,12 @@ pub(crate) async fn resolve_discovered(config: Config) -> Config {
     resolved
 }
 
-/// A config as the daemon sees it at start-up, minus network discovery: the
-/// built-in provider defaults applied, then every provider with a credential
-/// in the OAuth store re-activated.
-///
-/// The second step is what a plain `apply_builtin_defaults` pass misses. A
-/// subscription / "use your Claude Code session" login stores its credential in
-/// the store, not the config, so the defaults pass marks that provider inactive
-/// for want of an api key and the routing table drops it — and a standalone
-/// answer (`bitrouter models` / `route` with no daemon, `spawn`'s preflight)
-/// would then be missing exactly the providers the daemon routes to. Mirrors
-/// `assemble.rs`; best-effort, an unreadable store is a no-op.
+/// Activate stored provider credentials for local commands without network
+/// discovery, matching the daemon's startup behavior.
 pub fn resolve_static(mut config: Config) -> Config {
     if config.validate_router_config().is_err() {
         return config;
     }
-    crate::providers::apply::apply_builtin_defaults(&mut config);
     if let Ok(store) = crate::provider_credentials::load_default() {
         crate::providers::apply::activate_stored_credential_providers(&mut config, &store);
     }
@@ -254,13 +244,8 @@ pub struct ProviderListing {
 }
 
 /// `bitrouter providers list` — list every configured provider.
-/// Applies built-in catalog defaults first so a zero-config or
-/// minimally-declared provider (`openai: {}`) shows its real `api_base`
-/// and `active` state instead of empty placeholders.
 pub fn list_providers(config: &Config) -> Vec<ProviderListing> {
-    let mut resolved = config.clone();
-    crate::providers::apply::apply_builtin_defaults(&mut resolved);
-    let mut providers: Vec<ProviderListing> = resolved
+    let mut providers: Vec<ProviderListing> = config
         .providers
         .iter()
         .map(|(id, p)| ProviderListing {
@@ -412,10 +397,10 @@ fn available_methods(entry: &crate::providers::entry::ProviderEntry) -> Vec<Auth
         methods.push(AuthMethod::PkceSubscription);
     }
     match &entry.auth {
-        AuthScheme::Bearer { .. } | AuthScheme::Header { .. } => {
+        AuthScheme::ApiKey => {
             methods.push(AuthMethod::ApiKey);
         }
-        AuthScheme::Oauth { params, .. } => {
+        AuthScheme::Oauth { params } => {
             // Device-code is only viable when the TOML carries the
             // device authorization endpoint — PKCE-only providers
             // (`openai-codex`) skip this even though their auth scheme
@@ -490,7 +475,6 @@ pub async fn login_provider_with_options(
     label: &str,
     options: ProviderLoginOptions,
 ) -> Result<LoginOutcome> {
-    use crate::providers::builtin;
     require_upstream_provider(provider_id)?;
     if let Some(message) = crate::gateway::providers::retired::provider_message(provider_id) {
         anyhow::bail!("{message}");
@@ -498,36 +482,35 @@ pub async fn login_provider_with_options(
 
     // Maintained subscription providers have bundled login defaults.
     // Other providers resolve against the fetched/cached registry.
-    let entry: crate::providers::entry::ProviderEntry = match builtin::find(provider_id)
-        .cloned()
-        .or(crate::gateway::catalog::bundled::provider(provider_id)?)
-    {
-        Some(e) => e,
-        None => {
-            let data =
-                crate::gateway::catalog::bundled::load(&crate::config::RegistryConfig::default())
-                    .await
-                    .ok_or_else(|| {
-                        anyhow::anyhow!(
-                            "could not load the provider registry (offline, and nothing cached) \
-                     to resolve '{provider_id}'"
-                        )
-                    })?;
-            let provider = data
-                .providers
-                .iter()
-                .find(|p| p.name == provider_id)
+    let entry: crate::providers::entry::ProviderEntry =
+        match crate::gateway::catalog::bundled::provider(provider_id)? {
+            Some(e) => e,
+            None => {
+                let data = crate::gateway::catalog::bundled::load(
+                    &crate::config::RegistryConfig::default(),
+                )
+                .await
                 .ok_or_else(|| {
                     anyhow::anyhow!(
-                        "unknown provider '{provider_id}' — try `{cli} providers list` \
-                         for the catalog",
-                        cli = invocation::name()
+                        "could not load the provider registry (offline, and nothing cached) \
+                     to resolve '{provider_id}'"
                     )
                 })?;
-            builtin::entry_from_registry(provider)
-                .with_context(|| format!("resolving the auth shape for '{provider_id}'"))?
-        }
-    };
+                let provider = data
+                    .providers
+                    .iter()
+                    .find(|p| p.name == provider_id)
+                    .ok_or_else(|| {
+                        anyhow::anyhow!(
+                            "unknown provider '{provider_id}' — try `{cli} providers list` \
+                         for the catalog",
+                            cli = invocation::name()
+                        )
+                    })?;
+                crate::providers::entry::entry_from_registry(provider)
+                    .with_context(|| format!("resolving the auth shape for '{provider_id}'"))?
+            }
+        };
     login_entry(&entry, label, options).await
 }
 
@@ -536,7 +519,7 @@ pub(crate) async fn login_registry_provider(
     provider: &crate::gateway::catalog::types::RegistryProvider,
 ) -> Result<LoginOutcome> {
     require_upstream_provider(&provider.name)?;
-    let entry = crate::providers::builtin::entry_from_registry(provider)?;
+    let entry = crate::providers::entry::entry_from_registry(provider)?;
     login_entry(
         &entry,
         crate::gateway::providers::auth::store::DEFAULT_ACCOUNT,
@@ -838,7 +821,7 @@ async fn run_device_code(
 ) -> Result<crate::gateway::providers::auth::credentials::Credential> {
     use crate::providers::entry::AuthScheme;
     let params = match &entry.auth {
-        AuthScheme::Oauth { params, .. } => params,
+        AuthScheme::Oauth { params } => params,
         _ => anyhow::bail!("provider '{provider_id}' is not OAuth — refusing device flow"),
     };
     let client_id = params
@@ -1006,7 +989,7 @@ pub(crate) fn require_upstream_provider(provider_id: &str) -> Result<()> {
     if provider_id == crate::gateway::providers::hosted::PROVIDER_ID {
         anyhow::bail!(
             "hosted bitrouter account management is not part of the OSS CLI; \
-             set BITROUTER_API_KEY or providers.bitrouter.api_key in gateway config"
+             configure a supported upstream provider instead"
         );
     }
     Ok(())
@@ -1090,7 +1073,7 @@ mod tests {
     fn entry_for(json: serde_json::Value) -> crate::providers::entry::ProviderEntry {
         let p: crate::gateway::catalog::types::RegistryProvider =
             serde_json::from_value(json).expect("valid registry-provider fixture");
-        crate::providers::builtin::entry_from_registry(&p).expect("maps to an entry")
+        crate::providers::entry::entry_from_registry(&p).expect("maps to an entry")
     }
 
     #[test]

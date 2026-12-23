@@ -237,7 +237,7 @@ impl HostedSession {
                     || !credential.token_type.eq_ignore_ascii_case("Bearer")
                 {
                     return Err(CredentialError::Refresh(
-                        "stored OAuth bearer is unusable; set BITROUTER_API_KEY or providers.bitrouter.api_key in gateway config".into(),
+                        "stored OAuth bearer is unusable. Configure a valid credential for this endpoint".into(),
                     ));
                 }
                 Ok(ResolvedCredential {
@@ -261,11 +261,14 @@ impl HostedSession {
             .as_deref()
             .filter(|token| !token.is_empty())
             .ok_or_else(|| {
-                CredentialError::Refresh("no refresh token is stored; set BITROUTER_API_KEY or providers.bitrouter.api_key in gateway config".into())
+                CredentialError::Refresh(
+                    "no refresh token is stored. Configure a valid credential for this endpoint"
+                        .into(),
+                )
             })?;
         if !credential.refresh_token_usable() {
             return Err(CredentialError::Refresh(
-                "refresh token has expired; set BITROUTER_API_KEY or providers.bitrouter.api_key in gateway config".into(),
+                "refresh token has expired. Configure a valid credential for this endpoint".into(),
             ));
         }
         let metadata = self.metadata_for(&credential.authorization_server).await?;
@@ -281,7 +284,11 @@ impl HostedSession {
         )
         .await
         .map_err(|_| CredentialError::Refresh("token exchange timed out".into()))?
-        .map_err(|_| CredentialError::Refresh("token exchange failed; set BITROUTER_API_KEY or providers.bitrouter.api_key in gateway config".into()))?;
+        .map_err(|_| {
+            CredentialError::Refresh(
+                "token exchange failed. Configure a valid credential for this endpoint".into(),
+            )
+        })?;
         // Keep the full hosted envelope. A generic OAuthToken cannot represent
         // namespace, issuer, granted scope or independent refresh-token expiry.
         let identity_changed = credential
@@ -316,7 +323,9 @@ impl HostedSession {
         };
         Ok((
             refreshed,
-            identity_changed.then_some("refresh changed OAuth identity; set BITROUTER_API_KEY or providers.bitrouter.api_key in gateway config"),
+            identity_changed.then_some(
+                "refresh changed OAuth identity. Configure a valid credential for this endpoint",
+            ),
         ))
     }
 

@@ -358,18 +358,21 @@ consuming tests define the supported conversion shapes.
 
 ## Hosted provider credentials
 
-Standalone OSS `bitrouter` retains the hosted `bitrouter` upstream provider,
-not the former Cloud management CLI. The `cloud` tree (login/logout/whoami,
-raw API, namespace, keys, usage, requests, billing, policy, budget, preset and
-BYOK) and root `login`/`logout`/`whoami`/`api` commands are absent.
-`providers login bitrouter` and `providers logout bitrouter` are not account
-aliases. `init` no longer accepts `--cloud-login` or a Cloud `--api-key`,
-and offers no interactive Cloud sign-in step. General upstream-provider
+The default registry and bundled snapshot omit the retired `bitrouter`
+upstream. Startup and reload must not enable it from `BITROUTER_API_KEY`, a
+saved account file or an older cached listing. The cache retains the original
+document for provenance. An active `bitrouter` configuration targeting
+`api.bitrouter.ai` fails validation, including account and protocol
+overrides. A key-only entry relying on the former default endpoint also
+fails validation. An operator may still use the same local name with a
+different, explicit endpoint.
+
+The `cloud` tree and root `login`/`logout`/`whoami`/`api` commands remain
+absent. `providers login bitrouter` and `providers logout bitrouter` are
+not account aliases. `init` accepts neither `--cloud-login` nor a Cloud
+`--api-key` and offers no interactive Cloud sign-in step. General upstream
 commands and gateway-local policy, requests, keys and tenancy remain.
 
-New credentials are acquired outside the OSS executable through Console API
-keys, supplied as `BITROUTER_API_KEY` or env-interpolated
-`providers.bitrouter.api_key` for gateway upstream authentication.
 The three [native inference command families](native-cli.md) retain their
 endpoint/key flags and `BITROUTER_ENDPOINT`/`BITROUTER_API_KEY` defaults.
 They require no local configuration, account state or daemon, and do not use
@@ -383,13 +386,11 @@ selects `$HOME/.local/share/bitrouter/`. The last path also applies on macOS.
 Existing tagged API-key/OAuth and legacy untagged OAuth credentials remain
 readable. Refresh writes use owner-only mode 0600 on Unix.
 
-Zero-config hosted-provider activation from an existing account file or
-`BITROUTER_API_KEY` remains. The configured provider's nonempty explicit key wins
+For explicitly configured account endpoints, a nonempty configured key wins
 without reading or refreshing the saved account. Otherwise saved credentials
-are confined to their bound origin, and OAuth refresh within 60 seconds of
-expiry retains rotated credentials durably before use. Identity contradictions
-or origin mismatches do not authorize a different account fallback.
-Model discovery, not a registry entry alone, establishes the hosted catalog.
+are confined to their bound origin. OAuth refresh within 60 seconds of expiry
+persists rotated credentials before use. Identity contradictions and origin
+mismatches prevent fallback to another account.
 
 Account-attributed telemetry retains its separate saved-bearer resolution and
 refresh. Custom exporters must match the credential origin; the explicit
@@ -400,12 +401,11 @@ than blocking startup or exporting credentials to another origin.
 
 ### Compatibility and migration
 
-Consumers of removed CLI commands now receive usage errors rather than
-management calls, credential acquisition or Cloud onboarding. Scripts must
-acquire new keys outside OSS and pass them through the supported inference or
-provider configuration path. Existing saved gateway credentials need no file
-migration; general provider and local administration command meanings do not
-change. Native inference is unchanged in both directions.
+Replace the former provider entry and pinned selectors with a supported
+upstream and its own credentials. No credentials are moved or deleted.
+Rolling back to a build with the former defaults can re-enable automatic
+activation from existing credentials. Client endpoint and key flags work
+across both versions. Removed management commands return usage errors.
 
 The [native executable regression suite](../../../apps/bitrouter/tests/native_cli.rs)
 includes `oss_cli_rejects_cloud_root_and_exclusive_aliases_without_touching_credentials`
@@ -503,5 +503,9 @@ Coverage: [terminal delivery and attachment recovery](../../../apps/bitrouter/sr
 [native CLI execution](../../../apps/bitrouter/tests/native_cli.rs),
 [native executable calls and removed-Cloud-command rejection](../../../apps/bitrouter/tests/native_cli.rs),
 [hosted credential storage and origins](../../../apps/bitrouter/src/cloud/account/manager.rs),
-[refresh durability](../../../apps/bitrouter/src/cloud/account/manager/transaction_tests.rs)
-and [zero-config hosted activation and telemetry confinement](../../../apps/bitrouter/src/cloud/mod.rs).
+[refresh durability](../../../apps/bitrouter/src/cloud/account/manager/transaction_tests.rs),
+[client key isolation](../../../apps/bitrouter/src/providers/apply.rs),
+[cached provider retirement](../../../apps/bitrouter/src/providers/registry/apply.rs),
+[retired endpoint validation](../../../apps/bitrouter/src/config/tests.rs),
+[explicit endpoint reload](../../../apps/bitrouter/src/tests/daemon.rs)
+and [telemetry confinement](../../../apps/bitrouter/src/cloud/mod.rs).

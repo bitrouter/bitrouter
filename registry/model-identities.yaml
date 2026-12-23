@@ -377,12 +377,6 @@
         "verified_at": "2026-10-22T17:30:00Z"
       },
       {
-        "provider": "bitrouter",
-        "provider_model_id": "anthropic/claude-fable-5",
-        "source_url": "https://docs.bitrouter.ai",
-        "verified_at": "2026-10-22T17:30:00Z"
-      },
-      {
         "provider": "claude-code",
         "provider_model_id": "claude-fable-5",
         "source_url": "https://github.com/bitrouter/bitrouter/tree/1548ccdd6d27bf3fd77bfb89439ca9a789464152/registry/providers",
@@ -429,12 +423,6 @@
         "provider": "openrouter",
         "provider_model_id": "anthropic/claude-fable-5.1",
         "source_url": "https://openrouter.ai/docs/api-reference/overview",
-        "verified_at": "2026-10-22T17:30:00Z"
-      },
-      {
-        "provider": "bitrouter",
-        "provider_model_id": "anthropic/claude-fable-5.1",
-        "source_url": "https://docs.bitrouter.ai",
         "verified_at": "2026-10-22T17:30:00Z"
       },
       {
@@ -500,12 +488,6 @@
         "verified_at": "2026-10-22T17:30:00Z"
       },
       {
-        "provider": "bitrouter",
-        "provider_model_id": "anthropic/claude-haiku-4.5",
-        "source_url": "https://docs.bitrouter.ai",
-        "verified_at": "2026-10-22T17:30:00Z"
-      },
-      {
         "provider": "claude-code",
         "provider_model_id": "claude-haiku-4-5",
         "source_url": "https://github.com/bitrouter/bitrouter/tree/1548ccdd6d27bf3fd77bfb89439ca9a789464152/registry/providers",
@@ -552,12 +534,6 @@
         "provider": "opencode-go",
         "provider_model_id": "claude-haiku-5-5",
         "source_url": "https://opencode.ai/docs/go/",
-        "verified_at": "2026-10-22T17:30:00Z"
-      },
-      {
-        "provider": "bitrouter",
-        "provider_model_id": "anthropic/claude-haiku-5.5",
-        "source_url": "https://docs.bitrouter.ai",
         "verified_at": "2026-10-22T17:30:00Z"
       },
       {
@@ -701,12 +677,6 @@
         "verified_at": "2026-10-22T17:30:00Z"
       },
       {
-        "provider": "bitrouter",
-        "provider_model_id": "anthropic/claude-opus-4.8",
-        "source_url": "https://docs.bitrouter.ai",
-        "verified_at": "2026-10-22T17:30:00Z"
-      },
-      {
         "provider": "claude-code",
         "provider_model_id": "claude-opus-4-8",
         "source_url": "https://github.com/bitrouter/bitrouter/tree/1548ccdd6d27bf3fd77bfb89439ca9a789464152/registry/providers",
@@ -762,12 +732,6 @@
         "verified_at": "2026-10-22T17:30:00Z"
       },
       {
-        "provider": "bitrouter",
-        "provider_model_id": "anthropic/claude-opus-5",
-        "source_url": "https://docs.bitrouter.ai",
-        "verified_at": "2026-10-22T17:30:00Z"
-      },
-      {
         "provider": "claude-code",
         "provider_model_id": "claude-opus-5",
         "source_url": "https://github.com/bitrouter/bitrouter/tree/1548ccdd6d27bf3fd77bfb89439ca9a789464152/registry/providers",
@@ -820,12 +784,6 @@
         "provider": "openrouter",
         "provider_model_id": "anthropic/claude-opus-5.5",
         "source_url": "https://openrouter.ai/docs/api-reference/overview",
-        "verified_at": "2026-10-22T17:30:00Z"
-      },
-      {
-        "provider": "bitrouter",
-        "provider_model_id": "anthropic/claude-opus-5.5",
-        "source_url": "https://docs.bitrouter.ai",
         "verified_at": "2026-10-22T17:30:00Z"
       },
       {
@@ -928,12 +886,6 @@
         "verified_at": "2026-10-22T17:30:00Z"
       },
       {
-        "provider": "bitrouter",
-        "provider_model_id": "anthropic/claude-sonnet-4.6",
-        "source_url": "https://docs.bitrouter.ai",
-        "verified_at": "2026-10-22T17:30:00Z"
-      },
-      {
         "provider": "claude-code",
         "provider_model_id": "claude-sonnet-4-6",
         "source_url": "https://github.com/bitrouter/bitrouter/tree/1548ccdd6d27bf3fd77bfb89439ca9a789464152/registry/providers",
@@ -989,12 +941,6 @@
         "verified_at": "2026-10-22T17:30:00Z"
       },
       {
-        "provider": "bitrouter",
-        "provider_model_id": "anthropic/claude-sonnet-5",
-        "source_url": "https://docs.bitrouter.ai",
-        "verified_at": "2026-10-22T17:30:00Z"
-      },
-      {
         "provider": "claude-code",
         "provider_model_id": "claude-sonnet-5",
         "source_url": "https://github.com/bitrouter/bitrouter/tree/1548ccdd6d27bf3fd77bfb89439ca9a789464152/registry/providers",
@@ -1041,12 +987,6 @@
         "provider": "openrouter",
         "provider_model_id": "anthropic/claude-sonnet-5.5",
         "source_url": "https://openrouter.ai/docs/api-reference/overview",
-        "verified_at": "2026-10-22T17:30:00Z"
-      },
-      {
-        "provider": "bitrouter",
-        "provider_model_id": "anthropic/claude-sonnet-5.5",
-        "source_url": "https://docs.bitrouter.ai",
         "verified_at": "2026-10-22T17:30:00Z"
       },
       {
@@ -2325,12 +2265,6 @@
         "verified_at": "2026-10-22T17:30:00Z"
       },
       {
-        "provider": "bitrouter",
-        "provider_model_id": "deepseek/deepseek-v4.1-flash",
-        "source_url": "https://docs.bitrouter.ai",
-        "verified_at": "2026-10-22T17:30:00Z"
-      },
-      {
         "provider": "azure",
         "provider_model_id": "deepseek-v4.1-flash",
         "source_url": "https://github.com/bitrouter/bitrouter/blob/a1dc3a5beaf73c0fd90dbd5d47aa339c5aa524c3/registry/providers/azure.yaml",
@@ -3062,12 +2996,6 @@
         "verified_at": "2026-10-22T17:30:00Z"
       },
       {
-        "provider": "bitrouter",
-        "provider_model_id": "google/gemini-3.7-flash",
-        "source_url": "https://docs.bitrouter.ai",
-        "verified_at": "2026-10-22T17:30:00Z"
-      },
-      {
         "provider": "google",
         "provider_model_id": "gemini-3.7-flash",
         "source_url": "https://ai.google.dev/api",
@@ -3096,12 +3024,6 @@
         "provider": "openrouter",
         "provider_model_id": "google/gemini-3.8-flash",
         "source_url": "https://openrouter.ai/docs/api-reference/overview",
-        "verified_at": "2026-10-22T17:30:00Z"
-      },
-      {
-        "provider": "bitrouter",
-        "provider_model_id": "google/gemini-3.8-flash",
-        "source_url": "https://docs.bitrouter.ai",
         "verified_at": "2026-10-22T17:30:00Z"
       },
       {
@@ -3159,12 +3081,6 @@
         "provider": "openrouter",
         "provider_model_id": "google/gemini-4-argon",
         "source_url": "https://openrouter.ai/docs/api-reference/overview",
-        "verified_at": "2026-10-22T17:30:00Z"
-      },
-      {
-        "provider": "bitrouter",
-        "provider_model_id": "google/gemini-4-argon",
-        "source_url": "https://docs.bitrouter.ai",
         "verified_at": "2026-10-22T17:30:00Z"
       },
       {
@@ -5073,12 +4989,6 @@
         "verified_at": "2026-10-22T17:30:00Z"
       },
       {
-        "provider": "bitrouter",
-        "provider_model_id": "minimax/minimax-m2.7",
-        "source_url": "https://docs.bitrouter.ai",
-        "verified_at": "2026-10-22T17:30:00Z"
-      },
-      {
         "provider": "tencent",
         "provider_model_id": "minimax-m2.7",
         "source_url": "https://github.com/bitrouter/bitrouter/tree/1548ccdd6d27bf3fd77bfb89439ca9a789464152/registry/providers",
@@ -5140,12 +5050,6 @@
         "verified_at": "2026-10-22T17:30:00Z"
       },
       {
-        "provider": "bitrouter",
-        "provider_model_id": "minimax/minimax-m3",
-        "source_url": "https://docs.bitrouter.ai",
-        "verified_at": "2026-10-22T17:30:00Z"
-      },
-      {
         "provider": "atlascloud",
         "provider_model_id": "minimaxai/minimax-m3",
         "source_url": "https://github.com/bitrouter/bitrouter/tree/1548ccdd6d27bf3fd77bfb89439ca9a789464152/registry/providers",
@@ -5176,12 +5080,6 @@
   },
   {
     "bindings": [
-      {
-        "provider": "bitrouter",
-        "provider_model_id": "minimax/minimax-m3.1-flash",
-        "source_url": "https://github.com/bitrouter/bitrouter/blob/66cd3b8d7aa33aa9828b4de3dbe9a7fbf454dbd7/registry/providers/bitrouter.yaml",
-        "verified_at": "2026-10-28T19:35:49Z"
-      },
       {
         "provider": "minimax",
         "provider_model_id": "MiniMax-M3.1-Flash",
@@ -6068,12 +5966,6 @@
         "verified_at": "2026-10-22T17:30:00Z"
       },
       {
-        "provider": "bitrouter",
-        "provider_model_id": "moonshotai/kimi-k2.7-code",
-        "source_url": "https://docs.bitrouter.ai",
-        "verified_at": "2026-10-22T17:30:00Z"
-      },
-      {
         "provider": "atlascloud",
         "provider_model_id": "moonshotai/kimi-k2.7-code",
         "source_url": "https://github.com/bitrouter/bitrouter/tree/1548ccdd6d27bf3fd77bfb89439ca9a789464152/registry/providers",
@@ -6171,12 +6063,6 @@
         "verified_at": "2026-10-22T17:30:00Z"
       },
       {
-        "provider": "bitrouter",
-        "provider_model_id": "moonshotai/kimi-k3",
-        "source_url": "https://docs.bitrouter.ai",
-        "verified_at": "2026-10-22T17:30:00Z"
-      },
-      {
         "provider": "moonshotai_coding_plan",
         "provider_model_id": "kimi-for-coding",
         "source_url": "https://github.com/bitrouter/bitrouter/tree/1548ccdd6d27bf3fd77bfb89439ca9a789464152/registry/providers",
@@ -6219,12 +6105,6 @@
   },
   {
     "bindings": [
-      {
-        "provider": "bitrouter",
-        "provider_model_id": "moonshotai/kimi-k3.1-pro",
-        "source_url": "https://github.com/bitrouter/bitrouter/blob/66cd3b8d7aa33aa9828b4de3dbe9a7fbf454dbd7/registry/providers/bitrouter.yaml",
-        "verified_at": "2026-10-28T19:35:49Z"
-      },
       {
         "provider": "moonshotai",
         "provider_model_id": "kimi-k3.1-pro",
@@ -7347,12 +7227,6 @@
         "verified_at": "2026-10-22T17:30:00Z"
       },
       {
-        "provider": "bitrouter",
-        "provider_model_id": "openai/gpt-5.6-luna",
-        "source_url": "https://docs.bitrouter.ai",
-        "verified_at": "2026-10-22T17:30:00Z"
-      },
-      {
         "provider": "aws-bedrock",
         "provider_model_id": "openai.gpt-5.6-luna",
         "source_url": "https://docs.aws.amazon.com/bedrock/latest/userguide/bedrock-mantle.html",
@@ -7412,12 +7286,6 @@
         "provider": "openrouter",
         "provider_model_id": "openai/gpt-5.6-sol",
         "source_url": "https://openrouter.ai/docs/api-reference/overview",
-        "verified_at": "2026-10-22T17:30:00Z"
-      },
-      {
-        "provider": "bitrouter",
-        "provider_model_id": "openai/gpt-5.6-sol",
-        "source_url": "https://docs.bitrouter.ai",
         "verified_at": "2026-10-22T17:30:00Z"
       },
       {
@@ -7483,12 +7351,6 @@
         "verified_at": "2026-10-22T17:30:00Z"
       },
       {
-        "provider": "bitrouter",
-        "provider_model_id": "openai/gpt-5.6-terra",
-        "source_url": "https://docs.bitrouter.ai",
-        "verified_at": "2026-10-22T17:30:00Z"
-      },
-      {
         "provider": "aws-bedrock",
         "provider_model_id": "openai.gpt-5.6-terra",
         "source_url": "https://docs.aws.amazon.com/bedrock/latest/userguide/bedrock-mantle.html",
@@ -7548,12 +7410,6 @@
         "provider": "openrouter",
         "provider_model_id": "openai/gpt-6-astra",
         "source_url": "https://openrouter.ai/docs/api-reference/overview",
-        "verified_at": "2026-10-22T17:30:00Z"
-      },
-      {
-        "provider": "bitrouter",
-        "provider_model_id": "openai/gpt-6-astra",
-        "source_url": "https://docs.bitrouter.ai",
         "verified_at": "2026-10-22T17:30:00Z"
       },
       {
@@ -7622,12 +7478,6 @@
         "provider": "opencode-go",
         "provider_model_id": "gpt-6-luna",
         "source_url": "https://opencode.ai/docs/go/",
-        "verified_at": "2026-10-22T17:30:00Z"
-      },
-      {
-        "provider": "bitrouter",
-        "provider_model_id": "openai/gpt-6-luna",
-        "source_url": "https://docs.bitrouter.ai",
         "verified_at": "2026-10-22T17:30:00Z"
       },
       {
@@ -7706,12 +7556,6 @@
         "verified_at": "2026-10-22T17:30:00Z"
       },
       {
-        "provider": "bitrouter",
-        "provider_model_id": "openai/gpt-6-sol",
-        "source_url": "https://docs.bitrouter.ai",
-        "verified_at": "2026-10-22T17:30:00Z"
-      },
-      {
         "provider": "aws-bedrock",
         "provider_model_id": "openai.gpt-6-sol",
         "source_url": "https://docs.aws.amazon.com/bedrock/latest/userguide/bedrock-mantle.html",
@@ -7771,12 +7615,6 @@
         "provider": "openrouter",
         "provider_model_id": "openai/gpt-6.1-sol",
         "source_url": "https://openrouter.ai/docs/api-reference/overview",
-        "verified_at": "2026-10-22T17:30:00Z"
-      },
-      {
-        "provider": "bitrouter",
-        "provider_model_id": "openai/gpt-6.1-sol",
-        "source_url": "https://docs.bitrouter.ai",
         "verified_at": "2026-10-22T17:30:00Z"
       },
       {
@@ -9376,12 +9214,6 @@
         "provider_model_id": "qwen/qwen3.7-flash",
         "source_url": "https://openrouter.ai/docs/api-reference/overview",
         "verified_at": "2026-10-22T17:30:00Z"
-      },
-      {
-        "provider": "bitrouter",
-        "provider_model_id": "qwen/qwen3.7-flash",
-        "source_url": "https://docs.bitrouter.ai",
-        "verified_at": "2026-10-22T17:30:00Z"
       }
     ],
     "canonical_id": "qwen/qwen3.7-flash",
@@ -9418,12 +9250,6 @@
         "provider": "opencode-go",
         "provider_model_id": "qwen3.7-max",
         "source_url": "https://opencode.ai/docs/go/",
-        "verified_at": "2026-10-22T17:30:00Z"
-      },
-      {
-        "provider": "bitrouter",
-        "provider_model_id": "qwen/qwen3.7-max",
-        "source_url": "https://docs.bitrouter.ai",
         "verified_at": "2026-10-22T17:30:00Z"
       },
       {
@@ -9476,12 +9302,6 @@
         "verified_at": "2026-10-22T17:30:00Z"
       },
       {
-        "provider": "bitrouter",
-        "provider_model_id": "qwen/qwen3.7-plus",
-        "source_url": "https://docs.bitrouter.ai",
-        "verified_at": "2026-10-22T17:30:00Z"
-      },
-      {
         "provider": "atlascloud",
         "provider_model_id": "qwen/qwen3.7-plus",
         "source_url": "https://github.com/bitrouter/bitrouter/tree/1548ccdd6d27bf3fd77bfb89439ca9a789464152/registry/providers",
@@ -9525,12 +9345,6 @@
         "verified_at": "2026-10-22T17:30:00Z"
       },
       {
-        "provider": "bitrouter",
-        "provider_model_id": "qwen/qwen3.8-2.4t-a95b",
-        "source_url": "https://docs.bitrouter.ai",
-        "verified_at": "2026-10-22T17:30:00Z"
-      },
-      {
         "provider": "siliconflow",
         "provider_model_id": "Qwen/Qwen3.8-2.4T-A95B",
         "source_url": "https://github.com/bitrouter/bitrouter/tree/1548ccdd6d27bf3fd77bfb89439ca9a789464152/registry/providers",
@@ -9565,12 +9379,6 @@
         "provider": "novita",
         "provider_model_id": "qwen/qwen3.8-27b",
         "source_url": "https://github.com/bitrouter/bitrouter/tree/1548ccdd6d27bf3fd77bfb89439ca9a789464152/registry/providers",
-        "verified_at": "2026-10-22T17:30:00Z"
-      },
-      {
-        "provider": "bitrouter",
-        "provider_model_id": "qwen/qwen3.8-27b",
-        "source_url": "https://docs.bitrouter.ai",
         "verified_at": "2026-10-22T17:30:00Z"
       },
       {
@@ -9654,12 +9462,6 @@
         "verified_at": "2026-10-22T17:30:00Z"
       },
       {
-        "provider": "bitrouter",
-        "provider_model_id": "qwen/qwen3.8-flash",
-        "source_url": "https://docs.bitrouter.ai",
-        "verified_at": "2026-10-22T17:30:00Z"
-      },
-      {
         "provider": "gmicloud",
         "provider_model_id": "Qwen/Qwen3.8-Flash",
         "source_url": "https://docs.gmicloud.ai/inference-engine/api-reference/llm-api-reference",
@@ -9706,12 +9508,6 @@
         "provider": "opencode-go",
         "provider_model_id": "qwen3.8-max",
         "source_url": "https://opencode.ai/docs/go/",
-        "verified_at": "2026-10-22T17:30:00Z"
-      },
-      {
-        "provider": "bitrouter",
-        "provider_model_id": "qwen/qwen3.8-max",
-        "source_url": "https://docs.bitrouter.ai",
         "verified_at": "2026-10-22T17:30:00Z"
       },
       {
@@ -9769,12 +9565,6 @@
         "provider": "openrouter",
         "provider_model_id": "qwen/qwen3.8-omni-flash",
         "source_url": "https://openrouter.ai/docs/api-reference/overview",
-        "verified_at": "2026-10-22T17:30:00Z"
-      },
-      {
-        "provider": "bitrouter",
-        "provider_model_id": "qwen/qwen3.8-omni-flash",
-        "source_url": "https://docs.bitrouter.ai",
         "verified_at": "2026-10-22T17:30:00Z"
       }
     ],
@@ -11292,12 +11082,6 @@
         "verified_at": "2026-10-22T17:30:00Z"
       },
       {
-        "provider": "bitrouter",
-        "provider_model_id": "x-ai/grok-4.20",
-        "source_url": "https://docs.bitrouter.ai",
-        "verified_at": "2026-10-22T17:30:00Z"
-      },
-      {
         "provider": "supergrok",
         "provider_model_id": "grok-4.20",
         "source_url": "https://github.com/bitrouter/bitrouter/tree/1548ccdd6d27bf3fd77bfb89439ca9a789464152/registry/providers",
@@ -11323,12 +11107,6 @@
         "verified_at": "2026-10-22T17:30:00Z"
       },
       {
-        "provider": "bitrouter",
-        "provider_model_id": "x-ai/grok-4.20-multi-agent",
-        "source_url": "https://docs.bitrouter.ai",
-        "verified_at": "2026-10-22T17:30:00Z"
-      },
-      {
         "provider": "supergrok",
         "provider_model_id": "grok-4.20-multi-agent",
         "source_url": "https://github.com/bitrouter/bitrouter/tree/1548ccdd6d27bf3fd77bfb89439ca9a789464152/registry/providers",
@@ -11351,12 +11129,6 @@
         "provider": "openrouter",
         "provider_model_id": "x-ai/grok-4.3",
         "source_url": "https://openrouter.ai/docs/api-reference/overview",
-        "verified_at": "2026-10-22T17:30:00Z"
-      },
-      {
-        "provider": "bitrouter",
-        "provider_model_id": "x-ai/grok-4.3",
-        "source_url": "https://docs.bitrouter.ai",
         "verified_at": "2026-10-22T17:30:00Z"
       },
       {
@@ -11415,12 +11187,6 @@
         "verified_at": "2026-10-22T17:30:00Z"
       },
       {
-        "provider": "bitrouter",
-        "provider_model_id": "x-ai/grok-4.5",
-        "source_url": "https://docs.bitrouter.ai",
-        "verified_at": "2026-10-22T17:30:00Z"
-      },
-      {
         "provider": "supergrok",
         "provider_model_id": "grok-4.5",
         "source_url": "https://github.com/bitrouter/bitrouter/tree/1548ccdd6d27bf3fd77bfb89439ca9a789464152/registry/providers",
@@ -11461,12 +11227,6 @@
         "provider": "opencode-go",
         "provider_model_id": "grok-4.6",
         "source_url": "https://opencode.ai/docs/go/",
-        "verified_at": "2026-10-22T17:30:00Z"
-      },
-      {
-        "provider": "bitrouter",
-        "provider_model_id": "x-ai/grok-4.6",
-        "source_url": "https://docs.bitrouter.ai",
         "verified_at": "2026-10-22T17:30:00Z"
       },
       {
@@ -11525,12 +11285,6 @@
         "verified_at": "2026-10-22T17:30:00Z"
       },
       {
-        "provider": "bitrouter",
-        "provider_model_id": "x-ai/grok-4.7",
-        "source_url": "https://docs.bitrouter.ai",
-        "verified_at": "2026-10-22T17:30:00Z"
-      },
-      {
         "provider": "supergrok",
         "provider_model_id": "grok-4.7",
         "source_url": "https://github.com/bitrouter/bitrouter/tree/1548ccdd6d27bf3fd77bfb89439ca9a789464152/registry/providers",
@@ -11559,12 +11313,6 @@
         "provider": "openrouter",
         "provider_model_id": "x-ai/grok-build-0.1",
         "source_url": "https://openrouter.ai/docs/api-reference/overview",
-        "verified_at": "2026-10-22T17:30:00Z"
-      },
-      {
-        "provider": "bitrouter",
-        "provider_model_id": "x-ai/grok-build-0.1",
-        "source_url": "https://docs.bitrouter.ai",
         "verified_at": "2026-10-22T17:30:00Z"
       },
       {
@@ -11772,12 +11520,6 @@
         "verified_at": "2026-10-22T17:30:00Z"
       },
       {
-        "provider": "bitrouter",
-        "provider_model_id": "xiaomi/mimo-v2.5",
-        "source_url": "https://docs.bitrouter.ai",
-        "verified_at": "2026-10-22T17:30:00Z"
-      },
-      {
         "provider": "ambient",
         "provider_model_id": "xiaomi/mimo-v2.5",
         "source_url": "https://docs.ambient.xyz/",
@@ -11827,12 +11569,6 @@
         "verified_at": "2026-10-22T17:30:00Z"
       },
       {
-        "provider": "bitrouter",
-        "provider_model_id": "xiaomi/mimo-v2.5-pro",
-        "source_url": "https://docs.bitrouter.ai",
-        "verified_at": "2026-10-22T17:30:00Z"
-      },
-      {
         "provider": "xiaomi_token_plan_cn",
         "provider_model_id": "mimo-v2.5-pro",
         "source_url": "https://github.com/bitrouter/bitrouter/tree/1548ccdd6d27bf3fd77bfb89439ca9a789464152/registry/providers",
@@ -11873,12 +11609,6 @@
         "provider": "xiaomi_token_plan",
         "provider_model_id": "mimo-v2.6-flash",
         "source_url": "https://github.com/bitrouter/bitrouter/tree/1548ccdd6d27bf3fd77bfb89439ca9a789464152/registry/providers",
-        "verified_at": "2026-10-22T17:30:00Z"
-      },
-      {
-        "provider": "bitrouter",
-        "provider_model_id": "xiaomi/mimo-v2.6-flash",
-        "source_url": "https://docs.bitrouter.ai",
         "verified_at": "2026-10-22T17:30:00Z"
       },
       {
@@ -11938,12 +11668,6 @@
         "verified_at": "2026-10-22T17:30:00Z"
       },
       {
-        "provider": "bitrouter",
-        "provider_model_id": "xiaomi/mimo-v2.6-pro",
-        "source_url": "https://docs.bitrouter.ai",
-        "verified_at": "2026-10-22T17:30:00Z"
-      },
-      {
         "provider": "xiaomi_token_plan_cn",
         "provider_model_id": "mimo-v2.6-pro",
         "source_url": "https://github.com/bitrouter/bitrouter/tree/1548ccdd6d27bf3fd77bfb89439ca9a789464152/registry/providers",
@@ -11966,12 +11690,6 @@
         "provider": "xiaomi",
         "provider_model_id": "mimo-v2.6-pro-ultraspeed",
         "source_url": "https://github.com/bitrouter/bitrouter/tree/1548ccdd6d27bf3fd77bfb89439ca9a789464152/registry/providers",
-        "verified_at": "2026-10-22T17:30:00Z"
-      },
-      {
-        "provider": "bitrouter",
-        "provider_model_id": "xiaomi/mimo-v2.6-pro-ultraspeed",
-        "source_url": "https://docs.bitrouter.ai",
         "verified_at": "2026-10-22T17:30:00Z"
       }
     ],
@@ -12216,12 +11934,6 @@
         "verified_at": "2026-10-22T17:30:00Z"
       },
       {
-        "provider": "bitrouter",
-        "provider_model_id": "z-ai/glm-5.2",
-        "source_url": "https://docs.bitrouter.ai",
-        "verified_at": "2026-10-22T17:30:00Z"
-      },
-      {
         "provider": "atlascloud",
         "provider_model_id": "zai-org/glm-5.2",
         "source_url": "https://github.com/bitrouter/bitrouter/tree/1548ccdd6d27bf3fd77bfb89439ca9a789464152/registry/providers",
@@ -12325,12 +12037,6 @@
         "verified_at": "2026-10-22T17:30:00Z"
       },
       {
-        "provider": "bitrouter",
-        "provider_model_id": "z-ai/glm-5.3",
-        "source_url": "https://docs.bitrouter.ai",
-        "verified_at": "2026-10-22T17:30:00Z"
-      },
-      {
         "provider": "together",
         "provider_model_id": "zai-org/GLM-5.3",
         "source_url": "https://docs.together.ai/docs/serverless/models",
@@ -12390,12 +12096,6 @@
         "provider_model_id": "glm-5.3-flash",
         "source_url": "https://opencode.ai/docs/go/",
         "verified_at": "2026-10-22T17:30:00Z"
-      },
-      {
-        "provider": "bitrouter",
-        "provider_model_id": "z-ai/glm-5.3-flash",
-        "source_url": "https://docs.bitrouter.ai",
-        "verified_at": "2026-10-22T17:30:00Z"
       }
     ],
     "canonical_id": "z-ai/glm-5.3-flash",
@@ -12427,12 +12127,6 @@
         "provider": "zai",
         "provider_model_id": "glm-5.3-flashx",
         "source_url": "https://github.com/bitrouter/bitrouter/tree/1548ccdd6d27bf3fd77bfb89439ca9a789464152/registry/providers",
-        "verified_at": "2026-10-22T17:30:00Z"
-      },
-      {
-        "provider": "bitrouter",
-        "provider_model_id": "z-ai/glm-5.3-flashx",
-        "source_url": "https://docs.bitrouter.ai",
         "verified_at": "2026-10-22T17:30:00Z"
       }
     ],

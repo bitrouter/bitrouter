@@ -3,11 +3,11 @@ name: bitrouter
 description: >
   Use when installing, configuring, running, or troubleshooting BitRouter from
   its CLI — a self-hosted LLM proxy on 127.0.0.1:4356 routing OpenAI- or
-  Anthropic-shaped traffic to any provider, via a coding-agent subscription,
-  hosted BitRouter, or your own keys. Covers gateway setup, provider
+  Anthropic-shaped traffic to providers through a coding-agent subscription
+  or your own keys. Covers gateway setup, provider
   credentials, native API calls, MCP configuration, local BRO tasks, ACP prompts,
   routing, and local spend. Cloud sign-in and account management are not shipped.
-  Trigger on bitrouter.yaml, port 4356, brk_ keys, "replace litellm", or
+  Trigger on bitrouter.yaml, port 4356, "replace litellm", or
   pointing a coding agent at a proxy.
 license: Apache-2.0
 metadata:
@@ -22,8 +22,8 @@ Use `bitrouter` to manage the gateway or call its native APIs from any client ma
 ## Configure the gateway
 
 1. In a source checkout install the service with `cargo install --locked --path apps/bitrouter`. The minimal service uses `--no-default-features`. Use the release installer or archive for the service package when available.
-2. Set provider credentials in the service environment. Examples include `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GEMINI_API_KEY`, `OPENROUTER_API_KEY`, and `OPENCODE_ZEN_API_KEY`. For hosted BitRouter obtain a Console API key outside this executable and supply `BITROUTER_API_KEY` or env-interpolated `providers.bitrouter.api_key`; existing saved credentials remain supported. See [hosted credentials](references/cloud-setup.md). Use `bitrouter providers list` to see the actual configuration.
-3. Run `bitrouter serve` directly for zero-config setup, including hosted `BITROUTER_API_KEY`. For a file-based setup, run `bitrouter init --yes --use-detected --after exit` to scaffold a configuration; add an explicit hosted provider entry as shown in [hosted credentials](references/cloud-setup.md#use-hosted-inference-through-a-local-gateway) when needed. Select a file with `bitrouter serve --config PATH`. The default address is `127.0.0.1:4356`.
+2. Set provider credentials in the service environment. Examples include `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GEMINI_API_KEY`, `OPENROUTER_API_KEY`, and `OPENCODE_ZEN_API_KEY`. Use `bitrouter providers list` to see the actual configuration.
+3. Run `bitrouter serve` directly for zero-config setup. For a file-based setup, run `bitrouter init --yes --use-detected --after exit` to scaffold a configuration. Select a file with `bitrouter serve --config PATH`. The default address is `127.0.0.1:4356`.
 4. For authenticated access mint a tenant-scoped virtual key or use the operator's existing client credentials. Configure an explicit authentication policy before exposing a listener outside loopback.
 5. Point a compatible model client at `http://127.0.0.1:4356/v1`. Use `bitrouter/auto` after configuring an `auto` router and Policy, or select a permitted model from `bitrouter models`.
 
@@ -35,7 +35,7 @@ Only custom hosts can register [native request checks](references/request-checks
 
 ## Call a gateway API
 
-Set `BITROUTER_ENDPOINT` and `BITROUTER_API_KEY` for the selected gateway. For hosted inference use `https://api.bitrouter.ai/v1` and a Console API key. The endpoint defaults to `http://127.0.0.1:4356`; an unavailable target fails without starting a daemon or falling back. Calls require no local gateway config or saved account credentials and do not read them.
+Set `BITROUTER_ENDPOINT` and `BITROUTER_API_KEY` for the selected gateway. This client key does not enable an upstream. The endpoint defaults to `http://127.0.0.1:4356`; an unavailable target fails without starting a daemon or falling back. Calls require no local gateway config or saved account credentials and do not read them.
 
 ```sh
 bitrouter responses create --model provider/model --input 'Hello'

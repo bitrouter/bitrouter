@@ -98,6 +98,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Retire the built-in `bitrouter` upstream and its catalog feed. Switch pinned
+  routes to a supported provider. Saved accounts and `BITROUTER_API_KEY` no
+  longer enable this upstream. Native client authentication is unchanged.
+
 - **Breaking for Rust hosts.** Retire `bitrouter-guardrails`, the gateway's
   `guardrails` feature and the regex checker example. Register a host-owned
   callback through [native request checks](specs/behavior/gateway/extensions.md).

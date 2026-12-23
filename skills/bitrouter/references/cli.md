@@ -148,7 +148,7 @@ daemon.
 | Command | Effect |
 |---|---|
 | `bitrouter route <model> [--config PATH]` | Preview a model or router using the running daemon, otherwise local config (`resolved_via: live/config/zero_config`). The config fallback discovers models for `auto_discover: true` providers, as `bitrouter models` does. Fixed routes show `effective_model`, `provider_chain`, and available rate estimates. Policy-bound routers show identity, source, `bound_policy`, candidates, and `policy_decision_executed: false`; their `effective_model` is the base model and their provider chain is empty. No dynamic selection is executed. Nothing is sent upstream for inference; discovery may query provider `/models` endpoints. |
-| `bitrouter models [--config PATH] [--provider ID]` | List every routable model selector, each with **all** the providers that can serve it (the fallback chain, in order). Subscription providers are explicit-route-only and therefore appear as pinned `provider:canonical-model` selectors; every displayed selector can be passed unchanged to `bitrouter route`. Tries the running daemon first, falls back to a standalone config parse — same order as `bitrouter route`. The parse is resolved the way the daemon resolves its own config at start-up (built-in defaults, then subscription providers such as `claude-code` re-activated from the OAuth credential store), so a subscription-backed provider is listed with no daemon running; the live table additionally reflects `reload`s and whatever the daemon resolved at start-up. `--json` reports `resolved_via: "live" \| "config"`. Filter with `--provider`. |
+| `bitrouter models [--config PATH] [--provider ID]` | List every routable model selector, each with **all** the providers that can serve it (the fallback chain, in order). Subscription providers are explicit-route-only and therefore appear as pinned `provider:canonical-model` selectors; every displayed selector can be passed unchanged to `bitrouter route`. Tries the running daemon first, falls back to a standalone config parse — same order as `bitrouter route`. The parse is resolved the way the daemon resolves its own config at start-up (registry defaults, then subscription providers such as `claude-code` re-activated from the OAuth credential store), so a subscription-backed provider is listed with no daemon running; the live table additionally reflects `reload`s and whatever the daemon resolved at start-up. `--json` reports `resolved_via: "live" \| "config"`. Filter with `--provider`. |
 | `bitrouter providers list [--config PATH] [--socket PATH]` | Local compatibility output retains `ID  MODELS  ACTIVE  API_BASE`; a named remote context and the dashboard use the redacted accepted catalog without API bases or credentials. Active means configured for routing rather than connectivity-probed. |
 | `bitrouter providers check <provider> [--account LABEL] [--config PATH]` | GET the configured provider's model list with its protocol, configured API key or static headers, and upstream timeouts. Providers using stored logins need a configured key or static authentication header for the check. Local HTTP and online HTTPS share this check. Reports whether the endpoint answered and which model IDs it listed. Redirects return their original status. Unresolved credential references fail before a dial. One row per account unless `--account` selects one. Runs with local configuration and exits nonzero if a connection fails. |
 | `bitrouter mcp list/show/add/edit/remove [--config PATH]` | Manage local upstream source entries without connecting; see [configuration](#mcp-configuration). |
@@ -196,29 +196,12 @@ virtual key's owning user. Snapshot roots commit both subject and result content
 | `bitrouter providers login <provider> --api-key <KEY>` / `--key-stdin` | Seed an upstream provider (any that accepts a pasted key — `openai`, `anthropic`, `google`, `openrouter`, `opencode-*`) non-interactively: skips the method menu and the stdin paste. `--key-stdin` reads one line from stdin instead. Both conflict with the OAuth-only `--import-existing` / `--no-browser`, and error if the provider has no API-key method. The hosted `bitrouter` account is not supported by this command. |
 | `bitrouter providers logout <provider>` | Remove the stored OAuth token or credential for `<provider>`. |
 
-## Hosted credentials, not a Cloud CLI
+## Gateway credentials
 
-Standalone OSS `bitrouter` does not ship a `cloud` command tree or root
-`login`/`logout`/`whoami`/`api` commands. Cloud namespace, keys, usage, requests,
-billing, policy, budget, preset and BYOK management are outside this executable.
-There is no shipped or integrated replacement Cloud CLI here.
-
-`providers login bitrouter` and `providers logout bitrouter` are not aliases for
-account acquisition/removal. `init` has no `--cloud-login`, `--api-key` or
-interactive Cloud sign-in step; its general provider setup remains. These
-removals do not affect the native inference `--api-key` flag, other provider
-login/logout commands, or gateway-local `policy`, `requests`, `key` and `tenancy`.
-
-Obtain new credentials outside the OSS executable through Console API keys.
-For direct native inference set `BITROUTER_ENDPOINT=https://api.bitrouter.ai/v1`
-and `BITROUTER_API_KEY` to that key. For gateway upstream authentication use
-`BITROUTER_API_KEY` in the gateway environment or an env-interpolated
-`providers.bitrouter.api_key`.
-
-The gateway retains existing `account-credentials.json` reads, OAuth refresh,
-saved-credential origin confinement, zero-config hosted-provider activation and
-account-attributed telemetry. Native inference commands do not use that store.
-See [hosted setup and exact credential paths](cloud-setup.md).
+Native requests use `BITROUTER_ENDPOINT` and `BITROUTER_API_KEY` for the selected
+gateway. A client key or saved account no longer enables an upstream.
+Configure supported providers with their own credentials. The CLI has no
+hosted account sign-in or management commands.
 
 ## MCP configuration
 

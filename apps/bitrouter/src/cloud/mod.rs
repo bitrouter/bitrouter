@@ -1,15 +1,5 @@
 //! Gateway hosted authentication and account-attributed telemetry glue.
 //!
-//! Two daemon-side responsibilities, both keyed on the `"bitrouter"`
-//! provider id:
-//!
-//! - [`enable_in_zero_config`] — auto-add the `bitrouter` provider to the in-memory
-//!   zero-config `providers:` map when saved account credentials exist
-//!   (an `account-credentials.json` file is present
-//!   at the default path). The env-var path (`$BITROUTER_API_KEY`) is
-//!   already covered by [`crate::providers::apply::zero_config`].
-//! - [`register_if_configured`] — register the hosted provider applier.
-//!
 //! The account module owns persistence and assembles the hosted session shared
 //! by model and telemetry consumers. Account acquisition and management are not
 //! part of this executable's CLI.
@@ -20,7 +10,7 @@ use std::sync::Arc;
 
 use crate::cloud::account::credentials::default_credentials_path;
 use crate::cloud::account::manager::CredentialManager;
-use crate::config::{Config, ProviderConfig};
+use crate::config::Config;
 use crate::gateway::providers::auth::AuthAppliers;
 use crate::gateway::providers::hosted::PROVIDER_ID;
 use crate::gateway::providers::hosted::applier::BitrouterAuthApplier;
@@ -32,39 +22,6 @@ use anyhow::{Context, Result};
 const FIRST_PARTY_TELEMETRY_ORIGIN: &str = "https://telemetry.bitrouter.ai";
 #[cfg(feature = "otel-http")]
 const DEFAULT_ACCOUNT_ORIGIN: &str = "https://api.bitrouter.ai";
-
-/// Insert the `bitrouter` provider into `config.providers` when the user
-/// has saved account credentials (i.e. the credentials file exists at the
-/// default path) and the entry is not already present.
-///
-/// No-op when the credentials file is absent — `crate::providers::apply::zero_config`
-/// already handles the `$BITROUTER_API_KEY` env-var path. Together the two
-/// paths give a signed-in user the cloud provider on every fresh
-/// `bitrouter serve` regardless of which credential source they chose.
-pub fn enable_in_zero_config(config: &mut Config) {
-    let Ok(path) = default_credentials_path() else {
-        return;
-    };
-    enable_in_zero_config_with_path(config, &path);
-}
-
-/// Inner form taking the credentials path explicitly so unit tests can
-/// drive the logic without mutating process environment.
-fn enable_in_zero_config_with_path(config: &mut Config, credentials_path: &std::path::Path) {
-    if config.providers.contains_key(PROVIDER_ID) {
-        return;
-    }
-    if !credentials_path.exists() {
-        return;
-    }
-    config.providers.insert(
-        PROVIDER_ID.to_string(),
-        ProviderConfig {
-            auto_discover: true,
-            ..ProviderConfig::default()
-        },
-    );
-}
 
 /// Construct the default hosted account manager without reading its store.
 pub fn default_manager() -> Result<Arc<CredentialManager>> {
@@ -172,8 +129,7 @@ fn credential_origin_for_exporter(exporter: &str) -> String {
 }
 
 fn onboarding_hint() -> String {
-    "no hosted credential — set BITROUTER_API_KEY or providers.bitrouter.api_key in gateway config"
-        .to_owned()
+    "no credential for this endpoint — configure the provider API key explicitly".to_owned()
 }
 
 #[cfg(test)]
@@ -365,56 +321,6 @@ mod tests {
             .filter(|request| request.method == "POST")
             .count();
         assert_eq!(refreshes, 1);
-        Ok(())
-    }
-
-    #[test]
-    fn enable_in_zero_config_noop_when_no_credentials_file() -> anyhow::Result<()> {
-        let (_directory, path) = fresh_tmp_creds_path("noop")?;
-        // path's parent exists; the file itself does not.
-        let mut config = Config::default();
-        enable_in_zero_config_with_path(&mut config, &path);
-        assert!(!config.providers.contains_key(PROVIDER_ID));
-        Ok(())
-    }
-
-    #[test]
-    fn enable_in_zero_config_inserts_when_credentials_file_present() -> anyhow::Result<()> {
-        let (_directory, path) = fresh_tmp_creds_path("inserts")?;
-        std::fs::write(&path, "{}")?;
-        let mut config = Config::default();
-        enable_in_zero_config_with_path(&mut config, &path);
-        let provider = match config.providers.get(PROVIDER_ID) {
-            Some(provider) => provider,
-            None => anyhow::bail!("bitrouter provider was not auto-enabled"),
-        };
-        assert!(
-            provider.auto_discover,
-            "auto_discover should be true so /models populates the routable list"
-        );
-        Ok(())
-    }
-
-    #[test]
-    fn enable_in_zero_config_noop_when_already_configured() -> anyhow::Result<()> {
-        let (_directory, path) = fresh_tmp_creds_path("already")?;
-        std::fs::write(&path, "{}")?;
-        let mut config = Config::default();
-        // Pre-populate with a sentinel `api_base` so we can prove we didn't
-        // overwrite the existing entry.
-        config.providers.insert(
-            PROVIDER_ID.to_string(),
-            ProviderConfig {
-                api_base: "https://example.invalid".into(),
-                ..ProviderConfig::default()
-            },
-        );
-        enable_in_zero_config_with_path(&mut config, &path);
-        let provider = match config.providers.get(PROVIDER_ID) {
-            Some(provider) => provider,
-            None => anyhow::bail!("configured bitrouter provider disappeared"),
-        };
-        assert_eq!(provider.api_base.as_str(), "https://example.invalid");
         Ok(())
     }
 

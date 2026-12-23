@@ -126,9 +126,7 @@ pub async fn check_loaded(
             connections: vec![failed_row(provider_id, "", "", message)],
         });
     }
-    let mut resolved = config.clone();
-    crate::providers::apply::apply_builtin_defaults(&mut resolved);
-    let Some(provider) = resolved.providers.get(provider_id) else {
+    let Some(provider) = config.providers.get(provider_id) else {
         return Err(BitrouterError::bad_request(format!(
             "no provider configured for '{provider_id}'"
         )));
@@ -137,7 +135,7 @@ pub async fn check_loaded(
     let headers = static_headers(provider)?;
     let timeouts = provider
         .timeouts
-        .apply_to(resolved.upstream.timeouts.apply_to(HttpTimeouts::default()));
+        .apply_to(config.upstream.timeouts.apply_to(HttpTimeouts::default()));
     let mut rows = Vec::with_capacity(slots.len());
     for slot in &slots {
         rows.push(probe(slot, &headers, timeouts.clone()).await);

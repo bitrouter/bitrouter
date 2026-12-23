@@ -9,19 +9,10 @@
 //! 2. Merge every **public** registry provider — never `private` ones. Public
 //!    `local_oauth` / `local_pkce` providers ARE merged (the OSS authenticates
 //!    them with a local login); only the activation credential differs.
-//! 3. The public `bitrouter` provider is the hosted BitRouter Cloud gateway.
-//!    OSS routes only the model entries declared in the fetched dist; it does
-//!    not infer that cloud serves every registry canonical model.
-//! 4. Providers carry a [`ProviderClass`]; the auto-cascade orders by it.
-//! 5. A provider is activated **only if its credentials are present**, except
-//!    BitRouter Cloud which may authenticate through the local OAuth flow.
+//! 3. The auto-cascade orders providers by class.
 //!
-//! Precedence is conservative: the merge never overwrites a field the user set
-//! in `bitrouter.yaml`. Only the `bitrouter` cloud gateway has built-in defaults
-//! (see [`crate::providers::builtin`]);
-//! the merge applies their full transport (base URL, protocol map,
-//! per-protocol endpoints), class, and env-resolved credential directly from
-//! the fetched-or-cached registry data.
+//! Registry defaults fill missing transport, protocol and credential fields.
+//! Fields explicitly configured by the operator take precedence.
 
 use crate::config::pattern::{Pattern, PatternMap};
 use crate::config::{
@@ -34,9 +25,6 @@ use crate::gateway::catalog::RegistryData;
 use crate::gateway::catalog::types::{
     Billing, RegistryKind, RegistryPricing, RegistryProvider, RegistryRateLimits,
 };
-
-/// The provider id of the hosted BitRouter Cloud gateway.
-const BITROUTER_CLOUD_ID: &str = "bitrouter";
 
 /// Merge `data` into `config`. No-op when `inherit_defaults` or
 /// `registry.enabled` is false. Rebuild registry-owned inventories on each
@@ -466,7 +454,6 @@ fn resolve_api_base(raw: &str) -> Option<String> {
 
 /// Merge one public (non-private) registry provider into the config. Fully
 /// configures its transport, protocol map and credential from registry data.
-/// Only the `bitrouter` cloud gateway also has compiled-in defaults.
 fn merge_provider(config: &mut Config, provider: &RegistryProvider) {
     let id = provider.name.as_str();
     let class = classify(provider);
@@ -538,8 +525,7 @@ fn merge_provider(config: &mut Config, provider: &RegistryProvider) {
         {
             match env_lookup(&var).filter(|v| !v.is_empty()) {
                 Some(key) => existing.api_key = key,
-                None if id != BITROUTER_CLOUD_ID => existing.active = false,
-                None => {}
+                None => existing.active = false,
             }
         }
         return;
@@ -547,7 +533,7 @@ fn merge_provider(config: &mut Config, provider: &RegistryProvider) {
 
     // Not in the config. OAuth / native providers are never auto-added (they
     // need a local `bitrouter providers login`); an env-keyed provider is
-    // auto-added only when its credential is present (principle #5).
+    // auto-added only when its credential is present.
     let Some(var) = provider.env_credential_var() else {
         return;
     };
@@ -1031,8 +1017,7 @@ mod tests {
     #[test]
     fn listed_env_provider_without_key_is_marked_inactive() -> anyhow::Result<()> {
         // A user lists an env-keyed provider bare (active by default) but has no
-        // key: the merge must drop it out of routing (the behaviour that moved
-        // here from `apply_builtin_defaults`), not leave a keyless active entry.
+        // key. The merge must drop it out of routing.
         with_env("LISTEDENVPROV_API_KEY", None, || {
             let mut config = Config::default();
             config.providers.insert(
@@ -1221,47 +1206,26 @@ mod tests {
     }
 
     #[test]
-    fn bitrouter_cloud_merge_keeps_oauth_transport_without_catalog_discovery() -> anyhow::Result<()>
-    {
-        let mut config = Config::default();
-        // The hosted gateway is present (as the env/sign-in path would add it).
-        config
-            .providers
-            .insert(BITROUTER_CLOUD_ID.to_string(), ProviderConfig::default());
-        let mut bitrouter = provider(BITROUTER_CLOUD_ID);
-        bitrouter.display_name = Some("BitRouter Cloud".to_string());
-        bitrouter.kind = Some(crate::gateway::catalog::types::RegistryKind::Cloud);
-        bitrouter.api_base = Some("https://api.bitrouter.ai/v1".to_string());
-        bitrouter.models = Vec::new();
-        bitrouter.auth = Some(RegistryAuth {
-            kind: RegistryAuthKind::Bearer,
-            env: Some("BITROUTER_API_KEY".to_string()),
-            header: None,
-            extra_headers: None,
-            handler: None,
-            params: None,
-        });
-        let data = data_with(
-            vec![bitrouter],
-            vec!["anthropic/claude-sonnet-4.6", "deepseek/deepseek-v3.2"],
-        );
-        apply_registry(&mut config, &data);
-        let cloud = &config.providers[BITROUTER_CLOUD_ID];
-        assert_eq!(cloud.class, Some(ProviderClass::BitrouterCloud));
-        assert_eq!(cloud.api_base.as_str(), "https://api.bitrouter.ai/v1");
-        assert!(
-            !cloud.auto_discover,
-            "registry dist does not ask OSS to discover provider catalogs at runtime"
-        );
-        assert!(
-            cloud.models.is_empty(),
-            "OSS must not infer BitRouter Cloud serves every canonical registry model"
-        );
-        assert!(
-            cloud.active,
-            "a configured BitRouter Cloud provider may authenticate via OAuth, not only BITROUTER_API_KEY"
-        );
-        Ok(())
+    fn cached_hosted_provider_cannot_activate_with_client_credentials() -> anyhow::Result<()> {
+        with_env("BITROUTER_API_KEY", Some("client-only"), || {
+            let raw = registry_json::json!({
+                "version": 1, "spec_revision": bitrouter_registry::document::SPEC_REVISION,
+                "as_of": "2026-01-01T00:00:00Z",
+                "data": {"models": [], "providers": [{
+                    "name": "bitrouter", "status": "active", "billing": "usage",
+                    "api_base": "https://api.bitrouter.ai/v1",
+                    "auth": {"kind": "bearer", "env": "BITROUTER_API_KEY"},
+                    "models": []
+                }]}
+            });
+            let data = crate::gateway::catalog::decode::from_slice(&registry_json::to_vec(&raw)?)?;
+            let mut config = Config::default();
+            apply_registry(&mut config, &data);
+            assert!(!config.providers.contains_key("bitrouter"));
+            assert!(crate::providers::apply::zero_config_env_var_providers(Some(&data)).is_empty());
+            assert_eq!(data.document.as_ref(), Some(&raw));
+            Ok(())
+        })
     }
 
     #[test]
@@ -1306,24 +1270,11 @@ mod tests {
                 vec!["anthropic/claude-sonnet-4.6", "deepseek/deepseek-v3.2"],
             );
             let mut config = Config::default();
-            // Include hosted cloud so a reload does not synthesize canonical
-            // models for it; cloud discovers its own catalog from /models.
-            config
-                .providers
-                .insert(BITROUTER_CLOUD_ID.to_string(), ProviderConfig::default());
-
             apply_registry(&mut config, &data);
             let merged_models = config.providers["regtestprov"].models.len();
-            let cloud_models = config.providers[BITROUTER_CLOUD_ID].models.len();
 
             apply_registry(&mut config, &data);
             assert_eq!(config.providers["regtestprov"].models.len(), merged_models);
-            assert_eq!(
-                config.providers[BITROUTER_CLOUD_ID].models.len(),
-                cloud_models,
-                "re-running must not mutate the cloud catalog"
-            );
-            assert_eq!(cloud_models, 0);
             Ok(())
         })?;
         Ok(())

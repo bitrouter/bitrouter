@@ -4,8 +4,6 @@ Use this when your current setup speaks **OpenAI Chat Completions** (or Response
 
 Generic move: point the client at `http://localhost:4356/v1` instead of the upstream, let BitRouter hold the credential, and the rest of the SDK keeps working.
 
-> **Cloud alternative:** the same generic move works for BitRouter Cloud — point the client at `https://api.bitrouter.ai/v1` with a `brk_*` key. No daemon, no provider keys to manage. See `references/cloud-setup.md`. The rest of this file is the self-hosted path.
-
 ## A) Direct OpenAI (raw API key, no proxy)
 
 The simplest case. If `OPENAI_API_KEY` is in your environment, no config file is needed.

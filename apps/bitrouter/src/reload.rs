@@ -5,7 +5,7 @@
 //!
 //! Reload prepares a fresh `Config` in the application layer and publishes it
 //! through `ConfigRoutingTable::replace_prepared_config`. Preparation applies
-//! [`crate::providers::apply::apply_builtin_defaults`] and provider discovery
+//! registry defaults and provider discovery
 //! before routing, policy, and upstream clients adopt the replacement.
 
 use crate::actions::administration::PolicyReportRuntime;
@@ -957,7 +957,6 @@ async fn resolve_reloadable_config(
     previous: Option<&crate::config::Config>,
 ) {
     let explicit_inventories = crate::providers::registry::apply::explicit_inventory_ids(config);
-    crate::providers::apply::apply_builtin_defaults(config);
     crate::claude_code::enable_if_logged_in(config);
     crate::assemble::merge_registry_into(config).await;
     activate_stored_credential_providers(config);
@@ -978,7 +977,7 @@ async fn resolve_reloadable_config(
 pub enum ReloadSource {
     /// File-backed; the reloader re-reads the `bitrouter.yaml` at this
     /// path (re-substituting `${VAR}` references), re-applies the
-    /// built-in provider catalog, and swaps the result into the
+    /// provider registry, and swaps the result into the
     /// routing table.
     File(PathBuf),
     /// In-memory zero-config; the reloader rebuilds the Config from
@@ -1316,7 +1315,6 @@ async fn load_configuration_baseline_at(
                     error,
                 }
             })?;
-            crate::cloud::enable_in_zero_config(&mut config);
             crate::policy_source::apply_defaults(&mut config, None);
             Ok(ConfigurationBaseline {
                 source: source.clone(),
@@ -1880,7 +1878,6 @@ impl AppReloader {
                 fresh.providers.insert(id.clone(), stub);
             }
         }
-        crate::providers::apply::apply_builtin_defaults(&mut fresh);
         crate::providers::registry::apply::apply_registry(&mut fresh, &snapshot.data);
         crate::providers::registry::apply::retain_registry_authority(
             &mut fresh,

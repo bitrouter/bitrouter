@@ -173,6 +173,13 @@ impl Config {
             if !provider.active {
                 continue;
             }
+            if name == crate::gateway::providers::hosted::PROVIDER_ID
+                && provider.uses_retired_hosted_endpoint(&self.registry)
+            {
+                return Err(BitrouterError::bad_request(format!(
+                    "providers.{name}: the hosted endpoint is retired. Configure a supported upstream."
+                )));
+            }
             if let Some(message) = crate::gateway::providers::retired::provider_message(name) {
                 return Err(BitrouterError::bad_request(format!(
                     "providers.{name}: {message}"
@@ -1096,6 +1103,30 @@ impl Default for ProviderConfig {
 }
 
 impl ProviderConfig {
+    /// A legacy key-only entry expected the built-in endpoint to be filled in.
+    /// A custom registry can still supply its own provider with the same name.
+    fn uses_retired_hosted_endpoint(&self, registry: &RegistryConfig) -> bool {
+        use crate::gateway::providers::retired::hosted_endpoint;
+
+        let needs_default = self.api_base.is_empty()
+            && self.protocol_endpoints.is_empty()
+            && self
+                .accounts
+                .iter()
+                .all(|account| account.api_base.is_empty())
+            && registry.source() == DEFAULT_REGISTRY_URL;
+        needs_default
+            || hosted_endpoint(self.api_base.as_str())
+            || self
+                .accounts
+                .iter()
+                .any(|account| hosted_endpoint(&account.api_base))
+            || self
+                .protocol_endpoints
+                .values()
+                .any(|base| hosted_endpoint(base))
+    }
+
     pub(crate) fn outbound_headers(&self) -> Result<Vec<OutboundHeaderRule>> {
         let mut names = HashSet::new();
         let mut rules = Vec::with_capacity(self.headers.len());
@@ -1494,9 +1525,8 @@ fn overrides() -> &'static std::sync::RwLock<std::collections::HashMap<String, S
 }
 
 /// Replace the in-memory override map atomically. Subsequent
-/// [`env_lookup`] / [`substitute_env`] calls — and
-/// the application's `providers::apply::zero_config`, which resolves through
-/// `env_lookup` — see the new values. Empty map clears all overrides.
+/// [`env_lookup`] and [`substitute_env`] calls see the new values, including
+/// credential lookups during registry merge. An empty map clears all overrides.
 pub fn set_env_overrides(values: std::collections::HashMap<String, String>) {
     let mut w = overrides().write().expect("env override lock poisoned");
     *w = values;
@@ -1505,8 +1535,8 @@ pub fn set_env_overrides(values: std::collections::HashMap<String, String>) {
 /// Resolve an env var name to a value. Checks the in-memory override
 /// map first; falls back to [`std::env::var`]. Returns `None` for an
 /// unknown name. This is the function every config-loading path goes
-/// through — `${VAR}` substitution in YAML, `zero_config`'s
-/// "is this provider's key set" check, etc.
+/// through — `${VAR}` substitution in YAML, registry
+/// provider credential lookup, etc.
 pub fn env_lookup(name: &str) -> Option<String> {
     if let Some(rw) = ENV_OVERRIDES.get()
         && let Ok(guard) = rw.read()
