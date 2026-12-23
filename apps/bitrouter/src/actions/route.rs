@@ -640,12 +640,14 @@ policies:
             output_micro_usd_per_token: Some(2.0),
             cache_read_micro_usd_per_token: None,
             cache_write_micro_usd_per_token: None,
+            cache_write_1h_micro_usd_per_token: None,
             context_tiers: vec![ContextTier {
                 above_input_tokens: 200_000,
                 input_micro_usd_per_token: Some(2.0),
                 output_micro_usd_per_token: Some(4.0),
                 cache_read_micro_usd_per_token: None,
                 cache_write_micro_usd_per_token: None,
+                cache_write_1h_micro_usd_per_token: None,
             }],
         });
         assert_eq!(tiered.context_tiers.len(), 1);

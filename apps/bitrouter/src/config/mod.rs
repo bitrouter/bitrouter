@@ -192,6 +192,17 @@ impl Config {
                 )));
             }
             for (index, model) in provider.models.iter().enumerate() {
+                for rates in model
+                    .pricing
+                    .iter()
+                    .chain(model.pricing_by_protocol.values())
+                {
+                    if !rates.valid_cache_creation_rates() {
+                        return Err(BitrouterError::bad_request(format!(
+                            "providers.{name}.models[{index}] requires a base cache write rate and finite nonnegative cache write rates for one-hour pricing"
+                        )));
+                    }
+                }
                 if let Some(protocol) = model.api_protocol.as_ref().and_then(|list| {
                     list.as_slice().iter().find(|protocol| {
                         crate::gateway::providers::retired::protocol_message(protocol.as_str())
@@ -215,6 +226,17 @@ impl Config {
             {
                 return Err(BitrouterError::bad_request(format!(
                     "providers.{name}.api_base: {message}"
+                )));
+            }
+        }
+        for (name, model) in &self.models {
+            if model
+                .pricing
+                .as_ref()
+                .is_some_and(|rates| !rates.valid_cache_creation_rates())
+            {
+                return Err(BitrouterError::bad_request(format!(
+                    "models.{name} requires a base cache write rate and finite nonnegative cache write rates for one-hour pricing"
                 )));
             }
         }
@@ -794,6 +816,9 @@ pub struct PricingConfig {
     /// Micro-USD per cache-write prompt token (base bracket).
     #[serde(default)]
     pub cache_write_micro_usd_per_token: Option<f64>,
+    /// Micro-USD per one-hour cache-write token. No fallback to the default TTL.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cache_write_1h_micro_usd_per_token: Option<f64>,
     /// Micro-USD per completion (output) token (base bracket).
     #[serde(default)]
     pub output_micro_usd_per_token: Option<f64>,
@@ -824,10 +849,40 @@ pub struct PricingTierConfig {
     /// the base rate.
     #[serde(default)]
     pub cache_write_micro_usd_per_token: Option<f64>,
+    /// Micro-USD per one-hour cache-write token. No fallback to the default TTL.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cache_write_1h_micro_usd_per_token: Option<f64>,
     /// Micro-USD per completion (output) token for this bracket. `None`
     /// inherits the base rate.
     #[serde(default)]
     pub output_micro_usd_per_token: Option<f64>,
+}
+
+impl PricingConfig {
+    fn valid_cache_creation_rates(&self) -> bool {
+        if self.cache_write_1h_micro_usd_per_token.is_none()
+            && self
+                .context_tiers
+                .iter()
+                .all(|tier| tier.cache_write_1h_micro_usd_per_token.is_none())
+        {
+            return true;
+        }
+        self.cache_write_micro_usd_per_token.is_some()
+            && [
+                self.cache_write_micro_usd_per_token,
+                self.cache_write_1h_micro_usd_per_token,
+            ]
+            .into_iter()
+            .chain(self.context_tiers.iter().flat_map(|tier| {
+                [
+                    tier.cache_write_micro_usd_per_token,
+                    tier.cache_write_1h_micro_usd_per_token,
+                ]
+            }))
+            .flatten()
+            .all(|rate| rate.is_finite() && rate >= 0.0)
+    }
 }
 
 /// One upstream provider entry — registry-style.

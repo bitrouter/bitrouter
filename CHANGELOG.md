@@ -62,6 +62,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Messages cost estimates now price five-minute and one-hour cache writes
+  separately in JSON and streaming responses. A missing one-hour rate leaves
+  a nonzero one-hour write unpriced. Aggregate-only reports keep the prior rate.
+
 - **Executions admit `anthropic-version: 2026-10-21`.** Current Anthropic
   SDKs send this version by default. A two-Core arrangement copies it into the
   inner Core's PUT, which refused it with `422 unsupported_input`. The inner Core

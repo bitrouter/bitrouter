@@ -275,6 +275,23 @@ contradiction. Its exclusive input plus cache buckets is normalized once, never
 summed across snapshots. Responses partial/missing final usage likewise cannot
 reuse earlier reports.
 
+[Messages cache creation](https://platform.claude.com/docs/en/build-with-claude/prompt-caching#mixing-different-ttls)
+may include a non-null `usage.cache_creation` object. It must contain both
+`ephemeral_5m_input_tokens` and `ephemeral_1h_input_tokens` as exact nonnegative
+counters. Their sum must equal `cache_creation_input_tokens` after cumulative
+merge. Each subset is monotonic. A delta omitting the object retains the
+previous split. A later split supersedes any aggregate-only price estimate
+for this stream. Malformed or contradictory splits yield `InvalidUsage`.
+With no detail across the response (absent or null), aggregate-only usage
+remains valid. Requests and their cache controls never supply usage evidence.
+
+The [Messages codec](../../../crates/bitrouter-ai/src/conversion/protocol/messages.rs)
+retains this partition on canonical and normalized usage and renders it on
+Messages output. The aggregate alone participates in the input total. Local
+[pricing](../registry/README.md#6-billing-and-pricing) uses the two disjoint
+subsets when present. This adds no dimension to the existing technical evidence
+format and leaves the Executions receipt's aggregate field unchanged.
+
 Content success and client representation are separate. Chat and Responses may
 represent success without final usage. A successful Messages response requires
 integer usage counters: when final usage is unavailable, JSON encoding returns

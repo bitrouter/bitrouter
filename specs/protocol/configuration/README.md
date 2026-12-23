@@ -2,6 +2,11 @@
 
 Status: **accepted, `configuration/1.0.0-beta.9`**.
 
+Beta.9 adds optional Chat streaming usage policies and one-hour cache-write
+rates. A beta.9 reader accepts beta.8 documents. Earlier readers may ignore
+these settings. Remove the new keys and disable routes that depend on them
+before downgrading.
+
 Beta.6 removes shared gateway and its separate Operator listener. Single-instance
 tenant authority and PostgreSQL remain supported. A former shared configuration
 or shared database layout requires an explicit migration before serving.
@@ -78,6 +83,17 @@ provider inherits its parent's explicit scheme; otherwise Messages defaults to
 `x-api-key`. An explicit child value takes precedence. This setting also applies
 to configured account slots and selects one credential header. Other transport
 authentication retains its existing behavior. Unsupported values are rejected.
+
+Model pricing can specify `cache_write_1h_micro_usd_per_token` in the
+base and in `context_tiers`. A tier inherits the base one-hour price when
+omitted or null. Any one-hour rate requires a base
+`cache_write_micro_usd_per_token` rate and finite nonnegative cache-write
+rates throughout the entry. Both are in micro-USD per token. Aggregate-only
+usage retains its prior rate. With a [Messages TTL split](../registry/README.md#6-billing-and-pricing),
+an unpriced nonzero class makes the charge unknown. A route requiring known
+Messages pricing needs both rates. Existing documents remain readable. Older
+readers may ignore the new nested key and underprice long writes. Disable
+affected routes before rolling back and remove the new key.
 
 Named routers use `bitrouter/<id>`. Selection, defaults and ordered request
 checks are separate. Policy bindings select literal names by exact match.

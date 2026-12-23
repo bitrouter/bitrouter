@@ -1365,6 +1365,14 @@
             "null"
           ]
         },
+        "cache_write_1h_micro_usd_per_token": {
+          "description": "Micro-USD per one-hour cache-write token. No fallback to the default TTL.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
         "cache_write_micro_usd_per_token": {
           "default": null,
           "description": "Micro-USD per cache-write prompt token (base bracket).",
@@ -1446,6 +1454,14 @@
         "cache_read_micro_usd_per_token": {
           "default": null,
           "description": "Micro-USD per cache-read prompt token for this bracket. `None` inherits\nthe base rate.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "cache_write_1h_micro_usd_per_token": {
+          "description": "Micro-USD per one-hour cache-write token. No fallback to the default TTL.",
           "format": "double",
           "type": [
             "number",

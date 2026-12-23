@@ -33,6 +33,7 @@ fn usage_pricing(pricing: &crate::config::PricingConfig) -> UsagePricing {
         input_micro_usd_per_token: pricing.input_micro_usd_per_token,
         cache_read_micro_usd_per_token: pricing.cache_read_micro_usd_per_token,
         cache_write_micro_usd_per_token: pricing.cache_write_micro_usd_per_token,
+        cache_write_1h_micro_usd_per_token: pricing.cache_write_1h_micro_usd_per_token,
         output_micro_usd_per_token: pricing.output_micro_usd_per_token,
         reasoning_output_micro_usd_per_token: None,
     };
@@ -51,6 +52,9 @@ fn usage_pricing(pricing: &crate::config::PricingConfig) -> UsagePricing {
                 cache_write_micro_usd_per_token: tier
                     .cache_write_micro_usd_per_token
                     .or(base.cache_write_micro_usd_per_token),
+                cache_write_1h_micro_usd_per_token: tier
+                    .cache_write_1h_micro_usd_per_token
+                    .or(base.cache_write_1h_micro_usd_per_token),
                 output_micro_usd_per_token: tier
                     .output_micro_usd_per_token
                     .or(base.output_micro_usd_per_token),

@@ -86,6 +86,26 @@ async fn load(db: &DatabaseConnection) -> Result<Candidate> {
         .context("receipt missing")
 }
 #[test]
+fn messages_delta_can_partition_an_earlier_cache_write_total() -> Result<()> {
+    let mut capture = Snapshot::default();
+    let id = "attempt".try_into()?;
+    capture.observe(
+        &id,
+        Protocol::Messages,
+        Source::MessageStart,
+        &json!({"cache_creation_input_tokens":248}),
+    );
+    let mut delta =
+        json!({"cache_creation":{"ephemeral_5m_input_tokens":148,"ephemeral_1h_input_tokens":100}});
+    capture.observe(&id, Protocol::Messages, Source::MessageDelta, &delta);
+    delta["cache_creation_input_tokens"] = json!(249);
+    capture.observe(&id, Protocol::Messages, Source::MessageDelta, &delta);
+    ensure!(!capture.frames[1].invalid && capture.frames[1].quantities.len() == 2);
+    ensure!(capture.frames[2].invalid);
+    Ok(())
+}
+
+#[test]
 fn retains_original_zero_absence_invalid_and_media_search_without_raw_content() -> Result<()> {
     let mut capture = Snapshot::default();
     let id = "attempt".try_into()?;

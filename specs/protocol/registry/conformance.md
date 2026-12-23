@@ -129,3 +129,14 @@ behavior, not completed implementation or acceptance evidence.
 | C75 | Accepted offer is active, pending proposal withdraws it, fresh complete feed again yields accepted active content | Retain accepted bytes/timestamps and retire the obsolete proposal or block its stale head; do not leave it mergeable; preserve unrelated human edits and conditional-write/audit gates |
 | C76 | Pending assertion B was observed under configuration F0; accepted feed changes to F1 while accepted assertion A stays unchanged; fresh F1 produces B | Reverify under F1 and use current evidence for B; timestamp-excluding equality to old B cannot restore its ineligible evidence or whole proposal bytes |
 | C77 | A proposed editorial deadline expires before merge; later identical runs still see the recommendation in accepted source | Keep expired record/deadline in pending source and omit it from artifact; repeated checks retain removal bytes/time and cannot restart grace; source cleanup may follow accepted removal |
+
+### Cache-write TTL pricing
+
+[Admission](../../../crates/bitrouter-registry/tests/admission.rs) and
+[exact pricing](../../../crates/bitrouter-registry/src/pricing.rs) exercise
+the [token pricing contract](README.md#6-billing-and-pricing).
+
+| ID | Scenario | Required observable result |
+| --- | --- | --- |
+| C78 | Messages writes split across five minutes and one hour, including tier boundaries | Use both rates, include the aggregate only once in context size, and refuse an inconsistent partition or an unpriced nonzero class |
+| C79 | Base or tier declares a one-hour price | Require the price-scoped feature and base default rate. An older reader keeps the interface and treats the price as unavailable |

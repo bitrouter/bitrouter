@@ -38,6 +38,9 @@ pub struct ModelPricing {
     pub cache_read_micro_usd_per_token: Option<f64>,
     /// Micro-USD charged per cache-write input token. `None` = unconfigured.
     pub cache_write_micro_usd_per_token: Option<f64>,
+    /// Micro-USD per one-hour cache-write token. No fallback to the default TTL.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cache_write_1h_micro_usd_per_token: Option<f64>,
     /// Micro-USD charged per completion (output) token (base bracket).
     /// `None` = unconfigured.
     pub output_micro_usd_per_token: Option<f64>,
@@ -66,6 +69,9 @@ pub struct ContextTier {
     /// Micro-USD per cache-write input token for this bracket. `None` inherits
     /// the base rate.
     pub cache_write_micro_usd_per_token: Option<f64>,
+    /// Micro-USD per one-hour cache-write token. No fallback to the default TTL.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cache_write_1h_micro_usd_per_token: Option<f64>,
     /// Micro-USD per completion (output) token for this bracket.
     pub output_micro_usd_per_token: Option<f64>,
 }
@@ -80,6 +86,7 @@ impl ModelPricing {
             input_micro_usd_per_token: Some(input_micro_usd_per_token),
             cache_read_micro_usd_per_token: None,
             cache_write_micro_usd_per_token: None,
+            cache_write_1h_micro_usd_per_token: None,
             output_micro_usd_per_token: Some(output_micro_usd_per_token),
             context_tiers: Vec::new(),
         }
@@ -94,6 +101,7 @@ impl ModelPricing {
             input_micro_usd_per_token: input,
             cache_read_micro_usd_per_token: None,
             cache_write_micro_usd_per_token: None,
+            cache_write_1h_micro_usd_per_token: None,
             output_micro_usd_per_token: output,
             context_tiers: Vec::new(),
         }
@@ -113,6 +121,7 @@ impl ModelPricing {
             input_micro_usd_per_token: input,
             cache_read_micro_usd_per_token: cache_read,
             cache_write_micro_usd_per_token: cache_write,
+            cache_write_1h_micro_usd_per_token: None,
             output_micro_usd_per_token: output,
             context_tiers: Vec::new(),
         }
@@ -140,6 +149,9 @@ impl ModelPricing {
                 cache_write_micro_usd_per_token: tier
                     .cache_write_micro_usd_per_token
                     .or(self.cache_write_micro_usd_per_token),
+                cache_write_1h_micro_usd_per_token: tier
+                    .cache_write_1h_micro_usd_per_token
+                    .or(self.cache_write_1h_micro_usd_per_token),
                 output_micro_usd_per_token: tier
                     .output_micro_usd_per_token
                     .or(self.output_micro_usd_per_token),
@@ -150,6 +162,7 @@ impl ModelPricing {
                 input_micro_usd_per_token: self.input_micro_usd_per_token,
                 cache_read_micro_usd_per_token: self.cache_read_micro_usd_per_token,
                 cache_write_micro_usd_per_token: self.cache_write_micro_usd_per_token,
+                cache_write_1h_micro_usd_per_token: self.cache_write_1h_micro_usd_per_token,
                 output_micro_usd_per_token: self.output_micro_usd_per_token,
                 context_tiers: Vec::new(),
             },
@@ -163,6 +176,7 @@ impl ModelPricing {
         self.input_micro_usd_per_token.is_none()
             && self.cache_read_micro_usd_per_token.is_none()
             && self.cache_write_micro_usd_per_token.is_none()
+            && self.cache_write_1h_micro_usd_per_token.is_none()
             && self.output_micro_usd_per_token.is_none()
     }
 }
@@ -174,6 +188,7 @@ impl From<&crate::config::PricingConfig> for ModelPricing {
             input_micro_usd_per_token: pricing.input_micro_usd_per_token,
             cache_read_micro_usd_per_token: pricing.cache_read_micro_usd_per_token,
             cache_write_micro_usd_per_token: pricing.cache_write_micro_usd_per_token,
+            cache_write_1h_micro_usd_per_token: pricing.cache_write_1h_micro_usd_per_token,
             output_micro_usd_per_token: pricing.output_micro_usd_per_token,
             context_tiers: pricing
                 .context_tiers
@@ -183,6 +198,7 @@ impl From<&crate::config::PricingConfig> for ModelPricing {
                     input_micro_usd_per_token: tier.input_micro_usd_per_token,
                     cache_read_micro_usd_per_token: tier.cache_read_micro_usd_per_token,
                     cache_write_micro_usd_per_token: tier.cache_write_micro_usd_per_token,
+                    cache_write_1h_micro_usd_per_token: tier.cache_write_1h_micro_usd_per_token,
                     output_micro_usd_per_token: tier.output_micro_usd_per_token,
                 })
                 .collect(),
@@ -252,6 +268,9 @@ pub struct EffectivePricingRates {
     pub cache_read_micro_usd_per_token: Option<f64>,
     /// Cache-write input rate.
     pub cache_write_micro_usd_per_token: Option<f64>,
+    /// Micro-USD per one-hour cache-write token. No fallback to the default TTL.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cache_write_1h_micro_usd_per_token: Option<f64>,
     /// Output rate, applied to text and reasoning output.
     pub output_micro_usd_per_token: Option<f64>,
 }
@@ -450,7 +469,7 @@ impl<'a> std::borrow::Borrow<dyn KeyLike + 'a> for (String, String) {
 /// above any plausible real value.
 pub const MAX_TRUSTED_TOKENS: u64 = 10_000_000;
 
-/// Normalize inclusive provider totals and calculate a four-bucket charge with
+/// Normalize inclusive provider totals and calculate a charge with
 /// sufficient evidence to audit the result later.
 pub fn calculate_charge_evidence(
     usage: &Usage,
@@ -463,6 +482,7 @@ pub fn calculate_charge_evidence(
         uncached_input_micro_usd_per_token: resolved.input_micro_usd_per_token,
         cache_read_micro_usd_per_token: resolved.cache_read_micro_usd_per_token,
         cache_write_micro_usd_per_token: resolved.cache_write_micro_usd_per_token,
+        cache_write_1h_micro_usd_per_token: resolved.cache_write_1h_micro_usd_per_token,
         output_micro_usd_per_token: resolved.output_micro_usd_per_token,
     };
     let normalized_usage = match usage.normalized_buckets() {
@@ -471,6 +491,7 @@ pub fn calculate_charge_evidence(
             let reason = match error {
                 UsageNormalizationError::InputBucketsOverlap => "invalid_input_buckets",
                 UsageNormalizationError::OutputBucketsOverlap => "invalid_output_buckets",
+                UsageNormalizationError::InvalidCacheCreation => "invalid_cache_creation",
             };
             return unknown_evidence(
                 NormalizedUsage::default(),
@@ -518,6 +539,14 @@ pub(crate) fn calculate_normalized_charge_micro_usd(
     normalized_usage: &NormalizedUsage,
     effective_rates: &EffectivePricingRates,
 ) -> std::result::Result<i64, &'static str> {
+    let (short, long) = match normalized_usage.cache_creation {
+        Some(split) if split.matches_total(normalized_usage.cache_write_tokens) => (
+            split.ephemeral_5m_input_tokens,
+            split.ephemeral_1h_input_tokens,
+        ),
+        Some(_) => return Err("invalid_cache_creation"),
+        None => (normalized_usage.cache_write_tokens, 0),
+    };
     let buckets = [
         (
             normalized_usage.uncached_input_tokens,
@@ -532,10 +561,16 @@ pub(crate) fn calculate_normalized_charge_micro_usd(
             "invalid_cache_read_rate",
         ),
         (
-            normalized_usage.cache_write_tokens,
+            short,
             effective_rates.cache_write_micro_usd_per_token,
             "missing_cache_write_rate",
             "invalid_cache_write_rate",
+        ),
+        (
+            long,
+            effective_rates.cache_write_1h_micro_usd_per_token,
+            "missing_cache_write_1h_rate",
+            "invalid_cache_write_1h_rate",
         ),
         (
             normalized_usage.output_tokens,
@@ -626,6 +661,10 @@ pub(crate) fn pricing_version(pricing: &ModelPricing) -> String {
     hash_rate(&mut hasher, pricing.input_micro_usd_per_token);
     hash_rate(&mut hasher, pricing.cache_read_micro_usd_per_token);
     hash_rate(&mut hasher, pricing.cache_write_micro_usd_per_token);
+    if pricing.cache_write_1h_micro_usd_per_token.is_some() {
+        hasher.update(b"cache-write-1h|");
+        hash_rate(&mut hasher, pricing.cache_write_1h_micro_usd_per_token);
+    }
     hash_rate(&mut hasher, pricing.output_micro_usd_per_token);
     let mut tiers = pricing.context_tiers.clone();
     tiers.sort_by_key(|tier| tier.above_input_tokens);
@@ -634,6 +673,10 @@ pub(crate) fn pricing_version(pricing: &ModelPricing) -> String {
         hash_rate(&mut hasher, tier.input_micro_usd_per_token);
         hash_rate(&mut hasher, tier.cache_read_micro_usd_per_token);
         hash_rate(&mut hasher, tier.cache_write_micro_usd_per_token);
+        if tier.cache_write_1h_micro_usd_per_token.is_some() {
+            hasher.update(b"cache-write-1h|");
+            hash_rate(&mut hasher, tier.cache_write_1h_micro_usd_per_token);
+        }
         hash_rate(&mut hasher, tier.output_micro_usd_per_token);
     }
     format!("sha256:{}", hex::encode(hasher.finalize()))
@@ -674,6 +717,59 @@ mod tests {
             calculate_charge_evidence(&usage, &pricing, PricingSource::Configured).charge_micro_usd,
             Some(700)
         );
+    }
+
+    #[test]
+    fn cache_write_ttl_evidence_partitions_usage_and_never_falls_back_on_missing_rates() {
+        let mut pricing = ModelPricing::cache_aware(Some(1.0), Some(0.1), Some(1.25), Some(5.0));
+        let mut usage = Usage {
+            prompt_tokens: 278,
+            completion_tokens: 1,
+            cache_read_tokens: 20,
+            cache_write_tokens: 248,
+            cache_creation: Some(bitrouter_ai::types::CacheCreation {
+                ephemeral_5m_input_tokens: 148,
+                ephemeral_1h_input_tokens: 100,
+            }),
+            origin: UsageOrigin::ProviderReported,
+            ..Default::default()
+        };
+        let calculate = |u: &Usage, p: &ModelPricing| {
+            calculate_charge_evidence(u, p, PricingSource::Configured)
+        };
+        let missing = calculate(&usage, &pricing);
+        assert_eq!(missing.status, ChargeStatus::Unknown);
+        assert_eq!(
+            missing.unknown_reason.as_deref(),
+            Some("missing_cache_write_1h_rate")
+        );
+        pricing.cache_write_1h_micro_usd_per_token = Some(2.0);
+        let evidence = calculate(&usage, &pricing);
+        assert_ne!(missing.pricing_version, evidence.pricing_version);
+        assert_eq!(evidence.normalized_usage.uncached_input_tokens, 10);
+        assert_eq!(
+            evidence.normalized_usage.cache_creation,
+            usage.cache_creation
+        );
+        assert_eq!(
+            evidence.effective_rates.cache_write_1h_micro_usd_per_token,
+            Some(2.0)
+        );
+        assert_eq!(evidence.charge_micro_usd, Some(402));
+        pricing.context_tiers.push(ContextTier {
+            above_input_tokens: 277,
+            cache_write_1h_micro_usd_per_token: Some(3.0),
+            ..Default::default()
+        });
+        assert_eq!(calculate(&usage, &pricing).charge_micro_usd, Some(502));
+        usage.cache_write_tokens = 249;
+        assert_eq!(
+            calculate(&usage, &pricing).unknown_reason.as_deref(),
+            Some("invalid_cache_creation")
+        );
+        usage.cache_creation = None;
+        usage.cache_write_tokens = 248;
+        assert_eq!(calculate(&usage, &pricing).charge_micro_usd, Some(327));
     }
 
     #[test]
@@ -806,12 +902,14 @@ mod tests {
             input_micro_usd_per_token: Some(2.0),
             cache_read_micro_usd_per_token: Some(0.2),
             cache_write_micro_usd_per_token: Some(2.5),
+            cache_write_1h_micro_usd_per_token: None,
             output_micro_usd_per_token: Some(10.0),
             context_tiers: vec![ContextTier {
                 above_input_tokens: 50,
                 input_micro_usd_per_token: Some(4.0),
                 cache_read_micro_usd_per_token: None,
                 cache_write_micro_usd_per_token: None,
+                cache_write_1h_micro_usd_per_token: None,
                 output_micro_usd_per_token: Some(20.0),
             }],
         };
@@ -902,12 +1000,14 @@ mod tests {
             input_micro_usd_per_token: Some(1.3),
             cache_read_micro_usd_per_token: None,
             cache_write_micro_usd_per_token: None,
+            cache_write_1h_micro_usd_per_token: None,
             output_micro_usd_per_token: Some(7.8),
             context_tiers: vec![ContextTier {
                 above_input_tokens: 128_000,
                 input_micro_usd_per_token: Some(2.0),
                 cache_read_micro_usd_per_token: None,
                 cache_write_micro_usd_per_token: None,
+                cache_write_1h_micro_usd_per_token: None,
                 output_micro_usd_per_token: Some(12.0),
             }],
         }
@@ -943,6 +1043,7 @@ mod tests {
             input_micro_usd_per_token: Some(1.0),
             cache_read_micro_usd_per_token: None,
             cache_write_micro_usd_per_token: None,
+            cache_write_1h_micro_usd_per_token: None,
             output_micro_usd_per_token: Some(2.0),
             context_tiers: vec![
                 ContextTier {
@@ -950,6 +1051,7 @@ mod tests {
                     input_micro_usd_per_token: Some(4.0),
                     cache_read_micro_usd_per_token: None,
                     cache_write_micro_usd_per_token: None,
+                    cache_write_1h_micro_usd_per_token: None,
                     output_micro_usd_per_token: Some(8.0),
                 },
                 ContextTier {
@@ -957,6 +1059,7 @@ mod tests {
                     input_micro_usd_per_token: Some(2.0),
                     cache_read_micro_usd_per_token: None,
                     cache_write_micro_usd_per_token: None,
+                    cache_write_1h_micro_usd_per_token: None,
                     output_micro_usd_per_token: Some(4.0),
                 },
             ],
@@ -1027,12 +1130,14 @@ mod tests {
             input_micro_usd_per_token: Some(1.3),
             cache_read_micro_usd_per_token: None,
             cache_write_micro_usd_per_token: None,
+            cache_write_1h_micro_usd_per_token: None,
             output_micro_usd_per_token: Some(7.8),
             context_tiers: vec![ContextTier {
                 above_input_tokens: 128_000,
                 input_micro_usd_per_token: Some(2.0),
                 cache_read_micro_usd_per_token: None,
                 cache_write_micro_usd_per_token: None,
+                cache_write_1h_micro_usd_per_token: None,
                 output_micro_usd_per_token: None,
             }],
         };

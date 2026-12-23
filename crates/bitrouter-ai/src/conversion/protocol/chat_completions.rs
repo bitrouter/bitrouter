@@ -1698,6 +1698,7 @@ fn complete_usage(value: &serde_json::Value) -> Option<Usage> {
         reasoning_tokens,
         cache_read_tokens: input.cache_read.unwrap_or(0),
         cache_write_tokens: cache_write,
+        cache_creation: None,
         web_search_count: 0,
         origin: UsageOrigin::ProviderReported,
         raw: Some(Box::new(value.clone())),
