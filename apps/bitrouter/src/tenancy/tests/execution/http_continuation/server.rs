@@ -1,4 +1,4 @@
-//! Real PG/MySQL HTTP consumers plus borrowed store transaction probes. These
+//! Real PostgreSQL HTTP consumers plus borrowed store transaction probes. These
 //! fixture backends do not enable a production server-backend tenancy profile.
 use super::*;
 use crate::{
@@ -11,7 +11,7 @@ use sea_orm::{
 mod database;
 
 #[tokio::test]
-#[ignore = "requires BITROUTER_TEST_DATABASE_URL with PG/MySQL CREATE/DROP DATABASE privileges"]
+#[ignore = "requires BITROUTER_TEST_DATABASE_URL with PostgreSQL CREATE/DROP DATABASE privileges"]
 async fn db_server_both_http_continuation_consumer_exact_cas_absence_race_and_restart() -> Result<()>
 {
     let mut database = database::Fixture::create().await?;
@@ -102,8 +102,6 @@ async fn probes(
     let public = &payload.public_id;
     let check = || Ok(());
     let budget = OperationBudget::new(&check);
-    // Old VARCHAR columns keep their historic collation. The CAS must compare
-    // exact bytes even on MySQL's case-insensitive/PAD SPACE predecessor schema.
     for value in [
         original.metadata.owner_identity.to_uppercase(),
         format!("{} ", original.metadata.owner_identity),

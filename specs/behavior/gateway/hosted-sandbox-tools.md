@@ -262,8 +262,8 @@ optimization.
 
 ### Container registry
 
-Container records live in the `sandbox_containers` gateway table on SQLite,
-PostgreSQL and MySQL, added with a store-format bump. The existing
+Container records live in the `sandbox_containers` gateway table on SQLite
+and PostgreSQL, added with a store-format bump. The existing
 `gateway_request_records` key-value store does not fit: it has no delete, no
 expiry index and no query across owners, and the reaper needs all three. Each
 record keeps the container id, owner HMAC, client protocol, driver and its

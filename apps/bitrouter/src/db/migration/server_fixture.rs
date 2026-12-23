@@ -17,7 +17,6 @@ impl OwnedServer {
         ensure!(
             match backend {
                 DatabaseBackend::Postgres => matches!(selected.scheme(), "postgres" | "postgresql"),
-                DatabaseBackend::MySql => selected.scheme() == "mysql",
                 _ => false,
             },
             "wrong backend selected for schema fixture"
@@ -37,9 +36,6 @@ impl OwnedServer {
         let name = format!("bitrouter_schema_{}", uuid::Uuid::new_v4().simple());
         let create = match backend {
             DatabaseBackend::Postgres => format!("CREATE DATABASE {name}"),
-            DatabaseBackend::MySql => {
-                format!("CREATE DATABASE {name} CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci")
-            }
             _ => anyhow::bail!("unsupported schema fixture backend"),
         };
         admin.execute_unprepared(&create).await?;

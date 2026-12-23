@@ -10,10 +10,9 @@ pub(crate) const PRE_OUTPUT_SQLITE: &str = "m20261209_000013_gateway_sqlite_reas
 pub(crate) const PRE_SANDBOX_SQLITE: &str = "m20261220_000015_gateway_sqlite_execution_outputs";
 pub(crate) const GATEWAY_SQLITE: &str = "m20261220_000017_gateway_sqlite_sandbox";
 
+#[cfg(all(test, feature = "db-postgres"))]
 pub(crate) const LEGACY_GATEWAY_SERVER: &str = "m20261118_000007_gateway_server";
-/// The generic server format, which MySQL keeps until its sandbox upgrade.
 pub(crate) const GATEWAY_SERVER: &str = "m20261124_000009_gateway_server_capacity";
-const GATEWAY_MYSQL: &str = "m20261220_000019_gateway_mysql_sandbox";
 pub(crate) const LEGACY_GATEWAY_POSTGRES: &str = "m20261124_000008_gateway_postgres";
 const PRE_EXECUTIONS_POSTGRES: &str = "m20261124_000010_gateway_postgres_capacity";
 const PRE_PROVENANCE_POSTGRES: &str = "m20261201_000012_gateway_postgres_executions";
@@ -24,49 +23,43 @@ pub(crate) const GATEWAY_POSTGRES: &str = "m20261220_000018_gateway_postgres_san
 
 pub(crate) fn pre_executions_marker(backend: DatabaseBackend) -> Option<&'static str> {
     match backend {
-        DatabaseBackend::Sqlite => Some(PRE_EXECUTIONS_SQLITE),
         DatabaseBackend::Postgres => Some(PRE_EXECUTIONS_POSTGRES),
-        DatabaseBackend::MySql => None,
+        _ => Some(PRE_EXECUTIONS_SQLITE),
     }
 }
 
 pub(crate) fn pre_output_marker(backend: DatabaseBackend) -> Option<&'static str> {
     match backend {
-        DatabaseBackend::Sqlite => Some(PRE_OUTPUT_SQLITE),
         DatabaseBackend::Postgres => Some(PRE_OUTPUT_POSTGRES),
-        DatabaseBackend::MySql => None,
+        _ => Some(PRE_OUTPUT_SQLITE),
     }
 }
 
 pub(crate) fn pre_provenance_marker(backend: DatabaseBackend) -> Option<&'static str> {
     match backend {
-        DatabaseBackend::Sqlite => Some(PRE_PROVENANCE_SQLITE),
         DatabaseBackend::Postgres => Some(PRE_PROVENANCE_POSTGRES),
-        DatabaseBackend::MySql => None,
+        _ => Some(PRE_PROVENANCE_SQLITE),
     }
 }
 
 pub(crate) fn pre_sandbox_marker(backend: DatabaseBackend) -> Option<&'static str> {
     match backend {
-        DatabaseBackend::Sqlite => Some(PRE_SANDBOX_SQLITE),
         DatabaseBackend::Postgres => Some(PRE_SANDBOX_POSTGRES),
-        DatabaseBackend::MySql => Some(GATEWAY_SERVER),
+        _ => Some(PRE_SANDBOX_SQLITE),
     }
 }
 
 pub(crate) fn marker(backend: DatabaseBackend) -> &'static str {
     match backend {
-        DatabaseBackend::Sqlite => GATEWAY_SQLITE,
         DatabaseBackend::Postgres => GATEWAY_POSTGRES,
-        DatabaseBackend::MySql => GATEWAY_MYSQL,
+        _ => GATEWAY_SQLITE,
     }
 }
 
 pub(crate) fn legacy_marker(backend: DatabaseBackend) -> &'static str {
     match backend {
-        DatabaseBackend::Sqlite => LEGACY_GATEWAY_SQLITE,
         DatabaseBackend::Postgres => LEGACY_GATEWAY_POSTGRES,
-        DatabaseBackend::MySql => LEGACY_GATEWAY_SERVER,
+        _ => LEGACY_GATEWAY_SQLITE,
     }
 }
 
@@ -140,15 +133,10 @@ async fn inspect_marker(db: &impl ConnectionTrait, marker: &str) -> Result<State
         );
     }
     let catalog = match backend {
-        DatabaseBackend::Sqlite => {
-            "SELECT name,type FROM main.sqlite_schema WHERE name NOT LIKE 'sqlite_%'"
-        }
         DatabaseBackend::Postgres => {
             "SELECT c.relname AS name,c.relkind::text AS type FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname=current_schema() AND c.relkind IN ('r','p','v','m','f','S')"
         }
-        DatabaseBackend::MySql => {
-            "SELECT TABLE_NAME AS name,TABLE_TYPE AS type FROM information_schema.tables WHERE TABLE_SCHEMA=DATABASE()"
-        }
+        _ => "SELECT name,type FROM main.sqlite_schema WHERE name NOT LIKE 'sqlite_%'",
     };
     if backend == DatabaseBackend::Postgres {
         let shared = db
@@ -192,9 +180,8 @@ async fn inspect_marker(db: &impl ConnectionTrait, marker: &str) -> Result<State
     let kind: String = ledger.try_get("", "type")?;
     ensure!(
         match backend {
-            DatabaseBackend::Sqlite => kind == "table",
             DatabaseBackend::Postgres => kind == "r",
-            DatabaseBackend::MySql => kind == "BASE TABLE",
+            _ => kind == "table",
         },
         "store format ledger is not a table"
     );

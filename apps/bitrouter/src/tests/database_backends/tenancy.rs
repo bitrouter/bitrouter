@@ -79,7 +79,6 @@ pub(super) async fn exercise(db: &DatabaseConnection) -> Result<()> {
         )
         .await?;
     }
-    // The largest valid resource keys exceed MySQL TEXT's 64 KiB ceiling.
     let resources = (0..256)
         .map(|index| {
             Ok(ResourceKey {
@@ -95,7 +94,7 @@ pub(super) async fn exercise(db: &DatabaseConnection) -> Result<()> {
     let wire = serde_json::to_string(&grant)?;
     ensure!(
         wire.len() > 65_535,
-        "fixture must exercise the old MySQL text ceiling"
+        "fixture must exercise a large resource payload"
     );
     let binding = format!("binding-{suffix}");
     for (tenant, scope_json) in [(&upper, wire.as_str()), (&lower, r#"{"kind":"tenant"}"#)] {

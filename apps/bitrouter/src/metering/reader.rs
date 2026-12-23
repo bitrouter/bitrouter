@@ -30,7 +30,7 @@ pub async fn open_readonly(source: &ConfigSource) -> Option<MeteringStore> {
 }
 
 /// Re-anchor a relative SQLite file URL against the config home and pin
-/// it read-only. Non-SQLite URLs (Postgres / MySQL) pass through
+/// it read-only. Non-SQLite URLs (Postgres) pass through
 /// unchanged; a SQLite file that doesn't exist yields `None` so the
 /// read side never creates an empty database.
 fn resolve_sqlite_url(url: &str, home: &Path) -> Option<String> {

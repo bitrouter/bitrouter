@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Breaking changes
+
+- Remove MySQL database support and the `db-mysql` feature. SQLite and PostgreSQL
+  remain supported. MySQL deployments must back up and transfer data to a supported
+  backend before upgrading; changing `database.url` does not migrate data. There
+  is no automatic cross-backend transfer command. See
+  [database setup and upgrades](skills/bitrouter/references/databases.md).
+
 ### Added
 
 - **Emulated hosted sandbox tools.** With the new `server_tools.sandbox`
@@ -194,12 +202,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `sandbox_containers` table records each hosted sandbox container's owner,
   protocol, driver handle, lifecycle state, expiry and accumulated seconds per
   state for the [hosted sandbox tools](specs/behavior/gateway/hosted-sandbox-tools.md#container-registry).
-  The SQLite, PostgreSQL and MySQL store formats move to
-  `m20261216_000015_gateway_sqlite_sandbox`,
-  `m20261216_000016_gateway_postgres_sandbox` and
-  `m20261216_000017_gateway_mysql_sandbox`; the previous formats upgrade in
-  place, and an older binary cannot open an upgraded store. MySQL creates the
-  table before it advances the marker, so an interrupted upgrade retries.
+  The SQLite and PostgreSQL store formats move to
+  `m20261220_000017_gateway_sqlite_sandbox` and
+  `m20261220_000018_gateway_postgres_sandbox`; the previous formats upgrade in
+  place, and an older binary cannot open an upgraded store.
 - **Breaking for Rust hosts.** Retire `bitrouter-guardrails`, the gateway's
   `guardrails` feature and the regex checker example. Register a host-owned
   callback through [native request checks](specs/behavior/gateway/extensions.md).

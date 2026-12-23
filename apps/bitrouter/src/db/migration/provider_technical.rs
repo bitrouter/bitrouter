@@ -9,9 +9,7 @@ const VERSION: &str = "tenancy_provider_technical_schema";
 pub(crate) fn definition(backend: DatabaseBackend) -> TableCreateStatement {
     let mut table = Table::create();
     table.table(Alias::new(TABLE));
-    if backend == DatabaseBackend::MySql {
-        table.engine("InnoDB");
-    }
+
     for name in ["installation_id", "tenant_id", "execution_id"] {
         table.col(identity(backend, name, 128, false));
     }
@@ -23,7 +21,7 @@ pub(crate) fn definition(backend: DatabaseBackend) -> TableCreateStatement {
     for name in ["receipt_digest", "technical_digest"] {
         table.col(identity(backend, name, 64, false));
     }
-    table.col(payload(backend, "technical_json"));
+    table.col(payload("technical_json"));
     table.col(
         ColumnDef::new(Alias::new("byte_count"))
             .big_integer()
@@ -245,13 +243,12 @@ pub(crate) async fn available(db: &impl ConnectionTrait) -> Result<bool> {
 pub(crate) async fn ensure_no_owned_rows(db: &impl ConnectionTrait) -> Result<()> {
     let backend = db.get_database_backend();
     let catalog = match backend {
-        DatabaseBackend::Sqlite => {
-            "SELECT 'main' AS schema_name FROM pragma_table_xinfo(?, 'main') WHERE lower(name) IN ('installation_id','tenant_id','execution_id') LIMIT 1"
-        }
         DatabaseBackend::Postgres => {
             "SELECT n.nspname AS schema_name FROM pg_catalog.pg_attribute a JOIN pg_catalog.pg_class c ON c.oid=a.attrelid JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname=current_schema() AND c.relname=$1 AND a.attnum>0 AND NOT a.attisdropped AND lower(a.attname COLLATE \"C\") IN ('installation_id','tenant_id','execution_id') LIMIT 1"
         }
-        DatabaseBackend::MySql => anyhow::bail!("optional technical backend unavailable"),
+        _ => {
+            "SELECT 'main' AS schema_name FROM pragma_table_xinfo(?, 'main') WHERE lower(name) IN ('installation_id','tenant_id','execution_id') LIMIT 1"
+        }
     };
     let Some(row) = db
         .query_one(Statement::from_sql_and_values(
@@ -379,20 +376,11 @@ pub(crate) async fn install(db: &impl ConnectionTrait) -> Result<()> {
 
 fn identity(backend: DatabaseBackend, name: &str, length: u32, nullable: bool) -> ColumnDef {
     let mut column = ColumnDef::new(Alias::new(name));
-    // IDs and issuer/subject pairs are byte-exact, including case and trailing
-    // spaces. MySQL's NO PAD binary Unicode collation avoids both default
-    // case-folding and the older *_bin collations' PAD SPACE equality.
-    // https://dev.mysql.com/doc/refman/8.4/en/charset-binary-collations.html
     match backend {
-        DatabaseBackend::MySql => {
-            column.custom(Alias::new(format!(
-                "VARCHAR({length}) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_bin"
-            )));
-        }
         DatabaseBackend::Postgres => {
             column.custom(Alias::new(format!("VARCHAR({length}) COLLATE \"C\"")));
         }
-        DatabaseBackend::Sqlite => {
+        _ => {
             column.string_len(length).extra("COLLATE BINARY");
         }
     }
@@ -402,18 +390,9 @@ fn identity(backend: DatabaseBackend, name: &str, length: u32, nullable: bool) -
     column
 }
 
-fn payload(backend: DatabaseBackend, name: &str) -> ColumnDef {
+fn payload(name: &str) -> ColumnDef {
     let mut column = ColumnDef::new(Alias::new(name));
-    // Valid 256-key scopes exceed MySQL TEXT's 64 KiB ceiling. Application
-    // validation supplies the tighter semantic/byte bounds on these payloads.
-    // https://dev.mysql.com/doc/refman/8.4/en/blob.html
-    if backend == DatabaseBackend::MySql {
-        column.custom(Alias::new(
-            "LONGTEXT CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_bin",
-        ));
-    } else {
-        column.text();
-    }
+    column.text();
     column.not_null().to_owned()
 }
 

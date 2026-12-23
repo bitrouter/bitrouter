@@ -74,8 +74,7 @@ function production() {
         /^sqlx-postgres v/,
         "profile without PostgreSQL pulled its driver",
       );
-    if (!enabled.has("db-mysql"))
-      reject(list, /^sqlx-mysql v/, "profile without MySQL pulled its driver");
+    reject(list, /^sqlx-mysql v/, "MySQL is no longer supported");
   }
   // The full binary has its own archive job. Link each reduced production profile separately.
   const profile = env("PROFILE");

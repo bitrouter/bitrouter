@@ -6,7 +6,7 @@ use sea_orm::sea_query::{
 };
 use sea_orm::{
     ConnectionTrait, DatabaseBackend, DatabaseTransaction, EntityTrait, QuerySelect, QueryTrait,
-    Select, SqlErr, TransactionTrait,
+    Select, TransactionTrait,
 };
 
 use super::{ErrorCode, EvalStore, OwnedError};
@@ -114,10 +114,8 @@ impl EvalStore {
         if backend == DatabaseBackend::Sqlite {
             return Ok(self.db.begin().await?);
         }
-        // Stable preflight + payload reads, and stable multi-query snapshots.
-        // Inserts use READ COMMITTED: their post-conflict read must see the winner.
-        // https://www.postgresql.org/docs/current/transaction-iso.html
-        // https://dev.mysql.com/doc/refman/8.4/en/innodb-consistent-read.html
+        // Inserts use READ COMMITTED so the post-conflict read sees the winner.
+        // Read-only audits need a stable multi-query snapshot.
         let isolation = if write {
             sea_orm::IsolationLevel::ReadCommitted
         } else {
@@ -179,15 +177,9 @@ where
         query = query.limit(limit);
         let alias = Alias::new("eval_bound");
         let backend = db.get_database_backend();
-        // Count bytes inside SQL before transferring payloads. Binary casts on
-        // SQLite/MySQL preserve string bytes independently of text collation.
-        // https://sqlite.org/lang_corefunc.html#length
-        // https://dev.mysql.com/doc/refman/8.4/en/cast-functions.html
-        // https://www.postgresql.org/docs/current/functions-string.html
         let cast = match backend {
-            DatabaseBackend::Sqlite => "BLOB",
             DatabaseBackend::Postgres => "TEXT",
-            DatabaseBackend::MySql => "BINARY",
+            _ => "BLOB",
         };
         let length = if backend == DatabaseBackend::Sqlite {
             "length"
@@ -202,11 +194,7 @@ where
                 Func::coalesce([bytes.into(), Expr::val(0_i64).into()]).into();
             size = Expr::expr(size).add(nullable);
         }
-        let integer = if backend == DatabaseBackend::MySql {
-            "SIGNED"
-        } else {
-            "BIGINT"
-        };
+        let integer = "BIGINT";
         let preflight = Query::select()
             .expr_as(Expr::col(Asterisk).count(), Alias::new("row_count"))
             .expr_as(
@@ -248,21 +236,14 @@ where
         .next())
 }
 
-/// Only uniqueness is an expected conflict; unrelated SQL errors propagate.
-/// MySQL FOUND_ROWS makes a no-op upsert unsuitable for Inserted/Duplicate.
-/// InnoDB rolls back a duplicate-key statement without aborting the transaction.
-/// https://dev.mysql.com/doc/refman/8.4/en/innodb-error-handling.html
-/// https://www.postgresql.org/docs/current/sql-insert.html#SQL-ON-CONFLICT
-/// https://sqlite.org/lang_upsert.html
+/// Expected uniqueness conflicts return false; unrelated SQL errors propagate.
 pub(super) async fn insert(
     db: &impl ConnectionTrait,
     mut statement: InsertStatement,
     budget: &mut Budget<'_>,
 ) -> Result<bool> {
     let backend = db.get_database_backend();
-    if backend != DatabaseBackend::MySql {
-        statement.on_conflict(OnConflict::new().do_nothing().to_owned());
-    }
+    statement.on_conflict(OnConflict::new().do_nothing().to_owned());
     budget.check()?;
     let statement = backend.build(&statement);
     budget.statement(&statement)?;
@@ -272,12 +253,6 @@ pub(super) async fn insert(
         Ok(result) => {
             ensure!(result.rows_affected() <= 1, "unexpected eval insert count");
             Ok(result.rows_affected() == 1)
-        }
-        Err(error)
-            if backend == DatabaseBackend::MySql
-                && matches!(error.sql_err(), Some(SqlErr::UniqueConstraintViolation(_))) =>
-        {
-            Ok(false)
         }
         Err(error) => Err(error.into()),
     }

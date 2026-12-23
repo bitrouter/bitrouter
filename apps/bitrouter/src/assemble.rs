@@ -531,7 +531,7 @@ async fn assemble_app(
 
     // ---- database + migrations ----
     // `database.url` may name any backend sea-orm supports (sqlite /
-    // postgres / mysql); `crate::db::connect` handles the per-backend
+    // postgres); `crate::db::connect` handles the per-backend
     // first-run conveniences (a SQLite file URL is created on demand).
     // The schema is applied from `crate::db::migration` — Rust code, not
     // SQL — so it lands identically on whichever backend is configured.
@@ -608,7 +608,7 @@ async fn assemble_app(
     // plus the metering audit trail. On Unix, tighten the file
     // permissions to 0600 so a co-tenant on the host can't read it. The
     // control socket already does the same in
-    // `daemon::run_control_socket`. Non-file backends (Postgres / MySQL)
+    // `daemon::run_control_socket`. Non-file backends (Postgres)
     // have no local file and govern access themselves.
     #[cfg(unix)]
     if let Some(path) = sqlite_file_path(&config.database.url) {
@@ -2558,11 +2558,11 @@ mod telemetry_opt_in_tests {
 }
 
 /// Extract the file path from a SQLite URL. Returns `None` for `:memory:`
-/// and for any non-SQLite URL (Postgres / MySQL have no local file). Accepts
+/// and for any non-SQLite URL (Postgres have no local file). Accepts
 /// the `sqlite://` and `sqlite:` forms.
 #[cfg(unix)]
 fn sqlite_file_path(url: &str) -> Option<std::path::PathBuf> {
-    // Only a SQLite URL names a local file — a Postgres / MySQL URL must
+    // Only a SQLite URL names a local file — a Postgres URL must
     // never be mistaken for a path to chmod.
     let after_scheme = url
         .strip_prefix("sqlite://")

@@ -35,11 +35,9 @@ async fn preflight(db: &impl ConnectionTrait, installation: &InstallationId) -> 
             "orphan receipt evidence"
         );
     }
-    if backend != DatabaseBackend::MySql {
-        ensure!(db.query_one(Statement::from_string(backend,
-            "SELECT 1 FROM tenancy_receipt_archive a LEFT JOIN tenancy_execution_receipts r ON a.installation_id=r.installation_id AND a.tenant_id=r.tenant_id AND a.execution_id=r.execution_id WHERE r.execution_id IS NULL LIMIT 1"
-        )).await?.is_none(), "orphan receipt archive");
-    }
+    ensure!(db.query_one(Statement::from_string(backend,
+        "SELECT 1 FROM tenancy_receipt_archive a LEFT JOIN tenancy_execution_receipts r ON a.installation_id=r.installation_id AND a.tenant_id=r.tenant_id AND a.execution_id=r.execution_id WHERE r.execution_id IS NULL LIMIT 1"
+    )).await?.is_none(), "orphan receipt archive");
     Ok(())
 }
 
@@ -74,16 +72,14 @@ fn key_page(
         .order_by(column("tenant_id"), Order::Asc)
         .order_by(column("execution_id"), Order::Asc)
         .limit(PAGE_ROWS);
-    if backend != DatabaseBackend::MySql {
-        query.expr_as(
-            Expr::cust(if backend == DatabaseBackend::Sqlite {
-                "storage_kind"
-            } else {
-                "CAST(storage_kind AS BIGINT)"
-            }),
-            Alias::new("storage_kind"),
-        );
-    }
+    query.expr_as(
+        Expr::cust(if backend == DatabaseBackend::Sqlite {
+            "storage_kind"
+        } else {
+            "CAST(storage_kind AS BIGINT)"
+        }),
+        Alias::new("storage_kind"),
+    );
     for name in ["tenant_id", "execution_id"] {
         let kind = if backend == DatabaseBackend::Sqlite {
             format!("typeof({name})='text' AND ")
@@ -146,9 +142,7 @@ async fn scan_locations(
             let candidate = lookup_terminal(db, installation, &tenant, &id)
                 .await?
                 .context("receipt inventory row disappeared")?;
-            let archived = if backend != DatabaseBackend::MySql
-                && row.try_get::<i64>("", "storage_kind")? == 1
-            {
+            let archived = if row.try_get::<i64>("", "storage_kind")? == 1 {
                 let mut query = Query::select();
                 query
                     .from(Alias::new("tenancy_receipt_archive"))
@@ -228,9 +222,7 @@ pub(super) async fn load(
         Ok(())
     })
     .await?;
-    if db.get_database_backend() != DatabaseBackend::MySql
-        && crate::db::migration::provider_technical::available(db).await?
-    {
+    if crate::db::migration::provider_technical::available(db).await? {
         inventory.technical_bytes =
             super::super::provider_technical::storage::retained_bytes(db).await?;
     }

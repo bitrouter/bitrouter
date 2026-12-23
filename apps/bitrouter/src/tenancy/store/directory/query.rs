@@ -162,10 +162,6 @@ pub(in crate::tenancy::store) fn select(
     let mut valid: SimpleExpr = Expr::val(true).into();
     for (name, nullable) in table.columns() {
         let column = Expr::col(Alias::new(*name));
-        // Measure bytes before transfer to the driver, including embedded NUL.
-        // https://sqlite.org/lang_corefunc.html#length
-        // https://www.postgresql.org/docs/current/functions-string.html
-        // https://dev.mysql.com/doc/refman/8.4/en/string-functions.html#function_octet-length
         let length = if backend == DatabaseBackend::Sqlite {
             Func::cust(Alias::new("length")).arg(column.clone().cast_as(Alias::new("BLOB")))
         } else {

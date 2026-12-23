@@ -13,7 +13,9 @@ pub(crate) async fn available(db: &impl ConnectionTrait) -> Result<bool, DbErr> 
             "SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = current_schema() AND c.relname = 'sandbox_containers' AND c.relkind = 'r'"
         }
         DatabaseBackend::MySql => {
-            "SELECT 1 FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'sandbox_containers' AND TABLE_TYPE = 'BASE TABLE'"
+            return Err(DbErr::Custom(
+                "sandbox containers need SQLite or PostgreSQL".into(),
+            ));
         }
     };
     Ok(db
@@ -23,9 +25,6 @@ pub(crate) async fn available(db: &impl ConnectionTrait) -> Result<bool, DbErr> 
 }
 
 /// Create the table and its index from the current schema definition.
-///
-/// On MySQL this is one atomic CREATE TABLE that commits implicitly, so call
-/// it there only outside the migration transaction.
 pub(crate) async fn install(db: &impl ConnectionTrait) -> Result<(), DbErr> {
     if available(db).await? {
         return Ok(());
@@ -38,35 +37,7 @@ pub(crate) async fn install(db: &impl ConnectionTrait) -> Result<(), DbErr> {
     Ok(())
 }
 
-/// Create the table inside the migration transaction. MySQL DDL would commit
-/// that transaction, so there the table must already be staged, and it is
-/// adopted only while it is still empty.
-pub(super) async fn install_in(tx: &DatabaseTransaction) -> Result<(), DbErr> {
-    let backend = tx.get_database_backend();
-    if backend != DatabaseBackend::MySql {
-        return install(tx).await;
-    }
-    if !available(tx).await? {
-        return Err(DbErr::Custom(
-            "sandbox container table was not staged".into(),
-        ));
-    }
-    if tx
-        .query_one(Statement::from_string(
-            backend,
-            "SELECT 1 FROM sandbox_containers LIMIT 1",
-        ))
-        .await?
-        .is_some()
-    {
-        return Err(DbErr::Custom(
-            "staged sandbox container table is not empty".into(),
-        ));
-    }
-    Ok(())
-}
-
-/// Move a store from the reasoning provenance format to the current one.
+/// Move a store from the execution output format to the current one.
 pub(super) async fn upgrade(tx: &DatabaseTransaction) -> Result<(), DbErr> {
     use crate::db::store_format;
     use sea_orm::sea_query::{Alias, Expr, Query};
@@ -75,7 +46,7 @@ pub(super) async fn upgrade(tx: &DatabaseTransaction) -> Result<(), DbErr> {
     let old = store_format::pre_sandbox_marker(backend).ok_or_else(|| {
         DbErr::Custom("no sandbox container migration for database backend".into())
     })?;
-    install_in(tx).await?;
+    install(tx).await?;
     let update = Query::update()
         .table(Alias::new("seaql_migrations"))
         .value(Alias::new("version"), store_format::marker(backend))

@@ -13,29 +13,6 @@ impl MigrationName for Migration {
 }
 
 pub(super) async fn open(connection: SchemaManagerConnection<'_>) -> Result<(), DbErr> {
-    // MySQL DDL commits implicitly. Stage only the exactly validated new tables
-    // before starting the data/marker transaction. A crash leaves the old
-    // marker and recognized empty tables, so the same upgrade can retry.
-    if connection.get_database_backend() == DatabaseBackend::MySql {
-        let state = store_format::inspect(&connection)
-            .await
-            .map_err(|error| DbErr::Custom(error.to_string()))?;
-        if state == State::Legacy {
-            crate::db::current_schema::validate_legacy(&connection).await?;
-            let manager = match &connection {
-                SchemaManagerConnection::Connection(db) => SchemaManager::new(*db),
-                SchemaManagerConnection::Transaction(tx) => SchemaManager::new(*tx),
-            };
-            super::capacity::ensure_table(&manager)
-                .await
-                .map_err(|error| DbErr::Custom(error.to_string()))?;
-            super::sandbox_containers::install(&connection).await?;
-        }
-        if state == State::PreSandbox {
-            crate::db::current_schema::validate_pre_sandbox(&connection).await?;
-            super::sandbox_containers::install(&connection).await?;
-        }
-    }
     let tx = connection.begin().await?;
     let result = async {
         if tx.get_database_backend() == DatabaseBackend::Postgres {
@@ -56,7 +33,7 @@ pub(super) async fn open(connection: SchemaManagerConnection<'_>) -> Result<(), 
             super::named_executions::install(&tx).await?;
             super::reasoning_provenance::install(&tx).await?;
             super::execution_outputs::install(&tx).await?;
-            super::sandbox_containers::install_in(&tx).await?;
+            super::sandbox_containers::install(&tx).await?;
             super::capacity::upgrade(&tx)
                 .await
                 .map_err(|error| DbErr::Custom(format!("capacity upgrade: {error:#}")))?;
@@ -68,7 +45,7 @@ pub(super) async fn open(connection: SchemaManagerConnection<'_>) -> Result<(), 
             }
             super::reasoning_provenance::install(&tx).await?;
             super::execution_outputs::install(&tx).await?;
-            super::sandbox_containers::install_in(&tx).await?;
+            super::sandbox_containers::install(&tx).await?;
             super::named_executions::upgrade(&tx).await?;
             return validate(&tx).await;
         }
@@ -76,7 +53,7 @@ pub(super) async fn open(connection: SchemaManagerConnection<'_>) -> Result<(), 
             if tx.get_database_backend() != DatabaseBackend::Sqlite {
                 crate::db::current_schema::validate_pre_output(&tx).await?;
             }
-            super::sandbox_containers::install_in(&tx).await?;
+            super::sandbox_containers::install(&tx).await?;
             super::execution_outputs::upgrade(&tx).await?;
             return validate(&tx).await;
         }
@@ -85,7 +62,7 @@ pub(super) async fn open(connection: SchemaManagerConnection<'_>) -> Result<(), 
                 crate::db::current_schema::validate_pre_provenance(&tx).await?;
             }
             super::execution_outputs::install(&tx).await?;
-            super::sandbox_containers::install_in(&tx).await?;
+            super::sandbox_containers::install(&tx).await?;
             super::reasoning_provenance::upgrade(&tx).await?;
             return validate(&tx).await;
         }
@@ -117,9 +94,6 @@ pub(super) async fn open(connection: SchemaManagerConnection<'_>) -> Result<(), 
         .await
         .map_err(|error| DbErr::Custom(error.to_string()))?;
         crate::db::current_schema::validate(&tx).await?;
-        // Install and publish the only ledger row after the complete schema
-        // validates. SQLite/PostgreSQL commit the schema and marker together.
-        // MySQL's implicit DDL commits cannot publish a half-built baseline.
         tx.execute(Statement::from_sql_and_values(
             tx.get_database_backend(),
             match tx.get_database_backend() {
@@ -188,7 +162,7 @@ pub(super) async fn validate(db: &impl ConnectionTrait) -> Result<(), DbErr> {
     }
 }
 
-#[cfg(all(test, any(feature = "db-postgres", feature = "db-mysql")))]
+#[cfg(all(test, feature = "db-postgres"))]
 mod server_tests;
 
 #[cfg(all(test, feature = "db-postgres"))]

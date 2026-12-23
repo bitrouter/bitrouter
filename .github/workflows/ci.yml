@@ -156,13 +156,13 @@ jobs:
       matrix:
         include:
         - profile: full
-          production-features: '["mcp", "server-tools", "eval-publication,mcp,server-tools,otel-http,db-postgres,db-mysql,http2"]'
+          production-features: '["mcp", "server-tools", "eval-publication,mcp,server-tools,otel-http,db-postgres,http2"]'
         - profile: minimal
           production-features: '["", "http2", "eval-publication,otel-http"]'
         - profile: default
-          production-features: '["eval-publication", "mcp,server-tools,otel-http,db-postgres,db-mysql"]'
+          production-features: '["eval-publication", "mcp,server-tools,otel-http,db-postgres"]'
         - profile: databases
-          production-features: '["db-postgres", "db-postgres,http2", "db-mysql"]'
+          production-features: '["db-postgres", "db-postgres,http2"]'
         - profile: grpc
           production-features: '["otel-http", "otel-grpc", "otel-http,otel-grpc"]'
     env:
@@ -362,16 +362,6 @@ jobs:
           POSTGRES_DB: bitrouter_test
         ports: ['5432:5432']
         options: --health-cmd "pg_isready -U fixture -d bitrouter_test" --health-interval 5s --health-timeout 5s --health-retries 30
-      mysql:
-        image: mysql:8.4
-        env:
-          MYSQL_ROOT_PASSWORD: fixture-password
-          MYSQL_USER: fixture
-          MYSQL_PASSWORD: fixture-password
-          MYSQL_DATABASE: bitrouter_test
-        ports: ['3306:3306']
-        options: --health-cmd "mysql --host=127.0.0.1 --user=fixture --password=fixture-password --database=bitrouter_test --execute='SELECT 1'"
-          --health-interval 5s --health-timeout 5s --health-retries 30
     steps:
     - uses: actions/checkout@v6
     - uses: oven-sh/setup-bun@v2
@@ -415,11 +405,6 @@ jobs:
     - name: Verify gateway behavior against PostgreSQL
       if: "!cancelled() && steps.archives.outcome == 'success'"
       run: bun .github/scripts/ci/nextest.ts postgres
-    - name: Verify gateway behavior against MySQL
-      if: "!cancelled() && steps.archives.outcome == 'success'"
-      env:
-        MYSQL_CONTAINER: ${{ job.services.mysql.id }}
-      run: bun .github/scripts/ci/nextest.ts mysql
     - uses: actions/upload-artifact@v4
       if: always()
       with:
