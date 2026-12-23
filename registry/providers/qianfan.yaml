@@ -386,13 +386,13 @@
     },
     {
       "availability": {
-        "checked_at": "2026-12-10T15:18:49.421391927Z",
+        "checked_at": "2026-12-11T11:29:15.722954071Z",
         "scope": "public",
         "source_url": "https://api.baiduqianfan.ai/v1/models"
       },
       "description": "GLM-5.4 is Z.ai's flagship multimodal model built on the Loop Transformer architecture. This endpoint accepts text, images, and video and returns text, with a 1M-token context window and up to 128K output tokens.",
       "interfaces": [],
-      "name": "GLM-5.4-Intl",
+      "name": "Baidu Qianfan: GLM-5.4",
       "provider_model_id": "glm-5.4-intl",
       "status": "active",
       "sync": {

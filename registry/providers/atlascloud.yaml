@@ -1351,6 +1351,26 @@
     },
     {
       "availability": {
+        "checked_at": "2026-12-15T15:59:18.438467455Z",
+        "scope": "public",
+        "source_url": "https://api.atlascloud.ai/api/v1/models?type=Text"
+      },
+      "description": "High-speed DeepSeek model for efficient reasoning, agile coding, and cost-effective AI workloads.",
+      "interfaces": [],
+      "name": "DeepSeek V4.1 Flash 1214",
+      "provider_model_id": "deepseek-ai/deepseek-v4.1-flash-1214",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/description": "catalog",
+          "/name": "catalog",
+          "/status": "catalog"
+        },
+        "owner": "catalog"
+      }
+    },
+    {
+      "availability": {
         "checked_at": "2026-12-02T11:35:07.297682133Z",
         "scope": "public",
         "source_url": "https://api.atlascloud.ai/api/v1/models?type=Text"

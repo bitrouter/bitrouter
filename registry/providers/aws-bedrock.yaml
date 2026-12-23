@@ -1644,6 +1644,26 @@
     },
     {
       "availability": {
+        "checked_at": "2026-12-23T02:03:59.098457634Z",
+        "scope": "public",
+        "source_url": "https://models.dev/api.json?type=all"
+      },
+      "description": "Claude model for long-running agentic coding and knowledge work",
+      "interfaces": [],
+      "name": "Claude Opus 5.6 (Global)",
+      "provider_model_id": "global.anthropic.claude-opus-5-6",
+      "status": "staging",
+      "sync": {
+        "field_owners": {
+          "/description": "directory",
+          "/name": "directory",
+          "/status": "directory"
+        },
+        "owner": "directory"
+      }
+    },
+    {
+      "availability": {
         "checked_at": "2026-11-14T05:57:08.547365445Z",
         "scope": "public",
         "source_url": "https://models.dev/api.json?type=all"
@@ -1692,6 +1712,26 @@
       "interfaces": [],
       "name": "Claude Sonnet 5.5 (Global)",
       "provider_model_id": "global.anthropic.claude-sonnet-5-5",
+      "status": "staging",
+      "sync": {
+        "field_owners": {
+          "/description": "directory",
+          "/name": "directory",
+          "/status": "directory"
+        },
+        "owner": "directory"
+      }
+    },
+    {
+      "availability": {
+        "checked_at": "2026-12-23T02:03:59.098457634Z",
+        "scope": "public",
+        "source_url": "https://models.dev/api.json?type=all"
+      },
+      "description": "Fast Claude model for well-scoped coding, agent, and enterprise workloads",
+      "interfaces": [],
+      "name": "Claude Sonnet 5.6 (Global)",
+      "provider_model_id": "global.anthropic.claude-sonnet-5-6",
       "status": "staging",
       "sync": {
         "field_owners": {
@@ -1944,6 +1984,26 @@
     },
     {
       "availability": {
+        "checked_at": "2026-12-13T09:31:17.037312947Z",
+        "scope": "public",
+        "source_url": "https://models.dev/api.json?type=all"
+      },
+      "description": "OpenAI's flagship reasoning model for complex coding, visual design, research and professional work, with native audio understanding.",
+      "interfaces": [],
+      "name": "GPT-6.3 Astra (Global)",
+      "provider_model_id": "global.openai.gpt-6.3-astra",
+      "status": "staging",
+      "sync": {
+        "field_owners": {
+          "/description": "directory",
+          "/name": "directory",
+          "/status": "directory"
+        },
+        "owner": "directory"
+      }
+    },
+    {
+      "availability": {
         "checked_at": "2026-11-14T05:57:08.547365445Z",
         "scope": "public",
         "source_url": "https://models.dev/api.json?type=all"
@@ -2104,6 +2164,26 @@
     },
     {
       "availability": {
+        "checked_at": "2026-12-18T01:20:09.320413782Z",
+        "scope": "public",
+        "source_url": "https://models.dev/api.json?type=all"
+      },
+      "description": "Fast Claude model for responsive assistance, classification, and lightweight agents",
+      "interfaces": [],
+      "name": "Claude Haiku 5.5 (India)",
+      "provider_model_id": "in.anthropic.claude-haiku-5-5",
+      "status": "staging",
+      "sync": {
+        "field_owners": {
+          "/description": "directory",
+          "/name": "directory",
+          "/status": "directory"
+        },
+        "owner": "directory"
+      }
+    },
+    {
+      "availability": {
         "checked_at": "2026-11-14T05:57:08.547365445Z",
         "scope": "public",
         "source_url": "https://models.dev/api.json?type=all"
@@ -2132,6 +2212,26 @@
       "interfaces": [],
       "name": "Claude Sonnet 5 (India)",
       "provider_model_id": "in.anthropic.claude-sonnet-5",
+      "status": "staging",
+      "sync": {
+        "field_owners": {
+          "/description": "directory",
+          "/name": "directory",
+          "/status": "directory"
+        },
+        "owner": "directory"
+      }
+    },
+    {
+      "availability": {
+        "checked_at": "2026-12-23T02:03:59.098457634Z",
+        "scope": "public",
+        "source_url": "https://models.dev/api.json?type=all"
+      },
+      "description": "Fast Claude model for well-scoped coding, agent, and enterprise workloads",
+      "interfaces": [],
+      "name": "Claude Sonnet 5.6 (India)",
+      "provider_model_id": "in.anthropic.claude-sonnet-5-6",
       "status": "staging",
       "sync": {
         "field_owners": {
@@ -3094,6 +3194,26 @@
       }
     },
     {
+      "availability": {
+        "checked_at": "2026-12-13T09:31:17.037312947Z",
+        "scope": "public",
+        "source_url": "https://models.dev/api.json?type=all"
+      },
+      "description": "OpenAI's flagship reasoning model for complex coding, visual design, research and professional work, with native audio understanding.",
+      "interfaces": [],
+      "name": "GPT-6.3 Astra",
+      "provider_model_id": "openai.gpt-6.3-astra",
+      "status": "staging",
+      "sync": {
+        "field_owners": {
+          "/description": "directory",
+          "/name": "directory",
+          "/status": "directory"
+        },
+        "owner": "directory"
+      }
+    },
+    {
       "canonical_id": "openai/gpt-oss-120b",
       "description": "Open GPT reasoning model for self-hosted agents and controllable deployments",
       "interfaces": [
@@ -3704,6 +3824,26 @@
     },
     {
       "availability": {
+        "checked_at": "2026-12-23T02:03:59.098457634Z",
+        "scope": "public",
+        "source_url": "https://models.dev/api.json?type=all"
+      },
+      "description": "Claude model for long-running agentic coding and knowledge work",
+      "interfaces": [],
+      "name": "Claude Opus 5.6 (US)",
+      "provider_model_id": "us.anthropic.claude-opus-5-6",
+      "status": "staging",
+      "sync": {
+        "field_owners": {
+          "/description": "directory",
+          "/name": "directory",
+          "/status": "directory"
+        },
+        "owner": "directory"
+      }
+    },
+    {
+      "availability": {
         "checked_at": "2026-11-14T05:57:08.547365445Z",
         "scope": "public",
         "source_url": "https://models.dev/api.json?type=all"
@@ -3752,6 +3892,26 @@
       "interfaces": [],
       "name": "Claude Sonnet 5.5 (US)",
       "provider_model_id": "us.anthropic.claude-sonnet-5-5",
+      "status": "staging",
+      "sync": {
+        "field_owners": {
+          "/description": "directory",
+          "/name": "directory",
+          "/status": "directory"
+        },
+        "owner": "directory"
+      }
+    },
+    {
+      "availability": {
+        "checked_at": "2026-12-23T02:03:59.098457634Z",
+        "scope": "public",
+        "source_url": "https://models.dev/api.json?type=all"
+      },
+      "description": "Fast Claude model for well-scoped coding, agent, and enterprise workloads",
+      "interfaces": [],
+      "name": "Claude Sonnet 5.6 (US)",
+      "provider_model_id": "us.anthropic.claude-sonnet-5-6",
       "status": "staging",
       "sync": {
         "field_owners": {
@@ -4064,6 +4224,26 @@
     },
     {
       "availability": {
+        "checked_at": "2026-12-13T09:31:17.037312947Z",
+        "scope": "public",
+        "source_url": "https://models.dev/api.json?type=all"
+      },
+      "description": "OpenAI's flagship reasoning model for complex coding, visual design, research and professional work, with native audio understanding.",
+      "interfaces": [],
+      "name": "GPT-6.3 Astra (US)",
+      "provider_model_id": "us.openai.gpt-6.3-astra",
+      "status": "staging",
+      "sync": {
+        "field_owners": {
+          "/description": "directory",
+          "/name": "directory",
+          "/status": "directory"
+        },
+        "owner": "directory"
+      }
+    },
+    {
+      "availability": {
         "checked_at": "2026-11-14T05:57:08.547365445Z",
         "scope": "public",
         "source_url": "https://models.dev/api.json?type=all"
@@ -4164,7 +4344,7 @@
     },
     {
       "canonical_id": "x-ai/grok-4.3",
-      "description": "xAI's default Grok for chat, coding, agentic tools, and lower hallucination risk",
+      "description": "xAI's Grok for chat, coding, agentic tools, and lower hallucination risk",
       "interfaces": [
         {
           "operation": "generation",

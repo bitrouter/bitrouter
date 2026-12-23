@@ -435,6 +435,26 @@
       }
     },
     {
+      "availability": {
+        "checked_at": "2026-12-22T03:12:13.142731591Z",
+        "scope": "public",
+        "source_url": "https://opencode.ai/zen/v1/models"
+      },
+      "description": "Claude model for long-running agentic coding and knowledge work",
+      "interfaces": [],
+      "name": "Claude Opus 5.6",
+      "provider_model_id": "claude-opus-5-6",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/description": "catalog",
+          "/name": "catalog",
+          "/status": "catalog"
+        },
+        "owner": "catalog"
+      }
+    },
+    {
       "canonical_id": "anthropic/claude-sonnet-4.5",
       "description": "Balanced Claude model for coding, analysis, agent workflows, and cost control",
       "interfaces": [
@@ -560,6 +580,26 @@
     },
     {
       "availability": {
+        "checked_at": "2026-12-22T03:12:13.142731591Z",
+        "scope": "public",
+        "source_url": "https://opencode.ai/zen/v1/models"
+      },
+      "description": "Fast Claude model for well-scoped coding, agent, and enterprise workloads",
+      "interfaces": [],
+      "name": "Claude Sonnet 5.6",
+      "provider_model_id": "claude-sonnet-5-6",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/description": "catalog",
+          "/name": "catalog",
+          "/status": "catalog"
+        },
+        "owner": "catalog"
+      }
+    },
+    {
+      "availability": {
         "checked_at": "2026-11-21T03:04:41.582335836Z",
         "scope": "public",
         "source_url": "https://opencode.ai/zen/v1/models"
@@ -640,7 +680,7 @@
     },
     {
       "canonical_id": "deepseek/deepseek-v4.1-flash",
-      "description": "October 17 update of DeepSeek V4.1 Flash with improved reasoning, coding, agentic tasks, and visual understanding",
+      "description": "December 14 update of DeepSeek V4.1 Flash with improved long-horizon agentic tasks, computer use, and project building",
       "interfaces": [
         {
           "operation": "generation",
@@ -658,7 +698,7 @@
           "protocol": "chat_completions"
         }
       ],
-      "name": "DeepSeek V4.1 Flash 1017",
+      "name": "DeepSeek V4.1 Flash 1214",
       "provider_model_id": "deepseek-v4.1-flash",
       "status": "active",
       "sync": {
@@ -670,13 +710,33 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-14T05:57:18.809347795Z",
+        "checked_at": "2026-12-15T15:59:31.221285236Z",
         "scope": "public",
         "source_url": "https://opencode.ai/zen/v1/models"
       },
-      "description": "October 17 update of DeepSeek V4.1 Flash with improved reasoning, coding, agentic tasks, and visual understanding",
+      "description": "December 14 update of DeepSeek V4.1 Flash with improved long-horizon agentic tasks, computer use, and project building",
       "interfaces": [],
-      "name": "DeepSeek V4.1 Flash Free",
+      "name": "DeepSeek V4.1 Flash 1214 Fast",
+      "provider_model_id": "deepseek-v4.1-flash-fast",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/description": "catalog",
+          "/name": "catalog",
+          "/status": "catalog"
+        },
+        "owner": "catalog"
+      }
+    },
+    {
+      "availability": {
+        "checked_at": "2026-12-15T15:59:31.221285236Z",
+        "scope": "public",
+        "source_url": "https://opencode.ai/zen/v1/models"
+      },
+      "description": "December 14 update of DeepSeek V4.1 Flash with improved long-horizon agentic tasks, computer use, and project building",
+      "interfaces": [],
+      "name": "DeepSeek V4.1 Flash 1214 Free",
       "provider_model_id": "deepseek-v4.1-flash-free",
       "status": "active",
       "sync": {
@@ -690,13 +750,13 @@
     },
     {
       "availability": {
-        "checked_at": "2026-12-08T07:30:47.834365813Z",
+        "checked_at": "2026-12-15T15:59:31.221285236Z",
         "scope": "public",
         "source_url": "https://opencode.ai/zen/v1/models"
       },
-      "description": "October 17 update of DeepSeek V4.1 Flash with improved reasoning, coding, agentic tasks, and visual understanding",
+      "description": "December 14 update of DeepSeek V4.1 Flash with improved long-horizon agentic tasks, computer use, and project building",
       "interfaces": [],
-      "name": "DeepSeek V4.1 Flash Ultra Fast",
+      "name": "DeepSeek V4.1 Flash 1214 Ultra Fast",
       "provider_model_id": "deepseek-v4.1-flash-ultra-fast",
       "status": "active",
       "sync": {
@@ -869,6 +929,46 @@
       }
     },
     {
+      "availability": {
+        "checked_at": "2026-12-14T09:56:28.957199677Z",
+        "scope": "public",
+        "source_url": "https://opencode.ai/zen/v1/models"
+      },
+      "description": "Fast, cost-efficient text-to-speech model for high-volume narration and voice agent pipelines",
+      "interfaces": [],
+      "name": "Gemini 3.8 Flash Lite TTS",
+      "provider_model_id": "gemini-3.8-flash-lite-tts",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/description": "catalog",
+          "/name": "catalog",
+          "/status": "catalog"
+        },
+        "owner": "catalog"
+      }
+    },
+    {
+      "availability": {
+        "checked_at": "2026-12-14T09:56:28.957199677Z",
+        "scope": "public",
+        "source_url": "https://opencode.ai/zen/v1/models"
+      },
+      "description": "Flagship text-to-speech model for expressive, studio-grade voices and long-form multi-speaker audio",
+      "interfaces": [],
+      "name": "Gemini 3.8 Flash TTS",
+      "provider_model_id": "gemini-3.8-flash-tts",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/description": "catalog",
+          "/name": "catalog",
+          "/status": "catalog"
+        },
+        "owner": "catalog"
+      }
+    },
+    {
       "canonical_id": "google/gemini-4-argon",
       "description": "Google's flagship reasoning model for complex software engineering, deep math and science, and long-horizon autonomous agents",
       "interfaces": [
@@ -997,6 +1097,26 @@
     },
     {
       "availability": {
+        "checked_at": "2026-12-17T02:08:58.031935595Z",
+        "scope": "public",
+        "source_url": "https://opencode.ai/zen/v1/models"
+      },
+      "description": "Google's multimodal decision model that returns calibrated probabilities for up to 1,000 yes/no, choice and score questions over shared text, images, audio, video and PDFs",
+      "interfaces": [],
+      "name": "Gemini Decision 2",
+      "provider_model_id": "gemini-decision-2",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/description": "catalog",
+          "/name": "catalog",
+          "/status": "catalog"
+        },
+        "owner": "catalog"
+      }
+    },
+    {
+      "availability": {
         "checked_at": "2026-11-21T03:04:41.582335836Z",
         "scope": "public",
         "source_url": "https://opencode.ai/zen/v1/models"
@@ -1025,6 +1145,26 @@
       "interfaces": [],
       "name": "Gemini Embedding 2",
       "provider_model_id": "gemini-embedding-2",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/description": "catalog",
+          "/name": "catalog",
+          "/status": "catalog"
+        },
+        "owner": "catalog"
+      }
+    },
+    {
+      "availability": {
+        "checked_at": "2026-12-19T01:07:55.951397647Z",
+        "scope": "public",
+        "source_url": "https://opencode.ai/zen/v1/models"
+      },
+      "description": "Google's fast, efficient Gemini model for high-volume workloads, parallel subagents and everyday coding, with five thinking levels and a 1M-token context window",
+      "interfaces": [],
+      "name": "Gemini Helium",
+      "provider_model_id": "gemini-helium",
       "status": "active",
       "sync": {
         "field_owners": {
@@ -1085,6 +1225,26 @@
       "interfaces": [],
       "name": "Gemini Omni 1.2 Flash",
       "provider_model_id": "gemini-omni-1.2-flash",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/description": "catalog",
+          "/name": "catalog",
+          "/status": "catalog"
+        },
+        "owner": "catalog"
+      }
+    },
+    {
+      "availability": {
+        "checked_at": "2026-12-14T09:56:28.957199677Z",
+        "scope": "public",
+        "source_url": "https://opencode.ai/zen/v1/models"
+      },
+      "description": "Speech-to-text model for recordings up to 8 hours with word-level timestamps, speaker diarization, custom vocabulary, and Smart transcription",
+      "interfaces": [],
+      "name": "Gemini Transcribe 1",
+      "provider_model_id": "gemini-transcribe-1",
       "status": "active",
       "sync": {
         "field_owners": {
@@ -1193,6 +1353,26 @@
           "/description": "catalog",
           "/name": "catalog"
         }
+      }
+    },
+    {
+      "availability": {
+        "checked_at": "2026-12-20T00:38:43.034582295Z",
+        "scope": "public",
+        "source_url": "https://opencode.ai/zen/v1/models"
+      },
+      "description": "Flagship GLM model for long-horizon coding, agents, and complex project delivery",
+      "interfaces": [],
+      "name": "GLM-5.3 Fast",
+      "provider_model_id": "glm-5.3-fast",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/description": "catalog",
+          "/name": "catalog",
+          "/status": "catalog"
+        },
+        "owner": "catalog"
       }
     },
     {
@@ -1864,6 +2044,26 @@
     },
     {
       "availability": {
+        "checked_at": "2026-12-12T11:47:37.271323545Z",
+        "scope": "public",
+        "source_url": "https://opencode.ai/zen/v1/models"
+      },
+      "description": "OpenAI's flagship reasoning model for complex coding, visual design, research and professional work, with native audio understanding.",
+      "interfaces": [],
+      "name": "GPT-6.3 Astra",
+      "provider_model_id": "gpt-6.3-astra",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/description": "catalog",
+          "/name": "catalog",
+          "/status": "catalog"
+        },
+        "owner": "catalog"
+      }
+    },
+    {
+      "availability": {
         "checked_at": "2026-11-20T02:56:13.070242426Z",
         "scope": "public",
         "source_url": "https://opencode.ai/zen/v1/models"
@@ -2143,6 +2343,46 @@
     },
     {
       "availability": {
+        "checked_at": "2026-12-12T11:47:37.271323545Z",
+        "scope": "public",
+        "source_url": "https://opencode.ai/zen/v1/models"
+      },
+      "description": "Convert text into spoken audio with a single API call. The API supports a rich set of expressive voices, inline speech tags for fine-grained delivery control, and output formats from high-fidelity MP3 to telephony-optimized μ-law.",
+      "interfaces": [],
+      "name": "Grok Voice TTS 1.0",
+      "provider_model_id": "grok-voice-tts-1.0",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/description": "catalog",
+          "/name": "catalog",
+          "/status": "catalog"
+        },
+        "owner": "catalog"
+      }
+    },
+    {
+      "availability": {
+        "checked_at": "2026-12-21T01:03:07.330017910Z",
+        "scope": "public",
+        "source_url": "https://opencode.ai/zen/v1/models"
+      },
+      "description": "A next-generation multimodal productivity model with significantly enhanced Agent and complex task execution capabilities.",
+      "interfaces": [],
+      "name": "Hy4",
+      "provider_model_id": "hy4",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/description": "catalog",
+          "/name": "catalog",
+          "/status": "catalog"
+        },
+        "owner": "catalog"
+      }
+    },
+    {
+      "availability": {
         "checked_at": "2026-11-17T04:24:32.884281298Z",
         "scope": "public",
         "source_url": "https://opencode.ai/zen/v1/models"
@@ -2251,6 +2491,26 @@
       "interfaces": [],
       "name": "Jev 1.14",
       "provider_model_id": "jev-1.14",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/description": "catalog",
+          "/name": "catalog",
+          "/status": "catalog"
+        },
+        "owner": "catalog"
+      }
+    },
+    {
+      "availability": {
+        "checked_at": "2026-12-19T01:07:55.951397647Z",
+        "scope": "public",
+        "source_url": "https://opencode.ai/zen/v1/models"
+      },
+      "description": "System One model for fast, typed probabilistic decisions over text or structured state",
+      "interfaces": [],
+      "name": "Jev 1.16",
+      "provider_model_id": "jev-1.16",
       "status": "active",
       "sync": {
         "field_owners": {
@@ -2383,6 +2643,46 @@
     },
     {
       "availability": {
+        "checked_at": "2026-12-20T00:38:43.034582295Z",
+        "scope": "public",
+        "source_url": "https://opencode.ai/zen/v1/models"
+      },
+      "description": "Multimodal Kimi model with a 1M-token context window and always-on reasoning, for coding, 3D creation and financial research",
+      "interfaces": [],
+      "name": "Kimi K3.1 Pro Fast",
+      "provider_model_id": "kimi-k3.1-pro-fast",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/description": "catalog",
+          "/name": "catalog",
+          "/status": "catalog"
+        },
+        "owner": "catalog"
+      }
+    },
+    {
+      "availability": {
+        "checked_at": "2026-12-14T09:56:28.957199677Z",
+        "scope": "public",
+        "source_url": "https://opencode.ai/zen/v1/models"
+      },
+      "description": "Lightweight open text-to-speech model",
+      "interfaces": [],
+      "name": "Kokoro 82M",
+      "provider_model_id": "kokoro-82m",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/description": "catalog",
+          "/name": "catalog",
+          "/status": "catalog"
+        },
+        "owner": "catalog"
+      }
+    },
+    {
+      "availability": {
         "checked_at": "2026-11-14T05:57:18.809347795Z",
         "scope": "public",
         "source_url": "https://opencode.ai/zen/v1/models"
@@ -2411,6 +2711,86 @@
       "interfaces": [],
       "name": "MiMo-V2.6-Flash Free",
       "provider_model_id": "mimo-v2.6-flash-free",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/description": "catalog",
+          "/name": "catalog",
+          "/status": "catalog"
+        },
+        "owner": "catalog"
+      }
+    },
+    {
+      "availability": {
+        "checked_at": "2026-12-21T01:03:07.330017910Z",
+        "scope": "public",
+        "source_url": "https://opencode.ai/zen/v1/models"
+      },
+      "description": "MiniMax H3 video tier that balances quality and speed, with multimodal references and synchronized audio",
+      "interfaces": [],
+      "name": "MiniMax H3 Highspeed",
+      "provider_model_id": "minimax-h3-highspeed",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/description": "catalog",
+          "/name": "catalog",
+          "/status": "catalog"
+        },
+        "owner": "catalog"
+      }
+    },
+    {
+      "availability": {
+        "checked_at": "2026-12-21T01:03:07.330017910Z",
+        "scope": "public",
+        "source_url": "https://opencode.ai/zen/v1/models"
+      },
+      "description": "MiniMax text-to-image and image-editing model",
+      "interfaces": [],
+      "name": "MiniMax H3 Image",
+      "provider_model_id": "minimax-h3-image",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/description": "catalog",
+          "/name": "catalog",
+          "/status": "catalog"
+        },
+        "owner": "catalog"
+      }
+    },
+    {
+      "availability": {
+        "checked_at": "2026-12-21T01:03:07.330017910Z",
+        "scope": "public",
+        "source_url": "https://opencode.ai/zen/v1/models"
+      },
+      "description": "Lower-cost MiniMax H3 video tier for creative exploration and batch generation, with multimodal references",
+      "interfaces": [],
+      "name": "MiniMax H3 Lite",
+      "provider_model_id": "minimax-h3-lite",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/description": "catalog",
+          "/name": "catalog",
+          "/status": "catalog"
+        },
+        "owner": "catalog"
+      }
+    },
+    {
+      "availability": {
+        "checked_at": "2026-12-21T01:03:07.330017910Z",
+        "scope": "public",
+        "source_url": "https://opencode.ai/zen/v1/models"
+      },
+      "description": "MiniMax general-purpose video model with multimodal references and synchronized stereo audio. Open H3-Base checkpoints; Context-IR and 2K regeneration are not included in the initial weights release.",
+      "interfaces": [],
+      "name": "MiniMax H3",
+      "provider_model_id": "minimax-h3-video",
       "status": "active",
       "sync": {
         "field_owners": {
@@ -2503,6 +2883,26 @@
     },
     {
       "availability": {
+        "checked_at": "2026-12-21T01:03:07.330017910Z",
+        "scope": "public",
+        "source_url": "https://opencode.ai/zen/v1/models"
+      },
+      "description": "Frontier multimodal coding model with 1M context window and tunable thinking depth",
+      "interfaces": [],
+      "name": "MiniMax M3.1 Flash",
+      "provider_model_id": "minimax-m3.1-flash",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/description": "catalog",
+          "/name": "catalog",
+          "/status": "catalog"
+        },
+        "owner": "catalog"
+      }
+    },
+    {
+      "availability": {
         "checked_at": "2026-11-14T05:57:18.809347795Z",
         "scope": "public",
         "source_url": "https://opencode.ai/zen/v1/models"
@@ -2583,6 +2983,26 @@
     },
     {
       "availability": {
+        "checked_at": "2026-12-19T01:07:55.951397647Z",
+        "scope": "public",
+        "source_url": "https://opencode.ai/zen/v1/models"
+      },
+      "description": "Muse Ember 1.1 is Meta's efficient reasoning model for high-volume agent work: tool calls, coding subtasks, routing, extraction, and document and image understanding. It improves agentic task completion over Muse Ember 1.0.",
+      "interfaces": [],
+      "name": "Muse Ember 1.1",
+      "provider_model_id": "muse-ember-1.1",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/description": "catalog",
+          "/name": "catalog",
+          "/status": "catalog"
+        },
+        "owner": "catalog"
+      }
+    },
+    {
+      "availability": {
         "checked_at": "2026-12-09T06:33:48.584631111Z",
         "scope": "public",
         "source_url": "https://opencode.ai/zen/v1/models"
@@ -2591,6 +3011,26 @@
       "interfaces": [],
       "name": "Muse Ember 1.1 Free",
       "provider_model_id": "muse-ember-1.1-free",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/description": "catalog",
+          "/name": "catalog",
+          "/status": "catalog"
+        },
+        "owner": "catalog"
+      }
+    },
+    {
+      "availability": {
+        "checked_at": "2026-12-18T01:20:17.035360086Z",
+        "scope": "public",
+        "source_url": "https://opencode.ai/zen/v1/models"
+      },
+      "description": "Image generation and editing model with clean lettering that combines up to 10 input images",
+      "interfaces": [],
+      "name": "Muse Image 2",
+      "provider_model_id": "muse-image-2.0",
       "status": "active",
       "sync": {
         "field_owners": {
@@ -2643,6 +3083,26 @@
     },
     {
       "availability": {
+        "checked_at": "2026-12-18T01:20:17.035360086Z",
+        "scope": "public",
+        "source_url": "https://opencode.ai/zen/v1/models"
+      },
+      "description": "Video model with synchronized audio from text, reference images, video and audio, with edits and continuations",
+      "interfaces": [],
+      "name": "Muse Video 2",
+      "provider_model_id": "muse-video-2.0",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/description": "catalog",
+          "/name": "catalog",
+          "/status": "catalog"
+        },
+        "owner": "catalog"
+      }
+    },
+    {
+      "availability": {
         "checked_at": "2026-11-14T05:57:18.809347795Z",
         "scope": "public",
         "source_url": "https://opencode.ai/zen/v1/models"
@@ -2671,6 +3131,26 @@
       "interfaces": [],
       "name": "Nemotron 3.5 Lightning Free",
       "provider_model_id": "nemotron-3.5-lightning-free",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/description": "catalog",
+          "/name": "catalog",
+          "/status": "catalog"
+        },
+        "owner": "catalog"
+      }
+    },
+    {
+      "availability": {
+        "checked_at": "2026-12-21T01:03:07.330017910Z",
+        "scope": "public",
+        "source_url": "https://opencode.ai/zen/v1/models"
+      },
+      "description": "NVIDIA vision-language reasoning model for text, image, and video understanding and agentic tool use",
+      "interfaces": [],
+      "name": "Nemotron 3.5 Super VL",
+      "provider_model_id": "nemotron-3.5-super-vl",
       "status": "active",
       "sync": {
         "field_owners": {
@@ -2915,6 +3395,46 @@
     },
     {
       "availability": {
+        "checked_at": "2026-12-11T11:29:13.820315080Z",
+        "scope": "public",
+        "source_url": "https://opencode.ai/zen/v1/models"
+      },
+      "description": "Image generation and multi-turn editing model with native RGBA output and layer decomposition",
+      "interfaces": [],
+      "name": "Seedream 5.5",
+      "provider_model_id": "seedream-5.5",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/description": "catalog",
+          "/name": "catalog",
+          "/status": "catalog"
+        },
+        "owner": "catalog"
+      }
+    },
+    {
+      "availability": {
+        "checked_at": "2026-12-14T09:56:28.957199677Z",
+        "scope": "public",
+        "source_url": "https://opencode.ai/zen/v1/models"
+      },
+      "description": "Real-time text-to-speech model in 42 languages with volume, speed and emotion controls",
+      "interfaces": [],
+      "name": "Sonic 3",
+      "provider_model_id": "sonic-3",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/description": "catalog",
+          "/name": "catalog",
+          "/status": "catalog"
+        },
+        "owner": "catalog"
+      }
+    },
+    {
+      "availability": {
         "checked_at": "2026-12-05T03:30:25.151078574Z",
         "scope": "public",
         "source_url": "https://opencode.ai/zen/v1/models"
@@ -3015,6 +3535,66 @@
     },
     {
       "availability": {
+        "checked_at": "2026-12-14T09:56:28.957199677Z",
+        "scope": "public",
+        "source_url": "https://opencode.ai/zen/v1/models"
+      },
+      "description": "Speech-to-text model with transcription, diarization and timestamps at a low price point",
+      "interfaces": [],
+      "name": "Voxtral Mini Transcribe 3",
+      "provider_model_id": "voxtral-mini-transcribe-3",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/description": "catalog",
+          "/name": "catalog",
+          "/status": "catalog"
+        },
+        "owner": "catalog"
+      }
+    },
+    {
+      "availability": {
+        "checked_at": "2026-12-14T09:56:28.957199677Z",
+        "scope": "public",
+        "source_url": "https://opencode.ai/zen/v1/models"
+      },
+      "description": "Mistral's flagship speech-to-text model for transcription, diarization and timestamps",
+      "interfaces": [],
+      "name": "Voxtral Small Transcribe 3",
+      "provider_model_id": "voxtral-small-transcribe-3",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/description": "catalog",
+          "/name": "catalog",
+          "/status": "catalog"
+        },
+        "owner": "catalog"
+      }
+    },
+    {
+      "availability": {
+        "checked_at": "2026-12-14T09:56:28.957199677Z",
+        "scope": "public",
+        "source_url": "https://opencode.ai/zen/v1/models"
+      },
+      "description": "Multilingual text-to-speech model with zero-shot and professional voice cloning and streaming",
+      "interfaces": [],
+      "name": "Voxtral TTS 3",
+      "provider_model_id": "voxtral-tts-3",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/description": "catalog",
+          "/name": "catalog",
+          "/status": "catalog"
+        },
+        "owner": "catalog"
+      }
+    },
+    {
+      "availability": {
         "checked_at": "2026-11-21T03:04:41.582335836Z",
         "scope": "public",
         "source_url": "https://opencode.ai/zen/v1/models"
@@ -3043,6 +3623,46 @@
       "interfaces": [],
       "name": "voyage-code-4",
       "provider_model_id": "voyage-code-4",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/description": "catalog",
+          "/name": "catalog",
+          "/status": "catalog"
+        },
+        "owner": "catalog"
+      }
+    },
+    {
+      "availability": {
+        "checked_at": "2026-12-14T09:56:28.957199677Z",
+        "scope": "public",
+        "source_url": "https://opencode.ai/zen/v1/models"
+      },
+      "description": "Open Whisper checkpoint for robust multilingual transcription and captioning",
+      "interfaces": [],
+      "name": "Whisper 3 Large",
+      "provider_model_id": "whisper-large-v3",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/description": "catalog",
+          "/name": "catalog",
+          "/status": "catalog"
+        },
+        "owner": "catalog"
+      }
+    },
+    {
+      "availability": {
+        "checked_at": "2026-12-14T09:56:28.957199677Z",
+        "scope": "public",
+        "source_url": "https://opencode.ai/zen/v1/models"
+      },
+      "description": "Speech transcription model for accurate audio-to-text and captioning workflows",
+      "interfaces": [],
+      "name": "Whisper Large v3 Turbo",
+      "provider_model_id": "whisper-large-v3-turbo",
       "status": "active",
       "sync": {
         "field_owners": {
