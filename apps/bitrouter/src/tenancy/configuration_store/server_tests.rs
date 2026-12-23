@@ -3,7 +3,7 @@
 use super::*;
 
 #[tokio::test]
-#[ignore = "requires BITROUTER_TEST_DATABASE_URL for a dedicated PostgreSQL or MySQL test database"]
+#[ignore = "requires BITROUTER_TEST_DATABASE_URL for a dedicated PostgreSQL test database"]
 async fn server_configuration_store_behaviors() -> Result<()> {
     let database_url = std::env::var("BITROUTER_TEST_DATABASE_URL").context(
         "set BITROUTER_TEST_DATABASE_URL to a dedicated test database; no fallback is used",
@@ -17,8 +17,7 @@ async fn server_configuration_store_behaviors() -> Result<()> {
                 "enable the db-postgres feature"
             );
         }
-        "mysql" => ensure!(cfg!(feature = "db-mysql"), "enable the db-mysql feature"),
-        _ => anyhow::bail!("BITROUTER_TEST_DATABASE_URL must select PostgreSQL or MySQL"),
+        _ => anyhow::bail!("BITROUTER_TEST_DATABASE_URL must select PostgreSQL"),
     }
     ensure!(
         !parsed.path().trim_matches('/').is_empty(),
@@ -138,8 +137,6 @@ async fn exercise(db: &impl ConnectionTrait) -> Result<()> {
         .is_err()
     );
     set_active(db, owner, None, v1, 8.try_into()?).await?;
-    // An expected absence conflict must not abort PostgreSQL's transaction,
-    // nor pass as success through MySQL's FOUND_ROWS no-op upsert behavior.
     for (target, proposed) in [(v1, 8_u64), (v1, 9), (v2, 10)] {
         conflict(set_active(db, owner, None, target, proposed.try_into()?).await)?;
         let select = Query::select()

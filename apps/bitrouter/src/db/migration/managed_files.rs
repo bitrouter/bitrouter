@@ -1,10 +1,7 @@
 //! File resources share the gateway's atomic schema publication.
-use sea_orm::{ConnectionTrait, DatabaseBackend, DatabaseTransaction, DbErr};
+use sea_orm::{ConnectionTrait, DatabaseTransaction, DbErr};
 
 pub(crate) async fn install(db: &impl ConnectionTrait) -> Result<(), DbErr> {
-    if db.get_database_backend() == DatabaseBackend::MySql {
-        return Ok(());
-    }
     for statement in crate::db::current_schema::statements(db.get_database_backend())
         .map_err(|error| DbErr::Custom(error.to_string()))?
         .into_iter()

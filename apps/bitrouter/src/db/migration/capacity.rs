@@ -226,14 +226,9 @@ pub(crate) async fn ensure_table(manager: &sea_orm_migration::SchemaManager<'_>)
     let backend = db.get_database_backend();
     for statement in crate::db::current_schema::statements(backend)? {
         // Select the table statement from the shared declarative schema.
-        if statement.starts_with(&format!(
-            "CREATE TABLE {}",
-            if backend == DatabaseBackend::MySql {
-                "`tenancy_receipt_capacity`"
-            } else {
-                "\"tenancy_receipt_capacity\""
-            }
-        )) {
+        if statement.starts_with(&format!("CREATE TABLE {}", {
+            "\"tenancy_receipt_capacity\""
+        })) {
             db.execute_unprepared(&statement).await?;
         }
     }

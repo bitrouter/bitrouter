@@ -33,6 +33,8 @@ OSS has no `cloud` or root `login`/`logout`/`whoami`/`api` commands, no hosted `
 
 Only custom hosts can register [native request checks](references/request-checks.md). The official binary does not ship a regex checker.
 
+Gateway storage supports SQLite (default) and PostgreSQL (`db-postgres`). MySQL is unsupported. See [database setup and upgrades](references/databases.md).
+
 For opt-in managed Files storage (`files.enabled`), see
 [Files resources](references/files.md). This resource slice does not alone enable
 managed inference or Executions references.

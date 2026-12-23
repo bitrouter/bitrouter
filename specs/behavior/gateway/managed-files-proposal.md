@@ -528,6 +528,6 @@ Cloud 实施从 F4/F5 的最终已合并版本开始，按精确 OSS SHA 升级�
 下一轮 Review 优先看 R2、R3、R9；R1 的边界与取舍已记录在第 8 节，无需重复确认。
 实现与本地端到端验收已经授权；发布、付费上游测试和合并规范 PR 仍不在本次授权中。
 
-实施选择：Files 先显式 `files.enabled: true` 启用，默认关闭，避免为既有 MySQL 部署改变启动行为。Anthropic stable 上传使用 `expires_in_seconds`；首版保留 1 小时至 30 天的共同期限子集。
+实施选择：Files 先显式 `files.enabled: true` 启用，默认关闭，让既有 SQLite/PostgreSQL 部署按需启用。Anthropic stable 上传使用 `expires_in_seconds`；首版保留 1 小时至 30 天的共同期限子集。
 
 实施协议版本：Executions beta.5、Control beta.3、service-api beta.7。旧持久执行 beta.4 的私有 attempts 格式保留读取；旧 live 请求拒绝。新增权限不自动授予已有凭证。

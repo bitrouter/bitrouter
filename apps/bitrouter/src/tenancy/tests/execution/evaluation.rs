@@ -14,7 +14,7 @@ use std::{sync::atomic::AtomicUsize, time::Duration};
 use tokio_util::{sync::CancellationToken, task::AbortOnDropHandle};
 use tower::ServiceExt;
 
-#[cfg(any(feature = "db-postgres", feature = "db-mysql"))]
+#[cfg(feature = "db-postgres")]
 mod server;
 
 const TIMEOUT: Duration = Duration::from_secs(10);

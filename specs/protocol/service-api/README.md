@@ -468,8 +468,7 @@ binds the installation independently of the schema ledger. Validation also
 authenticates retained content.
 
 Initialize current schema/baseline atomically in supported transactional SQLite
-and PostgreSQL stores, only in genuinely empty locations. For generic runtime
-backends with nontransactional DDL, including MySQL, incomplete initialization
+and PostgreSQL stores, only in genuinely empty locations. Incomplete initialization
 remains nonready; publish the current ledger marker only after complete schema
 validation under exclusive initialization custody. Never stamp/adopt a nonempty
 old or foreign layout. Tenant service supports file-owned SQLite and, with
@@ -494,9 +493,8 @@ receive a versioned upgrade and an initial accounting backfill under migration
 custody. Source mutations update the projection in their own transactions.
 Subsequent opens read that projection. Missing identity on a populated tenant
 store, unsupported layouts and incomplete current projections refuse readiness.
-A new installation requires empty tenant-owned stores. An interrupted MySQL DDL
-stage can resume only after its exact schema and empty unpublished projection
-have been verified.
+A new installation requires empty tenant-owned stores. Interrupted schema
+initialization rolls back atomically before a retry.
 
 An imported route or configuration must retain its exact current source,
 bindings and credentials. Policy-bearing closures retain the model Policy

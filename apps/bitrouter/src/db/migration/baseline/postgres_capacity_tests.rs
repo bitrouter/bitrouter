@@ -180,8 +180,6 @@ async fn native_postgres_legacy_catalog_is_exact_before_any_capacity_ddl() -> Re
         .await;
         fixture.finish(checked).await?;
     }
-    // Unlike MySQL's staged DDL retry, PostgreSQL DDL is transactional: an
-    // unexpected capacity table under the old marker is never silently adopted.
     let fixture = OwnedServer::new(BACKEND, "BITROUTER_TEST_MIGRATION_DATABASE_URL").await?;
     let checked = async {
         legacy(&fixture.database, false).await?;

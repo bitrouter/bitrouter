@@ -184,10 +184,7 @@ async fn committed_generation_and_receipt(db: &DatabaseConnection, case: &Case) 
     );
     ensure!(serde_json::to_vec(&receipt)? == serde_json::to_vec(&case.receipt.receipt)?);
     // This raw server-storage fixture does not start the SQLite Service profile.
-    if matches!(
-        db.get_database_backend(),
-        DatabaseBackend::Postgres | DatabaseBackend::MySql
-    ) {
+    if matches!(db.get_database_backend(), DatabaseBackend::Postgres) {
         return server_receipt_storage(db, case, &row).await;
     }
     let bytes = receipt_store::inventory(db, installation).await?;
@@ -233,11 +230,7 @@ async fn server_receipt_storage(db: &DatabaseConnection, case: &Case, row: &Row)
     // Together with the canonical point read, whole-table counts exclude any
     // additional foreign/orphan data in this fixed one-receipt storage fixture.
     let backend = db.get_database_backend();
-    let count = if backend == DatabaseBackend::MySql {
-        "CAST(COUNT(*) AS SIGNED)"
-    } else {
-        "CAST(COUNT(*) AS BIGINT)"
-    };
+    let count = "CAST(COUNT(*) AS BIGINT)";
     for (table, expected) in [
         ("tenancy_execution_receipts", 1_i64),
         ("tenancy_receipt_auxiliary", 1),

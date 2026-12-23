@@ -31,7 +31,7 @@ fn reviewed_model_has_complete_receipt_and_dispatch_shapes() -> Result<()> {
 }
 
 #[test]
-fn owned_backends_retain_pending_projection_and_mysql_keeps_its_profile() -> Result<()> {
+fn owned_backends_retain_pending_projection() -> Result<()> {
     let postgres = expected(DatabaseBackend::Postgres)?;
     let slots = postgres
         .iter()
@@ -52,20 +52,6 @@ fn owned_backends_retain_pending_projection_and_mysql_keeps_its_profile() -> Res
     for name in ["tenancy_receipt_archive", "tenancy_unknown_obligations"] {
         ensure!(postgres.iter().any(|table| table.name == name));
     }
-    let tables = expected(DatabaseBackend::MySql)?;
-    let slots = tables
-        .iter()
-        .find(|table| table.name == "tenancy_oauth_slots")
-        .context("OAuth slot table")?;
-    // MySQL retains its existing unowned storage profile.
-    ensure!(slots.columns.len() == 11);
-    ensure!(slots.columns.iter().all(|column| !matches!(
-        column.name.as_str(),
-        "pending_tenant_id" | "pending_execution_id"
-    )));
-    ensure!(slots.indexes.len() == 1);
-    ensure!(slots.indexes[0].name == "idx_tenancy_oauth_pending");
-    ensure!(slots.indexes[0].columns == ["installation_id", "state", "slot_key"]);
     Ok(())
 }
 
@@ -173,39 +159,6 @@ fn casts_and_backend_check_rendering_preserve_literal_case_and_membership() {
 }
 
 #[test]
-fn mysql_check_catalog_matches_escaped_quotes_without_widening_literals() {
-    for (expected, observed) in [
-        (
-            r#""publication_state" IN ('provisional', 'delivering', 'active')"#,
-            r"(`publication_state` in (_utf8mb4\'provisional\',_utf8mb4\'delivering\',_utf8mb4\'active\'))",
-        ),
-        (
-            r#""publication_generation" <> ''"#,
-            r"(`publication_generation` <> _utf8mb4\'\')",
-        ),
-    ] {
-        let expected = normalized(expected);
-        let observed = normalized(observed);
-        assert!(check_matches(DatabaseBackend::MySql, &expected, &observed));
-        assert!(!check_matches(
-            DatabaseBackend::Postgres,
-            &expected,
-            &observed
-        ));
-        assert!(!check_matches(
-            DatabaseBackend::MySql,
-            &expected,
-            &observed.replacen(r"\'", r"\\'", 1),
-        ));
-        assert!(!check_matches(
-            DatabaseBackend::MySql,
-            &expected,
-            &observed.replacen(r"\'", r"\'X", 1),
-        ));
-    }
-}
-
-#[test]
 fn postgres_capacity_epoch_domain_accepts_exact_deparse_without_widening_membership() -> Result<()>
 {
     let table = expected(DatabaseBackend::Postgres)?
@@ -242,11 +195,6 @@ fn postgres_capacity_epoch_domain_accepts_exact_deparse_without_widening_members
         r#"(("continuation_epoch_required") = ANY ((ARRAY[0::integer, 1::integer])))"#,
     ] {
         validate_constraints(DatabaseBackend::Postgres, &table, constraints(expression))?;
-        ensure!(!check_matches(
-            DatabaseBackend::MySql,
-            &normalized("continuation_epoch_required IN (0, 1)"),
-            &normalized(expression)
-        ));
     }
     for expression in [
         "(continuation_epoch_required = ANY (ARRAY[0, 1, 2]))",
@@ -273,9 +221,8 @@ fn default_values_cannot_be_replaced_with_expressions() -> Result<()> {
     let column = Column {
         name: "active".into(),
         kind: "integer".into(),
-        mysql_kind: None,
         sqlite_kind: None,
-        owned_only: false,
+        _owned_only: false,
         nullable: false,
         binary: false,
         automatic: false,
@@ -298,113 +245,17 @@ fn default_values_cannot_be_replaced_with_expressions() -> Result<()> {
         ..column
     };
     ensure!(default_matches(
-        DatabaseBackend::MySql,
+        DatabaseBackend::Postgres,
         &text,
-        Some("local")
+        Some("'local'::character varying")
     ));
-    for changed in ["LOCAL", "local::text", "_utf8mb4local", "'local'"] {
+    for changed in ["LOCAL", "local::text", "'LOCAL'"] {
         ensure!(!default_matches(
-            DatabaseBackend::MySql,
+            DatabaseBackend::Postgres,
             &text,
             Some(changed)
         ));
     }
-    Ok(())
-}
-
-#[test]
-fn mysql_content_types_follow_explicit_backend_ddl() -> Result<()> {
-    let tables = expected(DatabaseBackend::Postgres)?;
-    let find = |name: &str, column: &str| {
-        tables
-            .iter()
-            .find(|table| table.name == name)
-            .and_then(|table| table.columns.iter().find(|field| field.name == column))
-            .context("backend content field")
-    };
-    let content = find("gateway_request_records", "body")?;
-    ensure!(kind(DatabaseBackend::MySql, content) == "longtext");
-    ensure!(kind(DatabaseBackend::Postgres, content) == "text");
-    Ok(())
-}
-
-fn outbox_index_fixture() -> BTreeMap<String, ObservedIndex> {
-    [
-        (
-            "idx_traj32_outbox_pending",
-            vec![
-                "installation_id",
-                "tenant_id",
-                "delivered_at",
-                "attempts",
-                "created_at",
-            ],
-            vec![None, None, Some(64), None, Some(64)],
-            false,
-        ),
-        (
-            "idx_trajectory_outbox_delivery_order",
-            vec!["delivered_at", "attempts", "created_at", "outbox_id"],
-            vec![None, None, None, None],
-            false,
-        ),
-        (
-            "idx_trajectory_outbox_pending",
-            vec![
-                "owner_user_id",
-                "delivered_at",
-                "attempts",
-                "created_at",
-                "outbox_id",
-            ],
-            vec![None, Some(64), None, Some(64), None],
-            false,
-        ),
-        ("PRIMARY", vec!["outbox_id"], vec![None], true),
-    ]
-    .into_iter()
-    .map(|(name, columns, prefixes, primary)| {
-        (
-            name.into(),
-            ObservedIndex {
-                columns: columns.into_iter().map(str::to_owned).collect(),
-                prefixes,
-                unique: primary,
-                primary,
-            },
-        )
-    })
-    .collect()
-}
-
-#[test]
-fn mysql_index_prefixes_are_exact_and_do_not_apply_to_postgres() -> Result<()> {
-    let table = expected(DatabaseBackend::Postgres)?
-        .into_iter()
-        .find(|table| table.name == "trajectory_outbox")
-        .context("outbox table")?;
-    let current = outbox_index_fixture();
-    validate_indexes(DatabaseBackend::MySql, &table, current.clone())?;
-    for (name, ordinal, prefix) in [
-        ("idx_traj32_outbox_pending", 2, None),
-        ("idx_traj32_outbox_pending", 2, Some(63)),
-        ("idx_traj32_outbox_pending", 2, Some(65)),
-        ("idx_trajectory_outbox_pending", 1, None),
-        ("idx_trajectory_outbox_delivery_order", 0, Some(64)),
-        ("PRIMARY", 0, Some(64)),
-    ] {
-        let mut changed = current.clone();
-        changed.get_mut(name).context("fixture index")?.prefixes[ordinal] = prefix;
-        ensure!(
-            validate_indexes(DatabaseBackend::MySql, &table, changed).is_err(),
-            "accepted altered prefix on {name}"
-        );
-    }
-    let mut postgres = current;
-    for index in postgres.values_mut() {
-        index.prefixes.fill(None);
-    }
-    validate_indexes(DatabaseBackend::Postgres, &table, postgres)?;
     Ok(())
 }
 
