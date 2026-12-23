@@ -284,8 +284,6 @@ impl EvalStore {
             budget,
         )
         .await?;
-        // Locked reads observe the committed winner even on MySQL. No uniqueness
-        // conflict is acknowledged until its scoped content has been decoded.
         let row = io::one(
             db,
             self.subjects()

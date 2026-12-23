@@ -118,9 +118,7 @@ async fn unavailable_database_backend_rejects_before_service_activation() -> Res
     if !cfg!(feature = "db-postgres") {
         cases.extend([("postgres", "db-postgres"), ("postgresql", "db-postgres")]);
     }
-    if !cfg!(feature = "db-mysql") {
-        cases.push(("mysql", "db-mysql"));
-    }
+    cases.push(("mysql", "only SQLite and PostgreSQL"));
     for (scheme, feature) in cases {
         let directory = tempfile::tempdir()?;
         let path = directory.path().join("bitrouter.yaml");

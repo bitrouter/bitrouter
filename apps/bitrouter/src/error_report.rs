@@ -97,8 +97,8 @@ pub(crate) fn hint_for(root: &str) -> Option<String> {
     // policy-store messages.
     if root.contains("connecting to database") {
         return Some(
-            "Check the `database.url` value in bitrouter.yaml. sqlite, postgres\n\
-             and mysql URLs are all supported; `sqlite://./bitrouter.db` is the\n\
+            "Check the `database.url` value in bitrouter.yaml. sqlite and postgres\n\
+             URLs are supported; `sqlite://./bitrouter.db` is the\n\
              default and the file is created on first run."
                 .into(),
         );

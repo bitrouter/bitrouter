@@ -202,26 +202,14 @@ pub(super) fn page_query(backend: DatabaseBackend, after: Option<&Key>) -> State
     let column = |name| (Alias::new(TABLE), Alias::new(name));
     let mut query = select(backend);
     if let Some(after) = after {
-        if backend == DatabaseBackend::MySql {
-            // MySQL range optimization can use every PK part with explicit prefixes.
-            let mut seek = Cond::any();
-            let mut prefix = Cond::all();
-            for (name, value) in COLUMNS.into_iter().zip(&after.0) {
-                let key = Expr::col(column(name));
-                seek = seek.add(prefix.clone().add(key.clone().gt(value.as_str())));
-                prefix = prefix.add(key.eq(value.as_str()));
-            }
-            query.cond_where(seek);
-        } else {
-            query.and_where(
-                Expr::tuple(COLUMNS.map(|name| Expr::col(column(name)).into())).gt(Expr::tuple(
-                    after
-                        .0
-                        .each_ref()
-                        .map(|value| Expr::val(value.as_str()).into()),
-                )),
-            );
-        }
+        query.and_where(
+            Expr::tuple(COLUMNS.map(|name| Expr::col(column(name)).into())).gt(Expr::tuple(
+                after
+                    .0
+                    .each_ref()
+                    .map(|value| Expr::val(value.as_str()).into()),
+            )),
+        );
     }
     for name in COLUMNS {
         // Order by the collated PK column, bypassing the bounded projection alias.

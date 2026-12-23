@@ -11,7 +11,7 @@ use bitrouter_ai::tenancy::{
     validation::Validate,
 };
 use sea_orm::{
-    ConnectionTrait, DatabaseBackend, DatabaseTransaction, QueryResult, SqlErr,
+    ConnectionTrait, DatabaseBackend, DatabaseTransaction, QueryResult,
     sea_query::{Alias, Expr, OnConflict, Order, Query, SelectStatement},
 };
 use serde::{Deserialize, Serialize};
@@ -429,11 +429,7 @@ async fn bounded_row(
         .map(|name| octets(backend, name))
         .collect::<Vec<_>>()
         .join(" + ");
-        let cast = if backend == DatabaseBackend::MySql {
-            "SIGNED"
-        } else {
-            "BIGINT"
-        };
+        let cast = "BIGINT";
         let measured = format!("CAST(({lengths} + 256) AS {cast})");
         let measured = if combined {
             // NULL marks an invalid present row; never filter it into absence.
@@ -501,11 +497,8 @@ async fn bounded_row(
     query
         .expr_as(
             Expr::cust(match backend {
-                DatabaseBackend::Sqlite => {
-                    "CASE WHEN typeof(storage_kind)='integer' THEN storage_kind ELSE NULL END"
-                }
                 DatabaseBackend::Postgres => "CAST(storage_kind AS BIGINT)",
-                DatabaseBackend::MySql => "CAST(0 AS SIGNED)",
+                _ => "CASE WHEN typeof(storage_kind)='integer' THEN storage_kind ELSE NULL END",
             }),
             Alias::new("storage_kind"),
         )
@@ -714,19 +707,11 @@ async fn insert_new_row(tx: &DatabaseTransaction, candidate: &Candidate) -> Resu
         .columns(fields.iter().map(|(name, _)| Alias::new(*name)))
         .values(fields.into_iter().map(|(_, value)| value.into()))?;
     let backend = tx.get_database_backend();
-    if backend != DatabaseBackend::MySql {
-        query.on_conflict(OnConflict::new().do_nothing().to_owned());
-    }
+    query.on_conflict(OnConflict::new().do_nothing().to_owned());
     let changed = match tx.execute(backend.build(&query)).await {
         Ok(result) => {
             ensure!(result.rows_affected() <= 1, "receipt insert count");
             result.rows_affected() == 1
-        }
-        Err(error)
-            if backend == DatabaseBackend::MySql
-                && matches!(error.sql_err(), Some(SqlErr::UniqueConstraintViolation(_))) =>
-        {
-            false
         }
         Err(error) => return Err(error.into()),
     };
@@ -829,19 +814,11 @@ async fn insert_bytes(tx: &DatabaseTransaction, value: Row<'_>) -> Result<bool> 
         .columns(fields.iter().map(|(name, _)| Alias::new(*name)))
         .values(fields.into_iter().map(|(_, value)| value.into()))?;
     let backend = tx.get_database_backend();
-    if backend != DatabaseBackend::MySql {
-        query.on_conflict(OnConflict::new().do_nothing().to_owned());
-    }
+    query.on_conflict(OnConflict::new().do_nothing().to_owned());
     let changed = match tx.execute(backend.build(&query)).await {
         Ok(result) => {
             ensure!(result.rows_affected() <= 1, "receipt insert count");
             result.rows_affected() == 1
-        }
-        Err(error)
-            if backend == DatabaseBackend::MySql
-                && matches!(error.sql_err(), Some(SqlErr::UniqueConstraintViolation(_))) =>
-        {
-            false
         }
         Err(error) => return Err(error.into()),
     };
@@ -1001,7 +978,7 @@ pub(in crate::tenancy) async fn stage_terminal<'a>(
     tx: &'a DatabaseTransaction,
     candidate: &'a Candidate,
 ) -> Result<TerminalWrite<'a>> {
-    let inserted = if tx.get_database_backend() != DatabaseBackend::MySql {
+    let inserted = {
         let receipt = &candidate.receipt;
         let missing = archive::missing_receipt(
             tx,
@@ -1019,8 +996,6 @@ pub(in crate::tenancy) async fn stage_terminal<'a>(
             super::usage_evidence::storage::insert_fresh(tx, candidate).await?;
         }
         inserted
-    } else {
-        insert(tx, candidate).await?
     };
     Ok(TerminalWrite {
         tx,
@@ -1137,7 +1112,7 @@ pub(crate) async fn capacity_backfill(db: &impl ConnectionTrait) -> Result<Inven
             "capacity source without installation"
         );
     }
-    if backend != DatabaseBackend::MySql {
+    {
         for table in ["tenancy_receipt_archive", "tenancy_unknown_obligations"] {
             let query = Query::select()
                 .from(Alias::new(table))

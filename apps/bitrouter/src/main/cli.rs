@@ -510,7 +510,7 @@ enum KeyAction {
         #[arg(short, long)]
         user: String,
         /// Database URL — any backend sea-orm supports
-        /// (`sqlite://…`, `postgres://…`, `mysql://…`).
+        /// (`sqlite://…`, `postgres://…`).
         #[arg(short, long, default_value = "sqlite://./bitrouter.db")]
         db: String,
         /// Optional policy id to bind to the key (the `policy_id` column).

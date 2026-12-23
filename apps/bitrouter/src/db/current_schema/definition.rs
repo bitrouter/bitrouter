@@ -1,18 +1,14 @@
 //! Backend DDL rendering for the compiled current schema declaration.
 use super::*;
 
-fn identifier(backend: DatabaseBackend, name: &str) -> String {
-    if backend == DatabaseBackend::MySql {
-        format!("`{}`", name.replace('`', "``"))
-    } else {
-        format!("\"{}\"", name.replace('"', "\"\""))
-    }
+fn identifier(name: &str) -> String {
+    format!("\"{}\"", name.replace('"', "\"\""))
 }
 
-fn names(backend: DatabaseBackend, columns: &[String]) -> String {
+fn names(columns: &[String]) -> String {
     columns
         .iter()
-        .map(|name| identifier(backend, name))
+        .map(|name| identifier(name))
         .collect::<Vec<_>>()
         .join(", ")
 }
@@ -31,12 +27,11 @@ fn column(backend: DatabaseBackend, value: &Column) -> Result<String> {
         }
         _ => super::kind(backend, value),
     };
-    let mut sql = format!("{} {kind}", identifier(backend, &value.name));
+    let mut sql = format!("{} {kind}", identifier(&value.name));
     if value.binary {
         sql.push_str(match backend {
-            DatabaseBackend::Sqlite => " COLLATE BINARY",
             DatabaseBackend::Postgres => " COLLATE \"C\"",
-            DatabaseBackend::MySql => " CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_bin",
+            _ => " COLLATE BINARY",
         });
     }
     if !value.nullable {
@@ -44,12 +39,11 @@ fn column(backend: DatabaseBackend, value: &Column) -> Result<String> {
     }
     if value.automatic {
         match backend {
-            DatabaseBackend::Sqlite => {
+            DatabaseBackend::Postgres => {}
+            _ => {
                 ensure!(kind == "integer", "SQLite automatic key requires integer");
                 sql.push_str(" PRIMARY KEY AUTOINCREMENT");
             }
-            DatabaseBackend::MySql => sql.push_str(" AUTO_INCREMENT"),
-            DatabaseBackend::Postgres => {}
         }
     }
     if let Some(default) = &value.default {
@@ -74,62 +68,45 @@ fn table(backend: DatabaseBackend, value: &Table) -> Result<String> {
             "automatic key must be the sole primary key"
         );
     } else if !value.primary.is_empty() {
-        parts.push(format!("PRIMARY KEY ({})", names(backend, &value.primary)));
+        parts.push(format!("PRIMARY KEY ({})", names(&value.primary)));
     }
     for columns in &value.unique {
-        parts.push(format!("UNIQUE ({})", names(backend, columns)));
+        parts.push(format!("UNIQUE ({})", names(columns)));
     }
     for foreign in &value.foreign {
         parts.push(format!(
             "FOREIGN KEY ({}) REFERENCES {} ({}) ON DELETE {} ON UPDATE {}",
-            names(backend, &foreign.columns),
-            identifier(backend, &foreign.table),
-            names(backend, &foreign.references),
+            names(&foreign.columns),
+            identifier(&foreign.table),
+            names(&foreign.references),
             foreign.delete,
             foreign.update,
         ));
     }
     for check in &value.checks {
-        // Compiled checks contain double-quoted column names and single-quoted
-        // literals. Only identifiers change between these backend dialects.
-        let expression = if backend == DatabaseBackend::MySql {
-            check.replace('"', "`")
-        } else {
-            check.clone()
-        };
-        parts.push(format!("CHECK {expression}"));
+        parts.push(format!("CHECK {check}"));
     }
-    let mut sql = format!(
+    let sql = format!(
         "CREATE TABLE {} ({})",
-        identifier(backend, &value.name),
+        identifier(&value.name),
         parts.join(", ")
     );
-    if backend == DatabaseBackend::MySql {
-        sql.push_str(" ENGINE=InnoDB");
-    }
+
     Ok(sql)
 }
 
-fn index(backend: DatabaseBackend, table: &Table, value: &Index) -> String {
+fn index(table: &Table, value: &Index) -> String {
     let columns = value
         .columns
         .iter()
-        .map(|name| {
-            let mut sql = identifier(backend, name);
-            if backend == DatabaseBackend::MySql
-                && let Some(prefix) = value.mysql_prefixes.get(name)
-            {
-                sql.push_str(&format!(" ({prefix})"));
-            }
-            sql
-        })
+        .map(|name| identifier(name))
         .collect::<Vec<_>>()
         .join(", ");
     format!(
         "CREATE {}INDEX {} ON {} ({columns})",
         if value.unique { "UNIQUE " } else { "" },
-        identifier(backend, &value.name),
-        identifier(backend, &table.name)
+        identifier(&value.name),
+        identifier(&table.name)
     )
 }
 
@@ -156,7 +133,7 @@ pub(super) fn statements(backend: DatabaseBackend, mut tables: Vec<Table>) -> Re
             value
                 .indexes
                 .iter()
-                .map(|value_index| index(backend, &value, value_index)),
+                .map(|value_index| index(&value, value_index)),
         );
     }
     Ok(result)

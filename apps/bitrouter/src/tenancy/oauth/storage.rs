@@ -234,7 +234,7 @@ async fn rows(
         let mut bytes = 0usize;
         rows.into_iter()
             .map(|row| {
-                let value = decode(row, backend != DatabaseBackend::MySql)?;
+                let value = decode(row, true)?;
                 bytes = bytes
                     .checked_add(value.json.len())
                     .and_then(|bytes| bytes.checked_add(value.payload.len()))
@@ -404,7 +404,7 @@ pub(in crate::tenancy) async fn insert(db: &impl ConnectionTrait, row: &Row) -> 
         row.payload.clone().into(),
         row.digest.clone().into(),
     ];
-    if backend != DatabaseBackend::MySql {
+    {
         columns.extend(["pending_tenant_id", "pending_execution_id"]);
         let (tenant, execution) = pending_identity(&row.metadata);
         values.extend([
@@ -416,22 +416,11 @@ pub(in crate::tenancy) async fn insert(db: &impl ConnectionTrait, row: &Row) -> 
         .into_table(Alias::new(TABLE))
         .columns(columns.into_iter().map(Alias::new))
         .values(values)?;
-    if backend != DatabaseBackend::MySql {
-        insert.on_conflict(OnConflict::new().do_nothing().to_owned());
-    }
+    insert.on_conflict(OnConflict::new().do_nothing().to_owned());
     let inserted = match db.execute(backend.build(&insert)).await {
         Ok(result) => {
             ensure!(result.rows_affected() <= 1, "OAuth slot insert count");
             result.rows_affected() == 1
-        }
-        Err(error)
-            if backend == DatabaseBackend::MySql
-                && matches!(
-                    error.sql_err(),
-                    Some(sea_orm::SqlErr::UniqueConstraintViolation(_))
-                ) =>
-        {
-            false
         }
         Err(error) => return Err(error.into()),
     };
@@ -479,7 +468,7 @@ pub(in crate::tenancy) async fn replace(
         .and_where(Expr::col(Alias::new("slot_key")).eq(&old.metadata.slot))
         .and_where(Expr::col(Alias::new("installation_id")).eq(old.metadata.installation.as_str()))
         .and_where(Expr::col(Alias::new("content_digest")).eq(&old.digest));
-    if db.get_database_backend() != DatabaseBackend::MySql {
+    {
         let (tenant, execution) = pending_identity(&new.metadata);
         update.values([
             (
@@ -522,14 +511,7 @@ pub(in crate::tenancy) async fn inventory(
     );
     let count = Query::select()
         .from(Alias::new(TABLE))
-        .expr_as(
-            Expr::cust(if backend == DatabaseBackend::MySql {
-                "CAST(COUNT(*) AS SIGNED)"
-            } else {
-                "CAST(COUNT(*) AS BIGINT)"
-            }),
-            Alias::new("slots"),
-        )
+        .expr_as(Expr::cust("CAST(COUNT(*) AS BIGINT)"), Alias::new("slots"))
         .to_owned();
     let count = db
         .query_one(backend.build(&count))

@@ -12,24 +12,6 @@ impl MigrationName for Migration {
 }
 
 pub(super) async fn open(connection: SchemaManagerConnection<'_>) -> Result<(), DbErr> {
-    // MySQL DDL commits implicitly. Stage only the exactly validated new table
-    // before starting the data/marker transaction. A crash leaves the old
-    // marker and a recognized empty table, so the same upgrade can retry.
-    if connection.get_database_backend() == DatabaseBackend::MySql {
-        let state = store_format::inspect(&connection)
-            .await
-            .map_err(|error| DbErr::Custom(error.to_string()))?;
-        if state == State::Legacy {
-            crate::db::current_schema::validate_legacy(&connection).await?;
-            let manager = match &connection {
-                SchemaManagerConnection::Connection(db) => SchemaManager::new(*db),
-                SchemaManagerConnection::Transaction(tx) => SchemaManager::new(*tx),
-            };
-            super::capacity::ensure_table(&manager)
-                .await
-                .map_err(|error| DbErr::Custom(error.to_string()))?;
-        }
-    }
     let tx = connection.begin().await?;
     let result = async {
         if tx.get_database_backend() == DatabaseBackend::Postgres {
@@ -100,9 +82,6 @@ pub(super) async fn open(connection: SchemaManagerConnection<'_>) -> Result<(), 
         .await
         .map_err(|error| DbErr::Custom(error.to_string()))?;
         crate::db::current_schema::validate(&tx).await?;
-        // Install and publish the only ledger row after the complete schema
-        // validates. SQLite/PostgreSQL commit the schema and marker together.
-        // MySQL's implicit DDL commits cannot publish a half-built baseline.
         tx.execute(Statement::from_sql_and_values(
             tx.get_database_backend(),
             match tx.get_database_backend() {
@@ -171,7 +150,7 @@ pub(super) async fn validate(db: &impl ConnectionTrait) -> Result<(), DbErr> {
     }
 }
 
-#[cfg(all(test, any(feature = "db-postgres", feature = "db-mysql")))]
+#[cfg(all(test, feature = "db-postgres"))]
 mod server_tests;
 
 #[cfg(all(test, feature = "db-postgres"))]

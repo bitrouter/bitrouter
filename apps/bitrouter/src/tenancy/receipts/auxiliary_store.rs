@@ -9,7 +9,7 @@ use bitrouter_ai::tenancy::{
     identity::{ExecutionId, InstallationId, TenantId},
 };
 use sea_orm::{
-    ConnectionTrait, DatabaseBackend, SqlErr,
+    ConnectionTrait, DatabaseBackend,
     sea_query::{Alias, Expr, Func, OnConflict, Query},
 };
 use sha2::{Digest, Sha256};
@@ -208,19 +208,11 @@ pub(in crate::tenancy) async fn insert(
         .columns(fields.iter().map(|(name, _)| Alias::new(*name)))
         .values(fields.into_iter().map(|(_, value)| value.into()))?;
     let backend = db.get_database_backend();
-    if backend != DatabaseBackend::MySql {
-        insert.on_conflict(OnConflict::new().do_nothing().to_owned());
-    }
+    insert.on_conflict(OnConflict::new().do_nothing().to_owned());
     let inserted = match db.execute(backend.build(&insert)).await {
         Ok(result) => {
             ensure!(result.rows_affected() <= 1, "auxiliary insert count");
             result.rows_affected() == 1
-        }
-        Err(error)
-            if backend == DatabaseBackend::MySql
-                && matches!(error.sql_err(), Some(SqlErr::UniqueConstraintViolation(_))) =>
-        {
-            false
         }
         Err(error) => return Err(error.into()),
     };

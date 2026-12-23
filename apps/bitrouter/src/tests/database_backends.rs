@@ -1,4 +1,4 @@
-//! Real database regressions shared by SQLite, PostgreSQL, and MySQL.
+//! Real database regressions shared by SQLite, and PostgreSQL.
 //!
 //! SQLite always runs against a temporary file. The ignored server test requires
 //! an explicit BITROUTER_TEST_DATABASE_URL pointing to a DEDICATED TEST DATABASE.
@@ -8,7 +8,7 @@
 //! deleted. Each invocation uses UUID-scoped identities and leaves server fixtures
 //! intact, so repeated runs do not depend on an empty database.
 //!
-//! Run this target with --no-default-features, adding db-postgres or db-mysql for
+//! Run this target with --no-default-features, adding db-postgres for
 //! the matching server URL. Select db_server_both_database_behaviors with --ignored to
 //! opt in. Each backend exercise has a two-minute deadline and a fixed fixture
 //! count; no core, harness, TUI, external process, or network model is required.
@@ -56,7 +56,7 @@ async fn sqlite_database_behaviors() -> Result<()> {
 }
 
 #[tokio::test]
-#[ignore = "requires BITROUTER_TEST_DATABASE_URL for a dedicated PostgreSQL or MySQL test database"]
+#[ignore = "requires BITROUTER_TEST_DATABASE_URL for a dedicated PostgreSQL test database"]
 async fn db_server_both_database_behaviors() -> Result<()> {
     let database_url = std::env::var("BITROUTER_TEST_DATABASE_URL").context(
         "set BITROUTER_TEST_DATABASE_URL to a dedicated test database; no fallback is used",
@@ -70,8 +70,7 @@ async fn db_server_both_database_behaviors() -> Result<()> {
                 "enable the db-postgres feature"
             );
         }
-        "mysql" => ensure!(cfg!(feature = "db-mysql"), "enable the db-mysql feature"),
-        _ => anyhow::bail!("BITROUTER_TEST_DATABASE_URL must select PostgreSQL or MySQL"),
+        _ => anyhow::bail!("BITROUTER_TEST_DATABASE_URL must select PostgreSQL"),
     }
     ensure!(
         !parsed.path().trim_matches('/').is_empty(),
@@ -89,15 +88,10 @@ async fn exercise_bounded(database_url: &str) -> Result<()> {
 async fn existing_ledger(db: &DatabaseConnection) -> Result<Option<Vec<(String, i64)>>> {
     let backend = db.get_database_backend();
     let exists = match backend {
-        DatabaseBackend::Sqlite => {
-            "SELECT 1 FROM main.sqlite_schema WHERE type='table' AND name='seaql_migrations'"
-        }
         DatabaseBackend::Postgres => {
             "SELECT 1 FROM information_schema.tables WHERE table_schema=current_schema() AND table_name='seaql_migrations' AND table_type='BASE TABLE'"
         }
-        DatabaseBackend::MySql => {
-            "SELECT 1 FROM information_schema.tables WHERE table_schema=DATABASE() AND table_name='seaql_migrations' AND table_type='BASE TABLE'"
-        }
+        _ => "SELECT 1 FROM main.sqlite_schema WHERE type='table' AND name='seaql_migrations'",
     };
     if db
         .query_one(Statement::from_string(backend, exists))

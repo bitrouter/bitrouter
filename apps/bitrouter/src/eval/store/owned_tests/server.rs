@@ -5,7 +5,7 @@ use super::*;
 use sea_orm::{IsolationLevel, TransactionTrait};
 
 #[tokio::test]
-#[ignore = "requires BITROUTER_TEST_DATABASE_URL for a dedicated PostgreSQL or MySQL test database"]
+#[ignore = "requires BITROUTER_TEST_DATABASE_URL for a dedicated PostgreSQL test database"]
 async fn db_server_both_owned_eval_composites_share_rr_transaction_and_scoped_winner_reads()
 -> Result<()> {
     let url = std::env::var("BITROUTER_TEST_DATABASE_URL")
@@ -13,8 +13,7 @@ async fn db_server_both_owned_eval_composites_share_rr_transaction_and_scoped_wi
     let parsed = url::Url::parse(&url)?;
     match parsed.scheme() {
         "postgres" | "postgresql" => ensure!(cfg!(feature = "db-postgres"), "enable db-postgres"),
-        "mysql" => ensure!(cfg!(feature = "db-mysql"), "enable db-mysql"),
-        _ => anyhow::bail!("dedicated PostgreSQL or MySQL database required"),
+        _ => anyhow::bail!("dedicated PostgreSQL database required"),
     }
     ensure!(
         !parsed.path().trim_matches('/').is_empty(),

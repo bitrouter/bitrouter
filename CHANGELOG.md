@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Breaking changes
+
+- Remove MySQL database support and the `db-mysql` feature. SQLite and PostgreSQL
+  remain supported. MySQL deployments must back up and transfer data to a supported
+  backend before upgrading; changing `database.url` does not migrate data. There
+  is no automatic cross-backend transfer command. See
+  [database setup and upgrades](skills/bitrouter/references/databases.md).
+
 ### Added
 
 - Preserve optional immutable input-profile headers on both native count APIs,
