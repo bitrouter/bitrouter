@@ -13,6 +13,75 @@ pub struct ChatCompletionsAdapter;
 /// Provider HTTP transport, owned by Core.
 pub struct ChatCompletionsTransport;
 
+/// Snapshot the caller's preference before transforms, defaults and target
+/// rendering. Named Executions do not install this HTTP presentation policy.
+#[derive(Clone, Copy)]
+pub(crate) struct StreamUsage {
+    policy: crate::config::ChatStreamUsage,
+    requested: Option<bool>,
+    had_options: bool,
+}
+
+impl StreamUsage {
+    pub(crate) fn new(
+        policy: crate::config::ChatStreamUsage,
+        input: &crate::gateway::pipeline::types::PipelineInput,
+    ) -> Self {
+        let options = input
+            .generation_prompt()
+            .and_then(|p| p.params.chat_stream_options.as_ref());
+        Self {
+            policy,
+            requested: options.and_then(|options| options.include_usage),
+            had_options: options.is_some(),
+        }
+    }
+
+    pub(crate) fn expose(&self) -> bool {
+        match self.policy.exposure {
+            crate::config::ChatUsageExposure::Always => true,
+            crate::config::ChatUsageExposure::RespectClient => self.requested == Some(true),
+            crate::config::ChatUsageExposure::Suppress => false,
+        }
+    }
+
+    /// The shared codec requests usage by default. Adjust just that field
+    /// after target compatibility, never recreating unsupported stream_options.
+    pub(crate) fn apply_capture(&self, body: &mut serde_json::Value) {
+        if self.policy.capture == crate::config::ChatUsageCapture::Force {
+            return;
+        }
+        let Some(fields) = body.as_object_mut() else {
+            return;
+        };
+        let Some(options) = fields
+            .get_mut("stream_options")
+            .and_then(serde_json::Value::as_object_mut)
+        else {
+            return;
+        };
+        if let Some(requested) = self.requested {
+            options.insert("include_usage".into(), requested.into());
+        } else {
+            options.remove("include_usage");
+            if !self.had_options && options.is_empty() {
+                fields.remove("stream_options");
+            }
+        }
+    }
+}
+
+pub(crate) fn stream_encoder(
+    request_id: &str,
+    model: &str,
+    emit_usage: bool,
+) -> Box<dyn super::StreamEncoder> {
+    Box::new(super::Encoder(
+        bitrouter_ai::conversion::protocol::chat_completions::ChatCompletionsAdapter
+            .stream_encoder_with_usage(request_id, model, emit_usage),
+    ))
+}
+
 shared_adapter!(
     ChatCompletionsAdapter,
     bitrouter_ai::conversion::protocol::chat_completions::ChatCompletionsAdapter,

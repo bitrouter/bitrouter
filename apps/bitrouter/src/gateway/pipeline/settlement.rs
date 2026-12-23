@@ -328,6 +328,8 @@ pub struct SettlementContext {
     /// Subset of `prompt_tokens`. Lets a recorder apply premium pricing
     /// (e.g. Anthropic cache-write at 1.25× the prompt rate).
     pub cache_write_tokens: u64,
+    /// Provider-reported TTL breakdown of cache writes, when available.
+    pub cache_creation: Option<bitrouter_ai::types::CacheCreation>,
     /// Whether usage was reported by the provider, estimated, or unavailable.
     pub usage_origin: UsageOrigin,
     /// Original provider usage object, when the provider reported one.

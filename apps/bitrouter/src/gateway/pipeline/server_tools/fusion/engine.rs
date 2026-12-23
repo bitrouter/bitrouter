@@ -154,7 +154,7 @@ fn accumulate(total: &mut Usage, add: &Usage) {
     total.completion_tokens += add.completion_tokens;
     total.reasoning_tokens += add.reasoning_tokens;
     total.cache_read_tokens += add.cache_read_tokens;
-    total.cache_write_tokens += add.cache_write_tokens;
+    super::super::loop_controller::add_cache_writes(total, add);
     total.web_search_count += add.web_search_count;
 }
 

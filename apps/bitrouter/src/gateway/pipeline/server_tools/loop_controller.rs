@@ -624,6 +624,32 @@ fn append_turn(working: &mut Prompt, assistant_content: Vec<Content>, tool_resul
     });
 }
 
+/// Combine independent writes. Legacy counts use the default five-minute class.
+pub(crate) fn add_cache_writes(total: &mut Usage, add: &Usage) {
+    use bitrouter_ai::types::CacheCreation;
+    if total.cache_creation.is_some() || add.cache_creation.is_some() {
+        let partition = |usage: &Usage| {
+            usage.cache_creation.unwrap_or(CacheCreation {
+                ephemeral_5m_input_tokens: usage.cache_write_tokens,
+                ephemeral_1h_input_tokens: 0,
+            })
+        };
+        let left = partition(total);
+        let right = partition(add);
+        total.cache_creation = Some(CacheCreation {
+            ephemeral_5m_input_tokens: left
+                .ephemeral_5m_input_tokens
+                .saturating_add(right.ephemeral_5m_input_tokens),
+            ephemeral_1h_input_tokens: left
+                .ephemeral_1h_input_tokens
+                .saturating_add(right.ephemeral_1h_input_tokens),
+        });
+    }
+    total.cache_write_tokens = total
+        .cache_write_tokens
+        .saturating_add(add.cache_write_tokens);
+}
+
 /// Sum the per-iteration usage into the running total.
 pub(crate) fn add_usage(total: &mut Usage, add: &Usage) {
     let total_was_empty = total.prompt_tokens == 0
@@ -642,9 +668,7 @@ pub(crate) fn add_usage(total: &mut Usage, add: &Usage) {
     total.cache_read_tokens = total
         .cache_read_tokens
         .saturating_add(add.cache_read_tokens);
-    total.cache_write_tokens = total
-        .cache_write_tokens
-        .saturating_add(add.cache_write_tokens);
+    add_cache_writes(total, add);
     total.web_search_count = total.web_search_count.saturating_add(add.web_search_count);
     total.origin = if total_was_empty {
         add.origin
@@ -733,6 +757,39 @@ mod tests {
     use bitrouter_ai::types::{GenerateResult, Tool};
     use std::collections::VecDeque;
     use std::sync::Mutex;
+
+    #[test]
+    fn aggregated_cache_write_ttls_keep_legacy_writes_in_the_default_class() {
+        use bitrouter_ai::types::CacheCreation;
+        let legacy = Usage {
+            prompt_tokens: 4,
+            cache_write_tokens: 4,
+            ..Default::default()
+        };
+        let mixed = Usage {
+            prompt_tokens: 248,
+            cache_write_tokens: 248,
+            cache_creation: Some(CacheCreation {
+                ephemeral_5m_input_tokens: 148,
+                ephemeral_1h_input_tokens: 100,
+            }),
+            ..Default::default()
+        };
+        for (first, second) in [(&legacy, &mixed), (&mixed, &legacy)] {
+            let mut total = Usage::default();
+            add_usage(&mut total, first);
+            add_usage(&mut total, second);
+            assert_eq!(total.cache_write_tokens, 252);
+            assert_eq!(
+                total.cache_creation,
+                Some(CacheCreation {
+                    ephemeral_5m_input_tokens: 152,
+                    ephemeral_1h_input_tokens: 100,
+                })
+            );
+            assert!(total.normalized_buckets().is_ok());
+        }
+    }
 
     #[test]
     fn aggregated_usage_retains_provenance_and_every_raw_fragment() {

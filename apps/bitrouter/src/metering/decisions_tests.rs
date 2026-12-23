@@ -79,6 +79,7 @@ fn native_prices(base: &str) -> PricingTable {
         input_micro_usd_per_token: Some(0.2),
         cache_read_micro_usd_per_token: None,
         cache_write_micro_usd_per_token: None,
+        cache_write_1h_micro_usd_per_token: None,
         output_micro_usd_per_token: None,
     });
     prices.insert_for_protocol("fixture", "native-test", ApiProtocol::Decisions, native);
@@ -344,6 +345,7 @@ fn published_global_tariffs_cannot_rebind_to_configured_regional_endpoints() -> 
             input_micro_usd_per_token: Some(0.22),
             cache_read_micro_usd_per_token: None,
             cache_write_micro_usd_per_token: None,
+            cache_write_1h_micro_usd_per_token: None,
             output_micro_usd_per_token: None,
         });
         table.insert_for_protocol("fixture", "native-test", ApiProtocol::Decisions, regional);

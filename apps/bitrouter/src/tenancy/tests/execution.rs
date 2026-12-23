@@ -421,7 +421,11 @@ async fn tenant_http_uses_literal_routes_owned_auth_and_existing_json_sse_render
         .route("/v1/chat/completions", post(provider))
         .with_state(observed.clone());
     let provider = tokio::spawn(async move { axum::serve(listener, provider_router).await });
-    let (fixture, route, _) = provision(&url).await?;
+    let (mut fixture, route, _) = provision(&url).await?;
+    fixture.service.chat_stream_usage = crate::config::ChatStreamUsage {
+        capture: crate::config::ChatUsageCapture::Passthrough,
+        exposure: crate::config::ChatUsageExposure::Suppress,
+    };
     let revision = draft(&fixture, &route, "draft-http", 25).await?;
     let credential = fixture.issue("http-execute").await?;
     fixture
@@ -494,7 +498,11 @@ async fn tenant_http_uses_literal_routes_owned_auth_and_existing_json_sse_render
                     "{path} stream={stream}: {status}: {}",
                     String::from_utf8_lossy(&body)
                 );
-                ensure!(String::from_utf8_lossy(&body).contains("owned reply"));
+                let text = String::from_utf8_lossy(&body);
+                ensure!(text.contains("owned reply"));
+                if path == "/v1/chat/completions" {
+                    ensure!(text.contains("\"usage\"") != stream, "{text}");
+                }
             }
         }
     }
@@ -515,6 +523,7 @@ async fn tenant_http_uses_literal_routes_owned_auth_and_existing_json_sse_render
                     && body.get("max_completion_tokens").is_none()
             );
             ensure!(body["temperature"] == 0.0);
+            ensure!(body.get("stream_options").is_none());
         }
     }
     fixture.service.shutdown().await?;

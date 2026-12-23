@@ -147,6 +147,33 @@ Use the [first-request example](quickstart.md#first-request).
 The request carries `model` and `messages`; replies use
 `choices[0].message`. Enable `stream: true` when your client consumes SSE.
 
+### Streaming usage
+
+To request totals, include `"stream_options": {"include_usage": true}`.
+When available, the final usage chunk has an empty `choices` array and
+precedes `[DONE]`. An interrupted stream may have no final usage chunk.
+Treat missing totals as unknown.
+
+Gateway operators can keep metering enabled while sending this chunk only
+to clients that requested it. Set the following in `bitrouter.yaml` and
+restart the gateway.
+
+```yaml
+server:
+  chat_stream_usage:
+    capture: force
+    exposure: respect_client
+```
+
+- `capture` controls requests to Chat providers. The default `force` asks
+  for usage even when a client opts out. `passthrough` preserves the client's
+  setting, including omission. Targets without stream option support receive
+  no `stream_options`.
+- `exposure` controls delivery to Chat clients. The default `always` sends
+  available usage. `respect_client` requires an explicit opt-in.
+  `suppress` hides the usage-only chunk while keeping reported usage
+  available for internal metering.
+
 ## Responses
 
 Set `MODEL` to a permitted selector from `bitrouter models`:

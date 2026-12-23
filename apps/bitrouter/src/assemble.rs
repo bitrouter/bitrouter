@@ -1100,6 +1100,7 @@ async fn assemble_app(
         .skip_auth(config.server.skip_auth)
         .metrics_renderer(metrics_renderer)
         .language_model(move |lm| {
+            lm.chat_stream_usage = config.server.chat_stream_usage;
             lm.routing_table(routing_table).executor(executor);
             lm.served_operations(OperationScope::Both);
             lm.require_hook::<AuthHook>(HookStage::PreResolution, OperationScope::Both);
@@ -1300,7 +1301,7 @@ async fn assemble_app(
 
     // Start the authority actor only after every other fallible assembly step.
     // Failed startup must not leave a detached owner behind during a retry.
-    let tenancy = match tenancy_database {
+    let mut tenancy = match tenancy_database {
         Some(database) if receipt_observer.enabled() => Some(
             crate::tenancy::Service::open_owned_profile_observed(
                 database,
@@ -1320,6 +1321,9 @@ async fn assemble_app(
         ),
         None => None,
     };
+    if let Some(service) = &mut tenancy {
+        service.chat_stream_usage = config.server.chat_stream_usage;
+    }
     if let Some(service) = &tenancy
         && let Err(error) = service.configure_catalog(config).await
     {

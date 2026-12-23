@@ -447,6 +447,9 @@ fn restart_required_fields(
     if current.server.log_level != candidate.server.log_level {
         fields.insert("server.log_level".to_string());
     }
+    if current.server.chat_stream_usage != candidate.server.chat_stream_usage {
+        fields.insert("server.chat_stream_usage".to_string());
+    }
     if current.server.require_known_pricing != candidate.server.require_known_pricing {
         fields.insert("server.require_known_pricing".to_string());
     }
@@ -1115,6 +1118,7 @@ fn fixed_restart_field(path: &str) -> String {
         | "server.control_socket"
         | "server.log_level"
         | "server.skip_auth"
+        | "server.chat_stream_usage"
         | "server.require_known_pricing" => path.to_string(),
         "inherit_defaults"
         | "control"
@@ -3768,6 +3772,42 @@ routers:
             restart_required_fields(&current, &strict, Some(&BTreeSet::new()))
                 .contains(&"server.require_known_pricing".to_string())
         );
+        Ok(())
+    }
+
+    #[test]
+    fn chat_stream_usage_changes_require_restart() -> anyhow::Result<()> {
+        let baseline = config::parse("inherit_defaults: false\n")?;
+        for (settings, changed) in [
+            ("capture: force, exposure: always", false),
+            ("capture: passthrough", true),
+            ("exposure: respect_client", true),
+            ("exposure: suppress", true),
+        ] {
+            let candidate = config::parse(&format!(
+                "inherit_defaults: false\nserver:\n  chat_stream_usage: {{{settings}}}\n",
+            ))?;
+            let fields = restart_required_fields(&baseline, &candidate, None);
+            if changed {
+                assert_eq!(fixed_restart_fields(fields), ["server.chat_stream_usage"]);
+            } else {
+                assert!(fields.is_empty());
+            }
+        }
+        for invalid in [
+            "{capture: invalid}",
+            "{exposure: invalid}",
+            "{capture: null}",
+            "{exposure: null}",
+            "{extra: true}",
+            "[]",
+            "null",
+        ] {
+            assert!(
+                config::parse(&format!("server:\n  chat_stream_usage: {invalid}\n")).is_err(),
+                "accepted invalid chat_stream_usage {invalid}"
+            );
+        }
         Ok(())
     }
 

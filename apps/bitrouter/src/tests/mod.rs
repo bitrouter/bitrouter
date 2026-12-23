@@ -13,6 +13,7 @@ mod prebuilt_example;
 
 mod artifact_build_metadata;
 mod artifact_profiles;
+mod cache_write_ttl;
 mod configuration_state;
 mod daemon;
 mod database_backends;

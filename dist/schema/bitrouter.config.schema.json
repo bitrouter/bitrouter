@@ -381,6 +381,21 @@
         }
       ]
     },
+    "ChatStreamUsage": {
+      "additionalProperties": false,
+      "description": "Independent usage policies for Chat Completions streams. Requires restart.",
+      "properties": {
+        "capture": {
+          "$ref": "#/$defs/ChatUsageCapture",
+          "description": "How the gateway requests provider usage."
+        },
+        "exposure": {
+          "$ref": "#/$defs/ChatUsageExposure",
+          "description": "When the gateway sends a usage-only chunk to the caller."
+        }
+      },
+      "type": "object"
+    },
     "ChatTokenLimitField": {
       "description": "Chat Completions field used to carry the output-token budget.\n\nOpenAI-compatible providers are split between the legacy `max_tokens`\nspelling and the current `max_completion_tokens` spelling. The canonical\nprompt keeps one semantic token budget; this enum only records which wire\nspelling should be used when the prompt is rendered back to Chat\nCompletions.",
       "oneOf": [
@@ -392,6 +407,41 @@
         {
           "const": "max_completion_tokens",
           "description": "Current Chat Completions field, including reasoning tokens.",
+          "type": "string"
+        }
+      ]
+    },
+    "ChatUsageCapture": {
+      "description": "Upstream usage collection for streaming Chat Completions targets.",
+      "oneOf": [
+        {
+          "const": "force",
+          "description": "Ask every compatible upstream for a final usage chunk.",
+          "type": "string"
+        },
+        {
+          "const": "passthrough",
+          "description": "Preserve the client's include_usage setting, including omission.",
+          "type": "string"
+        }
+      ]
+    },
+    "ChatUsageExposure": {
+      "description": "Delivery of available usage to streaming Chat Completions clients.",
+      "oneOf": [
+        {
+          "const": "always",
+          "description": "Send a final usage chunk whenever the upstream supplies usage.",
+          "type": "string"
+        },
+        {
+          "const": "respect_client",
+          "description": "Send the chunk only for an explicit include_usage: true.",
+          "type": "string"
+        },
+        {
+          "const": "suppress",
+          "description": "Omit the chunk while retaining internal metering.",
           "type": "string"
         }
       ]
@@ -1319,6 +1369,14 @@
             "null"
           ]
         },
+        "cache_write_1h_micro_usd_per_token": {
+          "description": "Micro-USD per one-hour cache-write token. No fallback to the default TTL.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
         "cache_write_micro_usd_per_token": {
           "default": null,
           "description": "Micro-USD per cache-write prompt token (base bracket).",
@@ -1400,6 +1458,14 @@
         "cache_read_micro_usd_per_token": {
           "default": null,
           "description": "Micro-USD per cache-read prompt token for this bracket. `None` inherits\nthe base rate.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "cache_write_1h_micro_usd_per_token": {
+          "description": "Micro-USD per one-hour cache-write token. No fallback to the default TTL.",
           "format": "double",
           "type": [
             "number",
@@ -2447,6 +2513,10 @@
     "ServerConfig": {
       "description": "HTTP server settings.",
       "properties": {
+        "chat_stream_usage": {
+          "$ref": "#/$defs/ChatStreamUsage",
+          "description": "Streaming Chat Completions usage collection and delivery."
+        },
         "control_socket": {
           "default": "./bitrouter.sock",
           "description": "Unix control socket path.",

@@ -68,6 +68,46 @@ fn exact_integer_forms_private_object_keys_and_unknown_rate_members_roundtrip()
 }
 
 #[test]
+fn one_hour_rates_require_the_default_class_and_a_scoped_feature() -> Result<(), RegistryError> {
+    let mut value = minimal();
+    let mut p = provider();
+    p["models"][0]["interfaces"][0]["protocol"] = json!("messages");
+    value["data"]["providers"] = json!([p]);
+    let reader = ReaderPolicy::default();
+    let mut older = reader.clone();
+    older.features.remove("pricing.cache_write_1h.v1");
+    for at_tier in [false, true] {
+        let mut price = json!({"kind":"token","currency":"USD"});
+        if at_tier {
+            price["context_tiers"] =
+                json!([{"above_input_tokens":100,"input_tokens":{"cache_write_1h":2}}]);
+        } else {
+            price["input_tokens"] = json!({"cache_write_1h":2});
+        }
+        let admit = |price: &Value| {
+            let mut candidate = value.clone();
+            candidate["data"]["providers"][0]["models"][0]["interfaces"][0]["pricing"] =
+                price.clone();
+            Document::from_value(candidate, &reader)
+        };
+        assert!(admit(&price).is_err());
+        price["requires"] = json!(["pricing.cache_write_1h.v1"]);
+        assert!(admit(&price).is_err());
+        price["input_tokens"]["cache_write"] = json!(1.25);
+        let valid = admit(&price)?;
+        assert!(reader.supports(&price));
+        assert!(!older.supports(&price));
+        Document::from_value(valid.value().clone(), &older)?;
+        let mut missing_gate = price.clone();
+        missing_gate["requires"] = json!([]);
+        assert!(admit(&missing_gate).is_err());
+        price["input_tokens"]["cache_write_1h"] = json!(-1);
+        assert!(admit(&price).is_err());
+    }
+    Ok(())
+}
+
+#[test]
 fn known_url_and_http_auth_rules_reject_malformed_input() {
     for base in [
         "https://",
