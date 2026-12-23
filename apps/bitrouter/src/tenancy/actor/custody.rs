@@ -674,6 +674,23 @@ impl Worker {
                         self.quarantine(ordinary, safety, completions).await;
                     }
                 }
+                Job::Files(job) => {
+                    let result = self
+                        .supervise(
+                            self.execute_files(&job, &control),
+                            &control,
+                            job.deadline,
+                            Policy::Receipt,
+                            None,
+                        )
+                        .await;
+                    if job.reply.send(result).is_err() {
+                        tracing::debug!("Files writer waiter disconnected");
+                    }
+                    if self.proof.disposition() == Disposition::Ambiguous {
+                        self.quarantine(ordinary, safety, completions).await;
+                    }
+                }
                 Job::NamedClaim(job) => {
                     let result = self
                         .supervise(
@@ -1267,6 +1284,15 @@ impl Job {
             Job::OAuth(job) => {
                 job.exchange.owner.fail(ErrorCode::StorageUnavailable);
                 job.progress.finish(Err(ErrorCode::StorageUnavailable));
+            }
+            Self::Files(job) => {
+                if job
+                    .reply
+                    .send(Err(ErrorCode::AuthorityUnavailable.into()))
+                    .is_err()
+                {
+                    tracing::debug!("rejected Files writer waiter disconnected");
+                }
             }
             Self::NamedClaim(job) => {
                 if job

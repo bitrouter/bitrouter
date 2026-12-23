@@ -36,6 +36,7 @@ use bitrouter_ai::types::{ApiProtocol, ModelCompatibility, ProtocolList};
 pub mod agent;
 pub mod checker;
 pub mod decision;
+pub mod files;
 pub mod gateway_state;
 pub mod mcp;
 pub mod model;
@@ -76,6 +77,8 @@ pub struct Config {
     pub upstream: UpstreamConfig,
     /// Database connection settings.
     pub database: DatabaseConfig,
+    /// Installation-local managed Files resources.
+    pub files: files::FilesConfig,
     /// Single-instance gateway authority mode. Defaults to local.
     pub gateway_state: gateway_state::GatewayStateConfig,
     /// Generic evaluation exchange authorities and admission scopes.
@@ -135,6 +138,7 @@ impl Default for Config {
             decision_model: None,
             upstream: UpstreamConfig::default(),
             database: DatabaseConfig::default(),
+            files: files::FilesConfig::default(),
             gateway_state: gateway_state::GatewayStateConfig::default(),
             eval: EvalConfig::default(),
             trajectory: TrajectoryConfig::default(),

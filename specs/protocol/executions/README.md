@@ -1,6 +1,6 @@
 # Caller-addressed executions
 
-Status: **proposed, `executions/1.0.0-beta.4`**. This document specifies a
+Status: **proposed, `executions/1.0.0-beta.5`**. This document specifies a
 contract for implementation and review. Endpoint availability is deployment-specific.
 
 An application can name a generation before submitting it, choose an authorized
@@ -17,14 +17,14 @@ input and upstream protocols while retaining its authorized deployment identity.
 
 ## Version and existing interfaces
 
-`/v1beta/executions` is the HTTP collection. `executions/1.0.0-beta.4` is the
+`/v1beta/executions` is the HTTP collection. `executions/1.0.0-beta.5` is the
 exact contract identifier. Every Executions request **body**, status view,
 independently storable receipt, feed page and API error carries
 this `spec_version`. Output events inherit the contract version and native
 protocol of the submission. The URL, SDK version and service build do not
 select the wire revision.
 
-Missing versions and unknown fields in a beta.4 envelope fail validation.
+Missing versions and unknown fields in a beta.5 envelope fail validation.
 Writers and readers MUST reject unsupported versions, including a later
 `beta.N`, without dispatch or reinterpretation. A changed wire meaning gets
 a new contract identifier. Serve one active beta at a time. Ordinary GET and fence project the active
@@ -34,7 +34,20 @@ writers and readers. Recover outstanding work by the original ID. Restore an
 older binary only against an isolated, compatible store or after verifying it
 can read every outstanding obligation. See the [shared compatibility rules](../README.md#compatibility-over-a-supported-major).
 
-Beta.4 replaces the beta.3 native-only submission. It admits compatible directed
+Beta.5 adds authorized managed file inputs. First admission prepares verified
+inline bytes in bounded process memory and atomically freezes a private file
+metadata manifest with its claim. The public request cannot supply a manifest.
+Equivalent repeats resolve the original claim before file access, including after
+deletion or restart. No retry reloads files or dispatches inference again. Raw
+provider file IDs retain their previous refusal. Current file read permission
+is required again at send. File deletion only blocks new admission; it does not
+invalidate an already prepared admitted snapshot. Recovery after process loss
+returns the original facts and never resumes preparation. The frozen identity
+encoder remains unchanged. The original self-contained input and output formats
+remain available. Old beta.4 durable records project through beta.5; live beta.4
+requests are rejected. See [managed Files](../../behavior/gateway/managed-files.md).
+
+Beta.4 replaced the beta.3 native-only submission. It admits compatible directed
 protocol pairs at first PUT and separates upstream
 attempt outcomes from presentation. The default permits all three protocols.
 Publish a same-protocol restriction before cutover where required. See the
@@ -114,7 +127,7 @@ For example, send the following body to `PUT /v1beta/executions/ex_781` with
 
 ```json
 {
-  "spec_version": "executions/1.0.0-beta.4",
+  "spec_version": "executions/1.0.0-beta.5",
   "routing": {"targets": ["dep_B@7"]},
   "input": {
     "protocol": "chat_completions",
@@ -209,7 +222,11 @@ For example, send the following body to `PUT /v1beta/executions/ex_781` with
   input `reasoning` item with a non-null `id` that carries neither a valid
   inline text payload nor non-empty `encrypted_content`. The provider would
   need to hydrate the item from stored state.
-  These IDs resolve in the shared upstream account. The error message is the
+  The reserved `file_br_` IDs are the exception: they resolve under the
+  installation/tenant/principal owner and require current `files.read`.
+  Chat's reserved managed-image URI is also resolved locally. Unknown, foreign,
+  expired or deleted managed IDs fail 404 before admission. These do not grant
+  access to provider account files. Other IDs resolve in the shared upstream account. The error message is the
   one for provider-executed tools.
 - A Responses target accepts self-contained assistant reasoning with one or more
   non-empty `reasoning_text` parts and absent or null `encrypted_content`.
@@ -399,7 +416,7 @@ event: output
 data: {"data":{"id":"chatcmpl-1","object":"chat.completion","created":1796083200,"model":"example/text","choices":[{"index":0,"message":{"role":"assistant","content":"Hello"},"finish_reason":"stop"}]},"terminal":true}
 
 event: receipt
-data: {"spec_version":"executions/1.0.0-beta.4","execution_id":"ex_781","revision":1,"input_protocol":"chat_completions","presentation":{"protocol":"chat_completions","state":"completed","error":null},"state":"succeeded","attempts":[{"attempt_id":"a1","deployment":"dep_B@7","target_protocol":"chat_completions","upstream_error":null,"source_evidence":null,"finish_reason":"stop","outcome":"succeeded","usage":{"source":"provider","input_tokens":16,"uncached_input_tokens":12,"cached_input_tokens":4,"cache_write_tokens":2,"output_tokens":7,"reasoning_tokens":null,"web_search_requests":null,"media_input_tokens":null,"media_output_tokens":null}}],"owner":{"installation_id":"installation","tenant_id":"tenant","principal_id":"principal"},"accepted_at":"2026-01-01T00:00:00Z","first_output_at":"2026-01-01T00:00:00Z","ended_at":"2026-01-01T00:00:00Z"}
+data: {"spec_version":"executions/1.0.0-beta.5","execution_id":"ex_781","revision":1,"input_protocol":"chat_completions","presentation":{"protocol":"chat_completions","state":"completed","error":null},"state":"succeeded","attempts":[{"attempt_id":"a1","deployment":"dep_B@7","target_protocol":"chat_completions","upstream_error":null,"source_evidence":null,"finish_reason":"stop","outcome":"succeeded","usage":{"source":"provider","input_tokens":16,"uncached_input_tokens":12,"cached_input_tokens":4,"cache_write_tokens":2,"output_tokens":7,"reasoning_tokens":null,"web_search_requests":null,"media_input_tokens":null,"media_output_tokens":null}}],"owner":{"installation_id":"installation","tenant_id":"tenant","principal_id":"principal"},"accepted_at":"2026-01-01T00:00:00Z","first_output_at":"2026-01-01T00:00:00Z","ended_at":"2026-01-01T00:00:00Z"}
 
 ```
 
@@ -415,7 +432,7 @@ event: output
 data: {"data":"[DONE]","terminal":true}
 
 event: receipt
-data: {"spec_version":"executions/1.0.0-beta.4","execution_id":"ex_781","revision":1,"input_protocol":"chat_completions","presentation":{"protocol":"chat_completions","state":"completed","error":null},"state":"succeeded","attempts":[{"attempt_id":"a1","deployment":"dep_B@7","target_protocol":"chat_completions","upstream_error":null,"source_evidence":null,"finish_reason":"stop","outcome":"succeeded","usage":{"source":"provider","input_tokens":16,"uncached_input_tokens":12,"cached_input_tokens":4,"cache_write_tokens":2,"output_tokens":7,"reasoning_tokens":null,"web_search_requests":null,"media_input_tokens":null,"media_output_tokens":null}}],"owner":{"installation_id":"installation","tenant_id":"tenant","principal_id":"principal"},"accepted_at":"2026-01-01T00:00:00Z","first_output_at":"2026-01-01T00:00:00Z","ended_at":"2026-01-01T00:00:00Z"}
+data: {"spec_version":"executions/1.0.0-beta.5","execution_id":"ex_781","revision":1,"input_protocol":"chat_completions","presentation":{"protocol":"chat_completions","state":"completed","error":null},"state":"succeeded","attempts":[{"attempt_id":"a1","deployment":"dep_B@7","target_protocol":"chat_completions","upstream_error":null,"source_evidence":null,"finish_reason":"stop","outcome":"succeeded","usage":{"source":"provider","input_tokens":16,"uncached_input_tokens":12,"cached_input_tokens":4,"cache_write_tokens":2,"output_tokens":7,"reasoning_tokens":null,"web_search_requests":null,"media_input_tokens":null,"media_output_tokens":null}}],"owner":{"installation_id":"installation","tenant_id":"tenant","principal_id":"principal"},"accepted_at":"2026-01-01T00:00:00Z","first_output_at":"2026-01-01T00:00:00Z","ended_at":"2026-01-01T00:00:00Z"}
 
 ```
 
@@ -605,12 +622,12 @@ An absent receipt or unavailable count MUST NOT be interpreted as zero.
 
 ```json
 {
-  "spec_version": "executions/1.0.0-beta.4",
+  "spec_version": "executions/1.0.0-beta.5",
   "execution_id": "ex_781",
   "owner": {"installation_id": "installation", "tenant_id": "tenant", "principal_id": "principal"}, "accepted_at": "2026-01-01T00:00:00Z", "first_output_at": "2026-01-01T00:00:00Z", "ended_at": "2026-01-01T00:00:00Z", "fenced_at": null,
   "state": "succeeded",
   "receipt": {
-    "spec_version": "executions/1.0.0-beta.4",
+    "spec_version": "executions/1.0.0-beta.5",
     "execution_id": "ex_781",
     "owner": {"installation_id": "installation", "tenant_id": "tenant", "principal_id": "principal"}, "accepted_at": "2026-01-01T00:00:00Z", "first_output_at": "2026-01-01T00:00:00Z", "ended_at": "2026-01-01T00:00:00Z",
     "revision": 1,

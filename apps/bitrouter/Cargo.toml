@@ -55,6 +55,7 @@ otel-grpc = [
 ]
 
 [dependencies]
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp", "gif"] }
 bitrouter-update.workspace = true
 registry-json.workspace = true
 bitrouter-registry.workspace = true
@@ -116,7 +117,7 @@ anyhow = "1"
 tempfile.workspace = true
 thiserror.workspace = true
 http.workspace = true
-axum = { workspace = true, features = ["ws"] }
+axum = { workspace = true, features = ["ws", "multipart"] }
 http-body.workspace = true
 hyper = { workspace = true, features = ["http1", "server"] }
 h2 = { version = "0.4.15", optional = true }

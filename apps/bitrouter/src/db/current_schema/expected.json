@@ -4246,5 +4246,300 @@
       "(typeof(\"unknown_count\") = 'integer')",
       "(typeof(\"continuation_epoch_required\") = 'integer')"
     ]
+  },
+  {
+    "name": "managed_files",
+    "owned_only": true,
+    "columns": [
+      {
+        "name": "owner",
+        "kind": "varchar",
+        "nullable": false,
+        "binary": true,
+        "automatic": false,
+        "default": null
+      },
+      {
+        "name": "id",
+        "kind": "varchar",
+        "nullable": false,
+        "binary": true,
+        "automatic": false,
+        "default": null
+      },
+      {
+        "name": "filename",
+        "kind": "text",
+        "nullable": false,
+        "binary": false,
+        "automatic": false,
+        "default": null
+      },
+      {
+        "name": "mime_type",
+        "kind": "varchar",
+        "nullable": false,
+        "binary": false,
+        "automatic": false,
+        "default": null
+      },
+      {
+        "name": "bytes",
+        "kind": "bigint",
+        "nullable": false,
+        "binary": false,
+        "automatic": false,
+        "default": null
+      },
+      {
+        "name": "digest",
+        "kind": "varchar",
+        "nullable": false,
+        "binary": true,
+        "automatic": false,
+        "default": null
+      },
+      {
+        "name": "created_at",
+        "kind": "bigint",
+        "nullable": false,
+        "binary": false,
+        "automatic": false,
+        "default": null
+      },
+      {
+        "name": "expires_at",
+        "kind": "bigint",
+        "nullable": true,
+        "binary": false,
+        "automatic": false,
+        "default": null
+      },
+      {
+        "name": "deleted_at",
+        "kind": "bigint",
+        "nullable": true,
+        "binary": false,
+        "automatic": false,
+        "default": null
+      }
+    ],
+    "primary": [
+      "owner",
+      "id"
+    ],
+    "unique": [],
+    "foreign": [],
+    "checks": [
+      "(\"bytes\" > 0)",
+      "(\"bytes\" <= 33554432)"
+    ],
+    "indexes": [
+      {
+        "name": "idx_managed_files_owner_created",
+        "columns": [
+          "owner",
+          "created_at",
+          "id"
+        ],
+        "unique": false
+      }
+    ]
+  },
+  {
+    "name": "managed_file_chunks",
+    "owned_only": true,
+    "columns": [
+      {
+        "name": "owner",
+        "kind": "varchar",
+        "nullable": false,
+        "binary": true,
+        "automatic": false,
+        "default": null
+      },
+      {
+        "name": "file_id",
+        "kind": "varchar",
+        "nullable": false,
+        "binary": true,
+        "automatic": false,
+        "default": null
+      },
+      {
+        "name": "sequence",
+        "kind": "integer",
+        "nullable": false,
+        "binary": false,
+        "automatic": false,
+        "default": null
+      },
+      {
+        "name": "body",
+        "kind": "bytea",
+        "nullable": false,
+        "binary": false,
+        "automatic": false,
+        "default": null,
+        "sqlite_kind": "blob"
+      }
+    ],
+    "primary": [
+      "owner",
+      "file_id",
+      "sequence"
+    ],
+    "unique": [],
+    "foreign": [
+      {
+        "columns": [
+          "owner",
+          "file_id"
+        ],
+        "table": "managed_files",
+        "references": [
+          "owner",
+          "id"
+        ],
+        "delete": "CASCADE",
+        "update": "NO ACTION"
+      }
+    ],
+    "checks": [
+      "(\"sequence\" >= 0)"
+    ],
+    "indexes": []
+  },
+  {
+    "name": "managed_file_usage",
+    "owned_only": true,
+    "columns": [
+      {
+        "name": "scope",
+        "kind": "varchar",
+        "nullable": false,
+        "binary": true,
+        "automatic": false,
+        "default": null
+      },
+      {
+        "name": "bytes",
+        "kind": "bigint",
+        "nullable": false,
+        "binary": false,
+        "automatic": false,
+        "default": null
+      },
+      {
+        "name": "files",
+        "kind": "bigint",
+        "nullable": false,
+        "binary": false,
+        "automatic": false,
+        "default": null
+      }
+    ],
+    "primary": [
+      "scope"
+    ],
+    "unique": [],
+    "foreign": [],
+    "checks": [
+      "(\"bytes\" >= 0)",
+      "(\"files\" >= 0)"
+    ],
+    "indexes": []
+  },
+  {
+    "name": "managed_file_operations",
+    "owned_only": true,
+    "columns": [
+      {
+        "name": "owner",
+        "kind": "varchar",
+        "nullable": false,
+        "binary": true,
+        "automatic": false,
+        "default": null
+      },
+      {
+        "name": "key_digest",
+        "kind": "varchar",
+        "nullable": false,
+        "binary": true,
+        "automatic": false,
+        "default": null
+      },
+      {
+        "name": "fingerprint",
+        "kind": "varchar",
+        "nullable": false,
+        "binary": true,
+        "automatic": false,
+        "default": null
+      },
+      {
+        "name": "file_id",
+        "kind": "varchar",
+        "nullable": false,
+        "binary": true,
+        "automatic": false,
+        "default": null
+      },
+      {
+        "name": "created_at",
+        "kind": "bigint",
+        "nullable": false,
+        "binary": false,
+        "automatic": false,
+        "default": null
+      }
+    ],
+    "primary": [
+      "owner",
+      "key_digest"
+    ],
+    "unique": [],
+    "foreign": [],
+    "checks": [],
+    "indexes": []
+  },
+  {
+    "name": "managed_file_execution_inputs",
+    "owned_only": true,
+    "columns": [
+      {
+        "name": "owner",
+        "kind": "varchar",
+        "nullable": false,
+        "binary": true,
+        "automatic": false,
+        "default": null
+      },
+      {
+        "name": "execution_id",
+        "kind": "varchar",
+        "nullable": false,
+        "binary": true,
+        "automatic": false,
+        "default": null
+      },
+      {
+        "name": "manifest",
+        "kind": "text",
+        "nullable": false,
+        "binary": false,
+        "automatic": false,
+        "default": null
+      }
+    ],
+    "primary": [
+      "owner",
+      "execution_id"
+    ],
+    "unique": [],
+    "foreign": [],
+    "checks": [],
+    "indexes": []
   }
 ]

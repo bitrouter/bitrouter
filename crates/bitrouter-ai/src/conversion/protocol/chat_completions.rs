@@ -1375,6 +1375,13 @@ fn render_input_part(c: &Content) -> Option<serde_json::Value> {
 }
 
 fn render_input_part_for_format(c: &Content, format: ChatFileFormat) -> Option<serde_json::Value> {
+    if let Content::Document {
+        document,
+        provider_metadata,
+    } = c
+    {
+        return render_input_part_for_format(&document.file_projection(provider_metadata)?, format);
+    }
     match c {
         Content::Text { text, .. } => Some(serde_json::json!({ "type": "text", "text": text })),
         Content::File {

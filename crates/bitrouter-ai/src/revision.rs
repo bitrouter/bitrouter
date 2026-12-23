@@ -11,7 +11,7 @@ pub const REGISTRY_SPEC_REVISION: &str = REGISTRY.split_at("registry/".len()).1;
 
 /// BitRouter Service API specification revision. Service records retain their own wire tags.
 #[cfg(feature = "contracts")]
-pub const SERVICE_API: &str = "service-api/1.0.0-beta.6";
+pub const SERVICE_API: &str = "service-api/1.0.0-beta.7";
 
 /// Check the revision gate before validating the message and required features.
 /// Qualified identifiers must use the installed namespace. The registry uses

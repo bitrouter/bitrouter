@@ -520,6 +520,7 @@
                   "supports_stream_options": {"type": "boolean"},
                   "supports_prefix_completion": {"type": "boolean"},
                   "file_format": {"type": "string"},
+                  "document_inputs": {"enum": ["native_inline", "text_only", "uploaded_only"]},
                   "google_extensions": {"type": "boolean"},
                   "extensions": {"type": "object"}
                 }
@@ -540,6 +541,7 @@
               "compatibility": {
                 "properties": {
                   "unsigned_thinking": {"type": "boolean"},
+                  "document_inputs": {"enum": ["native_inline", "text_only", "uploaded_only"]},
                   "deferred_tool_loading": {"type": "boolean"},
                   "extensions": {"type": "object"}
                 }
@@ -560,6 +562,7 @@
               "compatibility": {
                 "properties": {
                   "stateless": {"type": "boolean"},
+                  "document_inputs": {"enum": ["native_inline", "text_only", "uploaded_only"]},
                   "client_tool_search": {"type": "boolean"},
                   "hosted_video": {"type": "boolean"},
                   "client_video": {"type": "boolean"},

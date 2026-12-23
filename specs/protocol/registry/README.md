@@ -631,6 +631,14 @@ message's typed `prefix` marker, not an endpoint rewrite. `file_format` selects
 the target's file-block grammar, not its supported media or storage authority;
 the default remains `openai_nested`.
 
+Each of these three protocol compatibility objects also accepts
+`document_inputs`: `native_inline` (default), `text_only`, or `uploaded_only`.
+It restricts document transport independently of image capability. Text-only
+accepts simple text documents; uploaded-only rejects inline documents and does
+not trigger gateway uploads. Opaque provider file references keep their own
+account/authority requirements. A declaration requires the matching protocol's
+`*.document_inputs.v1` feature guard even when explicitly declaring the default.
+
 For `messages`, `unsigned_thinking` and `deferred_tool_loading` are boolean flat
 members, both defaulting to false. The former selects a wire contract that
 accepts unsigned thinking history rather than requiring Anthropic signatures.
@@ -659,6 +667,9 @@ following execution features carry these interface-level guards:
 
 | Declaration | Required feature |
 | --- | --- |
+| Chat `document_inputs` | `chat_completions.document_inputs.v1` |
+| Messages `document_inputs` | `messages.document_inputs.v1` |
+| Responses `document_inputs` | `responses.document_inputs.v1` |
 | Chat `supports_prefix_completion: true` | `chat_completions.prefix_completion.v1` |
 | Chat `file_format: deepseek_flat` | `chat_completions.file_format.v1` |
 | Messages `unsigned_thinking: true` | `messages.unsigned_thinking.v1` |

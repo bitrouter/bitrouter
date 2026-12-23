@@ -4088,7 +4088,7 @@ fn messages_parse_request_refuses_unrepresentable_sources()
     let adapter = adapter_for(ApiProtocol::Messages)?;
     let text = serde_json::json!({"type":"text","media_type":"text/plain","data":"plain words"});
     let blocks = [
-        serde_json::json!({"type":"document","source":{"type":"content","content":[{"type":"text","text":"chunk"}]}}),
+        serde_json::json!({"type":"document","source":{"type":"content","content":[{"type":"unknown","text":"chunk"}]}}),
         serde_json::json!({"type":"document","source":{"type":"file"}}),
         serde_json::json!({"type":"image","source":text}),
     ];
@@ -5743,16 +5743,17 @@ fn messages_document_title_maps_to_filename() -> crate::gateway::model::error::R
     );
     let mut with_context = document;
     with_context["context"] = serde_json::json!("background");
-    let Err(ModelError::Incompatible { report }) = adapter.parse_request(serde_json::json!({
-        "model": "claude",
-        "max_tokens": 8,
-        "messages": [{"role":"user","content":[with_context]}]
-    })) else {
-        return Err(ModelError::invalid_request("document context was admitted"));
-    };
+    let native = adapter.parse_request(serde_json::json!({
+        "model":"claude","max_tokens":8,"messages":[{"role":"user","content":[with_context.clone()]}]
+    }))?;
     assert_eq!(
-        report.issues[0].reason,
-        bitrouter_ai::conversion::conversion_report::ConversionReason::InputAttributeUnclassified
+        adapter.render_request(&native)?["messages"][0]["content"][0],
+        with_context
+    );
+    assert!(
+        adapter_for(ApiProtocol::Responses)?
+            .render_request(&native)
+            .is_err()
     );
     Ok(())
 }

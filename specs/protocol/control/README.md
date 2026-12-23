@@ -1,12 +1,18 @@
 # Control HTTP API
 
-Status: **proposed, `control/1.0.0-beta.2`**.
+Status: **proposed, `control/1.0.0-beta.3`**.
 
 Control is the authenticated management interface of a BitRouter installation.
 It uses a separate listener and explicit management credentials. Inference and
 execution requests use the inference listener. The URL prefix is
 `/v1beta/control`. The contract version is independent of the server build,
 process instance, configuration generation, and individual resource revisions.
+
+Beta.3 extends the closed tenant credential permission grammar with
+`files.read` and `files.write`. Old beta.2 requests/discovery are not accepted
+as beta.3. Upgrade consumers with the server after draining active operations.
+Stored credentials retain exactly their previous permissions; none gain Files
+access implicitly. See [tenant Files](../service-api/README.md#managed-files).
 
 ## Host management
 
@@ -26,7 +32,7 @@ carry `Cache-Control: no-store`.
 | POST | `/reload` | Submit a guarded host reload |
 | GET | `/operations/{request_id}?instance={instance}` | Read a reload result within the original credential and process scope |
 
-Discovery returns `spec_version: "control/1.0.0-beta.2"`. Clients MUST reject
+Discovery returns `spec_version: "control/1.0.0-beta.3"`. Clients MUST reject
 discovery with a missing or unsupported version before dispatching a control
 action. An action descriptor supplies its HTTP method, absolute path, input/output
 JSON schemas and required scope. Its integer version identifies the installed
@@ -71,7 +77,7 @@ JSON errors use this envelope.
 
 ```json
 {
-  "spec_version": "control/1.0.0-beta.2",
+  "spec_version": "control/1.0.0-beta.3",
   "error": {
     "code": "scope_denied",
     "message": "required control scope is not granted"
@@ -138,7 +144,7 @@ one, or a null source is also 400 `invalid_request`.
 
 ```json
 {
-  "spec_version": "control/1.0.0-beta.2",
+  "spec_version": "control/1.0.0-beta.3",
   "installation_id": "inst-1",
   "operation_id": "platform-anthropic-1",
   "expected_revision": null,
@@ -201,7 +207,7 @@ permission, resource scope and expiry.
 
 The following paths are relative to `/v1beta/control`.
 Except for upstream credential writes and exact resource revocation, tenant
-writes use `{"spec_version":"control/1.0.0-beta.2","input":{...}}`. The
+writes use `{"spec_version":"control/1.0.0-beta.3","input":{...}}`. The
 [wire schema](wire.schema.json) defines the envelopes and upstream credential
 commands. Command inputs retain the immutable identity and comparison fields
 in their underlying [tenancy DTOs](../../../crates/bitrouter-ai/src/tenancy).

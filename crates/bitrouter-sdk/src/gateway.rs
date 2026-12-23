@@ -2,6 +2,7 @@
 
 mod eval;
 pub mod executions;
+pub mod files;
 pub mod reply;
 
 use std::time::Duration;

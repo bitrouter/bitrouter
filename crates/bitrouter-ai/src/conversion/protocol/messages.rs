@@ -10,6 +10,7 @@
 //! - #416: mixed text + tool_use blocks keep their order and never 502.
 //! - #422: inbound `ping` events are ignored, not treated as errors.
 
+pub mod citations;
 pub(crate) mod native_blocks;
 
 use crate::conversion::admission::ReportAdmission;
@@ -771,7 +772,7 @@ fn parse_content_with(value: &serde_json::Value, dialect: MessagesDialect) -> Re
                             .unwrap_or_default()
                             .to_string(),
                         // Preserve a block-level `cache_control` breakpoint.
-                        provider_metadata: parse_cache_control(block),
+                        provider_metadata: citations::parse(block, parse_cache_control(block))?,
                     }),
                     // both `thinking` and `redacted_thinking` map to Reasoning.
                     // The `signature` (thinking) and encrypted `data`
@@ -906,11 +907,27 @@ fn parse_content_with(value: &serde_json::Value, dialect: MessagesDialect) -> Re
                         tool_name: None,
                         output: parse_mcp_tool_result_output(block),
                         dynamic: true,
-                        provider_metadata: parse_cache_control(block),
+                        provider_metadata: citations::parse(block, parse_cache_control(block))?,
                     }),
                     // image/* and documents (PDF, …) -> a canonical File part.
                     // <https://docs.anthropic.com/en/docs/build-with-claude/vision>
                     "image" | "document" => {
+                        if block_type == "document"
+                            && (block.get("context").is_some()
+                                || block.get("citations").is_some()
+                                || block["source"]["type"] == "content")
+                        {
+                            if let Some(document) = crate::document::Document::from_wire(block) {
+                                out.push(Content::Document {
+                                    document: Box::new(document),
+                                    provider_metadata: citations::parse(
+                                        block,
+                                        parse_cache_control(block),
+                                    )?,
+                                });
+                            }
+                            continue;
+                        }
                         // A `url` source carries no media type. Image URLs keep a
                         // prefix for modality detection; URL documents are PDFs.
                         // <https://platform.claude.com/docs/en/build-with-claude/pdf-support>
@@ -939,7 +956,10 @@ fn parse_content_with(value: &serde_json::Value, dialect: MessagesDialect) -> Re
                                     .flatten()
                                     .map(str::to_string),
                                 // Preserve a block-level `cache_control` breakpoint.
-                                provider_metadata: parse_cache_control(block),
+                                provider_metadata: citations::parse(
+                                    block,
+                                    parse_cache_control(block),
+                                )?,
                             });
                         }
                     }
@@ -1166,13 +1186,7 @@ fn ingress_admission(
                 }
                 // `title` maps to the canonical filename; `context` and
                 // `citations` have no canonical form.
-                if kind == Some("document")
-                    && (["context", "citations"]
-                        .iter()
-                        .any(|key| value.get(*key).is_some_and(|value| !value.is_null()))
-                        || value
-                            .get("title")
-                            .is_some_and(|title| !title.is_null() && !title.is_string()))
+                if kind == Some("document") && crate::document::Document::from_wire(value).is_none()
                 {
                     report.push_ingress(
                         &ApiProtocol::Messages,
@@ -1477,7 +1491,17 @@ impl InboundAdapter for MessagesDialect {
         let mut content: Vec<serde_json::Value> = result
             .content
             .iter()
-            .filter_map(|content| render_content_block_with(content, *self))
+            .filter_map(|content| {
+                let mut block = render_content_block_with(content, *self)?;
+                if let Content::Text {
+                    provider_metadata, ..
+                } = content
+                    && let Ok(Some(values)) = citations::text(provider_metadata)
+                {
+                    block["citations"] = values.clone();
+                }
+                Some(block)
+            })
             .collect();
         // Re-attach web-search citations as a valid `server_tool_use` ↔
         // `web_search_tool_result` pair (the faithful Anthropic citation
@@ -1525,6 +1549,7 @@ impl InboundAdapter for MessagesDialect {
             block_open: false,
             block_kind: None,
             block_index: 0,
+            text_id: None,
             pending_sources: Vec::new(),
             pending_reasoning: None,
             pending_usage: None,
@@ -1729,11 +1754,13 @@ impl OutboundAdapter for MessagesDialect {
                             .and_then(|t| t.as_str())
                             .unwrap_or_default()
                             .to_string(),
-                        provider_metadata: parse_cache_control(block),
+                        provider_metadata: citations::parse(block, parse_cache_control(block))?,
                     });
                     // A text block may carry inline web-search citations; lift
                     // them into `Content::Source` parts right after the text.
-                    content.extend(parse_messages_block_sources(block, &mut source_index));
+                    if !citations::present(&citations::parse(block, ProviderMetadata::new())?) {
+                        content.extend(parse_messages_block_sources(block, &mut source_index));
+                    }
                 }
                 Some(thinking @ ("thinking" | "redacted_thinking")) => {
                     content.push(Content::Reasoning {
@@ -1817,7 +1844,7 @@ impl OutboundAdapter for MessagesDialect {
                     tool_name: None,
                     output: parse_mcp_tool_result_output(block),
                     dynamic: true,
-                    provider_metadata: parse_cache_control(block),
+                    provider_metadata: citations::parse(block, parse_cache_control(block))?,
                 }),
                 // A `web_search_tool_result` block carries the raw search hits
                 // (`content[]` of `web_search_result`). Lift each into a
@@ -2262,6 +2289,17 @@ fn render_web_search_result_blocks(result: &GenerateResult) -> Vec<serde_json::V
 
 fn render_content_block_with(c: &Content, dialect: MessagesDialect) -> Option<serde_json::Value> {
     match c {
+        Content::Document {
+            document,
+            provider_metadata,
+        } => {
+            let mut block = serde_json::to_value(document).ok()?;
+            block
+                .as_object_mut()?
+                .insert("type".into(), "document".into());
+            apply_cache_control(&mut block, provider_metadata);
+            Some(block)
+        }
         Content::ToolAddition { tool_name } => Some(serde_json::json!({
             "type": "tool_addition",
             "tool": {"type": "tool_reference", "name": tool_name},
@@ -2271,6 +2309,15 @@ fn render_content_block_with(c: &Content, dialect: MessagesDialect) -> Option<se
             provider_metadata,
         } => {
             let mut block = serde_json::json!({ "type": "text", "text": text });
+            if let Ok(Some(values)) = citations::text(provider_metadata) {
+                let mut values = values.clone();
+                for value in values.as_array_mut().into_iter().flatten() {
+                    if let Some(fields) = value.as_object_mut() {
+                        fields.remove("file_id");
+                    }
+                }
+                block["citations"] = values;
+            }
             apply_cache_control(&mut block, provider_metadata);
             Some(block)
         }
@@ -2713,6 +2760,7 @@ fn parse_usage_retains_provider_payload_and_origin() {
 /// event set.
 #[derive(Default)]
 struct MessagesStreamDecoder {
+    citation_count: usize,
     block_thinking: HashMap<usize, String>,
     /// Open `server_tool_use` blocks, by wire index, accumulating their input.
     server_calls: HashMap<usize, ServerCall>,
@@ -2922,12 +2970,8 @@ impl StreamDecoder for MessagesStreamDecoder {
                 // A streamed `web_search_tool_result` block carries its full
                 // `content[]` result array up-front on the start frame (it is
                 // not chunked), so lift each hit into a whole `StreamPart::Source`
-                // here — no buffering needed. The companion `citations_delta`
-                // path (inline citations linked to text spans) is **not** wired:
-                // it would require buffering citations against an open text block
-                // and carries the `cited_text` char-range linkage the canonical
-                // `Source` drops anyway — documented gap, parsed only on the
-                // non-streaming path.
+                // here. Inline citations retain their text-block linkage through
+                // the separately validated citations_delta path.
                 // <https://platform.claude.com/docs/en/agents-and-tools/tool-use/web-search-tool>
                 if let Some(block) = block
                     && block.get("type").and_then(|t| t.as_str()) == Some("web_search_tool_result")
@@ -3110,6 +3154,18 @@ impl StreamDecoder for MessagesStreamDecoder {
                 let index = json.get("index").and_then(|i| i.as_u64()).unwrap_or(0) as usize;
                 let delta = json.get("delta");
                 match delta.and_then(|d| d.get("type")).and_then(|t| t.as_str()) {
+                    Some("citations_delta") => {
+                        let index = messages_block_index(&json)
+                            .ok_or_else(|| invalid_tool_stream("citation missing block index"))?;
+                        if !matches!(self.block_kinds.get(&index), Some(BlockKind::Text)) {
+                            return Err(invalid_tool_stream("citation has no open text block"));
+                        }
+                        let citation = delta
+                            .and_then(|delta| delta.get("citation"))
+                            .ok_or_else(|| invalid_tool_stream("citation missing location"))?;
+                        parts.push(citations::part(index, citation, self.citation_count)?);
+                        self.citation_count += 1;
+                    }
                     Some("text_delta") => {
                         if let Some(text) =
                             delta.and_then(|d| d.get("text")).and_then(|t| t.as_str())
@@ -3444,6 +3500,7 @@ struct MessagesStreamEncoder {
     /// Meaningful only when `block_open == true`.
     block_kind: Option<EncoderBlockKind>,
     block_index: usize,
+    text_id: Option<String>,
     /// `web_search_result` entries buffered from streamed `StreamPart::Source`
     /// parts, flushed as one collapsed `server_tool_use` ↔
     /// `web_search_tool_result` pair (see `flush_pending_sources`). Buffered
@@ -3657,6 +3714,7 @@ impl MessagesStreamEncoder {
             ));
             self.block_open = false;
             self.block_kind = None;
+            self.text_id = None;
             self.block_index += 1;
         }
     }
@@ -3899,7 +3957,7 @@ fn render_usage(u: &Usage) -> serde_json::Value {
 }
 
 impl MessagesStreamEncoder {
-    fn encode_part(&mut self, part: &StreamPart, frames: &mut Vec<SseFrame>) {
+    fn encode_part(&mut self, part: &StreamPart, frames: &mut Vec<SseFrame>) -> Result<()> {
         self.ensure_started(frames);
         match part {
             StreamPart::ResponsesOutputItemStart { .. } => {}
@@ -3919,12 +3977,13 @@ impl MessagesStreamEncoder {
                 // Anthropic Messages streaming has no file-output content block;
                 // a generated file is surfaced only on the non-streaming path.
             }
-            StreamPart::TextStart { .. } => {
+            StreamPart::TextStart { id } => {
                 self.pending_reasoning = None;
                 // Explicit block boundary from a block-framed upstream — open a
                 // *fresh* text content block so two distinct upstream text blocks
                 // re-encode as two `content_block_start`s, not one merged block.
                 self.open_fresh_block(frames, EncoderBlockKind::Text);
+                self.text_id = Some(id.clone());
             }
             StreamPart::ReasoningStart { .. } => {
                 self.begin_reasoning_buffer(frames);
@@ -4096,7 +4155,20 @@ impl MessagesStreamEncoder {
                 ));
                 self.block_index += 1;
             }
-            StreamPart::Source { source, .. } => {
+            StreamPart::Source {
+                source,
+                provider_metadata,
+            } => {
+                if let Some((id, citation)) = citations::delta(provider_metadata)? {
+                    if !self.block_open
+                        || self.block_kind != Some(EncoderBlockKind::Text)
+                        || self.text_id.as_deref() != Some(id)
+                    {
+                        return Err(invalid_tool_stream("citation has no matching text block"));
+                    }
+                    frames.push(Self::ev("content_block_delta",serde_json::json!({"type":"content_block_delta", "index":self.block_index,"delta":{"type":"citations_delta","citation":citation}})));
+                    return Ok(());
+                }
                 self.pending_reasoning = None;
                 // Buffer a streamed citation as a `web_search_result` entry; all
                 // entries flush together as one collapsed `server_tool_use` ↔
@@ -4157,6 +4229,7 @@ impl MessagesStreamEncoder {
                 self.emit_terminal(frames, reason.as_deref().unwrap_or(stop_reason), usage);
             }
         }
+        Ok(())
     }
 }
 
@@ -4220,7 +4293,7 @@ impl StreamEncoder for MessagesStreamEncoder {
             StreamPart::Usage { .. }
             | StreamPart::UsageUnavailable
             | StreamPart::ResponseMetadata { .. } => {
-                self.encode_part(part, &mut frames);
+                self.encode_part(part, &mut frames)?;
                 return Ok(frames);
             }
             _ if !self.tool_tail.parts.is_empty()
@@ -4231,19 +4304,19 @@ impl StreamEncoder for MessagesStreamEncoder {
                 None
             }
             _ => {
-                self.encode_part(part, &mut frames);
+                self.encode_part(part, &mut frames)?;
                 return Ok(frames);
             }
         };
 
         while let Some(buffered) = self.tool_tail.pop_ready(terminal)? {
-            self.encode_part(&buffered, &mut frames);
+            self.encode_part(&buffered, &mut frames)?;
             if matches!(buffered, StreamPart::ToolCallDelta { .. }) {
                 self.close_block(&mut frames);
             }
         }
         if terminal.is_some() {
-            self.encode_part(part, &mut frames);
+            self.encode_part(part, &mut frames)?;
         }
         Ok(frames)
     }

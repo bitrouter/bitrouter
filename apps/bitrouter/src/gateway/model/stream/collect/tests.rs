@@ -362,3 +362,46 @@ async fn rejects_changed_tool_identity_instead_of_discarding_it() {
         ));
     }
 }
+
+#[tokio::test]
+async fn native_citation_stream_collection_keeps_text_locations_and_refuses_orphans()
+-> anyhow::Result<()> {
+    use bitrouter_ai::conversion::protocol::messages::MessagesAdapter;
+    use bitrouter_ai::conversion::protocol::{InboundAdapter, OutboundAdapter, SseEvent};
+    let citation = json!({"type":"char_location","cited_text":"source","document_index":2,"document_title":null,"start_char_index":4,"end_char_index":10});
+    let events = [
+        json!({"type":"message_start","message":{"id":"msg","type":"message","role":"assistant","model":"test","content":[],"stop_reason":null,"usage":{"input_tokens":1,"output_tokens":0}}}),
+        json!({"type":"content_block_start","index":3,"content_block":{"type":"text","text":""}}),
+        json!({"type":"content_block_delta","index":3,"delta":{"type":"text_delta","text":"answer"}}),
+        json!({"type":"content_block_delta","index":3,"delta":{"type":"citations_delta","citation":citation}}),
+        json!({"type":"content_block_stop","index":3}),
+        json!({"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":1}}),
+        json!({"type":"message_stop"}),
+    ];
+    let mut decoder = MessagesAdapter.stream_decoder();
+    let mut decoded = Vec::new();
+    for event in &events {
+        decoded.extend(decoder.decode(&SseEvent {
+            event: event["type"].as_str().map(str::to_owned),
+            data: event.to_string(),
+        })?);
+    }
+    decoded.extend(decoder.finish()?);
+    let result = collect_generate(parts(decoded.clone())).await?;
+    let prompt = MessagesAdapter.parse_request(
+        json!({"model":"test","max_tokens":32,"messages":[{"role":"user","content":"cite"}]}),
+    )?;
+    let rendered = MessagesAdapter.render_response(&result, &prompt, "test")?;
+    assert_eq!(
+        rendered["content"],
+        json!([{"type":"text","text":"answer","citations":[citation]}])
+    );
+    decoded.retain(|part| {
+        !matches!(
+            part,
+            StreamPart::TextStart { .. } | StreamPart::TextEnd { .. }
+        )
+    });
+    assert!(collect_generate(parts(decoded)).await.is_err());
+    Ok(())
+}

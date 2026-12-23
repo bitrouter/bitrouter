@@ -33,6 +33,10 @@ OSS has no `cloud` or root `login`/`logout`/`whoami`/`api` commands, no hosted `
 
 Only custom hosts can register [native request checks](references/request-checks.md). The official binary does not ship a regex checker.
 
+For opt-in managed Files storage (`files.enabled`), see
+[Files resources](references/files.md). This resource slice does not alone enable
+managed inference or Executions references.
+
 ## Call a gateway API
 
 Set `BITROUTER_ENDPOINT` and `BITROUTER_API_KEY` for the selected gateway. For hosted inference use `https://api.bitrouter.ai/v1` and a Console API key. The endpoint defaults to `http://127.0.0.1:4356`; an unavailable target fails without starting a daemon or falling back. Calls require no local gateway config or saved account credentials and do not read them.

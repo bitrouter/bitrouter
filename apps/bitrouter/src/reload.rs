@@ -466,6 +466,9 @@ fn restart_required_fields(
     if current.control != candidate.control {
         fields.insert("control".to_string());
     }
+    if current.files != candidate.files {
+        fields.insert("files".to_string());
+    }
     if current.tenancy != candidate.tenancy {
         fields.insert("tenancy".to_string());
     }
@@ -1059,6 +1062,7 @@ fn fixed_top_level_field(name: &str) -> &'static str {
         "server" => "server",
         "control" => "control",
         "tenancy" => "tenancy",
+        "files" => "files",
         "chat" => "chat",
         "upstream" => "upstream",
         "database" => "database",
@@ -1119,6 +1123,7 @@ fn fixed_restart_field(path: &str) -> String {
         "inherit_defaults"
         | "control"
         | "tenancy"
+        | "files"
         | "decision_model"
         | "chat"
         | "database.url"

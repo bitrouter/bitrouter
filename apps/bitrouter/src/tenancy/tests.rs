@@ -23,6 +23,7 @@ mod conformance;
 mod directory;
 mod eval;
 pub(in crate::tenancy) mod execution;
+mod files;
 mod http;
 #[cfg(unix)]
 mod owned_backends;

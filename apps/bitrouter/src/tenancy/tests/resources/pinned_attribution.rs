@@ -134,7 +134,7 @@ pub(in crate::tenancy::tests) async fn with_published_provider(
             &fixture.tenant,
             &slot,
             &CredentialPut {
-                spec_version: Version::Beta2,
+                spec_version: Version::Beta3,
                 installation_id: fixture.installation.clone(),
                 operation_id: "create-slot".try_into()?,
                 expected_revision: None,
@@ -238,7 +238,7 @@ pub(in crate::tenancy::tests) async fn with_published_provider(
     }));
     let client = GatewayClient::new(&gateway, Some(&tenant_token))?;
     let submission: Submission = serde_json::from_value(serde_json::json!({
-        "spec_version": "executions/1.0.0-beta.4",
+        "spec_version": "executions/1.0.0-beta.5",
         "routing": {"targets": [first]},
         "input": {"protocol": wire, "body": {
             "model": route_id,

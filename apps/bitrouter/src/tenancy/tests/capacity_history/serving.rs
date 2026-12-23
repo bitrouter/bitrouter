@@ -66,7 +66,7 @@ impl Serving {
                     h.fixture.tenant, input.key.resource_id
                 ),
                 &bitrouter_ai::control::Write {
-                    spec_version: bitrouter_ai::control::Version::Beta2,
+                    spec_version: bitrouter_ai::control::Version::Beta3,
                     input: bitrouter_ai::control::resources::ResourceWrite {
                         installation_id: input.installation_id,
                         operation_id: input.operation_id,
