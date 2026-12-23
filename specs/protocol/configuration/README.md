@@ -1,6 +1,6 @@
 # BitRouter configuration formats
 
-Status: **accepted, `configuration/1.0.0-beta.8`**.
+Status: **accepted, `configuration/1.0.0-beta.9`**.
 
 Beta.6 removes shared gateway and its separate Operator listener. Single-instance
 tenant authority and PostgreSQL remain supported. A former shared configuration
@@ -45,6 +45,22 @@ tries `./bitrouter.yaml`, then `$BITROUTER_HOME/bitrouter.yaml` if a home was
 specified. A missing file at that explicit home is an error. With no configured
 home, it tries `~/.bitrouter/bitrouter.yaml` before using in-memory defaults.
 Run `bitrouter config validate` to check the selected configuration.
+
+`server.chat_stream_usage` is an optional closed mapping. Each field is
+independent. The example shows the effective defaults when omitted.
+
+```yaml
+server:
+  chat_stream_usage:
+    capture: force
+    exposure: always
+```
+
+`capture` accepts `force` or `passthrough`. `exposure` accepts `always`,
+`respect_client` or `suppress`. Null, unknown values and unknown keys in this
+mapping are invalid. Changing either effective value requires a gateway
+restart. See [Chat streaming usage](../../behavior/gateway/README.md#chat-streaming-usage)
+for the provider and client behavior.
 
 `providers.<id>.api_base` accepts a native HTTP(S) URL string or a mapping
 with the remote Core URL in `executions` and an optional immutable
@@ -405,9 +421,15 @@ data/configuration/key copy, never a downgraded new store.
 
 Project ID: `configuration`
 
-Coverage: [Rust contract checks](../../../apps/bitrouter/src/config/schema.rs).
+Coverage: [Rust contract checks](../../../apps/bitrouter/src/config/schema.rs) and [stream usage configuration and restart checks](../../../apps/bitrouter/src/reload.rs).
 
 ## Version compatibility
+
+Beta.9 adds `server.chat_stream_usage`. Existing documents retain forced
+provider capture and delivery of available usage. Beta.8 can silently ignore
+the new key in `server`. Before rolling back, remove the key and confirm
+that clients accept the original behavior, especially if they require usage
+suppression.
 
 Beta.8 adds the optional tenancy mapping `secret_env` for operator-pool
 credentials read from the Core environment. Omission keeps it empty, so no

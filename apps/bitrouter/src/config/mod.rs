@@ -558,6 +558,52 @@ impl Default for McpCacheConfig {
     }
 }
 
+/// Upstream usage collection for streaming Chat Completions targets.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ChatUsageCapture {
+    /// Ask every compatible upstream for a final usage chunk.
+    #[default]
+    Force,
+    /// Preserve the client's include_usage setting, including omission.
+    Passthrough,
+}
+
+/// Delivery of available usage to streaming Chat Completions clients.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ChatUsageExposure {
+    /// Send a final usage chunk whenever the upstream supplies usage.
+    #[default]
+    Always,
+    /// Send the chunk only for an explicit include_usage: true.
+    RespectClient,
+    /// Omit the chunk while retaining internal metering.
+    Suppress,
+}
+
+/// Independent usage policies for Chat Completions streams. Requires restart.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, schemars::JsonSchema)]
+#[serde(default, deny_unknown_fields)]
+pub struct ChatStreamUsage {
+    /// How the gateway requests provider usage.
+    pub capture: ChatUsageCapture,
+    /// When the gateway sends a usage-only chunk to the caller.
+    pub exposure: ChatUsageExposure,
+}
+
+// YAML can otherwise deserialize an explicit null as an empty defaulted
+// struct. Only omission selects the server default without a mapping.
+fn parse_chat_stream_usage<'de, D>(
+    deserializer: D,
+) -> std::result::Result<ChatStreamUsage, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    Option::<ChatStreamUsage>::deserialize(deserializer)?
+        .ok_or_else(|| serde::de::Error::custom("chat_stream_usage must be a mapping"))
+}
+
 /// HTTP server settings.
 #[derive(Debug, Clone, Deserialize, schemars::JsonSchema)]
 #[serde(default)]
@@ -582,6 +628,9 @@ pub struct ServerConfig {
     /// Deny dispatch when any routed tariff cannot guarantee complete known-price
     /// coverage. Decisions caching remains unverified and fails this admission.
     pub require_known_pricing: bool,
+    /// Streaming Chat Completions usage collection and delivery.
+    #[serde(deserialize_with = "parse_chat_stream_usage")]
+    pub chat_stream_usage: ChatStreamUsage,
 }
 
 impl Default for ServerConfig {
@@ -592,6 +641,7 @@ impl Default for ServerConfig {
             log_level: "info".to_string(),
             skip_auth: false,
             require_known_pricing: false,
+            chat_stream_usage: ChatStreamUsage::default(),
         }
     }
 }

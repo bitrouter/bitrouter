@@ -64,3 +64,16 @@ charge evidence. Filter by time, model or provider. On an authorized
 tenant service, retrieve execution receipts with the SDK. Keep missing usage
 and uncertain charges explicit when joining results. See [Eval workflow](workflow-optimization.md)
 for submitting evidence against a pinned configuration.
+
+## Chat streaming usage
+
+Set `server.chat_stream_usage.capture` to `force` (default) to request usage
+from compatible Chat providers, or `passthrough` to preserve the caller's
+`stream_options.include_usage` preference. Providers that do not support
+stream options receive none.
+
+Set `server.chat_stream_usage.exposure` to `always` (default), `respect_client`
+(only when requested), or `suppress` (no usage-only chunk). Restart the
+gateway after editing these settings. For client compatibility with internal
+accounting, use `force` and `respect_client` together. No setting can recover
+missing provider counts after an interruption.

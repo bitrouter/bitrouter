@@ -125,6 +125,7 @@ pub(crate) struct Service {
     obligation_due: Arc<std::sync::Mutex<Option<chrono::DateTime<chrono::Utc>>>>,
     executor: Arc<crate::gateway::pipeline::executor::HttpExecutor>,
     execution_settings: crate::config::tenancy::TenancyConfig,
+    pub(crate) chat_stream_usage: crate::config::ChatStreamUsage,
     routing: Arc<routing::state::Runtime>,
     operational: Arc<operational::state::Runtime>,
     #[cfg(any(feature = "otel-http", feature = "otel-grpc"))]
@@ -543,6 +544,7 @@ impl Service {
             admission,
             executor,
             execution_settings: config.clone(),
+            chat_stream_usage: Default::default(),
             routing,
             operational: Arc::default(),
             #[cfg(any(feature = "otel-http", feature = "otel-grpc"))]

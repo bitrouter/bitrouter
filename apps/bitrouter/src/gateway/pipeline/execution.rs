@@ -608,6 +608,7 @@ pub struct Pipeline {
     #[cfg(feature = "server-tools")]
     pub(crate) server_tool_loop: Option<Arc<ServerToolLoop>>,
     pub(crate) keepalive_interval: Duration,
+    pub(crate) chat_stream_usage: crate::config::ChatStreamUsage,
     /// Opt-in bounded delay schedule between retryable fallback candidates.
     /// The final entry repeats for longer chains.
     pub(crate) fallback_backoff: Vec<Duration>,
