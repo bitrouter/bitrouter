@@ -403,6 +403,9 @@ than blocking startup or exporting credentials to another origin.
 
 Replace the former provider entry and pinned selectors with a supported
 upstream and its own credentials. No credentials are moved or deleted.
+The bundled auto policy and template keep the strong tier as default.
+Their optional balanced and economy tiers use OpenRouter with its own
+credential. Existing policies on disk are not rewritten.
 Rolling back to a build with the former defaults can re-enable automatic
 activation from existing credentials. Client endpoint and key flags work
 across both versions. Removed management commands return usage errors.

@@ -5,9 +5,10 @@ providers:
     models:
       - id: gpt-5.6-sol
         provider_model_id: gpt-5.6-sol
-  bitrouter:
+  # The optional balanced and economy tiers use OPENROUTER_API_KEY.
+  openrouter:
     api_protocol:
-      - "*": responses
+      - "*": chat_completions
     models:
       - id: deepseek/deepseek-v4-pro
         provider_model_id: deepseek/deepseek-v4-pro
