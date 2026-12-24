@@ -1,4 +1,6 @@
 //! Fresh current schema installation and read-only catalog validation.
+pub(crate) mod managed_files;
+
 use sea_orm::{ConnectionTrait, DatabaseBackend, DbErr};
 use sea_orm_migration::{MigrationTrait, MigratorTrait};
 

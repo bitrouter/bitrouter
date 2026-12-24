@@ -200,6 +200,13 @@ async fn connect_inner(
                 BitrouterError::bad_request(format!("validating gateway server database: {error}"))
             })?;
         }
+        if state == store_format::State::PreFiles {
+            current_schema::validate_pre_files(&db)
+                .await
+                .map_err(|error| {
+                    BitrouterError::bad_request(format!("validating pre-files database: {error}"))
+                })?;
+        }
         if state == store_format::State::PreExecutions {
             current_schema::validate_pre_executions(&db)
                 .await

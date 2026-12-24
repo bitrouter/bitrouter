@@ -10,7 +10,7 @@ use serde_json::{Value, json};
 fn control_error_payloads_preserve_wire_values_without_debug_disclosure()
 -> Result<(), Box<dyn std::error::Error>> {
     use bitrouter_ai::control::error::ErrorEnvelope;
-    let wire = json!({"spec_version": "control/1.0.0-beta.2", "error": {"code": "opaque-peer-code", "message": "private peer diagnostic"}});
+    let wire = json!({"spec_version": "control/1.0.0-beta.3", "error": {"code": "opaque-peer-code", "message": "private peer diagnostic"}});
     let report: ErrorEnvelope = serde_json::from_value(wire.clone())?;
     assert_eq!(serde_json::to_value(&report)?, wire);
     for debug in [format!("{report:?}"), format!("{:?}", report.error)] {
@@ -42,7 +42,7 @@ fn partial_reload() -> Value {
 fn capability_scopes_and_descriptor_schemas_keep_their_wire_shape()
 -> Result<(), Box<dyn std::error::Error>> {
     let wire = json!({
-        "spec_version": "control/1.0.0-beta.2",
+        "spec_version": "control/1.0.0-beta.3",
         "server_version": "fixture",
         "action_descriptors": {
             "reload": {
@@ -90,7 +90,7 @@ fn protocol_one_reader_refuses_current_capability_bytes() -> Result<(), Box<dyn 
             && report.actions.iter().any(|name| name == "status"))
     }
     let old = r#"{"protocol":"bitrouter-control","protocol_version":1,"server_version":"old","actions":["status"]}"#;
-    let current = r#"{"spec_version":"control/1.0.0-beta.2","server_version":"current","action_descriptors":{"status":{"version":1,"method":"GET","path":"/v1beta/control/status","required_scope":"control:read","input_schema":{},"output_schema":{}}},"scopes":["control:read"]}"#;
+    let current = r#"{"spec_version":"control/1.0.0-beta.3","server_version":"current","action_descriptors":{"status":{"version":1,"method":"GET","path":"/v1beta/control/status","required_scope":"control:read","input_schema":{},"output_schema":{}}},"scopes":["control:read"]}"#;
     assert!(protocol_one_accepts(old)?);
     assert!(protocol_one_accepts(current).is_err());
     let mut version_only = serde_json::from_str::<Value>(old)?;
@@ -100,9 +100,9 @@ fn protocol_one_reader_refuses_current_capability_bytes() -> Result<(), Box<dyn 
     )?)?);
     assert!(serde_json::from_str::<CapabilitiesReport>(old).is_err());
     let report: CapabilitiesReport = serde_json::from_str(current)?;
-    assert_eq!(report.spec_version, bitrouter_ai::control::Version::Beta2);
+    assert_eq!(report.spec_version, bitrouter_ai::control::Version::Beta3);
     // Beta.1 shipped; its closed configuration and deployment grammars differ.
-    let retired = current.replace("control/1.0.0-beta.2", "control/1.0.0-beta.1");
+    let retired = current.replace("control/1.0.0-beta.3", "control/1.0.0-beta.1");
     assert!(serde_json::from_str::<CapabilitiesReport>(&retired).is_err());
     assert!(serde_json::to_value(report)?.get("actions").is_none());
     Ok(())
@@ -211,7 +211,7 @@ fn current_policy_report_carries_resubmittable_source_and_refuses_runtime_ir()
 fn credential_writes_carry_exactly_one_secret_source() -> Result<(), Box<dyn std::error::Error>> {
     use bitrouter_ai::control::credentials::{CredentialPut, CredentialSource};
     let base = json!({
-        "spec_version": "control/1.0.0-beta.2", "installation_id": "inst-1",
+        "spec_version": "control/1.0.0-beta.3", "installation_id": "inst-1",
         "operation_id": "write-1", "expected_revision": null
     });
     let with = |member: &str, value: Value| {

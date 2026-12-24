@@ -1514,9 +1514,20 @@ pub(crate) async fn handle_tenant(
     submission: crate::tenancy::execution::Submission,
     headers: HeaderMap,
     inbound: ApiProtocol,
-    input: PipelineInput,
+    mut input: PipelineInput,
     ingress: impl Send,
 ) -> Response {
+    let files = match service
+        .prepare_http_files(
+            &headers,
+            &mut input,
+            inbound == ApiProtocol::ChatCompletions,
+        )
+        .await
+    {
+        Ok(files) => files,
+        Err(error) => return BitrouterError::from(error).into_response(),
+    };
     let raw_model: &str = match &input {
         PipelineInput::Generation(prompt) => &prompt.model,
         PipelineInput::Decisions(request) => &request.model,
@@ -1525,6 +1536,9 @@ pub(crate) async fn handle_tenant(
         Ok(execution) => execution,
         Err(error) => return error.into_response(),
     };
+    if files.is_some() {
+        execution.uses_managed_files();
+    }
     drop(ingress);
     let pipeline = match execution.pipeline() {
         Ok(pipeline) => pipeline,
@@ -1592,6 +1606,7 @@ pub(crate) async fn handle_tenant(
     let waiting_receipt = receipt.clone();
     let waiting_id = request_id.clone();
     tasks.spawn_execution(async move {
+        let _files = files;
         let streamed = input.stream();
         let prepared = tokio::select! {
             biased;

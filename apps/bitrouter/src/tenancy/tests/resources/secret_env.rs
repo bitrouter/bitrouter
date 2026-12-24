@@ -162,7 +162,7 @@ impl Harness {
 
     fn credential_write(&self, operation: &str, source: CredentialSource) -> Result<CredentialPut> {
         Ok(CredentialPut {
-            spec_version: Version::Beta2,
+            spec_version: Version::Beta3,
             installation_id: self.fixture.installation.clone(),
             operation_id: operation.try_into()?,
             expected_revision: None,
@@ -316,7 +316,7 @@ impl Harness {
         }));
         let client = GatewayClient::new(&gateway, Some(&tenant_token))?;
         let submission: Submission = serde_json::from_value(serde_json::json!({
-            "spec_version": "executions/1.0.0-beta.4",
+            "spec_version": "executions/1.0.0-beta.5",
             "routing": {"targets": [target]},
             "input": {"protocol": "chat_completions", "body": {
                 "model": route_id,

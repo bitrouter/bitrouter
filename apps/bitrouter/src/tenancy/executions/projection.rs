@@ -172,7 +172,7 @@ pub(super) fn receipt(
         p.state == bitrouter_ai::executions::conversion::PresentationState::Failed
     });
     let mut receipt = Receipt {
-        spec_version: Version::Beta4,
+        spec_version: Version::Beta5,
         input_protocol,
         presentation,
         owner: owner(scope),

@@ -297,7 +297,7 @@ pub(super) async fn validate_directory_in(
                 ensure!(exact.id == credential.id, "credential digest is not unique");
             }
             ensure!(
-                credential.permissions.len() <= 11
+                credential.permissions.len() <= 13
                     && credential
                         .permissions
                         .iter()

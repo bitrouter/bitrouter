@@ -1411,6 +1411,11 @@ fn render_part(c: &Content) -> Result<Option<Value>> {
         ));
     }
     Ok(match c {
+        Content::Document { .. } => {
+            return Err(invalid_response(
+                "native document has no GenerateContent projection",
+            ));
+        }
         Content::ResponsesVideo { .. } => {
             return Err(invalid_response(
                 "native Responses video has no GenerateContent projection",

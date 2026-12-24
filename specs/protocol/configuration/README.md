@@ -460,3 +460,10 @@ retain their behavior on beta.7. Remove the key before starting a beta.6
 binary, whose closed reader rejects it.
 
 Existing YAML uses its established unversioned entry point. Keep omitted-field behavior and reject unknown configuration keys at load. The generated schema annotation identifies this closed grammar. See the [shared compatibility rules](../README.md#compatibility-over-a-supported-major).
+
+## Managed Files
+
+The startup-only `files` group defaults to disabled. `enabled: true` requires
+SQLite or PostgreSQL. Limits, dialects and ownership are specified by the
+[managed Files contract](../../behavior/gateway/managed-files.md). Changing any
+Files setting requires a restart; reload must not partially activate it.

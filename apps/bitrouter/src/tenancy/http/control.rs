@@ -155,7 +155,7 @@ fn resource_reference(key: ResourceKey, revision: RevisionId) -> ResourceRef {
 
 fn report(value: impl Serialize) -> Response {
     Json(Report {
-        spec_version: Version::Beta2,
+        spec_version: Version::Beta3,
         result: value,
     })
     .into_response()

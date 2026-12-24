@@ -32,7 +32,7 @@ export async function checkExecutions(
     expect(location).toBe(id);
     expect(status).toBe(201);
     const submission = JSON.parse(body);
-    expect(submission.spec_version).toBe("executions/1.0.0-beta.4");
+    expect(submission.spec_version).toBe("executions/1.0.0-beta.5");
     expect(submission.routing).toEqual({ targets: [deployment] });
     if (protocol === "messages")
       expect(messagesHeaders["anthropic-version"]).toBeTruthy();

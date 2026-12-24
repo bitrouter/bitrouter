@@ -25,20 +25,25 @@ pub(in crate::tenancy) struct Owner {
 }
 
 #[derive(Clone, Copy)]
-pub(super) enum Operation {
+pub(in crate::tenancy) enum Operation {
     Submit,
     Read,
     Fence,
     Cancel,
+    FilesRead,
+    FilesWrite,
 }
 
 impl Owner {
-    pub(super) async fn resolve(
+    pub(in crate::tenancy) async fn resolve(
         service: &Service,
         headers: &HeaderMap,
         operation: Operation,
     ) -> Result<Self, Failure> {
-        let token = crate::tenancy::execution::bearer(headers)?;
+        let token = crate::tenancy::execution::native_credential(
+            headers,
+            matches!(operation, Operation::FilesRead | Operation::FilesWrite),
+        )?;
         // A default-routed submission needs the tenant's active pointer in
         // the same indexed authority read as its credential.
         let auth = service
@@ -70,7 +75,11 @@ impl Owner {
         Ok(owner)
     }
 
-    pub(super) fn check(&self, authority: &Authority, operation: Operation) -> Result<(), Failure> {
+    pub(in crate::tenancy) fn check(
+        &self,
+        authority: &Authority,
+        operation: Operation,
+    ) -> Result<(), Failure> {
         authority
             .read()
             .map_err(Failure::from)?
@@ -83,6 +92,23 @@ impl Owner {
                     || credential.id != self.credential
                 {
                     return Err(ErrorCode::Forbidden);
+                }
+                if matches!(operation, Operation::FilesRead | Operation::FilesWrite) {
+                    let effective =
+                        snapshot.effective(&self.auth.caller, &self.tenant, Utc::now())?;
+                    let permission = if matches!(operation, Operation::FilesWrite) {
+                        Permission::FilesWrite
+                    } else {
+                        Permission::FilesRead
+                    };
+                    return if !credential.audit_reader
+                        && effective.permits(permission)
+                        && effective.covers(&crate::tenancy::mutation::tenant_scope())
+                    {
+                        Ok(())
+                    } else {
+                        Err(ErrorCode::Forbidden)
+                    };
                 }
                 // A provisioned audit reader receives only the stable principal
                 // attached to this credential on the named path, even though the

@@ -21,8 +21,17 @@ const MAX_POSSIBLE_ATTEMPTS_BYTES: usize = 256 * 1024;
 
 #[derive(serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
+enum StoredVersion {
+    #[serde(rename = "executions/1.0.0-beta.4")]
+    Beta4,
+    #[serde(rename = "executions/1.0.0-beta.5")]
+    Beta5,
+}
+
+#[derive(serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 struct Possible<T> {
-    spec_version: bitrouter_ai::executions::Version,
+    spec_version: StoredVersion,
     input_protocol: Protocol,
     attempts: T,
 }
@@ -30,7 +39,7 @@ struct Possible<T> {
 fn encode_possible(input: Option<Protocol>, facts: &[Attempt]) -> Result<String, DbErr> {
     match input {
         Some(protocol) => serde_json::to_string(&Possible {
-            spec_version: bitrouter_ai::executions::Version::Beta4,
+            spec_version: StoredVersion::Beta5,
             input_protocol: protocol,
             attempts: facts,
         }),
@@ -443,6 +452,35 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn beta_four_durable_attempts_remain_readable() -> Result<()> {
+        let db = crate::db::connect("sqlite::memory:").await?;
+        crate::db::run_migrations(&db).await?;
+        let key = Key {
+            installation: &"installation".try_into()?,
+            tenant: &"tenant".try_into()?,
+            principal: &"principal".try_into()?,
+            id: "old",
+        };
+        let claim = Claim::Admitted {
+            fingerprint: [42; 32],
+            execution: "internal".try_into()?,
+            accepted_at: Utc::now(),
+            first_output_at: None,
+            terminal_at: None,
+            admitted_instance: "instance".try_into()?,
+            configuration_revision: "config".try_into()?,
+            uncertainty_observed_at: None,
+            possible_attempts: vec![],
+            input_protocol: Some(Protocol::Responses),
+        };
+        assert!(insert(&db, &key, &claim).await?);
+        db.execute(Statement::from_sql_and_values(DatabaseBackend::Sqlite,
+            "UPDATE tenancy_named_executions SET possible_attempts=?",
+            [r#"{"spec_version":"executions/1.0.0-beta.4","input_protocol":"responses","attempts":[]}"#.into()])).await?;
+        assert_eq!(get(&db, &key).await?, Some(claim));
+        Ok(())
+    }
+    #[tokio::test]
     async fn upgrades_capacity_database_and_never_amends_a_broken_current_catalog() -> Result<()> {
         use crate::db::store_format::{self, State};
 
@@ -450,7 +488,7 @@ mod tests {
         crate::db::run_migrations(&db).await?;
         let backend = DatabaseBackend::Sqlite;
         db.execute_unprepared(
-            "DROP TABLE tenancy_execution_outputs; DROP TABLE tenancy_named_executions; DROP TABLE tenancy_reasoning_provenance",
+            "DROP TABLE managed_file_execution_inputs; DROP TABLE managed_file_chunks; DROP TABLE managed_file_operations; DROP TABLE managed_file_usage; DROP TABLE managed_files; DROP TABLE tenancy_execution_outputs; DROP TABLE tenancy_named_executions; DROP TABLE tenancy_reasoning_provenance",
         )
         .await?;
         assert!(store_format::inspect(&db).await.is_err());
@@ -483,7 +521,7 @@ async fn postgres_upgrade_and_concurrent_claims_use_the_same_catalog() -> anyhow
     let result = async {
         crate::db::run_migrations(db).await?;
         db.execute_unprepared(
-            "DROP TABLE tenancy_execution_outputs; DROP TABLE tenancy_named_executions; DROP TABLE tenancy_reasoning_provenance",
+            "DROP TABLE managed_file_execution_inputs; DROP TABLE managed_file_chunks; DROP TABLE managed_file_operations; DROP TABLE managed_file_usage; DROP TABLE managed_files; DROP TABLE tenancy_execution_outputs; DROP TABLE tenancy_named_executions; DROP TABLE tenancy_reasoning_provenance",
         )
         .await?;
         let old_marker = store_format::pre_executions_marker(backend)

@@ -115,13 +115,14 @@ pub(super) fn statements(backend: DatabaseBackend) -> Result<Vec<String>> {
 pub(crate) fn legacy_statements(backend: DatabaseBackend) -> Result<Vec<String>> {
     let mut tables = expected(backend)?;
     tables.retain(|t| {
-        !matches!(
-            t.name.as_str(),
-            crate::db::migration::capacity::TABLE
-                | crate::db::migration::named_executions::TABLE
-                | crate::db::migration::execution_outputs::TABLE
-                | crate::db::migration::reasoning_provenance::TABLE
-        )
+        !t.name.starts_with("managed_")
+            && !matches!(
+                t.name.as_str(),
+                crate::db::migration::capacity::TABLE
+                    | crate::db::migration::named_executions::TABLE
+                    | crate::db::migration::execution_outputs::TABLE
+                    | crate::db::migration::reasoning_provenance::TABLE
+            )
     });
     definition::statements(backend, tables)
 }
@@ -133,9 +134,11 @@ pub(super) async fn validate_sqlite_metadata(
     pre_executions: bool,
     pre_provenance: bool,
     pre_output: bool,
+    pre_files: bool,
 ) -> Result<()> {
     for table in expected(DatabaseBackend::Sqlite)? {
-        if (legacy && table.name == crate::db::migration::capacity::TABLE)
+        if (pre_files && table.name.starts_with("managed_"))
+            || (legacy && table.name == crate::db::migration::capacity::TABLE)
             || (pre_executions && table.name == crate::db::migration::named_executions::TABLE)
             || (pre_output && table.name == crate::db::migration::execution_outputs::TABLE)
             || (pre_provenance && table.name == crate::db::migration::reasoning_provenance::TABLE)
@@ -155,17 +158,17 @@ pub(super) async fn validate_sqlite_metadata(
 /// Rejects incomplete catalogs, altered constraints, identity collations,
 /// mutation hooks, and nontransactional storage engines. Performs no writes.
 pub(crate) async fn validate(db: &impl ConnectionTrait) -> Result<(), DbErr> {
-    validate_inner(db, false, false, false, false)
+    validate_inner(db, false, false, false, false, false)
         .await
         .map_err(|error| DbErr::Custom(format!("incompatible current server schema: {error:#}")))
 }
 pub(crate) async fn validate_legacy(db: &impl ConnectionTrait) -> Result<(), DbErr> {
-    validate_inner(db, true, true, true, true)
+    validate_inner(db, true, true, true, true, true)
         .await
         .map_err(|error| DbErr::Custom(format!("incompatible legacy server schema: {error:#}")))
 }
 pub(crate) async fn validate_pre_executions(db: &impl ConnectionTrait) -> Result<(), DbErr> {
-    validate_inner(db, false, true, true, true)
+    validate_inner(db, false, true, true, true, true)
         .await
         .map_err(|error| {
             DbErr::Custom(format!(
@@ -174,19 +177,24 @@ pub(crate) async fn validate_pre_executions(db: &impl ConnectionTrait) -> Result
         })
 }
 pub(crate) async fn validate_pre_output(db: &impl ConnectionTrait) -> Result<(), DbErr> {
-    validate_inner(db, false, false, false, true)
+    validate_inner(db, false, false, false, true, true)
         .await
         .map_err(|error| DbErr::Custom(format!("incompatible pre-output server schema: {error:#}")))
 }
 
 pub(crate) async fn validate_pre_provenance(db: &impl ConnectionTrait) -> Result<(), DbErr> {
-    validate_inner(db, false, false, true, true)
+    validate_inner(db, false, false, true, true, true)
         .await
         .map_err(|error| {
             DbErr::Custom(format!(
                 "incompatible pre-provenance server schema: {error:#}"
             ))
         })
+}
+pub(crate) async fn validate_pre_files(db: &impl ConnectionTrait) -> Result<(), DbErr> {
+    validate_inner(db, false, false, false, false, true)
+        .await
+        .map_err(|e| DbErr::Custom(format!("incompatible pre-files schema: {e:#}")))
 }
 async fn rows(db: &impl ConnectionTrait, sql: &str) -> Result<Vec<QueryResult>> {
     let result = db
@@ -201,6 +209,7 @@ async fn validate_inner(
     pre_executions: bool,
     pre_provenance: bool,
     pre_output: bool,
+    pre_files: bool,
 ) -> Result<()> {
     let backend = db.get_database_backend();
     ensure!(
@@ -220,6 +229,9 @@ async fn validate_inner(
     }
     if legacy {
         expected.retain(|t| t.name != crate::db::migration::capacity::TABLE);
+    }
+    if pre_files {
+        expected.retain(|table| !table.name.starts_with("managed_"));
     }
     if pre_executions {
         expected.retain(|table| table.name != crate::db::migration::named_executions::TABLE);
