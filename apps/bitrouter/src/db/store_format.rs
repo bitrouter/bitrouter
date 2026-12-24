@@ -6,9 +6,18 @@ use sea_orm::{ConnectionTrait, DatabaseBackend, Statement};
 pub(crate) const LEGACY_GATEWAY_SQLITE: &str = "m20261118_000006_gateway_sqlite";
 pub(crate) const PRE_EXECUTIONS_SQLITE: &str = "m20261124_000008_gateway_sqlite_capacity";
 pub(crate) const PRE_PROVENANCE_SQLITE: &str = "m20261201_000011_gateway_sqlite_executions";
+pub(crate) const PRE_FILES_SQLITE: &str = "m20261220_000015_gateway_sqlite_execution_outputs";
+pub(crate) fn pre_files_marker(backend: DatabaseBackend) -> Option<&'static str> {
+    match backend {
+        DatabaseBackend::Sqlite => Some(PRE_FILES_SQLITE),
+        DatabaseBackend::Postgres => Some(PRE_FILES_POSTGRES),
+        DatabaseBackend::MySql => None,
+    }
+}
+
 pub(crate) const PRE_OUTPUT_SQLITE: &str = "m20261209_000013_gateway_sqlite_reasoning_provenance";
-pub(crate) const PRE_SANDBOX_SQLITE: &str = "m20261220_000015_gateway_sqlite_execution_outputs";
-pub(crate) const GATEWAY_SQLITE: &str = "m20261220_000017_gateway_sqlite_sandbox";
+pub(crate) const PRE_SANDBOX_SQLITE: &str = "m20261222_000017_gateway_sqlite_files";
+pub(crate) const GATEWAY_SQLITE: &str = "m20261224_000019_gateway_sqlite_sandbox";
 
 #[cfg(all(test, feature = "db-postgres"))]
 pub(crate) const LEGACY_GATEWAY_SERVER: &str = "m20261118_000007_gateway_server";
@@ -16,10 +25,11 @@ pub(crate) const GATEWAY_SERVER: &str = "m20261124_000009_gateway_server_capacit
 pub(crate) const LEGACY_GATEWAY_POSTGRES: &str = "m20261124_000008_gateway_postgres";
 const PRE_EXECUTIONS_POSTGRES: &str = "m20261124_000010_gateway_postgres_capacity";
 const PRE_PROVENANCE_POSTGRES: &str = "m20261201_000012_gateway_postgres_executions";
+pub(crate) const PRE_FILES_POSTGRES: &str = "m20261220_000016_gateway_postgres_execution_outputs";
 pub(crate) const PRE_OUTPUT_POSTGRES: &str =
     "m20261209_000014_gateway_postgres_reasoning_provenance";
-const PRE_SANDBOX_POSTGRES: &str = "m20261220_000016_gateway_postgres_execution_outputs";
-pub(crate) const GATEWAY_POSTGRES: &str = "m20261220_000018_gateway_postgres_sandbox";
+const PRE_SANDBOX_POSTGRES: &str = "m20261222_000018_gateway_postgres_files";
+pub(crate) const GATEWAY_POSTGRES: &str = "m20261224_000020_gateway_postgres_sandbox";
 
 pub(crate) fn pre_executions_marker(backend: DatabaseBackend) -> Option<&'static str> {
     match backend {
@@ -72,7 +82,9 @@ pub(crate) enum State {
     PreProvenance,
     /// Reasoning provenance without retained execution outputs.
     PreOutput,
-    /// Retained execution outputs without the sandbox container registry.
+    /// Retained execution outputs without managed file resources.
+    PreFiles,
+    /// Managed file resources without the sandbox container registry.
     PreSandbox,
     Current,
 }
@@ -95,6 +107,7 @@ pub(crate) async fn inspect_archive(db: &impl ConnectionTrait, marker: &str) -> 
                 marker,
                 GATEWAY_SQLITE
                     | PRE_SANDBOX_SQLITE
+                    | PRE_FILES_SQLITE
                     | PRE_OUTPUT_SQLITE
                     | PRE_PROVENANCE_SQLITE
                     | PRE_EXECUTIONS_SQLITE
@@ -111,6 +124,7 @@ async fn validate_sqlite(db: &impl ConnectionTrait, state: State, serving: bool)
     match state {
         State::Current => super::sqlite_schema::validate(db, serving).await,
         State::PreExecutions => super::sqlite_schema::validate_pre_executions(db, serving).await,
+        State::PreFiles => super::sqlite_schema::validate_pre_files(db, serving).await,
         State::PreOutput => super::sqlite_schema::validate_pre_output(db, serving).await,
         State::PreProvenance => super::sqlite_schema::validate_pre_provenance(db, serving).await,
         State::PreSandbox => super::sqlite_schema::validate_pre_sandbox(db, serving).await,
@@ -205,6 +219,7 @@ async fn inspect_marker(db: &impl ConnectionTrait, marker: &str) -> Result<State
         && Some(version.as_str()) != previous
         && Some(version.as_str()) != pre_provenance
         && Some(version.as_str()) != pre_output_marker(backend)
+        && Some(version.as_str()) != pre_files_marker(backend)
         && Some(version.as_str()) != pre_sandbox
     {
         if backend == DatabaseBackend::Sqlite {
@@ -254,6 +269,8 @@ async fn inspect_marker(db: &impl ConnectionTrait, marker: &str) -> Result<State
         State::PreProvenance
     } else if Some(version.as_str()) == pre_output_marker(backend) {
         State::PreOutput
+    } else if Some(version.as_str()) == pre_files_marker(backend) {
+        State::PreFiles
     } else if Some(version.as_str()) == pre_sandbox {
         State::PreSandbox
     } else {

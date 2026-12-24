@@ -86,6 +86,7 @@ pub(crate) fn reject_unrepresentable_native_reasoning(
     protocol: &ApiProtocol,
 ) -> Result<()> {
     reject_google_continuity(result, protocol)?;
+    reject_citation_output(result, protocol)?;
     let details = provider_namespace(&result.provider_metadata, PROVIDER_ID_OPENAI)
         .and_then(|fields| fields.get("incompleteDetails"));
     if matches!(
@@ -127,6 +128,7 @@ pub(crate) fn reject_unrepresentable_native_reasoning(
                 } => foreign_agent_call(provider_metadata, protocol),
                 crate::types::Content::ToolAddition { .. }
                 | crate::types::Content::ResponsesItem { .. } => true,
+                crate::types::Content::Document { .. } => true,
                 crate::types::Content::ResponsesVideo { .. } => *protocol != ApiProtocol::Responses,
                 _ => false,
             })
@@ -136,6 +138,8 @@ pub(crate) fn reject_unrepresentable_native_reasoning(
                 location: ConversionLocation::OutputContent { block },
                 reason: if matches!(content, crate::types::Content::ResponsesItem { .. }) {
                     ConversionReason::ResponsesExtensionUnrepresentable
+                } else if matches!(content, crate::types::Content::Document { .. }) {
+                    ConversionReason::HistoryContentUnrepresentable
                 } else if matches!(content, crate::types::Content::Reasoning { .. }) {
                     ConversionReason::NativeReasoningUnrepresentable
                 } else {
@@ -176,6 +180,7 @@ fn reject_response_extension(
 /// programmatic block fields) in a result rendered for a Responses client,
 /// whose own native items the shared refusal would reject.
 pub(crate) fn reject_messages_native_output(result: &GenerateResult) -> Result<()> {
+    reject_citation_output(result, &ApiProtocol::Responses)?;
     use crate::conversion::conversion_report::{
         ConversionDisposition, ConversionEffect, ConversionIssue, ConversionLocation,
         ConversionReason, ConversionReport, ConversionStage,
@@ -206,6 +211,7 @@ pub(crate) fn reject_messages_native_output(result: &GenerateResult) -> Result<(
 
 /// The stream form of [`reject_messages_native_output`].
 pub(crate) fn reject_messages_native_part(part: &StreamPart) -> Result<()> {
+    reject_citation_part(part, &ApiProtocol::Responses)?;
     use crate::conversion::conversion_report::{
         ConversionDisposition, ConversionEffect, ConversionIssue, ConversionLocation,
         ConversionReason, ConversionReport, ConversionStage,
@@ -283,6 +289,7 @@ pub(crate) fn reject_unrepresentable_native_reasoning_part(
     protocol: &ApiProtocol,
 ) -> Result<()> {
     reject_google_continuity_part(part, protocol)?;
+    reject_citation_part(part, protocol)?;
     if matches!(part, StreamPart::ResponsesItem { .. })
         || matches!(part, StreamPart::ResponseCompleted { status, finish_reason, incomplete_details: Some(details), .. }
             if status == "incomplete" && responses::incomplete_details_require_native_for_finish(details,finish_reason.as_ref()))
@@ -691,4 +698,76 @@ pub fn outbound_adapter_for(protocol: &ApiProtocol) -> Option<Box<dyn OutboundAd
         ApiProtocol::Responses => Some(Box::new(responses::ResponsesAdapter)),
         ApiProtocol::Custom(_) | ApiProtocol::Decisions => None,
     }
+}
+
+fn reject_citations(
+    metadata: &ProviderMetadata,
+    protocol: &ApiProtocol,
+    stream: bool,
+) -> Result<()> {
+    if !messages::citations::present(metadata) {
+        return Ok(());
+    }
+    if *protocol == ApiProtocol::Messages {
+        return Ok(());
+    }
+    use crate::conversion::conversion_report::{
+        ConversionDisposition, ConversionEffect, ConversionIssue, ConversionLocation,
+        ConversionReason, ConversionReport, ConversionStage,
+    };
+    ConversionReport {
+        issues: vec![ConversionIssue {
+            stage: if stream {
+                ConversionStage::StreamEncoding
+            } else {
+                ConversionStage::ResponseEncoding
+            },
+            protocol: protocol.into(),
+            location: ConversionLocation::ResponseExtension,
+            reason: ConversionReason::DocumentCitationUnrepresentable,
+            effect: ConversionEffect::TaskSemantics,
+            disposition: ConversionDisposition::FailOutput,
+        }],
+        ..Default::default()
+    }
+    .require_admitted()
+}
+
+fn reject_citation_output(result: &GenerateResult, protocol: &ApiProtocol) -> Result<()> {
+    for content in &result.content {
+        if messages::citations::validate_content(content)?
+            && let crate::types::Content::Text {
+                provider_metadata, ..
+            } = content
+        {
+            reject_citations(provider_metadata, protocol, false)?;
+        }
+    }
+    Ok(())
+}
+
+fn reject_citation_part(part: &StreamPart, protocol: &ApiProtocol) -> Result<()> {
+    if let StreamPart::Source {
+        provider_metadata, ..
+    } = part
+    {
+        messages::citations::delta(provider_metadata)?;
+        reject_citations(provider_metadata, protocol, true)?;
+    } else if let StreamPart::ResponseMetadata { provider_metadata }
+    | StreamPart::ToolCallDelta {
+        provider_metadata, ..
+    }
+    | StreamPart::ServerToolCall {
+        provider_metadata, ..
+    }
+    | StreamPart::ServerToolResult {
+        provider_metadata, ..
+    } = part
+        && messages::citations::present(provider_metadata)
+    {
+        return Err(crate::conversion::error::ModelError::invalid_request(
+            "misplaced native citation",
+        ));
+    }
+    Ok(())
 }

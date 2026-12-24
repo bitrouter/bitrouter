@@ -154,12 +154,18 @@ impl Fixture {
         crate::db::migration::named_executions::install(&tx).await?;
         crate::db::migration::reasoning_provenance::install(&tx).await?;
         crate::db::migration::execution_outputs::install(&tx).await?;
+        crate::db::migration::managed_files::install(&tx).await?;
         crate::db::migration::sandbox_containers::install(&tx).await?;
         Ok(tx)
     }
 
     pub async fn finish_legacy_seed(&self, tx: sea_orm::DatabaseTransaction) -> Result<()> {
         for table in [
+            "managed_file_execution_inputs",
+            "managed_file_chunks",
+            "managed_file_operations",
+            "managed_file_usage",
+            "managed_files",
             capacity::TABLE,
             crate::db::migration::named_executions::TABLE,
             crate::db::migration::reasoning_provenance::TABLE,

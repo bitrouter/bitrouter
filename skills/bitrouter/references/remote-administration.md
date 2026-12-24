@@ -51,9 +51,10 @@ Set `tenancy.expected_installation_id` to require an existing installation befor
 schema changes or recovery. `tenancy.expected_wrapping_key_sha256` optionally
 pins the lowercase hex SHA256 of the exact wrapping-key environment string.
 A missing installation, identity mismatch or key mismatch refuses startup.
-The PostgreSQL storage baseline is `m20261216_000016_gateway_postgres_sandbox`.
-Upgrading from `m20261209_000014_gateway_postgres_reasoning_provenance` adds the
-sandbox container registry. Upgrading from
+The PostgreSQL storage baseline is `m20261224_000020_gateway_postgres_sandbox`.
+Upgrading from `m20261222_000018_gateway_postgres_files` adds the sandbox
+container registry. Older formats also gain what they lack of managed file
+resources, retained execution outputs and the sandbox registry; upgrading from
 `m20261201_000012_gateway_postgres_executions` also adds the reasoning
 provenance index, and upgrading from `m20261124_000010_gateway_postgres_capacity`
 also adds the named execution index. Each upgrade advances its ledger marker in
@@ -369,7 +370,7 @@ or `--socket`. Authentication, capability, and transport errors never fall back
 to the client's router configuration or database.
 
 Capabilities determine what the selected server can answer. The client requires
-the supported `control/1.0.0-beta.2` discovery version and validates action shapes;
+the supported `control/1.0.0-beta.3` discovery version and validates action shapes;
 an older unversioned Control server requires a matching client or a server upgrade.
 Upgrading a client does not enable actions the server does not advertise. Remote ACP and native harness execution remain
 unavailable. Agent checks, MCP diagnostics, login, config editing, and service

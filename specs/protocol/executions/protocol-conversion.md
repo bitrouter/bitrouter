@@ -1,6 +1,6 @@
 # Protocol conversion in caller-addressed Executions
 
-**Wire contract for `executions/1.0.0-beta.4`.** The [Executions specification](README.md) and [wire schema](wire.schema.json) define the transport and durable facts. The version is independent of the Cargo release number.
+**Wire contract for `executions/1.0.0-beta.5`.** The [Executions specification](README.md) and [wire schema](wire.schema.json) define the transport and durable facts. The version is independent of the Cargo release number.
 
 ## Routing policy
 
@@ -24,7 +24,7 @@ For example, submit this body to `PUT /v1beta/executions/ex_781` for an authoriz
 
 ```json
 {
-  "spec_version": "executions/1.0.0-beta.4",
+  "spec_version": "executions/1.0.0-beta.5",
   "routing": {"targets":["dep_B@7"]},
   "protocol_policy": {"mode":"allowlist","routes":{"responses":["messages"]}},
   "input": {"protocol":"responses","body":{"model":"example/text","input":"Hello","max_output_tokens":128,"stream":true}}

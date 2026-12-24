@@ -3,7 +3,7 @@ import { createServer, request, type Server } from "node:http";
 import { once } from "node:events";
 import type { Protocol } from "./harness";
 
-const VERSION = "control/1.0.0-beta.2";
+const VERSION = "control/1.0.0-beta.3";
 
 export async function provision(
   control: string,
@@ -13,6 +13,7 @@ export async function provision(
   url: string,
   secret: string,
   remoteDeployment?: string,
+  filePermissions: string[] = [],
 ) {
   const base = control + "/v1beta/control";
   const headers = new Headers({
@@ -79,7 +80,7 @@ export async function provision(
     credential: command({
       expected_authority_revision: binding.authority_revision,
       principal_id: "behavior",
-      permissions: ["execution.submit", "credential.use", "receipt.read"],
+      permissions: ["execution.submit", "credential.use", "receipt.read", ...filePermissions],
       scope,
       expires_at,
       rotate_credential_id: null,
@@ -113,7 +114,7 @@ export async function provision(
                 ? { executions: url, deployment: remoteDeployment }
                 : url,
               api_protocol: [{ "*": protocol }],
-              models: [{ id: model }],
+              models: [{ id: model, capabilities: ["file_input", "image_input", "tools"] }],
             },
           },
           models: {
@@ -159,6 +160,12 @@ export async function provision(
   return {
     token: access.secret as string,
     deployment: deployment.deployment_refs[0] as string,
+    async issue(principal: string, permissions: string[]) {
+      if (principal !== "behavior") await write("/principals/" + principal, "PUT", command({ expected_revision: null, issuer: "behavior", subject: principal }));
+      const grant = await write(tenant + "/bindings/" + principal, "PUT", command({expected_revision: null, principal_id: principal, role: "editor", scope, expires_at, expected_management_owner: null}));
+      const issued = await write(tenant + "/access-credentials", "POST", {kind:"bound", credential:command({expected_authority_revision:grant.authority_revision,principal_id:principal,permissions,scope,expires_at,rotate_credential_id:null,binding_id:principal})});
+      return issued.secret as string;
+    },
   };
 }
 

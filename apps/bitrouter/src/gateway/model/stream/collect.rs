@@ -288,10 +288,24 @@ where
             StreamPart::Source {
                 source,
                 provider_metadata,
-            } => content.push(Content::Source {
-                source,
-                provider_metadata,
-            }),
+            } => {
+                let active = text_block.as_ref().and_then(|(id, index)| {
+                    content
+                        .get_mut(*index)
+                        .map(|content| (id.as_str(), content))
+                });
+                if !bitrouter_ai::conversion::protocol::messages::citations::collect(
+                    &provider_metadata,
+                    active,
+                )
+                .map_err(|_| invalid("invalid collected native citation"))?
+                {
+                    content.push(Content::Source {
+                        source,
+                        provider_metadata,
+                    });
+                }
+            }
             StreamPart::Usage { usage: reported } => {
                 if !usage_unavailable {
                     usage = Some(reported);

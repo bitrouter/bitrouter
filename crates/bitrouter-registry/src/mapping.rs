@@ -280,6 +280,7 @@ fn known_metadata_path(path: &[String]) -> bool {
                         | "supports_stream_options"
                         | "supports_prefix_completion"
                         | "file_format"
+                        | "document_inputs"
                         | "unsigned_thinking"
                         | "deferred_tool_loading"
                         | "client_bash_editor"
@@ -857,6 +858,7 @@ mod tests {
         for field in [
             "supports_prefix_completion",
             "file_format",
+            "document_inputs",
             "unsigned_thinking",
             "deferred_tool_loading",
             "client_bash_editor",

@@ -454,6 +454,12 @@ pub enum Content {
         #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
         provider_metadata: ProviderMetadata,
     },
+    /// Native document options and custom citation chunk boundaries.
+    Document {
+        document: Box<crate::document::Document>,
+        #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+        provider_metadata: ProviderMetadata,
+    },
     /// Native Responses video. Its typed payload is authoritative and visible
     /// to hooks, never a file/image approximation or hidden raw replay stash.
     ResponsesVideo {
@@ -836,14 +842,11 @@ pub enum DataContent {
 /// the response (see `synthesize_source_id` in each adapter) so the required
 /// field is always populated without inventing identity the wire never carried.
 ///
-/// The enclosing [`Content::Source`] part carries the uniform
-/// `provider_metadata` slot (the V3 `providerMetadata` mechanism), but the
-/// specific Anthropic citation sub-fields — `cited_text` / `encrypted_index`
-/// and a document citation's page/char ranges — are **not** lifted into it:
-/// they are never parsed or rendered. That is why the text-to-source linkage
-/// (`cited_text` and char/page offsets) cannot cross faithfully today; the loss
-/// is inherent to the current parity target (V3 `Source` carries only
-/// id/url/title/mediaType/filename), not to any one adapter.
+/// The enclosing [`Content::Source`] part carries provider metadata. Native
+/// Messages document citations retain validated page, character or block ranges
+/// and their original text-block linkage through that metadata. Collection
+/// attaches those locations to the matching text block; foreign encoders refuse
+/// these native semantics because this source union has no equivalent offsets.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "source_type", rename_all = "snake_case")]
 pub enum Source {
@@ -1305,11 +1308,31 @@ pub struct ModelCompatibility {
     pub responses: ResponsesCompatibility,
 }
 
+/// Document transport supported by one concrete interface.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum DocumentInputs {
+    #[default]
+    NativeInline,
+    /// Only simple plain-text documents can be sent inline.
+    TextOnly,
+    /// Documents require a provider upload; raw provider references remain valid.
+    UploadedOnly,
+}
+impl DocumentInputs {
+    pub fn is_native(&self) -> bool {
+        *self == Self::NativeInline
+    }
+}
+
 /// Explicit selected-target Messages capabilities; never replay proof.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(default)]
 pub struct MessagesCompatibility {
+    #[serde(skip_serializing_if = "DocumentInputs::is_native")]
+    pub document_inputs: DocumentInputs,
     /// Accept unsigned plain-text full-history thinking.
     pub unsigned_thinking: bool,
     /// Honor deferred declarations and chronological loading records.
@@ -1325,6 +1348,8 @@ pub struct MessagesCompatibility {
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(default)]
 pub struct ResponsesCompatibility {
+    #[serde(skip_serializing_if = "DocumentInputs::is_native")]
+    pub document_inputs: DocumentInputs,
     /// Require full history; continuation IDs and storage are unsupported.
     pub stateless: bool,
     /// Honor client-executed tool_search calls and loaded definitions.
@@ -1346,6 +1371,8 @@ pub struct ResponsesCompatibility {
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(default)]
 pub struct ChatCompletionsCompatibility {
+    #[serde(skip_serializing_if = "DocumentInputs::is_native")]
+    pub document_inputs: DocumentInputs,
     /// Positive selected-target support for explicit Chat Prefix Completion.
     /// This never selects or rewrites the configured interface base URL.
     pub supports_prefix_completion: bool,

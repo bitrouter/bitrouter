@@ -62,6 +62,7 @@ pub(super) enum Job {
     Directory(super::directory::Read),
     Receipt(Arc<super::receipts::owner::Owner>),
     NamedClaim(Box<super::executions::claim::Job>),
+    Files(Box<super::files::Job>),
     OrderedIntent(super::receipts::ordered::IntentJob),
     #[cfg(test)]
     ReceiptRead(super::receipts::read::Read),

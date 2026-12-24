@@ -34,7 +34,7 @@ const LOCATION: &str = "/v1beta/executions/ex_1";
 const SENTINEL: &str = "event: output\r\ndata: {\"data\":\"[DONE]\",\"terminal\":true}\r\n\r\n";
 const JSON: &str = "event: output\ndata: {\"data\":{\"choices\":[]},\"terminal\":true}\n\n";
 const RECEIPT: &str = concat!(
-    r#"{"spec_version":"executions/1.0.0-beta.4","input_protocol":"chat_completions","presentation":{"protocol":"chat_completions","state":"completed","error":null},"execution_id":"ex_1","owner":{"installation_id":"installation","tenant_id":"tenant","principal_id":"principal"},"accepted_at":"2026-01-01T00:00:00Z","first_output_at":"2026-01-01T00:00:00Z","ended_at":"2026-01-01T00:00:00Z","revision":1,"state":"succeeded","attempts":["#,
+    r#"{"spec_version":"executions/1.0.0-beta.5","input_protocol":"chat_completions","presentation":{"protocol":"chat_completions","state":"completed","error":null},"execution_id":"ex_1","owner":{"installation_id":"installation","tenant_id":"tenant","principal_id":"principal"},"accepted_at":"2026-01-01T00:00:00Z","first_output_at":"2026-01-01T00:00:00Z","ended_at":"2026-01-01T00:00:00Z","revision":1,"state":"succeeded","attempts":["#,
     r#"{"attempt_id":"a1","deployment":"dep","target_protocol":"messages","upstream_error":null,"source_evidence":null,"outcome":"succeeded","usage":{"source":"provider","input_tokens":9,"uncached_input_tokens":null,"cached_input_tokens":null,"cache_write_tokens":1,"output_tokens":5,"reasoning_tokens":2,"web_search_requests":null,"media_input_tokens":null,"media_output_tokens":0}}]}"#,
 );
 
@@ -51,7 +51,7 @@ async fn server(
 
 fn submission(stream: bool) -> Result<Submission, serde_json::Error> {
     serde_json::from_value(serde_json::json!({
-        "spec_version": "executions/1.0.0-beta.4",
+        "spec_version": "executions/1.0.0-beta.5",
         "routing": {"targets": ["dep"]},
         "input": {"protocol": "chat_completions", "body": {"model": "m", "stream": stream}}
     }))
@@ -207,7 +207,7 @@ async fn duplicates_never_follow_the_redirect_implicitly() -> Test {
                     async move {
                         observed.fetch_add(1, Ordering::SeqCst);
                         axum::Json(serde_json::json!({
-                            "spec_version": "executions/1.0.0-beta.4",
+                            "spec_version": "executions/1.0.0-beta.5",
                             "execution_id": "ex_1", "state": "accepted", "receipt": null, "fenced_at": null, "owner": {"installation_id": "installation", "tenant_id": "tenant", "principal_id": "principal"}, "accepted_at": "2026-01-01T00:00:00Z", "first_output_at": null, "ended_at": null
                         }))
                     }
@@ -218,7 +218,7 @@ async fn duplicates_never_follow_the_redirect_implicitly() -> Test {
             "/v1beta/executions/ex_1/fence",
             put(|| async {
                 axum::Json(serde_json::json!({
-                    "spec_version": "executions/1.0.0-beta.4",
+                    "spec_version": "executions/1.0.0-beta.5",
                     "execution_id": "ex_1", "state": "accepted", "receipt": null, "fenced_at": null, "owner": {"installation_id": "installation", "tenant_id": "tenant", "principal_id": "principal"}, "accepted_at": "2026-01-01T00:00:00Z", "first_output_at": null, "ended_at": null
                 }))
             }),
@@ -229,7 +229,7 @@ async fn duplicates_never_follow_the_redirect_implicitly() -> Test {
                 (
                     StatusCode::NOT_IMPLEMENTED,
                     axum::Json(serde_json::json!({
-                        "spec_version": "executions/1.0.0-beta.4",
+                        "spec_version": "executions/1.0.0-beta.5",
                         "error": {"stage":"execution","code":"feed_unavailable","message":"Feed unavailable.","attempt_id":null,"upstream_status":null}
                     })),
                 )
@@ -261,10 +261,10 @@ async fn cancel_sends_the_version_and_returns_the_view() -> Test {
         put(|axum::Json(body): axum::Json<serde_json::Value>| async move {
             assert_eq!(
                 body,
-                serde_json::json!({"spec_version": "executions/1.0.0-beta.4"})
+                serde_json::json!({"spec_version": "executions/1.0.0-beta.5"})
             );
             axum::Json(serde_json::json!({
-                "spec_version": "executions/1.0.0-beta.4",
+                "spec_version": "executions/1.0.0-beta.5",
                 "execution_id": "ex_1", "state": "accepted", "receipt": null, "fenced_at": null, "owner": {"installation_id": "installation", "tenant_id": "tenant", "principal_id": "principal"}, "accepted_at": "2026-01-01T00:00:00Z", "first_output_at": null, "ended_at": null
             }))
         }),
@@ -399,7 +399,7 @@ async fn put_submits_the_exact_target_policy_and_headers_and_surfaces_admission_
     use serde_json::{Value, json};
 
     let request: Submission = serde_json::from_value(json!({
-        "spec_version":"executions/1.0.0-beta.4",
+        "spec_version":"executions/1.0.0-beta.5",
         "routing":{"targets":["dep"]},
         "input":{"protocol":"messages","body":{"model":"m","messages":[],"max_tokens":10}},
         "protocol_policy":{"mode":"allowlist","routes":{"messages":["messages"]}},
@@ -411,7 +411,7 @@ async fn put_submits_the_exact_target_policy_and_headers_and_surfaces_admission_
         assert_eq!(headers["anthropic-version"], "2023-06-01");
         assert_eq!(headers["anthropic-beta"], "test-beta");
         (StatusCode::UNPROCESSABLE_ENTITY, Json(json!({
-            "spec_version":"executions/1.0.0-beta.4",
+            "spec_version":"executions/1.0.0-beta.5",
             "error":{"stage":"admission","code":"protocol_not_allowed","message":"Pair disallowed.",
                      "attempt_id":null,"upstream_status":null}
         })))

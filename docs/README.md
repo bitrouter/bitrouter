@@ -17,6 +17,7 @@ Not every release has the same CLI surface or standalone service assets.
 
 ## Configure and operate
 
+- [Managed files](files.md) — optional persisted originals and native Files API clients.
 - [Providers and configuration](providers.md) — credentials, catalog providers,
   custom endpoints and local models.
 - [Routing](routing.md) — model selectors, provider fallback and named policies.

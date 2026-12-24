@@ -16,6 +16,7 @@ pub(super) struct Format {
     pre_executions: bool,
     pre_provenance: bool,
     pre_output: bool,
+    pre_files: bool,
     pre_sandbox: bool,
 }
 
@@ -25,15 +26,20 @@ impl Format {
         pre_executions: false,
         pre_provenance: false,
         pre_output: false,
+        pre_files: false,
         pre_sandbox: false,
     };
     const PRE_SANDBOX: Self = Self {
         pre_sandbox: true,
         ..Self::CURRENT
     };
+    const PRE_FILES: Self = Self {
+        pre_files: true,
+        ..Self::PRE_SANDBOX
+    };
     const PRE_OUTPUT: Self = Self {
         pre_output: true,
-        ..Self::PRE_SANDBOX
+        ..Self::PRE_FILES
     };
     const PRE_PROVENANCE: Self = Self {
         pre_provenance: true,
@@ -53,6 +59,7 @@ impl Format {
         (self.pre_executions && table == super::migration::named_executions::TABLE)
             || (self.pre_output && table == super::migration::execution_outputs::TABLE)
             || (self.pre_provenance && table == super::migration::reasoning_provenance::TABLE)
+            || (self.pre_files && table.starts_with("managed_"))
             || (self.pre_sandbox && table == super::migration::sandbox_containers::TABLE)
     }
 }
@@ -81,6 +88,10 @@ pub(super) async fn validate_pre_provenance(
     serving: bool,
 ) -> Result<()> {
     validate_selected(db, serving, None, Format::PRE_PROVENANCE).await
+}
+
+pub(super) async fn validate_pre_files(db: &impl ConnectionTrait, serving: bool) -> Result<()> {
+    validate_selected(db, serving, None, Format::PRE_FILES).await
 }
 
 pub(super) async fn validate_pre_sandbox(db: &impl ConnectionTrait, serving: bool) -> Result<()> {

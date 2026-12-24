@@ -55,6 +55,10 @@ pub enum ConversionStage {
 pub enum ConversionReason {
     /// The selected wire implements a different model operation.
     OperationUnsupported,
+    /// The selected target cannot fit the complete native input body.
+    InputWireBudgetExceeded,
+    /// Native document citation ranges cannot be represented on this wire.
+    DocumentCitationUnrepresentable,
     /// No canonical input mapping exists for this item.
     UnclassifiedInputItem,
     /// No canonical input mapping exists for this content block or value.

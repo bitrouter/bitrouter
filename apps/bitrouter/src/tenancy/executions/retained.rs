@@ -320,7 +320,7 @@ mod tests {
         let db = db::connect("sqlite::memory:").await?;
         db::run_migrations(&db).await?;
         db.execute_unprepared(&format!(
-            "DROP TABLE {TABLE}; DROP TABLE {}; UPDATE seaql_migrations SET version='{}'",
+            "DROP TABLE managed_file_execution_inputs; DROP TABLE managed_file_chunks; DROP TABLE managed_file_operations; DROP TABLE managed_file_usage; DROP TABLE managed_files; DROP TABLE {TABLE}; DROP TABLE {}; UPDATE seaql_migrations SET version='{}'",
             crate::db::migration::sandbox_containers::TABLE,
             store_format::PRE_OUTPUT_SQLITE
         ))

@@ -320,6 +320,9 @@
     "ChatCompletionsCompatibility": {
       "description": "Chat Completions request-shape compatibility settings.",
       "properties": {
+        "document_inputs": {
+          "$ref": "#/$defs/DocumentInputs"
+        },
         "file_format": {
           "$ref": "#/$defs/ChatFileFormat",
           "default": "openai_nested",
@@ -670,6 +673,27 @@
       ],
       "type": "object"
     },
+    "DocumentInputs": {
+      "description": "Document transport supported by one concrete interface.",
+      "oneOf": [
+        {
+          "enum": [
+            "native_inline"
+          ],
+          "type": "string"
+        },
+        {
+          "const": "text_only",
+          "description": "Only simple plain-text documents can be sent inline.",
+          "type": "string"
+        },
+        {
+          "const": "uploaded_only",
+          "description": "Documents require a provider upload; raw provider references remain valid.",
+          "type": "string"
+        }
+      ]
+    },
     "EvalAuthorityConfig": {
       "description": "Identity and metric scope admitted for one evaluator authority.",
       "properties": {
@@ -807,6 +831,47 @@
           "type": "string"
         }
       ]
+    },
+    "FilesConfig": {
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "default": false,
+          "description": "Enable the local Files API and managed inputs (SQLite/PostgreSQL only).",
+          "type": "boolean"
+        },
+        "instance_bytes": {
+          "default": 4294967296,
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "instance_files": {
+          "default": 10000,
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "max_file_bytes": {
+          "default": 33554432,
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "owner_bytes": {
+          "default": 1073741824,
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "owner_files": {
+          "default": 1000,
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "type": "object"
     },
     "FusionSettings": {
       "description": "The `server_tools.fusion` config section. Its presence enables the Fusion\nserver tool and the `bitrouter/fusion` model alias; its fields supply the\nalias defaults (the panel/judge a bare `bitrouter/fusion` request expands\nto). An explicit `bitrouter:fusion` declaration on a request overrides these.",
@@ -1228,6 +1293,9 @@
           "default": false,
           "description": "Honor deferred declarations and chronological loading records.",
           "type": "boolean"
+        },
+        "document_inputs": {
+          "$ref": "#/$defs/DocumentInputs"
         },
         "unsigned_thinking": {
           "default": false,
@@ -2125,6 +2193,9 @@
         "client_video": {
           "description": "Accept client-executed Responses video; does not grant video capability.",
           "type": "boolean"
+        },
+        "document_inputs": {
+          "$ref": "#/$defs/DocumentInputs"
         },
         "hosted_video": {
           "description": "Accept hosted Responses video input; does not grant video capability.",
@@ -3317,6 +3388,10 @@
         "authorities": {}
       },
       "description": "Generic evaluation exchange authorities and admission scopes."
+    },
+    "files": {
+      "$ref": "#/$defs/FilesConfig",
+      "description": "Installation-local managed Files resources."
     },
     "gateway_state": {
       "$ref": "#/$defs/GatewayStateConfig",

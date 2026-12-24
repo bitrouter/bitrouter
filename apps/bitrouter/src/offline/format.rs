@@ -141,6 +141,7 @@ impl Inventory {
                 entry.version.as_str(),
                 crate::db::store_format::GATEWAY_SQLITE
                     | crate::db::store_format::PRE_SANDBOX_SQLITE
+                    | crate::db::store_format::PRE_FILES_SQLITE
                     | crate::db::store_format::PRE_OUTPUT_SQLITE
                     | crate::db::store_format::PRE_PROVENANCE_SQLITE
                     | crate::db::store_format::PRE_EXECUTIONS_SQLITE

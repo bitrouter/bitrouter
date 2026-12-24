@@ -197,7 +197,16 @@ mod tests {
 
     #[tokio::test]
     async fn older_formats_land_on_the_current_format_with_the_registry() -> Result<()> {
+        // Every format before the sandbox registry also predates managed files.
+        const MANAGED_FILES: [&str; 5] = [
+            "managed_file_execution_inputs",
+            "managed_file_chunks",
+            "managed_file_operations",
+            "managed_file_usage",
+            "managed_files",
+        ];
         for (marker, state, dropped) in [
+            (store_format::PRE_FILES_SQLITE, State::PreFiles, vec![]),
             (
                 store_format::PRE_OUTPUT_SQLITE,
                 State::PreOutput,
@@ -223,7 +232,7 @@ mod tests {
         ] {
             let db = crate::db::connect("sqlite::memory:").await?;
             crate::db::run_migrations(&db).await?;
-            for table in dropped.into_iter().chain([TABLE]) {
+            for table in MANAGED_FILES.into_iter().chain(dropped).chain([TABLE]) {
                 db.execute_unprepared(&format!("DROP TABLE {table}"))
                     .await?;
             }

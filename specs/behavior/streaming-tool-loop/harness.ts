@@ -682,11 +682,12 @@ export class BehaviorRun {
 
 export type NativeProtocol = Protocol | "chat_completions";
 export type NativeScriptStep =
-  | { path: string; json: unknown; status?: number }
-  | { path: string; sse: string; status?: number };
+  | { path: string; json: unknown; status?: number; delay_ms?: number }
+  | { path: string; sse: string; status?: number; delay_ms?: number };
 export type NativeRouting = {
   providers: Record<string, unknown>;
   models?: Record<string, unknown>;
+  files?: { enabled: boolean };
 };
 export type NativeRequest = {
   sequence: number;
@@ -705,15 +706,19 @@ export class NativeHttpRun {
     readonly root: string,
     readonly endpoint: string,
     readonly protocol: NativeProtocol,
-    private readonly core: BehaviorChild,
+    private core: BehaviorChild,
     private readonly fixture: BehaviorChild,
     private readonly lines: LineCollector,
+    readonly key: string,
+    readonly tenant: Awaited<ReturnType<typeof provision>> | undefined,
+    private readonly environment: NodeJS.ProcessEnv,
   ) {}
 
   static async start(
     protocol: NativeProtocol,
     steps: NativeScriptStep[],
     routing?: (uri: string) => NativeRouting,
+    tenant?: { permissions?: string[], remote?: {url: string, secret: string, deployment: string} },
   ): Promise<NativeHttpRun> {
     // macOS sun_path is only 104 bytes, including the terminal's TMPDIR prefix.
     const root = await mkdtemp(join(tmpdir(), "br-http-"));
@@ -753,16 +758,25 @@ export class NativeHttpRun {
           },
         }),
       };
+      const controlPort = await freePort();
+      const admin = randomBytes(32).toString("hex");
+      const environment = { ...cleanEnvironment(root), BEHAVIOR_ADMIN:admin, BEHAVIOR_WRAP:randomBytes(32).toString("base64") };
+      if (tenant) Object.assign(config, {
+        server: {...config.server,skip_auth:false},
+        tenancy:{enabled:true,wrapping_key_env:"BEHAVIOR_WRAP"},
+        control:{enabled:true,listen:"127.0.0.1:"+controlPort,credentials:[{id:"test-admin",token_env:"BEHAVIOR_ADMIN",scopes:["control:tenancy"]}]},
+      });
       const path = join(root, "core.json");
       await writeFile(path, JSON.stringify(config));
       core = spawn(bitrouterBinary(), ["serve", "--config", path], {
         cwd: root,
-        env: cleanEnvironment(root),
+        env: environment,
         stdio: ["ignore", "pipe", "pipe"],
       });
       forwardOutput(core, "native-core");
       await waitHealthy(endpoint, core);
-      return new NativeHttpRun(root, endpoint, protocol, core, fixture, lines);
+      const access = tenant ? await provision("http://127.0.0.1:"+controlPort,admin,protocol as Protocol,"test-model",tenant.remote?.url ?? uri,tenant.remote?.secret ?? "fixture",tenant.remote?.deployment,tenant.permissions ?? ["files.read","files.write"]) : undefined;
+      return new NativeHttpRun(root, endpoint, protocol, core, fixture, lines, access?.token ?? "local", access, environment);
     } catch (error) {
       await Promise.all([
         core && stopChild(core),
@@ -771,6 +785,13 @@ export class NativeHttpRun {
       await rm(root, { recursive: true, force: true });
       throw error;
     }
+  }
+
+  async restart() {
+    await stopChild(this.core);
+    this.core = spawn(bitrouterBinary(), ["serve","--config",join(this.root,"core.json")], {cwd:this.root,env:this.environment,stdio:["ignore","pipe","pipe"]});
+    forwardOutput(this.core,"restarted-core");
+    await waitHealthy(this.endpoint,this.core);
   }
 
   async post(body: object): Promise<Response> {

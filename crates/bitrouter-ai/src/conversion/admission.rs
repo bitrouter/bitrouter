@@ -266,6 +266,65 @@ pub fn request_admission(prompt: &Prompt, protocol: &ApiProtocol) -> ConversionR
     request_admission_with(prompt, protocol, &ReasoningReplay::default())
 }
 
+/// Concrete document transport, separately declared from native file grammar.
+pub fn document_target_admission(
+    prompt: &Prompt,
+    protocol: &ApiProtocol,
+    mode: crate::types::DocumentInputs,
+) -> ConversionReport {
+    use crate::types::{DataContent, DocumentInputs, ToolResultContentPart, ToolResultOutput};
+    let mut report = ConversionReport::default();
+    if mode == DocumentInputs::NativeInline {
+        return report;
+    }
+    let refused = |media: &str, data: &DataContent| {
+        !media.starts_with("image/")
+            && !media.starts_with("audio/")
+            && !media.starts_with("video/")
+            && !matches!(data, DataContent::ProviderFile { .. })
+            && (mode == DocumentInputs::UploadedOnly || media != "text/plain")
+    };
+    for (message, entry) in prompt.messages.iter().enumerate() {
+        for (block, content) in entry.content.iter().enumerate() {
+            let incompatible = match content {
+                Content::File {
+                    media_type, data, ..
+                } => refused(media_type, data),
+                Content::Document {
+                    document,
+                    provider_metadata,
+                } => document
+                    .file_projection(provider_metadata)
+                    .is_none_or(|file| match file {
+                        Content::File {
+                            media_type, data, ..
+                        } => refused(&media_type, &data),
+                        _ => true,
+                    }),
+                Content::ToolResult {
+                    output: ToolResultOutput::Content { value },
+                    ..
+                } => value.iter().any(|p| match p {
+                    ToolResultContentPart::Media {
+                        media_type, data, ..
+                    } => refused(media_type, data),
+                    _ => false,
+                }),
+                _ => false,
+            };
+            if incompatible {
+                report.push_projection(
+                    protocol,
+                    ConversionLocation::MessageContent { message, block },
+                    ConversionReason::InputContentUnrepresentable,
+                    ConversionEffect::TaskSemantics,
+                );
+            }
+        }
+    }
+    report
+}
+
 /// Selected Chat target admission. A shared wire is not positive evidence that
 /// the concrete service accepts explicit prefix completion.
 pub fn chat_target_admission(
@@ -555,6 +614,55 @@ fn request_admission_inner(
         let mut chat_reasoning_seen = false;
         for (block, content) in entry.content.iter().enumerate() {
             let location = ConversionLocation::MessageContent { message, block };
+            let citations =
+                crate::conversion::protocol::messages::citations::validate_content(content);
+            if citations.is_err()
+                || citations.is_ok_and(|present| present) && *protocol != ApiProtocol::Messages
+            {
+                report.push_projection(
+                    protocol,
+                    location,
+                    ConversionReason::DocumentCitationUnrepresentable,
+                    ConversionEffect::TaskSemantics,
+                );
+                continue;
+            }
+            let projected;
+            let content = if let Content::Document {
+                document,
+                provider_metadata,
+            } = content
+            {
+                if document.has_local_urls()
+                    || document.file_ids().any(|id| id.starts_with("file_br_"))
+                    || !document.validate()
+                    || (*protocol != ApiProtocol::Messages
+                        && document.file_projection(provider_metadata).is_none())
+                    || (*protocol == ApiProtocol::Messages
+                        && matches!(entry.role, Role::System | Role::Developer | Role::Tool))
+                {
+                    report.push_projection(
+                        protocol,
+                        location,
+                        ConversionReason::InputContentUnrepresentable,
+                        ConversionEffect::TaskSemantics,
+                    );
+                    continue;
+                }
+                projected = document
+                    .file_projection(provider_metadata)
+                    .unwrap_or_else(|| Content::File {
+                        media_type: "application/pdf".into(),
+                        data: crate::types::DataContent::Base64 {
+                            data: String::new(),
+                        },
+                        filename: document.title.clone(),
+                        provider_metadata: provider_metadata.clone(),
+                    });
+                &projected
+            } else {
+                content
+            };
             if crate::protocol::responses::audio::is_input_audio(content)
                 && (*protocol != ApiProtocol::Responses
                     || entry.role != Role::User
@@ -789,13 +897,7 @@ fn request_admission_inner(
                         && matches!(data, crate::types::DataContent::ProviderFile { .. })
                         && !(*protocol == ApiProtocol::ChatCompletions
                             && chat_file_format == ChatFileFormat::DeepseekFlat)
-                    || provider_namespace(provider_metadata, "openai")
-                        .and_then(|fields| fields.get("detail"))
-                        .is_some()
-                        && !matches!(
-                            protocol,
-                            ApiProtocol::ChatCompletions | ApiProtocol::Responses
-                        ))
+                    || file_detail_unrepresentable(protocol, media_type, data, provider_metadata))
             {
                 report.push_projection(
                     protocol,
@@ -856,7 +958,12 @@ fn request_admission_inner(
                                         data,
                                         crate::types::DataContent::ProviderFile { .. }
                                     ))
-                                    || chat_file_lacks_url_form(media_type, data)
+                                    || file_payload_unrepresentable(
+                                        protocol,
+                                        media_type,
+                                        data,
+                                        chat_file_format,
+                                    )
                             }
                             ToolResultContentPart::Text { .. } => false,
                         },
@@ -884,6 +991,7 @@ fn request_admission_inner(
                         }
                     };
                     let refused = refused
+                        || matches!(value, ToolResultContentPart::Media {media_type,data,provider_metadata,..} if file_detail_unrepresentable(protocol,media_type,data,provider_metadata))
                         || matches!(value, ToolResultContentPart::Media { provider_metadata, .. }
                             if provider_namespace(provider_metadata, "openai").is_some_and(|fields|
                                 fields.get("inputKind").and_then(serde_json::Value::as_str) == Some("input_audio")))
@@ -933,6 +1041,11 @@ fn file_payload_unrepresentable(
     chat_file_format: ChatFileFormat,
 ) -> bool {
     use crate::types::DataContent;
+    if matches!(data,DataContent::ProviderFile {id} if id.starts_with("file_br_"))
+        || matches!(data,DataContent::Url {url} if url.starts_with("bitrouter-file:"))
+    {
+        return true;
+    }
     match (protocol, data) {
         (ApiProtocol::Responses, _) => false,
         // Chat images and audio have no `file_id` form.
@@ -940,7 +1053,12 @@ fn file_payload_unrepresentable(
             chat_file_format != ChatFileFormat::DeepseekFlat
                 && (media_type.starts_with("image/") || media_type.starts_with("audio/"))
         }
-        (ApiProtocol::ChatCompletions, _) => chat_file_lacks_url_form(media_type, data),
+        (ApiProtocol::ChatCompletions, _) => {
+            chat_file_lacks_url_form(media_type, data)
+                || (!media_type.starts_with("image/")
+                    && !media_type.starts_with("audio/")
+                    && media_type != "application/pdf")
+        }
         (ApiProtocol::Messages, DataContent::ProviderFile { .. }) => false,
         (ApiProtocol::Messages, DataContent::Url { .. }) => {
             !media_type.starts_with("image/") && media_type != "application/pdf"
@@ -1232,4 +1350,22 @@ fn native_google_options_unrepresentable(prompt: &Prompt, target: &ApiProtocol) 
             _ => false,
         };
     native_extra || native_default || typed_loss
+}
+
+fn file_detail_unrepresentable(
+    protocol: &ApiProtocol,
+    media_type: &str,
+    data: &crate::types::DataContent,
+    metadata: &crate::types::ProviderMetadata,
+) -> bool {
+    provider_namespace(metadata, "openai").is_some_and(|fields| fields.get("detail").is_some())
+        && match protocol {
+            ApiProtocol::Responses => {
+                !media_type.starts_with("image/")
+                    && media_type != "application/pdf"
+                    && !matches!(data, crate::types::DataContent::ProviderFile { .. })
+            }
+            ApiProtocol::ChatCompletions => !media_type.starts_with("image/"),
+            _ => true,
+        }
 }

@@ -268,3 +268,73 @@ pub(super) async fn roundtrip(h: &mut Harness, negatives: bool) -> Result<Source
     );
     Ok(source)
 }
+
+#[tokio::test]
+async fn previous_files_schema_archive_restores_upgrades_and_retains_capacity_validation()
+-> Result<()> {
+    for corrupt in [false, true] {
+        let mut h = Harness::new(false).await?;
+        h.fixture.service.shutdown().await?;
+        for table in [
+            "managed_file_execution_inputs",
+            "managed_file_chunks",
+            "managed_file_operations",
+            "managed_file_usage",
+            "managed_files",
+            crate::db::migration::sandbox_containers::TABLE,
+        ] {
+            h.fixture
+                .db
+                .execute_unprepared(&format!("DROP TABLE {table}"))
+                .await?;
+        }
+        h.fixture
+            .db
+            .execute(Statement::from_sql_and_values(
+                sea_orm::DatabaseBackend::Sqlite,
+                "UPDATE seaql_migrations SET version=?",
+                [crate::db::store_format::PRE_FILES_SQLITE.into()],
+            ))
+            .await?;
+        if corrupt {
+            h.fixture
+                .db
+                .execute_unprepared(
+                    "UPDATE tenancy_receipt_capacity SET history_rows=history_rows+1",
+                )
+                .await?;
+        }
+        disk::checkpoint(&h).await?;
+        h.fixture.db.clone().close().await?;
+        std::fs::set_permissions(&h.path, std::fs::Permissions::from_mode(0o600))?;
+        let home = h._directory.path().canonicalize()?;
+        let scratch = home.join("scratch");
+        directory(&scratch)?;
+        let bundle = home.join("bundle");
+        drop(h.lease.take());
+        let captured = snapshot_with_options(&h.path, &bundle, options(&scratch)).await;
+        h.lease = Some(ownership::acquire_path(&h.path, false)?);
+        let snapshot = report(&captured?)?;
+        let request = Request {
+            bundle,
+            digest: snapshot["evidence_digest"]
+                .as_str()
+                .context("snapshot digest")?
+                .into(),
+            database: home.join("restored.sqlite"),
+            installation: h.fixture.installation.to_string(),
+            scratch,
+            report: home.join("result.json"),
+            reject: corrupt,
+        };
+        restore(&request, false).await?;
+        if corrupt {
+            ensure!(
+                !request.database.try_exists()?,
+                "corrupt predecessor published"
+            );
+        }
+        h.finish(Ok(())).await?;
+    }
+    Ok(())
+}

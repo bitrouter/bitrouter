@@ -75,6 +75,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   after a release that reads them has shipped. Configured providers can opt in
   now. The flags grant no tool capability and change no admission or
   passthrough; writers omit them when false.
+- Opt-in managed original file resources on SQLite and PostgreSQL, with native
+  OpenAI/Anthropic Files dialects, shared inference authentication, bounded SQL
+  quotas, upload replay, expiration and Rust SDK resource operations. Reuse
+  managed PDFs, text and images through Responses, Messages and Chat compatible
+  inline inputs, including the Chat managed-image URI. Preserve native document
+  attributes and refuse incompatible target formats before sending. Tenant Files
+  use the existing fenced writer and explicit principal-scoped read/write grants.
+  Executions beta.5 atomically freezes file manifests and replays original claims
+  after file deletion; two Cores exchange only self-contained native input.
+  Preserve native document citation output and tool media detail, bound final
+  shaped requests, skip oversized targets and reserve byte-bounded cleanup.
+  Pre-Files SQLite archives retain restore and capacity validation.
+  Control beta.3 and service-api beta.7 add file permissions. Drain and upgrade
+  consumers together; old live beta requests are rejected, old durable execution
+  records remain readable. Provider uploads, MySQL Files and async are excluded.
+
 - Configure Chat streaming usage capture and client delivery independently
   with `server.chat_stream_usage`. The gateway still requests usage by
   default and forwards available final counts to Chat clients.
@@ -211,9 +227,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   protocol, driver handle, lifecycle state, expiry and accumulated seconds per
   state for the [hosted sandbox tools](specs/behavior/gateway/hosted-sandbox-tools.md#container-registry).
   The SQLite and PostgreSQL store formats move to
-  `m20261220_000017_gateway_sqlite_sandbox` and
-  `m20261220_000018_gateway_postgres_sandbox`; the previous formats upgrade in
-  place, and an older binary cannot open an upgraded store.
+  `m20261224_000019_gateway_sqlite_sandbox` and
+  `m20261224_000020_gateway_postgres_sandbox`, after the managed Files
+  formats; the previous formats upgrade in place, and an older binary cannot
+  open an upgraded store.
 - **Breaking for Rust hosts.** Retire `bitrouter-guardrails`, the gateway's
   `guardrails` feature and the regex checker example. Register a host-owned
   callback through [native request checks](specs/behavior/gateway/extensions.md).

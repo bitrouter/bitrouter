@@ -45,6 +45,12 @@ pub(crate) fn required_capabilities(prompt: &Prompt) -> Vec<Capability> {
         };
         match content {
             Content::File { media_type, .. } => add_media(media_type),
+            Content::Document { document, .. } => {
+                add_media("application/pdf");
+                if document.has_images() {
+                    add_media("image/*");
+                }
+            }
             Content::ResponsesVideo { .. } => add_media("video/*"),
             Content::ToolResult {
                 output: ToolResultOutput::Content { value },

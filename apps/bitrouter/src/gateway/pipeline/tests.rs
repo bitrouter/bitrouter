@@ -43,6 +43,9 @@ use {
     bitrouter_ai::routing::RouterRequestIdentity,
 };
 
+#[path = "tests_files.rs"]
+mod files;
+
 #[path = "tests_deepseek_prefix.rs"]
 mod deepseek_prefix;
 #[cfg(feature = "server-tools")]

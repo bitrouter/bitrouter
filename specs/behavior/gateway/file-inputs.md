@@ -4,7 +4,8 @@ This page covers file, document and native audio/video content in inference requ
 content parts and tool-result parts on `/v1/chat/completions`, `/v1/responses`
 and `/v1/messages`, and how they project onto Chat Completions, Responses and
 Messages upstreams. Response-side media and citations keep their adapter
-contracts. There is no file upload endpoint.
+contracts. The opt-in [managed Files resource API](managed-files.md) is a separate
+contract; its resource slice alone does not enable inference references.
 
 The three public generation protocols implement the requirements below.
 Generate Content projection notes describe retained internal codec behavior;
@@ -30,7 +31,7 @@ and [replay normalizer](https://github.com/openai/openai-node/blob/c407729b6b24a
 Every accepted file becomes one canonical file part with an IANA media type, one
 payload and an optional filename. The payload is inline base64 bytes, a URL the
 upstream fetches, or a provider file reference. The gateway does not interpret
-the bytes, never fetches a URL to inline it, and never resolves a reference. A
+the bytes, never fetches a URL to inline it, and resolves only reserved managed references through the [managed Files service](managed-files.md). Other provider references remain opaque. A
 media type other than image, audio or video requires the file-input capability
 when a route is chosen ([capability projection](../../../apps/bitrouter/src/gateway/model/capabilities.rs)).
 
@@ -46,7 +47,15 @@ when a route is chosen ([capability projection](../../../apps/bitrouter/src/gate
 | Provider file reference in tool output | DeepSeek flat `file_id` | `function_call_output`/`custom_tool_call_output` `input_file`/`input_image` `file_id` | image `source.type: file` |
 | Hosted video reference | unsupported | user `input_video_reference`, `execution: server`, `file_id` with one matching `video_read` tool | unsupported |
 
-A Messages `source.type: content` document is refused.
+A Messages `source.type: content` document retains its string or ordered
+text/image chunks on Messages targets. Native title/context/citations and typed
+nested image sources are preserved. Unknown document or chunk attributes are
+refused. Complex native documents cannot project to a different protocol.
+Responses PDF `detail` accepts auto/low/high and stays native-only.
+
+Managed `file_br_` references use the same typed positions. Chat images also
+accept the reserved `bitrouter-file://file_br_…` URI, expanded before sending.
+This is a gateway extension. It is never forwarded as a remote URL.
 
 Chat also accepts DeepSeek's **flat** file block,
 `{"type":"file","file_id":"..."}` or
@@ -377,10 +386,10 @@ The following are refused before any upstream attempt with HTTP 400
 - **Messages ingress:**
   - an image source other than `base64` with `data`, `url` with `url`, or
     `file` with `file_id`
-  - a document source other than those or `text` with `data`
+  - a document source other than those, `text` with `data`, or typed `content`
   - an image source other than `base64`, `url` or `file` inside `tool_result`
   - a document inside `tool_result`
-  - a document carrying `context`, `citations` or a non-string `title`
+  - a malformed document context/citations/title or unrecognized native document attribute
   - a file in system content
 - **Chat ingress:**
   - a known non-image inline file in system or developer content
@@ -406,6 +415,8 @@ types its file or document form.
     refuses a named image or audio file.
   - The retained internal Generate Content codec refuses a named file.
   - `context` and `citations` stay refused across protocols.
+- **Chat inline documents:** only PDF is supported; text is not silently flattened into conversation text.
+- **Declared target document policy:** `native_inline`, `text_only` or `uploaded_only` controls inline document admission independently of image capability. An uploaded-only target receives no inline document.
 - **Plain text on Messages targets:** a `text/plain` inline file renders as a
   `text` source, because Messages base64 sources carry only PDF. Plain text that
   is not valid UTF-8 is refused.

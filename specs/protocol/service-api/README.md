@@ -1,6 +1,6 @@
 # BitRouter service API
 
-Status: **accepted, `service-api/1.0.0-beta.6`**. This contract covers the shared service records and transport bindings described below.
+Status: **accepted, `service-api/1.0.0-beta.7`**. This contract covers the shared service records and transport bindings described below.
 [Control](../control/README.md) and [Executions](../executions/README.md) own
 their respective wire envelopes. Service records retain their existing wire discriminators.
 The revision is distinct from each existing URL namespace, ACP version, schema
@@ -38,6 +38,25 @@ Use [Control](../control/README.md#tenant-administration) for installation and
 tenant administration. Use [Executions](../executions/README.md) for
 caller-addressed inference, explicit deployment selection and committed
 receipts. Ordinary inference uses its native API and the active configuration.
+
+### Managed Files
+
+Beta.7 adds explicit `files.read` and `files.write` credential permissions.
+Files lives on the inference listener and uses the existing authority actor.
+The owner is the installation, tenant and stable principal, preserved across
+credential rotation. Caller-supplied owner hints cannot change it. Reads and
+references require read; upload/delete require write. Both require active current
+binding and whole-tenant scope. Viewer includes read; Editor and TenantAdmin
+include both. TenantOperator and audit-reader delegation imply neither. Existing
+credential permission vectors remain unchanged; issue new explicit grants.
+Control beta.3 carries these permission values; its older grammar is rejected.
+Ordinary execution, resource and receipt permissions retain their own meanings.
+
+File mutation, quotas, cleanup and named execution manifests use the existing
+fenced writer and storage budget. Full behavior, persistence and rollback are in
+[managed Files](../../behavior/gateway/managed-files.md). Executions beta.5 admits
+authorized managed IDs; other provider file IDs remain refused. A two-Core request
+carries only native inline content and creates no inner file resource.
 
 ### Resource provisioning
 

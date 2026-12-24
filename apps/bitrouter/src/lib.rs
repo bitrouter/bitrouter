@@ -33,6 +33,7 @@ pub(crate) mod daemon_locator;
 pub(crate) mod db;
 pub(crate) mod error_report;
 pub(crate) mod eval;
+pub(crate) mod files;
 pub mod gateway;
 pub mod host;
 pub(crate) mod inference_contract;
