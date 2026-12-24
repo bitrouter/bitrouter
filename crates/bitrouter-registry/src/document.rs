@@ -72,6 +72,9 @@ impl Default for ReaderPolicy {
         Self {
             features: [
                 "pricing.metered.v1",
+                "chat_completions.document_inputs.v1",
+                "messages.document_inputs.v1",
+                "responses.document_inputs.v1",
                 "pricing.cache_write_1h.v1",
                 "chat_completions.prefix_completion.v1",
                 "chat_completions.file_format.v1",
@@ -586,6 +589,15 @@ fn validate_interface_features(interface: &Value, path: &str) -> Result<(), Regi
         return Ok(());
     }
     let protocol = interface["protocol"].as_str().unwrap_or_default();
+    if interface["compatibility"].get("document_inputs").is_some() {
+        let feature = format!("{protocol}.document_inputs.v1");
+        if !array(&interface["requires"]).iter().any(|v| v == &feature) {
+            return Err(RegistryError::invalid(
+                format!("{path}/requires"),
+                format!("Document input transport requires feature {feature}"),
+            ));
+        }
+    }
     for (wire, field, enabled, feature) in [
         (
             "chat_completions",

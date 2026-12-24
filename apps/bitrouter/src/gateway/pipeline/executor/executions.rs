@@ -95,11 +95,15 @@ pub(super) fn prepare(
     *request.url_mut() = reqwest::Url::parse(&url)
         .map_err(|_| BitrouterError::bad_request("invalid Executions URL"))?;
     *request.method_mut() = Method::PUT;
-    *request.body_mut() = Some(
-        serde_json::to_vec(&submission)
-            .map_err(|_| BitrouterError::internal("invalid execution envelope"))?
-            .into(),
-    );
+    let encoded = serde_json::to_vec(&submission)
+        .map_err(|_| BitrouterError::internal("invalid execution envelope"))?;
+    if encoded.len() > 16 * 1024 * 1024 {
+        return Err(BitrouterError::FileInput {
+            status: 413,
+            code: "execution_input_too_large",
+        });
+    }
+    *request.body_mut() = Some(encoded.into());
     if protocol == Protocol::Messages {
         let mut versions = headers.get_all("anthropic-version").iter();
         let version = versions

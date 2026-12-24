@@ -242,7 +242,7 @@
             "$ref": "#/$defs/Permission"
           },
           "minItems": 1,
-          "maxItems": 11,
+          "maxItems": 13,
           "uniqueItems": true
         },
         "expires_at": {
@@ -1440,7 +1440,9 @@
         "credential.issue",
         "receipt.read",
         "execution.recover",
-        "execution.evidence.read"
+        "execution.evidence.read",
+        "files.read",
+        "files.write"
       ]
     },
     "CredentialStatus": {

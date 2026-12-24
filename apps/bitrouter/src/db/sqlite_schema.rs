@@ -1,6 +1,6 @@
 //! Initialize and validate the current SQLite gateway catalog from its DDL.
 
-use super::migration::provider_technical;
+use super::{migration::provider_technical, store_format::State};
 use anyhow::{Context, Result, ensure};
 use sea_orm::{ConnectionTrait, DatabaseBackend, Statement};
 use std::collections::BTreeMap;
@@ -10,45 +10,51 @@ fn sql(s: impl Into<String>) -> Statement {
 }
 
 pub(super) async fn validate(db: &impl ConnectionTrait, serving: bool) -> Result<()> {
-    validate_selected(db, serving, None, false, false, false, false).await
+    validate_selected(db, serving, None, State::Current).await
 }
 
 pub(super) async fn validate_legacy(db: &impl ConnectionTrait, serving: bool) -> Result<()> {
-    validate_selected(db, serving, None, true, true, true, true).await
+    validate_selected(db, serving, None, State::Legacy).await
 }
 
 pub(super) async fn validate_pre_executions(
     db: &impl ConnectionTrait,
     serving: bool,
 ) -> Result<()> {
-    validate_selected(db, serving, None, false, true, true, true).await
+    validate_selected(db, serving, None, State::PreExecutions).await
 }
 
 pub(super) async fn validate_pre_output(db: &impl ConnectionTrait, serving: bool) -> Result<()> {
-    validate_selected(db, serving, None, false, false, false, true).await
+    validate_selected(db, serving, None, State::PreOutput).await
 }
 
 pub(super) async fn validate_pre_provenance(
     db: &impl ConnectionTrait,
     serving: bool,
 ) -> Result<()> {
-    validate_selected(db, serving, None, false, false, true, true).await
+    validate_selected(db, serving, None, State::PreProvenance).await
 }
 
 /// Validate the exact current objects used by an independent receipt/authority reader.
 pub(super) async fn validate_tables(db: &impl ConnectionTrait, tables: &[&str]) -> Result<()> {
-    validate_selected(db, false, Some(tables), false, false, false, false).await
+    validate_selected(db, false, Some(tables), State::Current).await
+}
+
+pub(super) async fn validate_pre_files(db: &impl ConnectionTrait, serving: bool) -> Result<()> {
+    validate_selected(db, serving, None, State::PreFiles).await
 }
 
 async fn validate_selected(
     db: &impl ConnectionTrait,
     serving: bool,
     selected: Option<&[&str]>,
-    legacy: bool,
-    pre_executions: bool,
-    pre_provenance: bool,
-    pre_output: bool,
+    format: State,
 ) -> Result<()> {
+    let legacy = format == State::Legacy;
+    let pre_executions = legacy || format == State::PreExecutions;
+    let pre_provenance = pre_executions || format == State::PreProvenance;
+    let pre_output = pre_provenance || format == State::PreOutput;
+    let pre_files = pre_output || format == State::PreFiles;
     ensure!(
         db.get_database_backend() == DatabaseBackend::Sqlite,
         "SQLite required"
@@ -75,7 +81,9 @@ async fn validate_selected(
             | ["CREATE", "INDEX", name, "ON", table, ..] => ("index", *name, *table),
             _ => anyhow::bail!("invalid compiled SQLite schema declaration"),
         };
-        if (pre_executions && table.trim_matches('"') == super::migration::named_executions::TABLE)
+        if (pre_files && table.trim_matches('"').starts_with("managed_"))
+            || (pre_executions
+                && table.trim_matches('"') == super::migration::named_executions::TABLE)
             || (pre_output && table.trim_matches('"') == super::migration::execution_outputs::TABLE)
             || (pre_provenance
                 && table.trim_matches('"') == super::migration::reasoning_provenance::TABLE)
@@ -206,6 +214,7 @@ async fn validate_selected(
         pre_executions,
         pre_provenance,
         pre_output,
+        pre_files,
     )
     .await?;
     require_active_format(db).await

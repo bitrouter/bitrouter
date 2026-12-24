@@ -2307,7 +2307,7 @@ impl Pipeline {
         }
         #[cfg(feature = "server-tools")]
         if errors.is_empty() && !excluded.issues.is_empty() {
-            return Err(BitrouterError::Incompatible { report: excluded });
+            return Err(excluded_candidates(excluded));
         }
         Err(aggregate_fallback_errors(errors))
     }
@@ -2427,7 +2427,7 @@ impl Pipeline {
             }
         }
         if errors.is_empty() && !excluded.issues.is_empty() {
-            return Err(BitrouterError::Incompatible { report: excluded });
+            return Err(excluded_candidates(excluded));
         }
         Err(aggregate_fallback_errors(errors))
     }
@@ -2527,7 +2527,7 @@ impl Pipeline {
             }
         }
         if errors.is_empty() && !excluded.issues.is_empty() {
-            return Err(BitrouterError::Incompatible { report: excluded });
+            return Err(excluded_candidates(excluded));
         }
         Err(aggregate_fallback_errors(errors))
     }
@@ -2567,6 +2567,25 @@ impl Pipeline {
         ctx: &PipelineContext,
         excluded: &mut bitrouter_ai::conversion::conversion_report::ConversionReport,
     ) -> Result<bool> {
+        let assessment = match assessment {
+            Err(error) if file_wire_limit(&error) => {
+                use bitrouter_ai::conversion::conversion_report::*;
+                Err(BitrouterError::Incompatible {
+                    report: ConversionReport {
+                        issues: vec![ConversionIssue {
+                            stage: ConversionStage::RequestProjection,
+                            protocol: (&target.api_protocol).into(),
+                            location: ConversionLocation::Operation,
+                            reason: ConversionReason::InputWireBudgetExceeded,
+                            effect: ConversionEffect::TaskSemantics,
+                            disposition: ConversionDisposition::ExcludeTarget,
+                        }],
+                        ..Default::default()
+                    },
+                })
+            }
+            other => other,
+        };
         match assessment {
             Ok(report) => {
                 if !report.admitted.is_empty() {
@@ -2637,6 +2656,10 @@ impl Pipeline {
         err: &BitrouterError,
         target: &RoutingTarget,
     ) -> FallbackDecision {
+        // These bounded errors are raised only before the request is sent.
+        if file_wire_limit(err) {
+            return FallbackDecision::TryNext;
+        }
         // Never replace an ambiguous remote execution with a second physical generation.
         if target.executions.as_ref().is_some_and(|mode| {
             mode.deployment.is_some()
@@ -2849,9 +2872,33 @@ async fn observe_hop_end_with(
 /// Produce a deterministic terminal error from a fully exhausted fallback
 /// chain. The result describes the route set rather than whichever provider
 /// happened to sort last.
+fn file_wire_limit(error: &BitrouterError) -> bool {
+    matches!(
+        error,
+        BitrouterError::FileInput {
+            status: 413,
+            code: "file_too_large" | "execution_input_too_large"
+        }
+    )
+}
+
+fn excluded_candidates(
+    report: bitrouter_ai::conversion::conversion_report::ConversionReport,
+) -> BitrouterError {
+    if report.issues.iter().any(|issue| issue.reason == bitrouter_ai::conversion::conversion_report::ConversionReason::InputWireBudgetExceeded) {
+        BitrouterError::FileInput {status:413,code:"file_too_large"}
+    } else { BitrouterError::Incompatible {report} }
+}
+
 fn aggregate_fallback_errors(errors: Vec<BitrouterError>) -> BitrouterError {
     if errors.is_empty() {
         return BitrouterError::NotFound("empty routing chain".to_string());
+    }
+    if errors.iter().all(file_wire_limit) {
+        return errors
+            .into_iter()
+            .next()
+            .unwrap_or_else(|| BitrouterError::internal("missing wire limit"));
     }
 
     if errors.iter().all(|error| {

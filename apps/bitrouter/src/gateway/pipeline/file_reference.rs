@@ -22,6 +22,7 @@ pub(crate) fn carries_provider_file(prompt: &Prompt) -> bool {
         .iter()
         .flat_map(|message| &message.content)
         .any(|content| match content {
+            Content::Document { document, .. } => document.file_ids().next().is_some(),
             Content::ResponsesVideo { video } => video.file_id().is_some(),
             Content::File {
                 data: DataContent::ProviderFile { .. },

@@ -9,10 +9,11 @@ mod configuration;
 mod configuration_store;
 pub(crate) mod continuation;
 mod directory;
-mod error;
+pub(crate) mod error;
 pub(crate) mod eval;
 pub(crate) mod execution;
 pub(crate) mod executions;
+mod files;
 pub(crate) mod http;
 mod model;
 mod mutation;
@@ -102,6 +103,7 @@ pub(crate) struct Service {
     technical_io: Arc<actor::provider_technical::tests::State>,
     startup: Option<Arc<origin::StartupOwner>>,
     db: DatabaseConnection,
+    files: Arc<std::sync::OnceLock<Arc<crate::files::input::Resolver>>>,
     owner_lost: Option<CancellationToken>,
     authority: Arc<authority::live::Authority>,
     live: Arc<AtomicBool>,
@@ -524,6 +526,7 @@ impl Service {
             startup,
             db,
             owner_lost,
+            files: Arc::default(),
             authority,
             live,
             instance,
@@ -956,7 +959,8 @@ impl Service {
             | Job::Continuation(_)
             | Job::Receipt(_)
             | Job::OrderedIntent(_)
-            | Job::NamedClaim(_) => None,
+            | Job::NamedClaim(_)
+            | Job::Files(_) => None,
             #[cfg(test)]
             Job::ReceiptRead(_) => None,
             #[cfg(test)]

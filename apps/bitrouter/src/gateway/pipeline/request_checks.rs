@@ -296,7 +296,7 @@ pub(crate) fn content_fragments(
                 Content::Reasoning { text, .. } => {
                     projection.push(role, ContentFragmentKind::Reasoning, text)?
                 }
-                Content::File { .. } => {}
+                Content::File { .. } | Content::Document { .. } => {}
                 Content::ResponsesVideo { video } => {
                     use bitrouter_ai::protocol::responses::video::{
                         ResponsesVideoContent, VideoMetadataResult, VideoReadResult, present,
@@ -411,6 +411,7 @@ fn count_excluded_media(prompt: &Prompt) -> u64 {
         message.content.iter().fold(total, |count, content| {
             let excluded = match content {
                 Content::File { .. } => 1,
+                Content::Document { document, .. } => 1 + document.image_count() as u64,
                 Content::ResponsesVideo { video } => {
                     use bitrouter_ai::protocol::responses::video::{
                         ResponsesVideoContent, VideoReadResult, present,

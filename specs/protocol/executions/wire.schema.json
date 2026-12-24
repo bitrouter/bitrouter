@@ -14,7 +14,7 @@
     {"$ref": "#/$defs/ApiError"}
   ],
   "$defs": {
-    "Version": {"const": "executions/1.0.0-beta.4"},
+    "Version": {"const": "executions/1.0.0-beta.5"},
     "Protocol": {"enum": ["chat_completions", "responses", "messages"]},
     "ExecutionId": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"},
     "Reference": {"type": "string", "minLength": 1},

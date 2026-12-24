@@ -266,6 +266,11 @@ pub(crate) fn validate_host_configuration(config: &Config) -> Result<()> {
 
 fn validate_host_configuration_inner(config: &Config, resolve_telemetry: bool) -> Result<()> {
     config.tenancy.validate(config)?;
+    config.files.validate()?;
+    anyhow::ensure!(
+        !config.files.enabled || !config.database.url.starts_with("mysql:"),
+        "Files requires SQLite or PostgreSQL"
+    );
     crate::telemetry::receipt_latency::Config::read(config)?;
     crate::db::validate_backend_availability(&config.database.url)?;
     let tools = &config.server_tools;
@@ -544,6 +549,16 @@ async fn assemble_app(
         database
     };
     let tenancy_enabled = tenancy_database.is_some();
+    let files = if config.files.enabled && !tenancy_enabled {
+        Some(crate::files::http::Service::new(
+            db.clone(),
+            config.files.clone(),
+            config.server.skip_auth,
+        )?)
+    } else {
+        None
+    };
+    let files_for_pipeline = files.clone();
     // Resolve dynamic authentication once and share the same registry with
     // continuation route matching and the HTTP executor. This lets mapped
     // Responses requests preflight the provider's stable credential authority
@@ -1117,6 +1132,8 @@ async fn assemble_app(
                 OperationScope::Both,
             );
             lm.pre_resolution_hook_for(session_context, OperationScope::Both);
+            lm.pre_resolution_hook(crate::files::input::Preparation(files_for_pipeline.clone()));
+            lm.route_hook(crate::files::input::Preparation(files_for_pipeline));
             if let Some(runtime) = continuation_for_pre_request {
                 lm.pre_resolution_hook(runtime);
             }
@@ -1229,6 +1246,11 @@ async fn assemble_app(
         .context("building the App")?
         .with_input_counter(input_counter);
 
+    let app = match files {
+        Some(files) => app.with_files(files),
+        None => app,
+    };
+
     // Start the authority actor only after every other fallible assembly step.
     // Failed startup must not leave a detached owner behind during a retry.
     let mut tenancy = match tenancy_database {
@@ -1269,6 +1291,21 @@ async fn assemble_app(
     if let (Some(service), Some(exporter)) = (&tenancy, &otel_for_assembled) {
         service.bind_operational_exporter(exporter.clone());
     }
+    let app = if config.files.enabled {
+        if let Some(service) = &tenancy {
+            match crate::files::http::Service::for_tenant(service.clone(), config.files.clone()) {
+                Ok(files) => app.with_files(files),
+                Err(error) => {
+                    service.shutdown().await?;
+                    return Err(error);
+                }
+            }
+        } else {
+            app
+        }
+    } else {
+        app
+    };
     let app = match &tenancy {
         Some(service) => app.with_tenancy(service.clone()),
         None => app,

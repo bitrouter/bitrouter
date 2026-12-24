@@ -7,6 +7,11 @@ pub(crate) fn detail(value: Option<&Value>) -> bool {
 }
 
 pub(crate) fn image_url(value: &str) -> bool {
+    if let Some(id) = value.strip_prefix("bitrouter-file://") {
+        return id.len() == 40
+            && id.starts_with("file_br_")
+            && id[8..].bytes().all(|b| b.is_ascii_hexdigit());
+    }
     if let Some(data) = value.strip_prefix("data:") {
         return data
             .split_once(";base64,")
@@ -47,6 +52,9 @@ pub(crate) fn image_source(source: &Value) -> bool {
 }
 
 pub(crate) fn document_source(source: &Value) -> bool {
+    if source["type"] == "content" {
+        return serde_json::from_value::<crate::document::Source>(source.clone()).is_ok();
+    }
     if !one_payload(source, &["data", "url", "file_id"]) {
         return false;
     }

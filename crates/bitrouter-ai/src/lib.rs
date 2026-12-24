@@ -48,10 +48,12 @@ pub mod control;
 #[cfg(feature = "conversion")]
 pub mod conversion;
 pub mod decisions;
+pub mod document;
 #[cfg(feature = "contracts")]
 pub mod eval;
 #[cfg(feature = "contracts")]
 pub mod executions;
+pub mod files;
 pub mod gateway;
 #[cfg(feature = "contracts")]
 pub mod policy;

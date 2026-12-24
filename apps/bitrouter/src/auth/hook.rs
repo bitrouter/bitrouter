@@ -82,6 +82,24 @@ impl AuthHook {
         self
     }
 
+    /// Resource APIs share generation's exact authentication and revocation checks.
+    pub(crate) async fn resource_caller(
+        &self,
+        headers: &HeaderMap,
+        local: bool,
+    ) -> Result<Option<CallerContext>> {
+        let caller = if local {
+            CallerContext::local()
+        } else {
+            CallerContext::anonymous()
+        };
+        Ok(match self.authenticate(headers, &caller).await? {
+            Authentication::Local => Some(caller),
+            Authentication::Authenticated { caller, .. } => Some(caller),
+            Authentication::Denied(_) => None,
+        })
+    }
+
     /// Turn a validated key record into a `CallerContext`.
     fn caller_from_record(record: &ApiKeyRecord) -> CallerContext {
         CallerContext::new(&record.id, &record.user_id)

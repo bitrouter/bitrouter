@@ -38,13 +38,13 @@ pub const PATH: &str = "v1beta/executions";
 
 tagged_beta! {
     /// The exact version implemented by these wire types.
-    SPEC_VERSION = "executions/1.0.0-beta.4";
+    SPEC_VERSION = "executions/1.0.0-beta.5";
     /// The supported wire version. Other beta versions fail deserialization.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
     pub enum Version {
         /// Unified execution and evidence contract.
         #[default]
-        Beta4
+        Beta5
     }
 }
 
@@ -1000,7 +1000,8 @@ mod tests {
     fn version_is_an_exact_string() {
         for version in [
             r#"{"executions/1.0.0-beta.3":null}"#,
-            r#""executions/1.0.0-beta.5""#,
+            r#""executions/1.0.0-beta.6""#,
+            r#""executions/1.0.0-beta.4""#,
             r#""executions/1.0.0-beta.3""#,
             r#""executions/1.0.0-beta.2""#,
             r#""executions/1.0.0-beta.1""#,

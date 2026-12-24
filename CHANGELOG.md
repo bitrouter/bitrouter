@@ -24,6 +24,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `compatibility.responses.websocket` overrides this for a model. Existing HTTP
   requests are unchanged.
 
+- Opt-in managed original file resources on SQLite and PostgreSQL, with native
+  OpenAI/Anthropic Files dialects, shared inference authentication, bounded SQL
+  quotas, upload replay, expiration and Rust SDK resource operations. Reuse
+  managed PDFs, text and images through Responses, Messages and Chat compatible
+  inline inputs, including the Chat managed-image URI. Preserve native document
+  attributes and refuse incompatible target formats before sending. Tenant Files
+  use the existing fenced writer and explicit principal-scoped read/write grants.
+  Executions beta.5 atomically freezes file manifests and replays original claims
+  after file deletion; two Cores exchange only self-contained native input.
+  Preserve native document citation output and tool media detail, bound final
+  shaped requests, skip oversized targets and reserve byte-bounded cleanup.
+  Pre-Files SQLite archives retain restore and capacity validation.
+  Control beta.3 and service-api beta.7 add file permissions. Drain and upgrade
+  consumers together; old live beta requests are rejected, old durable execution
+  records remain readable. Provider uploads, MySQL Files and async are excluded.
+
 - Configure Chat streaming usage capture and client delivery independently
   with `server.chat_stream_usage`. The gateway still requests usage by
   default and forwards available final counts to Chat clients.

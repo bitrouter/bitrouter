@@ -216,6 +216,20 @@ pub(crate) fn target_admission(
     replay: &ReasoningReplay,
 ) -> bitrouter_ai::conversion::conversion_report::ConversionReport {
     let mut report = adapter.admission_for_target(prompt, target, replay);
+    let document_inputs = match target.api_protocol {
+        ApiProtocol::ChatCompletions => target.compatibility.chat_completions.document_inputs,
+        ApiProtocol::Responses => target.compatibility.responses.document_inputs,
+        ApiProtocol::Messages => target.compatibility.messages.document_inputs,
+        _ => bitrouter_ai::types::DocumentInputs::NativeInline,
+    };
+    report.issues.extend(
+        bitrouter_ai::conversion::admission::document_target_admission(
+            prompt,
+            &target.api_protocol,
+            document_inputs,
+        )
+        .issues,
+    );
     report
         .issues
         .extend(crate::gateway::providers::google_chat::admission(prompt, target).issues);
