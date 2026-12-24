@@ -264,7 +264,7 @@ These policies do not change nonstreaming output or the separate
 
 ## Responses WebSocket mode
 
-The standalone gateway implements the `response.create` part of OpenAI's
+The gateway implements the `response.create` part of OpenAI's
 [WebSocket mode](https://developers.openai.com/api/docs/guides/websocket-mode)
 on HTTP/1.1. Each event has the same body as `POST /v1/responses`; `stream` is
 implied and `background: true` is refused. Every event is a separate request
@@ -301,12 +301,16 @@ are the SSE data objects, one per text message.
   the connection closes. Closing the connection cancels its active responses.
 
 A handshake with an `Origin` other than a loopback host is refused with 403,
-because browsers do not apply CORS to WebSockets. Tenant-backed gateways answer
-426; their clients use HTTP.
+because browsers do not apply CORS to WebSockets.
+
+With tenancy enabled, a turn is the tenant's `POST /v1/responses` with the
+conversation as its input. [Tenant sessions](../tenancy/README.md#responses-websocket-sessions)
+define its authority, receipts, reasoning rules and limits, which replace those
+above. HTTP/2 requests cannot open a session.
 
 ### Upstream WebSocket
 
-Within such a session, a turn also uses WebSocket mode upstream when the selected
+Within a session without tenancy, a turn also uses WebSocket mode upstream when the selected
 target is `openai` at `api.openai.com` or `openai-codex` at `chatgpt.com`.
 [`compatibility.responses.websocket`](../../protocol/configuration/README.md#explicit-native-compatibility)
 enables or disables it for a model. HTTP requests, tenant execution and

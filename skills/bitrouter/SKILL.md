@@ -53,7 +53,7 @@ Use `--body FILE|-` for a complete native JSON request, without construction fla
 
 OpenAI SDKs can call `responses.inputTokens.count` at `/v1/responses/input_tokens`; Anthropic SDKs use `messages.countTokens` at `/v1/messages/count_tokens`. Counting requires one fixed target in the same native protocol with static credentials. Use inline history and omit generation controls. There is no count CLI command. See [input counting](references/input-counting.md).
 
-For long tool loops, the standalone gateway also accepts Responses WebSocket mode at `ws://127.0.0.1:4356/v1/responses`. Codex uses it only when its custom provider sets `supports_websockets = true`. See [WebSocket mode](references/migrate-from-openai-compatible.md#responses-websocket-mode).
+For long tool loops, the gateway also accepts Responses WebSocket mode at `ws://127.0.0.1:4356/v1/responses`. Codex uses it only when its custom provider sets `supports_websockets = true`. See [WebSocket mode](references/migrate-from-openai-compatible.md#responses-websocket-mode).
 
 ## Run a local task
 

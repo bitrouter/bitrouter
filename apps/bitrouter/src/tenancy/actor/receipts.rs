@@ -56,15 +56,13 @@ impl Worker {
         let encoded = usize::try_from(durable_bytes).map_err(|_| ErrorCode::CapacityExceeded)?;
         let named_lifecycle = owner.named_lifecycle.as_ref();
         let retained = named_lifecycle.and_then(|lifecycle| lifecycle.retained.log());
-        let reasoning = named_lifecycle
-            .and_then(|lifecycle| lifecycle.reasoning.get())
-            .map_or(&[][..], Vec::as_slice);
+        let reasoning = owner.reasoning.get();
         let projected = encoded
             .checked_add(retained.map_or(0, |log| log.bytes()))
             .and_then(|bytes| bytes.checked_add(if named_lifecycle.is_some() { 512 } else { 0 }))
             .and_then(|bytes| {
                 reasoning
-                    .len()
+                    .map_or(0, Vec::len)
                     .checked_mul(crate::tenancy::executions::provenance::ROW_BYTES)
                     .and_then(|rows| bytes.checked_add(rows))
             })
@@ -129,20 +127,20 @@ impl Worker {
                     lifecycle,
                 )
                 .await?;
-                // Only the transaction that inserts the receipt records its
-                // reasoning; a failed or cancelled attempt produced none.
-                if inserted {
-                    if let Some(log) = retained {
-                        log.record(&transaction, &owner.identity).await?;
-                    }
-                    crate::tenancy::executions::provenance::record(
-                        &transaction,
-                        &owner.identity,
-                        reasoning,
-                        chrono::Utc::now(),
-                    )
-                    .await?;
+                if inserted && let Some(log) = retained {
+                    log.record(&transaction, &owner.identity).await?;
                 }
+            }
+            // Only the transaction that inserts the receipt records its
+            // reasoning; a failed or cancelled attempt produced none.
+            if inserted && let Some(reasoning) = reasoning {
+                crate::tenancy::executions::provenance::record(
+                    &transaction,
+                    &owner.identity,
+                    reasoning,
+                    chrono::Utc::now(),
+                )
+                .await?;
             }
             if let store::format::Terminal::Strict(strict) = candidate.as_ref() {
                 crate::tenancy::receipts::auxiliary_store::insert(&transaction, strict).await?;

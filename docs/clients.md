@@ -218,10 +218,15 @@ supports_websockets = true
 Request `include: ["reasoning.encrypted_content"]` when using `store: false`, so
 a conversation can move to another connection or provider. On
 `previous_response_not_found`, send the full input without
-`previous_response_id`. Steering (`response.steer`), background responses and
-tenant-backed gateways are not supported. The
+`previous_response_id`. Steering (`response.steer`) and background responses are
+not supported. The
 [gateway specification](../specs/behavior/gateway/README.md#responses-websocket-mode)
 lists limits and errors.
+
+A gateway with tenancy enabled accepts the same connections with a tenant
+credential. It checks the credential again for every response, issues one receipt
+per response and always uses HTTP upstream. See
+[tenant sessions](../specs/behavior/tenancy/README.md#responses-websocket-sessions).
 
 ### Native audio understanding
 

@@ -3,7 +3,8 @@
 //! Every event is an independent pipeline request with its own identity,
 //! authorization and settlement. The connection adds ordered lanes and keeps
 //! each lane's latest response in memory, so continuation works without storage
-//! and with any upstream protocol.
+//! and with any upstream protocol. A tenant's turn runs exactly like its HTTP
+//! request, with its own authentication, admission and receipt.
 //! <https://developers.openai.com/api/docs/guides/websocket-mode>
 
 use std::collections::{HashMap, VecDeque};
@@ -19,8 +20,11 @@ use axum::response::{IntoResponse, Response};
 use bitrouter_ai::conversion::protocol::messages::MessagesDialect;
 use bitrouter_ai::conversion::stream::SseFrame;
 use bitrouter_ai::conversion::wire;
+use bitrouter_ai::tenancy::operation::ErrorCode;
 use bitrouter_ai::types::ApiProtocol;
-use futures::{SinkExt, StreamExt};
+use eventsource_stream::Eventsource;
+use futures::stream::BoxStream;
+use futures::{SinkExt, Stream, StreamExt};
 use serde_json::{Map, Value, json};
 use tokio::sync::mpsc;
 use tokio::task::JoinSet;
@@ -28,11 +32,15 @@ use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 
-use super::{AppState, BITROUTER_REQUEST_ID_HEADER, MAX_INFERENCE_BODY_BYTES};
-use crate::gateway::error::{BitrouterError, Result};
+use super::{AppState, BITROUTER_REQUEST_ID_HEADER, MAX_BODY_BYTES, MAX_INFERENCE_BODY_BYTES};
+use crate::gateway::error::{BitrouterError, status_error_type};
+use crate::gateway::pipeline::execution::PreparedStreamPart;
 use crate::gateway::pipeline::executor::responses_ws::{
-    Turn, Upstream, portable_reasoning, previous_response_not_found,
+    Turn, Upstream, portable_reasoning, prepared_only, previous_response_not_found,
 };
+use crate::tenancy::admission::sessions::Memory;
+use crate::tenancy::error::Failure;
+use crate::tenancy::sessions::Session as Tenant;
 
 const MAX_ACTIVE: usize = 16;
 const MAX_NAMED_LANES: usize = 32;
@@ -68,6 +76,7 @@ impl Sessions {
 pub(super) async fn upgrade(
     State(state): State<AppState>,
     Extension(sessions): Extension<Sessions>,
+    tenant: Option<Extension<Tenant>>,
     mut headers: HeaderMap,
     upgrade: std::result::Result<WebSocketUpgrade, WebSocketUpgradeRejection>,
 ) -> Response {
@@ -82,7 +91,8 @@ pub(super) async fn upgrade(
         return BitrouterError::bad_request("retired execution directives are no longer accepted")
             .into_response();
     }
-    if !trusted_origin(&headers) {
+    // Tenant ingress has already compared the origin with its own host.
+    if tenant.is_none() && !trusted_origin(&headers) {
         return (StatusCode::FORBIDDEN, "origin is not allowed\n").into_response();
     }
     // A request ID names one execution, not every turn of a connection.
@@ -97,16 +107,25 @@ pub(super) async fn upgrade(
     ] {
         headers.remove(name);
     }
+    let (backend, max_message) = match tenant {
+        Some(Extension(tenant)) => (Backend::Tenant(Box::new(tenant)), MAX_BODY_BYTES),
+        None => (
+            Backend::Local {
+                state,
+                upstream: Arc::default(),
+            },
+            MAX_INFERENCE_BODY_BYTES,
+        ),
+    };
     let open = sessions.open.token();
     upgrade
-        .max_message_size(MAX_INFERENCE_BODY_BYTES)
-        .max_frame_size(MAX_INFERENCE_BODY_BYTES)
+        .max_message_size(max_message)
+        .max_frame_size(max_message)
         .on_upgrade(move |socket| async move {
             let (output, events) = mpsc::channel(OUTPUT_BUFFER);
             Session {
-                state,
+                backend,
                 headers,
-                upstream: Arc::default(),
                 lanes: HashMap::new(),
                 ready: VecDeque::new(),
                 turns: JoinSet::new(),
@@ -140,6 +159,90 @@ fn trusted_origin(headers: &HeaderMap) -> bool {
     })
 }
 
+/// What runs the turns of a session.
+#[derive(Clone)]
+enum Backend {
+    Local {
+        state: AppState,
+        upstream: Arc<Upstream>,
+    },
+    Tenant(Box<Tenant>),
+}
+
+impl Backend {
+    /// Local sessions are bounded by the connection's own constants.
+    fn reserve(&self, bytes: usize) -> Result<Option<Memory>> {
+        match self {
+            Self::Local { .. } => Ok(None),
+            Self::Tenant(tenant) => Ok(Some(tenant.reserve(bytes)?)),
+        }
+    }
+}
+
+type Result<T> = std::result::Result<T, Refusal>;
+
+/// Why an event has no response, as its HTTP request would report it.
+struct Refusal {
+    status: u16,
+    headers: Box<HeaderMap>,
+    error: Value,
+}
+
+impl From<BitrouterError> for Refusal {
+    fn from(error: BitrouterError) -> Self {
+        let mut response = Response::default();
+        super::apply_error_headers(&mut response, &error);
+        Self {
+            status: error.status(),
+            headers: Box::new(std::mem::take(response.headers_mut())),
+            error: super::error_object(&error),
+        }
+    }
+}
+
+impl From<Failure> for Refusal {
+    fn from(failure: Failure) -> Self {
+        Self::from_body(
+            failure.status().as_u16(),
+            HeaderMap::new(),
+            serde_json::to_value(failure.0).unwrap_or_default(),
+        )
+    }
+}
+
+impl Refusal {
+    /// Tenant service errors are flat objects. Clients expect them typed.
+    fn from_body(status: u16, headers: HeaderMap, mut body: Value) -> Self {
+        let mut error = match body.get_mut("error") {
+            Some(error) => error.take(),
+            None => body,
+        };
+        if !error.is_object() {
+            error = json!({"code": "internal_error", "message": "request failed"});
+        }
+        if error.get("type").is_none() {
+            error["type"] = status_error_type(status).into();
+        }
+        Self {
+            status,
+            headers: Box::new(headers),
+            error,
+        }
+    }
+
+    async fn from_response(response: Response) -> Self {
+        let (mut head, body) = response.into_parts();
+        for name in [header::CONTENT_TYPE, header::CONTENT_LENGTH] {
+            head.headers.remove(name);
+        }
+        let body = match axum::body::to_bytes(body, MAX_BODY_BYTES).await {
+            Ok(body) => serde_json::from_slice(&body).unwrap_or_default(),
+            Err(_) => Value::Null,
+        };
+        Self::from_body(head.status.as_u16(), head.headers, body)
+    }
+}
+
 /// `None` is the default lane, whose events carry no `stream_id`.
 type LaneId = Option<String>;
 
@@ -154,6 +257,7 @@ struct Lane {
 struct Create {
     body: Map<String, Value>,
     bytes: usize,
+    memory: Option<Memory>,
 }
 
 impl Create {
@@ -170,6 +274,8 @@ struct History {
     /// Whether some reasoning can be read only by the provider connection that
     /// produced it. `items` omits it.
     opaque: bool,
+    /// Held while a lane or a running turn refers to this response.
+    memory: Option<Memory>,
 }
 
 enum Output {
@@ -185,9 +291,8 @@ enum Output {
 }
 
 struct Session {
-    state: AppState,
+    backend: Backend,
     headers: HeaderMap,
-    upstream: Arc<Upstream>,
     lanes: HashMap<LaneId, Lane>,
     /// Idle lanes with queued work, in arrival order.
     ready: VecDeque<LaneId>,
@@ -305,6 +410,7 @@ impl Session {
                 Some("stream_id"),
             ));
         }
+        let memory = self.backend.reserve(text.len())?;
         let entry = self.lanes.entry(lane.clone()).or_default();
         if !entry.busy && entry.queue.is_empty() {
             self.ready.push_back(lane.clone());
@@ -312,6 +418,7 @@ impl Session {
         entry.queue.push_back(Create {
             body,
             bytes: text.len(),
+            memory,
         });
         self.queued += 1;
         self.queued_bytes += text.len();
@@ -345,9 +452,8 @@ impl Session {
                     .cloned()
             });
             self.turns.spawn(turn(
-                self.state.clone(),
+                self.backend.clone(),
                 self.headers.clone(),
-                self.upstream.clone(),
                 id,
                 create,
                 parent,
@@ -378,10 +484,16 @@ impl Session {
         if let Some(lane) = self.lanes.get_mut(&id) {
             lane.busy = false;
             match history {
-                Some(history) => {
-                    let retained = history.bytes <= MAX_INFERENCE_BODY_BYTES
-                        && others + history.bytes <= MAX_HISTORY_BYTES;
-                    lane.latest = retained.then(|| Arc::new(history));
+                Some(mut history) => {
+                    // Release the replaced response before charging this one.
+                    lane.latest = None;
+                    if history.bytes <= MAX_INFERENCE_BODY_BYTES
+                        && others + history.bytes <= MAX_HISTORY_BYTES
+                        && let Ok(memory) = self.backend.reserve(history.bytes)
+                    {
+                        history.memory = memory;
+                        lane.latest = Some(Arc::new(history));
+                    }
                 }
                 // A failed continuation drops the parent it referenced, but a
                 // failed fork leaves the lane that owns the parent untouched.
@@ -429,8 +541,10 @@ fn valid_stream_id(id: &str) -> bool {
             .all(|byte| byte.is_ascii_alphanumeric() || b"._-".contains(&byte))
 }
 
-fn invalid(code: &str, message: &str, param: Option<&str>) -> BitrouterError {
-    BitrouterError::UpstreamBadRequest {
+fn invalid(code: &str, message: &str, param: Option<&str>) -> Refusal {
+    Refusal {
+        status: 400,
+        headers: Box::default(),
         error: json!({
             "type": "invalid_request_error",
             "code": code,
@@ -440,7 +554,7 @@ fn invalid(code: &str, message: &str, param: Option<&str>) -> BitrouterError {
     }
 }
 
-fn connection_limit() -> BitrouterError {
+fn connection_limit() -> Refusal {
     invalid(
         "websocket_connection_limit_reached",
         "this connection accepts no more responses; open a new connection",
@@ -450,19 +564,17 @@ fn connection_limit() -> BitrouterError {
 
 /// An error before a response exists. WebSocket messages have no HTTP status or
 /// headers, so both are part of the event.
-fn error_event(lane: Option<&str>, error: &BitrouterError) -> String {
-    let mut object = super::error_object(error);
-    let mut response = Response::default();
-    super::apply_error_headers(&mut response, error);
-    let headers: Map<String, Value> = response
-        .headers()
+fn error_event(lane: Option<&str>, refusal: &Refusal) -> String {
+    let mut object = refusal.error.clone();
+    let headers: Map<String, Value> = refusal
+        .headers
         .iter()
         .filter_map(|(name, value)| Some((name.as_str().to_owned(), value.to_str().ok()?.into())))
         .collect();
     if !headers.is_empty() {
         object["headers"] = Value::Object(headers);
     }
-    let mut event = json!({"type": "error", "status": error.status(), "error": object});
+    let mut event = json!({"type": "error", "status": refusal.status, "error": object});
     if let Some(lane) = lane {
         event["stream_id"] = lane.into();
     }
@@ -479,29 +591,41 @@ fn address(lane: Option<&str>, event: String) -> String {
 }
 
 async fn turn(
-    state: AppState,
+    backend: Backend,
     headers: HeaderMap,
-    upstream: Arc<Upstream>,
     lane: LaneId,
     create: Create,
     parent: Option<Arc<History>>,
     output: mpsc::Sender<Output>,
 ) {
     let parent_id = create.parent().map(str::to_owned);
-    let result = respond(
-        state,
-        headers,
-        upstream,
-        &lane,
-        create.body,
-        parent.as_deref(),
-        &output,
-    )
-    .await;
+    let outlet = Outlet {
+        lane: lane.as_deref(),
+        output: &output,
+    };
+    let result = match backend {
+        Backend::Local { state, upstream } => {
+            respond(
+                state,
+                headers,
+                upstream,
+                create.body,
+                parent.as_deref(),
+                &outlet,
+            )
+            .await
+        }
+        Backend::Tenant(tenant) => {
+            respond_tenant(tenant, headers, create, parent.as_deref(), &outlet).await
+        }
+    };
     let (event, history) = match result {
         Ok((event, history)) => (address(lane.as_deref(), event), history),
         Err(error) => (error_event(lane.as_deref(), &error), None),
     };
+    // Release a parent that only this turn still needs before its successor
+    // is charged.
+    drop(parent);
     // A closed channel means the client is gone.
     let _ = output
         .send(Output::Finished {
@@ -513,22 +637,63 @@ async fn turn(
         .await;
 }
 
-/// Run one turn, forwarding every event except the last.
+/// Where a turn sends the events before its last one.
+struct Outlet<'a> {
+    lane: Option<&'a str>,
+    output: &'a mpsc::Sender<Output>,
+}
+
+impl Outlet<'_> {
+    /// Forward a response's events. Return the last one, not yet sent, and the
+    /// response if it can be continued.
+    async fn forward(
+        &self,
+        events: impl Stream<Item = Result<(Option<String>, String)>>,
+    ) -> Result<(String, Option<Completed>)> {
+        futures::pin_mut!(events);
+        while let Some(event) = events.next().await {
+            let (kind, data) = event?;
+            match kind.as_deref() {
+                Some("response.completed" | "response.incomplete") => {
+                    let response = Completed::parse(&data);
+                    return Ok((data, response));
+                }
+                Some("response.failed") => return Ok((data, None)),
+                _ => {
+                    let event = address(self.lane, data);
+                    if self.output.send(Output::Event(event)).await.is_err() {
+                        return Err(BitrouterError::Cancelled.into());
+                    }
+                }
+            }
+        }
+        Err(BitrouterError::internal("Responses stream ended without a terminal event").into())
+    }
+}
+
+fn undecodable() -> Refusal {
+    BitrouterError::UpstreamInvalidResponse {
+        message: "event encoding failed".into(),
+        usage: None,
+    }
+    .into()
+}
+
+/// Run one turn of an ordinary session.
 async fn respond(
     state: AppState,
     mut headers: HeaderMap,
     upstream: Arc<Upstream>,
-    lane: &LaneId,
     create: Map<String, Value>,
     parent: Option<&History>,
-    output: &mpsc::Sender<Output>,
+    outlet: &Outlet<'_>,
 ) -> Result<(String, Option<History>)> {
     let Prepared {
         body,
         context,
         generate,
         portable,
-    } = prepare(create, parent)?;
+    } = prepare(create, parent, true)?;
     let inbound = ApiProtocol::Responses;
     super::add_inbound_protocol_hint(&mut headers, &inbound);
     let request_id = super::add_request_id_hint(&mut headers)?;
@@ -537,7 +702,7 @@ async fn respond(
         super::pipeline_request(&state, headers, &inbound, input, &request_id, false);
     request.extensions.insert(Arc::new(Turn {
         upstream: upstream.clone(),
-        lane: lane.clone(),
+        lane: outlet.lane.map(str::to_owned),
         generate,
         portable,
     }));
@@ -546,43 +711,113 @@ async fn respond(
         .execute_stream_prepared(request)
         .await?;
     let origin = prepared.reasoning_origin;
-    let adapter = super::response_adapter(
-        &inbound,
-        MessagesDialect::Anthropic,
+    let events = encode(
+        &request_id,
+        &prepared.model_id,
         prepared.responses_stateless,
+        prepared.parts,
+    )?;
+    let (event, response) = outlet.forward(events).await?;
+    if let (Some(response), Some(origin)) = (&response, &origin) {
+        upstream.record_reasoning(&response.output, origin);
+    }
+    let history = context
+        .zip(response)
+        .map(|(context, response)| context.complete(response, origin.is_some()));
+    Ok((event, history))
+}
+
+/// Run one turn as the tenant's `POST /v1/responses` with complete input.
+async fn respond_tenant(
+    tenant: Box<Tenant>,
+    headers: HeaderMap,
+    create: Create,
+    parent: Option<&History>,
+    outlet: &Outlet<'_>,
+) -> Result<(String, Option<History>)> {
+    let bytes = create.bytes + parent.map_or(0, |parent| parent.bytes);
+    // The turn holds its complete input until its response joins the history.
+    drop(create.memory);
+    let _memory = tenant.reserve(bytes)?;
+    // The time spent in the lane must not shorten the submission deadline.
+    let submission = tenant.submission(&headers).await?;
+    let Prepared {
+        body,
+        context,
+        generate,
+        ..
+    } = prepare(create.body, parent, tenant.resumes_stored(&submission))?;
+    let inbound = ApiProtocol::Responses;
+    let ingress = tenant.ingress(bytes)?;
+    let input =
+        super::parse_input(&inbound, body).map_err(|_| Failure::from(ErrorCode::InvalidRequest))?;
+    if !generate {
+        // Nothing is sent, so there is no execution to admit or account for.
+        let model = input
+            .generation_prompt()
+            .map_or("", |prompt| prompt.model.as_str());
+        let id = uuid::Uuid::new_v4().to_string();
+        let parts = prepared_only().map(|part| {
+            part.map(|part| PreparedStreamPart {
+                part,
+                delivery: None,
+            })
+        });
+        let events = encode(&id, model, false, Box::pin(parts))?;
+        let (event, response) = outlet.forward(events).await?;
+        let history = context
+            .zip(response)
+            .map(|(context, response)| context.complete(response, false));
+        return Ok((event, history));
+    }
+    let response = super::handle_tenant(
+        tenant.service(),
+        submission,
+        headers,
+        inbound,
+        input,
+        ingress,
+        super::Replay::Session,
+    )
+    .await;
+    if !response.status().is_success() {
+        return Err(Refusal::from_response(response).await);
+    }
+    let native = response
+        .extensions()
+        .get::<super::tenant_receipts::ProviderReasoning>()
+        .is_some();
+    // The last bytes arrive only after the receipt is durable.
+    let events = response
+        .into_body()
+        .into_data_stream()
+        .eventsource()
+        .map(|event| {
+            let event = event.map_err(|_| undecodable())?;
+            Ok((Some(event.event), event.data))
+        });
+    let (event, response) = outlet.forward(events).await?;
+    let history = context
+        .zip(response)
+        .map(|(context, response)| context.complete(response, native));
+    Ok((event, history))
+}
+
+/// Render response parts as Responses events.
+fn encode(
+    request_id: &str,
+    model_id: &str,
+    stateless: bool,
+    parts: BoxStream<'static, crate::gateway::error::Result<PreparedStreamPart>>,
+) -> Result<impl Stream<Item = Result<(Option<String>, String)>> + use<>> {
+    let adapter = super::response_adapter(
+        &ApiProtocol::Responses,
+        MessagesDialect::Anthropic,
+        stateless,
     )
     .ok_or(BitrouterError::UpstreamUnavailable)?;
-    let encoder = adapter.stream_encoder(&request_id, &prepared.model_id);
-    let frames = super::wire_frames(encoder, prepared.parts, event);
-    futures::pin_mut!(frames);
-    while let Some(frame) = frames.next().await {
-        let (kind, data) = frame.map_err(|_| BitrouterError::UpstreamInvalidResponse {
-            message: "event encoding failed".into(),
-            usage: None,
-        })?;
-        match kind.as_deref() {
-            Some("response.completed" | "response.incomplete") => {
-                let response = Completed::parse(&data);
-                if let (Some(response), Some(origin)) = (&response, &origin) {
-                    upstream.record_reasoning(&response.output, origin);
-                }
-                let history = context
-                    .zip(response)
-                    .map(|(context, response)| context.complete(response, origin.is_some()));
-                return Ok((data, history));
-            }
-            Some("response.failed") => return Ok((data, None)),
-            _ => {
-                let event = address(lane.as_deref(), data);
-                if output.send(Output::Event(event)).await.is_err() {
-                    return Err(BitrouterError::Cancelled);
-                }
-            }
-        }
-    }
-    Err(BitrouterError::internal(
-        "Responses stream ended without a terminal event",
-    ))
+    let encoder = adapter.stream_encoder(request_id, model_id);
+    Ok(super::wire_frames(encoder, parts, event).map(|frame| frame.map_err(|_| undecodable())))
 }
 
 /// Keep the event name for lifecycle handling. The size bound matches SSE.
@@ -644,12 +879,18 @@ impl Context {
             items: self.items,
             bytes,
             opaque: self.opaque,
+            memory: None,
         }
     }
 }
 
 /// Turn a `response.create` into the equivalent streaming HTTP body.
-fn prepare(mut body: Map<String, Value>, parent: Option<&History>) -> Result<Prepared> {
+/// `resumable` tells whether a provider could continue its stored response.
+fn prepare(
+    mut body: Map<String, Value>,
+    parent: Option<&History>,
+    resumable: bool,
+) -> Result<Prepared> {
     let generate = match body.remove("generate") {
         None | Some(Value::Null) => true,
         Some(Value::Bool(generate)) => generate,
@@ -669,10 +910,10 @@ fn prepare(mut body: Map<String, Value>, parent: Option<&History>) -> Result<Pre
         ));
     }
     body.insert("stream".into(), true.into());
-    let stored = body.get("store") != Some(&Value::Bool(false));
+    let stored = resumable && body.get("store") != Some(&Value::Bool(false));
     let parent_id = body.get("previous_response_id").and_then(Value::as_str);
     if parent.is_none() && !stored && parent_id.is_some() {
-        return Err(previous_response_not_found(parent_id));
+        return Err(previous_response_not_found(parent_id).into());
     }
     let known = (parent.is_some() || parent_id.is_none())
         && body.get("conversation").is_none_or(Value::is_null);

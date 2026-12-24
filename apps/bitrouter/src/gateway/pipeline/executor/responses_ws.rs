@@ -153,14 +153,7 @@ impl Turn {
     /// of provider-private reasoning exist only on a WebSocket connection.
     pub(super) fn over_http(&self) -> Result<Option<StreamPartStream>> {
         if !self.generate {
-            return Ok(Some(Box::pin(futures::stream::iter([
-                Ok(StreamPart::Usage {
-                    usage: Usage::default(),
-                }),
-                Ok(StreamPart::Finish {
-                    reason: FinishReason::Stop,
-                }),
-            ]))));
+            return Ok(Some(prepared_only()));
         }
         if !self.portable {
             return Err(previous_response_not_found(None));
@@ -423,6 +416,18 @@ impl Processed {
             sent,
         })
     }
+}
+
+/// The parts of a response that only prepares request state.
+pub(crate) fn prepared_only() -> StreamPartStream {
+    Box::pin(futures::stream::iter([
+        Ok(StreamPart::Usage {
+            usage: Usage::default(),
+        }),
+        Ok(StreamPart::Finish {
+            reason: FinishReason::Stop,
+        }),
+    ]))
 }
 
 /// Whether a reasoning item carries its own content, rather than naming state

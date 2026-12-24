@@ -1533,6 +1533,15 @@ fn pipeline_request(
     (req, input)
 }
 
+/// Who assembled the conversation that a tenant request replays.
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) enum Replay {
+    Client,
+    /// A WebSocket session. Its encrypted reasoning may come from another
+    /// credential than the one selected now, so its origin is checked.
+    Session,
+}
+
 /// The tenant ingress has already checked its literal route namespace. Keep it
 /// separate from host aliases/transforms, then share the exact response renderer
 /// and detached/streaming lifecycle used by ordinary inference.
@@ -1543,6 +1552,7 @@ pub(crate) async fn handle_tenant(
     inbound: ApiProtocol,
     mut input: PipelineInput,
     ingress: impl Send,
+    replay: Replay,
 ) -> Response {
     let files = match service
         .prepare_http_files(
@@ -1632,6 +1642,7 @@ pub(crate) async fn handle_tenant(
     };
     let waiting_receipt = receipt.clone();
     let waiting_id = request_id.clone();
+    let service = service.clone();
     tasks.spawn_execution(async move {
         let _files = files;
         let streamed = input.stream();
@@ -1642,7 +1653,12 @@ pub(crate) async fn handle_tenant(
                 receipt.cancel();
                 return;
             }
-            prepared = prepare_http_response(pipeline.clone(), req, inbound, input, request_id) => prepared,
+            prepared = async {
+                if replay == Replay::Session {
+                    execution.track_reasoning(&service, &input).await;
+                }
+                prepare_http_response(pipeline.clone(), req, inbound, input, request_id).await
+            } => prepared,
         };
         let PreparedHttpResponse {
             response,

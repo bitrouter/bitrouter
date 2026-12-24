@@ -138,8 +138,8 @@ The Anthropic SDK works too if you happen to call Claude models — point it at 
 ### Responses WebSocket mode
 
 `GET /v1/responses` accepts OpenAI's
-[WebSocket mode](https://developers.openai.com/api/docs/guides/websocket-mode) on
-the standalone gateway: `response.create` events, `stream_id` lanes,
+[WebSocket mode](https://developers.openai.com/api/docs/guides/websocket-mode):
+`response.create` events, `stream_id` lanes,
 `previous_response_id` with only new items, and `generate: false`. Any generation
 provider works. `openai` and `openai-codex` also use a WebSocket upstream; set
 `compatibility: {responses: {websocket: false}}` on a configured model to keep
@@ -151,8 +151,10 @@ HTTP, or `true` for another provider that implements the protocol.
 - With `store: false`, include `reasoning.encrypted_content`. On
   `previous_response_not_found` or a closed connection, reconnect and send the
   full input without `previous_response_id`.
-- `response.steer`, background responses and tenant-backed gateways are not
-  supported. A tenant-backed gateway answers the handshake with 426.
+- `response.steer` and background responses are not supported.
+- With tenancy enabled, connect with a tenant credential. Each response is a
+  separate execution and always uses HTTP upstream. A 429 handshake means that
+  `tenancy.capacity.sessions` is exhausted.
 
 ### Native Responses audio
 

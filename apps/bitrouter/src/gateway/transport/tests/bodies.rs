@@ -123,7 +123,7 @@ async fn metadata_bounds_count_duplicates_and_reject_trailers() -> Result<()> {
     ensure!(body.is_end_stream() && next(&mut body).await.is_none());
     let mut response = StatusCode::OK.into_response();
     *response.headers_mut() = headers;
-    ensure!(bounded_response(response).status() == StatusCode::INTERNAL_SERVER_ERROR);
+    ensure!(bounded_response(response, false).status() == StatusCode::INTERNAL_SERVER_ERROR);
     let mut headers = HeaderMap::new();
     headers.insert(
         "x-fixture",
@@ -137,13 +137,13 @@ async fn metadata_bounds_count_duplicates_and_reject_trailers() -> Result<()> {
         .extensions_mut()
         .insert(hyper::ext::ReasonPhrase::from_static(b"custom"));
     ensure!(
-        bounded_response(response)
+        bounded_response(response, false)
             .extensions()
             .get::<hyper::ext::ReasonPhrase>()
             .is_none()
     );
     ensure!(
-        bounded_response(StatusCode::SWITCHING_PROTOCOLS.into_response()).status()
+        bounded_response(StatusCode::SWITCHING_PROTOCOLS.into_response(), false).status()
             == StatusCode::INTERNAL_SERVER_ERROR
     );
     Ok(())

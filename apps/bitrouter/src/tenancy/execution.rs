@@ -92,6 +92,10 @@ impl Submission {
         self.deadline = deadline::Deadline::Execution(Some(self.deadline.min(deadline)));
         self
     }
+    pub(super) fn tenant(&self) -> &TenantId {
+        &self.tenant
+    }
+
     pub(super) fn deadline(&self) -> tokio::time::Instant {
         // Ingress only accepts a bounded submission. Accidentally recycling an
         // unlimited admitted execution into ingress must fail closed.
@@ -483,6 +487,11 @@ impl Service {
         self.resources
             .configured()
             .filter(|catalog| catalog.revision == submission.binding.execution_revision)
+    }
+
+    /// Whether a native request may continue a response stored by its provider.
+    pub(super) fn resumes_stored(&self, submission: &Submission) -> bool {
+        self.file_catalog(submission).is_none() && self.http_continuation.state.enabled()
     }
 
     pub(crate) async fn admit_http_input(
@@ -948,6 +957,10 @@ impl TenantExecution {
 
     pub(crate) fn installation_id(&self) -> &InstallationId {
         &self.submission.binding.installation_id
+    }
+
+    pub(super) fn tenant(&self) -> &TenantId {
+        &self.submission.tenant
     }
 
     pub(crate) fn id(&self) -> &ExecutionId {

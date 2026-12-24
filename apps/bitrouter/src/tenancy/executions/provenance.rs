@@ -4,8 +4,9 @@
 //! Only the organization that produced `encrypted_content` can decrypt it, and
 //! another organization refuses the whole request. Core forwards an encrypted
 //! reasoning item only to the credential and model that produced it and drops
-//! it for every other target. Rows are written with the producing attempt's
-//! terminal receipt, are scoped to one tenant and are kept for [`RETENTION`].
+//! it for every other target. Rows are written with the terminal receipt of a
+//! caller-addressed execution or a WebSocket session's turn, are scoped to one
+//! tenant and are kept for [`RETENTION`].
 use std::{
     collections::{HashMap, HashSet},
     sync::{Arc, Mutex, Weak},

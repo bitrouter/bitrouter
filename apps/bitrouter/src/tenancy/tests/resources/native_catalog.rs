@@ -222,7 +222,25 @@ tenancy:
         status.is_success() && responses["output"][0]["content"][0]["text"] == "from file",
         "catalog responses: {status} {responses}"
     );
-    ensure!(calls.load(Ordering::SeqCst) == 3);
+    // Catalog routes accept no `previous_response_id`, so the session sends the
+    // conversation instead.
+    let gateway = super::super::websocket::Gateway::start(&fixture.service).await?;
+    let mut headers = axum::http::HeaderMap::new();
+    headers.insert("authorization", format!("Bearer {token}").parse()?);
+    let mut client = gateway.connect(&headers).await?;
+    let mut turn = super::super::websocket::create("chat", None, "hello");
+    turn["store"] = true.into();
+    let first = client.ask(&turn).await?;
+    turn["previous_response_id"] = first.into();
+    client.ask(&turn).await?;
+    turn["previous_response_id"] = "resp_unknown".into();
+    let refused = client.refused(&turn).await?;
+    ensure!(
+        refused["error"]["code"] == "previous_response_not_found",
+        "{refused}"
+    );
+    gateway.finish().await?;
+    ensure!(calls.load(Ordering::SeqCst) == 5);
     fixture.service.shutdown().await?;
     Ok(())
 }
@@ -235,6 +253,24 @@ fn ensure_mock_request(headers: axum::http::HeaderMap, body: Value) -> axum::res
         || body["model"] != "native-shared"
     {
         return axum::http::StatusCode::BAD_REQUEST.into_response();
+    }
+    if body["stream"] == true {
+        let chunks = [
+            json!({"id":"file","object":"chat.completion.chunk","created":0,"model":"native-shared",
+                "choices":[{"index":0,"delta":{"role":"assistant","content":"from file"}}]}),
+            json!({"id":"file","object":"chat.completion.chunk","created":0,"model":"native-shared",
+                "choices":[{"index":0,"delta":{},"finish_reason":"stop"}],
+                "usage":{"prompt_tokens":4,"completion_tokens":1,"total_tokens":5}}),
+        ];
+        let events: String = chunks
+            .iter()
+            .map(|chunk| format!("data: {chunk}\n\n"))
+            .collect();
+        return (
+            [("content-type", "text/event-stream")],
+            events + "data: [DONE]\n\n",
+        )
+            .into_response();
     }
     axum::Json(json!({
         "id":"file", "object":"chat.completion", "created":0, "model":"native-shared",

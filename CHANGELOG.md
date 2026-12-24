@@ -17,12 +17,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- Responses WebSocket mode at `/v1/responses` in the standalone gateway:
+- Responses WebSocket mode at `/v1/responses`:
   ordered `stream_id` lanes, in-memory `previous_response_id` continuation with
   any upstream protocol, and `generate: false`. Turns for `openai` and
   `openai-codex` also use WebSocket mode upstream and send only new input items.
   `compatibility.responses.websocket` overrides this for a model. Existing HTTP
-  requests are unchanged.
+  requests are unchanged. With tenancy enabled, every response authenticates
+  again, has its own receipt and uses HTTP upstream;
+  `tenancy.capacity.sessions` limits connections and retained history.
 
 - Opt-in managed original file resources on SQLite and PostgreSQL, with native
   OpenAI/Anthropic Files dialects, shared inference authentication, bounded SQL
