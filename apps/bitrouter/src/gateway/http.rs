@@ -33,6 +33,7 @@ use crate::gateway::pipeline::execution::Pipeline;
 use crate::gateway::pipeline::stream::SseKeepaliveStream;
 
 use crate::gateway::mcp;
+use crate::gateway::model::protocol::chat_completions::StreamUsage;
 use crate::gateway::model::protocol::decisions::DecisionsCodec;
 use crate::gateway::model::protocol::{inbound_adapter_for, sanitize_model_name};
 use crate::gateway::observability::metrics::MetricsRenderer;
@@ -1434,6 +1435,7 @@ async fn execute_input(
     request_id: String,
     client_request_id: bool,
 ) -> Response {
+    let usage = StreamUsage::new(state.language_model.chat_stream_usage, &input);
     let (input, original_model) = match input {
         PipelineInput::Generation(prompt) => {
             let (prompt, original_model) =
@@ -1475,6 +1477,9 @@ async fn execute_input(
             PipelineRequest::new_decisions(request.model.clone(), caller, request.clone())
         }
     };
+    if input.stream() {
+        req.extensions.insert(Arc::new(usage));
+    }
     if client_request_id {
         req.extensions
             .insert(crate::gateway::metering::replay::ClientRequestIdClaim);
@@ -1559,6 +1564,12 @@ pub(crate) async fn handle_tenant(
     req.original_model = raw_model.to_owned();
     req.headers = headers;
     req.inbound_protocol = Some(inbound.clone());
+    if input.stream() {
+        req.extensions.insert(Arc::new(StreamUsage::new(
+            service.chat_stream_usage,
+            &input,
+        )));
+    }
     if let Err(error) = execution.attach(pipeline.clone(), &mut req) {
         drop((req, input));
         return tenant_setup_failure(&execution, error).await;
@@ -2008,6 +2019,22 @@ fn add_request_id_hint(headers: &mut HeaderMap) -> Result<String> {
     Ok(request_id)
 }
 
+fn response_stream_encoder(
+    adapter: &dyn crate::gateway::model::protocol::InboundAdapter,
+    inbound: &ApiProtocol,
+    request_id: &str,
+    model: &str,
+    emit_usage: bool,
+) -> Box<dyn crate::gateway::model::protocol::StreamEncoder> {
+    if *inbound == ApiProtocol::ChatCompletions {
+        crate::gateway::model::protocol::chat_completions::stream_encoder(
+            request_id, model, emit_usage,
+        )
+    } else {
+        adapter.stream_encoder(request_id, model)
+    }
+}
+
 /// Build a `text/event-stream` response: pipe the canonical part stream through
 /// the inbound protocol's `StreamEncoder`, wrap it in `SseKeepaliveStream`, and
 /// stream the wire bytes.
@@ -2036,6 +2063,10 @@ async fn stream_response(
         .get::<Arc<crate::tenancy::execution::lifecycle::Registration>>()
         .cloned();
     let keepalive = pipeline.keepalive_interval();
+    let emit_usage = req
+        .extensions
+        .get::<Arc<StreamUsage>>()
+        .is_none_or(|usage| usage.expose());
 
     // Route resolution and the upstream HTTP handshake happen before the SSE
     // response is constructed. Pre-stream failures therefore retain their real
@@ -2056,6 +2087,7 @@ async fn stream_response(
             registration,
             inbound,
             request_id,
+            emit_usage,
         )
         .unwrap_or_else(IntoResponse::into_response);
     }
@@ -2073,7 +2105,13 @@ async fn stream_response(
     } else {
         adapter
     };
-    let mut encoder = adapter.stream_encoder(&request_id, &prepared.model_id);
+    let mut encoder = response_stream_encoder(
+        adapter.as_ref(),
+        &inbound,
+        &request_id,
+        &prepared.model_id,
+        emit_usage,
+    );
     let mut parts = prepared.parts;
 
     let frame_stream = async_stream::try_stream! {

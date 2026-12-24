@@ -1688,6 +1688,7 @@ fn parse_usage(value: &serde_json::Value) -> Option<Usage> {
         reasoning_tokens: reasoning,
         cache_read_tokens: cache_read,
         cache_write_tokens: 0,
+        cache_creation: None,
         web_search_count: 0,
         origin: UsageOrigin::ProviderReported,
         raw: Some(Box::new(value.clone())),

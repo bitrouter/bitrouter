@@ -1084,7 +1084,14 @@ impl HttpExecutor {
             &replay,
         );
         report.require_admitted()?;
-        let body = adapter.render_request_with(&upstream, &invocation_target, &replay)?;
+        let mut body = adapter.render_request_with(&upstream, &invocation_target, &replay)?;
+        if stream
+            && target.api_protocol == ApiProtocol::ChatCompletions
+            && let Some(usage) =
+                ctx.extension::<crate::gateway::model::protocol::chat_completions::StreamUsage>()
+        {
+            usage.apply_capture(&mut body);
+        }
         crate::files::input::check_wire(prompt, target, &body)?;
         Ok((body, report))
     }

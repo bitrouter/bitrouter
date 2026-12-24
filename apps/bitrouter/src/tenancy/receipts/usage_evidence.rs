@@ -94,8 +94,11 @@ impl Snapshot {
                 !bitrouter_ai::conversion::protocol::usage::responses_snapshot_consistent(original);
         }
         if protocol == Protocol::Messages {
-            frame.invalid =
-                !bitrouter_ai::conversion::protocol::usage::messages_snapshot_consistent(original);
+            use bitrouter_ai::conversion::protocol::{messages, usage};
+            frame.invalid = match source {
+                Source::MessageDelta => !messages::delta_usage_consistent(original),
+                _ => !usage::messages_snapshot_consistent(original),
+            };
         }
         extract(original, mapping(protocol), "", &mut frame);
         let size = match serde_json::to_vec(&frame) {

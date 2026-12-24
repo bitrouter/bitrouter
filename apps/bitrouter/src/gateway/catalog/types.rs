@@ -335,6 +335,9 @@ pub struct InputTokenPricing {
     /// Cache-write input rate.
     #[serde(default)]
     pub cache_write: Option<f64>,
+    /// One-hour cache-write rate.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cache_write_1h: Option<f64>,
 }
 
 /// Output-token rates (USD per 1M tokens == µUSD per token).

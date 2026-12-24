@@ -644,6 +644,7 @@ mod tests {
             cache_write_tokens: 0,
             usage_origin: UsageOrigin::ProviderReported,
             raw_usage: None,
+            cache_creation: None,
             web_search_count: 0,
             streamed: false,
             request_duration_ms: 123,

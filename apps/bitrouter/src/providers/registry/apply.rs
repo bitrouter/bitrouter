@@ -662,6 +662,7 @@ fn map_pricing(p: &RegistryPricing) -> Option<PricingConfig> {
     let input = p.input_tokens.as_ref().and_then(|i| i.no_cache);
     let cache_read = p.input_tokens.as_ref().and_then(|i| i.cache_read);
     let cache_write = p.input_tokens.as_ref().and_then(|i| i.cache_write);
+    let cache_write_1h = p.input_tokens.as_ref().and_then(|i| i.cache_write_1h);
     let output = p.output_tokens.as_ref().and_then(|o| o.text);
     let context_tiers: Vec<PricingTierConfig> = p
         .context_tiers
@@ -671,12 +672,17 @@ fn map_pricing(p: &RegistryPricing) -> Option<PricingConfig> {
             input_micro_usd_per_token: t.input_tokens.as_ref().and_then(|i| i.no_cache),
             cache_read_micro_usd_per_token: t.input_tokens.as_ref().and_then(|i| i.cache_read),
             cache_write_micro_usd_per_token: t.input_tokens.as_ref().and_then(|i| i.cache_write),
+            cache_write_1h_micro_usd_per_token: t
+                .input_tokens
+                .as_ref()
+                .and_then(|i| i.cache_write_1h),
             output_micro_usd_per_token: t.output_tokens.as_ref().and_then(|o| o.text),
         })
         .collect();
     if input.is_none()
         && cache_read.is_none()
         && cache_write.is_none()
+        && cache_write_1h.is_none()
         && output.is_none()
         && context_tiers.is_empty()
         && p.endpoint_profile.is_none()
@@ -688,6 +694,7 @@ fn map_pricing(p: &RegistryPricing) -> Option<PricingConfig> {
         input_micro_usd_per_token: input,
         cache_read_micro_usd_per_token: cache_read,
         cache_write_micro_usd_per_token: cache_write,
+        cache_write_1h_micro_usd_per_token: cache_write_1h,
         output_micro_usd_per_token: output,
         context_tiers,
     })
@@ -721,6 +728,7 @@ mod tests {
                         no_cache: Some(0.27),
                         cache_read: None,
                         cache_write: None,
+                        cache_write_1h: None,
                     }),
                     output_tokens: Some(OutputTokenPricing { text: Some(0.41) }),
                     context_tiers: Vec::new(),
@@ -829,6 +837,7 @@ mod tests {
                 no_cache: Some(3.0),
                 cache_read: Some(0.3),
                 cache_write: Some(3.75),
+                cache_write_1h: Some(6.0),
             }),
             output_tokens: Some(OutputTokenPricing { text: None }),
             context_tiers: Vec::new(),
@@ -838,6 +847,7 @@ mod tests {
         assert_eq!(mapped.input_micro_usd_per_token, Some(3.0));
         assert_eq!(mapped.cache_read_micro_usd_per_token, Some(0.3));
         assert_eq!(mapped.cache_write_micro_usd_per_token, Some(3.75));
+        assert_eq!(mapped.cache_write_1h_micro_usd_per_token, Some(6.0));
         assert_eq!(mapped.output_micro_usd_per_token, None);
         Ok(())
     }

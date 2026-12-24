@@ -100,6 +100,7 @@ pub(super) fn stream(
     registration: Arc<Registration>,
     inbound: ApiProtocol,
     request_id: String,
+    emit_usage: bool,
 ) -> Result<Response> {
     let adapter = super::response_adapter(
         &inbound,
@@ -107,7 +108,13 @@ pub(super) fn stream(
         prepared.responses_stateless,
     )
     .ok_or(BitrouterError::UpstreamUnavailable)?;
-    let mut encoder = adapter.stream_encoder(&request_id, &prepared.model_id);
+    let mut encoder = super::response_stream_encoder(
+        adapter.as_ref(),
+        &inbound,
+        &request_id,
+        &prepared.model_id,
+        emit_usage,
+    );
     let messages_dialect = prepared.messages_dialect;
     let responses_stateless = prepared.responses_stateless;
     let model_id = prepared.model_id;

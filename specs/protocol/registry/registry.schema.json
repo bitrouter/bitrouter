@@ -90,6 +90,10 @@
           "type": "number",
           "minimum": 0
         },
+        "cache_write_1h": {
+          "type": "number",
+          "minimum": 0
+        },
         "cache_write": {
           "type": "number",
           "minimum": 0
@@ -112,6 +116,12 @@
       },
       "required": [],
       "additionalProperties": true
+    },
+    "has_cache_write_1h": {
+      "required": ["input_tokens"],
+      "properties": {
+        "input_tokens": { "required": ["cache_write_1h"] }
+      }
     },
     "tier": {
       "type": "object",
@@ -365,7 +375,25 @@
             },
             "required": [
               "currency"
-            ]
+            ],
+            "if": {
+              "anyOf": [
+                { "$ref": "#/$defs/has_cache_write_1h" },
+                {
+                  "required": ["context_tiers"],
+                  "properties": {
+                    "context_tiers": { "contains": { "$ref": "#/$defs/has_cache_write_1h" } }
+                  }
+                }
+              ]
+            },
+            "then": {
+              "required": ["input_tokens", "requires"],
+              "properties": {
+                "input_tokens": { "required": ["cache_write"] },
+                "requires": { "contains": { "const": "pricing.cache_write_1h.v1" } }
+              }
+            }
           }
         },
         {

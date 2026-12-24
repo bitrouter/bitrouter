@@ -196,6 +196,17 @@ impl Config {
                 )));
             }
             for (index, model) in provider.models.iter().enumerate() {
+                for rates in model
+                    .pricing
+                    .iter()
+                    .chain(model.pricing_by_protocol.values())
+                {
+                    if !rates.valid_cache_creation_rates() {
+                        return Err(BitrouterError::bad_request(format!(
+                            "providers.{name}.models[{index}] requires a base cache write rate and finite nonnegative cache write rates for one-hour pricing"
+                        )));
+                    }
+                }
                 if let Some(protocol) = model.api_protocol.as_ref().and_then(|list| {
                     list.as_slice().iter().find(|protocol| {
                         crate::gateway::providers::retired::protocol_message(protocol.as_str())
@@ -219,6 +230,17 @@ impl Config {
             {
                 return Err(BitrouterError::bad_request(format!(
                     "providers.{name}.api_base: {message}"
+                )));
+            }
+        }
+        for (name, model) in &self.models {
+            if model
+                .pricing
+                .as_ref()
+                .is_some_and(|rates| !rates.valid_cache_creation_rates())
+            {
+                return Err(BitrouterError::bad_request(format!(
+                    "models.{name} requires a base cache write rate and finite nonnegative cache write rates for one-hour pricing"
                 )));
             }
         }
@@ -562,6 +584,52 @@ impl Default for McpCacheConfig {
     }
 }
 
+/// Upstream usage collection for streaming Chat Completions targets.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ChatUsageCapture {
+    /// Ask every compatible upstream for a final usage chunk.
+    #[default]
+    Force,
+    /// Preserve the client's include_usage setting, including omission.
+    Passthrough,
+}
+
+/// Delivery of available usage to streaming Chat Completions clients.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ChatUsageExposure {
+    /// Send a final usage chunk whenever the upstream supplies usage.
+    #[default]
+    Always,
+    /// Send the chunk only for an explicit include_usage: true.
+    RespectClient,
+    /// Omit the chunk while retaining internal metering.
+    Suppress,
+}
+
+/// Independent usage policies for Chat Completions streams. Requires restart.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, schemars::JsonSchema)]
+#[serde(default, deny_unknown_fields)]
+pub struct ChatStreamUsage {
+    /// How the gateway requests provider usage.
+    pub capture: ChatUsageCapture,
+    /// When the gateway sends a usage-only chunk to the caller.
+    pub exposure: ChatUsageExposure,
+}
+
+// YAML can otherwise deserialize an explicit null as an empty defaulted
+// struct. Only omission selects the server default without a mapping.
+fn parse_chat_stream_usage<'de, D>(
+    deserializer: D,
+) -> std::result::Result<ChatStreamUsage, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    Option::<ChatStreamUsage>::deserialize(deserializer)?
+        .ok_or_else(|| serde::de::Error::custom("chat_stream_usage must be a mapping"))
+}
+
 /// HTTP server settings.
 #[derive(Debug, Clone, Deserialize, schemars::JsonSchema)]
 #[serde(default)]
@@ -586,6 +654,9 @@ pub struct ServerConfig {
     /// Deny dispatch when any routed tariff cannot guarantee complete known-price
     /// coverage. Decisions caching remains unverified and fails this admission.
     pub require_known_pricing: bool,
+    /// Streaming Chat Completions usage collection and delivery.
+    #[serde(deserialize_with = "parse_chat_stream_usage")]
+    pub chat_stream_usage: ChatStreamUsage,
 }
 
 impl Default for ServerConfig {
@@ -596,6 +667,7 @@ impl Default for ServerConfig {
             log_level: "info".to_string(),
             skip_auth: false,
             require_known_pricing: false,
+            chat_stream_usage: ChatStreamUsage::default(),
         }
     }
 }
@@ -748,6 +820,9 @@ pub struct PricingConfig {
     /// Micro-USD per cache-write prompt token (base bracket).
     #[serde(default)]
     pub cache_write_micro_usd_per_token: Option<f64>,
+    /// Micro-USD per one-hour cache-write token. No fallback to the default TTL.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cache_write_1h_micro_usd_per_token: Option<f64>,
     /// Micro-USD per completion (output) token (base bracket).
     #[serde(default)]
     pub output_micro_usd_per_token: Option<f64>,
@@ -778,10 +853,40 @@ pub struct PricingTierConfig {
     /// the base rate.
     #[serde(default)]
     pub cache_write_micro_usd_per_token: Option<f64>,
+    /// Micro-USD per one-hour cache-write token. No fallback to the default TTL.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cache_write_1h_micro_usd_per_token: Option<f64>,
     /// Micro-USD per completion (output) token for this bracket. `None`
     /// inherits the base rate.
     #[serde(default)]
     pub output_micro_usd_per_token: Option<f64>,
+}
+
+impl PricingConfig {
+    fn valid_cache_creation_rates(&self) -> bool {
+        if self.cache_write_1h_micro_usd_per_token.is_none()
+            && self
+                .context_tiers
+                .iter()
+                .all(|tier| tier.cache_write_1h_micro_usd_per_token.is_none())
+        {
+            return true;
+        }
+        self.cache_write_micro_usd_per_token.is_some()
+            && [
+                self.cache_write_micro_usd_per_token,
+                self.cache_write_1h_micro_usd_per_token,
+            ]
+            .into_iter()
+            .chain(self.context_tiers.iter().flat_map(|tier| {
+                [
+                    tier.cache_write_micro_usd_per_token,
+                    tier.cache_write_1h_micro_usd_per_token,
+                ]
+            }))
+            .flatten()
+            .all(|rate| rate.is_finite() && rate >= 0.0)
+    }
 }
 
 /// One upstream provider entry — registry-style.

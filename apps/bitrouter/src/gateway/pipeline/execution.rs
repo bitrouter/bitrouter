@@ -608,6 +608,7 @@ pub struct Pipeline {
     #[cfg(feature = "server-tools")]
     pub(crate) server_tool_loop: Option<Arc<ServerToolLoop>>,
     pub(crate) keepalive_interval: Duration,
+    pub(crate) chat_stream_usage: crate::config::ChatStreamUsage,
     /// Opt-in bounded delay schedule between retryable fallback candidates.
     /// The final entry repeats for longer chains.
     pub(crate) fallback_backoff: Vec<Duration>,
@@ -2730,6 +2731,7 @@ impl Pipeline {
             settle.reasoning_tokens = usage.reasoning_tokens;
             settle.cache_read_tokens = usage.cache_read_tokens;
             settle.cache_write_tokens = usage.cache_write_tokens;
+            settle.cache_creation = usage.cache_creation;
             settle.web_search_count = usage.web_search_count;
             settle.usage_origin = usage.origin;
             settle.raw_usage = usage.raw.as_deref().cloned();

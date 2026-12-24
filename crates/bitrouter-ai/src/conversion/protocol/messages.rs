@@ -30,10 +30,10 @@ use crate::conversion::protocol::{
 };
 use crate::conversion::stream::{SseFrame, StreamError};
 use crate::types::{
-    ApiProtocol, Content, DataContent, FinishReason, GenerateResult, GenerationParams, Message,
-    NativeReasoning, Prompt, ProviderMetadata, ResponseFormat, Role, Source, StopDetails,
-    StreamPart, Tool, ToolCallBoundary, ToolChoice, ToolResultContentPart, ToolResultOutput, Usage,
-    UsageOrigin, provider_namespace, set_provider_metadata,
+    ApiProtocol, CacheCreation, Content, DataContent, FinishReason, GenerateResult,
+    GenerationParams, Message, NativeReasoning, Prompt, ProviderMetadata, ResponseFormat, Role,
+    Source, StopDetails, StreamPart, Tool, ToolCallBoundary, ToolChoice, ToolResultContentPart,
+    ToolResultOutput, Usage, UsageOrigin, provider_namespace, set_provider_metadata,
 };
 
 /// The metadata key, within the `anthropic` namespace, under which a block /
@@ -2642,6 +2642,23 @@ fn checked_fields(value: &serde_json::Value) -> Result<[Option<u64>; 7]> {
     let output = counter("output_tokens")?;
     let read = counter("cache_read_input_tokens")?;
     let write = counter("cache_creation_input_tokens")?;
+    // Only the provider knows which cache entries were actually written.
+    // https://platform.claude.com/docs/en/build-with-claude/prompt-caching#mixing-different-ttls
+    let (short, long) = match value.get("cache_creation").filter(|v| !v.is_null()) {
+        None => (None, None),
+        Some(split) => {
+            let count = |key: &str| {
+                split
+                    .get(key)
+                    .and_then(super::usage::number)
+                    .ok_or_else(invalid)
+            };
+            (
+                Some(count("ephemeral_5m_input_tokens")?),
+                Some(count("ephemeral_1h_input_tokens")?),
+            )
+        }
+    };
     let search = optional_number(
         value
             .get("server_tool_use")
@@ -2649,22 +2666,54 @@ fn checked_fields(value: &serde_json::Value) -> Result<[Option<u64>; 7]> {
             .filter(|value| !value.is_null()),
     )
     .ok_or_else(invalid)?;
+    // A delta can supply a split for an earlier aggregate. Check only the
+    // lower bound and same-frame constraints here. The merged snapshot below
+    // still requires an explicit aggregate and an exact partition.
+    let split_total = short.zip(long).map(|(short, long)| short + long);
+    if write
+        .zip(split_total)
+        .is_some_and(|(total, split)| total != split)
+    {
+        return Err(invalid());
+    }
     let minimum_input = input
         .unwrap_or(0)
         .checked_add(read.unwrap_or(0))
-        .and_then(|input| input.checked_add(write.unwrap_or(0)))
+        .and_then(|input| input.checked_add(write.or(split_total).unwrap_or(0)))
         .filter(|input| *input <= MAX_TOKENS)
         .ok_or_else(invalid)?;
     minimum_input
         .checked_add(output.unwrap_or(0))
         .filter(|total| *total <= MAX_TOKENS)
         .ok_or_else(invalid)?;
-    Ok([input, output, read, write, search, None, None])
+    Ok([input, output, read, write, search, short, long])
+}
+
+/// Check original delta evidence before cumulative snapshot merging.
+pub fn delta_usage_consistent(value: &serde_json::Value) -> bool {
+    checked_fields(value).is_ok()
 }
 
 fn usage_from_fields(values: [Option<u64>; 7], raw: serde_json::Value) -> Result<Option<Usage>> {
     use super::usage::{MAX_TOKENS, invalid};
-    let [Some(input), Some(output), read, write, search, _, _] = values else {
+    let [input, output, read, write, search, short, long] = values;
+    // Validate after merging cumulative stream fields. An output-only delta
+    // preserves the start's partition, an updated aggregate must still agree.
+    let cache_creation = match (short, long) {
+        (None, None) => None,
+        (Some(ephemeral_5m_input_tokens), Some(ephemeral_1h_input_tokens)) => {
+            let split = CacheCreation {
+                ephemeral_5m_input_tokens,
+                ephemeral_1h_input_tokens,
+            };
+            if !split.matches_total(write.ok_or_else(invalid)?) {
+                return Err(invalid());
+            }
+            Some(split)
+        }
+        _ => return Err(invalid()),
+    };
+    let (Some(input), Some(output)) = (input, output) else {
         return Ok(None);
     };
     // Cache fields are Anthropic-specific; absent on providers that don't
@@ -2716,6 +2765,7 @@ fn usage_from_fields(values: [Option<u64>; 7], raw: serde_json::Value) -> Result
         reasoning_tokens: 0,
         cache_read_tokens: cache_read,
         cache_write_tokens: cache_write,
+        cache_creation,
         web_search_count,
         origin: UsageOrigin::ProviderReported,
         raw: Some(Box::new(raw)),
@@ -3947,7 +3997,10 @@ fn render_usage(u: &Usage) -> serde_json::Value {
     if u.cache_read_tokens > 0 {
         map.insert("cache_read_input_tokens".into(), u.cache_read_tokens.into());
     }
-    if u.cache_write_tokens > 0 {
+    if let Some(split) = u.cache_creation {
+        map.insert("cache_creation".into(), serde_json::json!(split));
+    }
+    if u.cache_write_tokens > 0 || u.cache_creation.is_some() {
         map.insert(
             "cache_creation_input_tokens".into(),
             u.cache_write_tokens.into(),
@@ -4359,6 +4412,90 @@ impl StreamEncoder for MessagesStreamEncoder {
 
 #[cfg(test)]
 mod tests {
+    use super::{
+        MessagesAdapter, OutboundAdapter, SseEvent, StreamPart, checked_usage, render_usage,
+    };
+    use anyhow::Context;
+    use serde_json::json;
+
+    #[test]
+    fn cache_write_ttls_round_trip_and_merge_cumulative_snapshots() -> anyhow::Result<()> {
+        let detail = json!({"ephemeral_5m_input_tokens":148,"ephemeral_1h_input_tokens":100});
+        let usage = json!({
+            "input_tokens":10,"output_tokens":1,"cache_read_input_tokens":20,
+            "cache_creation_input_tokens":248,"cache_creation":detail
+        });
+        let expected = checked_usage(Some(&usage))?.context("missing Messages usage")?;
+        assert_eq!(expected.prompt_tokens, 278);
+        assert_eq!(render_usage(&expected), usage);
+        let mut decoder = MessagesAdapter.stream_decoder();
+        let event = |name: &str, data: serde_json::Value| SseEvent {
+            event: Some(name.into()),
+            data: data.to_string(),
+        };
+        let mut start = usage.clone();
+        start["cache_creation"] = json!(null);
+        decoder.decode(&event(
+            "message_start",
+            json!({"type":"message_start","message":{"usage":start}}),
+        ))?;
+        for counters in [
+            json!({"cache_creation":detail,"output_tokens":1}),
+            json!({"output_tokens":1}),
+            usage.clone(),
+        ] {
+            let parts = decoder.decode(&event(
+                "message_delta",
+                json!({"type":"message_delta","usage":counters}),
+            ))?;
+            assert!(
+                parts
+                    .iter()
+                    .any(|part| matches!(part, StreamPart::Usage { usage }
+                if usage.normalized_buckets() == expected.normalized_buckets()))
+            );
+        }
+        // A growing aggregate cannot hide a decreasing one-hour subset.
+        let bad = json!({"type":"message_delta","usage":{
+            "cache_creation_input_tokens":249,
+            "cache_creation":{"ephemeral_5m_input_tokens":150,"ephemeral_1h_input_tokens":99}
+        }});
+        assert!(decoder.decode(&event("message_delta", bad)).is_err());
+        assert!(decoder.presentation_tail().is_empty());
+        Ok(())
+    }
+
+    #[test]
+    fn cache_write_ttls_reject_malformed_or_inconsistent_partitions() -> anyhow::Result<()> {
+        let mut usage =
+            json!({"input_tokens":10,"output_tokens":1,"cache_creation_input_tokens":248});
+        assert!(
+            checked_usage(Some(&usage))?
+                .context("missing legacy usage")?
+                .cache_creation
+                .is_none()
+        );
+        usage["cache_creation"] = json!(null);
+        assert!(
+            checked_usage(Some(&usage))?
+                .context("missing nullable usage")?
+                .cache_creation
+                .is_none()
+        );
+        for detail in [
+            json!(false),
+            json!({"ephemeral_5m_input_tokens":248}),
+            json!({"ephemeral_5m_input_tokens":148,"ephemeral_1h_input_tokens":null}),
+            json!({"ephemeral_5m_input_tokens":148,"ephemeral_1h_input_tokens":-1}),
+            json!({"ephemeral_5m_input_tokens":148,"ephemeral_1h_input_tokens":99}),
+            json!({"ephemeral_5m_input_tokens":148,"ephemeral_1h_input_tokens":101}),
+        ] {
+            usage["cache_creation"] = detail;
+            assert!(checked_usage(Some(&usage)).is_err());
+        }
+        Ok(())
+    }
+
     #[test]
     fn parse_usage_extracts_web_search_requests() {
         let v = serde_json::json!({
