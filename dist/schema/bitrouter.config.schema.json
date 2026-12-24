@@ -2126,6 +2126,13 @@
           "default": false,
           "description": "Require full history; continuation IDs and storage are unsupported.",
           "type": "boolean"
+        },
+        "websocket": {
+          "description": "Whether a gateway WebSocket session may also use WebSocket mode upstream.\nOmitted, only the official OpenAI and Codex endpoints use it.",
+          "type": [
+            "boolean",
+            "null"
+          ]
         }
       },
       "type": "object"

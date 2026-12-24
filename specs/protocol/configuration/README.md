@@ -157,6 +157,13 @@ true survives retained target materialization and is bound to that target's
 authority. Remove or disable routes that require an opt-in before downgrading
 to a reader that does not understand it.
 
+Responses `websocket` controls whether a
+[WebSocket session](../../behavior/gateway/README.md#responses-websocket-mode) may
+also use WebSocket mode upstream. Omit it for the default: only `openai` at
+`api.openai.com` and `openai-codex` at `chatgpt.com` do. Set `true` for another
+target that implements the protocol, or `false` to keep HTTP. It has no effect on
+HTTP requests or `stateless` targets, and registry documents do not carry it.
+
 An explicitly annotated native target must also positively declare
 `capabilities: [image_input]` before receiving known image content, including
 images inside tool results. This applies to the selected wire's new native

@@ -193,6 +193,36 @@ JSON
 Responses uses its native `input` and `output` shapes, not the Chat Completions
 `messages` and `choices` response shape.
 
+### WebSocket mode
+
+For long tool loops, connect a WebSocket to `ws://127.0.0.1:4356/v1/responses`
+and send `response.create` events, as in OpenAI's
+[WebSocket mode](https://developers.openai.com/api/docs/guides/websocket-mode).
+Continue with `previous_response_id` and only the new input items. This works
+with every generation provider, also with `store: false`. With `openai` and
+`openai-codex`, BitRouter also uses a WebSocket upstream and sends only the new
+items there. Other providers receive the full input over HTTP.
+
+OpenAI SDKs connect with `client.responses.connect()` or `ResponsesWS` and the
+gateway's base URL. For Codex, enable it on your custom provider in
+`~/.codex/config.toml`:
+
+```toml
+[model_providers.bitrouter]
+name = "BitRouter"
+base_url = "http://127.0.0.1:4356/v1"
+wire_api = "responses"
+supports_websockets = true
+```
+
+Request `include: ["reasoning.encrypted_content"]` when using `store: false`, so
+a conversation can move to another connection or provider. On
+`previous_response_not_found`, send the full input without
+`previous_response_id`. Steering (`response.steer`), background responses and
+tenant-backed gateways are not supported. The
+[gateway specification](../specs/behavior/gateway/README.md#responses-websocket-mode)
+lists limits and errors.
+
 ### Native audio understanding
 
 Use a Responses model/interface with verified `audio_input` capability. An API

@@ -149,6 +149,13 @@ impl BridgeCapture {
     }
 }
 
+/// Outcome of one dispatch, before its HTTP status is examined.
+enum Sent {
+    Response(reqwest::Response),
+    /// A WebSocket turn that needed no provider output.
+    Prepared(StreamPartStream),
+}
+
 impl HttpExecutor {
     pub(super) async fn execute_http_stream(
         &self,
@@ -181,12 +188,26 @@ impl HttpExecutor {
         let trace_headers = ctx.take_outbound_trace_headers();
 
         let managed = super::tenancy::has_execution(ctx);
-        let (client, _) = self.client_for(target, managed);
+        let (client, timeouts) = self.client_for(target, managed);
         if managed {
             // The guarded client is in use; IP-literal hosts never reach its resolver.
             self.egress
                 .check_url(&url)
                 .map_err(|error| BitrouterError::bad_request(error.to_string()))?;
+        }
+        // Managed attempts need per-send admission, so they always use HTTP.
+        let turn = ctx
+            .extension::<super::responses_ws::Turn>()
+            .filter(|_| !managed);
+        let websocket = turn
+            .as_ref()
+            .filter(|turn| reqwest::Url::parse(&url).is_ok_and(|url| turn.enabled(target, &url)))
+            .map(|turn| (turn.clone(), self.upgrade_client()));
+        if websocket.is_none()
+            && let Some(turn) = &turn
+            && let Some(prepared) = turn.over_http()?
+        {
+            return Ok(prepared);
         }
 
         let mut http_source = if target.api_protocol == ApiProtocol::Responses {
@@ -256,6 +277,19 @@ impl HttpExecutor {
                 if let Some(guard) = routing_guard {
                     guard.sent()?;
                 }
+                if let Some((turn, upgrade)) = &websocket {
+                    let sent = turn
+                        .send(upgrade, &timeouts, &request, &body)
+                        .await
+                        .map_err(|error| error_scrubber.scrub_error(error))?;
+                    if let Some(response) = sent {
+                        return Ok(Sent::Response(response));
+                    }
+                    // Nothing was sent, so this attempt continues over HTTP.
+                    if let Some(prepared) = turn.over_http()? {
+                        return Ok(Sent::Prepared(prepared));
+                    }
+                }
                 let named_output = named
                     .as_ref()
                     .and_then(|execution| execution.named_output());
@@ -276,9 +310,13 @@ impl HttpExecutor {
                     None => send.await,
                 };
                 native_attempt = admission.attempt_id;
-                response
+                response.map(Sent::Response)
             }
             .await?;
+            let response = match response {
+                Sent::Response(response) => response,
+                Sent::Prepared(prepared) => return Ok(prepared),
+            };
 
             let status = response.status();
             if let Some(out) = named.as_ref().and_then(|e| e.named_output()) {

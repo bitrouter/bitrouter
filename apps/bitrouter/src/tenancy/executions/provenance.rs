@@ -100,6 +100,21 @@ pub(crate) fn project(
     index: &Index,
     origin: Option<&Origin>,
 ) -> (ReasoningReplay, usize) {
+    match origin {
+        Some(origin) => project_proven(
+            prompt,
+            Some(&|encrypted| index.produced_by(&digest(encrypted), origin)),
+        ),
+        None => project_proven(prompt, None),
+    }
+}
+
+/// [`project`] with any proof that the target produced some encrypted content.
+/// A target of another protocol has no proof to offer.
+pub(crate) fn project_proven(
+    prompt: &mut Prompt,
+    proven: Option<&dyn Fn(&str) -> bool>,
+) -> (ReasoningReplay, usize) {
     let mut replay = ReasoningReplay::default();
     let (mut dropped, mut stripping) = (0_usize, false);
     let mut emptied = Vec::with_capacity(prompt.messages.len());
@@ -115,14 +130,13 @@ pub(crate) fn project(
                 native: Some(NativeReasoning::Responses(item)),
                 ..
             } => {
-                let produced = encrypted_content(item).filter(|encrypted| {
-                    origin.is_some_and(|origin| index.produced_by(&digest(encrypted), origin))
-                });
+                let produced = encrypted_content(item)
+                    .filter(|encrypted| proven.is_some_and(|proven| proven(encrypted)));
                 stripping = produced.is_none();
                 if let Some(encrypted) = produced {
                     replay.prove(encrypted.to_owned());
                     true
-                } else if origin.is_some()
+                } else if proven.is_some()
                     && bitrouter_ai::conversion::protocol::responses::has_inline_reasoning(item)
                 {
                     // The text survives. Its paired provider IDs still lack proof.

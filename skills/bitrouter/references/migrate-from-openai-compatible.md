@@ -135,6 +135,25 @@ client = OpenAI(base_url="http://localhost:4356/v1", api_key="unused")
 
 The Anthropic SDK works too if you happen to call Claude models — point it at `http://localhost:4356` (no `/v1`) and BitRouter cross-protocol-routes for you.
 
+### Responses WebSocket mode
+
+`GET /v1/responses` accepts OpenAI's
+[WebSocket mode](https://developers.openai.com/api/docs/guides/websocket-mode) on
+the standalone gateway: `response.create` events, `stream_id` lanes,
+`previous_response_id` with only new items, and `generate: false`. Any generation
+provider works. `openai` and `openai-codex` also use a WebSocket upstream; set
+`compatibility: {responses: {websocket: false}}` on a configured model to keep
+HTTP, or `true` for another provider that implements the protocol.
+
+- SDKs: keep the gateway `base_url` and use `client.responses.connect()`.
+- Codex: set `supports_websockets = true` with `wire_api = "responses"` on the
+  custom provider in `~/.codex/config.toml`.
+- With `store: false`, include `reasoning.encrypted_content`. On
+  `previous_response_not_found` or a closed connection, reconnect and send the
+  full input without `previous_response_id`.
+- `response.steer`, background responses and tenant-backed gateways are not
+  supported. A tenant-backed gateway answers the handshake with 426.
+
 ### Native Responses audio
 
 Responses user messages can carry `{"type":"input_audio","file_id":"file-recording"}`

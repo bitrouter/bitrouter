@@ -125,6 +125,15 @@ async fn dispatch_request(service: Service, request: Request, next: Next) -> Res
     if !service.dispatch_ready(&state) {
         return Failure::from(ErrorCode::CapabilityMismatch).into_response();
     }
+    if path == "/v1/responses" && request.headers().contains_key(header::UPGRADE) {
+        // Tenant admission and receipts cover one HTTP request each. Codex
+        // stops attempting WebSocket mode after this status.
+        return (
+            StatusCode::UPGRADE_REQUIRED,
+            "Responses WebSocket mode is unavailable; use POST /v1/responses\n",
+        )
+            .into_response();
+    }
     if request.method() != Method::POST {
         return next.run(request).await;
     }

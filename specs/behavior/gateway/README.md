@@ -7,6 +7,7 @@
 | POST `/v1/chat/completions` | [Chat Completions](https://platform.openai.com/docs/api-reference/chat) |
 | POST `/v1/messages` | [Messages](https://platform.claude.com/docs/en/api/messages) |
 | POST `/v1/responses` | [Responses](https://platform.openai.com/docs/api-reference/responses) |
+| GET `/v1/responses` with a WebSocket upgrade | [Responses WebSocket mode](#responses-websocket-mode) |
 | POST `/v1/responses/input_tokens` | [Responses input counting](https://developers.openai.com/api/docs/guides/token-counting) |
 | POST `/v1/messages/count_tokens` | [Messages input counting](https://platform.claude.com/docs/en/api/messages/count_tokens) |
 | POST `/v1/decisions` | Decisions, using the [public DTOs](../../../crates/bitrouter-ai/src/decisions.rs) |
@@ -260,6 +261,70 @@ provider compatibility. Other inbound protocols have no Chat preference.
 Other protocols retain their native usage behavior on their respective side.
 These policies do not change nonstreaming output or the separate
 [named Executions contract](../../protocol/executions/README.md).
+
+## Responses WebSocket mode
+
+The standalone gateway implements the `response.create` part of OpenAI's
+[WebSocket mode](https://developers.openai.com/api/docs/guides/websocket-mode)
+on HTTP/1.1. Each event has the same body as `POST /v1/responses`; `stream` is
+implied and `background: true` is refused. Every event is a separate request
+with its own ID, authorization, routing, limits and settlement. Server events
+are the SSE data objects, one per text message.
+
+- **Lanes.** `stream_id` (1–256 characters of `A-Z a-z 0-9 . _ -`) names a
+  first-in, first-out lane. Lanes run concurrently, up to 16 active responses.
+  A connection accepts 32 named lanes. Events of a named lane carry its
+  `stream_id`; those of the default lane carry none.
+- **Continuation.** The connection keeps each lane's latest successful response
+  in memory: up to 48 MiB per lane and 128 MiB in total. A
+  `previous_response_id` found there continues with any upstream protocol, also
+  with `store: false`. Otherwise a stored response uses the ordinary
+  continuation registry, and `store: false` fails with
+  `previous_response_not_found`. A failed continuation drops its parent from the
+  lane that owns it; a failed fork from another lane keeps the parent.
+- **Reasoning.** Encrypted reasoning returns only to the provider account and
+  model that produced it in this session. It is dropped for every other target,
+  also when the client replays it, so a full replay on a new connection succeeds
+  without it. Reasoning of other protocols is not replayed. Native reasoning
+  without encrypted content or text cannot be replayed: with `store: false` it
+  continues only on the upstream connection that produced it, otherwise the turn
+  fails with `previous_response_not_found`.
+- **`generate: false`** prepares a response without output. It reaches the
+  provider only over an upstream WebSocket; otherwise the gateway answers with an
+  empty response and zero usage.
+- **Errors.** A failure before the response starts is an `error` event with
+  `status`, the HTTP `error` object and, when present, its response headers in
+  `error.headers`. A later failure is `response.failed`, as with SSE. Unsupported
+  events, including `response.steer`, are errors. The connection stays open.
+- **Lifetime.** After 60 minutes, or when the server shuts down, active responses
+  finish, queued and new ones fail with `websocket_connection_limit_reached`, and
+  the connection closes. Closing the connection cancels its active responses.
+
+A handshake with an `Origin` other than a loopback host is refused with 403,
+because browsers do not apply CORS to WebSockets. Tenant-backed gateways answer
+426; their clients use HTTP.
+
+### Upstream WebSocket
+
+Within such a session, a turn also uses WebSocket mode upstream when the selected
+target is `openai` at `api.openai.com` or `openai-codex` at `chatgpt.com`.
+[`compatibility.responses.websocket`](../../protocol/configuration/README.md#explicit-native-compatibility)
+enables or disables it for a model. HTTP requests, tenant execution and
+Executions targets always use HTTP upstream.
+
+Each lane owns at most one upstream connection. Sessions never share one, and a
+changed URL, credential or static header opens another. The gateway sends only
+new input items with the provider's `previous_response_id` when the rendered
+input exactly extends the input and output that connection last processed.
+Any difference sends the full input. Provider response IDs are never exposed.
+
+A target that does not accept the handshake uses HTTP for the rest of the session;
+401 and 429 are handled like the equivalent HTTP response. A turn is sent again,
+in full on a new connection, only after the provider rejects a reused connection
+with `previous_response_not_found` or `websocket_connection_limit_reached`, or
+when a reused connection ended before any of the request was written. If a
+connection fails later, the turn fails, because the provider may have accepted
+it.
 
 ## Executions upstream
 
@@ -522,6 +587,8 @@ The [streaming tool loop](../streaming-tool-loop/README.md) exercises native ext
 
 Coverage: [terminal delivery and attachment recovery](../../../apps/bitrouter/src/gateway/pipeline/executor/executions/tests.rs), [official OpenAI SDK input counting](input-tokens.test.ts), [official Anthropic SDK native counting](messages-count.test.ts), [native Messages system boundaries](../../../crates/bitrouter-ai/tests/messages_system.rs), [tenant count authorization and receipt isolation](../../../apps/bitrouter/src/tenancy/tests/execution/input_tokens.rs), [input profile forwarding](../../../apps/bitrouter/src/gateway/input_tokens/tests.rs),
 [Chat streaming usage and metering](../../../apps/bitrouter/src/tests/e2e/chat_stream_usage.rs),
+[Responses WebSocket sessions](../../../apps/bitrouter/src/tests/responses_websocket.rs),
+[upstream WebSocket continuation](../../../apps/bitrouter/src/gateway/pipeline/executor/responses_ws/tests.rs),
 [explicit Chat prefix target admission and fallback](../../../apps/bitrouter/src/gateway/pipeline/tests_deepseek_prefix.rs),
 [native Chat prefix/control fidelity](../../../crates/bitrouter-ai/tests/deepseek_chat.rs),
 [MCP skill relay](../../../apps/bitrouter/src/tests/mcp_skills_gateway.rs),

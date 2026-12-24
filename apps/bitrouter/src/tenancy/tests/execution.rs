@@ -505,6 +505,20 @@ async fn tenant_http_uses_literal_routes_owned_auth_and_existing_json_sse_render
                 }
             }
         }
+        // Receipts cover one HTTP request, so a session is refused outright.
+        let handshake = reqwest::Client::builder()
+            .no_proxy()
+            .http1_only()
+            .build()?
+            .get(format!("{ingress_url}/v1/responses"))
+            .headers(headers.clone())
+            .header("connection", "Upgrade")
+            .header("upgrade", "websocket")
+            .header("sec-websocket-version", "13")
+            .header("sec-websocket-key", "dGhlIHNhbXBsZSBub25jZQ==")
+            .send()
+            .await?;
+        ensure!(handshake.status() == StatusCode::UPGRADE_REQUIRED);
     }
     {
         let observed = observed

@@ -17,6 +17,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Responses WebSocket mode at `/v1/responses` in the standalone gateway:
+  ordered `stream_id` lanes, in-memory `previous_response_id` continuation with
+  any upstream protocol, and `generate: false`. Turns for `openai` and
+  `openai-codex` also use WebSocket mode upstream and send only new input items.
+  `compatibility.responses.websocket` overrides this for a model. Existing HTTP
+  requests are unchanged.
+
 - Configure Chat streaming usage capture and client delivery independently
   with `server.chat_stream_usage`. The gateway still requests usage by
   default and forwards available final counts to Chat clients.

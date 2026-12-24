@@ -39,6 +39,7 @@ pub(crate) mod executions;
 pub(crate) mod input_tokens;
 pub(super) mod receipt;
 mod response_body;
+pub(crate) mod responses_ws;
 mod stream_bridge;
 pub(crate) mod tenancy;
 
@@ -652,6 +653,8 @@ struct HttpClientSet {
     /// resolved timeouts it was built from. Built once at construction; empty
     /// in the common single-timeout deployment.
     provider_clients: HashMap<String, (HttpTimeouts, ModelClient)>,
+    /// HTTP/1.1 client for WebSocket handshakes, which HTTP/2 cannot upgrade.
+    upgrade_client: reqwest::Client,
 }
 
 /// A fully constructed upstream-client replacement that has not yet become
@@ -743,7 +746,15 @@ fn build_http_client_set(
         );
         provider_clients.insert(name, (timeouts, client));
     }
+    let upgrade_client = reqwest::Client::builder()
+        .http1_only()
+        .redirect(reqwest::redirect::Policy::none())
+        .connect_timeout(default_timeouts.connect)
+        .tcp_keepalive(default_timeouts.tcp_keepalive)
+        .build()
+        .map_err(|e| BitrouterError::internal(format!("building WebSocket client: {e}")))?;
     Ok(HttpClientSet {
+        upgrade_client,
         default_client,
         managed_default_client,
         managed_provider_clients,
@@ -883,6 +894,14 @@ impl HttpExecutor {
             Err(poisoned) => poisoned.into_inner(),
         };
         *guard = prepared.0;
+    }
+
+    fn upgrade_client(&self) -> reqwest::Client {
+        let guard = match self.clients.read() {
+            Ok(guard) => guard,
+            Err(poisoned) => poisoned.into_inner(),
+        };
+        guard.upgrade_client.clone()
     }
 
     /// Pick the client + timeouts for `target`: a per-provider override when one

@@ -4,12 +4,14 @@
 //! - `POST /v1/messages` — Messages
 //! - `POST /v1/chat/completions` — Chat Completions
 //! - `POST /v1/responses` — Responses
+//! - `GET /v1/responses` — Responses WebSocket mode
 //! - `POST /v1/decisions` — native Decisions
 //!
 //! Each handler parses the inbound body with that protocol's adapter, runs the
 //! pipeline, and renders the result back in the **same** inbound protocol —
 //! the outbound (provider) protocol is chosen per routing target.
 
+mod responses_ws;
 mod tenant_receipts;
 
 use std::convert::Infallible;
@@ -164,10 +166,12 @@ impl App {
             metrics_renderer: self.metrics_renderer().cloned(),
             prompt_transforms: self.prompt_transforms().to_vec(),
         };
+        let responses_sessions = responses_ws::Sessions::default();
         let options = RouterOptions {
             omit_v1_models: false,
             mcp_aggregate_route: self.mcp_aggregate_route().map(String::from),
             router_wrapper: None,
+            responses_sessions: responses_sessions.clone(),
         };
         let router = self.owned_inference_router(build_router_with_options(state, options));
         let router = match wrapper {
@@ -179,8 +183,13 @@ impl App {
         // stop accepting new connections and let in-flight requests finish.
         let drain_pipeline = pipeline.clone();
         let transport = self.owned_transport_limits();
+        let closing = responses_sessions.clone();
+        let shutdown = async move {
+            shutdown.await;
+            closing.close();
+        };
         let server = async move {
-            match transport {
+            let served = match transport {
                 Some(limits) => {
                     super::transport::serve_local(listener, router, limits, shutdown).await
                 }
@@ -190,7 +199,11 @@ impl App {
                         .await
                 }
             }
-            .map_err(|error| BitrouterError::internal(format!("serve: {error}")))
+            .map_err(|error| BitrouterError::internal(format!("serve: {error}")));
+            // Upgraded connections outlive the HTTP server that accepted them.
+            responses_sessions.close();
+            responses_sessions.finished().await;
+            served
         };
         // Only after axum stops accepting connections and drains every handler
         // do we close detached execution and require success-critical
@@ -293,6 +306,8 @@ pub struct RouterOptions {
     pub mcp_aggregate_route: Option<String>,
     /// Optional wrapper applied to the fully-built router.
     pub router_wrapper: Option<RouterWrapper>,
+    /// WebSocket sessions accepted by this router.
+    pub responses_sessions: responses_ws::Sessions,
 }
 
 /// Build the router with explicit host route and middleware options.
@@ -312,8 +327,9 @@ pub fn build_router_with_options(state: AppState, options: RouterOptions) -> Rou
         )
         .route(
             "/v1/responses",
-            post(responses).layer(axum::extract::DefaultBodyLimit::max(
-                MAX_INFERENCE_BODY_BYTES,
+            post(responses).get(responses_ws::upgrade).layer((
+                axum::Extension(options.responses_sessions),
+                axum::extract::DefaultBodyLimit::max(MAX_INFERENCE_BODY_BYTES),
             )),
         )
         .route("/v1/decisions", post(decisions));
@@ -1435,6 +1451,25 @@ async fn execute_input(
     request_id: String,
     client_request_id: bool,
 ) -> Response {
+    let (req, input) = pipeline_request(
+        &state,
+        headers,
+        &inbound,
+        input,
+        &request_id,
+        client_request_id,
+    );
+    render_execution(state.language_model, req, inbound, input, request_id).await
+}
+
+fn pipeline_request(
+    state: &AppState,
+    headers: HeaderMap,
+    inbound: &ApiProtocol,
+    input: PipelineInput,
+    request_id: &str,
+    client_request_id: bool,
+) -> (PipelineRequest, PipelineInput) {
     let usage = StreamUsage::new(state.language_model.chat_stream_usage, &input);
     let (input, original_model) = match input {
         PipelineInput::Generation(prompt) => {
@@ -1485,25 +1520,17 @@ async fn execute_input(
             .insert(crate::gateway::metering::replay::ClientRequestIdClaim);
     } else {
         req.extensions.insert(Arc::new(
-            crate::gateway::pipeline::types::AllocatedRequestId::new(request_id.clone()),
+            crate::gateway::pipeline::types::AllocatedRequestId::new(request_id.to_owned()),
         ));
     }
-    req.request_id = request_id.clone();
+    req.request_id = request_id.to_owned();
     req.original_model = original_model;
     req.headers = headers;
     // Carry the inbound wire protocol so route resolution can prefer a native,
     // same-protocol upstream — a faithful round-trip instead of a lossy
     // cross-protocol translation.
     req.inbound_protocol = Some(inbound.clone());
-
-    render_execution(
-        state.language_model.clone(),
-        req,
-        inbound,
-        input,
-        request_id,
-    )
-    .await
+    (req, input)
 }
 
 /// The tenant ingress has already checked its literal route namespace. Keep it
@@ -2090,16 +2117,40 @@ async fn stream_response(
     } else {
         adapter
     };
-    let mut encoder = response_stream_encoder(
+    let encoder = response_stream_encoder(
         adapter.as_ref(),
         &inbound,
         &request_id,
         &prepared.model_id,
         emit_usage,
     );
-    let mut parts = prepared.parts;
+    let frame_stream = wire_frames(encoder, prepared.parts, |frame| {
+        frame.to_wire().map(String::into_bytes)
+    });
+    let with_keepalive = SseKeepaliveStream::with_frame(frame_stream, keepalive, || {
+        SseFrame::Comment("keepalive".into())
+            .to_wire()
+            .map(String::into_bytes)
+    });
+    crate::gateway::http_adapter::response::Reply::sse_body(Body::from_stream(with_keepalive))
+        .into_response()
+}
 
-    let frame_stream = async_stream::try_stream! {
+/// Encode canonical parts for one downstream transport. A successful terminal
+/// is authorized immediately before its last frame is yielded.
+fn wire_frames<T: Send + 'static>(
+    mut encoder: Box<dyn crate::gateway::model::protocol::StreamEncoder>,
+    mut parts: std::pin::Pin<
+        Box<
+            dyn futures::Stream<
+                    Item = Result<crate::gateway::pipeline::execution::PreparedStreamPart>,
+                > + Send,
+        >,
+    >,
+    wire: fn(SseFrame) -> std::result::Result<T, bitrouter_ai::conversion::wire::Error>,
+) -> impl futures::Stream<Item = std::result::Result<T, bitrouter_ai::conversion::wire::Error>> + Send
+{
+    async_stream::try_stream! {
         while let Some(item) = parts.next().await {
             match item {
                 Ok(prepared) => {
@@ -2124,12 +2175,12 @@ async fn stream_response(
                                             for frame in encoder
                                                 .encode_stream_error(&authorization_error.stream_error())
                                             {
-                                                yield frame.to_wire()?.into_bytes();
+                                                yield wire(frame)?;
                                             }
                                             return;
                                         }
                                         for frame in encoder.encode_stream_error(&error.stream_error()) {
-                                            yield frame.to_wire()?.into_bytes();
+                                            yield wire(frame)?;
                                         }
                                         return;
                                     }
@@ -2143,12 +2194,12 @@ async fn stream_response(
                                             for frame in encoder
                                                 .encode_stream_error(&authorization_error.stream_error())
                                             {
-                                                yield frame.to_wire()?.into_bytes();
+                                                yield wire(frame)?;
                                             }
                                             return;
                                         }
                                         for frame in encoder.encode_stream_error(&error.stream_error()) {
-                                            yield frame.to_wire()?.into_bytes();
+                                            yield wire(frame)?;
                                         }
                                         return;
                                     }
@@ -2162,12 +2213,12 @@ async fn stream_response(
                                             for frame in encoder
                                                 .encode_stream_error(&authorization_error.stream_error())
                                             {
-                                                yield frame.to_wire()?.into_bytes();
+                                                yield wire(frame)?;
                                             }
                                             return;
                                         }
                                         for frame in encoder.encode_stream_error(&error.stream_error()) {
-                                            yield frame.to_wire()?.into_bytes();
+                                            yield wire(frame)?;
                                         }
                                         return;
                                     }
@@ -2175,7 +2226,7 @@ async fn stream_response(
                                 // Encode every byte before authorizing the last frame.
                                 let frames = match frames
                                     .into_iter()
-                                    .map(|frame| frame.to_wire().map(String::into_bytes))
+                                    .map(wire)
                                     .collect::<std::result::Result<Vec<_>, _>>()
                                 {
                                     Ok(frames) => frames,
@@ -2189,7 +2240,7 @@ async fn stream_response(
                                             Err(error) => error,
                                         };
                                         for frame in encoder.encode_stream_error(&error.stream_error()) {
-                                            yield frame.to_wire()?.into_bytes();
+                                            yield wire(frame)?;
                                         }
                                         return;
                                     }
@@ -2204,12 +2255,12 @@ async fn stream_response(
                                         for frame in
                                             encoder.encode_stream_error(&authorization_error.stream_error())
                                         {
-                                            yield frame.to_wire()?.into_bytes();
+                                            yield wire(frame)?;
                                         }
                                         return;
                                     }
                                     for frame in encoder.encode_stream_error(&error.stream_error()) {
-                                        yield frame.to_wire()?.into_bytes();
+                                        yield wire(frame)?;
                                     }
                                     return;
                                 };
@@ -2220,7 +2271,7 @@ async fn stream_response(
                                         && let Err(error) = permit.deliver().await
                                     {
                                         for error_frame in encoder.encode_stream_error(&error.stream_error()) {
-                                            yield error_frame.to_wire()?.into_bytes();
+                                            yield wire(error_frame)?;
                                         }
                                         return;
                                     }
@@ -2229,7 +2280,7 @@ async fn stream_response(
                                 return;
                             }
                             for frame in frames {
-                                yield frame.to_wire()?.into_bytes();
+                                yield wire(frame)?;
                             }
                         }
                         Err(error) => {
@@ -2247,13 +2298,13 @@ async fn stream_response(
                                 };
                                 if let Err(authorization_error) = permit.fail(failure).await {
                                     for frame in encoder.encode_stream_error(&authorization_error.stream_error()) {
-                                        yield frame.to_wire()?.into_bytes();
+                                        yield wire(frame)?;
                                     }
                                     return;
                                 }
                             }
                             for f in encoder.encode_stream_error(&error.stream_error()) {
-                                yield f.to_wire()?.into_bytes();
+                                yield wire(f)?;
                             }
                             return;
                         }
@@ -2263,7 +2314,7 @@ async fn stream_response(
                     // HTTP status is immutable after streaming begins. Emit a
                     // typed protocol-shaped terminal event instead.
                     for f in encoder.encode_stream_error(&e.stream_error()) {
-                        yield f.to_wire()?.into_bytes();
+                        yield wire(f)?;
                     }
                     return;
                 }
@@ -2272,44 +2323,40 @@ async fn stream_response(
         match encoder.finish().map_err(BitrouterError::from) {
             Ok(frames) => {
                 for f in frames {
-                    yield f.to_wire()?.into_bytes();
+                    yield wire(f)?;
                 }
             }
             Err(error) => {
                 for f in encoder.encode_stream_error(&error.stream_error()) {
-                    yield f.to_wire()?.into_bytes();
+                    yield wire(f)?;
                 }
             }
         }
-    };
+    }
+}
 
-    let with_keepalive = SseKeepaliveStream::with_frame(frame_stream, keepalive, || {
-        SseFrame::Comment("keepalive".into())
-            .to_wire()
-            .map(String::into_bytes)
-    });
-    crate::gateway::http_adapter::response::Reply::sse_body(Body::from_stream(with_keepalive))
-        .into_response()
+/// The public `error` object, shared by every transport.
+fn error_object(error: &BitrouterError) -> serde_json::Value {
+    match error {
+        BitrouterError::UpstreamBadRequest { error } => error.clone(),
+        error => serde_json::json!({
+            "message": error.public_message(),
+            "type": error.error_type(),
+            "code": error.error_code(),
+        }),
+    }
 }
 
 impl IntoResponse for BitrouterError {
     fn into_response(self) -> Response {
+        let body = Json(serde_json::json!({"error": error_object(&self)}));
         match self {
-            BitrouterError::UpstreamBadRequest { error } => (
-                StatusCode::BAD_REQUEST,
-                Json(serde_json::json!({"error": error})),
-            )
-                .into_response(),
+            BitrouterError::UpstreamBadRequest { .. } => {
+                (StatusCode::BAD_REQUEST, body).into_response()
+            }
             error => {
                 let status = StatusCode::from_u16(error.status())
                     .unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
-                let body = Json(serde_json::json!({
-                    "error": {
-                        "message": error.public_message(),
-                        "type": error.error_type(),
-                        "code": error.error_code(),
-                    }
-                }));
                 //.4 — payment / rate-limit responses must carry the headers
                 // that auto-paying clients (e.g. the MPP autopay flow,) and
                 // well-behaved API consumers expect. RFC 7235 §4.1 for

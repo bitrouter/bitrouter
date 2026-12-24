@@ -58,6 +58,7 @@ mod policy_eval_control_plane;
 mod provider_check;
 mod registry_lifecycle;
 mod request_checks;
+mod responses_websocket;
 mod router_continuation;
 mod semantic_routing;
 mod subscription;
