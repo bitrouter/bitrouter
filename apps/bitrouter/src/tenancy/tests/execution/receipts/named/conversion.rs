@@ -1,6 +1,8 @@
 //! Count real sends through published immutable bindings in all nine directions.
 use super::*;
-use crate::tenancy::tests::resources::pinned_attribution::with_published_target;
+use crate::tenancy::tests::resources::pinned_attribution::{
+    with_published_provider, with_published_target,
+};
 use bitrouter_ai::executions::{
     Outcome, OutputData, Protocol,
     conversion::{PresentationState, ProtocolPolicy},
@@ -437,6 +439,153 @@ async fn check_pair(
         }
         ensure!(receipt.is_some_and(|r| r.state == Outcome::Succeeded));
         ensure!(count.load(Ordering::SeqCst) == before + 2);
+    }
+    Ok(())
+}
+
+/// A vLLM-style Chat provider. It reports usage on every chunk only when asked
+/// and names the cached prompt only on the first and final chunk. `finish`
+/// completes the stream; otherwise the provider stalls until it is dropped.
+fn continuous_provider(tokens: u64, finish: bool, dropped: Arc<tokio::sync::Notify>) -> Router {
+    struct Dropped(Arc<tokio::sync::Notify>);
+    impl Drop for Dropped {
+        fn drop(&mut self) {
+            self.0.notify_one();
+        }
+    }
+    Router::new().route(
+        "/v1/chat/completions",
+        post(move |Json(request): Json<Value>| {
+            let guard = Dropped(dropped.clone());
+            async move {
+                let options = &request["stream_options"];
+                let interim = options["include_usage"] == true
+                    && options["continuous_usage_stats"] == true;
+                let usage = |output: u64, cached: bool| {
+                    let mut usage = json!({"prompt_tokens":10,"completion_tokens":output,
+                        "total_tokens":10 + output});
+                    if cached {
+                        usage["prompt_tokens_details"] = json!({"cached_tokens":4});
+                    }
+                    usage
+                };
+                let chunk = |choices: Value, usage: Option<Value>| {
+                    let mut chunk = json!({"id":"chatcmpl-continuous","created":0,
+                        "object":"chat.completion.chunk","model":"model-a","choices":choices});
+                    if let Some(usage) = usage {
+                        chunk["usage"] = usage;
+                    }
+                    format!("data: {chunk}\n\n")
+                };
+                let mut body = chunk(
+                    json!([{"index":0,"delta":{"role":"assistant","content":""},"finish_reason":null}]),
+                    interim.then(|| usage(0, true)),
+                );
+                for output in 1..=tokens {
+                    let last = finish && output == tokens;
+                    body.push_str(&chunk(
+                        json!([{"index":0,"delta":{"content":"x"},
+                            "finish_reason":last.then_some("stop")}]),
+                        interim.then(|| usage(output, false)),
+                    ));
+                }
+                if finish {
+                    body.push_str(&chunk(json!([]), Some(usage(tokens, true))));
+                    body.push_str("data: [DONE]\n\n");
+                }
+                let sent = futures::stream::iter([Ok::<_, std::io::Error>(
+                    axum::body::Bytes::from(body),
+                )]);
+                let rest = async_stream::stream! {
+                    let _guard = guard;
+                    if !finish {
+                        std::future::pending::<()>().await;
+                    }
+                    yield Ok(axum::body::Bytes::new());
+                };
+                (
+                    [("content-type", "text/event-stream")],
+                    axum::body::Body::from_stream(sent.chain(rest)),
+                )
+            }
+        }),
+    )
+}
+
+#[tokio::test]
+async fn continuous_chat_usage_settles_a_long_stream_cancelled_or_finished() -> Result<()> {
+    // Longer than every bound on retained usage observations.
+    const TOKENS: u64 = 3_000;
+    for (continuous, finish) in [(true, false), (false, false), (true, true)] {
+        let dropped = Arc::new(tokio::sync::Notify::new());
+        with_published_provider(
+            Default::default(),
+            continuous_provider(TOKENS, finish, dropped.clone()),
+            GenerationProtocol::ChatCompletions,
+            true,
+            (
+                "mock",
+                json!({"chat_completions":{"continuous_usage_stats":continuous}}),
+            ),
+            |_| {},
+            async |client, template, _| {
+                let mut request = template.clone();
+                request.input.protocol = Protocol::Responses;
+                request.input.body = serde_json::from_value(body(Protocol::Responses, true))?;
+                let Submitted::Opened(mut stream) =
+                    client.put_execution("continuous", &request, None).await?
+                else {
+                    anyhow::bail!("expected a new execution");
+                };
+                let mut deltas = 0;
+                let mut receipt = None;
+                while let Some(event) = tokio::time::timeout(TIMEOUT, stream.next()).await? {
+                    match event {
+                        Ok(Event::Output(frame)) => {
+                            if let OutputData::Json(value) = frame.data
+                                && value.as_json().contains("response.output_text.delta")
+                            {
+                                deltas += 1;
+                            }
+                        }
+                        Ok(Event::Receipt(facts)) => receipt = Some(*facts),
+                        Ok(Event::ExecutionError(error)) => {
+                            ensure!(error.error.code == "execution_cancelled", "{error:?}");
+                        }
+                        other => anyhow::bail!("unexpected continuous event {other:?}"),
+                    }
+                    if deltas == TOKENS && !finish && receipt.is_none() {
+                        deltas += 1;
+                        client.cancel_execution("continuous").await?;
+                        // The provider connection closes, so generation stops.
+                        tokio::time::timeout(TIMEOUT, dropped.notified()).await?;
+                    }
+                }
+                let receipt = receipt.context("missing continuous receipt")?;
+                let [attempt] = receipt.attempts.as_slice() else {
+                    anyhow::bail!("expected one attempt");
+                };
+                let outcome = if finish {
+                    Outcome::Succeeded
+                } else {
+                    Outcome::Cancelled
+                };
+                ensure!(attempt.outcome == outcome, "{receipt:?}");
+                let counts = attempt.usage.as_ref().map(|usage| {
+                    (
+                        usage.uncached_input_tokens,
+                        usage.cached_input_tokens,
+                        usage.output_tokens,
+                    )
+                });
+                ensure!(
+                    counts == continuous.then_some((Some(6), Some(4), Some(TOKENS))),
+                    "{counts:?}"
+                );
+                Ok(())
+            },
+        )
+        .await?;
     }
     Ok(())
 }

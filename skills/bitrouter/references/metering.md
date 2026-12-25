@@ -87,4 +87,5 @@ Set `server.chat_stream_usage.exposure` to `always` (default), `respect_client`
 (only when requested), or `suppress` (no usage-only chunk). Restart the
 gateway after editing these settings. For client compatibility with internal
 accounting, use `force` and `respect_client` together. No setting can recover
-missing provider counts after an interruption.
+missing provider counts after an interruption. For vLLM and SGLang targets,
+[`continuous_usage_stats`](providers.md) reports counts while streaming.
