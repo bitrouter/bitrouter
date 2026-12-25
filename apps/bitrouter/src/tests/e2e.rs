@@ -2070,7 +2070,7 @@ async fn e2e_mcp_aggregate_and_sse_endpoints() {
     let options = RouterOptions {
         omit_v1_models: false,
         mcp_aggregate_route: app.mcp_aggregate_route().map(String::from),
-        router_wrapper: None,
+        ..Default::default()
     };
     let router = build_router_with_options(state, options);
 

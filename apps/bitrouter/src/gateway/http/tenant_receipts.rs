@@ -21,6 +21,10 @@ use futures::StreamExt;
 use std::sync::Arc;
 const CHUNK: usize = 64 * 1024;
 const BODY: usize = 16 * 1024 * 1024;
+/// Marks a stream whose reasoning items a Responses provider produced.
+#[derive(Clone, Copy)]
+pub(super) struct ProviderReasoning;
+
 struct Wire {
     bytes: Bytes,
     delivery: Option<DeliveryPermit>,
@@ -115,6 +119,7 @@ pub(super) fn stream(
         &prepared.model_id,
         emit_usage,
     );
+    let provider_reasoning = prepared.reasoning_origin.is_some();
     let messages_dialect = prepared.messages_dialect;
     let responses_stateless = prepared.responses_stateless;
     let model_id = prepared.model_id;
@@ -175,10 +180,13 @@ pub(super) fn stream(
             yield Ok::<_,std::io::Error>(wire.bytes);
         }
     };
-    Ok(
+    let mut response =
         crate::gateway::http_adapter::response::Reply::sse_body(Body::from_stream(stream))
-            .into_response(),
-    )
+            .into_response();
+    if provider_reasoning {
+        response.extensions_mut().insert(ProviderReasoning);
+    }
+    Ok(response)
 }
 
 /// Serialize before authorizing the JSON terminal. A bounded writer prevents

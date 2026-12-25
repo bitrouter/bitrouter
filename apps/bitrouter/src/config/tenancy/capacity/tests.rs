@@ -59,6 +59,10 @@ fn zero_is_only_a_queue_disable_and_large_counts_are_not_product_limits() -> any
         "receipts.unknown_tenant",
         "transport.connections",
         "transport.header_timeout_ms",
+        "sessions.instance_connections",
+        "sessions.tenant_connections",
+        "sessions.instance_bytes",
+        "sessions.tenant_bytes",
     ] {
         assert!(field(path, 0.into())?.validate().is_err(), "{path}");
     }
@@ -101,6 +105,10 @@ fn reject_overflow_and_inconsistent_resource_relations_before_construction() -> 
         "routing.bytes",
         "receipts.unknown_instance",
         "receipts.unknown_tenant",
+        "sessions.instance_connections",
+        "sessions.tenant_connections",
+        "sessions.instance_bytes",
+        "sessions.tenant_bytes",
     ] {
         let error = field(path, serde_json::json!(usize::MAX))?
             .validate()
@@ -118,11 +126,13 @@ fn reject_overflow_and_inconsistent_resource_relations_before_construction() -> 
             .validate()
             .is_err()
     );
-    assert!(
-        field("receipts.unknown_instance", 1.into())?
-            .validate()
-            .is_err()
-    );
+    for path in [
+        "receipts.unknown_instance",
+        "sessions.instance_connections",
+        "sessions.instance_bytes",
+    ] {
+        assert!(field(path, 1.into())?.validate().is_err(), "{path}");
+    }
     assert!(
         field("receipts.admission_free_bytes", 1.into())?
             .validate()

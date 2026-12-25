@@ -157,6 +157,13 @@ true survives retained target materialization and is bound to that target's
 authority. Remove or disable routes that require an opt-in before downgrading
 to a reader that does not understand it.
 
+Responses `websocket` controls whether a
+[WebSocket session](../../behavior/gateway/README.md#responses-websocket-mode) may
+also use WebSocket mode upstream. Omit it for the default: only `openai` at
+`api.openai.com` and `openai-codex` at `chatgpt.com` do. Set `true` for another
+target that implements the protocol, or `false` to keep HTTP. It has no effect on
+HTTP requests or `stateless` targets, and registry documents do not carry it.
+
 An explicitly annotated native target must also positively declare
 `capabilities: [image_input]` before receiving known image content, including
 images inside tool results. This applies to the selected wire's new native
@@ -256,10 +263,11 @@ principals, bindings, credentials, resource revisions or retained history rows.
 | `routing` | `entries: 2048`, `bytes: 67108864` |
 | `receipts` | `high_water_bytes: 8589934592`, `admission_free_bytes: 805306368`, `maintenance_free_bytes: 268435456`, `unknown_instance: 1000`, `unknown_tenant: 100` |
 | `transport` | `connections: 256`, `header_timeout_ms: 30000` |
+| `sessions` | `instance_connections: 128`, `tenant_connections: 16`, `instance_bytes: 1073741824`, `tenant_bytes: 268435456` |
 
 Only execution queue counts accept zero, meaning no waiting. Other resource
-counts, byte budgets and durations are positive. Tenant execution and unknown
-budgets MUST NOT exceed their corresponding instance budgets. Admission free
+counts, byte budgets and durations are positive. Tenant execution, unknown and
+session budgets MUST NOT exceed their corresponding instance budgets. Admission free
 space MUST exceed the maintenance reserve. Count/byte products and sums MUST be
 checked before allocation or permit construction. Runtime implementation limits,
 such as the semaphore's representable permit count, are checked explicitly;
@@ -286,6 +294,10 @@ With tenancy enabled, the local inference listener uses
 `transport.connections` and `transport.header_timeout_ms`, with an aggregate
 request/HTTP/2-stream budget of `ingress.requests` across connections. HTTP/1
 connections can use keep-alive. Each request remains subject to its wire limit.
+A [Responses WebSocket session](../../behavior/tenancy/README.md#responses-websocket-sessions)
+occupies one of `transport.connections` until it closes, but no `ingress.requests`
+slot between turns. Keep `sessions.instance_connections` below
+`transport.connections` to leave room for HTTP requests.
 
 Tenant startup reads durable receipt policy quantities. Supported format upgrades
 backfill them once, and source transactions maintain subsequent changes.

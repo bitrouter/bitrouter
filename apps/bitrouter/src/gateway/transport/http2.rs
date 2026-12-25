@@ -166,7 +166,7 @@ async fn stream(
         () = ingress_expired(observed.clone()) => StatusCode::REQUEST_TIMEOUT.into_response(),
         response = service => response,
     };
-    let (mut parts, mut body) = bounded_response(response).into_parts();
+    let (mut parts, mut body) = bounded_response(response, false).into_parts();
     // HTTP/2 carries the same HTTP semantics but forbids connection-specific
     // fields and HTTP/1 chunked framing. Remove nominated hop-by-hop fields too.
     // https://httpwg.org/specs/rfc9113.html#ConnectionSpecific

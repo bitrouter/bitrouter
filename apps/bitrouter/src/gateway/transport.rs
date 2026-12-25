@@ -188,7 +188,8 @@ async fn serve_http1<I>(
 {
     let (ingress, observed) = watch::channel(IngressState::Headers);
     let exchange = Arc::new(reuse::Exchange::default());
-    let socket = reuse::Flushed::new(socket, exchange.clone());
+    let closed = CancellationToken::new();
+    let socket = reuse::Flushed::new(socket, exchange.clone(), closed.clone().drop_guard());
     let service = service_fn(move |request: Request<hyper::body::Incoming>| {
         let router = router.clone();
         let ingress = ingress.clone();
@@ -204,7 +205,7 @@ async fn serve_http1<I>(
                         http::header::CONNECTION,
                         http::HeaderValue::from_static("close"),
                     );
-                    return Ok::<_, Infallible>(bounded_response(response));
+                    return Ok::<_, Infallible>(bounded_response(response, false));
                 };
                 exchange.start(permit);
             }
@@ -218,9 +219,13 @@ async fn serve_http1<I>(
                     http::HeaderValue::from_static("close"),
                 );
                 return Ok::<_, Infallible>(
-                    bounded_response(response).map(|body| body.completed(exchange)),
+                    bounded_response(response, false).map(|body| body.completed(exchange)),
                 );
             }
+            let upgradable = request
+                .extensions()
+                .get::<hyper::upgrade::OnUpgrade>()
+                .is_some();
             let request = request.map(|body| {
                 Body::new(Ingress::new(
                     body,
@@ -248,7 +253,9 @@ async fn serve_http1<I>(
                     http::HeaderValue::from_static("close"),
                 );
             }
-            Ok::<_, Infallible>(bounded_response(response).map(|body| body.completed(exchange)))
+            Ok::<_, Infallible>(
+                bounded_response(response, upgradable).map(|body| body.completed(exchange)),
+            )
         }
     });
     // Official HTTP/1 builder contract:
@@ -261,10 +268,27 @@ async fn serve_http1<I>(
         .max_headers(HEADER_VALUES)
         .timer(TokioTimer::new())
         .header_read_timeout(limits.header_timeout);
-    let connection = builder.serve_connection(
-        TokioIo::new(WriteDeadline::new(socket, limits.write_timeout)),
-        service,
-    );
+    let connection = builder
+        .serve_connection(
+            TokioIo::new(WriteDeadline::new(socket, limits.write_timeout)),
+            service,
+        )
+        .with_upgrades();
+    drive_http1(connection, observed, first_head, stop).await;
+    // An upgraded protocol took the socket out of the connection. Keep this
+    // task, and with it the connection slot and drain custody, until it closes.
+    closed.cancelled().await;
+}
+
+async fn drive_http1<I, S>(
+    connection: hyper_http1::UpgradeableConnection<TokioIo<I>, S>,
+    observed: watch::Receiver<IngressState>,
+    first_head: Instant,
+    stop: CancellationToken,
+) where
+    I: AsyncRead + AsyncWrite + Unpin + Send + 'static,
+    S: hyper::service::HttpService<hyper::body::Incoming, ResBody = Output, Error = Infallible>,
+{
     tokio::pin!(connection);
     let mut headers = observed.clone();
     let first_header_expired = async move {
@@ -296,8 +320,9 @@ fn trace_connection(result: Result<(), hyper::Error>) {
     }
 }
 
-fn bounded_response(mut response: Response) -> Response<Output> {
-    if response.status() == StatusCode::SWITCHING_PROTOCOLS
+/// `upgradable` requests asked an HTTP/1 connection to switch protocols.
+fn bounded_response(mut response: Response, upgradable: bool) -> Response<Output> {
+    if (response.status() == StatusCode::SWITCHING_PROTOCOLS && !upgradable)
         || !body::valid_metadata(response.headers())
     {
         response = StatusCode::INTERNAL_SERVER_ERROR.into_response();
