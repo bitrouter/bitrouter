@@ -347,7 +347,6 @@ jobs:
     runs-on: "ubuntu-22.04"
     env:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      PLAN: ${{ needs.plan.outputs.val }}
       GITHUB_USER: "axo bot"
       GITHUB_EMAIL: "admin+bot@axo.dev"
     if: >-
@@ -373,6 +372,11 @@ jobs:
           git config --global user.name "${GITHUB_USER}"
           git config --global user.email "${GITHUB_EMAIL}"
 
+          # The plan embeds the changelog, which can exceed Linux's 128 KiB limit
+          # for one environment variable. Read the downloaded plan instead.
+          releases="$RUNNER_TEMP/homebrew-releases"
+          jq -ce '.releases[] | select(any(.artifacts[]; endswith(".rb")))' \
+            Formula/plan-dist-manifest.json > "$releases"
           while IFS= read -r release; do
             filename=$(echo "$release" | jq '.artifacts[] | select(endswith(".rb"))' --raw-output)
             name=$(echo "$filename" | sed "s/\.rb$//")
@@ -385,7 +389,7 @@ jobs:
 
             git add "Formula/${filename}"
             git commit -m "${name} ${version}"
-          done < <(jq -c '.releases[] | select(any(.artifacts[]; endswith(".rb")))' <<< "$PLAN")
+          done < "$releases"
           git push
 
   publish-npm:
@@ -407,7 +411,12 @@ jobs:
           path: npm/
           merge-multiple: true
       - uses: oven-sh/setup-bun@v2
-      - run: bun publish --access public --tag latest ./npm/bitrouter-bro-npm-package.tar.gz
+      - name: Publish npm package
+        run: |
+          # Bun requires a package.json in the working directory even when
+          # publishing a tarball, whose own manifest it then uses.
+          echo '{}' > package.json
+          bun publish --access public --tag latest ./npm/bitrouter-bro-npm-package.tar.gz
         env:
           NPM_CONFIG_REGISTRY: https://registry.npmjs.org
           NPM_CONFIG_TOKEN: ${{ secrets.NPM_TOKEN }}

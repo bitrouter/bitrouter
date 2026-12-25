@@ -34,6 +34,121 @@ test("release-plz leaves a draft with SemVer prerelease classification for the a
   expect(publisher.env.PRERELEASE_FLAG).toContain("announcement_is_prerelease");
 });
 
+const releaseStep = (job: string, name: string) =>
+  workflow("release").jobs[job].steps.find((step: { name?: string }) => step.name === name);
+
+test("no release job passes the plan, which embeds the changelog, through its environment", () => {
+  for (const job of Object.values(workflow("release").jobs) as {
+    env?: object; steps?: { env?: object }[];
+  }[]) {
+    for (const env of [job.env, ...(job.steps ?? []).map(step => step.env)]) {
+      for (const value of Object.values(env ?? {})) {
+        expect(value).not.toMatch(/^\$\{\{\s*needs\.plan\.outputs\.val\s*\}\}$/);
+      }
+    }
+  }
+});
+
+// Run the real step against a local tap. Only Homebrew itself is replaced.
+test("Homebrew formulae are published when the changelog exceeds the environment limit", () => {
+  const dir = mkdtempSync(join(tmpdir(), "bitrouter-homebrew-"));
+  try {
+    const tap = join(dir, "tap");
+    const env = {
+      PATH: process.env.PATH,
+      HOME: dir,
+      GIT_CONFIG_NOSYSTEM: "1",
+      RUNNER_TEMP: dir,
+      GITHUB_USER: "Release test",
+      GITHUB_EMAIL: "release@example.invalid",
+    };
+    const run = (args: string[], cwd = tap) => {
+      const result = Bun.spawnSync(args, { cwd, env });
+      if (result.exitCode !== 0) throw new Error(result.stderr.toString());
+      return result.stdout.toString().trim();
+    };
+    run(["git", "init", "--quiet", "--bare", "remote"], dir);
+    run(["git", "clone", "--quiet", "remote", "tap"], dir);
+    mkdirSync(join(tap, "Formula"));
+    for (const name of ["bitrouter", "bitrouter-bro"]) {
+      writeFileSync(join(tap, `Formula/${name}.rb`), `# ${name}\n`);
+    }
+    writeFileSync(join(tap, "Formula/plan-dist-manifest.json"), JSON.stringify({
+      announcement_changelog: "x".repeat(256 * 1024),
+      releases: [
+        { app_name: "bitrouter", app_version: "1.2.3", artifacts: ["bitrouter.rb", "a.tar.xz"] },
+        { app_name: "bitrouter-bro", app_version: "1.2.3", artifacts: ["bitrouter-bro.rb"] },
+        { app_name: "other", app_version: "1.2.3", artifacts: ["other.tar.xz"] },
+      ],
+    }));
+    const step = releaseStep("publish-homebrew-formula", "Commit formula files");
+    // The step puts the runner's Homebrew first on PATH; a function still wins.
+    run(["bash", "-e", "-c", `brew() { :; }\n${step.run}`]);
+    const remote = join(dir, "remote");
+    expect(run(["git", "log", "--all", "--reverse", "--format=%s"], remote).split("\n")).toEqual([
+      "bitrouter 1.2.3", "bitrouter-bro 1.2.3",
+    ]);
+    const branch = run(["git", "branch", "--show-current"]);
+    expect(run(["git", "ls-tree", "-r", "--name-only", branch], remote).split("\n")).toEqual([
+      "Formula/bitrouter-bro.rb", "Formula/bitrouter.rb",
+    ]);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}, 30_000);
+
+// Run the real step with real Bun against a local registry.
+test("the npm package is published from its tarball", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "bitrouter-npm-"));
+  const published: { name: string; tags: object; access: string; token: string | null }[] = [];
+  const registry = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    async fetch(request) {
+      if (request.method !== "PUT") return Response.json({ error: "Not found" }, { status: 404 });
+      const body = await request.json();
+      published.push({
+        name: body.name,
+        tags: body["dist-tags"],
+        access: body.access,
+        token: request.headers.get("authorization"),
+      });
+      return Response.json({ ok: true, success: true });
+    },
+  });
+  try {
+    mkdirSync(join(dir, "package"));
+    mkdirSync(join(dir, "npm"));
+    writeFileSync(
+      join(dir, "package/package.json"),
+      JSON.stringify({ name: "bitrouter-bro", version: "1.2.3" }),
+    );
+    const tarball = "npm/bitrouter-bro-npm-package.tar.gz";
+    expect(Bun.spawnSync(["tar", "czf", tarball, "package"], { cwd: dir }).exitCode).toBe(0);
+    rmSync(join(dir, "package"), { recursive: true });
+    const step = releaseStep("publish-npm", "Publish npm package");
+    expect(Object.keys(step.env).sort()).toEqual(["NPM_CONFIG_REGISTRY", "NPM_CONFIG_TOKEN"]);
+    const publish = Bun.spawn(["bash", "-e", "-c", step.run], {
+      cwd: dir,
+      env: {
+        PATH: process.env.PATH,
+        HOME: dir,
+        NPM_CONFIG_REGISTRY: registry.url.href,
+        NPM_CONFIG_TOKEN: "test-token",
+      },
+      stderr: "pipe",
+    });
+    const stderr = await new Response(publish.stderr).text();
+    if (await publish.exited !== 0) throw new Error(stderr);
+    expect(published).toEqual([{
+      name: "bitrouter-bro", tags: { latest: "1.2.3" }, access: "public", token: "Bearer test-token",
+    }]);
+  } finally {
+    registry.stop(true);
+    rmSync(dir, { recursive: true, force: true });
+  }
+}, 30_000);
+
 test("the independent SDK lockfile follows workspace path dependency versions", () => {
   const version = Bun.TOML.parse(read("Cargo.toml")).workspace.package.version;
   const lock = Bun.TOML.parse(read(consumerLock));
