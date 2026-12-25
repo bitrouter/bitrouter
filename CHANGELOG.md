@@ -95,6 +95,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **OpenAI long-context prices.** Requests above 272,000 input tokens to
+  `gpt-6-astra`, `gpt-6-sol`, `gpt-6-luna` and `gpt-6.1-sol` were priced at the
+  short-context rates. `gpt-5.6-luna` and `gpt-5.6-terra` had long-context rates
+  above OpenAI's. All six now match the
+  [published Standard prices](https://developers.openai.com/api/docs/pricing).
+
 - Messages cost estimates now price five-minute and one-hour cache writes
   separately in JSON and streaming responses. A missing one-hour rate leaves
   a nonzero one-hour write unpriced. Aggregate-only reports keep the prior rate.
