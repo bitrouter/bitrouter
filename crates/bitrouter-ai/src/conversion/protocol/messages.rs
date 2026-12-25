@@ -21,6 +21,7 @@ use crate::conversion::protocol::values::{
 use crate::protocol::messages::{
     MessagesOutputConfig, MessagesOutputFormat, MessagesRequest, MessagesTool,
 };
+use serde::Deserialize as _;
 use std::collections::{HashMap, HashSet, VecDeque};
 
 use crate::conversion::error::{ModelError, Result};
@@ -1326,7 +1327,7 @@ fn ingress_admission(
 
 impl InboundAdapter for MessagesDialect {
     fn parse_request(&self, body: serde_json::Value) -> Result<Prompt> {
-        let req: MessagesRequest = serde_json::from_value(body.clone())
+        let req = MessagesRequest::deserialize(&body)
             .map_err(|e| describe_deser_error("MessagesRequest", &e, &body))?;
         ingress_admission(&body, *self).require_admitted()?;
 

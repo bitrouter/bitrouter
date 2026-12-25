@@ -29,6 +29,7 @@ use crate::conversion::protocol::values::{
 use crate::protocol::responses::{
     ResponsesReasoningConfig, ResponsesRequest, ResponsesText, ResponsesTextFormat, ResponsesTool,
 };
+use serde::Deserialize as _;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -3151,7 +3152,7 @@ impl InboundAdapter for ResponsesAdapter {
         // The envelope deserializes strictly; `input` stays `Value` and is
         // checked by ingress admission before parse_input can omit a shape.
         // Known Codex-style heterogeneous items remain supported.
-        let req: ResponsesRequest = serde_json::from_value(body.clone())
+        let req = ResponsesRequest::deserialize(&body)
             .map_err(|_| ModelError::invalid_request("failed to deserialize ResponsesRequest"))?;
         ingress_admission(&body).require_admitted()?;
 
