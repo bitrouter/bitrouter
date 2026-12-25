@@ -654,8 +654,9 @@ struct HttpClientSet {
     /// resolved timeouts it was built from. Built once at construction; empty
     /// in the common single-timeout deployment.
     provider_clients: HashMap<String, (HttpTimeouts, ModelClient)>,
-    /// HTTP/1.1 client for WebSocket handshakes, which HTTP/2 cannot upgrade.
+    /// HTTP/1.1 clients for WebSocket handshakes, which HTTP/2 cannot upgrade.
     upgrade_client: reqwest::Client,
+    managed_upgrade_client: reqwest::Client,
 }
 
 /// A fully constructed upstream-client replacement that has not yet become
@@ -680,6 +681,33 @@ struct RequestBuildInput<'a> {
     trace_headers: Option<&'a http::HeaderMap>,
 }
 
+/// Start a client. A managed one enforces the tenant send and egress rules.
+fn managed_builder(
+    managed: bool,
+    egress: &Arc<crate::gateway::egress::EgressGuard>,
+) -> reqwest::ClientBuilder {
+    let builder = reqwest::Client::builder();
+    if !managed {
+        return builder;
+    }
+    // A redirect would disclose private history before the next origin could be
+    // authenticated. Managed calls therefore require an explicit final endpoint.
+    // https://docs.rs/reqwest/latest/reqwest/redirect/struct.Policy.html
+    // Every actual HTTP retry needs its own durable admission and budget.
+    // https://docs.rs/reqwest/0.13.4/reqwest/retry/fn.never.html
+    // Managed upstreams may be tenant-supplied: every resolved address
+    // is vetted by the egress guard and used as-is (no second lookup).
+    // An environment proxy would resolve the tenant host itself, outside
+    // the guard, so managed clients never use one.
+    builder
+        .redirect(reqwest::redirect::Policy::none())
+        .retry(reqwest::retry::never())
+        .no_proxy()
+        .dns_resolver(crate::gateway::egress::GuardedResolver::new(Arc::clone(
+            egress,
+        )))
+}
+
 /// Build a reqwest client from the connection-level timeout knobs. `total` is
 /// deliberately not applied here — it is a per-request deadline set via
 /// [`reqwest::RequestBuilder::timeout`], not a client-builder setting.
@@ -689,28 +717,7 @@ fn build_http_client(
     dispatch: Arc<OutboundDispatch>,
     egress: &Arc<crate::gateway::egress::EgressGuard>,
 ) -> Result<ModelClient> {
-    // A redirect would disclose private history before the next origin could be
-    // authenticated. Managed calls therefore require an explicit final endpoint.
-    // https://docs.rs/reqwest/latest/reqwest/redirect/struct.Policy.html
-    let builder = reqwest::Client::builder();
-    let builder = if managed {
-        // Every actual HTTP retry needs its own durable admission and budget.
-        // https://docs.rs/reqwest/0.13.4/reqwest/retry/fn.never.html
-        // Managed upstreams may be tenant-supplied: every resolved address
-        // is vetted by the egress guard and used as-is (no second lookup).
-        // An environment proxy would resolve the tenant host itself, outside
-        // the guard, so managed clients never use one.
-        builder
-            .redirect(reqwest::redirect::Policy::none())
-            .retry(reqwest::retry::never())
-            .no_proxy()
-            .dns_resolver(crate::gateway::egress::GuardedResolver::new(Arc::clone(
-                egress,
-            )))
-    } else {
-        builder
-    };
-    let client = builder
+    let client = managed_builder(managed, egress)
         .connect_timeout(timeouts.connect)
         .read_timeout(timeouts.read)
         .pool_idle_timeout(timeouts.pool_idle)
@@ -747,15 +754,18 @@ fn build_http_client_set(
         );
         provider_clients.insert(name, (timeouts, client));
     }
-    let upgrade_client = reqwest::Client::builder()
-        .http1_only()
-        .redirect(reqwest::redirect::Policy::none())
-        .connect_timeout(default_timeouts.connect)
-        .tcp_keepalive(default_timeouts.tcp_keepalive)
-        .build()
-        .map_err(|e| BitrouterError::internal(format!("building WebSocket client: {e}")))?;
+    let upgrade_client = |managed| {
+        managed_builder(managed, egress)
+            .http1_only()
+            .redirect(reqwest::redirect::Policy::none())
+            .connect_timeout(default_timeouts.connect)
+            .tcp_keepalive(default_timeouts.tcp_keepalive)
+            .build()
+            .map_err(|e| BitrouterError::internal(format!("building WebSocket client: {e}")))
+    };
     Ok(HttpClientSet {
-        upgrade_client,
+        upgrade_client: upgrade_client(false)?,
+        managed_upgrade_client: upgrade_client(true)?,
         default_client,
         managed_default_client,
         managed_provider_clients,
@@ -897,12 +907,16 @@ impl HttpExecutor {
         *guard = prepared.0;
     }
 
-    fn upgrade_client(&self) -> reqwest::Client {
+    fn upgrade_client(&self, managed: bool) -> reqwest::Client {
         let guard = match self.clients.read() {
             Ok(guard) => guard,
             Err(poisoned) => poisoned.into_inner(),
         };
-        guard.upgrade_client.clone()
+        if managed {
+            guard.managed_upgrade_client.clone()
+        } else {
+            guard.upgrade_client.clone()
+        }
     }
 
     /// Pick the client + timeouts for `target`: a per-provider override when one
@@ -2956,6 +2970,32 @@ mod client_selection_tests {
 
         let (_, after) = exec.client_for(&target("slow"), false);
         assert_eq!(after.read, Duration::from_secs(450));
+    }
+
+    #[tokio::test]
+    async fn tenant_handshakes_use_the_egress_guard() -> anyhow::Result<()> {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+        let url = format!("http://localhost:{}/", listener.local_addr()?.port());
+        let exec = HttpExecutor::with_defaults()?;
+        exec.configure_egress(Some(Default::default()));
+        let refused = exec.upgrade_client(true).get(&url).send();
+        assert!(
+            tokio::time::timeout(Duration::from_secs(5), refused)
+                .await?
+                .is_err()
+        );
+
+        exec.configure_egress(None);
+        let permitted = exec.upgrade_client(true).get(&url).send();
+        let (_, accepted) = tokio::join!(
+            tokio::time::timeout(Duration::from_millis(200), permitted),
+            listener.accept(),
+        );
+        accepted?;
+        // The guarded handshake never reached the listener.
+        let earlier = tokio::time::timeout(Duration::from_millis(50), listener.accept()).await;
+        assert!(earlier.is_err());
+        Ok(())
     }
 
     #[tokio::test]

@@ -255,11 +255,11 @@ no authority:
   as for `POST /v1/responses`. Its last event follows the durable receipt.
   `generate: false` is authenticated and validated but starts no execution.
 - Closing the connection cancels its running executions like an HTTP disconnect.
-- The gateway sends the conversation held by the session as complete input over
-  HTTP, so continuation also works on ordered and catalog routes. It names a
-  provider-stored response only when private reasoning requires it, the response
-  was stored and the route accepts response IDs. Elsewhere that reasoning is
-  dropped.
+- The gateway renders the conversation held by the session as complete input and,
+  by default, sends it over HTTP, so continuation also works on ordered and
+  catalog routes. It names a provider-stored response only when private reasoning
+  requires it, the response was stored and the route accepts response IDs.
+  Elsewhere that reasoning is dropped.
 - Encrypted reasoning returns only to the credential, credential version and
   model that produced it in a session turn or a caller-addressed execution of
   the same tenant, under the [Executions rules](../../protocol/executions/README.md).
@@ -273,6 +273,42 @@ refused; a response over it is delivered but cannot be continued, and the next
 turn gets `previous_response_not_found`. One event or complete input is limited to
 16 MiB. Sessions wait for no execution slot between turns, but each occupies one
 transport connection.
+
+### Upstream WebSocket for tenants
+
+`tenancy.upstream_websocket` is off by default. Turned on, a session's turns may
+use [WebSocket mode upstream](../gateway/README.md#upstream-websocket) for
+`openai` at `api.openai.com` and for models that set
+`compatibility.responses.websocket`. `openai-codex` needs that setting too. An
+upstream connection carries no authority. It only shortens the next send:
+
+- A connection belongs to one lane of one session and to one retained target and
+  credential revision. Another session, target or revision never uses it, even
+  with an equal secret. It closes with its session and when a turn is refused
+  with 401 or 403.
+- The handshake uses the same egress guard as tenant HTTP requests, follows no
+  redirect and uses no environment proxy. It is not an attempt. If it fails for
+  any reason, the turn uses HTTP, whose admitted request gives the
+  authoritative answer.
+- After the connection is open, the turn passes the same send gate as an HTTP
+  request: current credential, grants, target and owner. The attempt is recorded
+  before the turn is written, so authority lost during the handshake or while
+  the connection was idle prevents the send.
+- A WebSocket response has no HTTP status. `observed_http_status` stays null,
+  except for the status an `error` event names. Usage, finish and outcome are
+  recorded from the same response fields as over HTTP.
+- A turn the provider provably did not accept is sent again as described for the
+  gateway. The first attempt is recorded as failed and the second needs its own
+  permit within the attempt limit. An ordered execution sends to each candidate
+  at most once, so there the rejection is the result. A turn whose acceptance is
+  unknown is recorded as unknown and never sent again.
+
+`tenancy.capacity.sessions` bounds these connections per tenant and for the
+instance. At a limit, opening another closes the least recently used idle
+connection. A connection with an active turn is never closed for another one; if
+all are active, the turn uses HTTP. The output kept to recognize a continuation
+counts toward the session bytes. Without room for it, the next turn sends its
+full input.
 
 ## Limits and storage
 
@@ -506,4 +542,4 @@ original records; they do not enable a retired per-call defaults object.
 
 Project ID: `tenancy`
 
-Coverage: [tenant Responses WebSocket sessions](../../../apps/bitrouter/src/tenancy/tests/execution/http_continuation/websocket.rs). TODO recover a receipt after disconnect and verify ownership of the original execution.
+Coverage: [tenant Responses WebSocket sessions](../../../apps/bitrouter/src/tenancy/tests/execution/http_continuation/websocket.rs) and [their upstream WebSocket connections](../../../apps/bitrouter/src/tenancy/tests/execution/http_continuation/upstream_websocket.rs). TODO recover a receipt after disconnect and verify ownership of the original execution.

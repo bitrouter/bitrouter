@@ -89,6 +89,7 @@ tenancy:
   execution_timeout_secs: null
   stream_idle_timeout_secs: 120
   progress_floor_secs: null
+  upstream_websocket: false
   resource_origins: []
   egress_private_hosts: []
 ```
@@ -97,6 +98,14 @@ Configuration beta.7 accepts `progress_floor_secs` from 1 to 31,536,000 seconds.
 Omission or `null` disables it. For example, `300` fails a caller-addressed
 stream as an upstream stall after 300 seconds without native output. SSE
 keepalives do not count as output. Remove this key before using a beta.6 binary.
+
+`upstream_websocket: true` lets turns of a Responses WebSocket session also use
+WebSocket mode upstream, for `openai` and for models that set
+`compatibility: {responses: {websocket: true}}`. It speeds up long tool loops.
+Receipts, revocation and egress rules are unchanged, except that a WebSocket
+attempt has no `observed_http_status`. `capacity.sessions` limits these
+connections (`tenant_upstream_connections: 32`,
+`instance_upstream_connections: 256`); at a limit, turns use HTTP.
 
 `tenancy.capacity` selects finite process budgets independently of stored tenant
 and key counts. Omission preserves the lightweight defaults. For example, a

@@ -93,7 +93,12 @@ impl Admission {
 }
 
 impl Slot {
-    pub(in crate::tenancy) fn reserve(self: &Arc<Self>, bytes: usize) -> Result<Memory, ErrorCode> {
+    /// Take a place for one more upstream WebSocket connection.
+    pub(crate) fn connect(&self) -> Option<super::upstream::Place> {
+        self.admission.upstream.claim(&self.tenant)
+    }
+
+    pub(crate) fn reserve(self: &Arc<Self>, bytes: usize) -> Result<Memory, ErrorCode> {
         let limits = &self.admission.session_limits;
         self.admission
             .update(|state| {

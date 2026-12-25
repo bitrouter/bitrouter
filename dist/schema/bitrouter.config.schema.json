@@ -2570,6 +2570,13 @@
           "minimum": 0,
           "type": "integer"
         },
+        "instance_upstream_connections": {
+          "default": 256,
+          "description": "Upstream WebSocket connections opened for these sessions. At a limit,\nthe least recently used idle one closes; without one, turns use HTTP.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
         "tenant_bytes": {
           "default": 268435456,
           "format": "uint",
@@ -2578,6 +2585,12 @@
         },
         "tenant_connections": {
           "default": 16,
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "tenant_upstream_connections": {
+          "default": 32,
           "format": "uint",
           "minimum": 0,
           "type": "integer"
@@ -2738,6 +2751,11 @@
           "format": "uint64",
           "minimum": 0,
           "type": "integer"
+        },
+        "upstream_websocket": {
+          "default": false,
+          "description": "Let turns of Responses WebSocket sessions also use WebSocket mode\nupstream, for `openai` at `api.openai.com` and for models that enable\n`compatibility.responses.websocket`. Off, every turn uses HTTP upstream.",
+          "type": "boolean"
         },
         "wrapping_key_env": {
           "default": null,
@@ -3382,5 +3400,5 @@
   },
   "title": "BitRouter config",
   "type": "object",
-  "x-bitrouter-spec-version": "configuration/1.0.0-beta.9"
+  "x-bitrouter-spec-version": "configuration/1.0.0-beta.10"
 }
