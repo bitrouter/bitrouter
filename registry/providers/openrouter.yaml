@@ -5911,7 +5911,7 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-14T05:57:19.269024984Z",
+        "checked_at": "2026-12-25T09:38:41.324293243Z",
         "scope": "public",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
       },
@@ -5922,8 +5922,7 @@
           "capabilities": [
             "tools",
             "reasoning",
-            "structured_outputs",
-            "logprobs"
+            "structured_outputs"
           ],
           "input_modalities": [
             "text"
@@ -30641,6 +30640,63 @@
     },
     {
       "availability": {
+        "checked_at": "2026-12-25T09:38:41.324293243Z",
+        "scope": "public",
+        "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
+      },
+      "canonical_id": "scaledown/toolcall-fast",
+      "description": "Toolcall-Fast is the same Constrained Decoding Model (CDM) as ScaleDown Toolcall, with input capped at 100k tokens so it responds with lower latency. It is constrained to the tools you...",
+      "interfaces": [
+        {
+          "capabilities": [
+            "tools"
+          ],
+          "input_modalities": [
+            "text"
+          ],
+          "limits": {
+            "context_window": 100000
+          },
+          "operation": "generation",
+          "output_modalities": [
+            "text"
+          ],
+          "protocol": "chat_completions"
+        }
+      ],
+      "model_types": [
+        "language"
+      ],
+      "name": "ScaleDown: Toolcall Fast",
+      "provider_model_id": "scaledown/toolcall-fast",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/description": "catalog",
+          "/model_types": "catalog",
+          "/name": "catalog",
+          "/status": "catalog"
+        },
+        "interface_owners": [
+          {
+            "field_owners": {
+              "/capabilities": "catalog",
+              "/input_modalities": "catalog",
+              "/limits": "catalog",
+              "/operation": "catalog",
+              "/output_modalities": "catalog",
+              "/protocol": "catalog"
+            },
+            "operation": "generation",
+            "protocol": "chat_completions",
+            "protocol_profile": "default"
+          }
+        ],
+        "owner": "catalog"
+      }
+    },
+    {
+      "availability": {
         "checked_at": "2026-12-02T11:35:22.174441042Z",
         "scope": "public",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
@@ -31981,6 +32037,66 @@
     },
     {
       "availability": {
+        "checked_at": "2026-12-25T09:38:41.324293243Z",
+        "scope": "public",
+        "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
+      },
+      "canonical_id": "tencent/hy4.1-flash",
+      "description": "Hy4.1 flash is an open-weight multimodal reasoning model from Tencent, with 12B active parameters, roughly a quarter of the flagship [Hy4](https://openrouter.ai/tencent/hy4). It accepts text and image input, has a 1M-token...",
+      "interfaces": [
+        {
+          "capabilities": [
+            "tools",
+            "reasoning",
+            "structured_outputs"
+          ],
+          "input_modalities": [
+            "text",
+            "image"
+          ],
+          "limits": {
+            "context_window": 1048576
+          },
+          "operation": "generation",
+          "output_modalities": [
+            "text"
+          ],
+          "protocol": "chat_completions"
+        }
+      ],
+      "model_types": [
+        "language"
+      ],
+      "name": "Tencent: Hy4.1 flash",
+      "provider_model_id": "tencent/hy4.1-flash",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/description": "catalog",
+          "/model_types": "catalog",
+          "/name": "catalog",
+          "/status": "catalog"
+        },
+        "interface_owners": [
+          {
+            "field_owners": {
+              "/capabilities": "catalog",
+              "/input_modalities": "catalog",
+              "/limits": "catalog",
+              "/operation": "catalog",
+              "/output_modalities": "catalog",
+              "/protocol": "catalog"
+            },
+            "operation": "generation",
+            "protocol": "chat_completions",
+            "protocol_profile": "default"
+          }
+        ],
+        "owner": "catalog"
+      }
+    },
+    {
+      "availability": {
         "checked_at": "2026-11-14T05:57:19.269024984Z",
         "scope": "public",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
@@ -32567,7 +32683,6 @@
         "scope": "public",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
       },
-      "canonical_id": "thinkingmachines/inkling-small",
       "description": "Inkling Small is an open-weight multimodal mixture-of-experts model from Thinking Machines Lab, with 12B active parameters out of 276B total. It is positioned as the smaller, more efficient member of...",
       "interfaces": [
         {

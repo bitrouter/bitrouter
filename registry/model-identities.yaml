@@ -10213,6 +10213,19 @@
     "bindings": [
       {
         "provider": "openrouter",
+        "provider_model_id": "scaledown/toolcall-fast",
+        "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
+        "verified_at": "2026-12-25T09:38:41.324293243Z"
+      }
+    ],
+    "canonical_id": "scaledown/toolcall-fast",
+    "observed_at": "2026-12-25T09:38:41.324293243Z",
+    "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
+  },
+  {
+    "bindings": [
+      {
+        "provider": "openrouter",
         "provider_model_id": "scaledown/toolcall:free",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
         "verified_at": "2026-12-02T11:35:22.174441042Z"
@@ -10662,6 +10675,19 @@
     ],
     "canonical_id": "tencent/hy4-preview",
     "observed_at": "2026-10-31T18:49:26.697912Z",
+    "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
+  },
+  {
+    "bindings": [
+      {
+        "provider": "openrouter",
+        "provider_model_id": "tencent/hy4.1-flash",
+        "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
+        "verified_at": "2026-12-25T09:38:41.324293243Z"
+      }
+    ],
+    "canonical_id": "tencent/hy4.1-flash",
+    "observed_at": "2026-12-25T09:38:41.324293243Z",
     "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
   },
   {

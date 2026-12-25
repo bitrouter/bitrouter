@@ -166,6 +166,22 @@
     },
     {
       "availability": {
+        "checked_at": "2026-12-25T09:38:33.389884831Z",
+        "scope": "public",
+        "source_url": "https://llm.chutes.ai/v1/models"
+      },
+      "interfaces": [],
+      "provider_model_id": "Qwen/Qwen3.8-Flash",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/status": "catalog"
+        },
+        "owner": "catalog"
+      }
+    },
+    {
+      "availability": {
         "checked_at": "2026-11-14T05:57:10.951390928Z",
         "scope": "public",
         "source_url": "https://llm.chutes.ai/v1/models"
@@ -322,6 +338,22 @@
     },
     {
       "availability": {
+        "checked_at": "2026-12-25T09:38:33.389884831Z",
+        "scope": "public",
+        "source_url": "https://llm.chutes.ai/v1/models"
+      },
+      "interfaces": [],
+      "provider_model_id": "deepseek-ai/DeepSeek-V4-Flash-0731",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/status": "catalog"
+        },
+        "owner": "catalog"
+      }
+    },
+    {
+      "availability": {
         "checked_at": "2026-11-14T05:57:10.951390928Z",
         "scope": "public",
         "source_url": "https://llm.chutes.ai/v1/models"
@@ -338,12 +370,44 @@
     },
     {
       "availability": {
+        "checked_at": "2026-12-25T09:38:33.389884831Z",
+        "scope": "public",
+        "source_url": "https://llm.chutes.ai/v1/models"
+      },
+      "interfaces": [],
+      "provider_model_id": "deepseek-ai/DeepSeek-V4-Pro",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/status": "catalog"
+        },
+        "owner": "catalog"
+      }
+    },
+    {
+      "availability": {
         "checked_at": "2026-11-14T05:57:10.951390928Z",
         "scope": "public",
         "source_url": "https://llm.chutes.ai/v1/models"
       },
       "interfaces": [],
       "provider_model_id": "deepseek-ai/DeepSeek-V4-Pro-0813",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/status": "catalog"
+        },
+        "owner": "catalog"
+      }
+    },
+    {
+      "availability": {
+        "checked_at": "2026-12-25T09:38:33.389884831Z",
+        "scope": "public",
+        "source_url": "https://llm.chutes.ai/v1/models"
+      },
+      "interfaces": [],
+      "provider_model_id": "deepseek-ai/DeepSeek-V4.1-Flash",
       "status": "active",
       "sync": {
         "field_owners": {
@@ -376,6 +440,22 @@
       },
       "interfaces": [],
       "provider_model_id": "deepseek-ai/DeepSeek-V4.1-Flash-1017-TEE",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/status": "catalog"
+        },
+        "owner": "catalog"
+      }
+    },
+    {
+      "availability": {
+        "checked_at": "2026-12-25T09:38:33.389884831Z",
+        "scope": "public",
+        "source_url": "https://llm.chutes.ai/v1/models"
+      },
+      "interfaces": [],
+      "provider_model_id": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
       "status": "active",
       "sync": {
         "field_owners": {
@@ -600,6 +680,38 @@
       },
       "interfaces": [],
       "provider_model_id": "zai-org/GLM-5.3",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/status": "catalog"
+        },
+        "owner": "catalog"
+      }
+    },
+    {
+      "availability": {
+        "checked_at": "2026-12-25T09:38:33.389884831Z",
+        "scope": "public",
+        "source_url": "https://llm.chutes.ai/v1/models"
+      },
+      "interfaces": [],
+      "provider_model_id": "zai-org/GLM-5.3-Prime",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/status": "catalog"
+        },
+        "owner": "catalog"
+      }
+    },
+    {
+      "availability": {
+        "checked_at": "2026-12-25T09:38:33.389884831Z",
+        "scope": "public",
+        "source_url": "https://llm.chutes.ai/v1/models"
+      },
+      "interfaces": [],
+      "provider_model_id": "zai-org/GLM-5.4",
       "status": "active",
       "sync": {
         "field_owners": {

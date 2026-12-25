@@ -1144,6 +1144,26 @@
     },
     {
       "availability": {
+        "checked_at": "2026-12-25T09:38:31.861580980Z",
+        "scope": "public",
+        "source_url": "https://models.dev/api.json?type=all"
+      },
+      "description": "Claude model for demanding reasoning and long-horizon agentic work",
+      "interfaces": [],
+      "name": "Claude Fable 5.2 (EU)",
+      "provider_model_id": "eu.anthropic.claude-fable-5-2",
+      "status": "staging",
+      "sync": {
+        "field_owners": {
+          "/description": "directory",
+          "/name": "directory",
+          "/status": "directory"
+        },
+        "owner": "directory"
+      }
+    },
+    {
+      "availability": {
         "checked_at": "2026-11-14T05:57:08.547365445Z",
         "scope": "public",
         "source_url": "https://models.dev/api.json?type=all"

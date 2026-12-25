@@ -490,13 +490,13 @@
     },
     {
       "availability": {
-        "checked_at": "2026-12-01T10:34:14.892517277Z",
+        "checked_at": "2026-12-25T09:38:40.792828868Z",
         "scope": "public",
         "source_url": "https://opencode.ai/zen/go/v1/models"
       },
       "description": "Tencent's lower-cost Hy4 tier for everyday agent and productivity tasks, with image understanding and a 1M-token context window.",
       "interfaces": [],
-      "name": "Hy4 flash",
+      "name": "Hy4.1 flash",
       "provider_model_id": "hy4-flash",
       "status": "active",
       "sync": {
@@ -1132,6 +1132,26 @@
     },
     {
       "availability": {
+        "checked_at": "2026-12-25T09:38:40.792828868Z",
+        "scope": "public",
+        "source_url": "https://opencode.ai/zen/go/v1/models"
+      },
+      "description": "Subquadratic's long-context reasoning model that reads up to 4M tokens in one request, with tool calling, structured outputs, and image and PDF input",
+      "interfaces": [],
+      "name": "SubQ Savant 1.4",
+      "provider_model_id": "subq-savant-1.4",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/description": "catalog",
+          "/name": "catalog",
+          "/status": "catalog"
+        },
+        "owner": "catalog"
+      }
+    },
+    {
+      "availability": {
         "checked_at": "2026-12-06T03:07:19.162635166Z",
         "scope": "public",
         "source_url": "https://opencode.ai/zen/go/v1/models"
@@ -1140,6 +1160,26 @@
       "interfaces": [],
       "name": "SubQ Savant 1.4 Free",
       "provider_model_id": "subq-savant-1.4-free",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/description": "catalog",
+          "/name": "catalog",
+          "/status": "catalog"
+        },
+        "owner": "catalog"
+      }
+    },
+    {
+      "availability": {
+        "checked_at": "2026-12-25T09:38:40.792828868Z",
+        "scope": "public",
+        "source_url": "https://opencode.ai/zen/go/v1/models"
+      },
+      "description": "Subquadratic's long-context reasoning model that reads up to 4M tokens in one request, with tool calling, structured outputs, and image and PDF input",
+      "interfaces": [],
+      "name": "SubQ Savant 1.5",
+      "provider_model_id": "subq-savant-1.5",
       "status": "active",
       "sync": {
         "field_owners": {

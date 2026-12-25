@@ -466,13 +466,13 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-25T04:51:20.407133439Z",
+        "checked_at": "2026-12-25T09:38:49.448452696Z",
         "scope": "public",
         "source_url": "https://models.dev/api.json?type=all"
       },
-      "description": "Tencent's lower-cost Hy4 tier for everyday agent and productivity tasks, with image understanding and a 1M-token context window.",
+      "description": "Tencent's updated 220B-parameter (12B active) multimodal MoE model in the Hy flash line, with scaled-up post-training for knowledge work, frontend development, and computer use, image understanding, and a 1M-token context window.",
       "interfaces": [],
-      "name": "Hy4 flash",
+      "name": "Hy4.1 flash",
       "provider_model_id": "hy4-flash",
       "status": "staging",
       "sync": {

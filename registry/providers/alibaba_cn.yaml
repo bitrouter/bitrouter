@@ -421,7 +421,7 @@
     },
     {
       "canonical_id": "deepseek/deepseek-v4.1-flash",
-      "description": "DeepSeek V4.1 Flash model for reasoning and agentic coding",
+      "description": "December 14 update of DeepSeek V4.1 Flash with improved long-horizon agentic tasks, computer use, and project building",
       "interfaces": [
         {
           "operation": "generation",

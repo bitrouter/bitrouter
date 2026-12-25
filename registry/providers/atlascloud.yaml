@@ -2683,6 +2683,26 @@
     },
     {
       "availability": {
+        "checked_at": "2026-12-25T09:38:30.560279208Z",
+        "scope": "public",
+        "source_url": "https://api.atlascloud.ai/api/v1/models?type=Text"
+      },
+      "description": "Frontier intelligence model for elite reasoning, autonomous software engineering, and complex agentic workflows.",
+      "interfaces": [],
+      "name": "GPT 6.3 Astra",
+      "provider_model_id": "openai/gpt-6.3-astra",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/description": "catalog",
+          "/name": "catalog",
+          "/status": "catalog"
+        },
+        "owner": "catalog"
+      }
+    },
+    {
+      "availability": {
         "checked_at": "2026-11-14T05:57:07.164708996Z",
         "scope": "public",
         "source_url": "https://api.atlascloud.ai/v1/models"

@@ -2383,13 +2383,13 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-17T04:24:32.884281298Z",
+        "checked_at": "2026-12-25T09:38:40.926628475Z",
         "scope": "public",
         "source_url": "https://opencode.ai/zen/v1/models"
       },
       "description": "Tencent's lower-cost Hy4 tier for everyday agent and productivity tasks, with image understanding and a 1M-token context window.",
       "interfaces": [],
-      "name": "Hy4 flash Free",
+      "name": "Hy4.1 flash Free",
       "provider_model_id": "hy4-flash-free",
       "status": "active",
       "sync": {

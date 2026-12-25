@@ -176,6 +176,26 @@
     },
     {
       "availability": {
+        "checked_at": "2026-12-25T09:38:43.842721438Z",
+        "scope": "public",
+        "source_url": "https://api.baiduqianfan.ai/v1/models"
+      },
+      "description": "DeepSeek-V4.1-Flash-1214 supports text and image inputs, optional reasoning, and parallel tool calls. It has a 1M-token context window and supports up to 384K output tokens, including reasoning.",
+      "interfaces": [],
+      "name": "DeepSeek-V4.1-Flash-1214",
+      "provider_model_id": "deepseek-v4.1-flash-1214",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/description": "catalog",
+          "/name": "catalog",
+          "/status": "catalog"
+        },
+        "owner": "catalog"
+      }
+    },
+    {
+      "availability": {
         "checked_at": "2026-11-14T05:57:20.977916937Z",
         "scope": "public",
         "source_url": "https://api.baiduqianfan.ai/v1/models"

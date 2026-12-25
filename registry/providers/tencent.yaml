@@ -565,12 +565,12 @@
     },
     {
       "availability": {
-        "checked_at": "2026-12-10T10:16:46.833735425Z",
+        "checked_at": "2026-12-25T09:38:48.164333792Z",
         "scope": "account",
         "source_url": "https://tokenhub-intl.tencentcloudmaas.com/v1/models"
       },
       "interfaces": [],
-      "name": "Hy3D Polygen flash Image 3.0",
+      "name": "Hy3D Polygen Image 3.0 flash",
       "provider_model_id": "hy-3d-polygen-flash-image-3.0",
       "status": "active",
       "sync": {
@@ -583,12 +583,12 @@
     },
     {
       "availability": {
-        "checked_at": "2026-12-10T10:16:46.833735425Z",
+        "checked_at": "2026-12-25T09:38:48.164333792Z",
         "scope": "account",
         "source_url": "https://tokenhub-intl.tencentcloudmaas.com/v1/models"
       },
       "interfaces": [],
-      "name": "Hy3D Polygen flash Mesh 3.0",
+      "name": "Hy3D Polygen Mesh 3.0 flash",
       "provider_model_id": "hy-3d-polygen-flash-mesh-3.0",
       "status": "active",
       "sync": {
@@ -1015,12 +1015,12 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-17T04:24:38.686000844Z",
+        "checked_at": "2026-12-25T09:38:48.164333792Z",
         "scope": "account",
         "source_url": "https://tokenhub-intl.tencentcloudmaas.com/v1/models"
       },
       "interfaces": [],
-      "name": "Hy4 flash",
+      "name": "Hy4.1 flash",
       "provider_model_id": "hy4-flash",
       "status": "active",
       "sync": {
@@ -2717,6 +2717,24 @@
     },
     {
       "availability": {
+        "checked_at": "2026-12-25T09:38:48.164333792Z",
+        "scope": "account",
+        "source_url": "https://tokenhub-intl.tencentcloudmaas.com/v1/models"
+      },
+      "interfaces": [],
+      "name": "WAND-Vega-Image-2.0-Flash",
+      "provider_model_id": "wand-vega-image-2.0-flash",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/name": "catalog",
+          "/status": "catalog"
+        },
+        "owner": "catalog"
+      }
+    },
+    {
+      "availability": {
         "checked_at": "2026-11-14T05:57:26.456132256Z",
         "scope": "account",
         "source_url": "https://tokenhub-intl.tencentcloudmaas.com/v1/models"
@@ -2904,6 +2922,24 @@
       "interfaces": [],
       "name": "WAND-Vega-Video-1.5-Lite",
       "provider_model_id": "wand-vega-video-1.5-lite",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/name": "catalog",
+          "/status": "catalog"
+        },
+        "owner": "catalog"
+      }
+    },
+    {
+      "availability": {
+        "checked_at": "2026-12-25T09:38:48.164333792Z",
+        "scope": "account",
+        "source_url": "https://tokenhub-intl.tencentcloudmaas.com/v1/models"
+      },
+      "interfaces": [],
+      "name": "WAND-Vega-Video-1.8-Flash",
+      "provider_model_id": "wand-vega-video-1.8-flash",
       "status": "active",
       "sync": {
         "field_owners": {

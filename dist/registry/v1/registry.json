@@ -1,5 +1,5 @@
 {
-  "as_of": "2026-12-23T09:09:42.955Z",
+  "as_of": "2026-12-25T09:38:56.605965145Z",
   "version": 1,
   "spec_revision": "1.0.0-beta.7",
   "data": {
@@ -3364,7 +3364,7 @@
           },
           {
             "canonical_id": "deepseek/deepseek-v4.1-flash",
-            "description": "DeepSeek V4.1 Flash model for reasoning and agentic coding",
+            "description": "December 14 update of DeepSeek V4.1 Flash with improved long-horizon agentic tasks, computer use, and project building",
             "interfaces": [
               {
                 "operation": "generation",
@@ -7561,6 +7561,18 @@
           },
           {
             "availability": {
+              "checked_at": "2026-12-25T09:38:30.560279208Z",
+              "scope": "public",
+              "source_url": "https://api.atlascloud.ai/api/v1/models?type=Text"
+            },
+            "description": "Frontier intelligence model for elite reasoning, autonomous software engineering, and complex agentic workflows.",
+            "interfaces": [],
+            "name": "GPT 6.3 Astra",
+            "provider_model_id": "openai/gpt-6.3-astra",
+            "status": "active"
+          },
+          {
+            "availability": {
               "checked_at": "2026-11-14T05:57:07.164708996Z",
               "scope": "public",
               "source_url": "https://api.atlascloud.ai/v1/models"
@@ -8845,6 +8857,18 @@
             "interfaces": [],
             "name": "Claude Fable 5 (EU)",
             "provider_model_id": "eu.anthropic.claude-fable-5",
+            "status": "staging"
+          },
+          {
+            "availability": {
+              "checked_at": "2026-12-25T09:38:31.861580980Z",
+              "scope": "public",
+              "source_url": "https://models.dev/api.json?type=all"
+            },
+            "description": "Claude model for demanding reasoning and long-horizon agentic work",
+            "interfaces": [],
+            "name": "Claude Fable 5.2 (EU)",
+            "provider_model_id": "eu.anthropic.claude-fable-5-2",
             "status": "staging"
           },
           {
@@ -13269,6 +13293,16 @@
           },
           {
             "availability": {
+              "checked_at": "2026-12-25T09:38:33.389884831Z",
+              "scope": "public",
+              "source_url": "https://llm.chutes.ai/v1/models"
+            },
+            "interfaces": [],
+            "provider_model_id": "Qwen/Qwen3.8-Flash",
+            "status": "active"
+          },
+          {
+            "availability": {
               "checked_at": "2026-11-14T05:57:10.951390928Z",
               "scope": "public",
               "source_url": "https://llm.chutes.ai/v1/models"
@@ -13377,6 +13411,16 @@
           },
           {
             "availability": {
+              "checked_at": "2026-12-25T09:38:33.389884831Z",
+              "scope": "public",
+              "source_url": "https://llm.chutes.ai/v1/models"
+            },
+            "interfaces": [],
+            "provider_model_id": "deepseek-ai/DeepSeek-V4-Flash-0731",
+            "status": "active"
+          },
+          {
+            "availability": {
               "checked_at": "2026-11-14T05:57:10.951390928Z",
               "scope": "public",
               "source_url": "https://llm.chutes.ai/v1/models"
@@ -13387,12 +13431,32 @@
           },
           {
             "availability": {
+              "checked_at": "2026-12-25T09:38:33.389884831Z",
+              "scope": "public",
+              "source_url": "https://llm.chutes.ai/v1/models"
+            },
+            "interfaces": [],
+            "provider_model_id": "deepseek-ai/DeepSeek-V4-Pro",
+            "status": "active"
+          },
+          {
+            "availability": {
               "checked_at": "2026-11-14T05:57:10.951390928Z",
               "scope": "public",
               "source_url": "https://llm.chutes.ai/v1/models"
             },
             "interfaces": [],
             "provider_model_id": "deepseek-ai/DeepSeek-V4-Pro-0813",
+            "status": "active"
+          },
+          {
+            "availability": {
+              "checked_at": "2026-12-25T09:38:33.389884831Z",
+              "scope": "public",
+              "source_url": "https://llm.chutes.ai/v1/models"
+            },
+            "interfaces": [],
+            "provider_model_id": "deepseek-ai/DeepSeek-V4.1-Flash",
             "status": "active"
           },
           {
@@ -13413,6 +13477,16 @@
             },
             "interfaces": [],
             "provider_model_id": "deepseek-ai/DeepSeek-V4.1-Flash-1017-TEE",
+            "status": "active"
+          },
+          {
+            "availability": {
+              "checked_at": "2026-12-25T09:38:33.389884831Z",
+              "scope": "public",
+              "source_url": "https://llm.chutes.ai/v1/models"
+            },
+            "interfaces": [],
+            "provider_model_id": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
             "status": "active"
           },
           {
@@ -13553,6 +13627,26 @@
             },
             "interfaces": [],
             "provider_model_id": "zai-org/GLM-5.3",
+            "status": "active"
+          },
+          {
+            "availability": {
+              "checked_at": "2026-12-25T09:38:33.389884831Z",
+              "scope": "public",
+              "source_url": "https://llm.chutes.ai/v1/models"
+            },
+            "interfaces": [],
+            "provider_model_id": "zai-org/GLM-5.3-Prime",
+            "status": "active"
+          },
+          {
+            "availability": {
+              "checked_at": "2026-12-25T09:38:33.389884831Z",
+              "scope": "public",
+              "source_url": "https://llm.chutes.ai/v1/models"
+            },
+            "interfaces": [],
+            "provider_model_id": "zai-org/GLM-5.4",
             "status": "active"
           }
         ],
@@ -21785,13 +21879,13 @@
           },
           {
             "availability": {
-              "checked_at": "2026-12-01T10:34:14.892517277Z",
+              "checked_at": "2026-12-25T09:38:40.792828868Z",
               "scope": "public",
               "source_url": "https://opencode.ai/zen/go/v1/models"
             },
             "description": "Tencent's lower-cost Hy4 tier for everyday agent and productivity tasks, with image understanding and a 1M-token context window.",
             "interfaces": [],
-            "name": "Hy4 flash",
+            "name": "Hy4.1 flash",
             "provider_model_id": "hy4-flash",
             "status": "active"
           },
@@ -22215,6 +22309,18 @@
           },
           {
             "availability": {
+              "checked_at": "2026-12-25T09:38:40.792828868Z",
+              "scope": "public",
+              "source_url": "https://opencode.ai/zen/go/v1/models"
+            },
+            "description": "Subquadratic's long-context reasoning model that reads up to 4M tokens in one request, with tool calling, structured outputs, and image and PDF input",
+            "interfaces": [],
+            "name": "SubQ Savant 1.4",
+            "provider_model_id": "subq-savant-1.4",
+            "status": "active"
+          },
+          {
+            "availability": {
               "checked_at": "2026-12-06T03:07:19.162635166Z",
               "scope": "public",
               "source_url": "https://opencode.ai/zen/go/v1/models"
@@ -22223,6 +22329,18 @@
             "interfaces": [],
             "name": "SubQ Savant 1.4 Free",
             "provider_model_id": "subq-savant-1.4-free",
+            "status": "active"
+          },
+          {
+            "availability": {
+              "checked_at": "2026-12-25T09:38:40.792828868Z",
+              "scope": "public",
+              "source_url": "https://opencode.ai/zen/go/v1/models"
+            },
+            "description": "Subquadratic's long-context reasoning model that reads up to 4M tokens in one request, with tool calling, structured outputs, and image and PDF input",
+            "interfaces": [],
+            "name": "SubQ Savant 1.5",
+            "provider_model_id": "subq-savant-1.5",
             "status": "active"
           },
           {
@@ -23845,13 +23963,13 @@
           },
           {
             "availability": {
-              "checked_at": "2026-11-17T04:24:32.884281298Z",
+              "checked_at": "2026-12-25T09:38:40.926628475Z",
               "scope": "public",
               "source_url": "https://opencode.ai/zen/v1/models"
             },
             "description": "Tencent's lower-cost Hy4 tier for everyday agent and productivity tasks, with image understanding and a 1M-token context window.",
             "interfaces": [],
-            "name": "Hy4 flash Free",
+            "name": "Hy4.1 flash Free",
             "provider_model_id": "hy4-flash-free",
             "status": "active"
           },
@@ -28420,7 +28538,7 @@
           },
           {
             "availability": {
-              "checked_at": "2026-11-14T05:57:19.269024984Z",
+              "checked_at": "2026-12-25T09:38:41.324293243Z",
               "scope": "public",
               "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
             },
@@ -28431,8 +28549,7 @@
                 "capabilities": [
                   "tools",
                   "reasoning",
-                  "structured_outputs",
-                  "logprobs"
+                  "structured_outputs"
                 ],
                 "input_modalities": [
                   "text"
@@ -44102,6 +44219,39 @@
           },
           {
             "availability": {
+              "checked_at": "2026-12-25T09:38:41.324293243Z",
+              "scope": "public",
+              "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
+            },
+            "canonical_id": "scaledown/toolcall-fast",
+            "description": "Toolcall-Fast is the same Constrained Decoding Model (CDM) as ScaleDown Toolcall, with input capped at 100k tokens so it responds with lower latency. It is constrained to the tools you...",
+            "interfaces": [
+              {
+                "capabilities": [
+                  "tools"
+                ],
+                "input_modalities": [
+                  "text"
+                ],
+                "limits": {
+                  "context_window": 100000
+                },
+                "operation": "generation",
+                "output_modalities": [
+                  "text"
+                ],
+                "protocol": "chat_completions"
+              }
+            ],
+            "model_types": [
+              "language"
+            ],
+            "name": "ScaleDown: Toolcall Fast",
+            "provider_model_id": "scaledown/toolcall-fast",
+            "status": "active"
+          },
+          {
+            "availability": {
               "checked_at": "2026-12-02T11:35:22.174441042Z",
               "scope": "public",
               "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
@@ -44902,6 +45052,42 @@
           },
           {
             "availability": {
+              "checked_at": "2026-12-25T09:38:41.324293243Z",
+              "scope": "public",
+              "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
+            },
+            "canonical_id": "tencent/hy4.1-flash",
+            "description": "Hy4.1 flash is an open-weight multimodal reasoning model from Tencent, with 12B active parameters, roughly a quarter of the flagship [Hy4](https://openrouter.ai/tencent/hy4). It accepts text and image input, has a 1M-token...",
+            "interfaces": [
+              {
+                "capabilities": [
+                  "tools",
+                  "reasoning",
+                  "structured_outputs"
+                ],
+                "input_modalities": [
+                  "text",
+                  "image"
+                ],
+                "limits": {
+                  "context_window": 1048576
+                },
+                "operation": "generation",
+                "output_modalities": [
+                  "text"
+                ],
+                "protocol": "chat_completions"
+              }
+            ],
+            "model_types": [
+              "language"
+            ],
+            "name": "Tencent: Hy4.1 flash",
+            "provider_model_id": "tencent/hy4.1-flash",
+            "status": "active"
+          },
+          {
+            "availability": {
               "checked_at": "2026-11-14T05:57:19.269024984Z",
               "scope": "public",
               "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
@@ -45254,7 +45440,6 @@
               "scope": "public",
               "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
             },
-            "canonical_id": "thinkingmachines/inkling-small",
             "description": "Inkling Small is an open-weight multimodal mixture-of-experts model from Thinking Machines Lab, with 12B active parameters out of 276B total. It is positioned as the smaller, more efficient member of...",
             "interfaces": [
               {
@@ -49523,11 +49708,11 @@
           },
           {
             "availability": {
-              "checked_at": "2026-11-14T05:57:20.310111018Z",
+              "checked_at": "2026-12-25T09:38:42.371311658Z",
               "scope": "public",
               "source_url": "https://inference.phala.com/v1/models"
             },
-            "description": "Gemma 4 31B Instruct is Google DeepMind's 30.7B dense model. Features a 256K token context window, configurable thinking/reasoning mode, native function calling, and strong multilingual performance. Served as a text-only TEE deployment via NEAR AI.",
+            "description": "Gemma 4 31B Instruct is an instruction-tuned, dense multimodal model from Google DeepMind. It accepts text, images and video and generates text. It supports function calling and a context window of up to 256K tokens.",
             "interfaces": [],
             "name": "Google: Gemma 4 31B",
             "provider_model_id": "google/gemma-4-31b-it",
@@ -49535,11 +49720,11 @@
           },
           {
             "availability": {
-              "checked_at": "2026-11-14T05:57:20.310111018Z",
+              "checked_at": "2026-12-25T09:38:42.371311658Z",
               "scope": "public",
               "source_url": "https://inference.phala.com/v1/models"
             },
-            "description": "Kev 4B is an open-weight System One model from Jared Palmer, fine-tuned from Qwen3.5 4B Base. It makes fast, structured decisions for software: given a state and typed questions, it returns calibrated answers instead of text, as a yes/no probability (noul), a pick among options (choice), or a level on a scale (score). Call it through POST /v1/systemone, compatible with the TypeSafe SDK; it does not serve chat. Served on Phala in a TDX-attested enclave with an 8,192-token context.",
+            "description": "Kev 4B is an open-weight System One decision model from Jared Palmer, fine-tuned from Qwen3.5 4B Base. Given a state and typed questions, it returns structured answers as a yes/no probability (noul), a choice among options (choice), or a level on a scale (score). RedPill serves it through POST /v1/systemone with an 8,192-token context window. It supports the TypeSafe SDK with request compression disabled and does not serve chat completions.",
             "interfaces": [],
             "name": "Jared Palmer: Kev 4B",
             "provider_model_id": "jaredpalmer/kev-4b",
@@ -49673,11 +49858,11 @@
           },
           {
             "availability": {
-              "checked_at": "2026-12-16T09:45:44.839520207Z",
+              "checked_at": "2026-12-25T09:38:42.371311658Z",
               "scope": "public",
               "source_url": "https://inference.phala.com/v1/models"
             },
-            "description": "DeepSeek V4.1 Flash 1214, served with SGLang in a TDX enclave with NVIDIA confidential computing. Supports image input, reasoning, tool calling and a 1M-token context. The 1017 Uncensored LoRA is served unmerged on the 1214 base.",
+            "description": "Uncensored variant of DeepSeek V4.1 Flash 1214 that uses a LoRA adapter trained on the 1017 release to reduce refusals. It supports text and image input, reasoning, tool calling and a 1M-token context window.",
             "interfaces": [],
             "name": "Phala: DeepSeek Flash Uncensored Latest",
             "provider_model_id": "phala/deepseek-flash-uncensored-latest",
@@ -49685,11 +49870,11 @@
           },
           {
             "availability": {
-              "checked_at": "2026-11-18T03:32:22.808671098Z",
+              "checked_at": "2026-12-25T09:38:42.371311658Z",
               "scope": "public",
               "source_url": "https://inference.phala.com/v1/models"
             },
-            "description": "Uncensored variant of DeepSeek V4.1 Flash 1017, built as a lightweight LoRA adapter served unmerged on the official FP8 weights. Refuses far less while keeping the base model's capabilities, tool calling, image input and 1M-token context. Served with SGLang in a TDX-attested enclave with NVIDIA confidential computing. Reasoning is on by default and can be turned off or capped per request.",
+            "description": "Uncensored variant of DeepSeek V4.1 Flash 1017, built as a lightweight LoRA adapter served unmerged on the official FP8 weights. Refuses less often while keeping the base model's capabilities, tool calling, image input and 1M-token context. Served with SGLang in a TDX-attested enclave with NVIDIA confidential computing. Reasoning is on by default and can be turned off or capped per request.",
             "interfaces": [],
             "name": "Phala: DeepSeek V4.1 Flash 1017 Uncensored",
             "provider_model_id": "phala/deepseek-v4.1-flash-1017-uncensored",
@@ -49697,11 +49882,11 @@
           },
           {
             "availability": {
-              "checked_at": "2026-12-16T09:45:44.839520207Z",
+              "checked_at": "2026-12-25T09:38:42.371311658Z",
               "scope": "public",
               "source_url": "https://inference.phala.com/v1/models"
             },
-            "description": "DeepSeek V4.1 Flash 1214, served with SGLang in a TDX enclave with NVIDIA confidential computing. Supports image input, reasoning, tool calling and a 1M-token context. The 1017 Uncensored LoRA is served unmerged on the 1214 base.",
+            "description": "Uncensored variant of DeepSeek V4.1 Flash 1214 that uses a LoRA adapter trained on the 1017 release to reduce refusals. It supports text and image input, reasoning, tool calling and a 1M-token context window.",
             "interfaces": [],
             "name": "Phala: DeepSeek V4.1 Flash 1214 Uncensored",
             "provider_model_id": "phala/deepseek-v4.1-flash-1214-uncensored",
@@ -49709,11 +49894,11 @@
           },
           {
             "availability": {
-              "checked_at": "2026-11-14T05:57:20.310111018Z",
+              "checked_at": "2026-12-25T09:38:42.371311658Z",
               "scope": "public",
               "source_url": "https://inference.phala.com/v1/models"
             },
-            "description": "Uncensored \"Heretic\" variant of google/gemma-4-26B-A4B-it created using Heretic v1.2.0 with the Arbitrary-Rank Ablation (ARA) method and row-norm preservation. Refusals drop from 100/100 to 11/100 with KL divergence 0.0499 vs the base model. The base Gemma 4 26B A4B is a Mixture-of-Experts model with 25.2B total / 3.8B active parameters (8 active / 128 total experts), 30-layer transformer with hybrid local sliding (1024) + global attention, supporting a 256K context window. Natively multimodal (text + images, variable aspect ratios). Strong on coding, reasoning, function calling, with native system prompt support across 35+ languages. Served on Phala in TDX-attested H200 enclave with end-to-end ECDSA response signing; vLLM-compatible FP8-Static quantization by cloud19 (router excluded from quantization).",
+            "description": "Uncensored Heretic variant of Google’s Gemma 4 26B A4B Instruct, created using arbitrary-rank ablation with row-norm preservation. In the variant author’s evaluation, it refused 11 of 100 test prompts, compared with 100 of 100 for the original model, with a KL divergence of 0.0499. The underlying mixture-of-experts model has 25.2 billion total parameters and 3.8 billion active parameters. RedPill supports text and image input, optional reasoning, tool calling and a 256K-token context window.",
             "interfaces": [],
             "name": "Phala: Gemma-4 26B-A4B Uncensored (Heretic)",
             "provider_model_id": "phala/gemma-4-26b-a4b-uncensored",
@@ -49721,11 +49906,11 @@
           },
           {
             "availability": {
-              "checked_at": "2026-11-26T04:03:16.440412649Z",
+              "checked_at": "2026-12-25T09:38:42.371311658Z",
               "scope": "public",
               "source_url": "https://inference.phala.com/v1/models"
             },
-            "description": "Uncensored GLM 5.3: a LoRA adapter on NVIDIA's NVFP4 weights that refuses far less while keeping tool calling and the 1M-token context. Runs in a TEE. Text only; reasoning is always on.",
+            "description": "Uncensored GLM 5.3: a LoRA adapter on NVIDIA's NVFP4 weights that refuses less often while keeping tool calling and the 1M-token context. Runs in a TEE. Text only; reasoning is always on.",
             "interfaces": [],
             "name": "Phala: GLM 5.3 Uncensored",
             "provider_model_id": "phala/glm-5.3-uncensored",
@@ -49733,11 +49918,11 @@
           },
           {
             "availability": {
-              "checked_at": "2026-12-16T09:45:44.839520207Z",
+              "checked_at": "2026-12-25T09:38:42.371311658Z",
               "scope": "public",
               "source_url": "https://inference.phala.com/v1/models"
             },
-            "description": "Uncensored GLM 5.3: a LoRA adapter on NVIDIA's NVFP4 weights that refuses far less while keeping tool calling and the 1M-token context. Runs in a TEE. Text only; reasoning is always on.",
+            "description": "Uncensored GLM 5.3: a LoRA adapter on NVIDIA's NVFP4 weights that refuses less often while keeping tool calling and the 1M-token context. Runs in a TEE. Text only; reasoning is always on.",
             "interfaces": [],
             "name": "Phala: GLM Uncensored Latest",
             "provider_model_id": "phala/glm-uncensored-latest",
@@ -49745,11 +49930,11 @@
           },
           {
             "availability": {
-              "checked_at": "2026-12-19T01:07:57.498690720Z",
+              "checked_at": "2026-12-25T09:38:42.371311658Z",
               "scope": "public",
               "source_url": "https://inference.phala.com/v1/models"
             },
-            "description": "Uncensored variant of Kimi K3.1 Pro, built as a lightweight LoRA adapter served unmerged on the official weights. Refuses far less while keeping the base model's capabilities, tool calling, image and video input and 1M-token context. Served with SGLang in a TDX-attested enclave with NVIDIA confidential computing.",
+            "description": "Uncensored variant of Kimi K3.1 Pro, built as a lightweight LoRA adapter served unmerged on the official weights. Refuses less often while keeping the base model's capabilities, tool calling, image and video input and 1M-token context. Served with SGLang in a TDX-attested enclave with NVIDIA confidential computing.",
             "interfaces": [],
             "name": "Phala: Kimi K3.1 Pro Uncensored",
             "provider_model_id": "phala/kimi-k3.1-pro-uncensored",
@@ -49757,11 +49942,11 @@
           },
           {
             "availability": {
-              "checked_at": "2026-11-14T05:57:20.310111018Z",
+              "checked_at": "2026-12-25T09:38:42.371311658Z",
               "scope": "public",
               "source_url": "https://inference.phala.com/v1/models"
             },
-            "description": "Uncensored variant of Qwen3.8 27B, built as a lightweight abliteration adapter on the official FP8 weights. Refuses far less while keeping the base model's capabilities, tool calling, and image and video input. Served with SGLang in a TDX-attested enclave, with a 1M-token context.",
+            "description": "Uncensored variant of Qwen3.8 27B, built as a lightweight abliteration adapter on the official FP8 weights. Refuses less often while keeping the base model's capabilities, tool calling, and image and video input. Served with SGLang in a TDX-attested enclave, with a 1M-token context.",
             "interfaces": [],
             "name": "Phala: Qwen3.8 27B Uncensored",
             "provider_model_id": "phala/qwen3.8-27b-uncensored",
@@ -49769,11 +49954,11 @@
           },
           {
             "availability": {
-              "checked_at": "2026-12-23T02:04:13.338719416Z",
+              "checked_at": "2026-12-25T09:38:42.371311658Z",
               "scope": "public",
               "source_url": "https://inference.phala.com/v1/models"
             },
-            "description": "Uncensored variant of Qwen4 35B A3B, built as a rank-1 refusal-direction adapter on the official weights. Refuses far less in English and Chinese while keeping the base model's capabilities, tool calling, and image input. Served with SGLang in a TDX-attested enclave, with a 1M-token context.",
+            "description": "Uncensored variant of Qwen4 35B A3B, built as a rank-1 refusal-direction adapter on the official weights. Refuses less often in English and Chinese while keeping the base model's capabilities, tool calling, and image input. Served with SGLang in a TDX-attested enclave, with a 1M-token context.",
             "interfaces": [],
             "name": "Phala: Qwen4 35B A3B Uncensored",
             "provider_model_id": "phala/qwen4-35b-a3b-uncensored",
@@ -49781,11 +49966,11 @@
           },
           {
             "availability": {
-              "checked_at": "2026-12-06T03:07:20.580104294Z",
+              "checked_at": "2026-12-25T09:38:42.371311658Z",
               "scope": "public",
               "source_url": "https://inference.phala.com/v1/models"
             },
-            "description": "Qwen2.5 7B is the latest series of Qwen large language models. Qwen2.5 brings the following improvements upon Qwen2:\n\n- Significantly more knowledge and has greatly improved capabilities in coding and mathematics, thanks to our specialized expert models in these domains.\n\n- Significant improvements in instruction following, generating long texts (over 8K tokens), understanding structured data (e.g, tables), and generating structured outputs especially JSON. More resilient to the diversity of system prompts, enhancing role-play implementation and condition-setting for chatbots.\n\n- Long-context Support up to 128K tokens and can generate up to 8K tokens.\n\n- Multilingual support for over 29 languages, including Chinese, English, French, Spanish, Portuguese, German, Italian, Russian, Japanese, Korean, Vietnamese, Thai, Arabic, and more.\n\nUsage of this model is subject to [Tongyi Qianwen LICENSE AGREEMENT](https://huggingface.co/Qwen/Qwen1.5-110B-Chat/blob/main/LICENSE).",
+            "description": "Qwen2.5-7B-Instruct is a multilingual, instruction-tuned text model from Qwen for tasks including coding, mathematics and structured data generation. RedPill serves it with a 32,768-token context window.",
             "interfaces": [],
             "name": "Qwen: Qwen2.5 7B Instruct",
             "provider_model_id": "qwen/qwen-2.5-7b-instruct",
@@ -49793,11 +49978,11 @@
           },
           {
             "availability": {
-              "checked_at": "2026-11-18T03:32:22.808671098Z",
+              "checked_at": "2026-12-25T09:38:42.371311658Z",
               "scope": "public",
               "source_url": "https://inference.phala.com/v1/models"
             },
-            "description": "Qwen3-ASR 0.6B is the smaller, lower-cost open-weight speech recognition model in Alibaba's Qwen3-ASR family, transcribing speech in 30 languages and 22 Chinese dialects with automatic language detection. Served on Phala GPU TEE. It returns plain text for audio up to 10 minutes and does not return timestamps.",
+            "description": "Qwen3-ASR 0.6B is the smaller, lower-cost open-weight speech recognition model in Qwen’s ASR family. It transcribes speech in 30 languages and 22 Chinese dialects with automatic language detection. RedPill accepts up to 10 minutes of audio per request and returns a JSON transcript without timestamps.",
             "interfaces": [],
             "name": "Qwen: Qwen3 ASR 0.6B",
             "provider_model_id": "qwen/qwen3-asr-0.6b",
@@ -49805,11 +49990,11 @@
           },
           {
             "availability": {
-              "checked_at": "2026-11-18T03:32:22.808671098Z",
+              "checked_at": "2026-12-25T09:38:42.371311658Z",
               "scope": "public",
               "source_url": "https://inference.phala.com/v1/models"
             },
-            "description": "Qwen3-ASR 1.7B is the larger open-weight speech recognition model in Alibaba's Qwen3-ASR family, transcribing speech in 30 languages and 22 Chinese dialects with automatic language detection. Served on Phala GPU TEE. It returns plain text for audio up to 10 minutes and does not return timestamps.",
+            "description": "Qwen3-ASR 1.7B is the larger open-weight speech recognition model in Qwen’s ASR family. It transcribes speech in 30 languages and 22 Chinese dialects with automatic language detection. RedPill accepts up to 10 minutes of audio per request and returns a JSON transcript without timestamps.",
             "interfaces": [],
             "name": "Qwen: Qwen3 ASR 1.7B",
             "provider_model_id": "qwen/qwen3-asr-1.7b",
@@ -49817,11 +50002,11 @@
           },
           {
             "availability": {
-              "checked_at": "2026-11-14T05:57:20.310111018Z",
+              "checked_at": "2026-12-25T09:38:42.371311658Z",
               "scope": "public",
               "source_url": "https://inference.phala.com/v1/models"
             },
-            "description": "Qwen3-VL-30B-A3B-Instruct is a multimodal model that unifies strong text generation with visual understanding for images and videos. Its Instruct variant optimizes instruction-following for general multimodal tasks. It excels in perception of real-world/synthetic categories, 2D/3D spatial grounding, and long-form visual comprehension, achieving competitive multimodal benchmark results. For agentic use, it handles multi-image multi-turn instructions, video timeline alignments, GUI automation, and visual coding from sketches to debugged UI. Text performance matches flagship Qwen3 models, suiting document AI, OCR, UI assistance, spatial tasks, and agent research.",
+            "description": "Qwen3-VL-30B-A3B-Instruct is an instruction-tuned vision-language model from Qwen for document understanding, OCR, visual grounding and image-based reasoning. On RedPill it accepts text and images and generates text, with a 16,384-token context window.",
             "interfaces": [],
             "name": "Qwen: Qwen3 VL 30B A3B Instruct",
             "provider_model_id": "qwen/qwen3-vl-30b-a3b-instruct",
@@ -49865,11 +50050,11 @@
           },
           {
             "availability": {
-              "checked_at": "2026-11-14T05:57:20.310111018Z",
+              "checked_at": "2026-12-25T09:38:42.371311658Z",
               "scope": "public",
               "source_url": "https://inference.phala.com/v1/models"
             },
-            "description": "Qwen3.6-35B-A3B is an open-weight model from Alibaba Cloud with 35 billion total parameters and 3 billion active parameters per token. It uses a hybrid sparse mixture-of-experts architecture combining Gated attention. Served as a text-only TEE deployment via NEAR AI.",
+            "description": "Qwen3.6-35B-A3B is an open-weight mixture-of-experts model from Qwen with 35 billion total parameters and 3 billion active parameters per token. It accepts text, images and video and generates text, with a 256K-token context window.",
             "interfaces": [],
             "name": "Qwen: Qwen3.6 35B A3B",
             "provider_model_id": "qwen/qwen3.6-35b-a3b",
@@ -49877,11 +50062,11 @@
           },
           {
             "availability": {
-              "checked_at": "2026-11-14T05:57:20.310111018Z",
+              "checked_at": "2026-12-25T09:38:42.371311658Z",
               "scope": "public",
               "source_url": "https://inference.phala.com/v1/models"
             },
-            "description": "Qwen3.8 27B is an open-weight dense vision-language model from Qwen. It is suited for coding, professional workflows, research, multimodal interaction, and long-running agent tasks, with flexible thinking that can be enabled or disabled. Served on Phala in a TDX-attested enclave.",
+            "description": "Qwen3.8 27B is an open-weight dense vision-language model from Qwen for coding, research and multi-step agent tasks. It accepts text, images and video, supports optional reasoning and offers a context window of up to 1M tokens.",
             "interfaces": [],
             "name": "Qwen: Qwen3.8 27B",
             "provider_model_id": "qwen/qwen3.8-27b",
@@ -49889,11 +50074,11 @@
           },
           {
             "availability": {
-              "checked_at": "2026-12-23T02:04:13.338719416Z",
+              "checked_at": "2026-12-25T09:38:42.371311658Z",
               "scope": "public",
               "source_url": "https://inference.phala.com/v1/models"
             },
-            "description": "Qwen4-35B-A3B is an open-weight mixture-of-experts model from Alibaba Cloud with 35 billion total and 3 billion active parameters per token, with image input and optional reasoning. Served with SGLang in a TDX-attested enclave on NVIDIA Blackwell confidential computing, with a 1M-token context.",
+            "description": "Qwen4-35B-A3B is an open-weight mixture-of-experts model from Qwen with 3 billion active parameters per token. Its architecture combines a 35-billion-parameter backbone with additional n-gram embeddings and multi-token prediction components. It accepts text, images and video and supports optional reasoning, tool calling and a 1M-token context window.",
             "interfaces": [],
             "name": "Qwen: Qwen4 35B A3B",
             "provider_model_id": "qwen/qwen4-35b-a3b",
@@ -49913,11 +50098,11 @@
           },
           {
             "availability": {
-              "checked_at": "2026-11-14T05:57:20.310111018Z",
+              "checked_at": "2026-12-25T09:38:42.371311658Z",
               "scope": "public",
               "source_url": "https://inference.phala.com/v1/models"
             },
-            "description": "GLM-5.1 delivers a major leap in coding capability, with particularly significant gains in handling long-horizon tasks. Unlike previous models built around minute-level interactions, GLM-5.1 can work independently and continuously on...",
+            "description": "GLM-5.1 is a text model from Z.ai designed for coding and agentic software engineering. It supports multi-step tasks such as generating repositories, working with existing code and using terminal tools, with a 202,752-token context window on RedPill.",
             "interfaces": [],
             "name": "Z.ai: GLM 5.1",
             "provider_model_id": "z-ai/glm-5.1",
@@ -49925,7 +50110,7 @@
           },
           {
             "canonical_id": "z-ai/glm-5.2",
-            "description": "GLM-5.2 is Z.ai's flagship model for the era of long-horizon tasks. With a truly usable 1M-token context window, it can handle project-level engineering context and execute long-running tasks more reliably. Served as a text-only TEE deployment via Phala.",
+            "description": "GLM-5.2 is a text model from Z.ai designed for software engineering and long-running agent tasks. Its 1M-token context window accommodates large codebases, documents and extended conversations.",
             "interfaces": [
               {
                 "capabilities": [
@@ -49953,11 +50138,11 @@
           },
           {
             "availability": {
-              "checked_at": "2026-11-14T05:57:20.310111018Z",
+              "checked_at": "2026-12-25T09:38:42.371311658Z",
               "scope": "public",
               "source_url": "https://inference.phala.com/v1/models"
             },
-            "description": "GLM-5.3 is a large-scale reasoning model from Z.ai, built for complex software engineering and long-horizon agent tasks. It supports text input and output with a 1M-token context window. Served as a text-only TEE deployment via Phala.",
+            "description": "GLM-5.3 is a text model from Z.ai built for complex coding and long-running agent tasks. It builds on GLM-5.2 with additional post-training and supports a 1M-token context window.",
             "interfaces": [],
             "name": "Z.ai: GLM 5.3",
             "provider_model_id": "z-ai/glm-5.3",
@@ -49965,11 +50150,11 @@
           },
           {
             "availability": {
-              "checked_at": "2026-11-14T05:57:20.310111018Z",
+              "checked_at": "2026-12-25T09:38:42.371311658Z",
               "scope": "public",
               "source_url": "https://inference.phala.com/v1/models"
             },
-            "description": "GLM-5.3-Flash is Z.ai's natively multimodal 320B MoE model with 18B active parameters, designed for efficient coding, long-horizon agent tasks, visual understanding, and long-context inference. Served as a TEE deployment via Phala.",
+            "description": "GLM-5.3-Flash is a multimodal mixture-of-experts model from Z.ai with 320 billion total parameters and 18 billion active parameters per token. It supports coding, visual understanding and multi-step agent tasks, with text, image and video input and a 1M-token context window.",
             "interfaces": [],
             "name": "Z.ai: GLM 5.3 Flash",
             "provider_model_id": "z-ai/glm-5.3-flash",
@@ -49977,11 +50162,11 @@
           },
           {
             "availability": {
-              "checked_at": "2026-12-16T09:45:44.839520207Z",
+              "checked_at": "2026-12-25T09:38:42.371311658Z",
               "scope": "public",
               "source_url": "https://inference.phala.com/v1/models"
             },
-            "description": "GLM-5.3-Flash is Z.ai's natively multimodal 320B MoE model with 18B active parameters, designed for efficient coding, long-horizon agent tasks, visual understanding, and long-context inference. Served as a TEE deployment via Phala.",
+            "description": "GLM-5.3-Flash is a multimodal mixture-of-experts model from Z.ai with 320 billion total parameters and 18 billion active parameters per token. It supports coding, visual understanding and multi-step agent tasks, with text, image and video input and a 1M-token context window.",
             "interfaces": [],
             "name": "Z.ai: GLM Flash Latest",
             "provider_model_id": "z-ai/glm-flash-latest",
@@ -50092,6 +50277,18 @@
             "interfaces": [],
             "name": "Baidu Qianfan: DeepSeek-V4.1-Flash-1017",
             "provider_model_id": "deepseek-v4.1-flash-1017-intl",
+            "status": "active"
+          },
+          {
+            "availability": {
+              "checked_at": "2026-12-25T09:38:43.842721438Z",
+              "scope": "public",
+              "source_url": "https://api.baiduqianfan.ai/v1/models"
+            },
+            "description": "DeepSeek-V4.1-Flash-1214 supports text and image inputs, optional reasoning, and parallel tool calls. It has a 1M-token context window and supports up to 384K output tokens, including reasoning.",
+            "interfaces": [],
+            "name": "DeepSeek-V4.1-Flash-1214",
+            "provider_model_id": "deepseek-v4.1-flash-1214",
             "status": "active"
           },
           {
@@ -50650,11 +50847,11 @@
           },
           {
             "availability": {
-              "checked_at": "2026-11-14T05:57:21.357104013Z",
+              "checked_at": "2026-12-25T09:38:44.301862513Z",
               "scope": "public",
               "source_url": "https://api.redpill.ai/v1/models"
             },
-            "description": "Gemma 4 31B Instruct is Google DeepMind's 30.7B dense model. Features a 256K token context window, configurable thinking/reasoning mode, native function calling, and strong multilingual performance. Served as a text-only TEE deployment via NEAR AI.",
+            "description": "Gemma 4 31B Instruct is an instruction-tuned, dense multimodal model from Google DeepMind. It accepts text, images and video and generates text. It supports function calling and a context window of up to 256K tokens.",
             "interfaces": [],
             "name": "Google: Gemma 4 31B",
             "provider_model_id": "google/gemma-4-31b-it",
@@ -50662,11 +50859,11 @@
           },
           {
             "availability": {
-              "checked_at": "2026-11-14T05:57:21.357104013Z",
+              "checked_at": "2026-12-25T09:38:44.301862513Z",
               "scope": "public",
               "source_url": "https://api.redpill.ai/v1/models"
             },
-            "description": "Kev 4B is an open-weight System One model from Jared Palmer, fine-tuned from Qwen3.5 4B Base. It makes fast, structured decisions for software: given a state and typed questions, it returns calibrated answers instead of text, as a yes/no probability (noul), a pick among options (choice), or a level on a scale (score). Call it through POST /v1/systemone, compatible with the TypeSafe SDK; it does not serve chat. Served on Phala in a TDX-attested enclave with an 8,192-token context.",
+            "description": "Kev 4B is an open-weight System One decision model from Jared Palmer, fine-tuned from Qwen3.5 4B Base. Given a state and typed questions, it returns structured answers as a yes/no probability (noul), a choice among options (choice), or a level on a scale (score). RedPill serves it through POST /v1/systemone with an 8,192-token context window. It supports the TypeSafe SDK with request compression disabled and does not serve chat completions.",
             "interfaces": [],
             "name": "Jared Palmer: Kev 4B",
             "provider_model_id": "jaredpalmer/kev-4b",
@@ -51064,11 +51261,11 @@
           },
           {
             "availability": {
-              "checked_at": "2026-12-16T09:45:45.635460114Z",
+              "checked_at": "2026-12-25T09:38:44.301862513Z",
               "scope": "public",
               "source_url": "https://api.redpill.ai/v1/models"
             },
-            "description": "DeepSeek V4.1 Flash 1214, served with SGLang in a TDX enclave with NVIDIA confidential computing. Supports image input, reasoning, tool calling and a 1M-token context. The 1017 Uncensored LoRA is served unmerged on the 1214 base.",
+            "description": "Uncensored variant of DeepSeek V4.1 Flash 1214 that uses a LoRA adapter trained on the 1017 release to reduce refusals. It supports text and image input, reasoning, tool calling and a 1M-token context window.",
             "interfaces": [],
             "name": "Phala: DeepSeek Flash Uncensored Latest",
             "provider_model_id": "phala/deepseek-flash-uncensored-latest",
@@ -51076,11 +51273,11 @@
           },
           {
             "availability": {
-              "checked_at": "2026-11-18T03:32:24.635255358Z",
+              "checked_at": "2026-12-25T09:38:44.301862513Z",
               "scope": "public",
               "source_url": "https://api.redpill.ai/v1/models"
             },
-            "description": "Uncensored variant of DeepSeek V4.1 Flash 1017, built as a lightweight LoRA adapter served unmerged on the official FP8 weights. Refuses far less while keeping the base model's capabilities, tool calling, image input and 1M-token context. Served with SGLang in a TDX-attested enclave with NVIDIA confidential computing. Reasoning is on by default and can be turned off or capped per request.",
+            "description": "Uncensored variant of DeepSeek V4.1 Flash 1017, built as a lightweight LoRA adapter served unmerged on the official FP8 weights. Refuses less often while keeping the base model's capabilities, tool calling, image input and 1M-token context. Served with SGLang in a TDX-attested enclave with NVIDIA confidential computing. Reasoning is on by default and can be turned off or capped per request.",
             "interfaces": [],
             "name": "Phala: DeepSeek V4.1 Flash 1017 Uncensored",
             "provider_model_id": "phala/deepseek-v4.1-flash-1017-uncensored",
@@ -51088,11 +51285,11 @@
           },
           {
             "availability": {
-              "checked_at": "2026-12-16T09:45:45.635460114Z",
+              "checked_at": "2026-12-25T09:38:44.301862513Z",
               "scope": "public",
               "source_url": "https://api.redpill.ai/v1/models"
             },
-            "description": "DeepSeek V4.1 Flash 1214, served with SGLang in a TDX enclave with NVIDIA confidential computing. Supports image input, reasoning, tool calling and a 1M-token context. The 1017 Uncensored LoRA is served unmerged on the 1214 base.",
+            "description": "Uncensored variant of DeepSeek V4.1 Flash 1214 that uses a LoRA adapter trained on the 1017 release to reduce refusals. It supports text and image input, reasoning, tool calling and a 1M-token context window.",
             "interfaces": [],
             "name": "Phala: DeepSeek V4.1 Flash 1214 Uncensored",
             "provider_model_id": "phala/deepseek-v4.1-flash-1214-uncensored",
@@ -51100,11 +51297,11 @@
           },
           {
             "availability": {
-              "checked_at": "2026-11-14T05:57:21.357104013Z",
+              "checked_at": "2026-12-25T09:38:44.301862513Z",
               "scope": "public",
               "source_url": "https://api.redpill.ai/v1/models"
             },
-            "description": "Uncensored \"Heretic\" variant of google/gemma-4-26B-A4B-it created using Heretic v1.2.0 with the Arbitrary-Rank Ablation (ARA) method and row-norm preservation. Refusals drop from 100/100 to 11/100 with KL divergence 0.0499 vs the base model. The base Gemma 4 26B A4B is a Mixture-of-Experts model with 25.2B total / 3.8B active parameters (8 active / 128 total experts), 30-layer transformer with hybrid local sliding (1024) + global attention, supporting a 256K context window. Natively multimodal (text + images, variable aspect ratios). Strong on coding, reasoning, function calling, with native system prompt support across 35+ languages. Served on Phala in TDX-attested H200 enclave with end-to-end ECDSA response signing; vLLM-compatible FP8-Static quantization by cloud19 (router excluded from quantization).",
+            "description": "Uncensored Heretic variant of Google’s Gemma 4 26B A4B Instruct, created using arbitrary-rank ablation with row-norm preservation. In the variant author’s evaluation, it refused 11 of 100 test prompts, compared with 100 of 100 for the original model, with a KL divergence of 0.0499. The underlying mixture-of-experts model has 25.2 billion total parameters and 3.8 billion active parameters. RedPill supports text and image input, optional reasoning, tool calling and a 256K-token context window.",
             "interfaces": [],
             "name": "Phala: Gemma-4 26B-A4B Uncensored (Heretic)",
             "provider_model_id": "phala/gemma-4-26b-a4b-uncensored",
@@ -51112,11 +51309,11 @@
           },
           {
             "availability": {
-              "checked_at": "2026-11-26T04:03:17.228545929Z",
+              "checked_at": "2026-12-25T09:38:44.301862513Z",
               "scope": "public",
               "source_url": "https://api.redpill.ai/v1/models"
             },
-            "description": "Uncensored GLM 5.3: a LoRA adapter on NVIDIA's NVFP4 weights that refuses far less while keeping tool calling and the 1M-token context. Runs in a TEE. Text only; reasoning is always on.",
+            "description": "Uncensored GLM 5.3: a LoRA adapter on NVIDIA's NVFP4 weights that refuses less often while keeping tool calling and the 1M-token context. Runs in a TEE. Text only; reasoning is always on.",
             "interfaces": [],
             "name": "Phala: GLM 5.3 Uncensored",
             "provider_model_id": "phala/glm-5.3-uncensored",
@@ -51124,11 +51321,11 @@
           },
           {
             "availability": {
-              "checked_at": "2026-12-16T09:45:45.635460114Z",
+              "checked_at": "2026-12-25T09:38:44.301862513Z",
               "scope": "public",
               "source_url": "https://api.redpill.ai/v1/models"
             },
-            "description": "Uncensored GLM 5.3: a LoRA adapter on NVIDIA's NVFP4 weights that refuses far less while keeping tool calling and the 1M-token context. Runs in a TEE. Text only; reasoning is always on.",
+            "description": "Uncensored GLM 5.3: a LoRA adapter on NVIDIA's NVFP4 weights that refuses less often while keeping tool calling and the 1M-token context. Runs in a TEE. Text only; reasoning is always on.",
             "interfaces": [],
             "name": "Phala: GLM Uncensored Latest",
             "provider_model_id": "phala/glm-uncensored-latest",
@@ -51136,11 +51333,11 @@
           },
           {
             "availability": {
-              "checked_at": "2026-12-19T01:07:59.049062838Z",
+              "checked_at": "2026-12-25T09:38:44.301862513Z",
               "scope": "public",
               "source_url": "https://api.redpill.ai/v1/models"
             },
-            "description": "Uncensored variant of Kimi K3.1 Pro, built as a lightweight LoRA adapter served unmerged on the official weights. Refuses far less while keeping the base model's capabilities, tool calling, image and video input and 1M-token context. Served with SGLang in a TDX-attested enclave with NVIDIA confidential computing.",
+            "description": "Uncensored variant of Kimi K3.1 Pro, built as a lightweight LoRA adapter served unmerged on the official weights. Refuses less often while keeping the base model's capabilities, tool calling, image and video input and 1M-token context. Served with SGLang in a TDX-attested enclave with NVIDIA confidential computing.",
             "interfaces": [],
             "name": "Phala: Kimi K3.1 Pro Uncensored",
             "provider_model_id": "phala/kimi-k3.1-pro-uncensored",
@@ -51148,11 +51345,11 @@
           },
           {
             "availability": {
-              "checked_at": "2026-11-14T05:57:21.357104013Z",
+              "checked_at": "2026-12-25T09:38:44.301862513Z",
               "scope": "public",
               "source_url": "https://api.redpill.ai/v1/models"
             },
-            "description": "Uncensored variant of Qwen3.8 27B, built as a lightweight abliteration adapter on the official FP8 weights. Refuses far less while keeping the base model's capabilities, tool calling, and image and video input. Served with SGLang in a TDX-attested enclave, with a 1M-token context.",
+            "description": "Uncensored variant of Qwen3.8 27B, built as a lightweight abliteration adapter on the official FP8 weights. Refuses less often while keeping the base model's capabilities, tool calling, and image and video input. Served with SGLang in a TDX-attested enclave, with a 1M-token context.",
             "interfaces": [],
             "name": "Phala: Qwen3.8 27B Uncensored",
             "provider_model_id": "phala/qwen3.8-27b-uncensored",
@@ -51160,11 +51357,11 @@
           },
           {
             "availability": {
-              "checked_at": "2026-12-23T02:04:14.667292885Z",
+              "checked_at": "2026-12-25T09:38:44.301862513Z",
               "scope": "public",
               "source_url": "https://api.redpill.ai/v1/models"
             },
-            "description": "Uncensored variant of Qwen4 35B A3B, built as a rank-1 refusal-direction adapter on the official weights. Refuses far less in English and Chinese while keeping the base model's capabilities, tool calling, and image input. Served with SGLang in a TDX-attested enclave, with a 1M-token context.",
+            "description": "Uncensored variant of Qwen4 35B A3B, built as a rank-1 refusal-direction adapter on the official weights. Refuses less often in English and Chinese while keeping the base model's capabilities, tool calling, and image input. Served with SGLang in a TDX-attested enclave, with a 1M-token context.",
             "interfaces": [],
             "name": "Phala: Qwen4 35B A3B Uncensored",
             "provider_model_id": "phala/qwen4-35b-a3b-uncensored",
@@ -51172,11 +51369,11 @@
           },
           {
             "availability": {
-              "checked_at": "2026-12-06T03:07:21.743892063Z",
+              "checked_at": "2026-12-25T09:38:44.301862513Z",
               "scope": "public",
               "source_url": "https://api.redpill.ai/v1/models"
             },
-            "description": "Qwen2.5 7B is the latest series of Qwen large language models. Qwen2.5 brings the following improvements upon Qwen2:\n\n- Significantly more knowledge and has greatly improved capabilities in coding and mathematics, thanks to our specialized expert models in these domains.\n\n- Significant improvements in instruction following, generating long texts (over 8K tokens), understanding structured data (e.g, tables), and generating structured outputs especially JSON. More resilient to the diversity of system prompts, enhancing role-play implementation and condition-setting for chatbots.\n\n- Long-context Support up to 128K tokens and can generate up to 8K tokens.\n\n- Multilingual support for over 29 languages, including Chinese, English, French, Spanish, Portuguese, German, Italian, Russian, Japanese, Korean, Vietnamese, Thai, Arabic, and more.\n\nUsage of this model is subject to [Tongyi Qianwen LICENSE AGREEMENT](https://huggingface.co/Qwen/Qwen1.5-110B-Chat/blob/main/LICENSE).",
+            "description": "Qwen2.5-7B-Instruct is a multilingual, instruction-tuned text model from Qwen for tasks including coding, mathematics and structured data generation. RedPill serves it with a 32,768-token context window.",
             "interfaces": [],
             "name": "Qwen: Qwen2.5 7B Instruct",
             "provider_model_id": "qwen/qwen-2.5-7b-instruct",
@@ -51184,11 +51381,11 @@
           },
           {
             "availability": {
-              "checked_at": "2026-11-18T03:32:24.635255358Z",
+              "checked_at": "2026-12-25T09:38:44.301862513Z",
               "scope": "public",
               "source_url": "https://api.redpill.ai/v1/models"
             },
-            "description": "Qwen3-ASR 0.6B is the smaller, lower-cost open-weight speech recognition model in Alibaba's Qwen3-ASR family, transcribing speech in 30 languages and 22 Chinese dialects with automatic language detection. Served on Phala GPU TEE. It returns plain text for audio up to 10 minutes and does not return timestamps.",
+            "description": "Qwen3-ASR 0.6B is the smaller, lower-cost open-weight speech recognition model in Qwen’s ASR family. It transcribes speech in 30 languages and 22 Chinese dialects with automatic language detection. RedPill accepts up to 10 minutes of audio per request and returns a JSON transcript without timestamps.",
             "interfaces": [],
             "name": "Qwen: Qwen3 ASR 0.6B",
             "provider_model_id": "qwen/qwen3-asr-0.6b",
@@ -51196,11 +51393,11 @@
           },
           {
             "availability": {
-              "checked_at": "2026-11-18T03:32:24.635255358Z",
+              "checked_at": "2026-12-25T09:38:44.301862513Z",
               "scope": "public",
               "source_url": "https://api.redpill.ai/v1/models"
             },
-            "description": "Qwen3-ASR 1.7B is the larger open-weight speech recognition model in Alibaba's Qwen3-ASR family, transcribing speech in 30 languages and 22 Chinese dialects with automatic language detection. Served on Phala GPU TEE. It returns plain text for audio up to 10 minutes and does not return timestamps.",
+            "description": "Qwen3-ASR 1.7B is the larger open-weight speech recognition model in Qwen’s ASR family. It transcribes speech in 30 languages and 22 Chinese dialects with automatic language detection. RedPill accepts up to 10 minutes of audio per request and returns a JSON transcript without timestamps.",
             "interfaces": [],
             "name": "Qwen: Qwen3 ASR 1.7B",
             "provider_model_id": "qwen/qwen3-asr-1.7b",
@@ -51208,11 +51405,11 @@
           },
           {
             "availability": {
-              "checked_at": "2026-11-14T05:57:21.357104013Z",
+              "checked_at": "2026-12-25T09:38:44.301862513Z",
               "scope": "public",
               "source_url": "https://api.redpill.ai/v1/models"
             },
-            "description": "Qwen3-VL-30B-A3B-Instruct is a multimodal model that unifies strong text generation with visual understanding for images and videos. Its Instruct variant optimizes instruction-following for general multimodal tasks. It excels in perception of real-world/synthetic categories, 2D/3D spatial grounding, and long-form visual comprehension, achieving competitive multimodal benchmark results. For agentic use, it handles multi-image multi-turn instructions, video timeline alignments, GUI automation, and visual coding from sketches to debugged UI. Text performance matches flagship Qwen3 models, suiting document AI, OCR, UI assistance, spatial tasks, and agent research.",
+            "description": "Qwen3-VL-30B-A3B-Instruct is an instruction-tuned vision-language model from Qwen for document understanding, OCR, visual grounding and image-based reasoning. On RedPill it accepts text and images and generates text, with a 16,384-token context window.",
             "interfaces": [],
             "name": "Qwen: Qwen3 VL 30B A3B Instruct",
             "provider_model_id": "qwen/qwen3-vl-30b-a3b-instruct",
@@ -51256,11 +51453,11 @@
           },
           {
             "availability": {
-              "checked_at": "2026-11-14T05:57:21.357104013Z",
+              "checked_at": "2026-12-25T09:38:44.301862513Z",
               "scope": "public",
               "source_url": "https://api.redpill.ai/v1/models"
             },
-            "description": "Qwen3.6-35B-A3B is an open-weight model from Alibaba Cloud with 35 billion total parameters and 3 billion active parameters per token. It uses a hybrid sparse mixture-of-experts architecture combining Gated attention. Served as a text-only TEE deployment via NEAR AI.",
+            "description": "Qwen3.6-35B-A3B is an open-weight mixture-of-experts model from Qwen with 35 billion total parameters and 3 billion active parameters per token. It accepts text, images and video and generates text, with a 256K-token context window.",
             "interfaces": [],
             "name": "Qwen: Qwen3.6 35B A3B",
             "provider_model_id": "qwen/qwen3.6-35b-a3b",
@@ -51268,11 +51465,11 @@
           },
           {
             "availability": {
-              "checked_at": "2026-11-14T05:57:21.357104013Z",
+              "checked_at": "2026-12-25T09:38:44.301862513Z",
               "scope": "public",
               "source_url": "https://api.redpill.ai/v1/models"
             },
-            "description": "Qwen3.8 27B is an open-weight dense vision-language model from Qwen. It is suited for coding, professional workflows, research, multimodal interaction, and long-running agent tasks, with flexible thinking that can be enabled or disabled. Served on Phala in a TDX-attested enclave.",
+            "description": "Qwen3.8 27B is an open-weight dense vision-language model from Qwen for coding, research and multi-step agent tasks. It accepts text, images and video, supports optional reasoning and offers a context window of up to 1M tokens.",
             "interfaces": [],
             "name": "Qwen: Qwen3.8 27B",
             "provider_model_id": "qwen/qwen3.8-27b",
@@ -51280,11 +51477,11 @@
           },
           {
             "availability": {
-              "checked_at": "2026-12-23T02:04:14.667292885Z",
+              "checked_at": "2026-12-25T09:38:44.301862513Z",
               "scope": "public",
               "source_url": "https://api.redpill.ai/v1/models"
             },
-            "description": "Qwen4-35B-A3B is an open-weight mixture-of-experts model from Alibaba Cloud with 35 billion total and 3 billion active parameters per token, with image input and optional reasoning. Served with SGLang in a TDX-attested enclave on NVIDIA Blackwell confidential computing, with a 1M-token context.",
+            "description": "Qwen4-35B-A3B is an open-weight mixture-of-experts model from Qwen with 3 billion active parameters per token. Its architecture combines a 35-billion-parameter backbone with additional n-gram embeddings and multi-token prediction components. It accepts text, images and video and supports optional reasoning, tool calling and a 1M-token context window.",
             "interfaces": [],
             "name": "Qwen: Qwen4 35B A3B",
             "provider_model_id": "qwen/qwen4-35b-a3b",
@@ -51364,11 +51561,11 @@
           },
           {
             "availability": {
-              "checked_at": "2026-11-14T05:57:21.357104013Z",
+              "checked_at": "2026-12-25T09:38:44.301862513Z",
               "scope": "public",
               "source_url": "https://api.redpill.ai/v1/models"
             },
-            "description": "GLM-5.1 delivers a major leap in coding capability, with particularly significant gains in handling long-horizon tasks. Unlike previous models built around minute-level interactions, GLM-5.1 can work independently and continuously on...",
+            "description": "GLM-5.1 is a text model from Z.ai designed for coding and agentic software engineering. It supports multi-step tasks such as generating repositories, working with existing code and using terminal tools, with a 202,752-token context window on RedPill.",
             "interfaces": [],
             "name": "Z.ai: GLM 5.1",
             "provider_model_id": "z-ai/glm-5.1",
@@ -51376,7 +51573,7 @@
           },
           {
             "canonical_id": "z-ai/glm-5.2",
-            "description": "GLM-5.2 is Z.ai's flagship model for the era of long-horizon tasks. With a truly usable 1M-token context window, it can handle project-level engineering context and execute long-running tasks more reliably. Served as a text-only TEE deployment via Phala.",
+            "description": "GLM-5.2 is a text model from Z.ai designed for software engineering and long-running agent tasks. Its 1M-token context window accommodates large codebases, documents and extended conversations.",
             "interfaces": [
               {
                 "capabilities": [
@@ -51404,11 +51601,11 @@
           },
           {
             "availability": {
-              "checked_at": "2026-11-14T05:57:21.357104013Z",
+              "checked_at": "2026-12-25T09:38:44.301862513Z",
               "scope": "public",
               "source_url": "https://api.redpill.ai/v1/models"
             },
-            "description": "GLM-5.3 is a large-scale reasoning model from Z.ai, built for complex software engineering and long-horizon agent tasks. It supports text input and output with a 1M-token context window. Served as a text-only TEE deployment via Phala.",
+            "description": "GLM-5.3 is a text model from Z.ai built for complex coding and long-running agent tasks. It builds on GLM-5.2 with additional post-training and supports a 1M-token context window.",
             "interfaces": [],
             "name": "Z.ai: GLM 5.3",
             "provider_model_id": "z-ai/glm-5.3",
@@ -51416,11 +51613,11 @@
           },
           {
             "availability": {
-              "checked_at": "2026-11-14T05:57:21.357104013Z",
+              "checked_at": "2026-12-25T09:38:44.301862513Z",
               "scope": "public",
               "source_url": "https://api.redpill.ai/v1/models"
             },
-            "description": "GLM-5.3-Flash is Z.ai's natively multimodal 320B MoE model with 18B active parameters, designed for efficient coding, long-horizon agent tasks, visual understanding, and long-context inference. Served as a TEE deployment via Phala.",
+            "description": "GLM-5.3-Flash is a multimodal mixture-of-experts model from Z.ai with 320 billion total parameters and 18 billion active parameters per token. It supports coding, visual understanding and multi-step agent tasks, with text, image and video input and a 1M-token context window.",
             "interfaces": [],
             "name": "Z.ai: GLM 5.3 Flash",
             "provider_model_id": "z-ai/glm-5.3-flash",
@@ -51428,11 +51625,11 @@
           },
           {
             "availability": {
-              "checked_at": "2026-12-16T09:45:45.635460114Z",
+              "checked_at": "2026-12-25T09:38:44.301862513Z",
               "scope": "public",
               "source_url": "https://api.redpill.ai/v1/models"
             },
-            "description": "GLM-5.3-Flash is Z.ai's natively multimodal 320B MoE model with 18B active parameters, designed for efficient coding, long-horizon agent tasks, visual understanding, and long-context inference. Served as a TEE deployment via Phala.",
+            "description": "GLM-5.3-Flash is a multimodal mixture-of-experts model from Z.ai with 320 billion total parameters and 18 billion active parameters per token. It supports coding, visual understanding and multi-step agent tasks, with text, image and video input and a 1M-token context window.",
             "interfaces": [],
             "name": "Z.ai: GLM Flash Latest",
             "provider_model_id": "z-ai/glm-flash-latest",
@@ -53290,23 +53487,23 @@
           },
           {
             "availability": {
-              "checked_at": "2026-12-10T10:16:46.833735425Z",
+              "checked_at": "2026-12-25T09:38:48.164333792Z",
               "scope": "account",
               "source_url": "https://tokenhub-intl.tencentcloudmaas.com/v1/models"
             },
             "interfaces": [],
-            "name": "Hy3D Polygen flash Image 3.0",
+            "name": "Hy3D Polygen Image 3.0 flash",
             "provider_model_id": "hy-3d-polygen-flash-image-3.0",
             "status": "active"
           },
           {
             "availability": {
-              "checked_at": "2026-12-10T10:16:46.833735425Z",
+              "checked_at": "2026-12-25T09:38:48.164333792Z",
               "scope": "account",
               "source_url": "https://tokenhub-intl.tencentcloudmaas.com/v1/models"
             },
             "interfaces": [],
-            "name": "Hy3D Polygen flash Mesh 3.0",
+            "name": "Hy3D Polygen Mesh 3.0 flash",
             "provider_model_id": "hy-3d-polygen-flash-mesh-3.0",
             "status": "active"
           },
@@ -53565,12 +53762,12 @@
           },
           {
             "availability": {
-              "checked_at": "2026-11-17T04:24:38.686000844Z",
+              "checked_at": "2026-12-25T09:38:48.164333792Z",
               "scope": "account",
               "source_url": "https://tokenhub-intl.tencentcloudmaas.com/v1/models"
             },
             "interfaces": [],
-            "name": "Hy4 flash",
+            "name": "Hy4.1 flash",
             "provider_model_id": "hy4-flash",
             "status": "active"
           },
@@ -54662,6 +54859,17 @@
           },
           {
             "availability": {
+              "checked_at": "2026-12-25T09:38:48.164333792Z",
+              "scope": "account",
+              "source_url": "https://tokenhub-intl.tencentcloudmaas.com/v1/models"
+            },
+            "interfaces": [],
+            "name": "WAND-Vega-Image-2.0-Flash",
+            "provider_model_id": "wand-vega-image-2.0-flash",
+            "status": "active"
+          },
+          {
+            "availability": {
               "checked_at": "2026-11-14T05:57:26.456132256Z",
               "scope": "account",
               "source_url": "https://tokenhub-intl.tencentcloudmaas.com/v1/models"
@@ -54779,6 +54987,17 @@
             "interfaces": [],
             "name": "WAND-Vega-Video-1.5-Lite",
             "provider_model_id": "wand-vega-video-1.5-lite",
+            "status": "active"
+          },
+          {
+            "availability": {
+              "checked_at": "2026-12-25T09:38:48.164333792Z",
+              "scope": "account",
+              "source_url": "https://tokenhub-intl.tencentcloudmaas.com/v1/models"
+            },
+            "interfaces": [],
+            "name": "WAND-Vega-Video-1.8-Flash",
+            "provider_model_id": "wand-vega-video-1.8-flash",
             "status": "active"
           }
         ],
@@ -55077,13 +55296,13 @@
           },
           {
             "availability": {
-              "checked_at": "2026-11-25T04:51:20.407133439Z",
+              "checked_at": "2026-12-25T09:38:49.448452696Z",
               "scope": "public",
               "source_url": "https://models.dev/api.json?type=all"
             },
-            "description": "Tencent's lower-cost Hy4 tier for everyday agent and productivity tasks, with image understanding and a 1M-token context window.",
+            "description": "Tencent's updated 220B-parameter (12B active) multimodal MoE model in the Hy flash line, with scaled-up post-training for knowledge work, frontend development, and computer use, image understanding, and a 1M-token context window.",
             "interfaces": [],
-            "name": "Hy4 flash",
+            "name": "Hy4.1 flash",
             "provider_model_id": "hy4-flash",
             "status": "staging"
           },
