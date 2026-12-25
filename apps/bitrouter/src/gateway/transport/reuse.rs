@@ -8,6 +8,7 @@ use std::task::{Context, Poll};
 
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 use tokio::sync::{Notify, OwnedSemaphorePermit};
+use tokio_util::sync::DropGuard;
 
 #[derive(Default)]
 struct State {
@@ -68,11 +69,17 @@ impl Exchange {
 pub(super) struct Flushed<I> {
     inner: I,
     exchange: Arc<Exchange>,
+    /// Reports that the socket closed, whichever protocol owned it last.
+    _open: DropGuard,
 }
 
 impl<I> Flushed<I> {
-    pub(super) fn new(inner: I, exchange: Arc<Exchange>) -> Self {
-        Self { inner, exchange }
+    pub(super) fn new(inner: I, exchange: Arc<Exchange>, open: DropGuard) -> Self {
+        Self {
+            inner,
+            exchange,
+            _open: open,
+        }
     }
 }
 

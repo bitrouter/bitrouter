@@ -1,7 +1,7 @@
 //! Opt-in local resource authority. All authorization and storage stay in the host.
 
 mod actor;
-mod admission;
+pub(crate) mod admission;
 mod authority;
 mod cache;
 mod command;
@@ -26,6 +26,7 @@ pub(crate) mod receipts;
 pub(crate) mod resources;
 pub(crate) mod restore;
 pub(crate) mod routing;
+pub(crate) mod sessions;
 pub(crate) mod storage;
 mod store;
 #[cfg(test)]

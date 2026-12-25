@@ -1364,6 +1364,10 @@ pub struct ResponsesCompatibility {
     /// emit their client calls; does not grant tool capability.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub client_shell: bool,
+    /// Whether a gateway WebSocket session may also use WebSocket mode upstream.
+    /// Omitted, only the official OpenAI and Codex endpoints use it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub websocket: Option<bool>,
 }
 
 /// Chat Completions request-shape compatibility settings.

@@ -242,8 +242,10 @@ For example, send the following body to `PUT /v1beta/executions/ex_781` with
   them with that attempt's credential, credential version and native model, in
   the transaction that commits the receipt. A failed, cancelled or unknown
   attempt records nothing. A record is scoped to the receipt's tenant, proves a
-  replay for 30 days and is not counted in receipt capacity. Each Executions
-  receipt that commits removes at most 64 expired records. When dispatch of a
+  replay for 30 days and is not counted in receipt capacity. Turns of
+  [Responses WebSocket sessions](../../behavior/tenancy/README.md#responses-websocket-sessions)
+  write and use the same records. Each receipt of either kind that commits
+  removes at most 64 expired records. When dispatch of a
   submission that replays reasoning starts, Core waits up to 10 seconds for this tenant's
   running attempts that produced one of its items to commit or fail their
   receipts, then reads the records once for the execution. Before each

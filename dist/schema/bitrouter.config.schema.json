@@ -281,6 +281,9 @@
         "routing": {
           "$ref": "#/$defs/Routing"
         },
+        "sessions": {
+          "$ref": "#/$defs/Sessions"
+        },
         "transport": {
           "$ref": "#/$defs/Transport"
         }
@@ -2205,6 +2208,13 @@
           "default": false,
           "description": "Require full history; continuation IDs and storage are unsupported.",
           "type": "boolean"
+        },
+        "websocket": {
+          "description": "Whether a gateway WebSocket session may also use WebSocket mode upstream.\nOmitted, only the official OpenAI and Codex endpoints use it.",
+          "type": [
+            "boolean",
+            "null"
+          ]
         }
       },
       "type": "object"
@@ -2690,6 +2700,38 @@
             }
           ],
           "description": "Built-in `web_search` server tool (BYOK). When set, the\n`bitrouter:web_search` tool is enabled, served by the configured search\nbackends. Advertised per-request only when the caller declares it."
+        }
+      },
+      "type": "object"
+    },
+    "Sessions": {
+      "additionalProperties": false,
+      "description": "Responses WebSocket sessions. Each also occupies one transport connection.",
+      "properties": {
+        "instance_bytes": {
+          "default": 1073741824,
+          "description": "Queued events, running context and retained responses of all sessions.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "instance_connections": {
+          "default": 128,
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "tenant_bytes": {
+          "default": 268435456,
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "tenant_connections": {
+          "default": 16,
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
         }
       },
       "type": "object"
@@ -3333,7 +3375,7 @@
       "type": "object"
     }
   },
-  "$id": "https://bitrouter.dev/schema/v1.0.0-beta.5/config.schema.json",
+  "$id": "https://bitrouter.dev/schema/v1.0.0-beta.6/config.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "The top-level configuration.",

@@ -155,6 +155,7 @@ pub(super) fn model_target(
 /// Whether dispatch checks replayed reasoning against each target's origin.
 pub(crate) fn checks_reasoning_origin(ctx: &PipelineContext) -> bool {
     execution(ctx).is_some_and(|execution| execution.reasoning_provenance().is_some())
+        || ctx.extension::<super::responses_ws::Turn>().is_some()
 }
 
 /// Keep inline Responses reasoning and encrypted reasoning produced by the
@@ -166,6 +167,9 @@ pub(super) fn reasoning_replay(
     ctx: &PipelineContext,
     prompt: &mut bitrouter_ai::types::Prompt,
 ) -> Result<bitrouter_ai::conversion::admission::ReasoningReplay> {
+    if let Some(turn) = ctx.extension::<super::responses_ws::Turn>() {
+        return Ok(turn.reasoning_replay(target, prompt));
+    }
     let execution = execution(ctx);
     let Some((execution, index)) = execution
         .as_ref()
