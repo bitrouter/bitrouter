@@ -102,7 +102,13 @@ pub(in crate::tenancy::tests) async fn with_published_target(
     check: impl AsyncFnOnce(&GatewayClient, &Submission, &[String]) -> Result<()>,
 ) -> Result<()> {
     with_published_provider(
-        config, router, protocol, streaming, "mock", configure, check,
+        config,
+        router,
+        protocol,
+        streaming,
+        ("mock", serde_json::json!({})),
+        configure,
+        check,
     )
     .await
 }
@@ -112,7 +118,7 @@ pub(in crate::tenancy::tests) async fn with_published_provider(
     router: axum::Router,
     protocol: bitrouter_ai::tenancy::ordered::GenerationProtocol,
     streaming: bool,
-    provider: &str,
+    (provider, compatibility): (&str, serde_json::Value),
     configure: impl FnOnce(&mut bitrouter_ai::tenancy::configuration::ConfigurationPut),
     check: impl AsyncFnOnce(&GatewayClient, &Submission, &[String]) -> Result<()>,
 ) -> Result<()> {
@@ -164,7 +170,10 @@ pub(in crate::tenancy::tests) async fn with_published_provider(
                 expected_revision: None,
                 definition: Definition::Route {
                     routing: serde_json::json!({
-                        "providers": {(provider): {"api_base": upstream_base, "api_protocol": [{"*": wire}], "models": [{"id": "model-a"}, {"id": "model-b"}]}},
+                        "providers": {(provider): {"api_base": upstream_base, "api_protocol": [{"*": wire}], "models": [
+                            {"id": "model-a", "compatibility": compatibility},
+                            {"id": "model-b", "compatibility": compatibility}
+                        ]}},
                         "models": {"pinned-chain": {"strategy": "priority", "endpoints": [
                             {"provider":provider,"service_id":"model-a"},
                             {"provider":provider,"service_id":"model-b"}

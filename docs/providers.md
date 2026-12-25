@@ -80,6 +80,11 @@ For an authenticated upstream, add `api_key: "${LOCAL_MODEL_API_KEY}"` and set
 that variable on the gateway host. Use `auto_discover: true` instead of an
 explicit model inventory when the server supports compatible model discovery.
 
+For vLLM or SGLang, add
+`compatibility: { chat_completions: { continuous_usage_stats: true } }` to the
+model. The server then reports usage on every streamed chunk, so interrupted or
+cancelled streams keep the counts reached so far.
+
 `api_protocol` chooses an implemented adapter; a URL or protocol label does not
 implement an arbitrary new wire format.
 

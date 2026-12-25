@@ -323,6 +323,10 @@
     "ChatCompletionsCompatibility": {
       "description": "Chat Completions request-shape compatibility settings.",
       "properties": {
+        "continuous_usage_stats": {
+          "description": "Ask the target for cumulative usage on every streamed chunk by adding\n`stream_options.continuous_usage_stats`, a vLLM and SGLang extension.\nA cancelled stream can then report the usage reached so far.",
+          "type": "boolean"
+        },
         "document_inputs": {
           "$ref": "#/$defs/DocumentInputs"
         },
