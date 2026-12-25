@@ -1,5 +1,16 @@
 {
   "api_base": "https://ark.ap-southeast.bytepluses.com/api/v3",
+  "auto_sync": {
+    "feeds": [
+      {
+        "id": "manual",
+        "kind": "manual",
+        "references": [
+          "https://docs.byteplus.com/en/docs/modelark/model-list"
+        ]
+      }
+    ]
+  },
   "billing": "usage",
   "weight": 1,
   "display_name": "BytePlus ModelArk",

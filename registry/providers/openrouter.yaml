@@ -30,6 +30,13 @@
           "models",
           "metadata"
         ]
+      },
+      {
+        "id": "manual",
+        "kind": "manual",
+        "references": [
+          "https://openrouter.ai/models"
+        ]
       }
     ]
   },

@@ -9,6 +9,18 @@
   },
   "status": "active",
   "name": "claude-code",
+  "auto_sync": {
+    "feeds": [
+      {
+        "id": "manual",
+        "kind": "manual",
+        "references": [
+          "https://code.claude.com/docs/en/model-config",
+          "https://platform.claude.com/docs/en/models/overview"
+        ]
+      }
+    ]
+  },
   "billing": "subscription",
   "community": false,
   "display_name": "Claude Code (subscription)",

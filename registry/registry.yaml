@@ -1,5 +1,5 @@
 {
-  "as_of": "2026-12-25T09:38:56.605965145Z",
+  "as_of": "2026-12-25T16:29:00.351Z",
   "identity_source": {
     "kind": "openrouter",
     "request": {
@@ -9,6 +9,6 @@
       "url": "https://openrouter.ai/api/v1/models?output_modalities=all"
     }
   },
-  "spec_revision": "1.0.0-beta.7",
+  "spec_revision": "1.0.0-beta.8",
   "version": 1
 }

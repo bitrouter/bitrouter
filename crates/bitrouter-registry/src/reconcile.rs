@@ -313,14 +313,50 @@ fn validate_inventory(feed: &Value, membership: bool) -> Result<(), RegistryErro
     Ok(())
 }
 
+fn manual_references(feed: &Value) -> Result<(), RegistryError> {
+    if feed["id"].as_str().is_none_or(|id| id.trim().is_empty()) {
+        return Err(invalid("Missing manual feed ID"));
+    }
+    if feed.as_object().is_none_or(|fields| {
+        fields
+            .keys()
+            .any(|key| !matches!(key.as_str(), "id" | "kind" | "references"))
+    }) {
+        return Err(invalid("Manual feeds contain only id, kind and references"));
+    }
+    let references = feed["references"]
+        .as_array()
+        .filter(|refs| !refs.is_empty())
+        .ok_or_else(|| invalid("Manual feeds need at least one reference"))?;
+    let mut seen = BTreeSet::new();
+    for reference in references {
+        let url = reference
+            .as_str()
+            .filter(|s| s.starts_with("https://") && !s.contains(char::is_whitespace))
+            .and_then(|s| url::Url::parse(s).ok())
+            .filter(|url| url.has_host() && url.username().is_empty() && url.password().is_none())
+            .ok_or_else(|| invalid("Manual references must be HTTPS URLs without credentials"))?;
+        if !seen.insert(url) {
+            return Err(invalid("Duplicate manual reference"));
+        }
+    }
+    Ok(())
+}
+
 pub(crate) fn validate_state(feed: &Value) -> Result<(), RegistryError> {
+    if feed["kind"] == "manual" {
+        return manual_references(feed);
+    }
+    if feed["kind"] == "agentic" {
+        return Err(invalid("Replace agentic feeds with manual references"));
+    }
     if feed.get("checkpoint").is_some()
         || feed.get("inventory").is_some_and(|v| {
             v.get("missing_runs").is_some() || v.get("minimum_missing_hours").is_some()
         })
     {
         return Err(invalid(
-            "Remove beta 6 checkpoints and absence controls before beta 7 sync",
+            "Remove beta 6 checkpoints and absence controls before synchronization",
         ));
     }
     if !matches!(
@@ -342,19 +378,28 @@ pub(crate) fn validate_state(feed: &Value) -> Result<(), RegistryError> {
 /// # Errors
 /// Malformed known fields and ambiguous ownership reject the source transaction.
 pub fn validate_provider(provider: &Value) -> Result<(), RegistryError> {
+    if provider.pointer("/auto_sync/feed").is_some() {
+        return Err(invalid(
+            "Replace legacy auto_sync.feed with auto_sync.feeds",
+        ));
+    }
     let feeds = provider
         .pointer("/auto_sync/feeds")
         .and_then(Value::as_array);
+    let mut ids = BTreeSet::new();
     let mut feed_ids = BTreeSet::new();
     for feed in feeds.into_iter().flatten() {
         let id = feed["id"]
             .as_str()
             .filter(|s| !s.is_empty())
             .ok_or_else(|| invalid("Missing feed ID"))?;
-        if !feed_ids.insert(id) {
+        if !ids.insert(id) {
             return Err(invalid("Duplicate feed ID"));
         }
         validate_state(feed)?;
+        if feed["kind"] != "manual" {
+            feed_ids.insert(id);
+        }
     }
     for model in provider["models"]
         .as_array()
@@ -385,7 +430,7 @@ pub fn validate_provider(provider: &Value) -> Result<(), RegistryError> {
             .any(|key| sync.contains_key(*key))
         {
             return Err(invalid(
-                "Remove beta 6 observation state before beta 7 sync",
+                "Remove beta 6 observation state before synchronization",
             ));
         }
         validate_owners(sync.get("field_owners"), &feed_ids)?;
@@ -949,6 +994,44 @@ mod tests {
     fn fixture() -> Value {
         json!({"name":"test","status":"active","models":[],"auto_sync":{"feeds":[{"id":"list","kind":"v1_models","writes":["models","metadata"],"request":{"url":"https://example.com/models","auth":{"kind":"none"}},"pagination":{"kind":"none"},"inventory":{"mode":"snapshot","scope":"public","complete":true,"allow_empty":true},"response":{"items_path":"/data","mapping":{"/id":"/provider_model_id","/name":"/name"},"defaults":{"status":"active","interfaces":[]}}}]}})
     }
+    #[test]
+    fn manual_references_are_non_executable_and_cannot_own_fields() -> Result<(), RegistryError> {
+        let manual = json!({"id":"guide","kind":"manual","references":["https://example.org/models#text", "https://example.org/guide"]});
+        let mut provider = fixture();
+        let catalog = provider["auto_sync"]["feeds"][0].clone();
+        provider["auto_sync"]["feeds"] = json!([catalog, manual]);
+        validate_provider(&provider)?;
+        crate::feed::validate(&manual)?;
+        assert!(crate::mapping::validate(&manual).is_err());
+        provider["models"] = json!([{"sync":{"field_owners":{"/future":"guide"}}}]);
+        assert!(validate_provider(&provider).is_err());
+        provider["models"] = json!([{"sync":{"owner":"guide"}}]);
+        assert!(validate_provider(&provider).is_err());
+        provider["models"] = json!([]);
+        for invalid in [
+            json!({"references":[]}),
+            json!({"references":"https://example.org"}),
+            json!({"references":[null]}),
+            json!({"references":["http://example.org"]}),
+            json!({"references":["https://user:pass@example.org"]}),
+            json!({"references":["https://example.org","https://example.org/"]}),
+            json!({"request":{}}),
+            json!({"pagination":{}}),
+            json!({"writes":["models"]}),
+            json!({"inventory":{}}),
+            json!({"kind":"agentic"}),
+            json!({"id":"list"}),
+        ] {
+            let mut entry = manual.clone();
+            for (key, value) in invalid.as_object().into_iter().flatten() {
+                entry[key] = value.clone();
+            }
+            provider["auto_sync"]["feeds"][1] = entry;
+            assert!(validate_provider(&provider).is_err(), "{invalid}");
+        }
+        Ok(())
+    }
+
     fn at(_label: u64, hour: i64) -> Result<DateTime<Utc>, RegistryError> {
         DateTime::from_timestamp(hour * 3600, 0).ok_or_else(|| invalid("test time"))
     }
