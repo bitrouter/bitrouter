@@ -161,112 +161,157 @@ impl Turn {
         Ok(None)
     }
 
-    /// Send one rendered request. `None` means the endpoint declined WebSocket
-    /// mode before receiving it, so the same request may use HTTP.
-    pub(super) async fn send(
+    /// Open the lane's connection for one rendered request without sending any
+    /// of it. Until [`Self::send`], the turn is not an upstream attempt. A turn
+    /// that is sent again keeps the time limits it started with.
+    pub(super) async fn open(
         &self,
         client: &reqwest::Client,
         timeouts: &HttpTimeouts,
         request: &reqwest::Request,
         body: &Value,
-    ) -> Result<Option<reqwest::Response>> {
-        let deadline = request
-            .timeout()
-            .and_then(|total| Instant::now().checked_add(*total));
-        let wait = Wait {
+        started: Option<Wait>,
+    ) -> Result<Opened> {
+        let wait = started.unwrap_or_else(|| Wait {
             idle: timeouts.read,
-            deadline,
-        };
+            deadline: request
+                .timeout()
+                .and_then(|total| Instant::now().checked_add(*total)),
+        });
         let create = Create::new(request, body, self.generate)?;
         let key = connection_key(request);
-        let mut reusable = self.upstream.state().idle.remove(&self.lane);
-        loop {
-            let reused = reusable
-                .take()
-                .filter(|connection| connection.key == key && connection.usable());
-            let was_reused = reused.is_some();
-            let mut connection = match reused {
-                Some(connection) => connection,
-                None => match connect(client, timeouts, request, key).await? {
-                    Handshake::Open(connection) => connection,
-                    Handshake::Rejected(response) => return Ok(Some(response)),
-                    Handshake::Declined => {
-                        self.upstream
-                            .state()
-                            .declined
-                            .insert(request.url().as_str().to_owned());
-                        return Ok(None);
-                    }
-                },
-            };
-            let continuation = connection
-                .last
-                .take()
-                .filter(|_| !create.explicit_parent)
-                .and_then(|last| last.extend(&create.model, &create.items));
-            if continuation.is_none() && !self.portable && !create.explicit_parent {
-                return Err(previous_response_not_found(None));
-            }
-            let incremental = continuation.is_some();
-            let payload = create.payload(continuation);
-            let (sender, mut events) = mpsc::channel(EVENT_BUFFER);
-            let (writing, started) = oneshot::channel();
-            let command = Command {
-                payload,
-                writing,
-                events: sender,
-            };
-            if connection.commands.send(command).await.is_err() || started.await.is_err() {
-                // The connection ended before any of the request was written.
-                if was_reused {
-                    continue;
+        let idle = self.upstream.state().idle.remove(&self.lane);
+        let reused = idle.filter(|connection| connection.key == key && connection.usable());
+        let was_reused = reused.is_some();
+        let mut connection = match reused {
+            Some(connection) => connection,
+            None => match connect(client, timeouts, request, key).await? {
+                Handshake::Open(connection) => connection,
+                Handshake::Rejected(response) => return Ok(Opened::Rejected(response)),
+                Handshake::Declined => {
+                    self.upstream
+                        .state()
+                        .declined
+                        .insert(request.url().as_str().to_owned());
+                    return Ok(Opened::Declined);
                 }
-                return Err(disconnected());
-            }
-            // Provider-specific notices can precede the response lifecycle.
-            let mut opening = Vec::new();
-            let failure = loop {
-                let text = wait.next(&mut events).await?.ok_or_else(disconnected)?;
-                match Event::parse(&text).kind.as_str() {
-                    "error" => break Some(text),
-                    kind => {
-                        let started = kind.starts_with("response.");
-                        opening.push(text);
-                        if started {
-                            break None;
-                        }
-                    }
-                }
-            };
-            let Some(failure) = failure else {
-                let lease = Lease {
-                    upstream: self.upstream.clone(),
-                    lane: self.lane.clone(),
-                    connection,
-                    model: create.model,
-                    input: (!create.explicit_parent)
-                        .then(|| create.items.iter().map(digest).collect()),
-                };
-                return Ok(Some(event_stream(lease, opening, events, wait)));
-            };
-            let failure = serde_json::from_str::<Value>(&failure).unwrap_or_default();
-            let code = failure["error"]["code"].as_str().unwrap_or_default();
-            // These rejections prove that no generation was accepted.
-            if was_reused
-                && (code == "websocket_connection_limit_reached"
-                    || (incremental && code == "previous_response_not_found"))
-            {
-                continue;
-            }
-            if code != "websocket_connection_limit_reached" {
-                self.upstream
-                    .state()
-                    .idle
-                    .insert(self.lane.clone(), connection);
-            }
-            return error_response(&failure).map(Some);
+            },
+        };
+        let continuation = connection
+            .last
+            .take()
+            .filter(|_| !create.explicit_parent)
+            .and_then(|last| last.extend(&create.model, &create.items));
+        if continuation.is_none() && !self.portable && !create.explicit_parent {
+            return Err(previous_response_not_found(None));
         }
+        Ok(Opened::Ready(Box::new(Ready {
+            incremental: continuation.is_some(),
+            payload: create.payload(continuation),
+            input: (!create.explicit_parent).then(|| create.items.iter().map(digest).collect()),
+            model: create.model,
+            connection,
+            reused: was_reused,
+            wait,
+        })))
     }
+
+    /// Send an opened turn once.
+    pub(super) async fn send(&self, ready: Ready) -> Result<Delivery> {
+        let Ready {
+            connection,
+            reused,
+            incremental,
+            payload,
+            model,
+            input,
+            wait,
+        } = ready;
+        let (sender, mut events) = mpsc::channel(EVENT_BUFFER);
+        let (writing, started) = oneshot::channel();
+        let command = Command {
+            payload,
+            writing,
+            events: sender,
+        };
+        if connection.commands.send(command).await.is_err() || started.await.is_err() {
+            // The connection ended before any of the request was written.
+            return if reused {
+                Ok(Delivery::Unaccepted(wait))
+            } else {
+                Err(disconnected())
+            };
+        }
+        // Provider-specific notices can precede the response lifecycle.
+        let mut opening = Vec::new();
+        let failure = loop {
+            let text = wait.next(&mut events).await?.ok_or_else(disconnected)?;
+            match Event::parse(&text).kind.as_str() {
+                "error" => break text,
+                kind => {
+                    let started = kind.starts_with("response.");
+                    opening.push(text);
+                    if started {
+                        let lease = Lease {
+                            upstream: self.upstream.clone(),
+                            lane: self.lane.clone(),
+                            connection,
+                            model,
+                            input,
+                        };
+                        let response = event_stream(lease, opening, events, wait);
+                        return Ok(Delivery::Response(response));
+                    }
+                }
+            }
+        };
+        let failure = serde_json::from_str::<Value>(&failure).unwrap_or_default();
+        let code = failure["error"]["code"].as_str().unwrap_or_default();
+        // These rejections prove that no generation was accepted.
+        if reused
+            && (code == "websocket_connection_limit_reached"
+                || (incremental && code == "previous_response_not_found"))
+        {
+            return Ok(Delivery::Unaccepted(wait));
+        }
+        if code != "websocket_connection_limit_reached" {
+            self.upstream
+                .state()
+                .idle
+                .insert(self.lane.clone(), connection);
+        }
+        error_response(&failure).map(Delivery::Response)
+    }
+}
+
+/// Result of preparing a turn before any of it is sent.
+pub(super) enum Opened {
+    Ready(Box<Ready>),
+    /// The provider's answer to the handshake.
+    Rejected(reqwest::Response),
+    /// The endpoint declined WebSocket mode, so the request may use HTTP.
+    Declined,
+}
+
+/// Result of sending a turn once.
+pub(super) enum Delivery {
+    Response(reqwest::Response),
+    /// The provider provably accepted none of the turn, so it may be opened and
+    /// sent again within the same time limits.
+    Unaccepted(Wait),
+}
+
+/// A turn bound to an open connection.
+pub(super) struct Ready {
+    connection: Connection,
+    reused: bool,
+    /// Whether the payload relies on state held by the connection.
+    incremental: bool,
+    payload: String,
+    model: String,
+    /// Absent when an explicit parent adds context this side never saw.
+    input: Option<Vec<[u8; 32]>>,
+    wait: Wait,
 }
 
 /// Explicit configuration wins. Otherwise only the endpoints whose operators
@@ -293,7 +338,7 @@ fn disconnected() -> BitrouterError {
 }
 
 #[derive(Clone, Copy)]
-struct Wait {
+pub(super) struct Wait {
     idle: Duration,
     deadline: Option<Instant>,
 }
