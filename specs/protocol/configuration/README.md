@@ -139,6 +139,16 @@ operator's URL because a request carries a prefix. Chat `file_format` defaults
 to `openai_nested`; `deepseek_flat` selects DeepSeek's flat file grammar without
 granting image or document processing.
 
+Chat `continuous_usage_stats` defaults to false. Set it only for a target that
+accepts the vLLM and SGLang extension of that name. The gateway then adds
+`stream_options.continuous_usage_stats: true` to streaming requests that ask for
+usage, and the target reports cumulative counts on every chunk. A cancelled
+execution can then carry the usage reached before the cancel. It has no effect
+with `supports_stream_options: false`, on other protocols or on buffered
+requests, and registry documents do not carry it. Writers omit it when false,
+which preserves existing serialized compatibility and retained target encodings.
+Remove it before downgrading to a reader that does not know it.
+
 Messages `unsigned_thinking` and `deferred_tool_loading`, and Responses
 `stateless`, `client_tool_search`, `hosted_video` and `client_video`, all default
 to false. These opt-ins preserve existing configured providers' behavior when

@@ -19,6 +19,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and retained history. Tenant turns use HTTP upstream unless
   `tenancy.upstream_websocket` is `true` (default `false`). They then use
   WebSocket mode for `openai` and for models that enable it.
+- `compatibility.chat_completions.continuous_usage_stats` asks vLLM and SGLang
+  targets for cumulative usage on every streamed chunk, so a cancelled execution
+  can report the usage reached so far. It is off by default.
 
 ### Changed
 
@@ -30,6 +33,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Keep the latest usage of Chat streams that report it on more than 1,024
+  chunks. Receipts kept the totals of the 1,024th report, and usage evidence
+  was marked truncated after 128.
 - Report an OpenAI rate limit that arrives after a response has started as
   `upstream_rate_limited` instead of `upstream_bad_gateway`.
 - Wait for the daemon to publish its control endpoint before reporting a

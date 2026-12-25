@@ -170,6 +170,12 @@ For custom providers, declare compatibility only for verified interfaces.
 An OpenAI-compatible wire alone does not establish prefix, unsigned thinking
 or client tool-search support.
 
+For a vLLM or SGLang Chat endpoint, set
+`compatibility: {chat_completions: {continuous_usage_stats: true}}` on the model
+to receive cumulative usage on every streamed chunk. Interrupted or cancelled
+streams can then report the usage reached so far. Services without this option
+may reject it.
+
 Offline protocol checks are not real-client certification. Before a billable
 acceptance run, obtain approval for the model and a finite, command-wide
 request/output allowance, and use a dedicated test credential rather than the
