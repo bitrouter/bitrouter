@@ -437,7 +437,7 @@ checksum = "b4388bee8683e3d04af747c73422af53102d2bd24d9eadb6cbc100baef4b43f8"
 
 [[package]]
 name = "bitrouter"
-version = "1.0.0-beta.5"
+version = "1.0.0-beta.6"
 dependencies = [
  "anyhow",
  "async-stream",
@@ -522,7 +522,7 @@ dependencies = [
 
 [[package]]
 name = "bitrouter-ai"
-version = "1.0.0-beta.5"
+version = "1.0.0-beta.6"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -541,7 +541,7 @@ dependencies = [
 
 [[package]]
 name = "bitrouter-behavior-upstream"
-version = "1.0.0-beta.5"
+version = "1.0.0-beta.6"
 dependencies = [
  "anyhow",
  "serde_json",
@@ -551,7 +551,7 @@ dependencies = [
 
 [[package]]
 name = "bitrouter-bro"
-version = "1.0.0-beta.5"
+version = "1.0.0-beta.6"
 dependencies = [
  "agent-client-protocol-schema",
  "anyhow",
@@ -585,7 +585,7 @@ dependencies = [
 
 [[package]]
 name = "bitrouter-registry"
-version = "1.0.0-beta.5"
+version = "1.0.0-beta.6"
 dependencies = [
  "bitrouter-ai",
  "chrono",
@@ -610,7 +610,7 @@ dependencies = [
 
 [[package]]
 name = "bitrouter-sdk"
-version = "1.0.0-beta.5"
+version = "1.0.0-beta.6"
 dependencies = [
  "async-stream",
  "axum",
@@ -636,7 +636,7 @@ dependencies = [
 
 [[package]]
 name = "bitrouter-update"
-version = "1.0.0-beta.5"
+version = "1.0.0-beta.6"
 dependencies = [
  "anyhow",
  "axotag",
@@ -1291,7 +1291,7 @@ dependencies = [
 
 [[package]]
 name = "dist-helper"
-version = "1.0.0-beta.5"
+version = "1.0.0-beta.6"
 dependencies = [
  "anyhow",
  "bitrouter-ai",
