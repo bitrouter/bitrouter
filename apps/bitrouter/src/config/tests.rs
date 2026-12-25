@@ -760,6 +760,28 @@ providers:
 }
 
 #[test]
+fn retired_hosted_endpoint_is_rejected_but_local_aliases_work() {
+    let parse = |fields: &str| {
+        parse_with(&format!("providers:\n  bitrouter:\n    {fields}\n"), |_| {
+            None
+        })
+    };
+    for fields in [
+        "api_key: legacy",
+        "api_base: https://api.bitrouter.ai/v1",
+        "accounts: [{ api_base: 'https://api.bitrouter.ai/v1' }]",
+        "protocol_endpoints: { messages: 'https://API.BITROUTER.AI./v1' }",
+    ] {
+        assert!(
+            parse(fields).is_err_and(|e| e.to_string().contains("retired")),
+            "{fields}"
+        );
+    }
+    assert!(parse("api_base: https://gateway.example/v1").is_ok());
+    assert!(parse("accounts: [{ api_base: 'https://gateway.example/v1' }]").is_ok());
+}
+
+#[test]
 fn executions_endpoint_selects_its_own_authority_and_generation_protocol()
 -> crate::gateway::error::Result<()> {
     let config = |base: &str, protocol: &str| {
@@ -768,8 +790,7 @@ fn executions_endpoint_selects_its_own_authority_and_generation_protocol()
         )
     };
     let endpoint = "{executions: 'https://remote.example/prefix'}";
-    let mut parsed = parse_with(&config(endpoint, "messages"), |_| None)?;
-    crate::providers::apply::apply_builtin_defaults(&mut parsed);
+    let parsed = parse_with(&config(endpoint, "messages"), |_| None)?;
     let remote = &parsed.providers["bitrouter"];
     assert_eq!(remote.api_base.as_str(), "https://remote.example/prefix");
     assert_eq!(remote.api_base.executions(), Some(Default::default()));

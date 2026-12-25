@@ -119,14 +119,12 @@ commands, not a Cloud management CLI. It has no `cloud` command tree or root
 providers, but not as aliases for the hosted `bitrouter` account. `init` has no
 Cloud sign-in step or `--cloud-login`/`--api-key` acquisition flags.
 
-The gateway still reads existing hosted account credentials and refreshes OAuth
-tokens through [account storage and assembly](apps/bitrouter/src/cloud/account).
-[Hosted provider authentication](apps/bitrouter/src/gateway/providers/hosted)
-retains explicit-key precedence and saved-credential origin confinement;
-[gateway integration](apps/bitrouter/src/cloud/mod.rs) retains zero-config hosted
-provider activation and account-attributed telemetry. New keys come from outside
-the OSS executable (Console API keys) and enter through `BITROUTER_API_KEY` or
-env-interpolated `providers.bitrouter.api_key`. See the
+Provider defaults come from the selected registry. A saved account or gateway
+client key no longer activates an upstream. The
+[account store](apps/bitrouter/src/cloud/account) remains available for
+[account-attributed telemetry](apps/bitrouter/src/cloud/mod.rs) and
+[origin-bound authentication](apps/bitrouter/src/gateway/providers/hosted)
+on explicitly configured endpoints. See the
 [gateway contract](specs/behavior/gateway/README.md#hosted-provider-credentials)
 for exact credential locations.
 

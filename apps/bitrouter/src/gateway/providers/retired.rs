@@ -13,6 +13,15 @@ pub fn provider_message(name: &str) -> Option<&'static str> {
     }
 }
 
+/// Only the former hosted endpoint is retired. Operators can still use the
+/// same local provider name with another endpoint.
+pub fn hosted_endpoint(base: &str) -> bool {
+    reqwest::Url::parse(base).is_ok_and(|url| {
+        url.host_str()
+            .is_some_and(|host| host.trim_end_matches('.') == "api.bitrouter.ai")
+    })
+}
+
 /// Retired names remain readable as historical provenance, never callable wires.
 pub fn protocol_message(name: &str) -> Option<&'static str> {
     match name {

@@ -815,31 +815,23 @@ fn print_onboarding_hint() {
         reset = p.reset,
     );
     eprintln!();
-    eprintln!("  1. Supply a hosted API key acquired outside this executable:");
-    eprintln!();
-    eprintln!("       export BITROUTER_API_KEY=brk_…");
-    eprintln!();
-    eprintln!("     Or set providers.bitrouter.api_key in gateway config.");
-    eprintln!();
-    eprintln!("  2. Or use a provider you already pay for, locally:");
+    eprintln!("  1. Sign in with a provider subscription");
     eprintln!();
     eprintln!("       {cli} providers login claude-code     # Claude Pro/Max subscription");
     eprintln!("       {cli} providers login github-copilot  # GitHub Copilot subscription");
     eprintln!("       {cli} providers login openai-codex    # ChatGPT subscription");
     eprintln!();
-    eprintln!("     …or set an API-key env var:");
+    eprintln!("  2. Set a provider API key in the service environment");
     eprintln!();
-    let env_vars = other_provider_env_var_hints();
+    let env_vars = provider_env_var_hints();
     for var in &env_vars {
         eprintln!("       export {var}=…");
     }
     eprintln!();
 }
 
-/// Deduplicated, sorted env-var names for every built-in provider except
-/// `BITROUTER_API_KEY` (rendered separately as step 2). Used by the
-/// onboarding hint.
-fn other_provider_env_var_hints() -> Vec<String> {
+/// List the credential variables available from the local provider catalog.
+fn provider_env_var_hints() -> Vec<String> {
     let mut vars: Vec<String> = crate::gateway::catalog::cache::credential_env_var_providers()
         .into_iter()
         .map(|(_, env)| env)

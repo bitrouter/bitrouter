@@ -38,6 +38,12 @@ to select real strong/economy candidates, initialize a policy and router binding
 check the saved source and explicitly load it into the gateway. Other router
 names use `bitrouter/<id>`.
 
+The [auto-router template](../templates/auto-router/bitrouter.yaml) and the
+bundled policy use OpenAI Codex for the default `strong` tier. The optional
+`balanced` and `economy` tiers pin Kimi K3 and DeepSeek V4 Pro to OpenRouter.
+Supply `OPENROUTER_API_KEY` before selecting those tiers, or change the
+selectors to providers you use. Existing policy files are unchanged.
+
 Policy source is inspectable and diffable. Outcome evidence and candidate
 revisions do not silently become live policy. Publication and activation are
 explicit authorized operations. See the

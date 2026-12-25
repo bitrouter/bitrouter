@@ -209,6 +209,22 @@
     },
     {
       "availability": {
+        "checked_at": "2026-12-15T15:59:13.118570957Z",
+        "scope": "account",
+        "source_url": "https://dashscope-intl.aliyuncs.com/compatible-mode/v1/models"
+      },
+      "interfaces": [],
+      "provider_model_id": "deepseek-v4.1-flash-1214",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/status": "catalog"
+        },
+        "owner": "catalog"
+      }
+    },
+    {
+      "availability": {
         "checked_at": "2026-11-14T05:57:02.502130843Z",
         "scope": "account",
         "source_url": "https://dashscope-intl.aliyuncs.com/compatible-mode/v1/models"

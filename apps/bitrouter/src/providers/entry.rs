@@ -1,105 +1,87 @@
-//! Provider metadata used by CLI login and application defaults.
-//!
-//! Entries retain credential environment variables, public login parameters,
-//! protocol mappings and endpoint defaults. Runtime transports consume the
-//! registry's structured authentication declaration directly.
-//!
-//! The Cloud defaults are embedded from `apps/bitrouter/providers/bitrouter.toml`;
-//! other entries derive from registry metadata through [`crate::providers::builtin`].
+//! Project registry provider metadata into application login inputs.
 
 use std::collections::BTreeMap;
 
-use serde::Deserialize;
+use crate::gateway::catalog::types::{RegistryAuth, RegistryAuthKind, RegistryProvider};
 
-use crate::config::ProviderClass;
-use bitrouter_ai::types::ProtocolList;
-
-/// One provider's application defaults and login inputs.
-#[derive(Debug, Clone, Deserialize)]
-#[serde(deny_unknown_fields)]
+/// CLI login inputs. The registry merge owns the runtime transport.
 pub struct ProviderEntry {
-    /// Provider id (the lookup key, matches the registry provider id).
     pub id: String,
-    /// Human-readable name (display only).
     pub display_name: String,
-    /// Default upstream `api_base`. May be overridden by a user-written
-    /// provider config.
-    pub api_base: String,
-    /// The wire protocol(s) the provider serves. Either one protocol set for
-    /// every model (most providers), or a glob → protocol-set map
-    /// (opencode-zen-shape: same provider, different protocols per model id).
-    pub api_protocol: ProtocolMapping,
-    /// Optional per-protocol base-URL override (protocol name → base URL), for
-    /// a provider that serves different protocols at different paths under one
-    /// host — e.g. OpenAI-style under `BASE/v1` and Anthropic Messages under
-    /// `BASE/anthropic`. Empty for the common single-endpoint provider.
-    #[serde(default)]
-    pub protocol_endpoints: BTreeMap<String, String>,
-    /// Credential discovery and login inputs for this provider.
     pub auth: AuthScheme,
-    /// Routing-preference class for this built-in. Applied to a configured
-    /// provider's [`class`](crate::config::ProviderConfig::class) when
-    /// it is unset, so gateways and the hosted cloud land in the right priority
-    /// tier even though they are not registry providers. Optional — a built-in
-    /// without a class stays unranked (sorts last in the auto-cascade).
-    #[serde(default)]
-    pub class: Option<ProviderClass>,
 }
 
-/// Either one protocol set for every model, or a glob → protocol-set map for
-/// providers that serve different protocols on different model ids (e.g.
-/// opencode-zen). Each value is a [`ProtocolList`] — a bare string or an
-/// ordered sequence — so single- and multi-protocol upstreams share one schema.
-///
-/// `#[serde(untagged)]` so the TOML can write any of:
-/// ```toml
-/// api_protocol = "chat_completions"                  # one protocol
-/// api_protocol = ["chat_completions", "responses"]   # an ordered set
-/// ```
-/// or per model id:
-/// ```toml
-/// [api_protocol]
-/// "claude-*" = "messages"
-/// "*" = ["chat_completions", "responses"]
-/// ```
-#[derive(Debug, Clone, Deserialize)]
-#[serde(untagged)]
-pub enum ProtocolMapping {
-    /// Same protocol set for every model.
-    Single(ProtocolList),
-    /// Model patterns translated into the application's pattern map.
-    PerModel(BTreeMap<String, ProtocolList>),
-}
-
-/// Credential discovery and public login parameters used by the application.
-/// Runtime header construction and handler selection use the full registry auth.
-#[derive(Debug, Clone, Deserialize)]
-#[serde(tag = "kind", rename_all = "snake_case")]
 pub enum AuthScheme {
-    /// No credential is needed.
     None,
-    /// Static bearer credential supplied by an environment variable.
-    Bearer { env: String },
-    /// Static header credential supplied by an environment variable.
-    Header { env: String },
-    /// Public OAuth login parameters, including device-code endpoints and scope.
+    ApiKey,
     Oauth {
-        #[serde(default)]
         params: BTreeMap<String, toml::Value>,
     },
-    /// Credentials supplied by a native transport.
     Native,
 }
 
-impl AuthScheme {
-    /// The env var this scheme reads, if it reads exactly one. Returns `None`
-    /// for OAuth / Native — those resolve credentials through their handler.
-    /// Drives [`crate::providers::apply::zero_config`]'s provider auto-enable and the provider →
-    /// credential-var listing in [`crate::providers::apply::zero_config_env_var_providers`].
-    pub fn env_var(&self) -> Option<&str> {
-        match self {
-            AuthScheme::Bearer { env } | AuthScheme::Header { env, .. } => Some(env.as_str()),
-            AuthScheme::None | AuthScheme::Oauth { .. } | AuthScheme::Native => None,
+/// Resolve login inputs only for providers with a fixed endpoint.
+pub fn entry_from_registry(p: &RegistryProvider) -> Result<ProviderEntry, LoadError> {
+    let auth = match &p.auth {
+        Some(auth) => map_auth(&p.name, auth)?,
+        None => AuthScheme::ApiKey,
+    };
+    if p.api_base.is_none() {
+        return Err(LoadError::Snapshot {
+            message: format!("provider '{}' has no fixed api_base", p.name),
+        });
+    }
+    Ok(ProviderEntry {
+        id: p.name.clone(),
+        display_name: p.display_name.clone().unwrap_or_else(|| p.name.clone()),
+        auth,
+    })
+}
+
+/// Project credential discovery and CLI login inputs from registry auth.
+/// Required header and handler declarations remain validated, while runtime
+/// transports retain the complete registry declaration. Device-code login needs
+/// the client id, endpoints and scope in `params`; values TOML cannot represent
+/// are omitted so login can report a missing parameter.
+fn map_auth(provider: &str, auth: &RegistryAuth) -> Result<AuthScheme, LoadError> {
+    let missing = |field: &str| LoadError::Snapshot {
+        message: format!(
+            "provider '{provider}' {:?} auth missing `{field}`",
+            auth.kind
+        ),
+    };
+    match auth.kind {
+        RegistryAuthKind::None => Ok(AuthScheme::None),
+        RegistryAuthKind::Bearer | RegistryAuthKind::Header => {
+            if auth.kind == RegistryAuthKind::Header {
+                auth.header.as_ref().ok_or_else(|| missing("header"))?;
+            }
+            auth.env.as_ref().ok_or_else(|| missing("env"))?;
+            Ok(AuthScheme::ApiKey)
+        }
+        RegistryAuthKind::Oauth => {
+            auth.handler.as_ref().ok_or_else(|| missing("handler"))?;
+            Ok(AuthScheme::Oauth {
+                params: auth
+                    .params
+                    .as_ref()
+                    .map(|params| {
+                        params
+                            .iter()
+                            // serde_json::Value → toml::Value via serde; drop any
+                            // value TOML can't represent (e.g. JSON null) rather
+                            // than fail the whole snapshot load.
+                            .filter_map(|(k, v)| {
+                                toml::Value::try_from(v).ok().map(|tv| (k.clone(), tv))
+                            })
+                            .collect()
+                    })
+                    .unwrap_or_default(),
+            })
+        }
+        RegistryAuthKind::Native => {
+            auth.handler.as_ref().ok_or_else(|| missing("handler"))?;
+            Ok(AuthScheme::Native)
         }
     }
 }
@@ -108,135 +90,86 @@ impl AuthScheme {
 mod tests {
     use super::*;
     use anyhow::Context;
-    use bitrouter_ai::types::ApiProtocol;
+
+    fn reg(json: serde_json::Value) -> anyhow::Result<RegistryProvider> {
+        Ok(serde_json::from_value(json)?)
+    }
 
     #[test]
-    fn parses_bearer() -> anyhow::Result<()> {
-        let src = r#"
-            id = "openai"
-            display_name = "OpenAI"
-            api_base = "https://api.openai.com/v1"
-            api_protocol = "chat_completions"
-
-            [auth]
-            kind = "bearer"
-            env = "OPENAI_API_KEY"
-        "#;
-        let entry: ProviderEntry = toml::from_str(src).context("required fixture value")?;
-        assert_eq!(entry.id, "openai");
-        assert!(matches!(entry.auth, AuthScheme::Bearer { .. }));
-        assert_eq!(entry.auth.env_var(), Some("OPENAI_API_KEY"));
-        let ProtocolMapping::Single(protocols) = &entry.api_protocol else {
-            anyhow::bail!("expected one protocol set");
+    fn entry_from_registry_maps_oauth_gateway() -> anyhow::Result<()> {
+        // Device-code login needs the full set of public OAuth parameters.
+        let provider = reg(serde_json::json!({
+            "name": "github-copilot",
+            "display_name": "GitHub Copilot",
+            "api_base": "https://api.githubcopilot.com",
+            "kind": "gateway",
+            "billing": "subscription",
+            "access": "local_oauth",
+            "status": "active",
+            "api_protocol": [
+                { "claude-*": "anthropic" },
+                { "gpt-5.5-codex": "responses" },
+                { "*": "openai" }
+            ],
+            "auth": {
+                "kind": "oauth",
+                "handler": "github-copilot",
+                "params": {
+                    "client_id": "Ov23xxx",
+                    "device_authorization_endpoint": "https://github.com/login/device/code",
+                    "token_endpoint": "https://github.com/login/oauth/access_token"
+                }
+            },
+            "models": []
+        }))?;
+        let entry = entry_from_registry(&provider).context("maps")?;
+        assert_eq!(entry.id, "github-copilot");
+        let AuthScheme::Oauth { params, .. } = &entry.auth else {
+            anyhow::bail!("github-copilot must use an OAuth scheme");
         };
-        assert_eq!(protocols.as_slice(), &[ApiProtocol::ChatCompletions]);
+        assert!(params.contains_key("client_id"));
+        assert!(params.contains_key("device_authorization_endpoint"));
+        assert!(params.contains_key("token_endpoint"));
         Ok(())
     }
 
     #[test]
-    fn parses_header_credential_environment() -> anyhow::Result<()> {
-        let src = r#"
-            id = "anthropic"
-            display_name = "Anthropic"
-            api_base = "https://api.anthropic.com/v1"
-            api_protocol = "messages"
-
-            [auth]
-            kind = "header"
-            env = "ANTHROPIC_API_KEY"
-        "#;
-        let entry: ProviderEntry = toml::from_str(src).context("required fixture value")?;
-        assert!(matches!(&entry.auth, AuthScheme::Header { env } if env == "ANTHROPIC_API_KEY"));
-        assert_eq!(entry.auth.env_var(), Some("ANTHROPIC_API_KEY"));
+    fn login_requires_complete_explicit_api_key_metadata() -> anyhow::Result<()> {
+        for auth in [
+            serde_json::json!({"kind":"bearer"}),
+            serde_json::json!({"kind":"header", "env":"EXAMPLE_KEY"}),
+            serde_json::json!({"kind":"header", "header":"x-api-key"}),
+        ] {
+            let provider = reg(serde_json::json!({
+                "name":"example", "api_base":"https://example.test/v1",
+                "status":"active", "auth":auth, "models":[]
+            }))?;
+            assert!(entry_from_registry(&provider).is_err());
+        }
         Ok(())
     }
 
     #[test]
-    fn parses_per_model_protocol_map() -> anyhow::Result<()> {
-        // opencode-zen-shape: claude-* → messages, default → chat_completions.
-        let src = r#"
-            id = "opencode-zen"
-            display_name = "opencode zen"
-            api_base = "https://zen.opencode.example/v1"
-
-            [api_protocol]
-            "claude-*" = "messages"
-            "*" = "chat_completions"
-
-            [auth]
-            kind = "bearer"
-            env = "OPENCODE_ZEN_API_KEY"
-        "#;
-        let entry: ProviderEntry = toml::from_str(src).context("required fixture value")?;
-        let ProtocolMapping::PerModel(protocols) = &entry.api_protocol else {
-            anyhow::bail!("expected per-model protocols");
-        };
-        assert_eq!(
-            protocols
-                .get("claude-*")
-                .context("Claude protocols")?
-                .as_slice(),
-            &[ApiProtocol::Messages]
-        );
-        assert_eq!(
-            protocols.get("*").context("default protocols")?.as_slice(),
-            &[ApiProtocol::ChatCompletions]
-        );
+    fn entry_from_registry_uses_implicit_bearer_auth() -> Result<(), Box<dyn std::error::Error>> {
+        let provider: RegistryProvider = serde_json::from_value(serde_json::json!({
+            "name": "example-provider",
+            "api_base": "https://example.test/v1",
+            "status": "active",
+            "models": []
+        }))?;
+        let entry = entry_from_registry(&provider)?;
+        assert!(matches!(entry.auth, AuthScheme::ApiKey));
         Ok(())
     }
+}
 
-    #[test]
-    fn parses_multi_protocol_set_with_endpoints() -> anyhow::Result<()> {
-        // Case 1: one vendor serving its models over several protocols —
-        // OpenAI-style under /v1 and Anthropic Messages under /anthropic.
-        let src = r#"
-            id = "minimax"
-            display_name = "MiniMax"
-            api_base = "https://api.minimax.io"
-
-            [api_protocol]
-            "*" = ["chat_completions", "responses", "messages"]
-
-            [protocol_endpoints]
-            messages = "https://api.minimax.io/anthropic/v1"
-
-            [auth]
-            kind = "bearer"
-            env = "MINIMAX_API_KEY"
-        "#;
-        let entry: ProviderEntry = toml::from_str(src).context("required fixture value")?;
-        let ProtocolMapping::PerModel(protocols) = &entry.api_protocol else {
-            anyhow::bail!("expected protocol map");
-        };
-        assert_eq!(
-            protocols.get("*").context("ordered protocols")?.as_slice(),
-            &[
-                ApiProtocol::ChatCompletions,
-                ApiProtocol::Responses,
-                ApiProtocol::Messages,
-            ]
-        );
-        assert_eq!(
-            entry.protocol_endpoints.get("messages").map(String::as_str),
-            Some("https://api.minimax.io/anthropic/v1")
-        );
-        Ok(())
-    }
-
-    #[test]
-    fn rejects_unknown_fields() -> anyhow::Result<()> {
-        // Catches typos like `apt_base` → instead of silently defaulting to
-        // an empty string we want a parse error at startup.
-        let src = r#"
-            id = "x"
-            display_name = "X"
-            apt_base = "https://x.example/v1"
-            api_protocol = "chat_completions"
-            [auth]
-            kind = "bearer"
-            env = "X_API_KEY"
-        "#;
-        assert!(toml::from_str::<ProviderEntry>(src).is_err());
-        Ok(())
-    }
+/// Errors projecting a registry provider.
+#[derive(Debug, thiserror::Error)]
+pub enum LoadError {
+    /// Required login metadata is missing from the provider declaration.
+    #[error("invalid registry provider: {message}")]
+    Snapshot {
+        /// What was wrong with the provider.
+        message: String,
+    },
 }

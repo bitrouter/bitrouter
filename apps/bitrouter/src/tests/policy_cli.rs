@@ -570,6 +570,11 @@ fn shipped_auto_template_uses_the_same_resubmittable_source() -> Result<()> {
     let auto = source.policies.get("auto").context("missing auto policy")?;
     ensure!(auto.default_tier == "strong");
     ensure!(auto.tiers.len() == 3 && auto.routes.is_empty());
+    ensure!(
+        auto.tiers
+            .values()
+            .all(|tier| !tier.model.starts_with("bitrouter:"))
+    );
     Ok(())
 }
 

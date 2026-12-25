@@ -1626,7 +1626,8 @@ pub fn eprint_failure_log(log_path: &Path, content: &str) {
 }
 
 /// Launch a detached `bitrouter serve` and poll the control socket until it
-/// answers `Status`, the process dies, or `timeout` elapses. The daemon keeps
+/// answers `Status` with a matching published locator, the process dies, or
+/// `timeout` elapses. The daemon keeps
 /// running regardless of the outcome — this only reports what the launcher
 /// observed. `socket` is the control-socket path to poll; pass `None` when it
 /// could not be resolved (then only process-death is detectable).
@@ -1699,7 +1700,8 @@ pub async fn start_and_wait(
                 socket.display(),
                 info.pid
             );
-            return Ok(DaemonStartOutcome::Ready(info));
+            // A pending child can answer before publishing its locator.
+            // Join the same readiness wait as its original launcher.
         }
         if existing_pid.is_none()
             && let Some(pid) = read_pid_file(&socket.with_extension("pid"))
@@ -1739,6 +1741,7 @@ pub async fn start_and_wait(
         )
     };
     wait_for_readiness(
+        source,
         child,
         existing_pid,
         log_path,
@@ -1750,6 +1753,7 @@ pub async fn start_and_wait(
 }
 
 async fn wait_for_readiness(
+    source: &crate::paths::ConfigSource,
     mut child: Option<std::process::Child>,
     existing_pid: Option<u32>,
     log_path: &Path,
@@ -1792,7 +1796,16 @@ async fn wait_for_readiness(
                         "control endpoint answered from another process (pid {}); expected startup process {pid}. No replacement was started",
                         info.pid
                     );
-                    return Ok(DaemonStartOutcome::Ready(info));
+                    // The host probes its own socket before publishing the locator.
+                    // A client without the original YAML must be able to find it
+                    // as soon as we report readiness.
+                    let instance = info
+                        .config_state
+                        .as_ref()
+                        .and_then(|state| state.server_instance_id.as_deref());
+                    if crate::daemon_locator::startup_published(source, socket, pid, instance)? {
+                        return Ok(DaemonStartOutcome::Ready(info));
+                    }
                 }
                 Ok(Ok(None)) => {}
                 Ok(Err(e)) => tracing::debug!(error = %e, "readiness probe failed; retrying"),

@@ -79,8 +79,7 @@ See the [registry specification](specs/protocol/registry/README.md) for feeds, i
 
 Public providers are defined under [`registry/providers`](registry/providers)
 and published as Registry v1 artifacts under `dist/registry/v1/`. BitRouter loads
-the source-bound registry with a cache and bundled offline baseline. The built-in
-hosted provider supplies local zero-config authentication defaults. Provider
+the source-bound registry with a cache and bundled offline baseline. Provider
 records declare concrete endpoints, authentication, native offers and verified
 interfaces. Follow the [Registry v1 contract](specs/protocol/registry/README.md).
 

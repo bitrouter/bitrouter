@@ -139,23 +139,23 @@
       }
     },
     {
-      "provider_model_id": "claude-fable-5-2",
+      "availability": {
+        "checked_at": "2026-11-14T05:57:06.834780527Z",
+        "scope": "public",
+        "source_url": "https://models.dev/api.json?type=all"
+      },
+      "description": "Claude model for demanding reasoning and long-horizon agentic work",
       "interfaces": [],
+      "name": "Claude Fable 5.2",
+      "provider_model_id": "claude-fable-5-2",
+      "status": "staging",
       "sync": {
-        "owner": "directory",
         "field_owners": {
           "/description": "directory",
           "/name": "directory",
           "/status": "directory"
-        }
-      },
-      "description": "Claude model for demanding reasoning and long-horizon agentic work",
-      "name": "Claude Fable 5.2",
-      "status": "staging",
-      "availability": {
-        "source_url": "https://models.dev/api.json?type=all",
-        "checked_at": "2026-11-14T05:57:06.834780527Z",
-        "scope": "public"
+        },
+        "owner": "directory"
       }
     },
     {
@@ -494,6 +494,26 @@
       }
     },
     {
+      "availability": {
+        "checked_at": "2026-12-22T03:11:58.881126941Z",
+        "scope": "public",
+        "source_url": "https://models.dev/api.json?type=all"
+      },
+      "description": "Claude model for long-running agentic coding and knowledge work",
+      "interfaces": [],
+      "name": "Claude Opus 5.6",
+      "provider_model_id": "claude-opus-5-6",
+      "status": "staging",
+      "sync": {
+        "field_owners": {
+          "/description": "directory",
+          "/name": "directory",
+          "/status": "directory"
+        },
+        "owner": "directory"
+      }
+    },
+    {
       "canonical_id": "anthropic/claude-sonnet-4.5",
       "description": "Balanced Claude model for coding, analysis, agent workflows, and cost control",
       "interfaces": [
@@ -699,6 +719,26 @@
           "/description": "directory",
           "/name": "directory"
         }
+      }
+    },
+    {
+      "availability": {
+        "checked_at": "2026-12-22T03:11:58.881126941Z",
+        "scope": "public",
+        "source_url": "https://models.dev/api.json?type=all"
+      },
+      "description": "Fast Claude model for well-scoped coding, agent, and enterprise workloads",
+      "interfaces": [],
+      "name": "Claude Sonnet 5.6",
+      "provider_model_id": "claude-sonnet-5-6",
+      "status": "staging",
+      "sync": {
+        "field_owners": {
+          "/description": "directory",
+          "/name": "directory",
+          "/status": "directory"
+        },
+        "owner": "directory"
       }
     }
   ],

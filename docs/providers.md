@@ -20,25 +20,20 @@ enables an API-key provider when its endpoint is usable. Subscriptions use
 provider-specific login and account handling, not interchangeable API keys.
 See the [provider reference](../skills/bitrouter/references/providers.md).
 
-## Hosted BitRouter credentials
+## Retired upstream
 
-The hosted `bitrouter` provider remains supported. Obtain new API keys outside
-the OSS executable and supply `BITROUTER_API_KEY`, or use
-`api_key: "${BITROUTER_API_KEY}"` in the provider configuration. A nonempty
-configured key takes precedence over saved account credentials.
+The built-in `bitrouter` provider has been retired. Remove its entry from
+`providers`, configure a supported upstream with its own credential and
+replace any selectors pinned to the old provider. Check the result with
+`bitrouter providers list` and `bitrouter models`. Named routers such as
+`bitrouter/auto` keep their existing meaning.
 
-Existing saved hosted credentials remain readable, with origin-confined OAuth
-refresh and zero-config activation. `init --reset` leaves that account file
-untouched. The OSS executable does not ship `bitrouter cloud`,
-`providers login/logout bitrouter`, or Cloud credential-acquisition flags in
-`init`; general upstream-provider and local gateway administration remain.
-See the [hosted credential reference](../skills/bitrouter/references/cloud-setup.md)
-for paths, precedence and telemetry behavior.
-
-Native client commands separately accept `--endpoint` / `BITROUTER_ENDPOINT`
-and `--api-key` / `BITROUTER_API_KEY`; they do not use the saved account as a
-credential fallback or start a daemon. For hosted inference, select
-`https://api.bitrouter.ai/v1` and a model ID from its catalog.
+A key-only `providers.bitrouter` entry that relied on the built-in address
+now fails validation. To keep this local name, specify a different endpoint.
+Neither a saved BitRouter account nor `BITROUTER_API_KEY` enables the retired
+upstream. Existing account files stay in place. Native client
+commands still accept `BITROUTER_ENDPOINT` and `BITROUTER_API_KEY` for the
+gateway you select.
 
 ## Configuration file
 

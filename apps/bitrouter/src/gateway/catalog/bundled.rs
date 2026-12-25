@@ -47,7 +47,7 @@ pub(crate) fn provider(id: &str) -> Result<Option<crate::providers::entry::Provi
         .providers
         .iter()
         .find(|provider| provider.name == id)
-        .map(crate::providers::builtin::entry_from_registry)
+        .map(crate::providers::entry::entry_from_registry)
         .transpose()
         .map_err(Into::into)
 }
@@ -89,7 +89,7 @@ pub(crate) fn supplement(
 pub(crate) fn supported_auth(provider: &str, auth: &serde_json::Value) -> bool {
     if !matches!(
         provider,
-        "bitrouter" | "openai-codex" | "claude-code" | "github-copilot" | "supergrok"
+        "openai-codex" | "claude-code" | "github-copilot" | "supergrok"
     ) {
         return false;
     }

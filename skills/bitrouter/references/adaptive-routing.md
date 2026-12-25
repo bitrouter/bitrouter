@@ -19,6 +19,11 @@ Initialization saves `policy.yaml` and a router binding and reports
 Explicitly reload or start the daemon before using that saved configuration.
 A missing configured source fails validation.
 
+In the shipped auto-router template, `strong` remains the default. The
+`balanced` and `economy` tiers use OpenRouter and require its own credential.
+Replace old `bitrouter:` model pins in saved policies with configured provider
+selectors and recheck the policy before reloading.
+
 ## Source and execution
 
 The portable document has `spec_version: policy/1.0.0-beta.1` and named

@@ -15,6 +15,15 @@ pub(crate) fn project(document: Document) -> anyhow::Result<RegistryData> {
     let mut providers = Vec::new();
     let policy = ReaderPolicy::default();
     for provider in document.providers() {
+        // Older caches can predate retirement. Preserve the original document
+        // without advertising the removed upstream or looking up its key.
+        if provider["name"] == crate::gateway::providers::hosted::PROVIDER_ID
+            && provider["api_base"]
+                .as_str()
+                .is_some_and(crate::gateway::providers::retired::hosted_endpoint)
+        {
+            continue;
+        }
         let mut value = json!({"name":provider["name"],"status":provider["status"],"models":[]});
         for key in ["display_name", "api_base", "doc_url", "community"] {
             if let Some(v) = provider.get(key) {
