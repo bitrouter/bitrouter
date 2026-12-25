@@ -3265,6 +3265,14 @@ fn classify_stream_decoder_error(
     error: crate::gateway::model::error::ModelError,
 ) -> BitrouterError {
     match BitrouterError::from(error) {
+        // A provider can report its limit after the stream has started.
+        BitrouterError::Upstream {
+            status: 429,
+            message,
+        } => BitrouterError::UpstreamRateLimited {
+            retry_after: None,
+            detail: bounded_upstream_detail(&message),
+        },
         error @ (BitrouterError::UpstreamPolicyViolation { .. }
         | BitrouterError::UpstreamBadRequest { .. }
         | BitrouterError::Upstream { .. }

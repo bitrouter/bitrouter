@@ -294,7 +294,8 @@ are the SSE data objects, one per text message.
   empty response and zero usage.
 - **Errors.** A failure before the response starts is an `error` event with
   `status`, the HTTP `error` object and, when present, its response headers in
-  `error.headers`. A later failure is `response.failed`, as with SSE. Unsupported
+  `error.headers`. A later failure is `response.failed`, as with SSE; a provider
+  rate limit then has the code `upstream_rate_limited` and no retry time. Unsupported
   events, including `response.steer`, are errors. The connection stays open.
 - **Lifetime.** After 60 minutes, or when the server shuts down, active responses
   finish, queued and new ones fail with `websocket_connection_limit_reached`, and
