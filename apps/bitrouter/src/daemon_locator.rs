@@ -219,6 +219,23 @@ pub async fn locate_source(source: &ConfigSource) -> Result<Option<LocatedDaemon
     Ok(locate_identity(&identity).await)
 }
 
+/// Check the launcher's live status reply against the record a subsequent
+/// invocation will use, even if the configuration file disappears.
+pub(crate) fn startup_published(
+    source: &ConfigSource,
+    socket: &Path,
+    pid: u32,
+    instance: Option<&str>,
+) -> Result<bool> {
+    let identity = ConfigIdentity::for_source(source)?;
+    Ok(read_record(&identity)?.is_some_and(|record| {
+        record_is_well_formed(&identity, &record)
+            && Path::new(&record.socket) == socket
+            && record.pid == pid
+            && Some(record.server_instance_id.as_str()) == instance
+    }))
+}
+
 /// Verify that an endpoint belongs to the expected process incarnation.
 ///
 /// `serve` uses this after binding the control socket and before publishing
@@ -557,6 +574,30 @@ mod tests {
                 mixed_state_history: Vec::new(),
             })),
         }
+    }
+
+    #[test]
+    fn startup_requires_the_matching_published_locator() -> Result<()> {
+        let directory = tempfile::tempdir()?;
+        let source = ConfigSource::File(directory.path().join(CONFIG_FILENAME));
+        let socket = directory.path().join("control.sock");
+        let pid = std::process::id();
+        let ready = || startup_published(&source, &socket, pid, Some("boot-a"));
+        assert!(!ready()?);
+        let registration = publish(&source, &socket, "boot-a")?;
+        assert!(ready()?);
+        assert!(!startup_published(&source, &socket, pid, None)?);
+        assert!(!startup_published(&source, &socket, pid, Some("boot-b"))?);
+        assert!(!startup_published(&source, &socket, 0, Some("boot-a"))?);
+        assert!(!startup_published(
+            &source,
+            &socket.with_extension("other"),
+            pid,
+            Some("boot-a")
+        )?);
+        drop(registration);
+        assert!(!ready()?);
+        Ok(())
     }
 
     #[test]

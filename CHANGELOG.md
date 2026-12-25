@@ -18,6 +18,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   again, has its own receipt and uses HTTP upstream;
   `tenancy.capacity.sessions` limits connections and retained history.
 
+### Changed
+
+- Retire the built-in `bitrouter` upstream and its catalog feed. Switch pinned
+  routes to a supported provider. Saved accounts and `BITROUTER_API_KEY` no
+  longer enable this upstream. Native client authentication is unchanged.
+  The bundled auto policy and template keep the strong tier as default and
+  use OpenRouter for the optional balanced and economy tiers.
+
+### Fixed
+
+- Wait for the daemon to publish its control endpoint before reporting a
+  successful start. A second invocation can now reuse the running gateway
+  even when the configuration file is removed immediately after startup.
+
 ## [1.0.0-beta.6](https://github.com/bitrouter/bitrouter/compare/v1.0.0-beta.4...v1.0.0-beta.6)
 
 
@@ -624,12 +638,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the caller's own tools keep theirs.
 
 ### Changed
-
-- Retire the built-in `bitrouter` upstream and its catalog feed. Switch pinned
-  routes to a supported provider. Saved accounts and `BITROUTER_API_KEY` no
-  longer enable this upstream. Native client authentication is unchanged.
-  The bundled auto policy and template keep the strong tier as default and
-  use OpenRouter for the optional balanced and economy tiers.
 
 - **Breaking for Rust hosts.** Retire `bitrouter-guardrails`, the gateway's
   `guardrails` feature and the regex checker example. Register a host-owned
