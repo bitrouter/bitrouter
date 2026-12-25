@@ -4,8 +4,9 @@
 //! Only the organization that produced `encrypted_content` can decrypt it, and
 //! another organization refuses the whole request. Core forwards an encrypted
 //! reasoning item only to the credential and model that produced it and drops
-//! it for every other target. Rows are written with the producing attempt's
-//! terminal receipt, are scoped to one tenant and are kept for [`RETENTION`].
+//! it for every other target. Rows are written with the terminal receipt of a
+//! caller-addressed execution or a WebSocket session's turn, are scoped to one
+//! tenant and are kept for [`RETENTION`].
 use std::{
     collections::{HashMap, HashSet},
     sync::{Arc, Mutex, Weak},
@@ -22,7 +23,7 @@ use bitrouter_ai::{
 };
 use chrono::{DateTime, TimeDelta, Utc};
 use sea_orm::{
-    ConnectionTrait, DatabaseBackend, DbErr,
+    ConnectionTrait, DbErr,
     sea_query::{Alias, Expr, OnConflict, Query},
 };
 use sha2::{Digest as _, Sha256};
@@ -100,6 +101,21 @@ pub(crate) fn project(
     index: &Index,
     origin: Option<&Origin>,
 ) -> (ReasoningReplay, usize) {
+    match origin {
+        Some(origin) => project_proven(
+            prompt,
+            Some(&|encrypted| index.produced_by(&digest(encrypted), origin)),
+        ),
+        None => project_proven(prompt, None),
+    }
+}
+
+/// [`project`] with any proof that the target produced some encrypted content.
+/// A target of another protocol has no proof to offer.
+pub(crate) fn project_proven(
+    prompt: &mut Prompt,
+    proven: Option<&dyn Fn(&str) -> bool>,
+) -> (ReasoningReplay, usize) {
     let mut replay = ReasoningReplay::default();
     let (mut dropped, mut stripping) = (0_usize, false);
     let mut emptied = Vec::with_capacity(prompt.messages.len());
@@ -115,14 +131,13 @@ pub(crate) fn project(
                 native: Some(NativeReasoning::Responses(item)),
                 ..
             } => {
-                let produced = encrypted_content(item).filter(|encrypted| {
-                    origin.is_some_and(|origin| index.produced_by(&digest(encrypted), origin))
-                });
+                let produced = encrypted_content(item)
+                    .filter(|encrypted| proven.is_some_and(|proven| proven(encrypted)));
                 stripping = produced.is_none();
                 if let Some(encrypted) = produced {
                     replay.prove(encrypted.to_owned());
                     true
-                } else if origin.is_some()
+                } else if proven.is_some()
                     && bitrouter_ai::conversion::protocol::responses::has_inline_reasoning(item)
                 {
                     // The text survives. Its paired provider IDs still lack proof.
@@ -257,7 +272,7 @@ pub(in crate::tenancy) async fn lookup(
     now: DateTime<Utc>,
 ) -> Result<Index, DbErr> {
     let mut index = Index::default();
-    if digests.is_empty() || db.get_database_backend() == DatabaseBackend::MySql {
+    if digests.is_empty() {
         return Ok(index);
     }
     let query = Query::select()
@@ -309,9 +324,7 @@ pub(in crate::tenancy) async fn record(
     now: DateTime<Utc>,
 ) -> Result<(), DbErr> {
     let backend = db.get_database_backend();
-    if backend == DatabaseBackend::MySql {
-        return Ok(());
-    }
+
     if !produced.is_empty() {
         let mut insert = Query::insert();
         insert.into_table(Alias::new(TABLE)).columns(
@@ -355,9 +368,7 @@ const KEY: [&str; 3] = ["installation_id", "tenant_id", "reasoning_digest"];
 /// tenant, by primary key.
 async fn prune(db: &impl ConnectionTrait, now: DateTime<Utc>) -> Result<(), DbErr> {
     let backend = db.get_database_backend();
-    if backend == DatabaseBackend::MySql {
-        return Ok(());
-    }
+
     let expired = Query::select()
         .from(Alias::new(TABLE))
         .columns(KEY.map(Alias::new))

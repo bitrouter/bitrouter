@@ -1618,10 +1618,7 @@ fn prefix_insert_conflict() -> OnConflict {
         prefix_entity::Column::OwnerUserId,
         prefix_entity::Column::FullInputDigest,
     ])
-    .do_nothing_on([
-        prefix_entity::Column::OwnerUserId,
-        prefix_entity::Column::FullInputDigest,
-    ])
+    .do_nothing()
     .to_owned()
 }
 
@@ -2153,13 +2150,7 @@ fn classify_database_error(error: &anyhow::Error) -> DatabaseErrorClassification
         classification.unique_violation |= db_error.is_unique_violation();
         let code = db_error.code();
         let code = code.as_deref();
-        #[cfg(feature = "db-mysql")]
-        let mysql_number = db_error
-            .try_downcast_ref::<sea_orm::SqlxMySqlError>()
-            .map(sea_orm::SqlxMySqlError::number);
-        #[cfg(not(feature = "db-mysql"))]
-        let mysql_number = None;
-        classification.retryable_contention |= retryable_database_code(code, mysql_number);
+        classification.retryable_contention |= retryable_database_code(code);
     }
     classification
 }
@@ -2176,8 +2167,8 @@ fn sqlx_database_error(
     }
 }
 
-fn retryable_database_code(code: Option<&str>, mysql_number: Option<u16>) -> bool {
-    if matches!(code, Some("40001" | "40P01")) || matches!(mysql_number, Some(1205 | 1213)) {
+fn retryable_database_code(code: Option<&str>) -> bool {
+    if matches!(code, Some("40001" | "40P01")) {
         return true;
     }
     let Some(code) = code else {
@@ -2856,11 +2847,7 @@ mod tests {
 
     #[test]
     fn prefix_summary_upsert_and_ambiguity_update_render_for_every_database_backend() {
-        for backend in [
-            DatabaseBackend::Sqlite,
-            DatabaseBackend::Postgres,
-            DatabaseBackend::MySql,
-        ] {
+        for backend in [DatabaseBackend::Sqlite, DatabaseBackend::Postgres] {
             let insert = prefix_entity::Entity::insert(prefix_entity::ActiveModel {
                 owner_user_id: Set("owner-a".to_owned()),
                 full_input_digest: Set(keyed_digest("key-1", "9").as_str().to_owned()),
@@ -2870,15 +2857,8 @@ mod tests {
             .on_conflict(prefix_insert_conflict())
             .build(backend);
             let insert_sql = insert.sql.to_ascii_lowercase();
-            match backend {
-                DatabaseBackend::MySql => {
-                    assert!(insert_sql.contains("on duplicate key update"));
-                }
-                DatabaseBackend::Postgres | DatabaseBackend::Sqlite => {
-                    assert!(insert_sql.contains("on conflict"));
-                    assert!(insert_sql.contains("do nothing"));
-                }
-            }
+            assert!(insert_sql.contains("on conflict"));
+            assert!(insert_sql.contains("do nothing"));
 
             let update = prefix_entity::Entity::update_many()
                 .col_expr(prefix_entity::Column::Ambiguous, Expr::value(true))

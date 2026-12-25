@@ -1411,6 +1411,11 @@ fn render_part(c: &Content) -> Result<Option<Value>> {
         ));
     }
     Ok(match c {
+        Content::Document { .. } => {
+            return Err(invalid_response(
+                "native document has no GenerateContent projection",
+            ));
+        }
         Content::ResponsesVideo { .. } => {
             return Err(invalid_response(
                 "native Responses video has no GenerateContent projection",
@@ -1683,6 +1688,7 @@ fn parse_usage(value: &serde_json::Value) -> Option<Usage> {
         reasoning_tokens: reasoning,
         cache_read_tokens: cache_read,
         cache_write_tokens: 0,
+        cache_creation: None,
         web_search_count: 0,
         origin: UsageOrigin::ProviderReported,
         raw: Some(Box::new(value.clone())),

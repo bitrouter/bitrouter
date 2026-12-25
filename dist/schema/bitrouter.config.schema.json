@@ -281,6 +281,9 @@
         "routing": {
           "$ref": "#/$defs/Routing"
         },
+        "sessions": {
+          "$ref": "#/$defs/Sessions"
+        },
         "transport": {
           "$ref": "#/$defs/Transport"
         }
@@ -320,6 +323,9 @@
     "ChatCompletionsCompatibility": {
       "description": "Chat Completions request-shape compatibility settings.",
       "properties": {
+        "document_inputs": {
+          "$ref": "#/$defs/DocumentInputs"
+        },
         "file_format": {
           "$ref": "#/$defs/ChatFileFormat",
           "default": "openai_nested",
@@ -381,6 +387,21 @@
         }
       ]
     },
+    "ChatStreamUsage": {
+      "additionalProperties": false,
+      "description": "Independent usage policies for Chat Completions streams. Requires restart.",
+      "properties": {
+        "capture": {
+          "$ref": "#/$defs/ChatUsageCapture",
+          "description": "How the gateway requests provider usage."
+        },
+        "exposure": {
+          "$ref": "#/$defs/ChatUsageExposure",
+          "description": "When the gateway sends a usage-only chunk to the caller."
+        }
+      },
+      "type": "object"
+    },
     "ChatTokenLimitField": {
       "description": "Chat Completions field used to carry the output-token budget.\n\nOpenAI-compatible providers are split between the legacy `max_tokens`\nspelling and the current `max_completion_tokens` spelling. The canonical\nprompt keeps one semantic token budget; this enum only records which wire\nspelling should be used when the prompt is rendered back to Chat\nCompletions.",
       "oneOf": [
@@ -392,6 +413,41 @@
         {
           "const": "max_completion_tokens",
           "description": "Current Chat Completions field, including reasoning tokens.",
+          "type": "string"
+        }
+      ]
+    },
+    "ChatUsageCapture": {
+      "description": "Upstream usage collection for streaming Chat Completions targets.",
+      "oneOf": [
+        {
+          "const": "force",
+          "description": "Ask every compatible upstream for a final usage chunk.",
+          "type": "string"
+        },
+        {
+          "const": "passthrough",
+          "description": "Preserve the client's include_usage setting, including omission.",
+          "type": "string"
+        }
+      ]
+    },
+    "ChatUsageExposure": {
+      "description": "Delivery of available usage to streaming Chat Completions clients.",
+      "oneOf": [
+        {
+          "const": "always",
+          "description": "Send a final usage chunk whenever the upstream supplies usage.",
+          "type": "string"
+        },
+        {
+          "const": "respect_client",
+          "description": "Send the chunk only for an explicit include_usage: true.",
+          "type": "string"
+        },
+        {
+          "const": "suppress",
+          "description": "Omit the chunk while retaining internal metering.",
           "type": "string"
         }
       ]
@@ -620,6 +676,27 @@
       ],
       "type": "object"
     },
+    "DocumentInputs": {
+      "description": "Document transport supported by one concrete interface.",
+      "oneOf": [
+        {
+          "enum": [
+            "native_inline"
+          ],
+          "type": "string"
+        },
+        {
+          "const": "text_only",
+          "description": "Only simple plain-text documents can be sent inline.",
+          "type": "string"
+        },
+        {
+          "const": "uploaded_only",
+          "description": "Documents require a provider upload; raw provider references remain valid.",
+          "type": "string"
+        }
+      ]
+    },
     "EvalAuthorityConfig": {
       "description": "Identity and metric scope admitted for one evaluator authority.",
       "properties": {
@@ -757,6 +834,47 @@
           "type": "string"
         }
       ]
+    },
+    "FilesConfig": {
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "default": false,
+          "description": "Enable the local Files API and managed inputs (SQLite/PostgreSQL only).",
+          "type": "boolean"
+        },
+        "instance_bytes": {
+          "default": 4294967296,
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "instance_files": {
+          "default": 10000,
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "max_file_bytes": {
+          "default": 33554432,
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "owner_bytes": {
+          "default": 1073741824,
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "owner_files": {
+          "default": 1000,
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "type": "object"
     },
     "FusionSettings": {
       "description": "The `server_tools.fusion` config section. Its presence enables the Fusion\nserver tool and the `bitrouter/fusion` model alias; its fields supply the\nalias defaults (the panel/judge a bare `bitrouter/fusion` request expands\nto). An explicit `bitrouter:fusion` declaration on a request overrides these.",
@@ -1175,6 +1293,9 @@
           "description": "Honor deferred declarations and chronological loading records.",
           "type": "boolean"
         },
+        "document_inputs": {
+          "$ref": "#/$defs/DocumentInputs"
+        },
         "unsigned_thinking": {
           "default": false,
           "description": "Accept unsigned plain-text full-history thinking.",
@@ -1315,6 +1436,14 @@
             "null"
           ]
         },
+        "cache_write_1h_micro_usd_per_token": {
+          "description": "Micro-USD per one-hour cache-write token. No fallback to the default TTL.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
         "cache_write_micro_usd_per_token": {
           "default": null,
           "description": "Micro-USD per cache-write prompt token (base bracket).",
@@ -1396,6 +1525,14 @@
         "cache_read_micro_usd_per_token": {
           "default": null,
           "description": "Micro-USD per cache-read prompt token for this bracket. `None` inherits\nthe base rate.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "cache_write_1h_micro_usd_per_token": {
+          "description": "Micro-USD per one-hour cache-write token. No fallback to the default TTL.",
           "format": "double",
           "type": [
             "number",
@@ -2052,6 +2189,9 @@
           "description": "Accept client-executed Responses video; does not grant video capability.",
           "type": "boolean"
         },
+        "document_inputs": {
+          "$ref": "#/$defs/DocumentInputs"
+        },
         "hosted_video": {
           "description": "Accept hosted Responses video input; does not grant video capability.",
           "type": "boolean"
@@ -2060,6 +2200,13 @@
           "default": false,
           "description": "Require full history; continuation IDs and storage are unsupported.",
           "type": "boolean"
+        },
+        "websocket": {
+          "description": "Whether a gateway WebSocket session may also use WebSocket mode upstream.\nOmitted, only the official OpenAI and Codex endpoints use it.",
+          "type": [
+            "boolean",
+            "null"
+          ]
         }
       },
       "type": "object"
@@ -2307,6 +2454,10 @@
     "ServerConfig": {
       "description": "HTTP server settings.",
       "properties": {
+        "chat_stream_usage": {
+          "$ref": "#/$defs/ChatStreamUsage",
+          "description": "Streaming Chat Completions usage collection and delivery."
+        },
         "control_socket": {
           "default": "./bitrouter.sock",
           "description": "Unix control socket path.",
@@ -2398,6 +2549,38 @@
             }
           ],
           "description": "Built-in `web_search` server tool (BYOK). When set, the\n`bitrouter:web_search` tool is enabled, served by the configured search\nbackends. Advertised per-request only when the caller declares it."
+        }
+      },
+      "type": "object"
+    },
+    "Sessions": {
+      "additionalProperties": false,
+      "description": "Responses WebSocket sessions. Each also occupies one transport connection.",
+      "properties": {
+        "instance_bytes": {
+          "default": 1073741824,
+          "description": "Queued events, running context and retained responses of all sessions.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "instance_connections": {
+          "default": 128,
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "tenant_bytes": {
+          "default": 268435456,
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "tenant_connections": {
+          "default": 16,
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
         }
       },
       "type": "object"
@@ -3041,7 +3224,7 @@
       "type": "object"
     }
   },
-  "$id": "https://bitrouter.dev/schema/v1.0.0-beta.5/config.schema.json",
+  "$id": "https://bitrouter.dev/schema/v1.0.0-beta.6/config.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "The top-level configuration.",
@@ -3096,6 +3279,10 @@
         "authorities": {}
       },
       "description": "Generic evaluation exchange authorities and admission scopes."
+    },
+    "files": {
+      "$ref": "#/$defs/FilesConfig",
+      "description": "Installation-local managed Files resources."
     },
     "gateway_state": {
       "$ref": "#/$defs/GatewayStateConfig",
@@ -3195,5 +3382,5 @@
   },
   "title": "BitRouter config",
   "type": "object",
-  "x-bitrouter-spec-version": "configuration/1.0.0-beta.8"
+  "x-bitrouter-spec-version": "configuration/1.0.0-beta.9"
 }

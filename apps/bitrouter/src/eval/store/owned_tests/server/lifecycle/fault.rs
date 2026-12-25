@@ -37,27 +37,7 @@ pub(super) async fn install(store: &EvalStore, prior: &str, next: &str) -> Resul
             "#)).await?;
             store.db.execute_unprepared("CREATE TRIGGER owned_eval_terminal_fault BEFORE INSERT ON eval_admission_events FOR EACH ROW EXECUTE FUNCTION owned_eval_terminal_fault()").await?;
         }
-        DatabaseBackend::MySql => {
-            // SIGNAL aborts the triggering statement, not earlier transaction
-            // writes: the test must prove explicit rollback undoes those too.
-            // Send the compound CREATE as one statement; DELIMITER is CLI syntax.
-            // https://dev.mysql.com/doc/refman/8.4/en/trigger-syntax.html
-            // https://dev.mysql.com/doc/refman/8.4/en/signal.html
-            store.db.execute_unprepared(&format!(r#"
-                CREATE TRIGGER owned_eval_terminal_fault BEFORE INSERT ON eval_admission_events
-                FOR EACH ROW BEGIN
-                    IF NEW.result_id = '{next}' THEN
-                        IF (SELECT COUNT(*) FROM eval_admission_events
-                            WHERE result_id = '{prior}' AND status = 'disputed') <> 1
-                           OR (SELECT COUNT(*) FROM eval_results WHERE result_id = '{next}') <> 1 THEN
-                            SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'owned_eval_fault_precondition_missing';
-                        END IF;
-                        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = '{MARKER}';
-                    END IF;
-                END
-            "#)).await?;
-        }
-        _ => anyhow::bail!("fault fixture requires PostgreSQL or MySQL"),
+        _ => anyhow::bail!("fault fixture requires PostgreSQL"),
     }
     Ok(())
 }
@@ -76,13 +56,7 @@ pub(super) async fn remove(store: &EvalStore) -> Result<()> {
                 .execute_unprepared("DROP FUNCTION owned_eval_terminal_fault()")
                 .await?;
         }
-        DatabaseBackend::MySql => {
-            store
-                .db
-                .execute_unprepared("DROP TRIGGER owned_eval_terminal_fault")
-                .await?;
-        }
-        _ => anyhow::bail!("fault fixture requires PostgreSQL or MySQL"),
+        _ => anyhow::bail!("fault fixture requires PostgreSQL"),
     }
     Ok(())
 }

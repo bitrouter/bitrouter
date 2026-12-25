@@ -1,7 +1,7 @@
 //! Opt-in local resource authority. All authorization and storage stay in the host.
 
 mod actor;
-mod admission;
+pub(crate) mod admission;
 mod authority;
 mod cache;
 mod command;
@@ -9,10 +9,11 @@ mod configuration;
 mod configuration_store;
 pub(crate) mod continuation;
 mod directory;
-mod error;
+pub(crate) mod error;
 pub(crate) mod eval;
 pub(crate) mod execution;
 pub(crate) mod executions;
+mod files;
 pub(crate) mod http;
 mod model;
 mod mutation;
@@ -25,6 +26,7 @@ pub(crate) mod receipts;
 pub(crate) mod resources;
 pub(crate) mod restore;
 pub(crate) mod routing;
+pub(crate) mod sessions;
 pub(crate) mod storage;
 mod store;
 #[cfg(test)]
@@ -102,6 +104,7 @@ pub(crate) struct Service {
     technical_io: Arc<actor::provider_technical::tests::State>,
     startup: Option<Arc<origin::StartupOwner>>,
     db: DatabaseConnection,
+    files: Arc<std::sync::OnceLock<Arc<crate::files::input::Resolver>>>,
     owner_lost: Option<CancellationToken>,
     authority: Arc<authority::live::Authority>,
     live: Arc<AtomicBool>,
@@ -125,6 +128,7 @@ pub(crate) struct Service {
     obligation_due: Arc<std::sync::Mutex<Option<chrono::DateTime<chrono::Utc>>>>,
     executor: Arc<crate::gateway::pipeline::executor::HttpExecutor>,
     execution_settings: crate::config::tenancy::TenancyConfig,
+    pub(crate) chat_stream_usage: crate::config::ChatStreamUsage,
     routing: Arc<routing::state::Runtime>,
     operational: Arc<operational::state::Runtime>,
     #[cfg(any(feature = "otel-http", feature = "otel-grpc"))]
@@ -523,6 +527,7 @@ impl Service {
             startup,
             db,
             owner_lost,
+            files: Arc::default(),
             authority,
             live,
             instance,
@@ -543,6 +548,7 @@ impl Service {
             admission,
             executor,
             execution_settings: config.clone(),
+            chat_stream_usage: Default::default(),
             routing,
             operational: Arc::default(),
             #[cfg(any(feature = "otel-http", feature = "otel-grpc"))]
@@ -954,7 +960,8 @@ impl Service {
             | Job::Continuation(_)
             | Job::Receipt(_)
             | Job::OrderedIntent(_)
-            | Job::NamedClaim(_) => None,
+            | Job::NamedClaim(_)
+            | Job::Files(_) => None,
             #[cfg(test)]
             Job::ReceiptRead(_) => None,
             #[cfg(test)]

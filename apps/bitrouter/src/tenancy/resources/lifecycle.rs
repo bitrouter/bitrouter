@@ -136,11 +136,6 @@ fn select(backend: DatabaseBackend) -> SelectStatement {
         ("resource_id", 128),
         ("revision_id", 128),
     ] {
-        // Project NULL, never filter corruption away or allocate an unbounded cell.
-        // SQLite length(TEXT) counts characters, so measure the BLOB's bytes.
-        // https://sqlite.org/lang_corefunc.html#length
-        // https://www.postgresql.org/docs/current/functions-string.html
-        // https://dev.mysql.com/doc/refman/8.4/en/string-functions.html#function_octet-length
         let column = Expr::col(Alias::new(name));
         let length = if backend == DatabaseBackend::Sqlite {
             Func::cust(Alias::new("length")).arg(column.clone().cast_as(Alias::new("BLOB")))

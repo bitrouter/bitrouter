@@ -33,6 +33,12 @@ OSS has no `cloud` or root `login`/`logout`/`whoami`/`api` commands, no hosted `
 
 Only custom hosts can register [native request checks](references/request-checks.md). The official binary does not ship a regex checker.
 
+Gateway storage supports SQLite (default) and PostgreSQL (`db-postgres`). MySQL is unsupported. See [database setup and upgrades](references/databases.md).
+
+For opt-in managed Files storage (`files.enabled`), see
+[Files resources](references/files.md). This resource slice does not alone enable
+managed inference or Executions references.
+
 ## Call a gateway API
 
 Set `BITROUTER_ENDPOINT` and `BITROUTER_API_KEY` for the selected gateway. This client key does not enable an upstream. The endpoint defaults to `http://127.0.0.1:4356`; an unavailable target fails without starting a daemon or falling back. Calls require no local gateway config or saved account credentials and do not read them.
@@ -46,6 +52,8 @@ bitrouter chat completions create --model provider/model --input 'Hello' --strea
 Use `--body FILE|-` for a complete native JSON request, without construction flags. Streaming defaults to JSONL; `--output raw` emits text only. Always check exit status: partial text is not success. Use `--endpoint`, not Control `--context`; use `--output`, not administration `--json`/`--human`. See [native inference](references/cli.md#native-inference-client).
 
 OpenAI SDKs can call `responses.inputTokens.count` at `/v1/responses/input_tokens`; Anthropic SDKs use `messages.countTokens` at `/v1/messages/count_tokens`. Counting requires one fixed target in the same native protocol with static credentials. Use inline history and omit generation controls. There is no count CLI command. See [input counting](references/input-counting.md).
+
+For long tool loops, the gateway also accepts Responses WebSocket mode at `ws://127.0.0.1:4356/v1/responses`. Codex uses it only when its custom provider sets `supports_websockets = true`. See [WebSocket mode](references/migrate-from-openai-compatible.md#responses-websocket-mode).
 
 ## Run a local task
 

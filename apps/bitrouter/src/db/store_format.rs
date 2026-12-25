@@ -6,55 +6,61 @@ use sea_orm::{ConnectionTrait, DatabaseBackend, Statement};
 pub(crate) const LEGACY_GATEWAY_SQLITE: &str = "m20261118_000006_gateway_sqlite";
 pub(crate) const PRE_EXECUTIONS_SQLITE: &str = "m20261124_000008_gateway_sqlite_capacity";
 pub(crate) const PRE_PROVENANCE_SQLITE: &str = "m20261201_000011_gateway_sqlite_executions";
-pub(crate) const GATEWAY_SQLITE: &str = "m20261220_000015_gateway_sqlite_execution_outputs";
+pub(crate) const PRE_FILES_SQLITE: &str = "m20261220_000015_gateway_sqlite_execution_outputs";
+pub(crate) const GATEWAY_SQLITE: &str = "m20261222_000017_gateway_sqlite_files";
+pub(crate) const GATEWAY_POSTGRES: &str = "m20261222_000018_gateway_postgres_files";
+pub(crate) fn pre_files_marker(backend: DatabaseBackend) -> Option<&'static str> {
+    match backend {
+        DatabaseBackend::Sqlite => Some(PRE_FILES_SQLITE),
+        DatabaseBackend::Postgres => Some(PRE_FILES_POSTGRES),
+        DatabaseBackend::MySql => None,
+    }
+}
+
 pub(crate) const PRE_OUTPUT_SQLITE: &str = "m20261209_000013_gateway_sqlite_reasoning_provenance";
 
+#[cfg(all(test, feature = "db-postgres"))]
 pub(crate) const LEGACY_GATEWAY_SERVER: &str = "m20261118_000007_gateway_server";
 pub(crate) const GATEWAY_SERVER: &str = "m20261124_000009_gateway_server_capacity";
 pub(crate) const LEGACY_GATEWAY_POSTGRES: &str = "m20261124_000008_gateway_postgres";
 const PRE_EXECUTIONS_POSTGRES: &str = "m20261124_000010_gateway_postgres_capacity";
 const PRE_PROVENANCE_POSTGRES: &str = "m20261201_000012_gateway_postgres_executions";
-pub(crate) const GATEWAY_POSTGRES: &str = "m20261220_000016_gateway_postgres_execution_outputs";
+pub(crate) const PRE_FILES_POSTGRES: &str = "m20261220_000016_gateway_postgres_execution_outputs";
 pub(crate) const PRE_OUTPUT_POSTGRES: &str =
     "m20261209_000014_gateway_postgres_reasoning_provenance";
 
 pub(crate) fn pre_executions_marker(backend: DatabaseBackend) -> Option<&'static str> {
     match backend {
-        DatabaseBackend::Sqlite => Some(PRE_EXECUTIONS_SQLITE),
         DatabaseBackend::Postgres => Some(PRE_EXECUTIONS_POSTGRES),
-        DatabaseBackend::MySql => None,
+        _ => Some(PRE_EXECUTIONS_SQLITE),
     }
 }
 
 pub(crate) fn pre_output_marker(backend: DatabaseBackend) -> Option<&'static str> {
     match backend {
-        DatabaseBackend::Sqlite => Some(PRE_OUTPUT_SQLITE),
         DatabaseBackend::Postgres => Some(PRE_OUTPUT_POSTGRES),
-        DatabaseBackend::MySql => None,
+        _ => Some(PRE_OUTPUT_SQLITE),
     }
 }
 
 pub(crate) fn pre_provenance_marker(backend: DatabaseBackend) -> Option<&'static str> {
     match backend {
-        DatabaseBackend::Sqlite => Some(PRE_PROVENANCE_SQLITE),
         DatabaseBackend::Postgres => Some(PRE_PROVENANCE_POSTGRES),
-        DatabaseBackend::MySql => None,
+        _ => Some(PRE_PROVENANCE_SQLITE),
     }
 }
 
 pub(crate) fn marker(backend: DatabaseBackend) -> &'static str {
     match backend {
-        DatabaseBackend::Sqlite => GATEWAY_SQLITE,
         DatabaseBackend::Postgres => GATEWAY_POSTGRES,
-        DatabaseBackend::MySql => GATEWAY_SERVER,
+        _ => GATEWAY_SQLITE,
     }
 }
 
 pub(crate) fn legacy_marker(backend: DatabaseBackend) -> &'static str {
     match backend {
-        DatabaseBackend::Sqlite => LEGACY_GATEWAY_SQLITE,
         DatabaseBackend::Postgres => LEGACY_GATEWAY_POSTGRES,
-        DatabaseBackend::MySql => LEGACY_GATEWAY_SERVER,
+        _ => LEGACY_GATEWAY_SQLITE,
     }
 }
 
@@ -66,6 +72,7 @@ pub(crate) enum State {
     /// Executions without the reasoning provenance index.
     PreProvenance,
     PreOutput,
+    PreFiles,
     Current,
 }
 
@@ -86,6 +93,7 @@ pub(crate) async fn inspect_archive(db: &impl ConnectionTrait, marker: &str) -> 
             && matches!(
                 marker,
                 GATEWAY_SQLITE
+                    | PRE_FILES_SQLITE
                     | PRE_OUTPUT_SQLITE
                     | PRE_PROVENANCE_SQLITE
                     | PRE_EXECUTIONS_SQLITE
@@ -102,6 +110,7 @@ async fn validate_sqlite(db: &impl ConnectionTrait, state: State, serving: bool)
     match state {
         State::Current => super::sqlite_schema::validate(db, serving).await,
         State::PreExecutions => super::sqlite_schema::validate_pre_executions(db, serving).await,
+        State::PreFiles => super::sqlite_schema::validate_pre_files(db, serving).await,
         State::PreOutput => super::sqlite_schema::validate_pre_output(db, serving).await,
         State::PreProvenance => super::sqlite_schema::validate_pre_provenance(db, serving).await,
         State::Legacy => super::sqlite_schema::validate_legacy(db, serving).await,
@@ -123,15 +132,10 @@ async fn inspect_marker(db: &impl ConnectionTrait, marker: &str) -> Result<State
         );
     }
     let catalog = match backend {
-        DatabaseBackend::Sqlite => {
-            "SELECT name,type FROM main.sqlite_schema WHERE name NOT LIKE 'sqlite_%'"
-        }
         DatabaseBackend::Postgres => {
             "SELECT c.relname AS name,c.relkind::text AS type FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname=current_schema() AND c.relkind IN ('r','p','v','m','f','S')"
         }
-        DatabaseBackend::MySql => {
-            "SELECT TABLE_NAME AS name,TABLE_TYPE AS type FROM information_schema.tables WHERE TABLE_SCHEMA=DATABASE()"
-        }
+        _ => "SELECT name,type FROM main.sqlite_schema WHERE name NOT LIKE 'sqlite_%'",
     };
     if backend == DatabaseBackend::Postgres {
         let shared = db
@@ -175,9 +179,8 @@ async fn inspect_marker(db: &impl ConnectionTrait, marker: &str) -> Result<State
     let kind: String = ledger.try_get("", "type")?;
     ensure!(
         match backend {
-            DatabaseBackend::Sqlite => kind == "table",
             DatabaseBackend::Postgres => kind == "r",
-            DatabaseBackend::MySql => kind == "BASE TABLE",
+            _ => kind == "table",
         },
         "store format ledger is not a table"
     );
@@ -200,6 +203,7 @@ async fn inspect_marker(db: &impl ConnectionTrait, marker: &str) -> Result<State
         && Some(version.as_str()) != previous
         && Some(version.as_str()) != pre_provenance
         && Some(version.as_str()) != pre_output_marker(backend)
+        && Some(version.as_str()) != pre_files_marker(backend)
     {
         if backend == DatabaseBackend::Sqlite {
             anyhow::bail!("unsupported database role or format; use a fresh gateway database");
@@ -248,6 +252,8 @@ async fn inspect_marker(db: &impl ConnectionTrait, marker: &str) -> Result<State
         State::PreProvenance
     } else if Some(version.as_str()) == pre_output_marker(backend) {
         State::PreOutput
+    } else if Some(version.as_str()) == pre_files_marker(backend) {
+        State::PreFiles
     } else {
         State::Current
     })

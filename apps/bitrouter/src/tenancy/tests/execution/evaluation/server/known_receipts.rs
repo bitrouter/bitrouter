@@ -9,7 +9,7 @@ use bitrouter_ai::tenancy::{
     operation::DispatchState,
 };
 use sea_orm::{
-    ConnectionTrait, DatabaseBackend,
+    ConnectionTrait,
     sea_query::{Alias, Expr, Query},
 };
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -19,13 +19,7 @@ async fn validate_one_reservation(
     installation: &bitrouter_ai::tenancy::identity::InstallationId,
     charge: &store::archive::Charge<'_>,
 ) -> Result<obligations::Inventory> {
-    if tx.get_database_backend() == DatabaseBackend::MySql {
-        // MySQL's deliberately restricted test adapter already reserves one
-        // envelope; native PostgreSQL uses the full audit's budgeted entry point.
-        obligations::validate(tx, installation, charge).await
-    } else {
-        obligations::validate_with_budget(tx, installation, charge).await
-    }
+    obligations::validate_with_budget(tx, installation, charge).await
 }
 
 pub(super) async fn check(database: &mut database::Fixture) -> Result<()> {
@@ -268,11 +262,9 @@ pub(super) async fn check(database: &mut database::Fixture) -> Result<()> {
             tenant: tenant.clone(),
             execution: execution.clone(),
         };
-        let mut proofs = vec![obligations::validate(tx, &installation, &|_, _| Ok(())).await.map(|_| ())];
+        let proofs = vec![obligations::validate(tx, &installation, &|_, _| Ok(())).await.map(|_| ())];
         let point = obligations::reconcile(tx, &installation, &retained, &|_, _| Ok(())).await;
-        if tx.get_database_backend() == DatabaseBackend::MySql {
-            proofs.push(point.map(|_| ()));
-        } else {
+        {
             let unchanged = point?;
             ensure!(unchanged.key == retained && unchanged.before.is_none() && unchanged.after.is_none(),
                 "native point reconciliation was affected by another malformed key");
@@ -286,7 +278,7 @@ pub(super) async fn check(database: &mut database::Fixture) -> Result<()> {
                 "wrong malformed-key refusal: {error:#}"
             );
         }
-        let expected_pages = if tx.get_database_backend() == DatabaseBackend::MySql { 2 } else { 1 };
+        let expected_pages = 1;
         ensure!(pages.load(Ordering::Relaxed) == expected_pages,
             "complete audits must encounter the raw empty key on their first page");
         Ok::<_, anyhow::Error>(())
@@ -316,9 +308,7 @@ pub(super) async fn check(database: &mut database::Fixture) -> Result<()> {
             .await
             .err()
             .context("canonical unknown accepted")?;
-        if tx.get_database_backend() == DatabaseBackend::MySql {
-            ensure!(error.to_string() == "unresolved receipt cannot be archived");
-        } else {
+        {
             ensure!(
                 error.to_string() == "unknown source coverage mismatch",
                 "wrong missing-coverage refusal: {error:#}"

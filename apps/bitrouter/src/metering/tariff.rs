@@ -83,6 +83,10 @@ impl FrozenTariff {
         if let Some(price) = &self.registry_price {
             return self.protocol != ApiProtocol::Decisions
                 && self.unavailable_reason.is_none()
+                && (self.protocol != ApiProtocol::Messages
+                    || price
+                        .pointer("/input_tokens/cache_write_1h")
+                        .is_some_and(registry_json::Value::is_number))
                 && price["kind"] == "token"
                 && price["currency"] == "USD"
                 && bitrouter_registry::document::ReaderPolicy::default().supports(price)
@@ -103,6 +107,13 @@ impl FrozenTariff {
         if self.protocol == ApiProtocol::Decisions || self.unavailable_reason.is_some() {
             return false;
         }
+        let complete_rates = |rates: &ModelPricing| {
+            complete_rates(rates)
+                && (self.protocol != ApiProtocol::Messages
+                    || rates
+                        .cache_write_1h_micro_usd_per_token
+                        .is_some_and(|rate| rate.is_finite() && rate >= 0.0))
+        };
         self.pricing.as_ref().is_some_and(|pricing| {
             complete_rates(pricing)
                 && pricing.context_tiers.iter().all(|tier| {
@@ -420,6 +431,7 @@ fn stream_pricing(pricing: &ModelPricing) -> UsagePricing {
         input_micro_usd_per_token: pricing.input_micro_usd_per_token,
         cache_read_micro_usd_per_token: pricing.cache_read_micro_usd_per_token,
         cache_write_micro_usd_per_token: pricing.cache_write_micro_usd_per_token,
+        cache_write_1h_micro_usd_per_token: pricing.cache_write_1h_micro_usd_per_token,
         output_micro_usd_per_token: pricing.output_micro_usd_per_token,
         reasoning_output_micro_usd_per_token: None,
     };
@@ -448,6 +460,7 @@ pub fn settlement_charge_evidence(ctx: &SettlementContext) -> ChargeEvidence {
         reasoning_tokens: ctx.reasoning_tokens,
         cache_read_tokens: ctx.cache_read_tokens,
         cache_write_tokens: ctx.cache_write_tokens,
+        cache_creation: ctx.cache_creation,
         web_search_count: ctx.web_search_count,
         origin: ctx.usage_origin,
         raw: ctx.raw_usage.clone().map(Box::new),
@@ -584,6 +597,7 @@ impl FrozenTariff {
                 uncached_input: Some(normalized.uncached_input_tokens),
                 cache_read: Some(normalized.cache_read_tokens),
                 cache_write: Some(normalized.cache_write_tokens),
+                cache_write_1h: normalized.cache_creation.map_or(0, |split| split.ephemeral_1h_input_tokens),
                 non_reasoning_output: Some(normalized.output_tokens),
                 reasoning_output: Some(normalized.reasoning_tokens),
             };
@@ -650,6 +664,69 @@ mod registry_tests {
         .next()
         .ok_or_else(|| anyhow::anyhow!("no selected tariff route"))
     }
+    #[test]
+    fn messages_known_price_and_stream_snapshots_require_the_correct_write_rate()
+    -> anyhow::Result<()> {
+        let mut tariff = PricingTable::new()
+            .snapshot(&target(
+                r#"{"kind":"token","currency":"USD"}"#,
+                ApiProtocol::Messages,
+            )?)
+            .tariff;
+        let usage = Usage {
+            prompt_tokens: 248,
+            cache_write_tokens: 248,
+            cache_creation: Some(bitrouter_ai::types::CacheCreation {
+                ephemeral_5m_input_tokens: 148,
+                ephemeral_1h_input_tokens: 100,
+            }),
+            origin: UsageOrigin::ProviderReported,
+            ..Default::default()
+        };
+        let mut price = json!({"kind":"token","currency":"USD",
+            "input_tokens":{"no_cache":1,"cache_read":0.1,"cache_write":1.25},
+            "output_tokens":{"text":5,"reasoning":5}});
+        tariff.registry_price = Some(price.clone());
+        assert!(!tariff.guarantees_known_price());
+        assert!(
+            tariff
+                .charge_evidence(&usage, PricingSource::Configured)
+                .charge_micro_usd
+                .is_none()
+        );
+        price["requires"] = json!(["pricing.cache_write_1h.v1"]);
+        price["input_tokens"]["cache_write_1h"] = json!(2);
+        tariff.registry_price = Some(price.clone());
+        assert!(tariff.guarantees_known_price());
+        let evidence = tariff.charge_evidence(&usage, PricingSource::Configured);
+        assert_eq!(evidence.charge_micro_usd, Some(385));
+        assert_eq!(
+            evidence.normalized_usage.cache_creation,
+            usage.cache_creation
+        );
+        let selected = UsagePricing {
+            registry_price: Some(price),
+            ..Default::default()
+        };
+        assert_eq!(
+            selected.nominal_cost(&usage),
+            Some(bitrouter_registry::pricing::decimal("0.000385")?)
+        );
+        tariff.registry_price = None;
+        let mut configured = ModelPricing::cache_aware(Some(1.0), Some(0.1), Some(1.25), Some(5.0));
+        tariff.pricing = Some(configured.clone());
+        assert!(!tariff.guarantees_known_price());
+        assert!(stream_pricing(&configured).nominal_cost(&usage).is_none());
+        configured.cache_write_1h_micro_usd_per_token = Some(2.0);
+        assert_eq!(
+            stream_pricing(&configured).nominal_cost(&usage),
+            Some(bitrouter_registry::pricing::decimal("385")?)
+        );
+        tariff.pricing = Some(configured);
+        assert!(tariff.guarantees_known_price());
+        Ok(())
+    }
+
     #[test]
     fn exact_decimal_is_kept_through_selected_wire_and_runtime_settlement() -> anyhow::Result<()> {
         let price = r#"{"kind":"token","currency":"USD","input_tokens":{"no_cache":0.4999999999999999999999999999}}"#;

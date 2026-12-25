@@ -1,6 +1,11 @@
 # BitRouter configuration formats
 
-Status: **accepted, `configuration/1.0.0-beta.8`**.
+Status: **accepted, `configuration/1.0.0-beta.9`**.
+
+Beta.9 adds optional Chat streaming usage policies and one-hour cache-write
+rates. A beta.9 reader accepts beta.8 documents. Earlier readers may ignore
+these settings. Remove the new keys and disable routes that depend on them
+before downgrading.
 
 Beta.6 removes shared gateway and its separate Operator listener. Single-instance
 tenant authority and PostgreSQL remain supported. A former shared configuration
@@ -46,6 +51,22 @@ specified. A missing file at that explicit home is an error. With no configured
 home, it tries `~/.bitrouter/bitrouter.yaml` before using in-memory defaults.
 Run `bitrouter config validate` to check the selected configuration.
 
+`server.chat_stream_usage` is an optional closed mapping. Each field is
+independent. The example shows the effective defaults when omitted.
+
+```yaml
+server:
+  chat_stream_usage:
+    capture: force
+    exposure: always
+```
+
+`capture` accepts `force` or `passthrough`. `exposure` accepts `always`,
+`respect_client` or `suppress`. Null, unknown values and unknown keys in this
+mapping are invalid. Changing either effective value requires a gateway
+restart. See [Chat streaming usage](../../behavior/gateway/README.md#chat-streaming-usage)
+for the provider and client behavior.
+
 `providers.<id>.api_base` accepts a native HTTP(S) URL string or a mapping
 with the remote Core URL in `executions` and an optional immutable
 `deployment` reference. The endpoint and transport belong to that provider.
@@ -62,6 +83,17 @@ provider inherits its parent's explicit scheme; otherwise Messages defaults to
 `x-api-key`. An explicit child value takes precedence. This setting also applies
 to configured account slots and selects one credential header. Other transport
 authentication retains its existing behavior. Unsupported values are rejected.
+
+Model pricing can specify `cache_write_1h_micro_usd_per_token` in the
+base and in `context_tiers`. A tier inherits the base one-hour price when
+omitted or null. Any one-hour rate requires a base
+`cache_write_micro_usd_per_token` rate and finite nonnegative cache-write
+rates throughout the entry. Both are in micro-USD per token. Aggregate-only
+usage retains its prior rate. With a [Messages TTL split](../registry/README.md#6-billing-and-pricing),
+an unpriced nonzero class makes the charge unknown. A route requiring known
+Messages pricing needs both rates. Existing documents remain readable. Older
+readers may ignore the new nested key and underprice long writes. Disable
+affected routes before rolling back and remove the new key.
 
 Named routers use `bitrouter/<id>`. Selection, defaults and ordered request
 checks are separate. Policy bindings select literal names by exact match.
@@ -124,6 +156,13 @@ preserving existing serialized compatibility and retained target encodings;
 true survives retained target materialization and is bound to that target's
 authority. Remove or disable routes that require an opt-in before downgrading
 to a reader that does not understand it.
+
+Responses `websocket` controls whether a
+[WebSocket session](../../behavior/gateway/README.md#responses-websocket-mode) may
+also use WebSocket mode upstream. Omit it for the default: only `openai` at
+`api.openai.com` and `openai-codex` at `chatgpt.com` do. Set `true` for another
+target that implements the protocol, or `false` to keep HTTP. It has no effect on
+HTTP requests or `stateless` targets, and registry documents do not carry it.
 
 An explicitly annotated native target must also positively declare
 `capabilities: [image_input]` before receiving known image content, including
@@ -224,10 +263,11 @@ principals, bindings, credentials, resource revisions or retained history rows.
 | `routing` | `entries: 2048`, `bytes: 67108864` |
 | `receipts` | `high_water_bytes: 8589934592`, `admission_free_bytes: 805306368`, `maintenance_free_bytes: 268435456`, `unknown_instance: 1000`, `unknown_tenant: 100` |
 | `transport` | `connections: 256`, `header_timeout_ms: 30000` |
+| `sessions` | `instance_connections: 128`, `tenant_connections: 16`, `instance_bytes: 1073741824`, `tenant_bytes: 268435456` |
 
 Only execution queue counts accept zero, meaning no waiting. Other resource
-counts, byte budgets and durations are positive. Tenant execution and unknown
-budgets MUST NOT exceed their corresponding instance budgets. Admission free
+counts, byte budgets and durations are positive. Tenant execution, unknown and
+session budgets MUST NOT exceed their corresponding instance budgets. Admission free
 space MUST exceed the maintenance reserve. Count/byte products and sums MUST be
 checked before allocation or permit construction. Runtime implementation limits,
 such as the semaphore's representable permit count, are checked explicitly;
@@ -254,6 +294,10 @@ With tenancy enabled, the local inference listener uses
 `transport.connections` and `transport.header_timeout_ms`, with an aggregate
 request/HTTP/2-stream budget of `ingress.requests` across connections. HTTP/1
 connections can use keep-alive. Each request remains subject to its wire limit.
+A [Responses WebSocket session](../../behavior/tenancy/README.md#responses-websocket-sessions)
+occupies one of `transport.connections` until it closes, but no `ingress.requests`
+slot between turns. Keep `sessions.instance_connections` below
+`transport.connections` to leave room for HTTP requests.
 
 Tenant startup reads durable receipt policy quantities. Supported format upgrades
 backfill them once, and source transactions maintain subsequent changes.
@@ -405,9 +449,15 @@ data/configuration/key copy, never a downgraded new store.
 
 Project ID: `configuration`
 
-Coverage: [Rust contract checks](../../../apps/bitrouter/src/config/schema.rs).
+Coverage: [Rust contract checks](../../../apps/bitrouter/src/config/schema.rs) and [stream usage configuration and restart checks](../../../apps/bitrouter/src/reload.rs).
 
 ## Version compatibility
+
+Beta.9 adds `server.chat_stream_usage`. Existing documents retain forced
+provider capture and delivery of available usage. Beta.8 can silently ignore
+the new key in `server`. Before rolling back, remove the key and confirm
+that clients accept the original behavior, especially if they require usage
+suppression.
 
 Beta.8 adds the optional tenancy mapping `secret_env` for operator-pool
 credentials read from the Core environment. Omission keeps it empty, so no
@@ -422,3 +472,10 @@ retain their behavior on beta.7. Remove the key before starting a beta.6
 binary, whose closed reader rejects it.
 
 Existing YAML uses its established unversioned entry point. Keep omitted-field behavior and reject unknown configuration keys at load. The generated schema annotation identifies this closed grammar. See the [shared compatibility rules](../README.md#compatibility-over-a-supported-major).
+
+## Managed Files
+
+The startup-only `files` group defaults to disabled. `enabled: true` requires
+SQLite or PostgreSQL. Limits, dialects and ownership are specified by the
+[managed Files contract](../../behavior/gateway/managed-files.md). Changing any
+Files setting requires a restart; reload must not partially activate it.

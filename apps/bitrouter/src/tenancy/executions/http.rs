@@ -10,12 +10,17 @@ use axum::{
 };
 use bitrouter_ai::{
     executions::{ApiError, ErrorDetail, Receipt, State, Version, View, valid_id},
-    tenancy::{execution::Outcome, operation::ErrorCode},
+    tenancy::{
+        execution::Outcome,
+        identity::{InstallationId, TenantId},
+        operation::ErrorCode,
+    },
 };
 use chrono::Utc;
 
 use crate::tenancy::{
-    MANAGEMENT_TIMEOUT, Service, error::Failure, receipts::store::lookup_terminal,
+    MANAGEMENT_TIMEOUT, Service, error::Failure, execution::TenantExecution,
+    receipts::store::lookup_terminal,
 };
 
 use super::{
@@ -39,7 +44,7 @@ impl IntoResponse for Rejection {
         (
             self.0,
             Json(ApiError {
-                spec_version: Version::Beta4,
+                spec_version: Version::Beta5,
                 error: self.diagnostic(),
             }),
         )
@@ -331,7 +336,7 @@ async fn handle(service: &Service, request: Request) -> Result<Response, Rejecti
         )
     })?;
     match operation {
-        Operation::Read => Err(invalid()),
+        Operation::Read | Operation::FilesRead | Operation::FilesWrite => Err(invalid()),
         Operation::Fence => {
             wire::fence(&body).map_err(|_| invalid())?;
             let result = claim::execute(service, owner.clone(), id.clone(), Action::Fence).await?;
@@ -432,8 +437,7 @@ fn parse_native(
                 .flat_map(|message| &message.content)
                 .any(|content| {
                     matches!(content, bitrouter_ai::types::Content::ResponsesItem { .. })
-                })
-            || crate::gateway::pipeline::file_reference::carries_provider_file(prompt))
+                }))
     {
         return Err(provider_side());
     }
@@ -487,6 +491,35 @@ async fn submit(
         owner.check_evidence(&service.authority)?;
     }
     let mut input = parse_native(&submission, &headers)?;
+    let files = match service
+        .prepare_files(
+            &owner,
+            match &mut input {
+                crate::gateway::pipeline::types::PipelineInput::Generation(prompt) => prompt,
+                _ => return Err(invalid_native()),
+            },
+            protocol == bitrouter_ai::executions::Protocol::ChatCompletions,
+        )
+        .await
+    {
+        Ok(files) => files,
+        Err(error) => {
+            if let Some(winner) = lookup(service, &owner, &id).await? {
+                return duplicate(&id, winner, fingerprint);
+            }
+            return Err(Rejection(
+                error.status,
+                error.code,
+                "Managed file input could not be prepared.",
+            ));
+        }
+    };
+    if input
+        .generation_prompt()
+        .is_some_and(crate::gateway::pipeline::file_reference::carries_provider_file)
+    {
+        return Err(provider_side());
+    }
     execution_correlation(&mut input, &id)?;
     let caller = (
         protocol,
@@ -542,6 +575,7 @@ async fn submit(
             source_evidence: submission.source_evidence,
             instance: service.instance.clone(),
             configuration: execution.configuration_revision().clone(),
+            files: files.as_ref().map(|resolved| resolved.manifest.clone()),
         },
     )
     .await;
@@ -558,6 +592,9 @@ async fn submit(
             };
         }
     };
+    if files.is_some() {
+        execution.uses_managed_files();
+    }
     let receipt_owner = execution
         .receipt_owner()
         .map_err(|_| unavailable())?
@@ -597,11 +634,14 @@ async fn submit(
     let finished = tokio_util::sync::CancellationToken::new();
     let finish = finished.clone().drop_guard();
     tasks.spawn_execution(async move {
+        let _files = files;
         let _finish = finish;
         // Origins are read when dispatch starts, after the producing turns
         // this input replays have committed their receipts.
         if let Some(digests) = replayed {
-            let index = reasoning_origins(&run_service, &owner, &digests).await;
+            let index =
+                reasoning_origins(&run_service, &owner.installation, &owner.tenant, &digests)
+                    .await;
             if execution.set_reasoning_provenance(index).is_err() {
                 tracing::debug!(execution_id = %execution.id(), "reasoning provenance already loaded");
             }
@@ -838,7 +878,7 @@ async fn view(
                 None if uncertain => (
                     State::Unknown,
                     Some(Receipt {
-                        spec_version: Version::Beta4,
+                        spec_version: Version::Beta5,
                         execution_id: id.to_owned(),
                         revision: 1,
                         state: bitrouter_ai::executions::Outcome::Unknown,
@@ -907,7 +947,7 @@ async fn view(
     };
     owner.check(&service.authority, Operation::Read)?;
     Ok(View {
-        spec_version: Version::Beta4,
+        spec_version: Version::Beta5,
         owner: projection::owner(owner),
         execution_id: id.into(),
         state,
@@ -1068,18 +1108,42 @@ fn replayed_reasoning(
     replayed.then_some(digests)
 }
 
+impl TenantExecution {
+    /// Limit replayed Responses reasoning to the credential and model that
+    /// produced it for this tenant, and record who produces this execution's.
+    /// Call it before dispatch.
+    pub(crate) async fn track_reasoning(
+        &self,
+        service: &Service,
+        input: &crate::gateway::pipeline::types::PipelineInput,
+    ) {
+        if let Ok(receipt) = self.receipt_owner() {
+            receipt.record_reasoning();
+        }
+        let Some(digests) = replayed_reasoning(input) else {
+            return;
+        };
+        let index =
+            reasoning_origins(service, self.installation_id(), self.tenant(), &digests).await;
+        if self.set_reasoning_provenance(index).is_err() {
+            tracing::debug!(execution_id = %self.id(), "reasoning provenance already loaded");
+        }
+    }
+}
+
 /// Wait for this tenant's running producers of the replayed items, then read
 /// their recorded origins. A storage miss only drops reasoning items; it never
 /// refuses the submission.
 async fn reasoning_origins(
     service: &Service,
-    owner: &Owner,
+    installation: &InstallationId,
+    tenant: &TenantId,
     digests: &HashSet<provenance::Digest>,
 ) -> provenance::Index {
     provenance::settle(
         &service.reasoning_in_flight,
-        &owner.installation,
-        &owner.tenant,
+        installation,
+        tenant,
         digests,
         provenance::SETTLE_WAIT,
     )
@@ -1090,13 +1154,7 @@ async fn reasoning_origins(
             .map_err(|_| anyhow::anyhow!("no read permit"))?;
         tokio::time::timeout(
             MANAGEMENT_TIMEOUT,
-            provenance::lookup(
-                &service.db,
-                &owner.installation,
-                &owner.tenant,
-                digests,
-                Utc::now(),
-            ),
+            provenance::lookup(&service.db, installation, tenant, digests, Utc::now()),
         )
         .await?
         .map_err(anyhow::Error::from)

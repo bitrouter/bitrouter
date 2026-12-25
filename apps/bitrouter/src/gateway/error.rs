@@ -41,6 +41,10 @@ pub enum BitrouterError {
         /// Content-free model diagnostics, preserved for trusted callers.
         report: bitrouter_ai::conversion::conversion_report::ConversionReport,
     },
+    /// A bounded, local managed-file preparation failure.
+    #[error("{code}")]
+    FileInput { status: u16, code: &'static str },
+
     /// 400 — malformed request (bad JSON, unknown enum variant, …).
     #[error("bad request: {message}")]
     BadRequest {
@@ -171,6 +175,18 @@ fn upstream_payload_text(error: &serde_json::Value) -> String {
     }
 }
 
+/// The OpenAI-compatible `error.type` of a failure known by its HTTP status.
+pub(crate) fn status_error_type(status: u16) -> &'static str {
+    match status {
+        401 => "authentication_error",
+        403 => "permission_error",
+        404 => "not_found_error",
+        429 => "rate_limit_error",
+        500.. => "api_error",
+        _ => "invalid_request_error",
+    }
+}
+
 impl BitrouterError {
     /// Select the safe public presentation before a model codec encodes SSE.
     pub(crate) fn stream_error(&self) -> bitrouter_ai::conversion::stream::StreamError {
@@ -199,6 +215,7 @@ impl BitrouterError {
                     400
                 }
             }
+            Self::FileInput { status, .. } => *status,
             Self::BadRequest { .. } => 400,
             Self::Unauthorized(_) => 401,
             Self::PaymentRequired(_) => 402,
@@ -229,6 +246,7 @@ impl BitrouterError {
                     "invalid_request_error"
                 }
             }
+            Self::FileInput { status, .. } => status_error_type(*status),
             Self::BadRequest { .. } => "invalid_request_error",
             Self::Unauthorized(_) => "authentication_error",
             Self::PaymentRequired(_) => "payment_required",
@@ -255,6 +273,7 @@ impl BitrouterError {
     pub fn error_code(&self) -> &'static str {
         match self {
             Self::Incompatible { .. } => "model_conversion_incompatible",
+            Self::FileInput { code, .. } => code,
             Self::BadRequest { .. } => "invalid_request",
             Self::Unauthorized(_) => "authentication_error",
             Self::PaymentRequired(_) => "payment_required",
@@ -308,6 +327,14 @@ impl BitrouterError {
     pub fn kind(&self) -> ErrorKind {
         match self {
             Self::Incompatible { .. } => ErrorKind::Incompatible,
+            Self::FileInput { status, .. } => match status {
+                401 => ErrorKind::Unauthorized,
+                403 => ErrorKind::Forbidden,
+                404 => ErrorKind::NotFound,
+                429 => ErrorKind::RateLimited,
+                500.. => ErrorKind::Internal,
+                _ => ErrorKind::BadRequest,
+            },
             Self::BadRequest { .. } => ErrorKind::BadRequest,
             Self::Unauthorized(_) => ErrorKind::Unauthorized,
             Self::PaymentRequired(_) => ErrorKind::PaymentRequired,
@@ -337,6 +364,7 @@ impl BitrouterError {
     pub fn to_envelope(&self) -> ErrorEnvelope {
         let message = match self {
             Self::Incompatible { .. } => "model conversion incompatible".to_string(),
+            Self::FileInput { code, .. } => code.to_string(),
             Self::BadRequest { message } => message.clone(),
             Self::Unauthorized(m)
             | Self::PaymentRequired(m)

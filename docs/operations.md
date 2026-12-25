@@ -55,6 +55,20 @@ zero cost. See the [command reference](../skills/bitrouter/references/cli.md)
 and [diagnostic reference](../skills/bitrouter/references/diagnose.md)
 for output details and symptoms.
 
+### Check a Messages cache charge
+
+The gateway uses the provider's reported cache writes, including entries
+created by tools. For example, if the provider reports 248 writes split into
+148 five-minute and 100 one-hour tokens, the estimate uses those two counts
+once each. A provider that reports only the total keeps the default write rate.
+
+For custom routes, set both write rates in [model pricing](../skills/bitrouter/references/metering.md#configure-prices).
+With `require_known_pricing` enabled, a Messages route needs both rates
+before the gateway can send a request.
+If the provider reports one-hour writes and that rate is missing, the request
+counts toward `unpriced` in the spend summary. A contradictory split cannot
+produce a valid estimate.
+
 ## Safe deployment
 
 The Quickstart intentionally uses an unauthenticated loopback listener. Before

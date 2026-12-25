@@ -1,14 +1,12 @@
 //! Opt-in native output storage follows the named execution lifecycle.
-use sea_orm::{ConnectionTrait, DatabaseBackend, DbErr};
+use sea_orm::{ConnectionTrait, DbErr};
 
 pub(crate) const TABLE: &str = "tenancy_execution_outputs";
 
 /// Create the table and its index from the current schema definition.
 pub(crate) async fn install(db: &impl ConnectionTrait) -> Result<(), DbErr> {
     let backend = db.get_database_backend();
-    if backend == DatabaseBackend::MySql {
-        return Ok(());
-    }
+
     let table = format!("CREATE TABLE \"{TABLE}\" ");
     let index = format!("ON \"{TABLE}\" ");
     let statements = crate::db::current_schema::statements(backend)

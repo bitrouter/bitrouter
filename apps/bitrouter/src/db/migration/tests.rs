@@ -416,17 +416,13 @@ fn trajectory_prefix_summary_table_sql_is_portable_and_owner_digest_keyed() -> a
 }
 
 fn schema_sql(name: &str) -> anyhow::Result<Vec<String>> {
-    [
-        DatabaseBackend::Sqlite,
-        DatabaseBackend::Postgres,
-        DatabaseBackend::MySql,
-    ]
-    .into_iter()
-    .map(|backend| {
-        crate::db::current_schema::statements(backend)?
-            .into_iter()
-            .find(|sql| sql.contains(name))
-            .ok_or_else(|| anyhow::anyhow!("missing schema object {name}"))
-    })
-    .collect()
+    [DatabaseBackend::Sqlite, DatabaseBackend::Postgres]
+        .into_iter()
+        .map(|backend| {
+            crate::db::current_schema::statements(backend)?
+                .into_iter()
+                .find(|sql| sql.contains(name))
+                .ok_or_else(|| anyhow::anyhow!("missing schema object {name}"))
+        })
+        .collect()
 }

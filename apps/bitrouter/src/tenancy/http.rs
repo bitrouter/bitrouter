@@ -72,7 +72,7 @@ pub(crate) fn retired_execution_body(body: &serde_json::Value) -> bool {
     .any(|name| body.get(name).is_some())
 }
 
-async fn dispatch_request(service: Service, request: Request, next: Next) -> Response {
+async fn dispatch_request(service: Service, mut request: Request, next: Next) -> Response {
     let path = request.uri().path();
     let count_protocol = match path {
         crate::gateway::input_tokens::PATH => {
@@ -125,6 +125,18 @@ async fn dispatch_request(service: Service, request: Request, next: Next) -> Res
     if !service.dispatch_ready(&state) {
         return Failure::from(ErrorCode::CapabilityMismatch).into_response();
     }
+    if path == "/v1/responses" && matches!(*request.method(), Method::GET | Method::HEAD) {
+        // The session handler runs tenant turns only when it finds this owner.
+        if !direct_request(request.headers()) {
+            return Failure::from(ErrorCode::InvalidRequest).into_response();
+        }
+        let session = match super::sessions::Session::open(&service, request.headers()).await {
+            Ok(session) => session,
+            Err(error) => return error.into_response(),
+        };
+        request.extensions_mut().insert(session);
+        return next.run(request).await;
+    }
     if request.method() != Method::POST {
         return next.run(request).await;
     }
@@ -136,11 +148,7 @@ async fn dispatch_request(service: Service, request: Request, next: Next) -> Res
         _ => return Failure::from(ErrorCode::Forbidden).into_response(),
     };
     let (parts, body) = request.into_parts();
-    if one_header(&parts.headers, "origin").is_err()
-        || one_header(&parts.headers, "host").is_err()
-        || !crate::remote_control::origin_matches_host(&parts.headers)
-        || parts.headers.contains_key(header::CONTENT_ENCODING)
-    {
+    if !direct_request(&parts.headers) {
         return Failure::from(ErrorCode::InvalidRequest).into_response();
     }
     let submission = match service
@@ -185,8 +193,17 @@ async fn dispatch_request(service: Service, request: Request, next: Next) -> Res
         inbound,
         input,
         ingress,
+        crate::gateway::http::Replay::Client,
     )
     .await
+}
+
+/// An unencoded request that no other web origin sent.
+fn direct_request(headers: &HeaderMap) -> bool {
+    one_header(headers, "origin").is_ok()
+        && one_header(headers, "host").is_ok()
+        && crate::remote_control::origin_matches_host(headers)
+        && !headers.contains_key(header::CONTENT_ENCODING)
 }
 
 fn parse_native_input(
@@ -329,7 +346,7 @@ pub(crate) async fn control_operation(
         _ => None,
     };
     Ok(bitrouter_ai::control::Report {
-        spec_version: bitrouter_ai::control::Version::Beta2,
+        spec_version: bitrouter_ai::control::Version::Beta3,
         result: bitrouter_ai::control::TenantOperation {
             operation: record.result,
             deployment,

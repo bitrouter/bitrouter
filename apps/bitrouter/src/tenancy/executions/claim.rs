@@ -41,6 +41,7 @@ pub(super) enum Action {
         accept_before: Option<DateTime<Utc>>,
         instance: InstanceId,
         configuration: RevisionId,
+        files: Option<Arc<crate::files::input::Manifest>>,
     },
     Fence,
     ObserveUncertainty {
@@ -117,6 +118,10 @@ impl Worker {
                             .map(|fact| fact.attempt_id.len() + fact.deployment.len() + 128)
                             .sum::<usize>()
                     }
+                    Action::Admit {
+                        files: Some(manifest),
+                        ..
+                    } => 2048 + serde_json::to_vec(manifest).map_err(|_| storage())?.len(),
                     _ => 2048,
                 },
                 job.action.safety(),
@@ -216,6 +221,29 @@ impl Worker {
                 return Err(ErrorCode::AuthorityUnavailable.into());
             }
             let now = Utc::now();
+            if let Action::Admit {
+                files: Some(manifest),
+                accept_before,
+                ..
+            } = &job.action
+            {
+                if accept_before.is_some_and(|before| now >= before) {
+                    return Ok(Disposition::Expired);
+                }
+                job.owner.check(&self.authority, Operation::FilesRead)?;
+                super::super::files::admit_manifest(&tx, &job.owner, &job.id, manifest)
+                    .await
+                    .map_err(|error| {
+                        Failure::from(match error.status {
+                            http::StatusCode::NOT_FOUND => ErrorCode::NotFound,
+                            http::StatusCode::FORBIDDEN => ErrorCode::Forbidden,
+                            _ => ErrorCode::StorageUnavailable,
+                        })
+                    })?;
+                job.owner.check(&self.authority, Operation::FilesRead)?;
+            }
+            let now = Utc::now();
+            job.owner.check(&self.authority, job.action.operation())?;
             let claim = match &job.action {
                 Action::Admit { accept_before, .. }
                     if accept_before.is_some_and(|before| now >= before) =>

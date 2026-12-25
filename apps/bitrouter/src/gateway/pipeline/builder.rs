@@ -35,6 +35,7 @@ use bitrouter_ai::types::OperationScope;
 /// `&mut self` and returns `&mut Self`, so it composes both inside the
 /// `App::builder().language_model(|lm| ...)` closure and in `Plugin::install`.
 pub struct PipelineBuilder {
+    pub(crate) chat_stream_usage: crate::config::ChatStreamUsage,
     pre_resolution_hooks: Vec<HookRegistration<dyn PreRequestHook>>,
     router_preparation_hooks: Vec<HookRegistration<dyn PreRequestHook>>,
     pre_request_hooks: Vec<HookRegistration<dyn PreRequestHook>>,
@@ -70,6 +71,7 @@ impl PipelineBuilder {
     /// A fresh builder with default keepalive interval.
     pub fn new() -> Self {
         Self {
+            chat_stream_usage: Default::default(),
             pre_resolution_hooks: Vec::new(),
             router_preparation_hooks: Vec::new(),
             pre_request_hooks: Vec::new(),
@@ -429,6 +431,7 @@ impl PipelineBuilder {
             #[cfg(feature = "server-tools")]
             server_tool_loop: self.server_tool_loop,
             keepalive_interval: DEFAULT_KEEPALIVE,
+            chat_stream_usage: self.chat_stream_usage,
             fallback_backoff: self.fallback_backoff,
             pending_settlements: {
                 let mut tasks = super::tasks::Settlements::default();

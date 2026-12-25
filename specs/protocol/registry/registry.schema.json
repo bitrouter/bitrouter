@@ -90,6 +90,10 @@
           "type": "number",
           "minimum": 0
         },
+        "cache_write_1h": {
+          "type": "number",
+          "minimum": 0
+        },
         "cache_write": {
           "type": "number",
           "minimum": 0
@@ -112,6 +116,12 @@
       },
       "required": [],
       "additionalProperties": true
+    },
+    "has_cache_write_1h": {
+      "required": ["input_tokens"],
+      "properties": {
+        "input_tokens": { "required": ["cache_write_1h"] }
+      }
     },
     "tier": {
       "type": "object",
@@ -365,7 +375,25 @@
             },
             "required": [
               "currency"
-            ]
+            ],
+            "if": {
+              "anyOf": [
+                { "$ref": "#/$defs/has_cache_write_1h" },
+                {
+                  "required": ["context_tiers"],
+                  "properties": {
+                    "context_tiers": { "contains": { "$ref": "#/$defs/has_cache_write_1h" } }
+                  }
+                }
+              ]
+            },
+            "then": {
+              "required": ["input_tokens", "requires"],
+              "properties": {
+                "input_tokens": { "required": ["cache_write"] },
+                "requires": { "contains": { "const": "pricing.cache_write_1h.v1" } }
+              }
+            }
           }
         },
         {
@@ -520,6 +548,7 @@
                   "supports_stream_options": {"type": "boolean"},
                   "supports_prefix_completion": {"type": "boolean"},
                   "file_format": {"type": "string"},
+                  "document_inputs": {"enum": ["native_inline", "text_only", "uploaded_only"]},
                   "google_extensions": {"type": "boolean"},
                   "extensions": {"type": "object"}
                 }
@@ -540,6 +569,7 @@
               "compatibility": {
                 "properties": {
                   "unsigned_thinking": {"type": "boolean"},
+                  "document_inputs": {"enum": ["native_inline", "text_only", "uploaded_only"]},
                   "deferred_tool_loading": {"type": "boolean"},
                   "extensions": {"type": "object"}
                 }
@@ -560,6 +590,7 @@
               "compatibility": {
                 "properties": {
                   "stateless": {"type": "boolean"},
+                  "document_inputs": {"enum": ["native_inline", "text_only", "uploaded_only"]},
                   "client_tool_search": {"type": "boolean"},
                   "hosted_video": {"type": "boolean"},
                   "client_video": {"type": "boolean"},

@@ -147,6 +147,33 @@ Use the [first-request example](quickstart.md#first-request).
 The request carries `model` and `messages`; replies use
 `choices[0].message`. Enable `stream: true` when your client consumes SSE.
 
+### Streaming usage
+
+To request totals, include `"stream_options": {"include_usage": true}`.
+When available, the final usage chunk has an empty `choices` array and
+precedes `[DONE]`. An interrupted stream may have no final usage chunk.
+Treat missing totals as unknown.
+
+Gateway operators can keep metering enabled while sending this chunk only
+to clients that requested it. Set the following in `bitrouter.yaml` and
+restart the gateway.
+
+```yaml
+server:
+  chat_stream_usage:
+    capture: force
+    exposure: respect_client
+```
+
+- `capture` controls requests to Chat providers. The default `force` asks
+  for usage even when a client opts out. `passthrough` preserves the client's
+  setting, including omission. Targets without stream option support receive
+  no `stream_options`.
+- `exposure` controls delivery to Chat clients. The default `always` sends
+  available usage. `respect_client` requires an explicit opt-in.
+  `suppress` hides the usage-only chunk while keeping reported usage
+  available for internal metering.
+
 ## Responses
 
 Set `MODEL` to a permitted selector from `bitrouter models`:
@@ -165,6 +192,41 @@ JSON
 
 Responses uses its native `input` and `output` shapes, not the Chat Completions
 `messages` and `choices` response shape.
+
+### WebSocket mode
+
+For long tool loops, connect a WebSocket to `ws://127.0.0.1:4356/v1/responses`
+and send `response.create` events, as in OpenAI's
+[WebSocket mode](https://developers.openai.com/api/docs/guides/websocket-mode).
+Continue with `previous_response_id` and only the new input items. This works
+with every generation provider, also with `store: false`. With `openai` and
+`openai-codex`, BitRouter also uses a WebSocket upstream and sends only the new
+items there. Other providers receive the full input over HTTP.
+
+OpenAI SDKs connect with `client.responses.connect()` or `ResponsesWS` and the
+gateway's base URL. For Codex, enable it on your custom provider in
+`~/.codex/config.toml`:
+
+```toml
+[model_providers.bitrouter]
+name = "BitRouter"
+base_url = "http://127.0.0.1:4356/v1"
+wire_api = "responses"
+supports_websockets = true
+```
+
+Request `include: ["reasoning.encrypted_content"]` when using `store: false`, so
+a conversation can move to another connection or provider. On
+`previous_response_not_found`, send the full input without
+`previous_response_id`. Steering (`response.steer`) and background responses are
+not supported. The
+[gateway specification](../specs/behavior/gateway/README.md#responses-websocket-mode)
+lists limits and errors.
+
+A gateway with tenancy enabled accepts the same connections with a tenant
+credential. It checks the credential again for every response, issues one receipt
+per response and always uses HTTP upstream. See
+[tenant sessions](../specs/behavior/tenancy/README.md#responses-websocket-sessions).
 
 ### Native audio understanding
 

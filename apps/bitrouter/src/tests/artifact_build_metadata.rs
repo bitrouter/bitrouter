@@ -174,7 +174,6 @@ fn generated_identity_agrees_with_compiled_capabilities() -> Result<(), Box<dyn 
         ("otel-http", cfg!(feature = "otel-http")),
         ("otel-grpc", cfg!(feature = "otel-grpc")),
         ("db-postgres", cfg!(feature = "db-postgres")),
-        ("db-mysql", cfg!(feature = "db-mysql")),
     ] {
         assert_eq!(
             identity.features.iter().any(|feature| feature == name),

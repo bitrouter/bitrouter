@@ -631,6 +631,14 @@ message's typed `prefix` marker, not an endpoint rewrite. `file_format` selects
 the target's file-block grammar, not its supported media or storage authority;
 the default remains `openai_nested`.
 
+Each of these three protocol compatibility objects also accepts
+`document_inputs`: `native_inline` (default), `text_only`, or `uploaded_only`.
+It restricts document transport independently of image capability. Text-only
+accepts simple text documents; uploaded-only rejects inline documents and does
+not trigger gateway uploads. Opaque provider file references keep their own
+account/authority requirements. A declaration requires the matching protocol's
+`*.document_inputs.v1` feature guard even when explicitly declaring the default.
+
 For `messages`, `unsigned_thinking` and `deferred_tool_loading` are boolean flat
 members, both defaulting to false. The former selects a wire contract that
 accepts unsigned thinking history rather than requiring Anthropic signatures.
@@ -659,6 +667,9 @@ following execution features carry these interface-level guards:
 
 | Declaration | Required feature |
 | --- | --- |
+| Chat `document_inputs` | `chat_completions.document_inputs.v1` |
+| Messages `document_inputs` | `messages.document_inputs.v1` |
+| Responses `document_inputs` | `responses.document_inputs.v1` |
 | Chat `supports_prefix_completion: true` | `chat_completions.prefix_completion.v1` |
 | Chat `file_format: deepseek_flat` | `chat_completions.file_format.v1` |
 | Messages `unsigned_thinking: true` | `messages.unsigned_thinking.v1` |
@@ -771,7 +782,7 @@ MUST reject unknown/inapplicable pricing. Subscription is not a synthetic
 zero-dollar token tariff; subscription entries omit usage prices in this revision.
 
 `pricing.kind: token` has required `currency: USD` and optional rate objects
-`input_tokens.{no_cache,cache_read,cache_write}` and
+`input_tokens.{no_cache,cache_read,cache_write,cache_write_1h}` and
 `output_tokens.{text,reasoning}`. Each rate is a finite nonnegative JSON number
 in USD per 1,000,000 tokens, interpreted as an exact decimal value. Omission is
 unknown; explicit zero is a known zero rate. A supported codec must partition
@@ -787,6 +798,25 @@ same shape. Thresholds are unique and ascending. The greatest threshold strictly
 below the request's total input count selects the tier for the entire request;
 otherwise use the base rates. A tier overrides specified rates and inherits
 other rates from the base, never from another interface or a lower tier.
+
+For [Anthropic Messages prompt caching](https://platform.claude.com/docs/en/build-with-claude/prompt-caching#mixing-different-ttls),
+`cache_write` prices the default five-minute class.
+A tariff with `cache_write_1h` in the base or any context tier MUST declare
+`pricing.cache_write_1h.v1` in the **price's** `requires` list and a base
+`input_tokens.cache_write` rate. Older readers keep the interface but cannot
+price it. Both rates inherit independently within this tariff. A missing
+one-hour rate never falls back to the five-minute rate. A Messages route
+requiring known pricing before dispatch needs coverage for both classes.
+
+For a [validated TTL partition](../service-api/README.md#execution-usage-evidence),
+multiply each subset by its corresponding rate and count the aggregate
+exactly once towards the context threshold. For example, 248 writes with
+148 five-minute and 100 one-hour tokens cost 385 micro-USD at rates of
+1.25 and 2 USD per million. Without reported TTL detail the aggregate
+keeps the existing default rate. A nonzero subset without an applicable
+rate leaves the whole price unavailable. The rate applies only where the
+wire and [provider prices](https://platform.claude.com/docs/en/about-claude/pricing)
+establish these semantics. Storage duration charges are outside this contract.
 
 Optional `endpoint_profile` is an open string identifying the processing basis:
 `openai_global`, `openai_us`, and `openai_europe` denote respectively OpenAI

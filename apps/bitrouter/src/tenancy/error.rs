@@ -46,7 +46,7 @@ impl From<ErrorCode> for Failure {
 }
 
 impl Failure {
-    fn status(&self) -> StatusCode {
+    pub(crate) fn status(&self) -> StatusCode {
         match self.0.code {
             ErrorCode::InvalidRequest => StatusCode::BAD_REQUEST,
             ErrorCode::Unauthorized => StatusCode::UNAUTHORIZED,
@@ -84,7 +84,7 @@ impl From<Failure> for crate::remote_control::ControlError {
         Self::with_body(
             status,
             ErrorEnvelope {
-                spec_version: Version::Beta2,
+                spec_version: Version::Beta3,
                 operation_id: error.operation_id,
                 error: ErrorBody {
                     code,

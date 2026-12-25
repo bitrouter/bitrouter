@@ -1,6 +1,3 @@
-//! Backend catalogs. Every query is bounded and read-only.
-//! <https://www.postgresql.org/docs/current/catalog-pg-index.html>
-//! <https://dev.mysql.com/doc/refman/8.4/en/information-schema-columns-table.html>
 use sea_orm::DatabaseBackend;
 
 pub(super) fn tables(backend: DatabaseBackend) -> &'static str {
@@ -24,17 +21,7 @@ FROM pg_class t JOIN pg_namespace n ON n.oid=t.relnamespace
 WHERE n.nspname=current_schema() AND t.relkind IN ('r','p','v','m','f')
 ORDER BY t.relname LIMIT 8193"#
         }
-        DatabaseBackend::MySql => {
-            r#"
-SELECT t.TABLE_NAME AS table_name,
-CASE WHEN t.TABLE_TYPE='BASE TABLE' AND t.ENGINE='InnoDB'
- AND NOT EXISTS(SELECT 1 FROM information_schema.TRIGGERS g WHERE g.TRIGGER_SCHEMA=DATABASE() AND g.EVENT_OBJECT_TABLE=t.TABLE_NAME)
- AND NOT EXISTS(SELECT 1 FROM information_schema.PARTITIONS p WHERE p.TABLE_SCHEMA=DATABASE() AND p.TABLE_NAME=t.TABLE_NAME AND p.PARTITION_NAME IS NOT NULL)
-THEN 'yes' ELSE 'no' END AS compatible
-FROM information_schema.TABLES t WHERE t.TABLE_SCHEMA=DATABASE()
-ORDER BY t.TABLE_NAME LIMIT 8193"#
-        }
-        DatabaseBackend::Sqlite => "",
+        _ => "",
     }
 }
 pub(super) fn columns(backend: DatabaseBackend) -> &'static str {
@@ -65,21 +52,7 @@ LEFT JOIN pg_collation co ON co.oid=a.attcollation LEFT JOIN pg_namespace cn ON 
 WHERE n.nspname=current_schema() AND t.relkind='r'
 ORDER BY t.relname,a.attnum LIMIT 8193"#
         }
-        DatabaseBackend::MySql => {
-            r#"
-SELECT TABLE_NAME AS table_name,COLUMN_NAME AS column_name,COLUMN_TYPE AS kind,
-CASE WHEN IS_NULLABLE='YES' THEN 'yes' ELSE 'no' END AS nullable,
-CASE WHEN GENERATION_EXPRESSION='' AND EXTRA IN ('','auto_increment') THEN 'yes' ELSE 'no' END AS compatible,
-CASE WHEN CHARACTER_SET_NAME IS NULL OR CHARACTER_SET_NAME='utf8mb4' THEN 'yes' ELSE 'no' END AS collation_valid,
-CASE WHEN CHARACTER_SET_NAME='utf8mb4' AND COLLATION_NAME='utf8mb4_0900_bin'
- AND EXISTS(SELECT 1 FROM information_schema.COLLATIONS c WHERE c.COLLATION_NAME='utf8mb4_0900_bin' AND c.PAD_ATTRIBUTE='NO PAD')
- THEN 'yes' ELSE 'no' END AS binary_value,
-COLUMN_DEFAULT AS default_value,
-CASE WHEN EXTRA='auto_increment' THEN 'yes' ELSE 'no' END AS automatic
-FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE()
-ORDER BY TABLE_NAME,ORDINAL_POSITION LIMIT 8193"#
-        }
-        DatabaseBackend::Sqlite => "",
+        _ => "",
     }
 }
 pub(super) fn indexes(backend: DatabaseBackend) -> &'static str {
@@ -105,19 +78,7 @@ JOIN pg_namespace onsp ON onsp.oid=opc.opcnamespace
 WHERE n.nspname=current_schema() AND t.relkind='r'
 ORDER BY t.relname,x.relname,k.position LIMIT 8193"#
         }
-        DatabaseBackend::MySql => {
-            r#"
-SELECT TABLE_NAME AS table_name,INDEX_NAME AS index_name,COLUMN_NAME AS column_name,
-CAST(SUB_PART AS SIGNED) AS prefix_length,
-CASE WHEN NON_UNIQUE=0 THEN 'yes' ELSE 'no' END AS unique_value,
-CASE WHEN INDEX_NAME='PRIMARY' THEN 'yes' ELSE 'no' END AS primary_value,
-CASE WHEN INDEX_TYPE='BTREE' AND COLLATION='A'
- AND COLUMN_NAME IS NOT NULL AND EXPRESSION IS NULL AND IS_VISIBLE='YES'
- THEN 'yes' ELSE 'no' END AS compatible
-FROM information_schema.STATISTICS WHERE TABLE_SCHEMA=DATABASE()
-ORDER BY TABLE_NAME,INDEX_NAME,SEQ_IN_INDEX LIMIT 8193"#
-        }
-        DatabaseBackend::Sqlite => "",
+        _ => "",
     }
 }
 pub(super) fn constraints(backend: DatabaseBackend) -> &'static str {
@@ -143,23 +104,7 @@ LEFT JOIN pg_class r ON r.oid=c.confrelid LEFT JOIN pg_namespace rn ON rn.oid=r.
 WHERE n.nspname=current_schema() AND t.relkind='r' AND c.contype IN ('p','u','f','c','x')
 ORDER BY t.relname,c.conname LIMIT 8193"#
         }
-        DatabaseBackend::MySql => {
-            r#"
-SELECT t.TABLE_NAME AS table_name,t.CONSTRAINT_NAME AS constraint_name,
-CASE t.CONSTRAINT_TYPE WHEN 'PRIMARY KEY' THEN 'p' WHEN 'UNIQUE' THEN 'u' WHEN 'FOREIGN KEY' THEN 'f' WHEN 'CHECK' THEN 'c' ELSE 'unsupported' END AS kind,
-CASE WHEN t.ENFORCED='YES' AND (k.REFERENCED_TABLE_SCHEMA IS NULL OR k.REFERENCED_TABLE_SCHEMA=DATABASE()) THEN 'yes' ELSE 'no' END AS compatible,
-k.COLUMN_NAME AS column_name,k.REFERENCED_COLUMN_NAME AS foreign_column,
-COALESCE(k.REFERENCED_TABLE_NAME,'') AS foreign_table,
-COALESCE(r.DELETE_RULE,'') AS delete_rule,COALESCE(r.UPDATE_RULE,'') AS update_rule,
-COALESCE(c.CHECK_CLAUSE,'') AS expression
-FROM information_schema.TABLE_CONSTRAINTS t
-LEFT JOIN information_schema.KEY_COLUMN_USAGE k ON k.CONSTRAINT_SCHEMA=t.CONSTRAINT_SCHEMA AND k.TABLE_NAME=t.TABLE_NAME AND k.CONSTRAINT_NAME=t.CONSTRAINT_NAME
-LEFT JOIN information_schema.REFERENTIAL_CONSTRAINTS r ON r.CONSTRAINT_SCHEMA=t.CONSTRAINT_SCHEMA AND r.TABLE_NAME=t.TABLE_NAME AND r.CONSTRAINT_NAME=t.CONSTRAINT_NAME
-LEFT JOIN information_schema.CHECK_CONSTRAINTS c ON c.CONSTRAINT_SCHEMA=t.CONSTRAINT_SCHEMA AND c.CONSTRAINT_NAME=t.CONSTRAINT_NAME
-WHERE t.TABLE_SCHEMA=DATABASE()
-ORDER BY t.TABLE_NAME,t.CONSTRAINT_NAME,k.ORDINAL_POSITION LIMIT 8193"#
-        }
-        DatabaseBackend::Sqlite => "",
+        _ => "",
     }
 }
 pub(super) const SEQUENCES: &str = r#"

@@ -47,6 +47,9 @@ impl Respond for Script {
             .and_then(|status| u16::try_from(status).ok())
             .unwrap_or(200);
         let mut response = ResponseTemplate::new(status);
+        if let Some(delay) = step["delay_ms"].as_u64() {
+            response = response.set_delay(std::time::Duration::from_millis(delay));
+        }
         if let Some(sse) = step["sse"].as_str() {
             response = response
                 .insert_header("content-type", "text/event-stream")
@@ -69,6 +72,12 @@ fn parse_script(value: Value) -> Result<Vec<Value>> {
     let steps = value.as_array().context("script must be an array")?;
     for step in steps {
         ensure!(step["path"].is_string(), "script step requires path");
+        if let Some(delay) = step.get("delay_ms") {
+            ensure!(
+                delay.as_u64().is_some_and(|n| n <= 5000),
+                "script delay exceeds bound"
+            );
+        }
         if let Some(status) = step.get("status") {
             ensure!(
                 status

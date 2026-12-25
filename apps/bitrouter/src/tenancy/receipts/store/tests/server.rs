@@ -16,22 +16,18 @@ async fn connect(url: &str) -> Result<DatabaseConnection> {
         .map_err(|_| anyhow::anyhow!("receipt backend fixture connection failed"))
 }
 #[tokio::test]
-#[ignore = "requires BITROUTER_TEST_DATABASE_URL with PG/MySQL CREATE/DROP DATABASE privileges"]
+#[ignore = "requires BITROUTER_TEST_DATABASE_URL with PostgreSQL CREATE/DROP DATABASE privileges"]
 async fn db_server_both_receipts_commit_rollback_reconnect_scope_and_immutable_conflict()
 -> Result<()> {
     let source = std::env::var("BITROUTER_TEST_DATABASE_URL")
-        .context("dedicated PG/MySQL test URL required")?;
+        .context("dedicated PostgreSQL test URL required")?;
     let mut target = url::Url::parse(&source)?;
     let backend = match target.scheme() {
         "postgres" | "postgresql" => {
             ensure!(cfg!(feature = "db-postgres"), "enable db-postgres");
             DatabaseBackend::Postgres
         }
-        "mysql" => {
-            ensure!(cfg!(feature = "db-mysql"), "enable db-mysql");
-            DatabaseBackend::MySql
-        }
-        _ => anyhow::bail!("PG/MySQL fixture required"),
+        _ => anyhow::bail!("PostgreSQL fixture required"),
     };
     ensure!(
         !target.path().trim_matches('/').is_empty(),
@@ -49,11 +45,7 @@ async fn db_server_both_receipts_commit_rollback_reconnect_scope_and_immutable_c
     }
     target.set_path(&name);
     let admin = connect(&source).await?;
-    let create = if backend == DatabaseBackend::Postgres {
-        format!("CREATE DATABASE \"{name}\" TEMPLATE template0")
-    } else {
-        format!("CREATE DATABASE `{name}` CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_bin")
-    };
+    let create = format!("CREATE DATABASE \"{name}\" TEMPLATE template0");
     // A failed/unconfirmed CREATE grants no cleanup authority.
     let created = tokio::time::timeout(
         Duration::from_secs(10),
@@ -73,11 +65,7 @@ async fn db_server_both_receipts_commit_rollback_reconnect_scope_and_immutable_c
             let actual = db
                 .query_one(Statement::from_string(
                     backend,
-                    if backend == DatabaseBackend::Postgres {
-                        "SELECT current_database() AS name"
-                    } else {
-                        "SELECT DATABASE() AS name"
-                    },
+                    "SELECT current_database() AS name",
                 ))
                 .await?
                 .context("database identity")?;
@@ -246,11 +234,7 @@ async fn db_server_both_receipts_commit_rollback_reconnect_scope_and_immutable_c
         }
     }
     if cleanup.is_ok() {
-        let drop = if backend == DatabaseBackend::Postgres {
-            format!("DROP DATABASE \"{name}\"")
-        } else {
-            format!("DROP DATABASE `{name}`")
-        };
+        let drop = format!("DROP DATABASE \"{name}\"");
         cleanup = tokio::time::timeout(
             Duration::from_secs(10),
             admin.execute(Statement::from_string(backend, drop)),

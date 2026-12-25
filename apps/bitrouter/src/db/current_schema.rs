@@ -18,8 +18,8 @@ mod tests;
 #[serde(deny_unknown_fields)]
 struct Table {
     name: String,
-    #[serde(default)]
-    owned_only: bool,
+    #[serde(default, rename = "owned_only")]
+    _owned_only: bool,
     columns: Vec<Column>,
     primary: Vec<String>,
     unique: Vec<Vec<String>>,
@@ -36,10 +36,9 @@ struct Table {
 struct Column {
     name: String,
     kind: String,
-    mysql_kind: Option<String>,
     sqlite_kind: Option<String>,
-    #[serde(default)]
-    owned_only: bool,
+    #[serde(default, rename = "owned_only")]
+    _owned_only: bool,
     nullable: bool,
     binary: bool,
     automatic: bool,
@@ -60,10 +59,8 @@ struct Index {
     name: String,
     columns: Vec<String>,
     unique: bool,
-    #[serde(default)]
-    owned_only: bool,
-    #[serde(default)]
-    mysql_prefixes: BTreeMap<String, u32>,
+    #[serde(default, rename = "owned_only")]
+    _owned_only: bool,
 }
 #[derive(Clone, Default)]
 struct ObservedIndex {
@@ -85,18 +82,10 @@ struct Constraint {
 fn expected(backend: DatabaseBackend) -> Result<Vec<Table>> {
     let mut tables: Vec<Table> = serde_json::from_str(include_str!("current_schema/expected.json"))
         .context("invalid compiled current schema model")?;
-    if backend == DatabaseBackend::MySql {
-        tables.retain(|table| !table.owned_only);
-        for table in &mut tables {
-            table.columns.retain(|column| !column.owned_only);
-            table.indexes.retain(|index| !index.owned_only);
-        }
-    } else {
-        for table in &mut tables {
-            table.checks.append(&mut table.owned_checks);
-            if backend == DatabaseBackend::Sqlite {
-                table.checks.append(&mut table.sqlite_checks);
-            }
+    for table in &mut tables {
+        table.checks.append(&mut table.owned_checks);
+        if backend == DatabaseBackend::Sqlite {
+            table.checks.append(&mut table.sqlite_checks);
         }
     }
     Ok(tables)
@@ -105,7 +94,13 @@ fn expected(backend: DatabaseBackend) -> Result<Vec<Table>> {
 #[cfg(all(test, feature = "db-postgres"))]
 pub(crate) fn generic_postgres_statements(with_capacity: bool) -> Result<Vec<String>> {
     // The generic server profile excluded the native ownership projections.
-    let mut tables = expected(DatabaseBackend::MySql)?;
+    let mut tables: Vec<Table> =
+        serde_json::from_str(include_str!("current_schema/expected.json"))?;
+    tables.retain(|table| !table._owned_only);
+    for table in &mut tables {
+        table.columns.retain(|column| !column._owned_only);
+        table.indexes.retain(|index| !index._owned_only);
+    }
     if !with_capacity {
         tables.retain(|table| table.name != crate::db::migration::capacity::TABLE);
     }
@@ -120,13 +115,14 @@ pub(super) fn statements(backend: DatabaseBackend) -> Result<Vec<String>> {
 pub(crate) fn legacy_statements(backend: DatabaseBackend) -> Result<Vec<String>> {
     let mut tables = expected(backend)?;
     tables.retain(|t| {
-        !matches!(
-            t.name.as_str(),
-            crate::db::migration::capacity::TABLE
-                | crate::db::migration::named_executions::TABLE
-                | crate::db::migration::execution_outputs::TABLE
-                | crate::db::migration::reasoning_provenance::TABLE
-        )
+        !t.name.starts_with("managed_")
+            && !matches!(
+                t.name.as_str(),
+                crate::db::migration::capacity::TABLE
+                    | crate::db::migration::named_executions::TABLE
+                    | crate::db::migration::execution_outputs::TABLE
+                    | crate::db::migration::reasoning_provenance::TABLE
+            )
     });
     definition::statements(backend, tables)
 }
@@ -138,9 +134,11 @@ pub(super) async fn validate_sqlite_metadata(
     pre_executions: bool,
     pre_provenance: bool,
     pre_output: bool,
+    pre_files: bool,
 ) -> Result<()> {
     for table in expected(DatabaseBackend::Sqlite)? {
-        if (legacy && table.name == crate::db::migration::capacity::TABLE)
+        if (pre_files && table.name.starts_with("managed_"))
+            || (legacy && table.name == crate::db::migration::capacity::TABLE)
             || (pre_executions && table.name == crate::db::migration::named_executions::TABLE)
             || (pre_output && table.name == crate::db::migration::execution_outputs::TABLE)
             || (pre_provenance && table.name == crate::db::migration::reasoning_provenance::TABLE)
@@ -160,17 +158,17 @@ pub(super) async fn validate_sqlite_metadata(
 /// Rejects incomplete catalogs, altered constraints, identity collations,
 /// mutation hooks, and nontransactional storage engines. Performs no writes.
 pub(crate) async fn validate(db: &impl ConnectionTrait) -> Result<(), DbErr> {
-    validate_inner(db, false, false, false, false)
+    validate_inner(db, false, false, false, false, false)
         .await
         .map_err(|error| DbErr::Custom(format!("incompatible current server schema: {error:#}")))
 }
 pub(crate) async fn validate_legacy(db: &impl ConnectionTrait) -> Result<(), DbErr> {
-    validate_inner(db, true, true, true, true)
+    validate_inner(db, true, true, true, true, true)
         .await
         .map_err(|error| DbErr::Custom(format!("incompatible legacy server schema: {error:#}")))
 }
 pub(crate) async fn validate_pre_executions(db: &impl ConnectionTrait) -> Result<(), DbErr> {
-    validate_inner(db, false, true, true, true)
+    validate_inner(db, false, true, true, true, true)
         .await
         .map_err(|error| {
             DbErr::Custom(format!(
@@ -179,19 +177,24 @@ pub(crate) async fn validate_pre_executions(db: &impl ConnectionTrait) -> Result
         })
 }
 pub(crate) async fn validate_pre_output(db: &impl ConnectionTrait) -> Result<(), DbErr> {
-    validate_inner(db, false, false, false, true)
+    validate_inner(db, false, false, false, true, true)
         .await
         .map_err(|error| DbErr::Custom(format!("incompatible pre-output server schema: {error:#}")))
 }
 
 pub(crate) async fn validate_pre_provenance(db: &impl ConnectionTrait) -> Result<(), DbErr> {
-    validate_inner(db, false, false, true, true)
+    validate_inner(db, false, false, true, true, true)
         .await
         .map_err(|error| {
             DbErr::Custom(format!(
                 "incompatible pre-provenance server schema: {error:#}"
             ))
         })
+}
+pub(crate) async fn validate_pre_files(db: &impl ConnectionTrait) -> Result<(), DbErr> {
+    validate_inner(db, false, false, false, false, true)
+        .await
+        .map_err(|e| DbErr::Custom(format!("incompatible pre-files schema: {e:#}")))
 }
 async fn rows(db: &impl ConnectionTrait, sql: &str) -> Result<Vec<QueryResult>> {
     let result = db
@@ -206,6 +209,7 @@ async fn validate_inner(
     pre_executions: bool,
     pre_provenance: bool,
     pre_output: bool,
+    pre_files: bool,
 ) -> Result<()> {
     let backend = db.get_database_backend();
     ensure!(
@@ -223,11 +227,11 @@ async fn validate_inner(
             "unsupported table storage or mutation hooks: {name}"
         );
     }
-    if legacy
-        && !(backend == DatabaseBackend::MySql
-            && names.contains(crate::db::migration::capacity::TABLE))
-    {
+    if legacy {
         expected.retain(|t| t.name != crate::db::migration::capacity::TABLE);
+    }
+    if pre_files {
+        expected.retain(|table| !table.name.starts_with("managed_"));
     }
     if pre_executions {
         expected.retain(|table| table.name != crate::db::migration::named_executions::TABLE);
@@ -331,13 +335,6 @@ async fn validate_inner(
             table.name
         );
         for (column, row) in table.columns.iter().zip(&observed) {
-            if backend == DatabaseBackend::MySql && table.name == "requests" && column.binary {
-                ensure!(
-                    row.try_get::<String>("", "binary_value")? == "yes",
-                    "requests.{} requires utf8mb4_0900_bin; stop writers and correct the metering identity collations on a verified backup before restart",
-                    column.name
-                );
-            }
             validate_column(backend, column, row)
                 .with_context(|| format!("column {}.{}", table.name, column.name))?;
         }
@@ -387,15 +384,7 @@ fn kind(backend: DatabaseBackend, column: &Column) -> String {
     if backend == DatabaseBackend::Postgres {
         return column.kind.replacen("varchar", "character varying", 1);
     }
-    if let Some(kind) = &column.mysql_kind {
-        return kind.clone();
-    }
-    match column.kind.as_str() {
-        "integer" => "int".into(),
-        "boolean" => "tinyint(1)".into(),
-        "varchar" => "varchar(255)".into(),
-        other => other.into(),
-    }
+    column.kind.clone()
 }
 fn validate_column(backend: DatabaseBackend, column: &Column, row: &QueryResult) -> Result<()> {
     ensure!(
@@ -450,13 +439,6 @@ fn default_matches(backend: DatabaseBackend, column: &Column, actual: Option<&st
     match (&column.default, actual) {
         (None, None) => true,
         (Some(expected), Some(actual)) => {
-            if backend == DatabaseBackend::MySql
-                && let Some(literal) = expected
-                    .strip_prefix('\'')
-                    .and_then(|value| value.strip_suffix('\''))
-            {
-                return actual == literal.replace("''", "'");
-            }
             let actual = normalized(actual);
             let expected = normalized(expected);
             actual == expected
@@ -465,7 +447,7 @@ fn default_matches(backend: DatabaseBackend, column: &Column, actual: Option<&st
     }
 }
 fn validate_indexes(
-    backend: DatabaseBackend,
+    _backend: DatabaseBackend,
     table: &Table,
     mut actual: BTreeMap<String, ObservedIndex>,
 ) -> Result<()> {
@@ -473,17 +455,7 @@ fn validate_indexes(
         let observed = actual
             .remove(&expected.name)
             .with_context(|| format!("missing index {}", expected.name))?;
-        let prefixes = expected
-            .columns
-            .iter()
-            .map(|column| {
-                if backend == DatabaseBackend::MySql {
-                    expected.mysql_prefixes.get(column).copied().map(i64::from)
-                } else {
-                    None
-                }
-            })
-            .collect::<Vec<_>>();
+        let prefixes = vec![None; expected.columns.len()];
         ensure!(
             observed.columns == expected.columns
                 && observed.prefixes == prefixes
@@ -516,17 +488,7 @@ fn validate_indexes(
                 .context("unexpected unique index")?;
             unique.remove(position);
         } else {
-            ensure!(
-                backend == DatabaseBackend::MySql
-                    && !observed.primary
-                    && table
-                        .foreign
-                        .iter()
-                        .any(|foreign| foreign.columns == observed.columns),
-                "unexpected index: {}/{}",
-                table.name,
-                name
-            );
+            ensure!(false, "unexpected index: {}/{}", table.name, name);
         }
     }
     ensure!(
@@ -543,15 +505,7 @@ fn validate_constraints(
 ) -> Result<()> {
     let mut primary = !table.primary.is_empty();
     let mut unique = table.unique.clone();
-    if backend == DatabaseBackend::MySql {
-        unique.extend(
-            table
-                .indexes
-                .iter()
-                .filter(|index| index.unique)
-                .map(|index| index.columns.clone()),
-        );
-    }
+
     let mut foreign = table.foreign.clone();
     let mut checks = table
         .checks
@@ -580,8 +534,8 @@ fn validate_constraints(
                     columns: constraint.columns,
                     table: constraint.table,
                     references: constraint.references,
-                    delete: rule(backend, &constraint.delete),
-                    update: rule(backend, &constraint.update),
+                    delete: constraint.delete,
+                    update: constraint.update,
                 };
                 let position = foreign
                     .iter()
@@ -589,8 +543,8 @@ fn validate_constraints(
                         expected.columns == observed.columns
                             && expected.table == observed.table
                             && expected.references == observed.references
-                            && rule(backend, &expected.delete) == observed.delete
-                            && rule(backend, &expected.update) == observed.update
+                            && expected.delete == observed.delete
+                            && expected.update == observed.update
                     })
                     .context("foreign key differs")?;
                 foreign.remove(position);
@@ -614,9 +568,6 @@ fn validate_constraints(
     Ok(())
 }
 fn check_matches(backend: DatabaseBackend, expected: &str, observed: &str) -> bool {
-    // MySQL 8.4 can serialize quotes in CHECK_CLAUSE as backslash-quote.
-    // Compare the escaped spelling of the trusted pattern without decoding
-    // escapes in an arbitrary catalog expression.
     if backend == DatabaseBackend::Postgres
         && let Some((column, bounds)) = expected.split_once("between")
         && column
@@ -639,14 +590,6 @@ fn check_matches(backend: DatabaseBackend, expected: &str, observed: &str) -> bo
         || (backend == DatabaseBackend::Postgres
             && expected == "statein0,1,2"
             && observed == "state=anyarray[0,1,2]")
-        || (backend == DatabaseBackend::MySql && expected.replace('\'', "\\'") == observed)
-}
-fn rule(backend: DatabaseBackend, value: &str) -> String {
-    if backend == DatabaseBackend::MySql && value == "NO ACTION" {
-        "RESTRICT".into()
-    } else {
-        value.into()
-    }
 }
 fn normalized(value: &str) -> String {
     let casts = [
@@ -662,15 +605,9 @@ fn normalized(value: &str) -> String {
     let mut offset = 0;
     while offset < value.len() {
         let remaining = &value[offset..];
-        if !literal {
-            if let Some(cast) = casts.iter().find(|cast| remaining.starts_with(**cast)) {
-                offset += cast.len();
-                continue;
-            }
-            if remaining.starts_with("_utf8mb4'") || remaining.starts_with("_utf8mb4\\'") {
-                offset += "_utf8mb4".len();
-                continue;
-            }
+        if !literal && let Some(cast) = casts.iter().find(|cast| remaining.starts_with(**cast)) {
+            offset += cast.len();
+            continue;
         }
         let Some(character) = remaining.chars().next() else {
             break;

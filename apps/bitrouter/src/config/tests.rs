@@ -927,6 +927,41 @@ providers:
 }
 
 #[test]
+fn validates_cache_write_ttl_pricing() -> anyhow::Result<()> {
+    let yaml = r#"
+providers:
+  fixture:
+    api_base: https://example.org/v1
+    models:
+      - id: example
+        pricing:
+          cache_write_micro_usd_per_token: 1.25
+          cache_write_1h_micro_usd_per_token: 2.0
+          context_tiers:
+            - above_input_tokens: 100
+              cache_write_1h_micro_usd_per_token: 3.0
+"#;
+    let cfg = parse_with(yaml, |_| None)?;
+    let pricing = cfg.providers["fixture"].models[0]
+        .pricing
+        .as_ref()
+        .ok_or_else(|| anyhow::anyhow!("missing pricing"))?;
+    assert_eq!(pricing.cache_write_1h_micro_usd_per_token, Some(2.0));
+    assert_eq!(
+        pricing.context_tiers[0].cache_write_1h_micro_usd_per_token,
+        Some(3.0)
+    );
+    for invalid in [
+        yaml.replace("cache_write_micro_usd_per_token: 1.25", ""),
+        yaml.replace("2.0", "-2.0"),
+        yaml.replace("3.0", "-3.0"),
+    ] {
+        assert!(parse_with(&invalid, |_| None).is_err());
+    }
+    Ok(())
+}
+
+#[test]
 fn pricing_preserves_missing_rates_and_cache_rates() {
     let yaml = r#"
 providers:

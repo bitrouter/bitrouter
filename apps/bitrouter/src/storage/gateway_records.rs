@@ -203,9 +203,6 @@ impl GatewayRecords {
             body: Set(serde_json::to_string(body)?),
         });
         insert(db, statement.into_query()).await?;
-        // A prior consistent read may predate the winning insert. Read the
-        // current locked row instead of that MySQL repeatable-read snapshot.
-        // https://dev.mysql.com/doc/refman/8.4/en/innodb-locking-reads.html
         let row = records::Entity::find_by_id(self.id(kind, key)?)
             .filter(service_scope())
             .lock_exclusive()
@@ -307,9 +304,6 @@ impl GatewayRecords {
             .filter(records::Column::RecordId.eq(&id))
             .exec(tx)
             .await?;
-        // Retain the no-op write above for SQLite. MySQL must also read the
-        // current revision after locking, even if this transaction read earlier.
-        // https://dev.mysql.com/doc/refman/8.4/en/innodb-locking-reads.html
         let row = records::Entity::find_by_id(&id)
             .filter(service_scope())
             .lock_exclusive()
@@ -369,142 +363,21 @@ fn service_scope() -> Condition {
     condition
 }
 
-/// Conflict-safe insert without a MySQL self-update of a foreign occupied key.
-/// Callers reload only service-owned rows and validate the request identity.
-/// https://dev.mysql.com/doc/refman/8.4/en/innodb-error-handling.html
-/// https://www.postgresql.org/docs/current/sql-insert.html#SQL-ON-CONFLICT
-/// https://sqlite.org/lang_upsert.html
 async fn insert(
     db: &impl sea_orm::ConnectionTrait,
     mut statement: sea_orm::sea_query::InsertStatement,
 ) -> Result<(), sea_orm::DbErr> {
-    use sea_orm::{DatabaseBackend, SqlErr};
     let backend = db.get_database_backend();
-    if backend != DatabaseBackend::MySql {
-        statement.on_conflict(
-            sea_orm::sea_query::OnConflict::new()
-                .do_nothing()
-                .to_owned(),
-        );
-    }
+    statement.on_conflict(
+        sea_orm::sea_query::OnConflict::new()
+            .do_nothing()
+            .to_owned(),
+    );
     match db.execute(backend.build(&statement)).await {
         Ok(_) => Ok(()),
-        Err(error)
-            if backend == DatabaseBackend::MySql
-                && matches!(error.sql_err(), Some(SqlErr::UniqueConstraintViolation(_))) =>
-        {
-            Ok(())
-        }
         Err(error) => Err(error),
     }
 }
 
 #[cfg(test)]
 mod tests;
-
-#[cfg(all(test, feature = "db-mysql"))]
-mod mysql_tests {
-    use super::*;
-    use sea_orm::{IsolationLevel, TransactionTrait};
-    use serde_json::{Value, json};
-
-    async fn test_database() -> Result<DatabaseConnection> {
-        let url = std::env::var("BITROUTER_TEST_DATABASE_URL")
-            .context("set BITROUTER_TEST_DATABASE_URL to a dedicated MySQL test database")?;
-        let parsed = url::Url::parse(&url)?;
-        ensure!(
-            parsed.scheme() == "mysql" && !parsed.path().trim_matches('/').is_empty(),
-            "this regression requires an explicitly named MySQL test database"
-        );
-        let db = crate::db::connect(&url).await?;
-        crate::db::run_migrations(&db).await?;
-        Ok(db)
-    }
-
-    #[tokio::test]
-    #[ignore = "requires a dedicated MySQL BITROUTER_TEST_DATABASE_URL"]
-    async fn initialization_reads_the_winner_after_an_older_snapshot() -> Result<()> {
-        let db = test_database().await?;
-        let result = async {
-            let owner = format!("mysql-initialize-{}", uuid::Uuid::new_v4());
-            let store = GatewayRecords::new(db.clone(), &owner)?;
-            let reader = db
-                .begin_with_config(Some(IsolationLevel::RepeatableRead), None)
-                .await?;
-            ensure!(
-                store
-                    .get_in::<Value>(&reader, "snapshot", "record")
-                    .await?
-                    .is_none()
-            );
-            let winner = json!({"value": "first writer"});
-            store
-                .initialize("snapshot", "record", None, &winner)
-                .await?;
-            let observed = store
-                .initialize_in(
-                    &reader,
-                    "snapshot",
-                    "record",
-                    None,
-                    &json!({"value": "retry"}),
-                )
-                .await?;
-            ensure!(
-                observed == (0, winner),
-                "initialization read an obsolete snapshot"
-            );
-            reader.rollback().await?;
-            Ok::<(), anyhow::Error>(())
-        }
-        .await;
-        let closed = db.close().await;
-        result?;
-        closed?;
-        Ok(())
-    }
-
-    #[tokio::test]
-    #[ignore = "requires a dedicated MySQL BITROUTER_TEST_DATABASE_URL"]
-    async fn locked_record_reads_the_current_revision_after_an_older_snapshot() -> Result<()> {
-        let db = test_database().await?;
-        let result = async {
-            let owner = format!("mysql-lock-{}", uuid::Uuid::new_v4());
-            let store = GatewayRecords::new(db.clone(), &owner)?;
-            store
-                .initialize("snapshot", "record", None, &json!({"revision": 0}))
-                .await?;
-            let reader = db
-                .begin_with_config(Some(IsolationLevel::RepeatableRead), None)
-                .await?;
-            ensure!(
-                store.get_in::<Value>(&reader, "snapshot", "record").await?
-                    == Some((0, json!({"revision": 0})))
-            );
-            store
-                .update("snapshot", "record", 0, |body: &mut Value| {
-                    *body = json!({"revision": 1});
-                    Ok(())
-                })
-                .await?;
-            let (row, mut body) = store.lock::<Value>(&reader, "snapshot", "record").await?;
-            ensure!(
-                row.revision == 1 && body == json!({"revision": 1}),
-                "locked record read an obsolete revision"
-            );
-            body["reader"] = true.into();
-            ensure!(store.save(&reader, row, &body).await? == 2);
-            reader.commit().await?;
-            ensure!(
-                store.get::<Value>("snapshot", "record").await? == Some((2, body)),
-                "saving the locked record lost the concurrent writer's state"
-            );
-            Ok::<(), anyhow::Error>(())
-        }
-        .await;
-        let closed = db.close().await;
-        result?;
-        closed?;
-        Ok(())
-    }
-}

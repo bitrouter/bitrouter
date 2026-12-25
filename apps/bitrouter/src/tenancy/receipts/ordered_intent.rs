@@ -217,11 +217,7 @@ async fn load(
     } else {
         ""
     };
-    let cast = if backend == DatabaseBackend::MySql {
-        "SIGNED"
-    } else {
-        "BIGINT"
-    };
+    let cast = "BIGINT";
     let mut scalar = point(installation, tenant, execution);
     scalar.expr_as(Expr::cust(format!("CASE WHEN {integer}{length} BETWEEN 1 AND {MAX_BYTES} AND byte_count={length} AND {}=64 THEN CAST({length} AS {cast}) ELSE NULL END", octets(backend,"content_digest"))), Alias::new("bytes")).limit(2);
     let rows = db.query_all(backend.build(&scalar)).await?;

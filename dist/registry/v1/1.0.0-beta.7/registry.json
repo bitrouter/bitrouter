@@ -5399,12 +5399,16 @@
                   "input_tokens": {
                     "cache_read": 1,
                     "cache_write": 12.5,
+                    "cache_write_1h": 20,
                     "no_cache": 10
                   },
                   "kind": "token",
                   "output_tokens": {
                     "text": 50
-                  }
+                  },
+                  "requires": [
+                    "pricing.cache_write_1h.v1"
+                  ]
                 },
                 "protocol": "messages",
                 "rate_limits": {
@@ -5437,12 +5441,16 @@
                   "input_tokens": {
                     "cache_read": 0.25,
                     "cache_write": 12.5,
+                    "cache_write_1h": 20,
                     "no_cache": 10
                   },
                   "kind": "token",
                   "output_tokens": {
                     "text": 50
-                  }
+                  },
+                  "requires": [
+                    "pricing.cache_write_1h.v1"
+                  ]
                 },
                 "protocol": "messages",
                 "rate_limits": {
@@ -5480,12 +5488,16 @@
                   "input_tokens": {
                     "cache_read": 0.1,
                     "cache_write": 1.25,
+                    "cache_write_1h": 2,
                     "no_cache": 1
                   },
                   "kind": "token",
                   "output_tokens": {
                     "text": 5
-                  }
+                  },
+                  "requires": [
+                    "pricing.cache_write_1h.v1"
+                  ]
                 },
                 "protocol": "messages",
                 "rate_limits": {
@@ -5516,16 +5528,34 @@
               {
                 "operation": "generation",
                 "pricing": {
+                  "context_tiers": [
+                    {
+                      "above_input_tokens": 100000,
+                      "input_tokens": {
+                        "cache_read": 0.05,
+                        "cache_write": 0.625,
+                        "cache_write_1h": 1,
+                        "no_cache": 0.5
+                      },
+                      "output_tokens": {
+                        "text": 2.5
+                      }
+                    }
+                  ],
                   "currency": "USD",
                   "input_tokens": {
                     "cache_read": 0.01,
                     "cache_write": 0.125,
+                    "cache_write_1h": 0.2,
                     "no_cache": 0.1
                   },
                   "kind": "token",
                   "output_tokens": {
                     "text": 0.5
-                  }
+                  },
+                  "requires": [
+                    "pricing.cache_write_1h.v1"
+                  ]
                 },
                 "protocol": "messages",
                 "rate_limits": {
@@ -5601,12 +5631,16 @@
                   "input_tokens": {
                     "cache_read": 0.5,
                     "cache_write": 6.25,
+                    "cache_write_1h": 10,
                     "no_cache": 5
                   },
                   "kind": "token",
                   "output_tokens": {
                     "text": 25
-                  }
+                  },
+                  "requires": [
+                    "pricing.cache_write_1h.v1"
+                  ]
                 },
                 "protocol": "messages",
                 "rate_limits": {
@@ -5642,12 +5676,16 @@
                   "input_tokens": {
                     "cache_read": 0.5,
                     "cache_write": 6.25,
+                    "cache_write_1h": 10,
                     "no_cache": 5
                   },
                   "kind": "token",
                   "output_tokens": {
                     "text": 25
-                  }
+                  },
+                  "requires": [
+                    "pricing.cache_write_1h.v1"
+                  ]
                 },
                 "protocol": "messages",
                 "rate_limits": {
@@ -5680,12 +5718,16 @@
                   "input_tokens": {
                     "cache_read": 0.2,
                     "cache_write": 5,
+                    "cache_write_1h": 8,
                     "no_cache": 4
                   },
                   "kind": "token",
                   "output_tokens": {
                     "text": 20
-                  }
+                  },
+                  "requires": [
+                    "pricing.cache_write_1h.v1"
+                  ]
                 },
                 "protocol": "messages",
                 "rate_limits": {
@@ -5725,12 +5767,16 @@
                   "input_tokens": {
                     "cache_read": 0.3,
                     "cache_write": 3.75,
+                    "cache_write_1h": 6,
                     "no_cache": 3
                   },
                   "kind": "token",
                   "output_tokens": {
                     "text": 15
-                  }
+                  },
+                  "requires": [
+                    "pricing.cache_write_1h.v1"
+                  ]
                 },
                 "protocol": "messages",
                 "rate_limits": {
@@ -5771,12 +5817,16 @@
                   "input_tokens": {
                     "cache_read": 0.3,
                     "cache_write": 3.75,
+                    "cache_write_1h": 6,
                     "no_cache": 3
                   },
                   "kind": "token",
                   "output_tokens": {
                     "text": 15
-                  }
+                  },
+                  "requires": [
+                    "pricing.cache_write_1h.v1"
+                  ]
                 },
                 "protocol": "messages",
                 "rate_limits": {
@@ -5814,12 +5864,16 @@
                   "input_tokens": {
                     "cache_read": 0.2,
                     "cache_write": 2.5,
+                    "cache_write_1h": 4,
                     "no_cache": 2
                   },
                   "kind": "token",
                   "output_tokens": {
                     "text": 10
-                  }
+                  },
+                  "requires": [
+                    "pricing.cache_write_1h.v1"
+                  ]
                 },
                 "protocol": "messages",
                 "rate_limits": {
@@ -5852,12 +5906,16 @@
                   "input_tokens": {
                     "cache_read": 0.2,
                     "cache_write": 2.5,
+                    "cache_write_1h": 4,
                     "no_cache": 2
                   },
                   "kind": "token",
                   "output_tokens": {
                     "text": 10
-                  }
+                  },
+                  "requires": [
+                    "pricing.cache_write_1h.v1"
+                  ]
                 },
                 "protocol": "messages",
                 "rate_limits": {
@@ -13751,6 +13809,7 @@
                   "tools"
                 ],
                 "compatibility": {
+                  "document_inputs": "uploaded_only",
                   "file_format": "deepseek_flat",
                   "supports_prefix_completion": true,
                   "supports_store": false,
@@ -13781,7 +13840,8 @@
                 },
                 "requires": [
                   "chat_completions.prefix_completion.v1",
-                  "chat_completions.file_format.v1"
+                  "chat_completions.file_format.v1",
+                  "chat_completions.document_inputs.v1"
                 ]
               },
               {
@@ -13794,6 +13854,7 @@
                 ],
                 "compatibility": {
                   "deferred_tool_loading": true,
+                  "document_inputs": "text_only",
                   "unsigned_thinking": true
                 },
                 "input_modalities": [
@@ -13820,7 +13881,8 @@
                 },
                 "requires": [
                   "messages.unsigned_thinking.v1",
-                  "messages.deferred_tool_loading.v1"
+                  "messages.deferred_tool_loading.v1",
+                  "messages.document_inputs.v1"
                 ]
               },
               {
@@ -13835,6 +13897,7 @@
                 ],
                 "compatibility": {
                   "client_tool_search": true,
+                  "document_inputs": "uploaded_only",
                   "stateless": true
                 },
                 "input_modalities": [
@@ -13861,7 +13924,8 @@
                 },
                 "requires": [
                   "responses.stateless.v1",
-                  "responses.client_tool_search.v1"
+                  "responses.client_tool_search.v1",
+                  "responses.document_inputs.v1"
                 ]
               }
             ],
@@ -13884,6 +13948,7 @@
                   "tools"
                 ],
                 "compatibility": {
+                  "document_inputs": "uploaded_only",
                   "file_format": "deepseek_flat",
                   "supports_prefix_completion": true,
                   "supports_store": false,
@@ -13912,7 +13977,8 @@
                 },
                 "requires": [
                   "chat_completions.prefix_completion.v1",
-                  "chat_completions.file_format.v1"
+                  "chat_completions.file_format.v1",
+                  "chat_completions.document_inputs.v1"
                 ]
               },
               {
@@ -13922,6 +13988,7 @@
                   "tools"
                 ],
                 "compatibility": {
+                  "document_inputs": "text_only",
                   "unsigned_thinking": true
                 },
                 "input_modalities": [
@@ -13945,7 +14012,8 @@
                   ]
                 },
                 "requires": [
-                  "messages.unsigned_thinking.v1"
+                  "messages.unsigned_thinking.v1",
+                  "messages.document_inputs.v1"
                 ]
               },
               {
@@ -13957,6 +14025,7 @@
                   "tools"
                 ],
                 "compatibility": {
+                  "document_inputs": "uploaded_only",
                   "stateless": true
                 },
                 "input_modalities": [
@@ -13980,7 +14049,8 @@
                   ]
                 },
                 "requires": [
-                  "responses.stateless.v1"
+                  "responses.stateless.v1",
+                  "responses.document_inputs.v1"
                 ]
               }
             ],
@@ -20256,12 +20326,12 @@
                     {
                       "above_input_tokens": 272000,
                       "input_tokens": {
-                        "cache_read": 0.2,
-                        "cache_write": 2.5,
-                        "no_cache": 2
+                        "cache_read": 0.04,
+                        "cache_write": 0.5,
+                        "no_cache": 0.4
                       },
                       "output_tokens": {
-                        "text": 9
+                        "text": 1.8
                       }
                     }
                   ],
@@ -20304,12 +20374,12 @@
                     {
                       "above_input_tokens": 272000,
                       "input_tokens": {
-                        "cache_read": 0.2,
-                        "cache_write": 2.5,
-                        "no_cache": 2
+                        "cache_read": 0.04,
+                        "cache_write": 0.5,
+                        "no_cache": 0.4
                       },
                       "output_tokens": {
-                        "text": 9
+                        "text": 1.8
                       }
                     }
                   ],
@@ -20472,12 +20542,12 @@
                     {
                       "above_input_tokens": 272000,
                       "input_tokens": {
-                        "cache_read": 0.5,
-                        "cache_write": 6.25,
-                        "no_cache": 5
+                        "cache_read": 0.4,
+                        "cache_write": 5,
+                        "no_cache": 4
                       },
                       "output_tokens": {
-                        "text": 22.5
+                        "text": 18
                       }
                     }
                   ],
@@ -20520,12 +20590,12 @@
                     {
                       "above_input_tokens": 272000,
                       "input_tokens": {
-                        "cache_read": 0.5,
-                        "cache_write": 6.25,
-                        "no_cache": 5
+                        "cache_read": 0.4,
+                        "cache_write": 5,
+                        "no_cache": 4
                       },
                       "output_tokens": {
-                        "text": 22.5
+                        "text": 18
                       }
                     }
                   ],
@@ -20568,6 +20638,19 @@
               {
                 "operation": "generation",
                 "pricing": {
+                  "context_tiers": [
+                    {
+                      "above_input_tokens": 272000,
+                      "input_tokens": {
+                        "cache_read": 2,
+                        "cache_write": 25,
+                        "no_cache": 20
+                      },
+                      "output_tokens": {
+                        "text": 75
+                      }
+                    }
+                  ],
                   "currency": "USD",
                   "input_tokens": {
                     "cache_read": 1,
@@ -20587,6 +20670,19 @@
               {
                 "operation": "generation",
                 "pricing": {
+                  "context_tiers": [
+                    {
+                      "above_input_tokens": 272000,
+                      "input_tokens": {
+                        "cache_read": 2,
+                        "cache_write": 25,
+                        "no_cache": 20
+                      },
+                      "output_tokens": {
+                        "text": 75
+                      }
+                    }
+                  ],
                   "currency": "USD",
                   "input_tokens": {
                     "cache_read": 1,
@@ -20627,6 +20723,19 @@
               {
                 "operation": "generation",
                 "pricing": {
+                  "context_tiers": [
+                    {
+                      "above_input_tokens": 272000,
+                      "input_tokens": {
+                        "cache_read": 0.02,
+                        "cache_write": 0.25,
+                        "no_cache": 0.2
+                      },
+                      "output_tokens": {
+                        "text": 0.75
+                      }
+                    }
+                  ],
                   "currency": "USD",
                   "input_tokens": {
                     "cache_read": 0.01,
@@ -20646,6 +20755,19 @@
               {
                 "operation": "generation",
                 "pricing": {
+                  "context_tiers": [
+                    {
+                      "above_input_tokens": 272000,
+                      "input_tokens": {
+                        "cache_read": 0.02,
+                        "cache_write": 0.25,
+                        "no_cache": 0.2
+                      },
+                      "output_tokens": {
+                        "text": 0.75
+                      }
+                    }
+                  ],
                   "currency": "USD",
                   "input_tokens": {
                     "cache_read": 0.01,
@@ -20729,6 +20851,19 @@
               {
                 "operation": "generation",
                 "pricing": {
+                  "context_tiers": [
+                    {
+                      "above_input_tokens": 272000,
+                      "input_tokens": {
+                        "cache_read": 0.4,
+                        "cache_write": 5,
+                        "no_cache": 4
+                      },
+                      "output_tokens": {
+                        "text": 15
+                      }
+                    }
+                  ],
                   "currency": "USD",
                   "input_tokens": {
                     "cache_read": 0.2,
@@ -20748,6 +20883,19 @@
               {
                 "operation": "generation",
                 "pricing": {
+                  "context_tiers": [
+                    {
+                      "above_input_tokens": 272000,
+                      "input_tokens": {
+                        "cache_read": 0.4,
+                        "cache_write": 5,
+                        "no_cache": 4
+                      },
+                      "output_tokens": {
+                        "text": 15
+                      }
+                    }
+                  ],
                   "currency": "USD",
                   "input_tokens": {
                     "cache_read": 0.2,
@@ -20776,6 +20924,19 @@
               {
                 "operation": "generation",
                 "pricing": {
+                  "context_tiers": [
+                    {
+                      "above_input_tokens": 272000,
+                      "input_tokens": {
+                        "cache_read": 0.2,
+                        "cache_write": 5,
+                        "no_cache": 4
+                      },
+                      "output_tokens": {
+                        "text": 15
+                      }
+                    }
+                  ],
                   "currency": "USD",
                   "input_tokens": {
                     "cache_read": 0.1,
@@ -20795,6 +20956,19 @@
               {
                 "operation": "generation",
                 "pricing": {
+                  "context_tiers": [
+                    {
+                      "above_input_tokens": 272000,
+                      "input_tokens": {
+                        "cache_read": 0.2,
+                        "cache_write": 5,
+                        "no_cache": 4
+                      },
+                      "output_tokens": {
+                        "text": 15
+                      }
+                    }
+                  ],
                   "currency": "USD",
                   "input_tokens": {
                     "cache_read": 0.1,

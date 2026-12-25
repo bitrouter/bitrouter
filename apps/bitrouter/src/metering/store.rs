@@ -4,7 +4,7 @@
 //! `policy` module's spend-cap enforcement; future analytics CLI).
 //!
 //! Every query goes through sea-orm, so the store works unchanged on
-//! whichever backend `database.url` selects (SQLite / Postgres / MySQL).
+//! whichever backend `database.url` selects (SQLite / Postgres).
 //! The window rollups (`SUM` of charges / tokens) are folded in Rust
 //! rather than as a SQL aggregate: `SUM` returns a different value type
 //! per backend (`integer` / `numeric` / `decimal`), and folding the rows
@@ -594,38 +594,15 @@ impl MeteringStore {
                 let user = update.user_id.take().expect("prepared user ID");
                 let key = update.api_key_id.take().expect("prepared API key ID");
                 let scope = update.route_scope_id.take().expect("prepared route scope");
-                let byte_eq =
-                    |column: requests::Column, mysql_comparison: &'static str, value: String| {
-                        if self.db.get_database_backend() == DbBackend::MySql {
-                            sea_orm::sea_query::Expr::cust_with_values(mysql_comparison, [value])
-                        } else {
-                            column.eq(value)
-                        }
-                    };
+                let byte_eq = |column: requests::Column, value: String| column.eq(value);
                 let scope = match scope {
-                    Some(scope) => byte_eq(
-                        requests::Column::RouteScopeId,
-                        "BINARY route_scope_id = BINARY ?",
-                        scope,
-                    ),
+                    Some(scope) => byte_eq(requests::Column::RouteScopeId, scope),
                     None => requests::Column::RouteScopeId.is_null(),
                 };
                 let owner = Condition::all()
-                    .add(byte_eq(
-                        requests::Column::RequestId,
-                        "BINARY request_id = BINARY ?",
-                        id,
-                    ))
-                    .add(byte_eq(
-                        requests::Column::UserId,
-                        "BINARY user_id = BINARY ?",
-                        user,
-                    ))
-                    .add(byte_eq(
-                        requests::Column::ApiKeyId,
-                        "BINARY api_key_id = BINARY ?",
-                        key,
-                    ))
+                    .add(byte_eq(requests::Column::RequestId, id))
+                    .add(byte_eq(requests::Column::UserId, user))
+                    .add(byte_eq(requests::Column::ApiKeyId, key))
                     .add(scope);
                 update.created_at = sea_orm::NotSet;
                 update.reconciliation_status = sea_orm::NotSet;
@@ -640,7 +617,6 @@ impl MeteringStore {
                     .exec(&self.db)
                     .await
                     .map_err(|_| BitrouterError::internal("record_request refresh failed"))?;
-                // MySQL may report zero changed rows for an identical refresh.
                 if result.rows_affected == 0
                     && requests::Entity::find()
                         .filter(owner)

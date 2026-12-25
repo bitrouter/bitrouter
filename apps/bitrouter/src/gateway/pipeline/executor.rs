@@ -39,6 +39,7 @@ pub(crate) mod executions;
 pub(crate) mod input_tokens;
 pub(super) mod receipt;
 mod response_body;
+pub(crate) mod responses_ws;
 mod stream_bridge;
 pub(crate) mod tenancy;
 
@@ -509,7 +510,8 @@ impl UpstreamErrorScrubber {
             BitrouterError::Internal(message) => {
                 BitrouterError::Internal(self.scrub_text(&message))
             }
-            error @ (BitrouterError::Incompatible { .. }
+            error @ (BitrouterError::FileInput { .. }
+            | BitrouterError::Incompatible { .. }
             | BitrouterError::UpstreamTimeout
             | BitrouterError::UpstreamUnavailable
             | BitrouterError::Cancelled) => error,
@@ -652,6 +654,8 @@ struct HttpClientSet {
     /// resolved timeouts it was built from. Built once at construction; empty
     /// in the common single-timeout deployment.
     provider_clients: HashMap<String, (HttpTimeouts, ModelClient)>,
+    /// HTTP/1.1 client for WebSocket handshakes, which HTTP/2 cannot upgrade.
+    upgrade_client: reqwest::Client,
 }
 
 /// A fully constructed upstream-client replacement that has not yet become
@@ -743,7 +747,15 @@ fn build_http_client_set(
         );
         provider_clients.insert(name, (timeouts, client));
     }
+    let upgrade_client = reqwest::Client::builder()
+        .http1_only()
+        .redirect(reqwest::redirect::Policy::none())
+        .connect_timeout(default_timeouts.connect)
+        .tcp_keepalive(default_timeouts.tcp_keepalive)
+        .build()
+        .map_err(|e| BitrouterError::internal(format!("building WebSocket client: {e}")))?;
     Ok(HttpClientSet {
+        upgrade_client,
         default_client,
         managed_default_client,
         managed_provider_clients,
@@ -883,6 +895,14 @@ impl HttpExecutor {
             Err(poisoned) => poisoned.into_inner(),
         };
         *guard = prepared.0;
+    }
+
+    fn upgrade_client(&self) -> reqwest::Client {
+        let guard = match self.clients.read() {
+            Ok(guard) => guard,
+            Err(poisoned) => poisoned.into_inner(),
+        };
+        guard.upgrade_client.clone()
     }
 
     /// Pick the client + timeouts for `target`: a per-provider override when one
@@ -1083,7 +1103,15 @@ impl HttpExecutor {
             &replay,
         );
         report.require_admitted()?;
-        let body = adapter.render_request_with(&upstream, &invocation_target, &replay)?;
+        let mut body = adapter.render_request_with(&upstream, &invocation_target, &replay)?;
+        if stream
+            && target.api_protocol == ApiProtocol::ChatCompletions
+            && let Some(usage) =
+                ctx.extension::<crate::gateway::model::protocol::chat_completions::StreamUsage>()
+        {
+            usage.apply_capture(&mut body);
+        }
+        crate::files::input::check_wire(prompt, target, &body)?;
         Ok((body, report))
     }
 
@@ -1098,6 +1126,7 @@ impl HttpExecutor {
         &self,
         input: &RequestBuildInput<'_>,
     ) -> Result<tenancy::AuthenticatedRequest> {
+        crate::files::input::authorize_send(input.ctx).await?;
         input.ctx.record_credential_authority(None);
         let reservation = tenancy::reserve(input.target, input.ctx)?;
         let mut request = input.client.build_request(input.url, input.body)?;
@@ -1139,6 +1168,9 @@ impl HttpExecutor {
         merge_outbound_trace_headers(&mut applied, input.trace_headers);
         inject_outbound_request_id(&mut applied, input.ctx)?;
         let (request, credential_authority) = applied.into_parts();
+        if let Some(prompt) = input.ctx.generation_prompt() {
+            crate::files::input::check_request(prompt, input.target, &request)?;
+        }
         if input.target.headers.iter().any(|rule| {
             is_continuation_scope_header(rule.name().as_str())
                 && !scope
@@ -1158,6 +1190,7 @@ impl HttpExecutor {
             input.target,
             input.ctx,
         );
+        crate::files::input::authorize_send(input.ctx).await?;
         validate_continuation_authority(input.target, input.ctx, credential_authority.as_ref())?;
         crate::gateway::providers::google_chat::validate_authenticated_request(
             &request,
@@ -1553,10 +1586,10 @@ impl Executor for HttpExecutor {
     ) -> Result<bitrouter_ai::conversion::conversion_report::ConversionReport> {
         crate::gateway::catalog::execution::validate_generation(target, prompt)?;
         let (client, _) = self.client_for(target, false);
-        client
-            .render_request_with_report(&target.model_target(), prompt, stream)
-            .map(|(_, report)| report)
-            .map_err(Into::into)
+        let (body, report) =
+            client.render_request_with_report(&target.model_target(), prompt, stream)?;
+        crate::files::input::check_wire(prompt, target, &body)?;
+        Ok(report)
     }
 
     async fn execute(

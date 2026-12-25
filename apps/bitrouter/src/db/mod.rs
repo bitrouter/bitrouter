@@ -5,8 +5,8 @@
 //! and the batch writer uses that driver to retire an uncertain connection.
 //!
 //! 1. **Selectable backends.** SQLite is always available. The default product
-//!    also enables PostgreSQL and MySQL; reduced builds select `db-postgres`
-//!    and `db-mysql` explicitly. The default URL remains `sqlite://./bitrouter.db`.
+//!    also enables PostgreSQL; reduced builds select `db-postgres`
+//!    explicitly. The default URL remains `sqlite://./bitrouter.db`.
 //! 2. **Schema as Rust, not SQL.** The schema lives in [`migration`] as
 //!    `sea-orm-migration` code, so the same table definitions apply
 //!    verbatim on whichever backend is configured.
@@ -200,6 +200,13 @@ async fn connect_inner(
                 BitrouterError::bad_request(format!("validating gateway server database: {error}"))
             })?;
         }
+        if state == store_format::State::PreFiles {
+            current_schema::validate_pre_files(&db)
+                .await
+                .map_err(|error| {
+                    BitrouterError::bad_request(format!("validating pre-files database: {error}"))
+                })?;
+        }
         if state == store_format::State::PreExecutions {
             current_schema::validate_pre_executions(&db)
                 .await
@@ -268,7 +275,11 @@ pub(crate) fn validate_backend_availability(connection_url: &str) -> Result<()> 
     };
     let missing = match parsed.scheme() {
         "postgres" | "postgresql" if !cfg!(feature = "db-postgres") => Some("db-postgres"),
-        "mysql" if !cfg!(feature = "db-mysql") => Some("db-mysql"),
+        "mysql" => {
+            return Err(BitrouterError::bad_request(
+                "MySQL is no longer supported; only SQLite and PostgreSQL are supported. Move existing data before upgrading; changing database.url does not migrate data.",
+            ));
+        }
         _ => None,
     };
     if let Some(feature) = missing {
@@ -373,7 +384,7 @@ fn is_sqlite_memory(url: &str) -> bool {
 
 /// Append `?mode=rwc` to a SQLite file URL that carries no explicit `mode=`,
 /// so the database file is created on first run. Every other URL — including
-/// in-memory SQLite and all Postgres / MySQL URLs — is returned unchanged.
+/// in-memory SQLite and all Postgres URLs — is returned unchanged.
 fn normalize_url(url: &str) -> String {
     let explicit_mode = url.split_once('?').is_some_and(|(_, query)| {
         url::form_urlencoded::parse(query.as_bytes()).any(|(key, _)| key == "mode")
@@ -412,7 +423,7 @@ mod tests {
         );
         // in-memory → untouched
         assert_eq!(normalize_url("sqlite::memory:"), "sqlite::memory:");
-        // postgres / mysql → untouched
+        // postgres → untouched
         assert_eq!(
             normalize_url("postgres://u:p@host/db"),
             "postgres://u:p@host/db"

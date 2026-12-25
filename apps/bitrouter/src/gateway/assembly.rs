@@ -47,6 +47,7 @@ pub(crate) trait PromptTransform: Send + Sync {
 /// injected infrastructure.
 pub struct App {
     input_counter: Option<Arc<super::input_tokens::LocalCounter>>,
+    files: Option<Arc<crate::files::http::Service>>,
     /// Installed only by successful product assembly; never an embedding setter.
     tenancy: Option<crate::tenancy::Service>,
     language_model: Option<Arc<language_model::execution::Pipeline>>,
@@ -62,6 +63,10 @@ pub struct App {
 
 impl App {
     pub(crate) fn owned_inference_router(&self, router: axum::Router) -> axum::Router {
+        let router = match &self.files {
+            Some(service) => service.mount(router),
+            None => router,
+        };
         let router = match &self.input_counter {
             Some(counter) => counter.mount(router),
             None => router,
@@ -70,6 +75,11 @@ impl App {
             Some(service) => crate::tenancy::http::inference_router(router, service.clone()),
             None => router,
         }
+    }
+
+    pub(crate) fn with_files(mut self, files: Arc<crate::files::http::Service>) -> Self {
+        self.files = Some(files);
+        self
     }
 
     pub(crate) fn with_input_counter(mut self, counter: super::input_tokens::LocalCounter) -> Self {
@@ -287,6 +297,7 @@ impl AppBuilder {
 
         Ok(App {
             input_counter: None,
+            files: None,
             tenancy: None,
             language_model,
             mcp,

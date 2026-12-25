@@ -13,6 +13,7 @@ mod prebuilt_example;
 
 mod artifact_build_metadata;
 mod artifact_profiles;
+mod cache_write_ttl;
 mod configuration_state;
 mod daemon;
 mod database_backends;
@@ -57,6 +58,7 @@ mod policy_eval_control_plane;
 mod provider_check;
 mod registry_lifecycle;
 mod request_checks;
+mod responses_websocket;
 mod router_continuation;
 mod semantic_routing;
 mod subscription;

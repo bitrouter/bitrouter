@@ -10,6 +10,9 @@ fn metadata(content: &Content) -> Option<&ProviderMetadata> {
         | Content::Reasoning {
             provider_metadata, ..
         }
+        | Content::Document {
+            provider_metadata, ..
+        }
         | Content::File {
             provider_metadata, ..
         }

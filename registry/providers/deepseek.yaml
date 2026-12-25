@@ -77,7 +77,8 @@
             "supports_prefix_completion": true,
             "supports_store": false,
             "supports_stream_options": true,
-            "token_limit_field": "max_tokens"
+            "token_limit_field": "max_tokens",
+            "document_inputs": "uploaded_only"
           },
           "input_modalities": [
             "text",
@@ -91,7 +92,8 @@
           "protocol": "chat_completions",
           "requires": [
             "chat_completions.prefix_completion.v1",
-            "chat_completions.file_format.v1"
+            "chat_completions.file_format.v1",
+            "chat_completions.document_inputs.v1"
           ],
           "reasoning_effort": {
             "default": "high",
@@ -116,7 +118,8 @@
           ],
           "compatibility": {
             "deferred_tool_loading": true,
-            "unsigned_thinking": true
+            "unsigned_thinking": true,
+            "document_inputs": "text_only"
           },
           "input_modalities": [
             "text",
@@ -130,7 +133,8 @@
           "protocol": "messages",
           "requires": [
             "messages.unsigned_thinking.v1",
-            "messages.deferred_tool_loading.v1"
+            "messages.deferred_tool_loading.v1",
+            "messages.document_inputs.v1"
           ],
           "reasoning_effort": {
             "default": "high",
@@ -157,7 +161,8 @@
           ],
           "compatibility": {
             "client_tool_search": true,
-            "stateless": true
+            "stateless": true,
+            "document_inputs": "uploaded_only"
           },
           "input_modalities": [
             "text",
@@ -171,7 +176,8 @@
           "protocol": "responses",
           "requires": [
             "responses.stateless.v1",
-            "responses.client_tool_search.v1"
+            "responses.client_tool_search.v1",
+            "responses.document_inputs.v1"
           ],
           "reasoning_effort": {
             "default": "high",
@@ -217,7 +223,8 @@
             "supports_prefix_completion": true,
             "supports_store": false,
             "supports_stream_options": true,
-            "token_limit_field": "max_tokens"
+            "token_limit_field": "max_tokens",
+            "document_inputs": "uploaded_only"
           },
           "input_modalities": [
             "text"
@@ -229,7 +236,8 @@
           "protocol": "chat_completions",
           "requires": [
             "chat_completions.prefix_completion.v1",
-            "chat_completions.file_format.v1"
+            "chat_completions.file_format.v1",
+            "chat_completions.document_inputs.v1"
           ],
           "reasoning_effort": {
             "default": "high",
@@ -251,7 +259,8 @@
             "tools"
           ],
           "compatibility": {
-            "unsigned_thinking": true
+            "unsigned_thinking": true,
+            "document_inputs": "text_only"
           },
           "input_modalities": [
             "text"
@@ -262,7 +271,8 @@
           ],
           "protocol": "messages",
           "requires": [
-            "messages.unsigned_thinking.v1"
+            "messages.unsigned_thinking.v1",
+            "messages.document_inputs.v1"
           ],
           "reasoning_effort": {
             "default": "high",
@@ -286,7 +296,8 @@
             "tools"
           ],
           "compatibility": {
-            "stateless": true
+            "stateless": true,
+            "document_inputs": "uploaded_only"
           },
           "input_modalities": [
             "text"
@@ -297,7 +308,8 @@
           ],
           "protocol": "responses",
           "requires": [
-            "responses.stateless.v1"
+            "responses.stateless.v1",
+            "responses.document_inputs.v1"
           ],
           "reasoning_effort": {
             "default": "high",

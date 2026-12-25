@@ -111,6 +111,12 @@ pub enum Permission {
     /// Prepare resource drafts.
     #[serde(rename = "resource.draft")]
     ResourceDraft,
+    /// Read this principal's managed files.
+    #[serde(rename = "files.read")]
+    FilesRead,
+    /// Publish and delete this principal's managed files.
+    #[serde(rename = "files.write")]
+    FilesWrite,
     /// Submit execution.
     #[serde(rename = "execution.submit")]
     ExecutionSubmit,
@@ -149,11 +155,13 @@ impl TenantRole {
     pub const fn permissions(self) -> &'static [Permission] {
         use Permission::*;
         match self {
-            Self::Viewer => &[ResourceRead, ReceiptRead],
+            Self::Viewer => &[ResourceRead, ReceiptRead, FilesRead],
             Self::Editor => &[
                 ResourceRead,
                 ReceiptRead,
                 ResourceDraft,
+                FilesRead,
+                FilesWrite,
                 ExecutionSubmit,
                 CredentialUse,
                 EvaluationSubmit,
@@ -163,6 +171,8 @@ impl TenantRole {
                 ResourceRead,
                 ReceiptRead,
                 ResourceDraft,
+                FilesRead,
+                FilesWrite,
                 ExecutionSubmit,
                 ExecutionEvidenceRead,
                 CredentialUse,
@@ -364,7 +374,7 @@ impl Validate for BindingPut {
 }
 impl Validate for CredentialCreate {
     fn validate(&self) -> Result<(), ValidationError> {
-        unique(&self.permissions, 1, 11)?;
+        unique(&self.permissions, 1, 13)?;
         // Recovery belongs only to audit readers issued with it.
         require(
             !self.permissions.contains(&Permission::ExecutionRecover),

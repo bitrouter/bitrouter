@@ -94,60 +94,30 @@ function suite(name: "bro" | "service", args: string[]) {
     }
   }
 }
-function database(backend: "mysql" | "postgres") {
-  if (backend === "mysql") {
-    const sql = [
-      "SET GLOBAL log_bin_trust_function_creators = 1;",
-      "GRANT ALL PRIVILEGES ON `bitrouter\\_schema\\_%`.* TO 'fixture'@'%';",
-      "GRANT ALL PRIVILEGES ON `bitrouter\\_eval\\_%`.* TO 'fixture'@'%';",
-    ].join("\n");
-    run(
-      "docker",
-      [
-        "exec",
-        "-i",
-        "-e",
-        "MYSQL_PWD=fixture-password",
-        env("MYSQL_CONTAINER"),
-        "mysql",
-        "--user=root",
-      ],
-      { input: sql, stdio: ["pipe", "inherit", "inherit"] },
-    );
-  }
-  const url =
-    backend +
-    "://fixture:fixture-password@127.0.0.1:" +
-    (backend === "postgres" ? 5432 : 3306) +
-    "/bitrouter_test";
+function postgresDatabase() {
+  const url = "postgres://fixture:fixture-password@127.0.0.1:5432/bitrouter_test";
   process.env.BITROUTER_TEST_DATABASE_URL = url;
   process.env.BITROUTER_TEST_MIGRATION_DATABASE_URL = url;
   const ignored = ["--test-threads", "1", "--run-ignored", "only", "-E"];
   suite("service", [
     ...ignored,
-    "kind(lib) & (test(/^db::migration::baseline::server_tests::" +
-      backend +
-      "_/) | test(/::db_server_(both|" +
-      backend +
-      ")_[^:]+$/))",
+    "kind(lib) & (test(/^db::migration::baseline::server_tests::postgres_/) | test(/::db_server_(both|postgres)_[^:]+$/))",
   ]);
-  if (backend === "postgres") {
-    const groups = [
-      "db::migration::baseline::postgres_capacity_tests::",
-      "db::migration::provider_technical::identity_tests::postgres_",
-      "tenancy::receipts::store::capacity_tests::postgres_",
-      "tenancy::tests::owned_backends::postgres_",
-      "tenancy::tests::startup::owned::postgres_",
-      "tenancy::actor::provider_technical::tests::postgres_",
-      "tenancy::tests::resources::profile_observation::read_admission::postgres_",
-    ];
-    suite("service", [
-      ...ignored,
-      "kind(lib) & (" +
-        groups.map((group) => "test(/^" + group + "/)").join(" | ") +
-        ")",
-    ]);
-  }
+  const groups = [
+    "db::migration::baseline::postgres_capacity_tests::",
+    "db::migration::provider_technical::identity_tests::postgres_",
+    "tenancy::receipts::store::capacity_tests::postgres_",
+    "tenancy::tests::owned_backends::postgres_",
+    "tenancy::tests::startup::owned::postgres_",
+    "tenancy::actor::provider_technical::tests::postgres_",
+    "tenancy::tests::resources::profile_observation::read_admission::postgres_",
+  ];
+  suite("service", [
+    ...ignored,
+    "kind(lib) & (" +
+      groups.map((group) => "test(/^" + group + "/)").join(" | ") +
+      ")",
+  ]);
 }
 tasks({
   bro: () => {
@@ -169,6 +139,5 @@ tasks({
       "-E",
       "binary(=product_process)",
     ]),
-  postgres: () => database("postgres"),
-  mysql: () => database("mysql"),
+  postgres: postgresDatabase,
 });

@@ -108,7 +108,7 @@ pub(crate) async fn preflight(
         .enumerate()
         .map(|(index, (key, _))| match backend {
             DatabaseBackend::Postgres => format!("{key}=${}", index + 1),
-            DatabaseBackend::Sqlite | DatabaseBackend::MySql => format!("{key}=?"),
+            _ => format!("{key}=?"),
         })
         .collect::<Vec<_>>()
         .join(" AND ");
@@ -116,9 +116,8 @@ pub(crate) async fn preflight(
     let lengths = fields
         .iter()
         .map(|name| match backend {
-            DatabaseBackend::Sqlite => format!("length(CAST({name} AS BLOB))"),
             DatabaseBackend::Postgres => format!("CAST(octet_length({name}) AS BIGINT)"),
-            DatabaseBackend::MySql => format!("CAST(octet_length({name}) AS SIGNED)"),
+            _ => format!("length(CAST({name} AS BLOB))"),
         })
         .collect::<Vec<_>>()
         .join("+");

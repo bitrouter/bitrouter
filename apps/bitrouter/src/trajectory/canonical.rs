@@ -166,6 +166,9 @@ enum CanonicalContent {
         #[serde(skip_serializing_if = "Option::is_none")]
         audio_format: Option<CanonicalJson>,
     },
+    Document {
+        document: CanonicalJson,
+    },
     ResponsesVideo {
         video: CanonicalJson,
     },
@@ -451,6 +454,23 @@ fn canonical_role(message_role: Role, content: &Content) -> Role {
 
 fn canonical_content(content: &Content) -> Result<CanonicalContent> {
     Ok(match content {
+        Content::Document { document, .. } => {
+            let mut value =
+                serde_json::to_value(document).context("canonicalizing native document")?;
+            if let Some(blocks) = value
+                .pointer_mut("/source/content")
+                .and_then(serde_json::Value::as_array_mut)
+            {
+                for block in blocks {
+                    if let Some(fields) = block.as_object_mut() {
+                        fields.remove("cache_control");
+                    }
+                }
+            }
+            CanonicalContent::Document {
+                document: CanonicalJson::from(value),
+            }
+        }
         Content::ResponsesVideo { video } => {
             let mut value = serde_json::to_value(video).context("canonicalizing native video")?;
             if video.is_reference()

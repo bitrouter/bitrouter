@@ -23,12 +23,14 @@ mod conformance;
 mod directory;
 mod eval;
 pub(in crate::tenancy) mod execution;
+mod files;
 mod http;
 #[cfg(unix)]
 mod owned_backends;
 mod resources;
 #[cfg(unix)]
 mod startup;
+mod websocket;
 
 #[tokio::test]
 async fn indexed_authentication_keeps_live_revoke_publication_after_read_cleanup() -> Result<()> {

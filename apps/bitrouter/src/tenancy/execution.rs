@@ -92,6 +92,10 @@ impl Submission {
         self.deadline = deadline::Deadline::Execution(Some(self.deadline.min(deadline)));
         self
     }
+    pub(super) fn tenant(&self) -> &TenantId {
+        &self.tenant
+    }
+
     pub(super) fn deadline(&self) -> tokio::time::Instant {
         // Ingress only accepts a bounded submission. Accidentally recycling an
         // unlimited admitted execution into ingress must fail closed.
@@ -116,6 +120,7 @@ pub(crate) struct TenantExecution {
     http_continuation_rank: std::sync::OnceLock<usize>,
     google_chat: google_chat::Contexts,
     preparation_claimed: AtomicBool,
+    managed_files: AtomicBool,
     entered: AtomicBool,
     #[cfg(feature = "eval-publication")]
     observation: std::sync::OnceLock<Arc<super::eval::observation::RequiredObservation>>,
@@ -271,14 +276,7 @@ impl Service {
         headers: &HeaderMap,
         accepts_api_key: bool,
     ) -> Result<Submission, Failure> {
-        let token = if accepts_api_key && let Some(key) = one_header(headers, "x-api-key")? {
-            if headers.contains_key("authorization") {
-                return Err(ErrorCode::InvalidRequest.into());
-            }
-            key
-        } else {
-            super::http::bearer(headers)?
-        };
+        let token = native_credential(headers, accepts_api_key)?;
         if headers.contains_key("bitrouter-tenant-id")
             || headers.contains_key("bitrouter-principal-id")
         {
@@ -489,6 +487,11 @@ impl Service {
         self.resources
             .configured()
             .filter(|catalog| catalog.revision == submission.binding.execution_revision)
+    }
+
+    /// Whether a native request may continue a response stored by its provider.
+    pub(super) fn resumes_stored(&self, submission: &Submission) -> bool {
+        self.file_catalog(submission).is_none() && self.http_continuation.state.enabled()
     }
 
     pub(crate) async fn admit_http_input(
@@ -705,6 +708,7 @@ impl Service {
             http_continuation_rank: std::sync::OnceLock::new(),
             google_chat: Default::default(),
             preparation_claimed: AtomicBool::new(false),
+            managed_files: AtomicBool::new(false),
             entered: AtomicBool::new(false),
             #[cfg(feature = "eval-publication")]
             observation: std::sync::OnceLock::new(),
@@ -787,6 +791,10 @@ impl Service {
 }
 
 impl TenantExecution {
+    pub(crate) fn uses_managed_files(&self) {
+        self.managed_files.store(true, Ordering::Release);
+    }
+
     pub(crate) fn receipt_owner(
         &self,
     ) -> crate::gateway::error::Result<&Arc<super::receipts::owner::Owner>> {
@@ -951,6 +959,10 @@ impl TenantExecution {
         &self.submission.binding.installation_id
     }
 
+    pub(super) fn tenant(&self) -> &TenantId {
+        &self.submission.tenant
+    }
+
     pub(crate) fn id(&self) -> &ExecutionId {
         &self.id
     }
@@ -1010,6 +1022,18 @@ impl TenantExecution {
                     return Err(code);
                 }
                 authorize_effect(view.facts(), &self.submission, &self.route)?;
+                if self.managed_files.load(Ordering::Acquire) {
+                    let effective = view.facts().effective(
+                        &self.submission.caller,
+                        &self.submission.tenant,
+                        Utc::now(),
+                    )?;
+                    if !effective.permits(Permission::FilesRead)
+                        || !effective.covers(&super::mutation::tenant_scope())
+                    {
+                        return Err(ErrorCode::Forbidden);
+                    }
+                }
                 check(view)
             })
         })
@@ -1271,19 +1295,22 @@ fn permits_resource(effective: &super::authority::Effective<'_>, reference: &Res
         })
 }
 
-pub(super) fn bearer(headers: &HeaderMap) -> Result<&str, Failure> {
-    let authorization = one_header(headers, "authorization")?
-        .ok_or_else(|| Failure::from(ErrorCode::Unauthorized))?;
-    let (scheme, token) = authorization
-        .split_once(' ')
-        .ok_or_else(|| Failure::from(ErrorCode::Unauthorized))?;
-    if !scheme.eq_ignore_ascii_case("bearer")
-        || token.is_empty()
-        || token.bytes().any(|b| b.is_ascii_whitespace())
-    {
-        return Err(ErrorCode::Unauthorized.into());
+/// Shared credential selection for native Messages and the Files dialects.
+pub(in crate::tenancy) fn native_credential(
+    headers: &HeaderMap,
+    accepts_api_key: bool,
+) -> Result<&str, Failure> {
+    if accepts_api_key && let Some(key) = one_header(headers, "x-api-key")? {
+        if headers.contains_key("authorization")
+            || key.is_empty()
+            || key.bytes().any(|b| b.is_ascii_whitespace())
+        {
+            return Err(ErrorCode::InvalidRequest.into());
+        }
+        Ok(key)
+    } else {
+        super::http::bearer(headers)
     }
-    Ok(token)
 }
 
 fn one_header<'a>(headers: &'a HeaderMap, name: &str) -> Result<Option<&'a str>, Failure> {

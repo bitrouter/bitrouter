@@ -29,6 +29,7 @@ use crate::conversion::protocol::values::{
 use crate::protocol::responses::{
     ResponsesReasoningConfig, ResponsesRequest, ResponsesText, ResponsesTextFormat, ResponsesTool,
 };
+use serde::Deserialize as _;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -384,6 +385,7 @@ fn observe_content(turn: &mut TurnAccumulator, content: &Content) {
         Content::ResponsesItem { .. }
         | Content::ToolAddition { .. }
         | Content::ResponsesVideo { .. }
+        | Content::Document { .. }
         | Content::File { .. }
         | Content::ToolResult { .. }
         | Content::Source { .. }
@@ -502,6 +504,7 @@ fn causal_content_role(message_role: Role, content: &Content) -> Option<Role> {
         Content::Reasoning { .. } | Content::ToolCall { .. } => Some(Role::Assistant),
         Content::ToolResult { .. } => Some(Role::Tool),
         Content::ResponsesVideo { .. }
+        | Content::Document { .. }
         | Content::File { .. }
         | Content::Source { .. }
         | Content::ToolApprovalRequest { .. }
@@ -574,6 +577,7 @@ fn observe_causal_content(turn: &mut TurnAccumulator, content: &Content) {
             );
         }
         Content::ResponsesVideo { .. }
+        | Content::Document { .. }
         | Content::File { .. }
         | Content::Source { .. }
         | Content::ToolApprovalRequest { .. }
@@ -1771,12 +1775,22 @@ fn parse_responses_part(part: &serde_json::Value) -> Option<Content> {
             if part.get("filename").is_some_and(|value| !value.is_string()) {
                 return None;
             }
+            if !part
+                .get("detail")
+                .is_none_or(|v| v.is_null() || matches!(v.as_str(), Some("auto" | "low" | "high")))
+            {
+                return None;
+            }
             let (media_type, data) = parse_input_file_payload(part, filename.as_deref())?;
+            let mut metadata = part_cache_metadata(part)?;
+            if let Some(detail) = part.get("detail").filter(|v| !v.is_null()) {
+                set_provider_metadata(&mut metadata, PROVIDER_ID_OPENAI, "detail", detail.clone());
+            }
             Some(Content::File {
                 media_type,
                 data,
                 filename,
-                provider_metadata: part_cache_metadata(part)?,
+                provider_metadata: metadata,
             })
         }
         _ => None,
@@ -3138,7 +3152,7 @@ impl InboundAdapter for ResponsesAdapter {
         // The envelope deserializes strictly; `input` stays `Value` and is
         // checked by ingress admission before parse_input can omit a shape.
         // Known Codex-style heterogeneous items remain supported.
-        let req: ResponsesRequest = serde_json::from_value(body.clone())
+        let req = ResponsesRequest::deserialize(&body)
             .map_err(|_| ModelError::invalid_request("failed to deserialize ResponsesRequest"))?;
         ingress_admission(&body).require_admitted()?;
 
@@ -4040,6 +4054,21 @@ fn render_message_items(m: &Message, replay: &ReasoningReplay) -> Result<Vec<ser
     let mut items = Vec::new();
     let mut text_parts = Vec::new();
     for c in &m.content {
+        let projected;
+        let c = if let Content::Document {
+            document,
+            provider_metadata,
+        } = c
+        {
+            projected = document.file_projection(provider_metadata).ok_or_else(|| {
+                crate::conversion::error::ModelError::InvalidRequest {
+                    message: "native document cannot project to Responses".into(),
+                }
+            })?;
+            &projected
+        } else {
+            c
+        };
         if m.role == Role::Assistant
             && let Some(item) = phased_message(c)
         {
@@ -4069,6 +4098,11 @@ fn render_message_items(m: &Message, replay: &ReasoningReplay) -> Result<Vec<ser
             continue;
         }
         match c {
+            Content::Document { .. } => {
+                return Err(crate::conversion::error::ModelError::InvalidRequest {
+                    message: "native document cannot project to Responses".into(),
+                });
+            }
             Content::ResponsesItem { item } => {
                 extensions::validate(item, false)?;
                 if !text_parts.is_empty() {
@@ -4209,6 +4243,11 @@ fn render_message_items(m: &Message, replay: &ReasoningReplay) -> Result<Vec<ser
                     };
                     if let Some(name) = filename {
                         file["filename"] = serde_json::Value::String(name.clone());
+                    }
+                    if let Some(detail) = provider_namespace(provider_metadata, PROVIDER_ID_OPENAI)
+                        .and_then(|fields| fields.get("detail"))
+                    {
+                        file["detail"] = detail.clone();
                     }
                     file
                 };
@@ -4406,9 +4445,8 @@ fn render_responses_tool_output_part(part: &ToolResultContentPart) -> serde_json
                     serde_json::json!({ "type": kind, "image_url": data_to_url(data, media_type) })
                 }
             };
-            if kind == "input_image"
-                && let Some(detail) = provider_namespace(provider_metadata, PROVIDER_ID_OPENAI)
-                    .and_then(|fields| fields.get("detail"))
+            if let Some(detail) = provider_namespace(provider_metadata, PROVIDER_ID_OPENAI)
+                .and_then(|fields| fields.get("detail"))
             {
                 part["detail"] = detail.clone();
             }
@@ -4447,6 +4485,11 @@ fn parse_responses_tool_output(value: &serde_json::Value) -> ToolResultOutput {
 /// (→ [`ToolResultContentPart::Media`]).
 /// <https://github.com/vercel/ai/blob/8e650ab809ac47de5d16f26bf544a9a73b0d39a3/packages/openai/src/responses/convert-to-openai-responses-input.ts>
 fn parse_responses_tool_output_part(part: &serde_json::Value) -> Option<ToolResultContentPart> {
+    // Tool output has no classified cache-boundary projection. Reject instead
+    // of carrying a boundary that this renderer cannot reproduce.
+    if part.get("prompt_cache_breakpoint").is_some() {
+        return None;
+    }
     match part.get("type").and_then(|t| t.as_str())? {
         "input_text" | "text" => Some(ToolResultContentPart::Text {
             text: part.get("text").and_then(|t| t.as_str())?.to_string(),
@@ -4455,7 +4498,9 @@ fn parse_responses_tool_output_part(part: &serde_json::Value) -> Option<ToolResu
             let content = parse_responses_part(part)?;
             // File-id detail is ignored upstream. Keep historical references
             // byte-stable rather than migrating them to a different IR variant.
-            if let Some(id) = part.get("file_id").and_then(|f| f.as_str()) {
+            if let Some(id) = part.get("file_id").and_then(|f| f.as_str())
+                && !id.starts_with("file_br_")
+            {
                 return Some(ToolResultContentPart::FileId {
                     media_type: Some("image/*".to_string()),
                     id: id.to_string(),
@@ -4478,20 +4523,28 @@ fn parse_responses_tool_output_part(part: &serde_json::Value) -> Option<ToolResu
             })
         }
         "input_file" => {
-            if let Some(id) = part.get("file_id").and_then(|f| f.as_str()) {
+            if let Some(id) = part.get("file_id").and_then(|f| f.as_str())
+                && !id.starts_with("file_br_")
+            {
                 return Some(ToolResultContentPart::FileId {
                     media_type: None,
                     id: id.to_string(),
                 });
             }
-            // Tool output carries no filename (ingress refuses one), so a
-            // `file_url` media type comes from the URL path alone.
-            let (media_type, data) = parse_input_file_payload(part, None)?;
+            let Content::File {
+                media_type,
+                data,
+                provider_metadata,
+                filename,
+            } = parse_responses_part(part)?
+            else {
+                return None;
+            };
             Some(ToolResultContentPart::Media {
                 media_type,
                 data,
-                filename: None,
-                provider_metadata: ProviderMetadata::new(),
+                filename,
+                provider_metadata,
             })
         }
         _ => None,
@@ -4600,6 +4653,11 @@ fn render_output_items(result: &GenerateResult) -> Result<Vec<serde_json::Value>
             continue;
         }
         match c {
+            Content::Document { .. } => {
+                return Err(crate::conversion::error::ModelError::InvalidRequest {
+                    message: "native document is input-only".into(),
+                });
+            }
             Content::ResponsesItem { item } => {
                 extensions::validate(item, true)?;
                 flush_output_text(&mut items, &mut text, &mut annotations);

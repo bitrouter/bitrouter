@@ -19,6 +19,7 @@ pub struct CapacityConfig {
     pub routing: Routing,
     pub receipts: Receipts,
     pub transport: Transport,
+    pub sessions: Sessions,
 }
 
 /// Active owners retain their slot through required cleanup, including disconnects.
@@ -179,6 +180,28 @@ impl Default for Transport {
     }
 }
 
+/// Responses WebSocket sessions. Each also occupies one transport connection.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, schemars::JsonSchema)]
+#[serde(default, deny_unknown_fields)]
+pub struct Sessions {
+    pub instance_connections: usize,
+    pub tenant_connections: usize,
+    /// Queued events, running context and retained responses of all sessions.
+    pub instance_bytes: usize,
+    pub tenant_bytes: usize,
+}
+
+impl Default for Sessions {
+    fn default() -> Self {
+        Self {
+            instance_connections: 128,
+            tenant_connections: 16,
+            instance_bytes: 1024 * 1024 * 1024,
+            tenant_bytes: 256 * 1024 * 1024,
+        }
+    }
+}
+
 impl CapacityConfig {
     /// Validate representation and budget relationships without allocating owners.
     pub(crate) fn validate(&self) -> Result<()> {
@@ -228,6 +251,16 @@ impl CapacityConfig {
             ("routing.bytes", self.routing.bytes),
             ("receipts.unknown_instance", self.receipts.unknown_instance),
             ("receipts.unknown_tenant", self.receipts.unknown_tenant),
+            (
+                "sessions.instance_connections",
+                self.sessions.instance_connections,
+            ),
+            (
+                "sessions.tenant_connections",
+                self.sessions.tenant_connections,
+            ),
+            ("sessions.instance_bytes", self.sessions.instance_bytes),
+            ("sessions.tenant_bytes", self.sessions.tenant_bytes),
         ] {
             ensure!(
                 value > 0 && value <= isize::MAX as usize,
@@ -242,6 +275,11 @@ impl CapacityConfig {
         ensure!(
             self.receipts.unknown_tenant <= self.receipts.unknown_instance,
             "tenancy.capacity.receipts unknown tenant budget exceeds instance budget"
+        );
+        ensure!(
+            self.sessions.tenant_connections <= self.sessions.instance_connections
+                && self.sessions.tenant_bytes <= self.sessions.instance_bytes,
+            "tenancy.capacity.sessions tenant budgets exceed instance budgets"
         );
         ensure!(
             self.receipts.high_water_bytes > 0
@@ -280,6 +318,7 @@ impl CapacityConfig {
             .and_then(|n| n.checked_add(self.authority_views.bytes))
             .and_then(|n| n.checked_add(self.routing.bytes))
             .and_then(|n| n.checked_add(self.ingress.bytes))
+            .and_then(|n| n.checked_add(self.sessions.instance_bytes))
             .filter(|n| *n <= isize::MAX as usize)
             .ok_or_else(|| anyhow::anyhow!("tenancy.capacity aggregate memory budget overflows"))?;
         Ok(())

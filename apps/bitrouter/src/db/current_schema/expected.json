@@ -277,8 +277,7 @@
         "nullable": false,
         "binary": false,
         "automatic": false,
-        "default": null,
-        "mysql_kind": "longtext"
+        "default": null
       }
     ],
     "primary": [
@@ -687,8 +686,7 @@
         "nullable": false,
         "binary": false,
         "automatic": false,
-        "default": null,
-        "mysql_kind": "longtext"
+        "default": null
       },
       {
         "name": "installation_id",
@@ -1496,8 +1494,7 @@
         "nullable": false,
         "binary": false,
         "automatic": false,
-        "default": null,
-        "mysql_kind": "longtext"
+        "default": null
       }
     ],
     "primary": [
@@ -1561,8 +1558,7 @@
         "nullable": false,
         "binary": true,
         "automatic": false,
-        "default": null,
-        "mysql_kind": "longtext"
+        "default": null
       },
       {
         "name": "expires_at",
@@ -1570,8 +1566,7 @@
         "nullable": false,
         "binary": true,
         "automatic": false,
-        "default": null,
-        "mysql_kind": "longtext"
+        "default": null
       },
       {
         "name": "management_owner",
@@ -1655,8 +1650,7 @@
         "nullable": false,
         "binary": true,
         "automatic": false,
-        "default": null,
-        "mysql_kind": "longtext"
+        "default": null
       },
       {
         "name": "compiler_version",
@@ -1680,8 +1674,7 @@
         "nullable": false,
         "binary": true,
         "automatic": false,
-        "default": null,
-        "mysql_kind": "longtext"
+        "default": null
       },
       {
         "name": "dependencies_json",
@@ -1689,8 +1682,7 @@
         "nullable": false,
         "binary": true,
         "automatic": false,
-        "default": null,
-        "mysql_kind": "longtext"
+        "default": null
       },
       {
         "name": "creator_principal_id",
@@ -1855,8 +1847,7 @@
         "nullable": false,
         "binary": true,
         "automatic": false,
-        "default": null,
-        "mysql_kind": "longtext"
+        "default": null
       },
       {
         "name": "scope_json",
@@ -1864,8 +1855,7 @@
         "nullable": false,
         "binary": true,
         "automatic": false,
-        "default": null,
-        "mysql_kind": "longtext"
+        "default": null
       },
       {
         "name": "expires_at",
@@ -1873,8 +1863,7 @@
         "nullable": false,
         "binary": true,
         "automatic": false,
-        "default": null,
-        "mysql_kind": "longtext"
+        "default": null
       },
       {
         "name": "created_at",
@@ -1882,8 +1871,7 @@
         "nullable": false,
         "binary": true,
         "automatic": false,
-        "default": null,
-        "mysql_kind": "longtext"
+        "default": null
       }
     ],
     "primary": [
@@ -1984,8 +1972,7 @@
         "nullable": false,
         "binary": true,
         "automatic": false,
-        "default": null,
-        "mysql_kind": "longtext"
+        "default": null
       },
       {
         "name": "content_digest",
@@ -2063,8 +2050,7 @@
         "nullable": false,
         "binary": true,
         "automatic": false,
-        "default": null,
-        "mysql_kind": "longtext"
+        "default": null
       },
       {
         "name": "content_digest",
@@ -2080,8 +2066,7 @@
         "nullable": false,
         "binary": true,
         "automatic": false,
-        "default": null,
-        "mysql_kind": "longtext"
+        "default": null
       },
       {
         "name": "byte_count",
@@ -2225,8 +2210,7 @@
         "nullable": false,
         "binary": true,
         "automatic": false,
-        "default": null,
-        "mysql_kind": "longtext"
+        "default": null
       }
     ],
     "primary": [
@@ -2449,8 +2433,7 @@
         "nullable": false,
         "binary": true,
         "automatic": false,
-        "default": null,
-        "mysql_kind": "longtext"
+        "default": null
       },
       {
         "name": "payload_json",
@@ -2458,8 +2441,7 @@
         "nullable": false,
         "binary": true,
         "automatic": false,
-        "default": null,
-        "mysql_kind": "longtext"
+        "default": null
       },
       {
         "name": "content_digest",
@@ -2566,8 +2548,7 @@
         "nullable": false,
         "binary": true,
         "automatic": false,
-        "default": null,
-        "mysql_kind": "longtext"
+        "default": null
       },
       {
         "name": "hash_version",
@@ -2591,8 +2572,7 @@
         "nullable": false,
         "binary": true,
         "automatic": false,
-        "default": null,
-        "mysql_kind": "longtext"
+        "default": null
       },
       {
         "name": "response_json",
@@ -2600,8 +2580,7 @@
         "nullable": false,
         "binary": true,
         "automatic": false,
-        "default": null,
-        "mysql_kind": "longtext"
+        "default": null
       },
       {
         "name": "created_at",
@@ -2609,8 +2588,7 @@
         "nullable": false,
         "binary": true,
         "automatic": false,
-        "default": null,
-        "mysql_kind": "longtext"
+        "default": null
       },
       {
         "name": "safety",
@@ -2672,8 +2650,7 @@
         "nullable": false,
         "binary": true,
         "automatic": false,
-        "default": null,
-        "mysql_kind": "longtext"
+        "default": null
       }
     ],
     "primary": [
@@ -2962,8 +2939,7 @@
         "nullable": false,
         "binary": true,
         "automatic": false,
-        "default": null,
-        "mysql_kind": "longtext"
+        "default": null
       },
       {
         "name": "evidence_digest",
@@ -3149,8 +3125,7 @@
         "nullable": false,
         "binary": true,
         "automatic": false,
-        "default": null,
-        "mysql_kind": "longtext"
+        "default": null
       },
       {
         "name": "dependency_json",
@@ -3158,8 +3133,7 @@
         "nullable": false,
         "binary": true,
         "automatic": false,
-        "default": null,
-        "mysql_kind": "longtext"
+        "default": null
       },
       {
         "name": "content_digest",
@@ -3223,8 +3197,7 @@
         "nullable": false,
         "binary": true,
         "automatic": false,
-        "default": null,
-        "mysql_kind": "longtext"
+        "default": null
       }
     ],
     "primary": [
@@ -3397,8 +3370,7 @@
         "nullable": false,
         "binary": true,
         "automatic": false,
-        "default": null,
-        "mysql_kind": "longtext"
+        "default": null
       },
       {
         "name": "byte_count",
@@ -3569,10 +3541,7 @@
           "tenant_id",
           "last_captured_at"
         ],
-        "unique": false,
-        "mysql_prefixes": {
-          "last_captured_at": 64
-        }
+        "unique": false
       },
       {
         "name": "idx_trajectory_episodes_owner_correlation",
@@ -3699,10 +3668,7 @@
           "episode_id",
           "sequence"
         ],
-        "unique": false,
-        "mysql_prefixes": {
-          "episode_id": 64
-        }
+        "unique": false
       },
       {
         "name": "idx_trajectory_events_episode_sequence",
@@ -3830,11 +3796,7 @@
           "attempts",
           "created_at"
         ],
-        "unique": false,
-        "mysql_prefixes": {
-          "delivered_at": 64,
-          "created_at": 64
-        }
+        "unique": false
       },
       {
         "name": "idx_trajectory_outbox_delivery_order",
@@ -3855,11 +3817,7 @@
           "created_at",
           "outbox_id"
         ],
-        "unique": false,
-        "mysql_prefixes": {
-          "delivered_at": 64,
-          "created_at": 64
-        }
+        "unique": false
       }
     ]
   },
@@ -4079,10 +4037,7 @@
           "tenant_id",
           "full_input_digest"
         ],
-        "unique": false,
-        "mysql_prefixes": {
-          "full_input_digest": 64
-        }
+        "unique": false
       },
       {
         "name": "idx_traj32_requests_episode",
@@ -4091,10 +4046,7 @@
           "tenant_id",
           "episode_id"
         ],
-        "unique": false,
-        "mysql_prefixes": {
-          "episode_id": 64
-        }
+        "unique": false
       },
       {
         "name": "idx_trajectory_requests_owner_episode",
@@ -4246,5 +4198,300 @@
       "(typeof(\"unknown_count\") = 'integer')",
       "(typeof(\"continuation_epoch_required\") = 'integer')"
     ]
+  },
+  {
+    "name": "managed_files",
+    "owned_only": true,
+    "columns": [
+      {
+        "name": "owner",
+        "kind": "varchar",
+        "nullable": false,
+        "binary": true,
+        "automatic": false,
+        "default": null
+      },
+      {
+        "name": "id",
+        "kind": "varchar",
+        "nullable": false,
+        "binary": true,
+        "automatic": false,
+        "default": null
+      },
+      {
+        "name": "filename",
+        "kind": "text",
+        "nullable": false,
+        "binary": false,
+        "automatic": false,
+        "default": null
+      },
+      {
+        "name": "mime_type",
+        "kind": "varchar",
+        "nullable": false,
+        "binary": false,
+        "automatic": false,
+        "default": null
+      },
+      {
+        "name": "bytes",
+        "kind": "bigint",
+        "nullable": false,
+        "binary": false,
+        "automatic": false,
+        "default": null
+      },
+      {
+        "name": "digest",
+        "kind": "varchar",
+        "nullable": false,
+        "binary": true,
+        "automatic": false,
+        "default": null
+      },
+      {
+        "name": "created_at",
+        "kind": "bigint",
+        "nullable": false,
+        "binary": false,
+        "automatic": false,
+        "default": null
+      },
+      {
+        "name": "expires_at",
+        "kind": "bigint",
+        "nullable": true,
+        "binary": false,
+        "automatic": false,
+        "default": null
+      },
+      {
+        "name": "deleted_at",
+        "kind": "bigint",
+        "nullable": true,
+        "binary": false,
+        "automatic": false,
+        "default": null
+      }
+    ],
+    "primary": [
+      "owner",
+      "id"
+    ],
+    "unique": [],
+    "foreign": [],
+    "checks": [
+      "(\"bytes\" > 0)",
+      "(\"bytes\" <= 33554432)"
+    ],
+    "indexes": [
+      {
+        "name": "idx_managed_files_owner_created",
+        "columns": [
+          "owner",
+          "created_at",
+          "id"
+        ],
+        "unique": false
+      }
+    ]
+  },
+  {
+    "name": "managed_file_chunks",
+    "owned_only": true,
+    "columns": [
+      {
+        "name": "owner",
+        "kind": "varchar",
+        "nullable": false,
+        "binary": true,
+        "automatic": false,
+        "default": null
+      },
+      {
+        "name": "file_id",
+        "kind": "varchar",
+        "nullable": false,
+        "binary": true,
+        "automatic": false,
+        "default": null
+      },
+      {
+        "name": "sequence",
+        "kind": "integer",
+        "nullable": false,
+        "binary": false,
+        "automatic": false,
+        "default": null
+      },
+      {
+        "name": "body",
+        "kind": "bytea",
+        "nullable": false,
+        "binary": false,
+        "automatic": false,
+        "default": null,
+        "sqlite_kind": "blob"
+      }
+    ],
+    "primary": [
+      "owner",
+      "file_id",
+      "sequence"
+    ],
+    "unique": [],
+    "foreign": [
+      {
+        "columns": [
+          "owner",
+          "file_id"
+        ],
+        "table": "managed_files",
+        "references": [
+          "owner",
+          "id"
+        ],
+        "delete": "CASCADE",
+        "update": "NO ACTION"
+      }
+    ],
+    "checks": [
+      "(\"sequence\" >= 0)"
+    ],
+    "indexes": []
+  },
+  {
+    "name": "managed_file_usage",
+    "owned_only": true,
+    "columns": [
+      {
+        "name": "scope",
+        "kind": "varchar",
+        "nullable": false,
+        "binary": true,
+        "automatic": false,
+        "default": null
+      },
+      {
+        "name": "bytes",
+        "kind": "bigint",
+        "nullable": false,
+        "binary": false,
+        "automatic": false,
+        "default": null
+      },
+      {
+        "name": "files",
+        "kind": "bigint",
+        "nullable": false,
+        "binary": false,
+        "automatic": false,
+        "default": null
+      }
+    ],
+    "primary": [
+      "scope"
+    ],
+    "unique": [],
+    "foreign": [],
+    "checks": [
+      "(\"bytes\" >= 0)",
+      "(\"files\" >= 0)"
+    ],
+    "indexes": []
+  },
+  {
+    "name": "managed_file_operations",
+    "owned_only": true,
+    "columns": [
+      {
+        "name": "owner",
+        "kind": "varchar",
+        "nullable": false,
+        "binary": true,
+        "automatic": false,
+        "default": null
+      },
+      {
+        "name": "key_digest",
+        "kind": "varchar",
+        "nullable": false,
+        "binary": true,
+        "automatic": false,
+        "default": null
+      },
+      {
+        "name": "fingerprint",
+        "kind": "varchar",
+        "nullable": false,
+        "binary": true,
+        "automatic": false,
+        "default": null
+      },
+      {
+        "name": "file_id",
+        "kind": "varchar",
+        "nullable": false,
+        "binary": true,
+        "automatic": false,
+        "default": null
+      },
+      {
+        "name": "created_at",
+        "kind": "bigint",
+        "nullable": false,
+        "binary": false,
+        "automatic": false,
+        "default": null
+      }
+    ],
+    "primary": [
+      "owner",
+      "key_digest"
+    ],
+    "unique": [],
+    "foreign": [],
+    "checks": [],
+    "indexes": []
+  },
+  {
+    "name": "managed_file_execution_inputs",
+    "owned_only": true,
+    "columns": [
+      {
+        "name": "owner",
+        "kind": "varchar",
+        "nullable": false,
+        "binary": true,
+        "automatic": false,
+        "default": null
+      },
+      {
+        "name": "execution_id",
+        "kind": "varchar",
+        "nullable": false,
+        "binary": true,
+        "automatic": false,
+        "default": null
+      },
+      {
+        "name": "manifest",
+        "kind": "text",
+        "nullable": false,
+        "binary": false,
+        "automatic": false,
+        "default": null
+      }
+    ],
+    "primary": [
+      "owner",
+      "execution_id"
+    ],
+    "unique": [],
+    "foreign": [],
+    "checks": [],
+    "indexes": []
   }
 ]

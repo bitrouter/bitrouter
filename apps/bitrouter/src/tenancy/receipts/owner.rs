@@ -35,8 +35,6 @@ pub(in crate::tenancy) struct NamedLifecycle {
     pub retained: crate::tenancy::executions::retained::Capture,
     /// The first classified cause of a failure, before its terminal is prepared.
     pub cause: std::sync::OnceLock<NamedCause>,
-    /// Reasoning items completed attempts produced, recorded with the terminal.
-    pub reasoning: std::sync::OnceLock<Vec<crate::tenancy::executions::provenance::Produced>>,
 }
 
 #[derive(Default)]
@@ -176,6 +174,11 @@ enum Phase {
 pub(crate) struct Owner {
     pub(in crate::tenancy) identity: Identity,
     pub(in crate::tenancy) named_lifecycle: Option<NamedLifecycle>,
+    /// Whether a later execution may replay this one's encrypted reasoning.
+    records_reasoning: std::sync::atomic::AtomicBool,
+    /// Reasoning items completed attempts produced, recorded with the terminal.
+    pub(in crate::tenancy) reasoning:
+        std::sync::OnceLock<Vec<crate::tenancy::executions::provenance::Produced>>,
     pub(in crate::tenancy) intent: std::sync::OnceLock<Arc<super::ordered::intent::Intent>>,
     pub(in crate::tenancy) intent_ready: std::sync::atomic::AtomicBool,
     pub(in crate::tenancy) observation: crate::telemetry::receipt_latency::Timing,
@@ -220,6 +223,8 @@ impl Owner {
         let (deadline, cancelled, settings, observation) = observed_deadline;
         Arc::new(Self {
             named_lifecycle: identity.named.then(NamedLifecycle::default),
+            records_reasoning: std::sync::atomic::AtomicBool::new(identity.named),
+            reasoning: std::sync::OnceLock::new(),
             identity,
             intent: std::sync::OnceLock::new(),
             intent_ready: std::sync::atomic::AtomicBool::new(false),
@@ -921,14 +926,25 @@ impl Owner {
                 .terminal_at
                 .set(terminal_at)
                 .map_err(|_| anyhow::anyhow!("named terminal already prepared"))?;
-            lifecycle
-                .reasoning
+        }
+        if self
+            .records_reasoning
+            .load(std::sync::atomic::Ordering::Acquire)
+        {
+            self.reasoning
                 .set(reasoning)
-                .map_err(|_| anyhow::anyhow!("named reasoning already prepared"))?;
+                .map_err(|_| anyhow::anyhow!("reasoning already prepared"))?;
         }
         *phase = Phase::Prepared(candidate.clone());
         Ok(candidate)
     }
+    /// Record the producers of this execution's encrypted reasoning, as
+    /// caller-addressed executions always do. Call it before dispatch.
+    pub(in crate::tenancy) fn record_reasoning(&self) {
+        self.records_reasoning
+            .store(true, std::sync::atomic::Ordering::Release);
+    }
+
     pub(in crate::tenancy) fn take_provider_technical(
         &self,
     ) -> Option<(Arc<Terminal>, super::provider_technical::Pending)> {
