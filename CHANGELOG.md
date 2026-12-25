@@ -34,6 +34,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Keep the latest usage of Chat streams that report it on more than 1,024
   chunks. Receipts kept the totals of the 1,024th report, and usage evidence
   was marked truncated after 128.
+- Report an OpenAI rate limit that arrives after a response has started as
+  `upstream_rate_limited` instead of `upstream_bad_gateway`.
 - Wait for the daemon to publish its control endpoint before reporting a
   successful start. A second invocation can now reuse the running gateway
   even when the configuration file is removed immediately after startup.

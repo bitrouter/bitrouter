@@ -645,7 +645,9 @@ fn error_response(event: &Value) -> Result<reqwest::Response> {
         .and_then(|status| u16::try_from(status).ok())
         .and_then(|status| StatusCode::from_u16(status).ok())
         .filter(|status| status.is_client_error() || status.is_server_error())
-        .unwrap_or(if error["type"] == "invalid_request_error" {
+        .unwrap_or(if error["code"] == "rate_limit_exceeded" {
+            StatusCode::TOO_MANY_REQUESTS
+        } else if error["type"] == "invalid_request_error" {
             StatusCode::BAD_REQUEST
         } else {
             StatusCode::BAD_GATEWAY
