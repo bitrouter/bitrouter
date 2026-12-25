@@ -615,6 +615,7 @@ async fn check_warm(credential_metadata: bool) -> Result<()> {
                 bitrouter_ai::types::ApiProtocol::ChatCompletions,
                 input,
                 ingress,
+                crate::gateway::http::Replay::Client,
             ),
         )
         .await?;

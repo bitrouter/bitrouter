@@ -496,3 +496,40 @@ async fn close_after_release_before_repoll_cannot_turn_a_wakeup_into_a_lease() -
 }
 
 mod receipts;
+
+#[test]
+fn sessions_share_tenant_and_instance_budgets() -> Result<()> {
+    let mut config = crate::config::tenancy::capacity::CapacityConfig::default();
+    config.sessions.instance_connections = 3;
+    config.sessions.tenant_connections = 2;
+    config.sessions.instance_bytes = 12;
+    config.sessions.tenant_bytes = 10;
+    config.validate()?;
+    let admission = Admission::configured(&config);
+    let (one, two): (TenantId, TenantId) = ("one".try_into()?, "two".try_into()?);
+    let refused = |result: Result<_, ErrorCode>| result.err() == Some(ErrorCode::CapacityExceeded);
+    let first = admission.session(&one).map_err(failure)?;
+    let second = admission.session(&one).map_err(failure)?;
+    ensure!(refused(admission.session(&one).map(drop)));
+    let other = admission.session(&two).map_err(failure)?;
+    ensure!(refused(admission.session(&"three".try_into()?).map(drop)));
+
+    let held = first.reserve(6).map_err(failure)?;
+    let shared = second.reserve(4).map_err(failure)?;
+    ensure!(refused(second.reserve(1).map(drop)));
+    ensure!(refused(other.reserve(3).map(drop)));
+    ensure!(refused(other.reserve(usize::MAX).map(drop)));
+    drop(shared);
+    drop(second);
+    let more = other.reserve(6).map_err(failure)?;
+    drop((other, more));
+
+    // Retained memory keeps its session, and sessions never delay the drain.
+    drop(first);
+    ensure!(totals(&admission).2 == 1 && admission.wait_drained().now_or_never().is_some());
+    drop(held);
+    ensure!(totals(&admission).2 == 0);
+    admission.close();
+    ensure!(admission.session(&one).err() == Some(ErrorCode::AuthorityUnavailable));
+    Ok(())
+}

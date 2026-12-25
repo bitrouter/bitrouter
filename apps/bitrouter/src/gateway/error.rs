@@ -175,6 +175,18 @@ fn upstream_payload_text(error: &serde_json::Value) -> String {
     }
 }
 
+/// The OpenAI-compatible `error.type` of a failure known by its HTTP status.
+pub(crate) fn status_error_type(status: u16) -> &'static str {
+    match status {
+        401 => "authentication_error",
+        403 => "permission_error",
+        404 => "not_found_error",
+        429 => "rate_limit_error",
+        500.. => "api_error",
+        _ => "invalid_request_error",
+    }
+}
+
 impl BitrouterError {
     /// Select the safe public presentation before a model codec encodes SSE.
     pub(crate) fn stream_error(&self) -> bitrouter_ai::conversion::stream::StreamError {
@@ -234,14 +246,7 @@ impl BitrouterError {
                     "invalid_request_error"
                 }
             }
-            Self::FileInput { status, .. } => match status {
-                401 => "authentication_error",
-                403 => "permission_error",
-                404 => "not_found_error",
-                429 => "rate_limit_error",
-                500.. => "api_error",
-                _ => "invalid_request_error",
-            },
+            Self::FileInput { status, .. } => status_error_type(*status),
             Self::BadRequest { .. } => "invalid_request_error",
             Self::Unauthorized(_) => "authentication_error",
             Self::PaymentRequired(_) => "payment_required",

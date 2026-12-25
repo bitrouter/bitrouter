@@ -400,6 +400,8 @@ pub(crate) struct PreparedPipelineStream {
     pub(crate) model_id: String,
     pub(crate) messages_dialect: MessagesDialect,
     pub(crate) responses_stateless: bool,
+    /// Who can read this response's reasoning again, for a native Responses target.
+    pub(crate) reasoning_origin: Option<super::executor::responses_ws::Origin>,
 }
 
 fn response_messages_dialect(target: &RoutingTarget) -> MessagesDialect {
@@ -1316,6 +1318,7 @@ impl Pipeline {
             model_id,
             messages_dialect,
             responses_stateless,
+            reasoning_origin,
         } = prepared;
         tasks.spawn_execution(async move {
             loop {
@@ -1342,6 +1345,7 @@ impl Pipeline {
             model_id,
             messages_dialect,
             responses_stateless,
+            reasoning_origin,
         })
     }
 
@@ -1474,6 +1478,7 @@ impl Pipeline {
             .unwrap_or_else(|| ctx.model().to_owned());
         let messages_dialect = response_messages_dialect(&upstream.target);
         let responses_stateless = response_is_stateless(&upstream.target);
+        let reasoning_origin = super::executor::responses_ws::Origin::of(&upstream.target);
         let guard = StreamSettlementGuard {
             pipeline: self.clone(),
             latest_attempt,
@@ -1492,6 +1497,7 @@ impl Pipeline {
             model_id,
             messages_dialect,
             responses_stateless,
+            reasoning_origin,
         })
     }
 

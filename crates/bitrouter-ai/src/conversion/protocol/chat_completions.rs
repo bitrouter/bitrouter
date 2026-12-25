@@ -12,6 +12,7 @@ use crate::conversion::protocol::values::{
     render_tool_result_output, synthesize_source_id,
 };
 use crate::protocol::chat_completions::{ChatRequest, ChatResponseFormat};
+use serde::Deserialize as _;
 use std::collections::HashMap;
 
 use crate::conversion::error::{ModelError, Result};
@@ -561,7 +562,7 @@ fn ingress_admission(
 
 impl InboundAdapter for ChatCompletionsAdapter {
     fn parse_request(&self, body: serde_json::Value) -> Result<Prompt> {
-        let req: ChatRequest = serde_json::from_value(body.clone())
+        let req = ChatRequest::deserialize(&body)
             .map_err(|e| describe_deser_error("ChatRequest", &e, &body))?;
         ingress_admission(&body).require_admitted()?;
 

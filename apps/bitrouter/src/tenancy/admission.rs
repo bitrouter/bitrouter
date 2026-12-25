@@ -8,6 +8,7 @@
 
 #[cfg(all(test, any(feature = "otel-http", feature = "otel-grpc")))]
 mod observation_tests;
+pub(crate) mod sessions;
 #[cfg(test)]
 mod tests;
 pub(in crate::tenancy) mod unknown;
@@ -44,6 +45,7 @@ struct Profile {
 pub(super) struct Admission {
     profile: Profile,
     ingress_limits: crate::config::tenancy::capacity::Ingress,
+    session_limits: crate::config::tenancy::capacity::Sessions,
     queue_wait: Duration,
     receipt_fenced: AtomicBool,
     state: Mutex<State>,
@@ -66,6 +68,7 @@ struct State {
     active: usize,
     ingress: usize,
     ingress_bytes: usize,
+    sessions: sessions::Usage,
     tenants: BTreeMap<TenantId, Counts>,
     executions: BTreeMap<super::receipts::store::obligations::Key, unknown::Live>,
     unknown_generation: u64,
@@ -81,6 +84,7 @@ struct Counts {
     pins: usize,
     active: usize,
     queued: usize,
+    sessions: sessions::Usage,
 }
 
 struct Waiter {
@@ -413,6 +417,7 @@ impl Admission {
         Arc::new(Self {
             profile,
             ingress_limits: config.ingress.clone(),
+            session_limits: config.sessions.clone(),
             queue_wait: Duration::from_millis(config.execution.queue_wait_ms),
             receipt_fenced: AtomicBool::new(state.receipts.fenced),
             state: Mutex::new(state),
@@ -766,7 +771,7 @@ impl Lease {
 
 impl Counts {
     fn idle(&self) -> bool {
-        self.active == 0 && self.queued == 0 && self.pins == 0
+        self.active == 0 && self.queued == 0 && self.pins == 0 && self.sessions.idle()
     }
 }
 impl State {

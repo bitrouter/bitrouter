@@ -62,7 +62,8 @@ does not authorize another send.
 ## Runtime budgets and indexed authority
 
 `tenancy.capacity` supplies finite startup budgets for active execution, waiting
-work, ingress, management, caches, authority views, routing and transport. The
+work, ingress, management, caches, authority views, routing, transport and
+WebSocket sessions. The
 [configuration specification](../../protocol/configuration/README.md#process-capacity)
 defines their fields, units and defaults. Operators can raise them subject to
 machine representation, checked allocation and budget relationships. They do
@@ -239,6 +240,39 @@ An uncertain consuming SQL operation retains writer and execution ownership.
 Neither reconciliation, freeing disk space nor an elapsed timer replays inference
 or turns an unknown outcome into success. Revoking a caller prevents future sends
 and reads while preserving completion of previously admitted obligations.
+
+## Responses WebSocket sessions
+
+[Responses WebSocket mode](../gateway/README.md#responses-websocket-mode) is an
+ingress form of native inference. The handshake authenticates its bearer token
+and applies the origin rule of tenant HTTP requests. The session itself carries
+no authority:
+
+- Each `response.create` authenticates that token again when its turn starts.
+  Revocation, suspension and grant or configuration changes therefore apply from
+  the next turn. A refused turn is an `error` event; the connection stays open.
+- Each turn is one execution with its own ID, admission, attempts and receipt,
+  as for `POST /v1/responses`. Its last event follows the durable receipt.
+  `generate: false` is authenticated and validated but starts no execution.
+- Closing the connection cancels its running executions like an HTTP disconnect.
+- The gateway sends the conversation held by the session as complete input over
+  HTTP, so continuation also works on ordered and catalog routes. It names a
+  provider-stored response only when private reasoning requires it, the response
+  was stored and the route accepts response IDs. Elsewhere that reasoning is
+  dropped.
+- Encrypted reasoning returns only to the credential, credential version and
+  model that produced it in a session turn or a caller-addressed execution of
+  the same tenant, under the [Executions rules](../../protocol/executions/README.md).
+  A new connection can therefore replay it for 30 days. It is dropped for every
+  other target.
+
+`tenancy.capacity.sessions` bounds open sessions and the bytes they hold: queued
+events, the complete input of running turns and each lane's latest response. A
+handshake over the count is refused with 429. An event over the byte budget is
+refused; a response over it is delivered but cannot be continued, and the next
+turn gets `previous_response_not_found`. One event or complete input is limited to
+16 MiB. Sessions wait for no execution slot between turns, but each occupies one
+transport connection.
 
 ## Limits and storage
 
@@ -472,4 +506,4 @@ original records; they do not enable a retired per-call defaults object.
 
 Project ID: `tenancy`
 
-Coverage: TODO recover a receipt after disconnect and verify ownership of the original execution.
+Coverage: [tenant Responses WebSocket sessions](../../../apps/bitrouter/src/tenancy/tests/execution/http_continuation/websocket.rs). TODO recover a receipt after disconnect and verify ownership of the original execution.

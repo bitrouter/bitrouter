@@ -344,3 +344,67 @@ async fn local_cancelled_drain_then_force_joins_handler_and_request_permit() -> 
     })
     .await?
 }
+
+#[tokio::test]
+async fn upgraded_connection_keeps_its_slot_and_releases_its_request() -> Result<()> {
+    tokio::time::timeout(Duration::from_secs(10), async {
+        let finish = Arc::new(Notify::new());
+        let closing = finish.clone();
+        let router = Router::new().route(
+            "/",
+            get(move |mut request: Request<Body>| {
+                let finish = finish.clone();
+                async move {
+                    let upgrade = hyper::upgrade::on(&mut request);
+                    tokio::spawn(async move {
+                        if let Ok(upgraded) = upgrade.await {
+                            let mut socket = TokioIo::new(upgraded);
+                            let mut byte = [0; 1];
+                            let _ = socket.read_exact(&mut byte).await;
+                            let _ = socket.write_all(&byte).await;
+                            finish.notified().await;
+                        }
+                    });
+                    (
+                        StatusCode::SWITCHING_PROTOCOLS,
+                        [("connection", "upgrade"), ("upgrade", "fixture")],
+                    )
+                }
+            }),
+        );
+        let (owner, address) = start(router, local_limits()).await?;
+        let mut plain = tokio::net::TcpStream::connect(address).await?;
+        plain
+            .write_all(b"GET / HTTP/1.1\r\nHost: fixture\r\nConnection: close\r\n\r\n")
+            .await?;
+        let mut reply = String::new();
+        plain.read_to_string(&mut reply).await?;
+        ensure!(reply.starts_with("HTTP/1.1 500"), "{reply}");
+
+        let mut peer = tokio::net::TcpStream::connect(address).await?;
+        peer.write_all(
+            b"GET / HTTP/1.1\r\nHost: fixture\r\nConnection: Upgrade\r\nUpgrade: fixture\r\n\r\nx",
+        )
+        .await?;
+        let mut head = Vec::new();
+        while !head.ends_with(b"\r\n\r\n") {
+            head.push(peer.read_u8().await?);
+        }
+        ensure!(head.starts_with(b"HTTP/1.1 101"));
+        ensure!(peer.read_u8().await? == b'x');
+        ensure!(owner.available_requests() == 1);
+        ensure!(owner.report().connections.pending == 1);
+
+        let mut drain = std::pin::pin!(owner.drain());
+        ensure!(
+            tokio::time::timeout(Duration::from_millis(50), &mut drain)
+                .await
+                .is_err(),
+            "drain abandoned an upgraded connection"
+        );
+        closing.notify_one();
+        ensure!(drain.await?.is_clean());
+        Ok(())
+    })
+    .await?
+}
