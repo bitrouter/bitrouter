@@ -366,7 +366,11 @@ those upstream contracts.
 Ordinary dispatch allows 256 KiB of encoded evidence, eight attempts, 512
 frames per execution, 128 per attempt, 32 quantities per frame and 64 child
 IDs. Ordered bounds depend on selection size. Both count encoded whitespace. Capture retains an ordered
-prefix. Once a frame cannot fit, truncation is sticky; `dropped_frames` counts
+prefix. One case keeps the final totals of a long stream: a Chat chunk that does
+not fit replaces the last retained frame and takes its sequence number when both
+are valid chunks of the same attempt, it reports every dimension of that frame,
+no token count is lower and media counts are equal. This is not truncation.
+Otherwise, once a frame cannot fit, truncation is sticky; `dropped_frames` counts
 discarded observations with saturation at the exact integer maximum, and
 `truncated` MUST equal `dropped_frames > 0`. Neither truncation, unsupported or
 invalid data nor missing completion evidence establishes complete provider

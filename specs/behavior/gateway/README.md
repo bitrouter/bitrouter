@@ -249,7 +249,9 @@ provider compatibility. Other inbound protocols have no Chat preference.
   usage even if the caller omitted the flag or sent `false`. `passthrough`
   preserves the original `true`, `false` or omission. Preserve unrelated
   options in both modes. A target declaring `supports_stream_options: false`
-  receives no `stream_options` in either mode.
+  receives no `stream_options` in either mode. A target declaring
+  [`continuous_usage_stats`](../../protocol/configuration/README.md#explicit-native-compatibility)
+  also receives that option whenever this policy requests usage.
 - **Exposure** applies to Chat Completions clients regardless of the chosen
   upstream protocol. `always` sends available usage, `respect_client` sends
   it only for an explicit `true`, and `suppress` omits it. Deliver at most one

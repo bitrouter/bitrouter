@@ -52,20 +52,7 @@ impl Snapshot {
         {
             return;
         }
-        if self.dropped > 0
-            || self.frames.len()
-                >= self
-                    .budget
-                    .map_or(EvidenceBudget::STRICT.max_frames, |budget| {
-                        budget.max_frames
-                    })
-            || self
-                .frames
-                .iter()
-                .filter(|f| &f.attempt_id == attempt)
-                .count()
-                >= MAX_ATTEMPT_FRAMES
-        {
+        if self.dropped > 0 {
             self.drop_frame();
             return;
         }
@@ -108,6 +95,29 @@ impl Snapshot {
                 return;
             }
         };
+        if !self.fits(attempt, size) {
+            // Past the bound, the latest cumulative snapshot replaces the last
+            // retained one, so a report on every token keeps its final totals.
+            let Some(last) = self.frames.pop_if(|last| superseded(last, &frame)) else {
+                self.drop_frame();
+                return;
+            };
+            let released = serde_json::to_vec(&last).map_or(0, |bytes| bytes.len());
+            self.bytes = self.bytes.saturating_sub(released);
+            if !self.fits(attempt, size) {
+                self.bytes += released;
+                self.frames.push(last);
+                self.drop_frame();
+                return;
+            }
+            frame.sequence = last.sequence;
+        }
+        self.bytes += size;
+        self.frames.push(frame);
+    }
+    /// Whether one more frame of `size` encoded bytes stays within every bound.
+    fn fits(&self, attempt: &AttemptId, size: usize) -> bool {
+        let budget = self.budget.unwrap_or(EvidenceBudget::STRICT);
         // V1 reserves 64 KiB for terminal metadata. Ordered executions scale
         // both frame and terminal capacity by each accepted block of eight.
         // The array's brackets and separators are part of its encoded budget.
@@ -115,18 +125,14 @@ impl Snapshot {
             .bytes
             .saturating_add(size)
             .saturating_add(self.frames.len() + 2);
-        if encoded_size
-            > self
-                .budget
-                .map_or(EvidenceBudget::STRICT.max_frame_bytes, |budget| {
-                    budget.max_frame_bytes
-                })
-        {
-            self.drop_frame();
-            return;
-        }
-        self.bytes += size;
-        self.frames.push(frame);
+        self.frames.len() < budget.max_frames
+            && encoded_size <= budget.max_frame_bytes
+            && self
+                .frames
+                .iter()
+                .filter(|f| &f.attempt_id == attempt)
+                .count()
+                < MAX_ATTEMPT_FRAMES
     }
     fn drop_frame(&mut self) {
         self.dropped = self.dropped.saturating_add(1).min(AuthorityRevision::MAX);
@@ -172,6 +178,34 @@ impl Snapshot {
             dropped_frames: self.dropped,
         }
     }
+}
+
+/// Whether a Chat chunk repeats `last` with every token count at least as high.
+/// Media counts must agree.
+fn superseded(last: &Frame, next: &Frame) -> bool {
+    use Dimension::*;
+    last.source == Source::ChatChunk
+        && next.source == Source::ChatChunk
+        && last.attempt_id == next.attempt_id
+        && !last.invalid
+        && !next.invalid
+        && last.unsupported == next.unsupported
+        && !last.quantities.is_empty()
+        && last.quantities.iter().all(|previous| {
+            next.quantities.iter().any(|current| {
+                current.dimension == previous.dimension
+                    && match current.dimension {
+                        InputTokens
+                        | OutputTokens
+                        | TotalTokens
+                        | CacheReadTokens
+                        | PromptCacheHitTokens
+                        | PromptCacheMissTokens
+                        | ReasoningTokens => current.value >= previous.value,
+                        _ => current.value == previous.value,
+                    }
+            })
+        })
 }
 
 fn mapping(protocol: Protocol) -> &'static [(&'static str, Dimension)] {
