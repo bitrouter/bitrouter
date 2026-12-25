@@ -54,9 +54,8 @@ test("Homebrew formulae are published when the changelog exceeds the environment
   const dir = mkdtempSync(join(tmpdir(), "bitrouter-homebrew-"));
   try {
     const tap = join(dir, "tap");
-    const bin = join(dir, "bin");
     const env = {
-      PATH: `${bin}:${process.env.PATH}`,
+      PATH: process.env.PATH,
       HOME: dir,
       GIT_CONFIG_NOSYSTEM: "1",
       RUNNER_TEMP: dir,
@@ -68,8 +67,6 @@ test("Homebrew formulae are published when the changelog exceeds the environment
       if (result.exitCode !== 0) throw new Error(result.stderr.toString());
       return result.stdout.toString().trim();
     };
-    mkdirSync(bin);
-    writeFileSync(join(bin, "brew"), "#!/bin/sh\n", { mode: 0o755 });
     run(["git", "init", "--quiet", "--bare", "remote"], dir);
     run(["git", "clone", "--quiet", "remote", "tap"], dir);
     mkdirSync(join(tap, "Formula"));
@@ -85,7 +82,8 @@ test("Homebrew formulae are published when the changelog exceeds the environment
       ],
     }));
     const step = releaseStep("publish-homebrew-formula", "Commit formula files");
-    run(["bash", "-e", "-c", step.run]);
+    // The step puts the runner's Homebrew first on PATH; a function still wins.
+    run(["bash", "-e", "-c", `brew() { :; }\n${step.run}`]);
     const remote = join(dir, "remote");
     expect(run(["git", "log", "--all", "--reverse", "--format=%s"], remote).split("\n")).toEqual([
       "bitrouter 1.2.3", "bitrouter-bro 1.2.3",
