@@ -108,6 +108,33 @@ fn one_hour_rates_require_the_default_class_and_a_scoped_feature() -> Result<(),
 }
 
 #[test]
+fn aliases_lead_directly_to_one_canonical_name() -> Result<(), RegistryError> {
+    let mut value = minimal();
+    let mut p = provider();
+    p["models"][0]["canonical_id"] = json!("old/model");
+    value["data"]["providers"] = json!([p]);
+    for (aliases, valid) in [
+        (json!({}), true),
+        (json!({"new/model":"old/model","new/gone":"old/gone"}), true),
+        (json!(["new/model"]), false),
+        (json!({"new/model":null}), false),
+        (json!({"new/model":"model"}), false),
+        (json!({"model":"old/model"}), false),
+        (json!({"old/model":"other/model"}), false),
+        (json!({"new/a":"new/b","new/b":"old/model"}), false),
+        (json!({"new/a":"new/a"}), false),
+    ] {
+        value["data"]["model_aliases"] = aliases.clone();
+        assert_eq!(
+            Document::from_value(value.clone(), &ReaderPolicy::default()).is_ok(),
+            valid,
+            "{aliases}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
 fn known_url_and_http_auth_rules_reject_malformed_input() {
     for base in [
         "https://",

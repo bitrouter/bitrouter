@@ -140,3 +140,18 @@ the [token pricing contract](README.md#6-billing-and-pricing).
 | --- | --- | --- |
 | C78 | Messages writes split across five minutes and one hour, including tier boundaries | Use both rates, include the aggregate only once in context size, and refuse an inconsistent partition or an unpriced nonzero class |
 | C79 | Base or tier declares a one-hour price | Require the price-scoped feature and base default rate. An older reader keeps the interface and treats the price as unavailable |
+
+## Model aliases
+
+[Admission](../../../crates/bitrouter-registry/tests/admission.rs),
+[ledger](../../../helpers/dist-helper/src/registry/tests/naming.rs),
+[routing](../../../apps/bitrouter/src/providers/registry/apply.rs) and
+[model lists](../../../apps/bitrouter/src/policy/tests.rs) exercise
+[aliases](README.md#41-curated-model-record).
+
+| ID | Scenario | Required observable result |
+| --- | --- | --- |
+| C80 | Alias in a bare selector, a provider-qualified selector and a virtual model endpoint; exact local names; refresh that removes the alias | Same offers and canonical ID as the canonical name; exact names win; listings show only canonical IDs; the removed alias no longer resolves |
+| C81 | Alias that is malformed, duplicated, also a canonical ID or leads to another alias | Reject the ledger or document as a whole |
+| C82 | Permit and deny lists written with either name, and requests with either name | Same decision for both names; a provider-qualified rule still applies only to that provider |
+| C83 | Catalog claim equal to an existing alias | Bind the offer to the existing name; never create a second name |

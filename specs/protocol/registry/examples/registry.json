@@ -4,6 +4,9 @@
   "as_of": "2026-10-22T00:00:00Z",
   "requires": [],
   "data": {
+    "model_aliases": {
+      "example-lab/chat-2": "example/chat-2"
+    },
     "models": [
       {
         "curation": {

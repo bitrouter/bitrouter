@@ -213,6 +213,10 @@ pub(super) fn discover(
                 .push(json!({"canonical_id":name,"models_dev_ids":claims}));
         }
     }
+    // A reviewed alias stays a claim for its name if the catalog drops its offers.
+    for (alias, name) in ledger_aliases(&ledger)? {
+        names.add(&name, Some(&alias));
+    }
     let stamp = now.to_rfc3339_opts(chrono::SecondsFormat::AutoSi, true);
     let paths = sources
         .records("providers")

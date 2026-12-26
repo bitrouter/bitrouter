@@ -34,6 +34,7 @@ use crate::gateway::pipeline::types::OutboundHeaderRule;
 use bitrouter_ai::types::{ApiProtocol, ModelCompatibility, ProtocolList};
 
 pub mod agent;
+pub(crate) mod aliases;
 pub mod checker;
 pub mod decision;
 pub mod files;
@@ -64,6 +65,10 @@ pub struct Config {
     #[serde(skip)]
     #[schemars(skip)]
     pub registry_models: Option<Vec<registry_json::Value>>,
+    /// Other model names from the admitted registry. Never part of local YAML.
+    #[serde(skip)]
+    #[schemars(skip)]
+    pub(crate) model_aliases: std::sync::Arc<aliases::ModelAliases>,
     /// HTTP server settings.
     pub server: ServerConfig,
     /// Opt-in, read-only operator control API settings.
@@ -132,6 +137,7 @@ impl Default for Config {
     fn default() -> Self {
         Self {
             registry_models: None,
+            model_aliases: Default::default(),
             server: ServerConfig::default(),
             control: ControlConfig::default(),
             tenancy: tenancy::TenancyConfig::default(),

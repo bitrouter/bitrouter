@@ -144,6 +144,10 @@ impl Sources {
             .context("manifest data must be object")?;
         data.insert("models".into(), json!(models));
         data.insert("providers".into(), json!(providers));
+        data.insert(
+            "model_aliases".into(),
+            json!(ledger_aliases(&self.files[&self.identities])?),
+        );
         let document = Document::from_value(value, &ReaderPolicy::default())?;
         for provider in document.providers() {
             for model in provider["models"].as_array().context("provider models")? {
@@ -652,6 +656,34 @@ fn binding_report(document: &Document, ledger: &Value) -> Result<Value> {
         unbound_offers: unbound,
         mismatches,
     }))
+}
+/// Reviewed other names, each leading to its ledger name.
+fn ledger_aliases(ledger: &Value) -> Result<BTreeMap<String, String>> {
+    let names = ledger_ids(ledger)?;
+    let mut aliases = BTreeMap::new();
+    for entry in ledger.as_array().into_iter().flatten() {
+        let Some(values) = entry.get("aliases") else {
+            continue;
+        };
+        let name = entry["canonical_id"].as_str().context("ledger ID")?;
+        for value in values
+            .as_array()
+            .context("identity aliases must be array")?
+        {
+            let alias = value["id"]
+                .as_str()
+                .filter(|id| canonical_id(id))
+                .context("invalid ledger alias")?;
+            if !https(&value["source_url"])
+                || value["verified_at"].as_str().and_then(timestamp).is_none()
+                || names.contains(alias)
+                || aliases.insert(alias.to_owned(), name.to_owned()).is_some()
+            {
+                bail!("model_alias_conflict: invalid or duplicate alias {alias}");
+            }
+        }
+    }
+    Ok(aliases)
 }
 /// Names the repository has accepted, independently of current upstream lists.
 fn ledger_ids(ledger: &Value) -> Result<BTreeSet<String>> {
