@@ -193,8 +193,8 @@ virtual key's owning user. Snapshot roots commit both subject and result content
 | Command | Effect |
 |---|---|
 | `bitrouter providers login <provider>` | Per-provider OAuth. Supported providers include **`claude-code`**, **`github-copilot`**, and **`openai-codex`** — runs or adopts the provider's login flow and stores the refreshing token in `oauth-tokens.json` under the [platform data directory](diagnose.md#where-everything-lives). |
-| `bitrouter providers login <provider> --api-key <KEY>` / `--key-stdin` | Seed an upstream provider (any that accepts a pasted key — `openai`, `anthropic`, `google`, `openrouter`, `opencode-*`) non-interactively: skips the method menu and the stdin paste. `--key-stdin` reads one line from stdin instead. Both conflict with the OAuth-only `--import-existing` / `--no-browser`, and error if the provider has no API-key method. The hosted `bitrouter` account is not supported by this command. |
-| `bitrouter providers logout <provider>` | Remove the stored OAuth token or credential for `<provider>`. |
+| `bitrouter providers login <provider> --api-key <KEY>` / `--key-stdin` | Seed an upstream provider (any that accepts a pasted key — `openai`, `anthropic`, `google`, `openrouter`, `opencode-*`) non-interactively: skips the method menu and the stdin paste. `--key-stdin` reads one line from stdin instead. Both conflict with the OAuth-only `--import-existing` / `--no-browser`, and error if the provider has no API-key method. The hosted `bitrouter` account is not supported by this command. The provider is enabled without a config edit; restart a running gateway to use it. |
+| `bitrouter providers logout <provider>` | Remove the stored OAuth token or credential for `<provider>`. A running gateway may keep using it until restart. |
 
 ## Gateway credentials
 

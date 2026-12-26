@@ -33,6 +33,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `providers login` now enables the provider without a configuration entry, and
+  requests use the saved API key. Previously the key was stored but only
+  `anthropic` read it, so other providers were missing or failed with HTTP 500.
+  A saved key takes precedence over the provider's environment variable, and
+  keys saved by earlier logins take effect on upgrade; run
+  `bitrouter providers logout <provider>` to remove one.
+- Keep a provider with a key and `active: false` disabled after a login.
 - Keep serving tenants after a provider stream event that cannot be encoded for
   the caller, such as a completed Responses reasoning item that was never
   opened. That request hung for 30 seconds without a receipt, and every later

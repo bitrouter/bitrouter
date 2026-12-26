@@ -40,8 +40,8 @@ committed offline baseline without waiting for HTTP, then refreshes in the backg
 | `opencode-go` | `OPENCODE_ZEN_API_KEY` (shared) | Bearer | Low-cost subscription tier — same credential as Zen |
 
 Zero-config mode auto-enables API-key providers with a usable concrete endpoint
-and a declared credential present in the environment;
-an API-key provider without its credential gets `active: false` and falls out of
+and a credential from their declared environment variable or `bitrouter providers login`;
+an API-key provider without either gets `active: false` and falls out of
 the routing table. Local-OAuth/PKCE providers (`claude-code`, `github-copilot`,
 `openai-codex`, `supergrok`) are enabled by `bitrouter providers login`, not an env var. **First run with no network
 and no cache**: the default public registry uses its bundled baseline, so
@@ -94,9 +94,13 @@ Rules:
   access: `api_key` (a portable key), `local_oauth` / `local_pkce` (a local
   interactive login — e.g. `github-copilot`, `openai-codex`), or `private`.
 - **Credential-gated.** An `api_key` provider becomes routable only when its key
-  is present, read only from the registry's explicitly declared env var.
-  No key means not enabled. Declare the provider
-  explicitly with `api_key: ${MY_VAR}` to override the env-var name. A
+  is present: a saved `bitrouter providers login <provider>` first, else the
+  registry's explicitly declared env var. No key means not enabled. Declare the
+  provider explicitly with `api_key: ${MY_VAR}` to override both (`anthropic`
+  still prefers a saved login). Login needs no `providers` entry with the default
+  registry; a custom registry only uses saved keys for providers you declare.
+  A login saved with `--label <name>` is used by an `accounts` entry with that
+  `label` and no `api_key`. `active: false` keeps a provider with a key disabled. A
   `local_oauth` / `local_pkce` provider is not env-gated — it activates after
   `bitrouter providers login <provider>`.
 - **Editorial sync stays in build tooling.** Registry sync feeds update the
