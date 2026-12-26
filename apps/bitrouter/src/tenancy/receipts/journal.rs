@@ -117,9 +117,6 @@ impl TargetStamp {
     pub(crate) fn credential(&self) -> &ResourceRef {
         &self.credential
     }
-    pub(crate) fn target(&self) -> &Target {
-        &self.target
-    }
     pub(crate) fn matches(&self, other: &Self) -> bool {
         self.owner == other.owner
             && self.route == other.route

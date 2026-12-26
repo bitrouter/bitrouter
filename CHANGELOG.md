@@ -45,6 +45,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   was marked truncated after 128.
 - Report an OpenAI rate limit that arrives after a response has started as
   `upstream_rate_limited` instead of `upstream_bad_gateway`.
+- Accept replayed encrypted reasoning on tenant routes with an admission profile,
+  including every `tenancy.catalog` route. Continuing a WebSocket session after a
+  reasoning turn, or replaying it to an execution, failed with 403 before any send.
 - Wait for the daemon to publish its control endpoint before reporting a
   successful start. A second invocation can now reuse the running gateway
   even when the configuration file is removed immediately after startup.
