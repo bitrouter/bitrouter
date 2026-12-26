@@ -2,31 +2,29 @@ import { randomUUID } from "node:crypto";
 import { expect } from "vitest";
 import type { BehaviorRun, LiveBehaviorRun, Protocol } from "./harness";
 
-export async function checkExecutions(
+/**
+ * Check that each upstream turn of a two-Core run was one admitted execution
+ * that left its own receipt, and that the turns finished for `reasons` in
+ * order. Returns each turn's execution in submission order.
+ */
+export async function checkReceipts(
   run: BehaviorRun | LiveBehaviorRun,
   protocol: Protocol,
-  turns: number,
+  reasons: string[],
+  stream = true,
 ) {
   const { chain, upstream } = run.serving;
   if (!chain) throw new Error("missing chain observation");
-  const { executions: observation, native, deployment, innerKey: key } = chain;
+  const { executions: observation, deployment, innerKey: key } = chain;
   await expect
     .poll(() => observation.exchanges.length, { timeout: 15_000 })
-    .toBe(turns);
-  await expect
-    .poll(() => native.exchanges.length, { timeout: 15_000 })
-    .toBe(turns);
-  const ids = new Set<string>();
-  const reasons = [];
-  for (const {
-    method,
-    messagesHeaders,
-    id,
-    status,
-    location,
-    body,
-    events,
-  } of observation.exchanges.toSorted((a, b) => a.sequence - b.sequence)) {
+    .toBe(reasons.length);
+  const turns = [];
+  for (const exchange of observation.exchanges.toSorted(
+    (a, b) => a.sequence - b.sequence,
+  )) {
+    const { method, messagesHeaders, id, status, location, body, events } =
+      exchange;
     expect(method).toBe("PUT");
     expect(id).toMatch(/^\/v1beta\/executions\/[a-zA-Z0-9._-]+$/);
     expect(location).toBe(id);
@@ -37,18 +35,64 @@ export async function checkExecutions(
     if (protocol === "messages")
       expect(messagesHeaders["anthropic-version"]).toBeTruthy();
     expect(submission.input.protocol).toBe(protocol);
-    expect(submission.input.body.stream).toBe(true);
+    expect(submission.input.body.stream ?? false).toBe(stream);
     const frames = sse(events);
     expect(frames.at(-1)?.type).toBe("receipt");
     const outputs = frames.slice(0, -1);
-    expect(outputs.length).toBeGreaterThan(1);
     expect(outputs.every((frame) => frame.type === "output")).toBe(true);
     expect(outputs.filter((frame) => frame.value.terminal)).toEqual([
       outputs.at(-1),
     ]);
-    const terminal =
-      protocol === "messages" ? "message_stop" : "response.completed";
-    expect(outputs.at(-1)?.value.data.type).toBe(terminal);
+    if (stream) {
+      expect(outputs.length).toBeGreaterThan(1);
+      expect(outputs.at(-1)?.value.data.type).toBe(
+        protocol === "messages" ? "message_stop" : "response.completed",
+      );
+    } else {
+      expect(outputs).toHaveLength(1);
+      expect(outputs[0].value.data[protocol === "messages" ? "type" : "object"]).toBe(
+        protocol === "messages" ? "message" : "response",
+      );
+    }
+    const receipt = frames.at(-1)!.value;
+    expect(receipt.spec_version).toBe(submission.spec_version);
+    expect(receipt.execution_id).toBe(id.split("/").at(-1));
+    expect(receipt.state).toBe("succeeded");
+    expect(receipt.attempts).toHaveLength(1);
+    expect(receipt.attempts[0].deployment).toBe(deployment);
+    const headers = { authorization: "Bearer " + key };
+    const stored = await fetch(upstream + id, { headers });
+    expect(stored.status).toBe(200);
+    expect((await stored.json()).receipt).toEqual(receipt);
+    turns.push({ exchange, submission, outputs, receipt });
+  }
+  expect(new Set(turns.map(({ exchange }) => exchange.id)).size).toBe(
+    reasons.length,
+  );
+  expect(turns.map(({ receipt }) => receipt.attempts[0].finish_reason)).toEqual(
+    reasons,
+  );
+  return turns;
+}
+
+export async function checkExecutions(
+  run: BehaviorRun | LiveBehaviorRun,
+  protocol: Protocol,
+  turns: number,
+) {
+  const native = run.serving.chain?.native;
+  if (!native) throw new Error("missing chain observation");
+  await expect
+    .poll(() => native.exchanges.length, { timeout: 15_000 })
+    .toBe(turns);
+  const terminal =
+    protocol === "messages" ? "message_stop" : "response.completed";
+  for (const { exchange, submission, outputs } of await checkReceipts(
+    run,
+    protocol,
+    [...Array(turns - 1).fill("tool_calls"), "stop"],
+  )) {
+    const { id, messagesHeaders } = exchange;
     const incoming = native.exchanges.find(
       (exchange) => exchange.executionId === id.split("/").at(-1),
     );
@@ -82,25 +126,11 @@ export async function checkExecutions(
     expect(nativeGeneration(clientEvents, protocol)).toEqual(
       nativeGeneration(upstreamEvents, protocol),
     );
-    const receipt = frames.at(-1)!.value;
-    expect(receipt.spec_version).toBe(submission.spec_version);
-    expect(receipt.execution_id).toBe(id.split("/").at(-1));
-    expect(receipt.state).toBe("succeeded");
-    expect(receipt.attempts).toHaveLength(1);
-    expect(receipt.attempts[0].deployment).toBe(deployment);
-    reasons.push(receipt.attempts[0].finish_reason);
-    const headers = { authorization: "Bearer " + key };
-    const stored = await fetch(upstream + id, { headers });
-    expect(stored.status).toBe(200);
-    expect((await stored.json()).receipt).toEqual(receipt);
-    ids.add(id);
   }
-  expect(ids.size).toBe(turns);
-  expect(reasons).toEqual([...Array(turns - 1).fill("tool_calls"), "stop"]);
 }
 
 // Ignore native request shorthands while checking ordered tool call/result linkage.
-function toolHistory(body: ReturnType<typeof JSON.parse>) {
+export function toolHistory(body: ReturnType<typeof JSON.parse>) {
   const history = [];
   for (const item of body.input ?? body.messages ?? []) {
     if (item.type === "function_call")
@@ -112,6 +142,16 @@ function toolHistory(body: ReturnType<typeof JSON.parse>) {
       ]);
     if (item.type === "function_call_output")
       history.push([item.type, item.call_id, item.output]);
+    // A native client shell call carries its arguments as the `action`.
+    if (item.type === "shell_call")
+      history.push([item.type, item.call_id, "shell", item.action]);
+    if (item.type === "shell_call_output")
+      history.push([item.type, item.call_id, item.output]);
+    // A native patch call carries its operation; its result has a status.
+    if (item.type === "apply_patch_call")
+      history.push([item.type, item.call_id, "apply_patch", item.operation]);
+    if (item.type === "apply_patch_call_output")
+      history.push([item.type, item.call_id, item.output, item.status]);
     if (Array.isArray(item.content))
       for (const block of item.content) {
         if (block.type === "tool_use")
@@ -186,7 +226,7 @@ function nativeGeneration(events: ReturnType<typeof sse>, protocol: Protocol) {
   };
 }
 
-function sse(stream: string) {
+export function sse(stream: string) {
   return stream
     .replace(/\r\n?/g, "\n")
     .split("\n\n")

@@ -281,6 +281,7 @@ async fn previous_files_schema_archive_restores_upgrades_and_retains_capacity_va
             "managed_file_operations",
             "managed_file_usage",
             "managed_files",
+            crate::db::migration::sandbox_containers::TABLE,
         ] {
             h.fixture
                 .db

@@ -17,6 +17,7 @@ const rootDocs = new Set([
   "CHANGELOG.md",
   "CONTRIBUTING.md",
   "LICENSE",
+  "NOTICE",
 ]);
 
 export function selection(paths: string[] | null) {

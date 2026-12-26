@@ -51,12 +51,14 @@ Set `tenancy.expected_installation_id` to require an existing installation befor
 schema changes or recovery. `tenancy.expected_wrapping_key_sha256` optionally
 pins the lowercase hex SHA256 of the exact wrapping-key environment string.
 A missing installation, identity mismatch or key mismatch refuses startup.
-The PostgreSQL storage baseline is
-`m20261209_000014_gateway_postgres_reasoning_provenance`. Upgrading from
-`m20261201_000012_gateway_postgres_executions` adds the reasoning provenance
-index. Upgrading from `m20261124_000010_gateway_postgres_capacity` adds both
-the named execution and reasoning provenance indexes. Each upgrade advances
-its ledger marker in the same transaction.
+The PostgreSQL storage baseline is `m20261224_000020_gateway_postgres_sandbox`.
+Upgrading from `m20261222_000018_gateway_postgres_files` adds the sandbox
+container registry. Older formats also gain what they lack of managed file
+resources, retained execution outputs and the sandbox registry; upgrading from
+`m20261201_000012_gateway_postgres_executions` also adds the reasoning
+provenance index, and upgrading from `m20261124_000010_gateway_postgres_capacity`
+also adds the named execution index. Each upgrade advances its ledger marker in
+the same transaction.
 The recognized `m20261124_000008_gateway_postgres` predecessor upgrades atomically
 under the owning session, verifying receipt sources and backfilling admission
 accounting once. Preserve a consistent backup before upgrading; an older binary

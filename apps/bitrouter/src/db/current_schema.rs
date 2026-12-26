@@ -97,6 +97,8 @@ pub(crate) fn generic_postgres_statements(with_capacity: bool) -> Result<Vec<Str
     let mut tables: Vec<Table> =
         serde_json::from_str(include_str!("current_schema/expected.json"))?;
     tables.retain(|table| !table._owned_only);
+    // The generic server format predates the sandbox container registry.
+    tables.retain(|table| table.name != crate::db::migration::sandbox_containers::TABLE);
     for table in &mut tables {
         table.columns.retain(|column| !column._owned_only);
         table.indexes.retain(|index| !index._owned_only);
@@ -112,6 +114,15 @@ pub(super) fn statements(backend: DatabaseBackend) -> Result<Vec<String>> {
     definition::statements(backend, expected(backend)?)
 }
 
+/// Render one current table and its indexes for a later upgrade.
+pub(super) fn table_statements(backend: DatabaseBackend, name: &str) -> Result<Vec<String>> {
+    let table = expected(backend)?
+        .into_iter()
+        .find(|table| table.name == name)
+        .context("unknown current table")?;
+    definition::table_statements(backend, &table)
+}
+
 pub(crate) fn legacy_statements(backend: DatabaseBackend) -> Result<Vec<String>> {
     let mut tables = expected(backend)?;
     tables.retain(|t| {
@@ -122,6 +133,7 @@ pub(crate) fn legacy_statements(backend: DatabaseBackend) -> Result<Vec<String>>
                     | crate::db::migration::named_executions::TABLE
                     | crate::db::migration::execution_outputs::TABLE
                     | crate::db::migration::reasoning_provenance::TABLE
+                    | crate::db::migration::sandbox_containers::TABLE
             )
     });
     definition::statements(backend, tables)
@@ -130,18 +142,11 @@ pub(crate) fn legacy_statements(backend: DatabaseBackend) -> Result<Vec<String>>
 pub(super) async fn validate_sqlite_metadata(
     db: &impl ConnectionTrait,
     selected: Option<&[&str]>,
-    legacy: bool,
-    pre_executions: bool,
-    pre_provenance: bool,
-    pre_output: bool,
-    pre_files: bool,
+    format: super::sqlite_schema::Format,
 ) -> Result<()> {
     for table in expected(DatabaseBackend::Sqlite)? {
-        if (pre_files && table.name.starts_with("managed_"))
-            || (legacy && table.name == crate::db::migration::capacity::TABLE)
-            || (pre_executions && table.name == crate::db::migration::named_executions::TABLE)
-            || (pre_output && table.name == crate::db::migration::execution_outputs::TABLE)
-            || (pre_provenance && table.name == crate::db::migration::reasoning_provenance::TABLE)
+        if (format.legacy && table.name == crate::db::migration::capacity::TABLE)
+            || format.lacks(&table.name)
         {
             continue;
         }
@@ -158,17 +163,17 @@ pub(super) async fn validate_sqlite_metadata(
 /// Rejects incomplete catalogs, altered constraints, identity collations,
 /// mutation hooks, and nontransactional storage engines. Performs no writes.
 pub(crate) async fn validate(db: &impl ConnectionTrait) -> Result<(), DbErr> {
-    validate_inner(db, false, false, false, false, false)
+    validate_inner(db, false, false, false, false, false, false)
         .await
         .map_err(|error| DbErr::Custom(format!("incompatible current server schema: {error:#}")))
 }
 pub(crate) async fn validate_legacy(db: &impl ConnectionTrait) -> Result<(), DbErr> {
-    validate_inner(db, true, true, true, true, true)
+    validate_inner(db, true, true, true, true, true, true)
         .await
         .map_err(|error| DbErr::Custom(format!("incompatible legacy server schema: {error:#}")))
 }
 pub(crate) async fn validate_pre_executions(db: &impl ConnectionTrait) -> Result<(), DbErr> {
-    validate_inner(db, false, true, true, true, true)
+    validate_inner(db, false, true, true, true, true, true)
         .await
         .map_err(|error| {
             DbErr::Custom(format!(
@@ -177,13 +182,13 @@ pub(crate) async fn validate_pre_executions(db: &impl ConnectionTrait) -> Result
         })
 }
 pub(crate) async fn validate_pre_output(db: &impl ConnectionTrait) -> Result<(), DbErr> {
-    validate_inner(db, false, false, false, true, true)
+    validate_inner(db, false, false, false, true, true, true)
         .await
         .map_err(|error| DbErr::Custom(format!("incompatible pre-output server schema: {error:#}")))
 }
 
 pub(crate) async fn validate_pre_provenance(db: &impl ConnectionTrait) -> Result<(), DbErr> {
-    validate_inner(db, false, false, true, true, true)
+    validate_inner(db, false, false, true, true, true, true)
         .await
         .map_err(|error| {
             DbErr::Custom(format!(
@@ -192,9 +197,16 @@ pub(crate) async fn validate_pre_provenance(db: &impl ConnectionTrait) -> Result
         })
 }
 pub(crate) async fn validate_pre_files(db: &impl ConnectionTrait) -> Result<(), DbErr> {
-    validate_inner(db, false, false, false, false, true)
+    validate_inner(db, false, false, false, false, true, true)
         .await
         .map_err(|e| DbErr::Custom(format!("incompatible pre-files schema: {e:#}")))
+}
+pub(crate) async fn validate_pre_sandbox(db: &impl ConnectionTrait) -> Result<(), DbErr> {
+    validate_inner(db, false, false, false, false, false, true)
+        .await
+        .map_err(|error| {
+            DbErr::Custom(format!("incompatible pre-sandbox server schema: {error:#}"))
+        })
 }
 async fn rows(db: &impl ConnectionTrait, sql: &str) -> Result<Vec<QueryResult>> {
     let result = db
@@ -210,6 +222,7 @@ async fn validate_inner(
     pre_provenance: bool,
     pre_output: bool,
     pre_files: bool,
+    pre_sandbox: bool,
 ) -> Result<()> {
     let backend = db.get_database_backend();
     ensure!(
@@ -241,6 +254,9 @@ async fn validate_inner(
     }
     if pre_provenance {
         expected.retain(|table| table.name != crate::db::migration::reasoning_provenance::TABLE);
+    }
+    if pre_sandbox {
+        expected.retain(|table| table.name != crate::db::migration::sandbox_containers::TABLE);
     }
     ensure!(
         expected.iter().all(|table| names.contains(&table.name)),
@@ -627,7 +643,9 @@ fn normalized(value: &str) -> String {
     }
     if (out.starts_with("publication_state=anyarray[")
         || out.starts_with("storage_kind=anyarray[")
-        || out.starts_with("escalated=anyarray["))
+        || out.starts_with("escalated=anyarray[")
+        || out.starts_with("protocol=anyarray[")
+        || out.starts_with("state=anyarray["))
         && out.ends_with(']')
     {
         out = out.replacen("=anyarray[", "in", 1);

@@ -49,6 +49,9 @@ mod files;
 #[path = "tests_deepseek_prefix.rs"]
 mod deepseek_prefix;
 #[cfg(feature = "server-tools")]
+#[path = "tests_sandbox_dialect.rs"]
+mod sandbox_dialect;
+#[cfg(feature = "server-tools")]
 #[path = "tests_server_tool_errors.rs"]
 mod server_tool_errors;
 #[path = "tests_unified_routing.rs"]

@@ -1368,6 +1368,137 @@
     ]
   },
   {
+    "name": "sandbox_containers",
+    "columns": [
+      {
+        "name": "id",
+        "kind": "varchar(64)",
+        "nullable": false,
+        "binary": true,
+        "automatic": false,
+        "default": null
+      },
+      {
+        "name": "owner",
+        "kind": "varchar(64)",
+        "nullable": false,
+        "binary": true,
+        "automatic": false,
+        "default": null
+      },
+      {
+        "name": "protocol",
+        "kind": "varchar(16)",
+        "nullable": false,
+        "binary": true,
+        "automatic": false,
+        "default": null
+      },
+      {
+        "name": "driver",
+        "kind": "varchar(32)",
+        "nullable": false,
+        "binary": true,
+        "automatic": false,
+        "default": null
+      },
+      {
+        "name": "handle",
+        "kind": "varchar(255)",
+        "nullable": false,
+        "binary": true,
+        "automatic": false,
+        "default": null
+      },
+      {
+        "name": "state",
+        "kind": "varchar(16)",
+        "nullable": false,
+        "binary": true,
+        "automatic": false,
+        "default": null
+      },
+      {
+        "name": "created_at",
+        "kind": "bigint",
+        "nullable": false,
+        "binary": false,
+        "automatic": false,
+        "default": null
+      },
+      {
+        "name": "state_since",
+        "kind": "bigint",
+        "nullable": false,
+        "binary": false,
+        "automatic": false,
+        "default": null
+      },
+      {
+        "name": "last_used_at",
+        "kind": "bigint",
+        "nullable": false,
+        "binary": false,
+        "automatic": false,
+        "default": null
+      },
+      {
+        "name": "expires_at",
+        "kind": "bigint",
+        "nullable": false,
+        "binary": false,
+        "automatic": false,
+        "default": null
+      },
+      {
+        "name": "running_secs",
+        "kind": "bigint",
+        "nullable": false,
+        "binary": false,
+        "automatic": false,
+        "default": "0"
+      },
+      {
+        "name": "suspended_secs",
+        "kind": "bigint",
+        "nullable": false,
+        "binary": false,
+        "automatic": false,
+        "default": "0"
+      },
+      {
+        "name": "archived_secs",
+        "kind": "bigint",
+        "nullable": false,
+        "binary": false,
+        "automatic": false,
+        "default": "0"
+      }
+    ],
+    "primary": [
+      "id"
+    ],
+    "unique": [],
+    "foreign": [],
+    "checks": [
+      "(\"protocol\" IN ('responses', 'messages'))",
+      "(\"state\" IN ('running', 'suspended', 'archived', 'destroyed'))",
+      "(\"running_secs\" >= 0)",
+      "(\"suspended_secs\" >= 0)",
+      "(\"archived_secs\" >= 0)"
+    ],
+    "indexes": [
+      {
+        "name": "idx_sandbox_containers_state_expires_at",
+        "columns": [
+          "state",
+          "expires_at"
+        ],
+        "unique": false
+      }
+    ]
+  },
+  {
     "name": "seaql_migrations",
     "columns": [
       {

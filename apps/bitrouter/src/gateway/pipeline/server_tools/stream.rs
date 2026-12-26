@@ -1,9 +1,12 @@
 //! The streaming stitcher: merge the N upstream streams of a tool loop into one
 //! caller-visible [`StreamPart`] stream. Router tool calls are intercepted
 //! (their raw fragments and call boundaries suppressed), executed, and re-emitted as
-//! `ServerToolCall` + `ServerToolResult` parts; intermediate terminals are
-//! suppressed; received usage is published as cumulative snapshots; and a single terminal
-//! `Finish` closes the merged stream. Keep-alive during tool execution is the
+//! `ServerToolCall` + `ServerToolResult` parts; a turn that mixes client calls
+//! with router calls that all render natively runs those and hands back the
+//! client calls in place; intermediate terminals are
+//! suppressed; received usage is published as cumulative snapshots; the
+//! toolsets' response metadata, such as a container, precedes the terminal; and
+//! a single terminal `Finish` closes the merged stream. Keep-alive during tool execution is the
 //! SSE layer's job (a gap in this part stream), not a `StreamPart`.
 
 #[cfg(test)]
@@ -16,9 +19,10 @@ use async_trait::async_trait;
 use futures::StreamExt;
 
 use super::classify::{RouterCall, permits_tool_execution};
-use super::loop_controller::{ServerToolLoop, add_usage};
-use super::toolset::ToolContext;
+use super::loop_controller::{ServerToolLoop, add_usage, relax_tool_choice};
+use super::toolset::{RenderedItem, ToolContext};
 use crate::gateway::error::{BitrouterError, Result};
+use crate::gateway::model::stream::collect::collect_generate;
 use crate::gateway::pipeline::executor::StreamPartStream;
 use crate::gateway::pipeline::stream::UsageAccumulator;
 use bitrouter_ai::types::{
@@ -34,7 +38,8 @@ pub trait UpstreamStream: Send + Sync {
     /// Open one upstream stream for `prompt`, which advertises the router
     /// tools named in `router_tools`. Each fallback candidate receives the
     /// copy of `prompt` that
-    /// [`prompt_for_target`](super::candidate::prompt_for_target) makes for it.
+    /// [`ServerToolLoop::prompt_for_candidate`](super::loop_controller::ServerToolLoop::prompt_for_candidate)
+    /// makes for it.
     async fn run(
         &self,
         prompt: &Prompt,
@@ -57,6 +62,26 @@ struct BufferedCall {
     args: String,
     provider_metadata: ProviderMetadata,
     boundaries: Vec<ToolCallBoundary>,
+}
+
+/// A call returned to the client as the upstream streamed it: its arguments
+/// and metadata, then its boundaries.
+fn handed_back(call: &BufferedCall) -> Vec<StreamPart> {
+    std::iter::once(StreamPart::ToolCallDelta {
+        id: call.id.clone(),
+        name: Some(call.name.clone()),
+        arguments: call.args.clone(),
+        provider_metadata: call.provider_metadata.clone(),
+    })
+    .chain(
+        call.boundaries
+            .iter()
+            .map(|boundary| StreamPart::ToolCallEnd {
+                id: call.id.clone(),
+                boundary: boundary.clone(),
+            }),
+    )
+    .collect()
 }
 
 fn invalid_tool_lifecycle(message: &str) -> BitrouterError {
@@ -124,6 +149,14 @@ fn merge_error_usage(
 }
 
 impl ServerToolLoop {
+    /// The toolsets' response metadata as the part a stream carries before
+    /// its terminal, when there is any.
+    async fn response_metadata_part(&self, ctx: &ToolContext) -> Option<StreamPart> {
+        let provider_metadata = self.response_metadata(ctx).await;
+        (!provider_metadata.is_empty())
+            .then_some(StreamPart::ResponseMetadata { provider_metadata })
+    }
+
     /// Run the loop over streaming upstream turns, returning one merged stream.
     /// Mirrors [`ServerToolLoop::run_with_provenance`] but for the streaming path.
     pub async fn run_stream(
@@ -150,6 +183,7 @@ impl ServerToolLoop {
             let mut had_usage = false;
             let mut usage_unavailable = false;
             let start = Instant::now();
+            let mut budget = loop_.config().total_budget;
             let mut rounds = 0u32;
             let mut consecutive_errors = 0u32;
 
@@ -173,7 +207,10 @@ impl ServerToolLoop {
                 };
 
                 let mut buffered: Vec<BufferedCall> = Vec::new();
-                let mut assistant_text = String::new();
+                // Every part of this upstream turn, so continuation history can
+                // replay the turn as received (reasoning, signatures, native
+                // call metadata), like the non-streaming loop.
+                let mut turn_parts: Vec<StreamPart> = Vec::new();
                 let mut finish: Option<FinishReason> = None;
                 let mut response_completion = None;
                 let mut turn_usage = UsageAccumulator::default();
@@ -197,6 +234,7 @@ impl ServerToolLoop {
                             return;
                         }
                     };
+                    turn_parts.push(part.clone());
                     match part {
                         StreamPart::ResponsesItem { item } => {
                             // Calls are buffered and router history is rebuilt.
@@ -209,6 +247,15 @@ impl ServerToolLoop {
                             native_context = true;
                             yield Ok(StreamPart::ResponsesItem { item });
                         }
+                        // A native output position numbers an item of one
+                        // upstream generation, from zero in each turn. The
+                        // joined stream keeps that numbering only for the first
+                        // turn up to its first call: calls surface after their
+                        // turn, and a later turn's positions would collide with
+                        // items already sent. The client encoder numbers the
+                        // remaining items itself.
+                        StreamPart::ResponsesOutputItemStart { .. }
+                            if rounds > 0 || !buffered.is_empty() => {}
                         StreamPart::UsageUnavailable => {
                             usage_unavailable=true;
                             turn_usage.observe(&StreamPart::UsageUnavailable);
@@ -287,10 +334,6 @@ impl ServerToolLoop {
                             };
                             call.boundaries.push(boundary);
                         }
-                        StreamPart::TextDelta { text } => {
-                            assistant_text.push_str(&text);
-                            yield Ok(StreamPart::TextDelta { text });
-                        }
                         other => yield Ok(other),
                     }
                 }
@@ -314,32 +357,114 @@ impl ServerToolLoop {
                         }
                         ToolCallBoundary::Arguments => true,
                     }));
-                let has_client = buffered.iter().any(|b| !owned.contains(&b.name) || !b.provider_metadata.is_empty());
+                // A toolset decides which calls it executes; by default a call
+                // with provider metadata is native-typed and the client's.
+                let has_client = buffered
+                    .iter()
+                    .any(|b| !loop_.owns_call(&owned, &b.name, &b.provider_metadata));
                 let router: Vec<RouterCall> = buffered
                     .iter()
-                    .filter(|b| can_execute && owned.contains(&b.name) && b.provider_metadata.is_empty())
+                    .filter(|b| can_execute && loop_.owns_call(&owned, &b.name, &b.provider_metadata))
                     .map(|b| RouterCall {
                         id: b.id.clone(),
                         name: b.name.clone(),
                         arguments: b.args.clone(),
+                        provider_metadata: b.provider_metadata.clone(),
                     })
                     .collect();
 
-                // Terminal turns: a client-owned call present (hand the whole
+                // A mixed turn runs its router calls first when they all
+                // render natively, then returns with the client's calls.
+                // Other mixed turns return whole and run nothing.
+                let mixed = if has_client {
+                    loop_.render_calls(&router, &ctx)
+                } else {
+                    None
+                };
+                let runs = !router.is_empty() && (!has_client || mixed.is_some());
+
+                // Bound the loop.
+                if runs {
+                    budget = loop_.round_budget(&router, budget);
+                    if rounds >= loop_.config().max_iterations || start.elapsed() >= budget {
+                        // Nothing of this turn runs, so none of its calls is
+                        // surfaced.
+                        if let Some(part) = loop_.response_metadata_part(&ctx).await {
+                            yield Ok(part);
+                        }
+                        if had_usage && !usage_unavailable {
+                            yield Ok(StreamPart::Usage { usage: total });
+                        }
+                        yield Ok(StreamPart::Finish {
+                            reason: FinishReason::Other("max_tool_iterations".to_string()),
+                        });
+                        return;
+                    }
+                }
+
+                // Rebuild the assistant turn before any tool runs, so a turn
+                // that cannot be collected is refused without side effects.
+                let assistant_content = if runs {
+                    match collect_generate::<_, BitrouterError>(
+                        futures::stream::iter(std::mem::take(&mut turn_parts).into_iter().map(Ok)),
+                    )
+                    .await
+                    {
+                        Ok(generation) => generation.content,
+                        Err(error) => {
+                            yield Err(error);
+                            return;
+                        }
+                    }
+                } else {
+                    Vec::new()
+                };
+
+                // Terminal turns: a client-owned call present (hand the
                 // turn back), or no router calls at all (final answer).
-                if has_client || router.is_empty() {
-                    if has_client {
+                if !runs || mixed.is_some() {
+                    if let Some(renderings) = mixed {
+                        // The turn's calls in their order: the router's
+                        // rendered, the client's as received. Then the
+                        // router's results.
+                        let mut renderings: std::collections::HashMap<&str, Vec<RenderedItem>> = router
+                            .iter()
+                            .map(|call| call.id.as_str())
+                            .zip(renderings)
+                            .collect();
                         for b in &buffered {
-                            yield Ok(StreamPart::ToolCallDelta {
-                                id: b.id.clone(),
-                                name: Some(b.name.clone()),
-                                arguments: b.args.clone(),
-                                provider_metadata: b.provider_metadata.clone(),
-                            });
-                            for boundary in &b.boundaries {
-                                yield Ok(StreamPart::ToolCallEnd { id: b.id.clone(), boundary: boundary.clone() });
+                            match renderings.remove(b.id.as_str()) {
+                                Some(items) => {
+                                    for item in items {
+                                        yield Ok(item.into_part());
+                                    }
+                                }
+                                None => {
+                                    for part in handed_back(b) {
+                                        yield Ok(part);
+                                    }
+                                }
                             }
                         }
+                        let executions = loop_.execute_round(&router, &ctx).await;
+                        for (call, (execution, _)) in router.iter().zip(executions) {
+                            for item in loop_.render_result(call, &execution, &ctx) {
+                                yield Ok(item.into_part());
+                            }
+                        }
+                    } else if has_client {
+                        // A turn that cannot run returns without the
+                        // router's calls, which the client never declared.
+                        for b in buffered.iter().filter(|b| {
+                            can_execute || !loop_.owns_call(&owned, &b.name, &b.provider_metadata)
+                        }) {
+                            for part in handed_back(b) {
+                                yield Ok(part);
+                            }
+                        }
+                    }
+                    if let Some(part) = loop_.response_metadata_part(&ctx).await {
+                        yield Ok(part);
                     }
                     if had_usage && !usage_unavailable {
                         yield Ok(StreamPart::Usage { usage: total });
@@ -368,69 +493,60 @@ impl ServerToolLoop {
                     return;
                 }
 
-                // Bound the loop.
-                if rounds >= loop_.config().max_iterations
-                    || start.elapsed() >= loop_.config().total_budget
-                {
-                    if had_usage && !usage_unavailable {
-                        yield Ok(StreamPart::Usage { usage: total });
-                    }
-                    yield Ok(StreamPart::Finish {
-                        reason: FinishReason::Other("max_tool_iterations".to_string()),
-                    });
-                    return;
-                }
-
-                // Execute each router call, surfacing the activity.
-                let mut tool_results = Vec::with_capacity(router.len());
-                let mut round_error = false;
+                // Surface every call, run the round (concurrently where the
+                // toolsets allow), then surface the results in call order.
+                // A natively rendered call shows its toolset's items; others
+                // show the default router item.
+                let mut rendered = Vec::with_capacity(router.len());
                 for call in &router {
-                    let server_name = loop_.server_name_for(&call.name);
-                    yield Ok(StreamPart::ServerToolCall {
-                        id: call.id.clone(),
-                        name: call.name.clone(),
-                        arguments: call.arguments.clone(),
-                        server_name,
-                        dynamic: true,
-                        provider_metadata: Default::default(),
-                    });
-                    let (output, err) = loop_.call_one(call, &ctx).await;
-                    round_error |= err;
-                    yield Ok(StreamPart::ServerToolResult {
-                        call_id: call.id.clone(),
-                        tool_name: Some(call.name.clone()),
-                        output: output.clone(),
-                        dynamic: true,
-                        provider_metadata: Default::default(),
-                    });
+                    match loop_.render_call(call, &ctx) {
+                        Some(items) => {
+                            for item in items {
+                                yield Ok(item.into_part());
+                            }
+                            rendered.push(true);
+                        }
+                        None => {
+                            yield Ok(StreamPart::ServerToolCall {
+                                id: call.id.clone(),
+                                name: call.name.clone(),
+                                arguments: call.arguments.clone(),
+                                server_name: loop_.server_name_for(call),
+                                dynamic: true,
+                                provider_metadata: Default::default(),
+                            });
+                            rendered.push(false);
+                        }
+                    }
+                }
+                let executions = loop_.execute_round(&router, &ctx).await;
+                let round_error = executions.iter().any(|(_, error)| *error);
+                let mut tool_results = Vec::with_capacity(router.len());
+                for ((call, (execution, _)), native) in router.iter().zip(executions).zip(rendered) {
+                    if native {
+                        for item in loop_.render_result(call, &execution, &ctx) {
+                            yield Ok(item.into_part());
+                        }
+                    } else {
+                        yield Ok(StreamPart::ServerToolResult {
+                            call_id: call.id.clone(),
+                            tool_name: Some(call.name.clone()),
+                            output: execution.output.clone(),
+                            dynamic: true,
+                            provider_metadata: Default::default(),
+                        });
+                    }
                     tool_results.push(Content::ToolResult {
                         call_id: call.id.clone(),
                         tool_name: Some(call.name.clone()),
-                        output,
+                        output: execution.output,
                         dynamic: false,
-                        provider_metadata: ProviderMetadata::new(),
+                        provider_metadata: execution.provider_metadata,
                     });
                 }
 
                 // Append the assistant tool-call turn + tool results so the next
                 // upstream turn sees them.
-                let mut assistant_content = Vec::new();
-                if !assistant_text.is_empty() {
-                    assistant_content.push(Content::Text {
-                        text: std::mem::take(&mut assistant_text),
-                        provider_metadata: ProviderMetadata::new(),
-                    });
-                }
-                for call in &router {
-                    assistant_content.push(Content::ToolCall {
-                        id: call.id.clone(),
-                        name: call.name.clone(),
-                        arguments: call.arguments.clone(),
-                        provider_executed: false,
-                        dynamic: false,
-                        provider_metadata: ProviderMetadata::new(),
-                    });
-                }
                 working.messages.push(Message {
                     prefix: None,
                     role: Role::Assistant,
@@ -441,10 +557,14 @@ impl ServerToolLoop {
                     role: Role::Tool,
                     content: tool_results,
                 });
+                relax_tool_choice(&mut working, &owned);
 
                 rounds += 1;
                 consecutive_errors = if round_error { consecutive_errors + 1 } else { 0 };
                 if consecutive_errors >= loop_.config().max_consecutive_errors {
+                    if let Some(part) = loop_.response_metadata_part(&ctx).await {
+                        yield Ok(part);
+                    }
                     if had_usage && !usage_unavailable {
                         yield Ok(StreamPart::Usage { usage: total });
                     }
@@ -650,6 +770,111 @@ mod tests {
             parts.push(part?);
         }
         assert_eq!(parts, script);
+        Ok(())
+    }
+
+    /// Replays scripted turns and records the prompt each turn received.
+    struct RecordingStream {
+        scripts: Mutex<VecDeque<Vec<StreamPart>>>,
+        prompts: Mutex<Vec<Prompt>>,
+    }
+
+    #[async_trait]
+    impl UpstreamStream for RecordingStream {
+        async fn run(
+            &self,
+            prompt: &Prompt,
+            _: &std::collections::BTreeSet<String>,
+        ) -> Result<StreamPartStream> {
+            self.prompts.lock().unwrap().push(prompt.clone());
+            let parts = self.scripts.lock().unwrap().pop_front().unwrap();
+            Ok(Box::pin(futures::stream::iter(parts.into_iter().map(Ok))))
+        }
+    }
+
+    #[tokio::test]
+    async fn router_turn_history_keeps_signed_reasoning_before_the_call() -> anyhow::Result<()> {
+        let first = vec![
+            StreamPart::ReasoningStart {
+                id: "r1".into(),
+                source_protocol: Some(ApiProtocol::Messages),
+            },
+            StreamPart::ReasoningDelta {
+                text: "need docs".into(),
+                source_kind: None,
+            },
+            StreamPart::ReasoningEnd {
+                id: "r1".into(),
+                signature: Some("sig-1".into()),
+                native: None,
+            },
+            StreamPart::TextDelta {
+                text: "searching".into(),
+            },
+            StreamPart::ToolCallDelta {
+                id: "c1".into(),
+                name: Some("search".into()),
+                arguments: "{}".into(),
+                provider_metadata: Default::default(),
+            },
+            StreamPart::Finish {
+                reason: FinishReason::ToolCalls,
+            },
+        ];
+        let second = vec![
+            StreamPart::TextDelta {
+                text: "done".into(),
+            },
+            StreamPart::Finish {
+                reason: FinishReason::Stop,
+            },
+        ];
+        let upstream = Arc::new(RecordingStream {
+            scripts: Mutex::new(VecDeque::from([first, second])),
+            prompts: Mutex::new(Vec::new()),
+        });
+        let stream = loop_()
+            .run_stream(&base_prompt(), &tool_ctx(), upstream.clone())
+            .await?;
+        collect(stream).await;
+
+        let prompts = upstream.prompts.lock().unwrap();
+        assert_eq!(prompts.len(), 2);
+        let assistant = prompts[1]
+            .messages
+            .iter()
+            .find(|message| message.role == Role::Assistant)
+            .map(|message| message.content.clone())
+            .unwrap_or_default();
+        let mut signed = ProviderMetadata::new();
+        bitrouter_ai::types::set_provider_metadata(
+            &mut signed,
+            "anthropic",
+            "signature",
+            "sig-1".into(),
+        );
+        assert_eq!(
+            assistant,
+            vec![
+                Content::Reasoning {
+                    text: "need docs".into(),
+                    provider_metadata: signed,
+                    native: None,
+                },
+                Content::Text {
+                    text: "searching".into(),
+                    provider_metadata: ProviderMetadata::new(),
+                },
+                Content::ToolCall {
+                    id: "c1".into(),
+                    name: "search".into(),
+                    arguments: "{}".into(),
+                    provider_executed: false,
+                    dynamic: false,
+                    provider_metadata: ProviderMetadata::new(),
+                },
+            ]
+        );
         Ok(())
     }
 
@@ -1259,6 +1484,139 @@ mod tests {
             })
             .collect();
         assert_eq!(text, "searching answer");
+    }
+
+    /// One upstream Responses generation of `output`, streamed as the native
+    /// events and decoded as the pipeline decodes it.
+    fn responses_turn(id: &str, output: Vec<serde_json::Value>) -> anyhow::Result<Vec<StreamPart>> {
+        use crate::gateway::model::protocol::OutboundAdapter;
+        use crate::gateway::model::protocol::responses::ResponsesAdapter;
+        use serde_json::json;
+
+        let mut events = vec![json!({
+            "type": "response.created",
+            "response": {"id": id, "status": "in_progress", "output": []},
+        })];
+        for (index, item) in output.iter().enumerate() {
+            let item_id = &item["id"];
+            if item["type"] == "message" {
+                let text = &item["content"][0]["text"];
+                events.extend([
+                    json!({"type": "response.output_item.added", "output_index": index,
+                        "item": {"id": item_id, "type": "message", "role": "assistant",
+                            "status": "in_progress", "content": []}}),
+                    json!({"type": "response.content_part.added", "output_index": index,
+                        "item_id": item_id, "content_index": 0,
+                        "part": {"type": "output_text", "text": ""}}),
+                    json!({"type": "response.output_text.delta", "output_index": index,
+                        "item_id": item_id, "content_index": 0, "delta": text}),
+                    json!({"type": "response.output_text.done", "output_index": index,
+                        "item_id": item_id, "content_index": 0, "text": text}),
+                    json!({"type": "response.content_part.done", "output_index": index,
+                        "item_id": item_id, "content_index": 0, "part": item["content"][0]}),
+                ]);
+            } else {
+                let mut opened = item.clone();
+                opened["status"] = json!("in_progress");
+                opened["arguments"] = json!("");
+                events.extend([
+                    json!({"type": "response.output_item.added", "output_index": index,
+                        "item": opened}),
+                    json!({"type": "response.function_call_arguments.delta",
+                        "output_index": index, "item_id": item_id,
+                        "delta": item["arguments"]}),
+                    json!({"type": "response.function_call_arguments.done",
+                        "output_index": index, "item_id": item_id,
+                        "arguments": item["arguments"]}),
+                ]);
+            }
+            events.push(json!({
+                "type": "response.output_item.done",
+                "output_index": index,
+                "item": item,
+            }));
+        }
+        events.push(json!({
+            "type": "response.completed",
+            "response": {"id": id, "status": "completed", "output": output,
+                "usage": {"input_tokens": 3, "output_tokens": 2, "total_tokens": 5}},
+        }));
+        let mut decoder = ResponsesAdapter.stream_decoder();
+        let mut parts = Vec::new();
+        for event in events {
+            parts.extend(decoder.decode(&SseEvent {
+                event: None,
+                data: event.to_string(),
+            })?);
+        }
+        parts.extend(decoder.finish()?);
+        Ok(parts)
+    }
+
+    /// A Responses upstream numbers each generation's output items from
+    /// zero. A Responses client of the loop still sees one dense numbering
+    /// across the turns, with parallel calls surfaced in place.
+    #[tokio::test]
+    async fn responses_output_positions_stay_dense_across_turns() -> anyhow::Result<()> {
+        use crate::gateway::model::protocol::InboundAdapter;
+        use crate::gateway::model::protocol::responses::ResponsesAdapter;
+        use anyhow::Context as _;
+        use bitrouter_ai::conversion::stream::SseFrame;
+        use serde_json::json;
+
+        let call = |item: &str, call: &str| {
+            json!({"id": item, "type": "function_call", "call_id": call, "name": "search",
+                "arguments": "{}", "status": "completed"})
+        };
+        let answer = json!({
+            "id": "msg_4",
+            "type": "message",
+            "role": "assistant",
+            "status": "completed",
+            "content": [{"type": "output_text", "text": "done", "annotations": []}],
+        });
+        let upstream = Arc::new(ScriptedStream {
+            scripts: Mutex::new(VecDeque::from([
+                responses_turn("resp_1", vec![call("fc_1", "c1"), call("fc_2", "c2")])?,
+                responses_turn("resp_2", vec![call("fc_3", "c3")])?,
+                responses_turn("resp_3", vec![answer])?,
+            ])),
+        });
+        let parts = collect(
+            loop_()
+                .run_stream(&base_prompt(), &tool_ctx(), upstream)
+                .await?,
+        )
+        .await;
+        let mut encoder = ResponsesAdapter.stream_encoder("gateway-id", "m");
+        let mut frames = Vec::new();
+        for part in &parts {
+            frames.extend(encoder.encode(part)?);
+        }
+        frames.extend(encoder.finish()?);
+        let events = frames
+            .into_iter()
+            .filter_map(|frame| match frame {
+                SseFrame::Event { data, .. } => Some(serde_json::from_str(&data)),
+                _ => None,
+            })
+            .collect::<std::result::Result<Vec<serde_json::Value>, _>>()?;
+        let added: Vec<_> = events
+            .iter()
+            .filter(|event| event["type"] == "response.output_item.added")
+            .map(|event| event["output_index"].clone())
+            .collect();
+        assert_eq!(added, [json!(0), json!(1), json!(2), json!(3)]);
+        let completed = events
+            .iter()
+            .find(|event| event["type"] == "response.completed")
+            .context("the stream did not complete")?;
+        let output = completed["response"]["output"]
+            .as_array()
+            .context("missing output")?;
+        assert_eq!(output.len(), 4);
+        assert_eq!(output[3]["content"][0]["text"], "done");
+        Ok(())
     }
 
     #[tokio::test]

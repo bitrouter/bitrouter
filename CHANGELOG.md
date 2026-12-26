@@ -19,6 +19,64 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and retained history. Tenant turns use HTTP upstream unless
   `tenancy.upstream_websocket` is `true` (default `false`). They then use
   WebSocket mode for `openai` and for models that enable it.
+- **Emulated hosted sandbox tools.** With the new `server_tools.sandbox`
+  section, the gateway runs Responses `shell` (container environment) and
+  Messages `code_execution_20260120` or later in a sandbox the operator brings
+  (Docker or a compatible CLI) instead of the vendor's container, so any
+  routed model can serve them. Clients see the hosted items and a reusable
+  container id, and a Responses `container_auto` request continues in the
+  container of its context (the last replayed `shell_call`, else the
+  response `previous_response_id` continues) when it still resolves; each
+  upstream model gets the native or function tools it was trained on;
+  containers are suspended between calls and destroyed after an
+  idle TTL. `max_containers`, `max_containers_per_user` and
+  `max_concurrent_commands` bound the containers and the commands running at
+  once; a new container beyond a limit evicts the least recently used idle
+  container once the new one exists, as many as it takes after a limit is
+  lowered, and fails only when none is idle. A container stays in use
+  until its request ends, streamed or not, so it is kept between the
+  request's rounds. Every read from the sandbox is bounded, and text editor
+  views keep `output_cap`. Commands of any length run, and a `bash` command
+  that ends its shell reports the shell's exit status. A call's commands
+  stop before the tool loop gives up on the call, so a call with more
+  commands than slots reports each one, those that never started as
+  timeouts. Patches bound the work of finding their lines and run it off
+  the async workers. The text editor and patches refuse files over a
+  million lines, and at most two of them work on file text at once across
+  the gateway.
+  Replayed history is inverted
+  to exactly what the upstream produced, without stored transcripts. When
+  the model calls the client's own tools beside sandbox tools in one turn,
+  the sandbox calls run and show as hosted items, and only the client's calls
+  return to be answered; the replayed turn reaches the upstream whole. A
+  forced `tool_choice` of the hosted tool forces each target's own tool, and
+  a round of other router tools after sandbox work keeps the sandbox's
+  30-minute budget. Every command, editor operation and patch run in a
+  container emits a `sandbox operation` span event, whose command text
+  follows telemetry content capture (off by default), and
+  `BITROUTER_SANDBOX_COMMAND_JSONL` appends one JSON line per operation with
+  its full command, through a bounded queue whose overflow is dropped and
+  counted. A streaming client's disconnect kills its running
+  commands, and a command or file write cut short on its way into the
+  sandbox runs nothing and leaves the file as it was; a non-streaming
+  request runs to completion, as every one does. A container paused or
+  stopped while its record says running is resumed when Docker or Podman
+  refuses to run a script in it and `inspect` confirms the state, and only
+  the refused script runs again.
+  Configuration with a sandbox is rejected under tenancy. See the
+  [guide](docs/hosted-sandbox-tools.md) and the [specification](specs/behavior/gateway/hosted-sandbox-tools.md).
+- **Native client tool dialect flags.** The default-false compatibility opt-ins
+  `responses.client_shell` (local-environment `shell` and `apply_patch`) and
+  `messages.client_bash_editor` (`bash_20250124` and `text_editor_20250728`)
+  declare which native client tools a selected target accepts, for
+  [hosted sandbox tools](specs/behavior/gateway/hosted-sandbox-tools.md#upstream-dialects).
+  Registry declarations require `responses.client_shell.v1` or
+  `messages.client_bash_editor.v1`. The published catalog does not set them
+  yet: earlier readers skip any interface that carries them, which would drop
+  every Anthropic offer's only interface, so first-party offers turn them on
+  after a release that reads them has shipped. Configured providers can opt in
+  now. The flags grant no tool capability and change no admission or
+  passthrough; writers omit them when false.
 - `compatibility.chat_completions.continuous_usage_stats` asks vLLM and SGLang
   targets for cumulative usage on every streamed chunk, so a cancelled execution
   can report the usage reached so far. It is off by default.
@@ -30,6 +88,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   longer enable this upstream. Native client authentication is unchanged.
   The bundled auto policy and template keep the strong tier as default and
   use OpenRouter for the optional balanced and economy tiers.
+- **Release archives ship a `NOTICE`.** It carries the attribution of
+  OpenAI Codex (Apache-2.0), from which the hosted sandbox's `apply_patch`
+  code derives. The cargo-dist archives and the manual gateway archives both
+  include it beside `LICENSE`.
+- **Gateway stores gain the sandbox container registry.** The new
+  `sandbox_containers` table records each hosted sandbox container's owner,
+  protocol, driver handle, lifecycle state, expiry and accumulated seconds per
+  state for the [hosted sandbox tools](specs/behavior/gateway/hosted-sandbox-tools.md#container-registry).
+  The SQLite and PostgreSQL store formats move to
+  `m20261224_000019_gateway_sqlite_sandbox` and
+  `m20261224_000020_gateway_postgres_sandbox`, after the managed Files
+  formats; the previous formats upgrade in place, and an older binary cannot
+  open an upgraded store.
 
 ### Fixed
 
@@ -41,6 +112,36 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Wait for the daemon to publish its control endpoint before reporting a
   successful start. A second invocation can now reuse the running gateway
   even when the configuration file is removed immediately after startup.
+- **Streaming router tool loops number Responses output once.** A streaming
+  Responses client of a router tool loop (such as hosted sandbox tools) whose
+  Responses upstream assigns item ids got `response.failed`
+  (`upstream_invalid_response`) on the loop's second turn, because each upstream
+  turn numbers its output from zero. The loop now forwards native output
+  positions only for the first turn up to its first call, so later turns and
+  parallel calls are numbered densely by the client encoder.
+- **Router tool loops stop forcing a tool after the first round.** A forced
+  `tool_choice` (`required`, Messages `any`, or a named router tool such as
+  an MCP tool) was resent on every turn of the server tool loop, so a
+  compliant model could only call tools until the iteration cap truncated the
+  response. After a round of router calls, later turns now get `auto`; a
+  choice naming one of the client's tools is kept.
+- **Router tool loop turns cut short return no router calls.** A
+  non-streaming response whose turn ended without permission to run tools
+  (`length`, a content filter) returned that turn whole, with raw router
+  calls the client never declared, such as an MCP tool call, while a stream
+  dropped them unless the turn also called a client tool. Both now return
+  the turn's text and the client's own calls without the router's calls.
+- **Truncated router tool loop responses hold no unanswered calls.** A
+  non-streaming response cut off at the iteration cap returned the turn's
+  raw router calls without results, which a client replaying it sent
+  upstream unanswered; at the consecutive-error cap a natively rendered round
+  appeared twice. Such responses now end as the stream does: the last turn's
+  text once, without calls that did not run.
+- **Executions receipts classify native client calls as `tool_calls`.** A
+  completed Responses output ending in a client `shell_call`, `apply_patch_call`
+  or `computer_call` was receipted with `finish_reason: stop`, unlike the
+  codec's own finish; it now records `tool_calls`. `bitrouter-ai` gains
+  `conversion::protocol::responses::has_client_call`.
 
 ## [1.0.0-beta.6](https://github.com/bitrouter/bitrouter/compare/v1.0.0-beta.4...v1.0.0-beta.6)
 

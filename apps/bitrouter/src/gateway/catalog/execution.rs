@@ -166,10 +166,14 @@ fn compatibility_supported(interface: &Value) -> bool {
                     | "supports_prefix_completion"
                     | "google_extensions",
                 )
-                | (Some("messages"), "unsigned_thinking" | "deferred_tool_loading")
+                | (
+                    Some("messages"),
+                    "unsigned_thinking" | "deferred_tool_loading" | "client_bash_editor",
+                )
                 | (
                     Some("responses"),
-                    "stateless" | "client_tool_search" | "hosted_video" | "client_video",
+                    "stateless" | "client_tool_search" | "hosted_video" | "client_video"
+                    | "client_shell",
                 ) => value.is_boolean(),
                 _ => false,
             }
@@ -469,6 +473,10 @@ mod tests {
             ),
             ("responses", json!({"client_video":true})),
             ("responses", json!({"client_video":false})),
+            ("responses", json!({"client_shell":true})),
+            ("responses", json!({"client_shell":false})),
+            ("messages", json!({"client_bash_editor":true})),
+            ("messages", json!({"client_bash_editor":false})),
         ] {
             let mut interface =
                 json!({"protocol":protocol,"operation":"generation","compatibility":compatibility});
@@ -490,6 +498,14 @@ mod tests {
             json!({"protocol":"responses","compatibility":{"client_video":"true"}}),
             json!({"protocol":"messages","compatibility":{"client_video":true}}),
             json!({"protocol":"chat_completions","compatibility":{"client_video":true}}),
+            json!({"protocol":"responses","compatibility":{"client_shell":null}}),
+            json!({"protocol":"responses","compatibility":{"client_shell":"true"}}),
+            json!({"protocol":"messages","compatibility":{"client_shell":true}}),
+            json!({"protocol":"chat_completions","compatibility":{"client_shell":true}}),
+            json!({"protocol":"messages","compatibility":{"client_bash_editor":null}}),
+            json!({"protocol":"messages","compatibility":{"client_bash_editor":"true"}}),
+            json!({"protocol":"responses","compatibility":{"client_bash_editor":true}}),
+            json!({"protocol":"chat_completions","compatibility":{"client_bash_editor":true}}),
         ] {
             assert!(!compatibility_supported(&interface));
         }
@@ -530,6 +546,16 @@ mod tests {
                 "responses",
                 json!({"client_video":true}),
                 vec!["responses.client_video.v1"],
+            ),
+            (
+                "responses",
+                json!({"client_shell":true}),
+                vec!["responses.client_shell.v1"],
+            ),
+            (
+                "messages",
+                json!({"client_bash_editor":true}),
+                vec!["messages.client_bash_editor.v1"],
             ),
         ] {
             let mut raw = super::super::tests::document("native");

@@ -157,7 +157,8 @@ async fn origins_survive_a_restart_and_the_format_upgrade() -> Result<()> {
     crate::db::run_migrations(&db).await?;
     // A store written by the Executions format has no provenance table.
     db.execute_unprepared(&format!(
-        "DROP TABLE managed_file_execution_inputs; DROP TABLE managed_file_chunks; DROP TABLE managed_file_operations; DROP TABLE managed_file_usage; DROP TABLE managed_files; DROP TABLE tenancy_execution_outputs; DROP TABLE {TABLE}"
+        "DROP TABLE managed_file_execution_inputs; DROP TABLE managed_file_chunks; DROP TABLE managed_file_operations; DROP TABLE managed_file_usage; DROP TABLE managed_files; DROP TABLE tenancy_execution_outputs; DROP TABLE {TABLE}; DROP TABLE {}",
+        crate::db::migration::sandbox_containers::TABLE
     ))
     .await?;
     db.execute(Statement::from_sql_and_values(

@@ -593,6 +593,7 @@ confer native consent or workspace authority. Keep those boundaries with
 - [Compiled extensions and request checks](extensions.md)
 - [Observation and export](observability.md)
 - [Remote administration](remote-administration.md)
+- [Hosted sandbox tools](hosted-sandbox-tools.md)
 
 Project ID: `gateway`
 

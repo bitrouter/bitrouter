@@ -11,6 +11,76 @@ async fn postgres_current_baseline_catalog_and_refusal() -> Result<()> {
     campaign(DatabaseBackend::Postgres).await
 }
 
+#[cfg(feature = "db-postgres")]
+#[tokio::test]
+#[ignore = "requires dedicated PostgreSQL CREATEDB; no fallback"]
+async fn postgres_pre_sandbox_store_upgrades_but_never_adopts_a_registry() -> Result<()> {
+    pre_sandbox_upgrade(DatabaseBackend::Postgres).await
+}
+
+async fn relabel(db: &DatabaseConnection, marker: &str) -> Result<()> {
+    let update = sea_orm::sea_query::Query::update()
+        .table(sea_orm::sea_query::Alias::new("seaql_migrations"))
+        .value(sea_orm::sea_query::Alias::new("version"), marker)
+        .to_owned();
+    db.execute(db.get_database_backend().build(&update)).await?;
+    Ok(())
+}
+
+async fn pre_sandbox_upgrade(backend: DatabaseBackend) -> Result<()> {
+    let old = store_format::pre_sandbox_marker(backend).context("pre-sandbox marker")?;
+    let fixture = OwnedServer::new(backend, "BITROUTER_TEST_MIGRATION_DATABASE_URL").await?;
+    let checked = async {
+        let db = &fixture.database;
+        let retained = || async {
+            db.query_one(Statement::from_string(
+                backend,
+                "SELECT id FROM users WHERE id='retained-user'",
+            ))
+            .await
+            .map(|row| row.is_some())
+        };
+        super::super::Migrator::up(db, None).await?;
+        db.execute_unprepared(
+            "INSERT INTO users(id,created_at) VALUES ('retained-user','2026-12-16T00:00:00Z')",
+        )
+        .await?;
+        db.execute_unprepared("DROP TABLE sandbox_containers")
+            .await?;
+        relabel(db, old).await?;
+        ensure!(store_format::inspect(db).await? == State::PreSandbox);
+        crate::db::current_schema::validate_pre_sandbox(db).await?;
+        ensure!(crate::db::current_schema::validate(db).await.is_err());
+        crate::db::connect(&fixture.url).await?.close().await?;
+        super::super::Migrator::up(db, None).await?;
+        ensure!(store_format::inspect(db).await? == State::Current);
+        crate::db::current_schema::validate(db).await?;
+        ensure!(super::super::sandbox_containers::available(db).await?);
+        let ledger = super::super::Migrator::get_migration_models(db).await?;
+        ensure!(ledger.len() == 1 && ledger[0].version == store_format::marker(backend));
+        super::super::Migrator::up(db, None).await?;
+        ensure!(super::super::Migrator::get_migration_models(db).await? == ledger);
+        ensure!(retained().await?);
+
+        // The current registry reappears under the previous marker.
+        relabel(db, old).await?;
+        // PostgreSQL creates the table in the marker transaction, so the
+        // previous marker never legitimately holds it.
+        ensure!(
+            crate::db::current_schema::validate_pre_sandbox(db)
+                .await
+                .is_err()
+        );
+        ensure!(super::super::Migrator::up(db, None).await.is_err());
+        ensure!(crate::db::connect(&fixture.url).await.is_err());
+        ensure!(store_format::inspect(db).await? == State::PreSandbox);
+        ensure!(retained().await?);
+        Ok(())
+    }
+    .await;
+    fixture.finish(checked).await
+}
+
 async fn campaign(backend: DatabaseBackend) -> Result<()> {
     let fixture = OwnedServer::new(backend, "BITROUTER_TEST_MIGRATION_DATABASE_URL").await?;
     let checked = async {

@@ -1,30 +1,35 @@
-//! The prompt each fallback candidate of a loop turn receives.
+//! The results of router calls in the prompt one fallback candidate of a
+//! loop turn receives.
 //!
 //! The loop sends a failed router tool call upstream as an error result. Only
 //! Messages can send the error status of a tool result: Chat Completions and
 //! Responses send the value alone, and GenerateContent cannot send an error
-//! result at all, so admission excludes those targets. Each candidate gets
-//! its own copy of the turn's prompt instead.
+//! result at all, so admission excludes those targets. Each candidate's copy
+//! of the turn's prompt carries those results in the form its target can
+//! send (see [`ServerToolLoop::prompt_for_candidate`]).
+//!
+//! [`ServerToolLoop::prompt_for_candidate`]:
+//! super::loop_controller::ServerToolLoop::prompt_for_candidate
 
-use std::borrow::Cow;
-use std::collections::{BTreeSet, HashSet};
+use std::collections::HashSet;
 
 use bitrouter_ai::types::{ApiProtocol, Content, Prompt, ToolResultOutput};
 
-/// The prompt a candidate speaking `protocol` receives for a loop turn whose
-/// router tools are named in `router_tools`. A target other than Messages
-/// gets the results of router tool calls without their error status, as the
-/// same value, so a failed call does not exclude it. Results of client tools
-/// keep their status.
-pub(crate) fn prompt_for_target<'a>(
-    prompt: &'a Prompt,
-    router_tools: &BTreeSet<String>,
+/// Carry the results of router calls in `prompt` in the form a target
+/// speaking `protocol` can send. A target other than Messages gets them
+/// without their error status, as the same value, so a failed call does not
+/// exclude it. A router call is a call made by the upstream, not executed by
+/// a provider, to a tool `router` names. Results of client tools keep their
+/// status.
+pub(crate) fn carry_router_results(
+    prompt: &mut Prompt,
+    router: impl Fn(&str) -> bool,
     protocol: &ApiProtocol,
-) -> Cow<'a, Prompt> {
+) {
     if *protocol == ApiProtocol::Messages {
-        return Cow::Borrowed(prompt);
+        return;
     }
-    let router_calls: HashSet<&str> = prompt
+    let router_calls: HashSet<String> = prompt
         .messages
         .iter()
         .flat_map(|message| &message.content)
@@ -34,38 +39,26 @@ pub(crate) fn prompt_for_target<'a>(
                 name,
                 provider_executed: false,
                 ..
-            } if router_tools.contains(name) => Some(id.as_str()),
+            } if router(name) => Some(id.clone()),
             _ => None,
         })
         .collect();
-    let failed_router_call = |content: &Content| {
-        matches!(
-            content,
-            Content::ToolResult { call_id, output, .. }
-                if output.is_error() && router_calls.contains(call_id.as_str())
-        )
-    };
-    if !prompt
-        .messages
-        .iter()
-        .flat_map(|message| &message.content)
-        .any(failed_router_call)
-    {
-        return Cow::Borrowed(prompt);
+    if router_calls.is_empty() {
+        return;
     }
-    let mut adapted = prompt.clone();
-    for content in adapted
+    for content in prompt
         .messages
         .iter_mut()
         .flat_map(|message| &mut message.content)
     {
-        if failed_router_call(content)
-            && let Content::ToolResult { output, .. } = content
+        if let Content::ToolResult {
+            call_id, output, ..
+        } = content
+            && router_calls.contains(call_id.as_str())
         {
             clear_error_status(output);
         }
     }
-    Cow::Owned(adapted)
 }
 
 /// Replace an error result with a result of the same value.
@@ -165,8 +158,8 @@ mod tests {
         }
     }
 
-    fn router_tools() -> BTreeSet<String> {
-        BTreeSet::from(["search".to_string(), "fetch".to_string()])
+    fn router(name: &str) -> bool {
+        matches!(name, "search" | "fetch")
     }
 
     fn results(prompt: &Prompt) -> Vec<&ToolResultOutput> {
@@ -183,15 +176,15 @@ mod tests {
 
     #[test]
     fn other_targets_get_router_results_without_error_status() {
-        let prompt = history();
         for protocol in [
             ApiProtocol::ChatCompletions,
             ApiProtocol::Responses,
             ApiProtocol::Custom("generate_content".into()),
         ] {
-            let adapted = prompt_for_target(&prompt, &router_tools(), &protocol);
+            let mut prompt = history();
+            carry_router_results(&mut prompt, router, &protocol);
             assert_eq!(
-                results(&adapted),
+                results(&prompt),
                 [
                     &error_text("client failure"),
                     &ToolResultOutput::Text {
@@ -210,18 +203,13 @@ mod tests {
     }
 
     #[test]
-    fn messages_and_prompts_without_router_failures_are_not_copied() {
-        let prompt = history();
-        assert!(matches!(
-            prompt_for_target(&prompt, &router_tools(), &ApiProtocol::Messages),
-            Cow::Borrowed(_)
-        ));
+    fn messages_and_client_tools_keep_the_error_status() {
+        let mut prompt = history();
+        carry_router_results(&mut prompt, router, &ApiProtocol::Messages);
+        assert_eq!(prompt, history());
         // When no call in the history is to a router tool, every failure
         // keeps its status.
-        let client_only = BTreeSet::from(["unused".to_string()]);
-        assert!(matches!(
-            prompt_for_target(&prompt, &client_only, &ApiProtocol::ChatCompletions),
-            Cow::Borrowed(_)
-        ));
+        carry_router_results(&mut prompt, |_| false, &ApiProtocol::ChatCompletions);
+        assert_eq!(prompt, history());
     }
 }

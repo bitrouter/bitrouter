@@ -110,6 +110,13 @@ fn index(table: &Table, value: &Index) -> String {
     )
 }
 
+/// Render one table and its indexes for a later upgrade.
+pub(super) fn table_statements(backend: DatabaseBackend, value: &Table) -> Result<Vec<String>> {
+    let mut result = vec![table(backend, value)?];
+    result.extend(value.indexes.iter().map(|item| index(value, item)));
+    Ok(result)
+}
+
 pub(super) fn statements(backend: DatabaseBackend, mut tables: Vec<Table>) -> Result<Vec<String>> {
     let mut installed = BTreeSet::new();
     let mut result = Vec::new();

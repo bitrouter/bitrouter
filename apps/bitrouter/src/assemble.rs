@@ -58,6 +58,16 @@ use crate::gateway::pipeline::server_tools::mcp_toolset::McpRouterToolset;
 #[cfg(feature = "server-tools")]
 use crate::gateway::pipeline::server_tools::nested::{NestedRunner, PipelineNestedRunner};
 #[cfg(feature = "server-tools")]
+use crate::gateway::pipeline::server_tools::sandbox::audit::{
+    Audit, COMMAND_JSONL_ENV, CommandRecorder,
+};
+#[cfg(feature = "server-tools")]
+use crate::gateway::pipeline::server_tools::sandbox::registry::SandboxRuntime;
+#[cfg(feature = "server-tools")]
+use crate::gateway::pipeline::server_tools::sandbox::selection::SandboxSelectionHook;
+#[cfg(feature = "server-tools")]
+use crate::gateway::pipeline::server_tools::sandbox::toolset::SandboxToolset;
+#[cfg(feature = "server-tools")]
 use crate::gateway::pipeline::server_tools::sub_agent::SubAgentToolset;
 #[cfg(feature = "server-tools")]
 use crate::gateway::pipeline::server_tools::toolset::{RouterToolset, ToolsetRegistry};
@@ -134,6 +144,10 @@ pub struct Assembled {
     /// Durable publisher shared by request settlement and startup/shutdown drains.
     #[cfg(feature = "eval-publication")]
     pub(crate) trajectory_outbox_publisher: Option<TrajectoryOutboxPublisher>,
+    /// Hosted sandbox containers and their reaper, when `server_tools.sandbox`
+    /// is configured. The reaper stops in the shared shutdown path.
+    #[cfg(feature = "server-tools")]
+    pub(crate) sandbox: Option<Arc<SandboxRuntime>>,
     /// Concrete handle on the routing table. The pipeline above also
     /// holds the same `Arc` (via `&dyn RoutingTable`), but reload code
     /// needs the concrete type to call
@@ -570,19 +584,21 @@ async fn assemble_app(
             .clone()
             .context("local credential manager is unavailable")?,
     )?;
-    let (continuation_registry, continuation_runtime) = if tenancy_enabled {
-        (None, None)
+    // The per-home operator key behind continuation and sandbox container
+    // owners. Tenancy uses its own authority instead.
+    let operator_keys = if tenancy_enabled {
+        None
     } else {
-        let continuation_keys = {
-            let runtime_home = match config_path.and_then(std::path::Path::parent) {
-                Some(home) => home.to_path_buf(),
-                None => std::env::current_dir().context("resolve continuation key home")?,
-            };
-            ContinuationKeySource::lazy(runtime_home)
+        let runtime_home = match config_path.and_then(std::path::Path::parent) {
+            Some(home) => home.to_path_buf(),
+            None => std::env::current_dir().context("resolve continuation key home")?,
         };
+        Some(ContinuationKeySource::lazy(runtime_home))
+    };
+    let (continuation_registry, continuation_runtime) = if let Some(keys) = &operator_keys {
         let continuation_registry = ContinuationRegistry::new(
             db.clone(),
-            continuation_keys,
+            keys.clone(),
             config.continuation.retention_days,
             config.continuation.prune_batch_size,
         )?;
@@ -600,6 +616,8 @@ async fn assemble_app(
             auth_appliers.clone(),
         );
         (Some(continuation_registry), Some(continuation_runtime))
+    } else {
+        (None, None)
     };
     // A SQLite database file holds SHA-256 hashes of every virtual key,
     // plus the metering audit trail. On Unix, tighten the file
@@ -892,14 +910,59 @@ async fn assemble_app(
         None
     };
 
-    // Server-side tool loop — wired when `server_tools.mcp_servers` names a
-    // configured MCP server and/or a nested server tool (advisor / sub-agent /
-    // fusion) is enabled. Reuses the MCP executor/routing built above; here
-    // BitRouter is an MCP *client* that executes the model's tool calls inside
-    // the LLM loop (distinct from the `/mcp` gateway above).
+    // Hosted sandbox containers. Configuration rejects a sandbox under
+    // tenancy, so the operator key is present whenever one is configured.
+    // The span events of their audit trail follow the exporter's content
+    // capture, so the runtime starts once the exporter exists.
     #[cfg(feature = "server-tools")]
-    let server_tool_loop =
-        build_server_tool_loop(config, &mcp_routing, &mcp_executor, nested_runner);
+    let sandbox = match (&config.server_tools.sandbox, &operator_keys) {
+        (Some(settings), Some(keys)) => {
+            #[cfg(any(feature = "otel-http", feature = "otel-grpc"))]
+            let content_limit = otel_for_assembled
+                .as_ref()
+                .and_then(|exporter| exporter.content_capture_limit());
+            #[cfg(not(any(feature = "otel-http", feature = "otel-grpc")))]
+            let content_limit = None;
+            let recorder = CommandRecorder::from_env().with_context(|| {
+                format!("{COMMAND_JSONL_ENV} names a file the gateway cannot append to")
+            })?;
+            if recorder.is_some() {
+                tracing::info!(
+                    env = COMMAND_JSONL_ENV,
+                    "sandbox command JSONL recording enabled"
+                );
+            }
+            Some(Arc::new(SandboxRuntime::start(
+                db.clone(),
+                keys.clone(),
+                settings,
+                Audit::new(content_limit, recorder),
+            )))
+        }
+        _ => None,
+    };
+
+    // Server-side tool loop — wired when `server_tools.mcp_servers` names a
+    // configured MCP server, a nested server tool (advisor / sub-agent /
+    // fusion) is enabled or a sandbox is configured. Reuses the MCP
+    // executor/routing built above; here BitRouter is an MCP *client* that
+    // executes the model's tool calls inside the LLM loop (distinct from the
+    // `/mcp` gateway above).
+    #[cfg(feature = "server-tools")]
+    let server_tool_loop = build_server_tool_loop(
+        config,
+        &mcp_routing,
+        &mcp_executor,
+        nested_runner,
+        sandbox.as_ref(),
+    );
+    // With a sandbox, the gateway selects the executor of hosted sandbox
+    // tools before routing.
+    #[cfg(feature = "server-tools")]
+    let sandbox_selection = sandbox
+        .as_ref()
+        .zip(config.server_tools.sandbox.as_ref())
+        .map(|(runtime, settings)| SandboxSelectionHook::new(settings, runtime.registry().clone()));
 
     let policy_decision_recorder =
         crate::gateway::routing::decision_log::PolicyDecisionJsonlRecorder::from_env()
@@ -1128,6 +1191,13 @@ async fn assemble_app(
             if let Some(runtime) = continuation_for_pre_request {
                 lm.pre_resolution_hook(runtime);
             }
+            // Hosted sandbox refusals answer only authenticated callers. A
+            // `container_auto` request reuses the container of the response it
+            // continues, which the continuation runtime resolves first.
+            #[cfg(feature = "server-tools")]
+            if let Some(hook) = sandbox_selection {
+                lm.pre_resolution_hook(hook);
+            }
             // Candidate recipe selection may replace defaults and the policy,
             // but cannot replace the ingress router's frozen checker bindings.
             {
@@ -1323,6 +1393,8 @@ async fn assemble_app(
         response_observer: response_observer_for_tests,
         #[cfg(feature = "eval-publication")]
         trajectory_outbox_publisher,
+        #[cfg(feature = "server-tools")]
+        sandbox,
         routing_table: routing_table_for_reload,
         upstream_executor: executor_for_reload,
         observe: observe_provider,
@@ -1372,19 +1444,23 @@ pub(crate) async fn merge_registry_into(config: &mut Config) {
 }
 
 /// Build the server-side tool loop from `config.server_tools`. Returns `None`
-/// when neither MCP server tools nor any nested server tool is configured.
+/// when neither MCP server tools, a nested server tool nor a sandbox is
+/// configured.
 ///
 /// Each named MCP server is attached as an [`McpRouterToolset`] using a `Direct`
 /// selector and the server's `tool_prefix` (default `"{name}__"`), so router
 /// tool names cannot collide with the caller's own tools. When `nested_runner`
 /// is provided, the enabled advisor / sub-agent / fusion toolsets are added over
 /// it (each advertised only when the request declares it).
+/// With a `sandbox`, the sandbox toolset serves emulated hosted sandbox tools
+/// (advertised only when the request's hosted tool is emulated).
 #[cfg(feature = "server-tools")]
 fn build_server_tool_loop(
     config: &Config,
     mcp_routing: &Option<Arc<dyn crate::gateway::mcp::RoutingTable>>,
     mcp_executor: &Option<Arc<dyn crate::gateway::mcp::Executor>>,
     nested_runner: Option<Arc<dyn NestedRunner>>,
+    sandbox: Option<&Arc<SandboxRuntime>>,
 ) -> Option<Arc<ServerToolLoop>> {
     let settings = &config.server_tools;
     let mut sets: Vec<Arc<dyn RouterToolset>> = Vec::new();
@@ -1463,6 +1539,14 @@ fn build_server_tool_loop(
                 .unwrap_or(DEFAULT_MAX_CONTENT_TOKENS);
             sets.push(Arc::new(WebFetchToolset::new(backends, max_content_tokens)));
         }
+    }
+
+    if let (Some(runtime), Some(sandbox_settings)) = (sandbox, &settings.sandbox) {
+        sets.push(Arc::new(SandboxToolset::new(
+            runtime.registry().clone(),
+            sandbox_settings,
+            runtime.audit().clone(),
+        )));
     }
 
     if sets.is_empty() {
@@ -2815,7 +2899,7 @@ mod server_tools_tests {
     #[test]
     fn no_loop_when_server_tools_unset() {
         let config = Config::default();
-        assert!(build_server_tool_loop(&config, &None, &None, None).is_none());
+        assert!(build_server_tool_loop(&config, &None, &None, None, None).is_none());
     }
 
     #[test]
@@ -2824,7 +2908,7 @@ mod server_tools_tests {
         config.server_tools.mcp_servers = vec!["docs".to_string()];
         // server_tools names a server but no MCP executor/routing was built,
         // and Fusion is not enabled.
-        assert!(build_server_tool_loop(&config, &None, &None, None).is_none());
+        assert!(build_server_tool_loop(&config, &None, &None, None, None).is_none());
     }
 
     #[test]
@@ -2833,12 +2917,34 @@ mod server_tools_tests {
         let mut fusion_cfg = Config::default();
         fusion_cfg.server_tools.fusion = Some(Default::default());
         let runner: Arc<dyn NestedRunner> = Arc::new(NoopRunner);
-        assert!(build_server_tool_loop(&fusion_cfg, &None, &None, Some(runner)).is_some());
+        assert!(build_server_tool_loop(&fusion_cfg, &None, &None, Some(runner), None).is_some());
 
         let mut advisor_cfg = Config::default();
         advisor_cfg.server_tools.advisor = true;
         let runner2: Arc<dyn NestedRunner> = Arc::new(NoopRunner);
-        assert!(build_server_tool_loop(&advisor_cfg, &None, &None, Some(runner2)).is_some());
+        assert!(build_server_tool_loop(&advisor_cfg, &None, &None, Some(runner2), None).is_some());
+    }
+
+    #[tokio::test]
+    async fn loop_built_for_a_sandbox_alone() -> anyhow::Result<()> {
+        use crate::config::server_tools::sandbox::SandboxSettings;
+        use crate::continuation::{ContinuationKey, ContinuationKeySource};
+        use crate::gateway::pipeline::server_tools::sandbox::audit::Audit;
+        use crate::gateway::pipeline::server_tools::sandbox::registry::SandboxRuntime;
+
+        let settings: SandboxSettings =
+            serde_saphyr::from_str("driver: {kind: docker, image: unused}\nnetwork: none\n")?;
+        let db = crate::db::connect("sqlite::memory:").await?;
+        crate::db::run_migrations(&db).await?;
+        let keys = ContinuationKeySource::fixed(ContinuationKey::from_bytes(rand::random())?);
+        let runtime = Arc::new(SandboxRuntime::start(db, keys, &settings, Audit::default()));
+        let mut config = Config::default();
+        config.server_tools.sandbox = Some(settings);
+        // Without the runtime (no sandbox) nothing serves the sandbox tools.
+        assert!(build_server_tool_loop(&config, &None, &None, None, None).is_none());
+        assert!(build_server_tool_loop(&config, &None, &None, None, Some(&runtime)).is_some());
+        runtime.stop().await;
+        Ok(())
     }
 
     #[test]
@@ -2864,7 +2970,7 @@ mod server_tools_tests {
         // A runner with no enabled nested tool (and no MCP) yields no loop.
         let config = Config::default();
         let runner: Arc<dyn NestedRunner> = Arc::new(NoopRunner);
-        assert!(build_server_tool_loop(&config, &None, &None, Some(runner)).is_none());
+        assert!(build_server_tool_loop(&config, &None, &None, Some(runner), None).is_none());
     }
 
     #[test]
@@ -2881,7 +2987,7 @@ mod server_tools_tests {
             max_results: None,
         });
         let runner: Arc<dyn NestedRunner> = Arc::new(NoopRunner);
-        assert!(build_server_tool_loop(&cfg, &None, &None, Some(runner)).is_some());
+        assert!(build_server_tool_loop(&cfg, &None, &None, Some(runner), None).is_some());
     }
 
     #[test]
@@ -2896,7 +3002,7 @@ mod server_tools_tests {
             }],
             max_results: Some(3),
         });
-        assert!(build_server_tool_loop(&cfg, &None, &None, None).is_some());
+        assert!(build_server_tool_loop(&cfg, &None, &None, None, None).is_some());
     }
 
     #[test]
@@ -2914,7 +3020,7 @@ mod server_tools_tests {
             }],
             max_content_tokens: None,
         });
-        assert!(build_server_tool_loop(&cfg, &None, &None, None).is_some());
+        assert!(build_server_tool_loop(&cfg, &None, &None, None, None).is_some());
     }
 
     #[test]

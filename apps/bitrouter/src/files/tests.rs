@@ -430,6 +430,7 @@ async fn previous_store_upgrades_atomically_without_losing_existing_users() -> R
         "managed_file_operations",
         "managed_file_usage",
         "managed_files",
+        crate::db::migration::sandbox_containers::TABLE,
     ] {
         db.execute_unprepared(&format!("DROP TABLE {table}"))
             .await?;

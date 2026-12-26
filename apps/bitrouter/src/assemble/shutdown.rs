@@ -30,6 +30,8 @@ impl Assembled {
             observe: self.observe.clone(),
             #[cfg(feature = "eval-publication")]
             outbox: self.trajectory_outbox_publisher.clone(),
+            #[cfg(feature = "server-tools")]
+            sandbox: self.sandbox.clone(),
             #[cfg(any(feature = "otel-http", feature = "otel-grpc"))]
             exporter: self.otel_exporter.clone(),
         }
@@ -42,12 +44,20 @@ pub(crate) struct Shutdown {
     observe: Arc<dyn ObserveStatusProvider>,
     #[cfg(feature = "eval-publication")]
     outbox: Option<crate::eval::publisher::TrajectoryOutboxPublisher>,
+    #[cfg(feature = "server-tools")]
+    sandbox: Option<Arc<crate::gateway::pipeline::server_tools::sandbox::registry::SandboxRuntime>>,
     #[cfg(any(feature = "otel-http", feature = "otel-grpc"))]
     exporter: Option<Arc<crate::telemetry::exporter::OtelExporter>>,
 }
 
 impl Shutdown {
     pub(crate) async fn finish(self) -> Result<()> {
+        // Requests have finished; containers stay suspended for the next
+        // process, which recovers them.
+        #[cfg(feature = "server-tools")]
+        if let Some(sandbox) = &self.sandbox {
+            sandbox.stop().await;
+        }
         let receipt_observer = self
             .tenancy
             .as_ref()

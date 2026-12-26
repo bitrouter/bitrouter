@@ -155,6 +155,7 @@ impl Fixture {
         crate::db::migration::reasoning_provenance::install(&tx).await?;
         crate::db::migration::execution_outputs::install(&tx).await?;
         crate::db::migration::managed_files::install(&tx).await?;
+        crate::db::migration::sandbox_containers::install(&tx).await?;
         Ok(tx)
     }
 
@@ -169,6 +170,7 @@ impl Fixture {
             crate::db::migration::named_executions::TABLE,
             crate::db::migration::reasoning_provenance::TABLE,
             crate::db::migration::execution_outputs::TABLE,
+            crate::db::migration::sandbox_containers::TABLE,
         ] {
             tx.execute_unprepared(&format!("DROP TABLE {table}"))
                 .await?;
@@ -181,6 +183,7 @@ impl Fixture {
         );
         ensure!(!crate::db::migration::named_executions::available(&self.db).await?);
         ensure!(!crate::db::migration::reasoning_provenance::available(&self.db).await?);
+        ensure!(!crate::db::migration::sandbox_containers::available(&self.db).await?);
         ensure!(store_format::inspect(&self.db).await? == store_format::State::Legacy);
         if self.db.get_database_backend() == DatabaseBackend::Postgres {
             crate::db::current_schema::validate_legacy(&self.db).await?;

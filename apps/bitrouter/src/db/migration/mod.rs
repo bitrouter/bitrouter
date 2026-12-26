@@ -12,6 +12,7 @@ pub(crate) mod execution_outputs;
 pub(crate) mod named_executions;
 pub(crate) mod provider_technical;
 pub(crate) mod reasoning_provenance;
+pub(crate) mod sandbox_containers;
 #[cfg(all(test, feature = "db-postgres"))]
 pub(crate) mod server_fixture;
 #[cfg(test)]

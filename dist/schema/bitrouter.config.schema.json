@@ -1292,6 +1292,10 @@
     "MessagesCompatibility": {
       "description": "Explicit selected-target Messages capabilities; never replay proof.",
       "properties": {
+        "client_bash_editor": {
+          "description": "Accept client tools `bash_20250124` and `text_editor_20250728`; does\nnot grant tool capability.",
+          "type": "boolean"
+        },
         "deferred_tool_loading": {
           "default": false,
           "description": "Honor deferred declarations and chronological loading records.",
@@ -2184,6 +2188,10 @@
     "ResponsesCompatibility": {
       "description": "Explicit selected-target Responses capabilities.",
       "properties": {
+        "client_shell": {
+          "description": "Accept native `shell` with a local environment and `apply_patch`, and\nemit their client calls; does not grant tool capability.",
+          "type": "boolean"
+        },
         "client_tool_search": {
           "default": false,
           "description": "Honor client-executed tool_search calls and loaded definitions.",
@@ -2438,6 +2446,138 @@
       },
       "type": "object"
     },
+    "SandboxDriverSettings": {
+      "description": "The sandbox provider.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "Containers driven by a Docker-compatible command-line client.",
+          "properties": {
+            "cli": {
+              "default": "docker",
+              "description": "The client to run, for example `podman`.",
+              "type": "string"
+            },
+            "image": {
+              "description": "Image the containers start from. It needs `/bin/sh`, `setsid`,\n`head`, `tail`, `wc`, `cat`, `mkdir` and `dirname`.",
+              "type": "string"
+            },
+            "kind": {
+              "const": "docker",
+              "type": "string"
+            },
+            "run_args": {
+              "default": [],
+              "description": "The owner's `docker run` options, such as the user, resources,\nnetwork and isolation, passed through unchanged. `--entrypoint`,\n`--rm` and `--name` are reserved for the driver.",
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "kind",
+            "image"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "SandboxNetwork": {
+      "description": "The egress a sandbox has.",
+      "oneOf": [
+        {
+          "const": "none",
+          "description": "No network access.",
+          "type": "string"
+        },
+        {
+          "const": "open",
+          "description": "Network access as the owner configured it.",
+          "type": "string"
+        }
+      ]
+    },
+    "SandboxSettings": {
+      "additionalProperties": false,
+      "description": "The `server_tools.sandbox` section. Its presence makes the gateway execute\nhosted sandbox tools itself instead of delegating them to the vendor.",
+      "properties": {
+        "allow_network_mismatch": {
+          "default": false,
+          "description": "Serve requests that expect no network on an `open` sandbox anyway.",
+          "type": "boolean"
+        },
+        "command_timeout_max_secs": {
+          "default": 600,
+          "description": "Longest timeout in seconds a model may set; at least\n`command_timeout_secs`.",
+          "format": "uint64",
+          "minimum": 1,
+          "type": "integer"
+        },
+        "command_timeout_secs": {
+          "default": 120,
+          "description": "Seconds a command may run when the model sets no timeout.",
+          "format": "uint64",
+          "minimum": 1,
+          "type": "integer"
+        },
+        "driver": {
+          "$ref": "#/$defs/SandboxDriverSettings",
+          "description": "The sandbox provider and the owner's settings for it."
+        },
+        "max_concurrent_commands": {
+          "default": 8,
+          "description": "Commands that run at once in one container. Further commands, of one\n`shell` call or of parallel calls, wait for a slot.",
+          "format": "uint32",
+          "minimum": 1,
+          "type": "integer"
+        },
+        "max_containers": {
+          "default": 32,
+          "description": "Containers that may exist at once, in any state until destroyed. A\ncall that needs a new container beyond the limit destroys the least\nrecently used idle container, whoever owns it, once the new one\nexists; a container is in use while a call uses it and until the\nrequest that uses it ends. Over the limit, as after it was lowered,\nas many idle containers go as it takes to fit. When no container is\nidle, the call fails with a tool result that says so.",
+          "format": "uint32",
+          "minimum": 1,
+          "type": "integer"
+        },
+        "max_containers_per_user": {
+          "default": 8,
+          "description": "Containers one user may have at once, counted like `max_containers`.\nBeyond it, the user's own least recently used idle containers are\ndestroyed to make room, in the same way.",
+          "format": "uint32",
+          "minimum": 1,
+          "type": "integer"
+        },
+        "messages_idle_ttl_secs": {
+          "default": 3600,
+          "description": "Idle seconds before a Messages container is destroyed. Each use\nrestarts the clock.",
+          "format": "uint64",
+          "minimum": 1,
+          "type": "integer"
+        },
+        "network": {
+          "$ref": "#/$defs/SandboxNetwork",
+          "description": "The sandbox's real egress, as the owner configured it. There is no\ndefault. On `open`, requests that expect no network are refused unless\n`allow_network_mismatch` is set."
+        },
+        "output_cap": {
+          "default": 30000,
+          "description": "Characters kept of each output stream when the upstream call sets no\n`max_output_length`. Longer output keeps its first and last halves.",
+          "format": "uint32",
+          "minimum": 1,
+          "type": "integer"
+        },
+        "responses_idle_ttl_secs": {
+          "default": 1200,
+          "description": "Idle seconds before a Responses container is destroyed. Each use\nrestarts the clock.",
+          "format": "uint64",
+          "minimum": 1,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "driver",
+        "network"
+      ],
+      "type": "object"
+    },
     "SecretEnvConfig": {
       "additionalProperties": false,
       "description": "Where the value of one operator environment variable may be sent.",
@@ -2526,6 +2666,17 @@
             "type": "string"
           },
           "type": "array"
+        },
+        "sandbox": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SandboxSettings"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The operator's own sandbox for hosted sandbox tools (Responses `shell`\nwith a container environment, Messages `code_execution`). When set,\nthe gateway executes those tools in it instead of delegating them to\nthe vendor. A closed mapping: unknown keys are rejected."
         },
         "subagent": {
           "default": false,

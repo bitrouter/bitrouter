@@ -470,6 +470,13 @@ Messages upstream still lacking a limit receives the protocol fallback of
 4096 tokens. Native `bitrouter messages create` construction instead requires
 `--max-tokens`; a complete `--body` uses the gateway's request semantics.
 
+## Hosted sandbox tools
+
+Responses `shell` with a container environment and Messages
+`code_execution` pass through to targets of the same protocol unless the
+gateway has a sandbox. With one, any routed model serves them; see
+[hosted sandbox tools](hosted-sandbox-tools.md).
+
 ## Existing client and harness configuration
 
 See the [OpenAI migration reference](../skills/bitrouter/references/migrate-from-openai-compatible.md)
