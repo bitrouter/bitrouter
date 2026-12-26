@@ -25,7 +25,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Models can also be selected by their models.dev name where it differs from the
   registry's, such as `anthropic/claude-sonnet-4-5` for
   `anthropic/claude-sonnet-4.5` or `zhipuai/glm-5.2` for `z-ai/glm-5.2`.
-  160 names have such an alias. Existing names, model listings and reported
+  196 names have such an alias. Existing names, model listings and reported
   names are unchanged. Key policies treat both names as the same model in
   `allowed_models` and `denied_models`.
 

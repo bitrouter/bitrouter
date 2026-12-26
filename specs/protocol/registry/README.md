@@ -346,8 +346,9 @@ Section 10.1 defines how sync adds names and bindings.
 Each alias is `{id, source_url, verified_at}`: another name for exactly the same
 model, and evidence for it. An alias follows the canonical ID grammar. It is
 unique in the ledger and is not also a canonical ID there. Add one only after
-review; sync never adds, changes or removes an alias. A variant or a dated
-snapshot is not an alias of its base model.
+review; sync never adds, changes or removes an alias. A variant, including a free
+one, is not an alias of its base model. A dated snapshot is an alias only of a
+name that means exactly that snapshot.
 
 `data.model_aliases` publishes every ledger alias as an object from alias to
 canonical ID. It is optional; an absent object means that there are no aliases.
