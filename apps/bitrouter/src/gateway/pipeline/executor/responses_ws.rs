@@ -29,6 +29,8 @@ use super::{StreamPartStream, parse_retry_after};
 use crate::gateway::error::{BitrouterError, Result};
 use crate::gateway::model::client::HttpTimeouts;
 use crate::gateway::pipeline::types::RoutingTarget;
+use crate::tenancy::admission::sessions::{Memory, Slot};
+use crate::tenancy::admission::upstream::Place;
 use crate::tenancy::executions::provenance;
 use bitrouter_ai::conversion::admission::{ReasoningReplay, encrypted_content};
 use bitrouter_ai::types::{ApiProtocol, FinishReason, Prompt, StreamPart, Usage};
@@ -37,6 +39,8 @@ use bitrouter_ai::types::{ApiProtocol, FinishReason, Prompt, StreamPart, Usage};
 const MAX_AGE: Duration = Duration::from_secs(55 * 60);
 const PING_INTERVAL: Duration = Duration::from_secs(30);
 const MAX_MESSAGE_BYTES: usize = 64 * 1024 * 1024;
+/// A tenant's response is limited to this size over HTTP as well.
+const MAX_TENANT_MESSAGE_BYTES: usize = 16 * 1024 * 1024;
 const EVENT_BUFFER: usize = 32;
 /// Sent by the official Codex client on both OpenAI and ChatGPT endpoints.
 /// <https://github.com/openai/codex/blob/main/codex-rs/core/src/client.rs>
@@ -65,7 +69,11 @@ pub(crate) fn previous_response_not_found(id: Option<&str>) -> BitrouterError {
 /// Upstream connections owned by one downstream session, at most one per lane.
 /// They are never shared with another caller.
 #[derive(Default)]
-pub(crate) struct Upstream(Mutex<State>);
+pub(crate) struct Upstream {
+    /// A tenant session's share of the connection and memory limits.
+    tenant: Option<Arc<Slot>>,
+    state: Mutex<State>,
+}
 
 #[derive(Default)]
 struct State {
@@ -102,8 +110,28 @@ impl Origin {
 }
 
 impl Upstream {
+    pub(crate) fn for_tenant(slot: Arc<Slot>) -> Self {
+        Self {
+            tenant: Some(slot),
+            state: Mutex::default(),
+        }
+    }
+
+    /// Close every connection that carries no turn.
+    pub(crate) fn close_idle(&self) {
+        self.state().idle.clear();
+    }
+
+    /// Return a lane's connection until its next turn.
+    fn park(&self, lane: Option<String>, connection: Connection) {
+        if let Some(place) = &connection.place {
+            place.idle();
+        }
+        self.state().idle.insert(lane, connection);
+    }
+
     fn state(&self) -> MutexGuard<'_, State> {
-        self.0
+        self.state
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
@@ -132,7 +160,8 @@ pub(crate) struct Turn {
 
 impl Turn {
     pub(super) fn enabled(&self, target: &RoutingTarget, url: &reqwest::Url) -> bool {
-        supports(target, url) && !self.upstream.state().declined.contains(url.as_str())
+        supports(target, url, self.upstream.tenant.is_some())
+            && !self.upstream.state().declined.contains(url.as_str())
     }
 
     /// Replay encrypted reasoning only to the target that produced it in this
@@ -161,130 +190,226 @@ impl Turn {
         Ok(None)
     }
 
-    /// Send one rendered request. `None` means the endpoint declined WebSocket
-    /// mode before receiving it, so the same request may use HTTP.
-    pub(super) async fn send(
+    /// Open the lane's connection for one rendered request without sending any
+    /// of it. Until [`Self::send`], the turn is not an upstream attempt. A turn
+    /// that is sent again keeps the time limits it started with. `authority`
+    /// names the retained credential and target of a tenant, so replacing
+    /// either never reuses a connection.
+    pub(super) async fn open(
         &self,
         client: &reqwest::Client,
         timeouts: &HttpTimeouts,
         request: &reqwest::Request,
         body: &Value,
-    ) -> Result<Option<reqwest::Response>> {
-        let deadline = request
-            .timeout()
-            .and_then(|total| Instant::now().checked_add(*total));
-        let wait = Wait {
+        authority: &[u8],
+        started: Option<Wait>,
+    ) -> Result<Opened> {
+        let wait = started.unwrap_or_else(|| Wait {
             idle: timeouts.read,
-            deadline,
-        };
+            deadline: request
+                .timeout()
+                .and_then(|total| Instant::now().checked_add(*total)),
+        });
         let create = Create::new(request, body, self.generate)?;
-        let key = connection_key(request);
-        let mut reusable = self.upstream.state().idle.remove(&self.lane);
-        loop {
-            let reused = reusable
-                .take()
-                .filter(|connection| connection.key == key && connection.usable());
-            let was_reused = reused.is_some();
-            let mut connection = match reused {
-                Some(connection) => connection,
-                None => match connect(client, timeouts, request, key).await? {
+        let key = connection_key(request, authority);
+        let idle = self.upstream.state().idle.remove(&self.lane);
+        let reused = idle.filter(|connection| connection.key == key && connection.resume());
+        let was_reused = reused.is_some();
+        let mut connection = match reused {
+            Some(connection) => connection,
+            None => {
+                let place = match &self.upstream.tenant {
+                    Some(slot) => match slot.connect() {
+                        Some(place) => Some(place),
+                        None => return Ok(Opened::Http),
+                    },
+                    None => None,
+                };
+                let tenant = place.is_some();
+                match connect(client, timeouts, request, key, place).await? {
                     Handshake::Open(connection) => connection,
-                    Handshake::Rejected(response) => return Ok(Some(response)),
+                    // Only an admitted send may decide a tenant's turn.
+                    Handshake::Rejected(_) if tenant => return Ok(Opened::Http),
+                    Handshake::Rejected(response) => return Ok(Opened::Rejected(response)),
                     Handshake::Declined => {
                         self.upstream
                             .state()
                             .declined
                             .insert(request.url().as_str().to_owned());
-                        return Ok(None);
-                    }
-                },
-            };
-            let continuation = connection
-                .last
-                .take()
-                .filter(|_| !create.explicit_parent)
-                .and_then(|last| last.extend(&create.model, &create.items));
-            if continuation.is_none() && !self.portable && !create.explicit_parent {
-                return Err(previous_response_not_found(None));
-            }
-            let incremental = continuation.is_some();
-            let payload = create.payload(continuation);
-            let (sender, mut events) = mpsc::channel(EVENT_BUFFER);
-            let (writing, started) = oneshot::channel();
-            let command = Command {
-                payload,
-                writing,
-                events: sender,
-            };
-            if connection.commands.send(command).await.is_err() || started.await.is_err() {
-                // The connection ended before any of the request was written.
-                if was_reused {
-                    continue;
-                }
-                return Err(disconnected());
-            }
-            // Provider-specific notices can precede the response lifecycle.
-            let mut opening = Vec::new();
-            let failure = loop {
-                let text = wait.next(&mut events).await?.ok_or_else(disconnected)?;
-                match Event::parse(&text).kind.as_str() {
-                    "error" => break Some(text),
-                    kind => {
-                        let started = kind.starts_with("response.");
-                        opening.push(text);
-                        if started {
-                            break None;
-                        }
+                        return Ok(Opened::Http);
                     }
                 }
-            };
-            let Some(failure) = failure else {
-                let lease = Lease {
-                    upstream: self.upstream.clone(),
-                    lane: self.lane.clone(),
-                    connection,
-                    model: create.model,
-                    input: (!create.explicit_parent)
-                        .then(|| create.items.iter().map(digest).collect()),
-                };
-                return Ok(Some(event_stream(lease, opening, events, wait)));
-            };
-            let failure = serde_json::from_str::<Value>(&failure).unwrap_or_default();
-            let code = failure["error"]["code"].as_str().unwrap_or_default();
-            // These rejections prove that no generation was accepted.
-            if was_reused
-                && (code == "websocket_connection_limit_reached"
-                    || (incremental && code == "previous_response_not_found"))
-            {
-                continue;
             }
-            if code != "websocket_connection_limit_reached" {
-                self.upstream
-                    .state()
-                    .idle
-                    .insert(self.lane.clone(), connection);
-            }
-            return error_response(&failure).map(Some);
+        };
+        let continuation = connection
+            .last
+            .take()
+            .filter(|_| !create.explicit_parent)
+            .and_then(|last| last.extend(&create.model, &create.items));
+        if continuation.is_none() && !self.portable && !create.explicit_parent {
+            return Err(previous_response_not_found(None));
         }
+        Ok(Opened::Ready(Box::new(Ready {
+            incremental: continuation.is_some(),
+            payload: create.payload(continuation),
+            input: (!create.explicit_parent).then(|| create.items.iter().map(digest).collect()),
+            model: create.model,
+            connection,
+            reused: was_reused,
+            wait,
+        })))
     }
+
+    /// Send an opened turn once.
+    pub(super) async fn send(&self, ready: Ready) -> Result<Delivery> {
+        let Ready {
+            connection,
+            reused,
+            incremental,
+            payload,
+            model,
+            input,
+            wait,
+        } = ready;
+        // A tenant's events are not buffered beyond the one being delivered.
+        let buffer = if connection.place.is_some() {
+            1
+        } else {
+            EVENT_BUFFER
+        };
+        let (sender, mut events) = mpsc::channel(buffer);
+        let (writing, started) = oneshot::channel();
+        let command = Command {
+            payload,
+            writing,
+            events: sender,
+        };
+        if connection.commands.send(command).await.is_err() || started.await.is_err() {
+            // The connection ended before any of the request was written.
+            return if reused {
+                Ok(Delivery::Unaccepted {
+                    wait,
+                    rejection: None,
+                })
+            } else {
+                Err(disconnected())
+            };
+        }
+        // Provider-specific notices can precede the response lifecycle.
+        let mut opening = Vec::new();
+        let mut received = 0;
+        let failure = loop {
+            let text = wait.next(&mut events).await?.ok_or_else(disconnected)?;
+            received += text.len();
+            if received > message_limit(&connection.place) {
+                return Err(BitrouterError::UpstreamInvalidResponse {
+                    message: "upstream sent too many events before the response started".into(),
+                    usage: None,
+                });
+            }
+            match Event::parse(&text).kind.as_str() {
+                "error" => break text,
+                kind => {
+                    let started = kind.starts_with("response.");
+                    opening.push(text);
+                    if started {
+                        let lease = Lease {
+                            upstream: self.upstream.clone(),
+                            lane: self.lane.clone(),
+                            connection,
+                            model,
+                            input,
+                        };
+                        let response = event_stream(lease, opening, events, wait);
+                        return Ok(Delivery::Response(response));
+                    }
+                }
+            }
+        };
+        let failure = serde_json::from_str::<Value>(&failure).unwrap_or_default();
+        let code = failure["error"]["code"].as_str().unwrap_or_default();
+        let rejection = Rejection {
+            status: reported_status(&failure).map(|status| status.as_u16()),
+            response: error_response(&failure),
+        };
+        // These rejections prove that no generation was accepted.
+        if reused
+            && (code == "websocket_connection_limit_reached"
+                || (incremental && code == "previous_response_not_found"))
+        {
+            return Ok(Delivery::Unaccepted {
+                wait,
+                rejection: Some(rejection),
+            });
+        }
+        if code != "websocket_connection_limit_reached" {
+            self.upstream.park(self.lane.clone(), connection);
+        }
+        Ok(Delivery::Rejected(rejection))
+    }
+}
+
+/// Result of preparing a turn before any of it is sent.
+pub(super) enum Opened {
+    Ready(Box<Ready>),
+    /// The provider's answer to the handshake.
+    Rejected(reqwest::Response),
+    /// No connection is available, so the request may use HTTP.
+    Http,
+}
+
+/// Result of sending a turn once.
+pub(super) enum Delivery {
+    /// The response started.
+    Response(reqwest::Response),
+    Rejected(Rejection),
+    /// The provider provably accepted none of the turn, so it may be opened and
+    /// sent again within the same time limits. Without a rejection, none of it
+    /// was written.
+    Unaccepted {
+        wait: Wait,
+        rejection: Option<Rejection>,
+    },
+}
+
+/// An `error` event that arrived instead of a response.
+pub(super) struct Rejection {
+    /// The equivalent HTTP response. Its status may be inferred.
+    pub(super) response: reqwest::Response,
+    /// The status the event itself reported.
+    pub(super) status: Option<u16>,
+}
+
+/// A turn bound to an open connection.
+pub(super) struct Ready {
+    connection: Connection,
+    reused: bool,
+    /// Whether the payload relies on state held by the connection.
+    incremental: bool,
+    payload: String,
+    model: String,
+    /// Absent when an explicit parent adds context this side never saw.
+    input: Option<Vec<[u8; 32]>>,
+    wait: Wait,
 }
 
 /// Explicit configuration wins. Otherwise only the endpoints whose operators
 /// document WebSocket mode use it; compatible third parties must opt in.
-fn supports(target: &RoutingTarget, url: &reqwest::Url) -> bool {
+fn supports(target: &RoutingTarget, url: &reqwest::Url, tenant: bool) -> bool {
     let compatibility = &target.compatibility.responses;
     target.api_protocol == ApiProtocol::Responses
         && target.executions.is_none()
         && !compatibility.stateless
         && compatibility.websocket.unwrap_or_else(|| {
-            matches!(
-                (target.provider_name.as_str(), url.host_str()),
-                ("openai", Some("api.openai.com")) | ("openai-codex", Some("chatgpt.com"))
-            )
+            match (target.provider_name.as_str(), url.host_str()) {
+                ("openai", Some("api.openai.com")) => true,
+                ("openai-codex", Some("chatgpt.com")) => !tenant,
+                _ => false,
+            }
         })
 }
 
-fn disconnected() -> BitrouterError {
+pub(super) fn disconnected() -> BitrouterError {
     // Acceptance is unknown, so this turn must not be sent again.
     BitrouterError::Upstream {
         status: 502,
@@ -293,7 +418,7 @@ fn disconnected() -> BitrouterError {
 }
 
 #[derive(Clone, Copy)]
-struct Wait {
+pub(super) struct Wait {
     idle: Duration,
     deadline: Option<Instant>,
 }
@@ -380,6 +505,8 @@ struct Processed {
     model: String,
     input: Vec<[u8; 32]>,
     output: Vec<Value>,
+    /// Charges `output` to the tenant that keeps it.
+    _memory: Option<Memory>,
 }
 
 struct Continuation {
@@ -564,18 +691,24 @@ impl Lease {
             {
                 done.clone_from(output);
             }
+            // Without memory for the output, the next turn sends its full input.
+            let memory = match &self.upstream.tenant {
+                Some(slot) => {
+                    let bytes = done.iter().map(|item| item.to_string().len()).sum();
+                    Some(slot.reserve(bytes).ok()?)
+                }
+                None => None,
+            };
             Some(Processed {
                 response_id: response["id"].as_str()?.to_owned(),
                 model: self.model,
                 input: self.input?,
                 output: done,
+                _memory: memory,
             })
         })
         .flatten();
-        self.upstream
-            .state()
-            .idle
-            .insert(self.lane, self.connection);
+        self.upstream.park(self.lane, self.connection);
     }
 }
 
@@ -636,22 +769,26 @@ fn event_stream(
     response.into()
 }
 
-/// Recover the HTTP response equivalent to a rejected `response.create`.
-fn error_response(event: &Value) -> Result<reqwest::Response> {
-    let error = &event["error"];
-    let status = ["status", "status_code"]
+/// The HTTP status an `error` event names.
+fn reported_status(event: &Value) -> Option<StatusCode> {
+    ["status", "status_code"]
         .iter()
         .find_map(|field| event[*field].as_u64())
         .and_then(|status| u16::try_from(status).ok())
         .and_then(|status| StatusCode::from_u16(status).ok())
         .filter(|status| status.is_client_error() || status.is_server_error())
-        .unwrap_or(if error["code"] == "rate_limit_exceeded" {
-            StatusCode::TOO_MANY_REQUESTS
-        } else if error["type"] == "invalid_request_error" {
-            StatusCode::BAD_REQUEST
-        } else {
-            StatusCode::BAD_GATEWAY
-        });
+}
+
+/// Recover the HTTP response equivalent to a rejected `response.create`.
+fn error_response(event: &Value) -> reqwest::Response {
+    let error = &event["error"];
+    let status = reported_status(event).unwrap_or(if error["code"] == "rate_limit_exceeded" {
+        StatusCode::TOO_MANY_REQUESTS
+    } else if error["type"] == "invalid_request_error" {
+        StatusCode::BAD_REQUEST
+    } else {
+        StatusCode::BAD_GATEWAY
+    });
     let retry_after = [&error["headers"], &event["headers"]]
         .into_iter()
         .filter_map(Value::as_object)
@@ -668,17 +805,19 @@ fn error_response(event: &Value) -> Result<reqwest::Response> {
     if let Some(value) = retry_after {
         response.headers_mut().insert(header::RETRY_AFTER, value);
     }
-    Ok(response.into())
+    response.into()
 }
 
 /// Identify the account and settings a connection was opened with. A refreshed
 /// credential or another target therefore never reuses it.
-fn connection_key(request: &reqwest::Request) -> [u8; 32] {
+fn connection_key(request: &reqwest::Request, authority: &[u8]) -> [u8; 32] {
     fingerprint(
-        std::iter::once(request.url().as_str().as_bytes()).chain(
-            connection_headers(request)
-                .flat_map(|(name, value)| [name.as_str().as_bytes(), value.as_bytes()]),
-        ),
+        [authority, request.url().as_str().as_bytes()]
+            .into_iter()
+            .chain(
+                connection_headers(request)
+                    .flat_map(|(name, value)| [name.as_str().as_bytes(), value.as_bytes()]),
+            ),
     )
 }
 
@@ -713,11 +852,23 @@ struct Connection {
     opened: Instant,
     commands: mpsc::Sender<Command>,
     last: Option<Processed>,
+    /// Counts a tenant's connection until it closes.
+    place: Option<Place>,
 }
 
 impl Connection {
-    fn usable(&self) -> bool {
-        !self.commands.is_closed() && self.opened.elapsed() < MAX_AGE
+    /// Take an idle connection for its next turn, unless it ended.
+    fn resume(&self) -> bool {
+        !self.commands.is_closed()
+            && self.opened.elapsed() < MAX_AGE
+            && self.place.as_ref().is_none_or(Place::resume)
+    }
+}
+
+fn message_limit(tenant: &Option<Place>) -> usize {
+    match tenant {
+        Some(_) => MAX_TENANT_MESSAGE_BYTES,
+        None => MAX_MESSAGE_BYTES,
     }
 }
 
@@ -733,6 +884,7 @@ async fn connect(
     timeouts: &HttpTimeouts,
     request: &reqwest::Request,
     key: [u8; 32],
+    place: Option<Place>,
 ) -> Result<Handshake> {
     let nonce = generate_key();
     let mut upgrade = reqwest::Request::new(Method::GET, request.url().clone());
@@ -770,18 +922,32 @@ async fn connect(
     .await;
     let reason = match opened {
         Ok(Ok(Ok(upgraded))) => {
+            let limit = message_limit(&place);
             let config = WebSocketConfig::default()
-                .max_message_size(Some(MAX_MESSAGE_BYTES))
-                .max_frame_size(Some(MAX_MESSAGE_BYTES));
+                .max_message_size(Some(limit))
+                .max_frame_size(Some(limit));
             let socket =
                 WebSocketStream::from_raw_socket(upgraded, Role::Client, Some(config)).await;
             let (commands, receiver) = mpsc::channel(1);
-            tokio::spawn(drive(socket, receiver));
+            let held = place.clone();
+            tokio::spawn(async move {
+                let evicted = async {
+                    match &held {
+                        Some(place) => place.evicted().await,
+                        None => std::future::pending().await,
+                    }
+                };
+                tokio::select! {
+                    () = drive(socket, receiver) => {}
+                    () = evicted => {}
+                }
+            });
             return Ok(Handshake::Open(Connection {
                 key,
                 opened: Instant::now(),
                 commands,
                 last: None,
+                place,
             }));
         }
         Ok(Ok(Err(response)))
@@ -826,8 +992,14 @@ async fn drive(
                 if command.writing.send(()).is_err() {
                     break;
                 }
-                if socket.send(Message::Text(command.payload.into())).await.is_err() {
-                    return;
+                // A provider that stops reading must not outlive its turn.
+                tokio::select! {
+                    sent = socket.send(Message::Text(command.payload.into())) => {
+                        if sent.is_err() {
+                            return;
+                        }
+                    }
+                    () = command.events.closed() => return,
                 }
                 active = Some(command.events);
             }

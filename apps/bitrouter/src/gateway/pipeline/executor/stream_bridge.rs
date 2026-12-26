@@ -1,6 +1,7 @@
 //! Complete Responses output and actual request provenance for the native SSE bridge.
 //! <https://developers.openai.com/api/docs/guides/streaming-responses>
 
+use super::responses_ws::Delivery;
 use super::*;
 use bitrouter_ai::conversion::protocol::SseEvent;
 
@@ -154,6 +155,7 @@ enum Sent {
     Response(reqwest::Response),
     /// A WebSocket turn that needed no provider output.
     Prepared(StreamPartStream),
+    Socket(Delivery),
 }
 
 impl HttpExecutor {
@@ -195,14 +197,11 @@ impl HttpExecutor {
                 .check_url(&url)
                 .map_err(|error| BitrouterError::bad_request(error.to_string()))?;
         }
-        // Managed attempts need per-send admission, so they always use HTTP.
-        let turn = ctx
-            .extension::<super::responses_ws::Turn>()
-            .filter(|_| !managed);
+        let turn = ctx.extension::<super::responses_ws::Turn>();
         let websocket = turn
             .as_ref()
             .filter(|turn| reqwest::Url::parse(&url).is_ok_and(|url| turn.enabled(target, &url)))
-            .map(|turn| (turn.clone(), self.upgrade_client()));
+            .map(|turn| (turn.clone(), self.upgrade_client(managed)));
         if websocket.is_none()
             && let Some(turn) = &turn
             && let Some(prepared) = turn.over_http()?
@@ -216,6 +215,7 @@ impl HttpExecutor {
             None
         };
         let mut attempted_auth_refresh = false;
+        let mut unaccepted = None;
         let (response, mut tenant_attempt) = loop {
             let mut body =
                 self.render_execution_request(adapter.as_ref(), target, prompt, ctx, true)?;
@@ -260,12 +260,42 @@ impl HttpExecutor {
                 .cloned();
             let mut native_attempt = None;
             let response = async {
+                // An unaccepted turn was not billed, so it stays one dispatch.
+                let started = unaccepted.take();
+                if started.is_none() {
+                    record_native_dispatch(prompt, target, ctx)?;
+                }
+                // Nothing is sent before admission, also on a new connection.
+                let ready = match &websocket {
+                    Some((turn, upgrade)) => {
+                        use super::responses_ws::Opened;
+                        super::tenancy::limit_time(&mut request, ctx);
+                        let authority = match &tenant_binding {
+                            Some(binding) => binding.connection_authority()?,
+                            None => Vec::new(),
+                        };
+                        let opening =
+                            turn.open(upgrade, &timeouts, &request, &body, &authority, started);
+                        let opened = super::tenancy::socket(ctx, opening)
+                            .await
+                            .map_err(|error| error_scrubber.scrub_error(error))?;
+                        match opened {
+                            Opened::Ready(ready) => Some((turn, ready)),
+                            Opened::Rejected(response) => return Ok(Sent::Response(response)),
+                            Opened::Http => match turn.over_http()? {
+                                Some(prepared) => return Ok(Sent::Prepared(prepared)),
+                                None => None,
+                            },
+                        }
+                    }
+                    None => None,
+                };
+                // Reserve the send only now, so a handshake holds no capacity.
                 let routing_guard = if super::tenancy::legacy_routing(ctx) {
                     Some(crate::tenancy::routing::admit(ctx, target)?)
                 } else {
                     None
                 };
-                record_native_dispatch(prompt, target, ctx)?;
                 let admission = super::tenancy::admit_send(
                     tenant_binding.as_ref(),
                     &mut tenant_attempt,
@@ -274,21 +304,15 @@ impl HttpExecutor {
                     ctx,
                 )
                 .await?;
+                native_attempt.clone_from(&admission.attempt_id);
                 if let Some(guard) = routing_guard {
                     guard.sent()?;
                 }
-                if let Some((turn, upgrade)) = &websocket {
-                    let sent = turn
-                        .send(upgrade, &timeouts, &request, &body)
+                if let Some((turn, ready)) = ready {
+                    return super::tenancy::socket(ctx, turn.send(*ready))
                         .await
-                        .map_err(|error| error_scrubber.scrub_error(error))?;
-                    if let Some(response) = sent {
-                        return Ok(Sent::Response(response));
-                    }
-                    // Nothing was sent, so this attempt continues over HTTP.
-                    if let Some(prepared) = turn.over_http()? {
-                        return Ok(Sent::Prepared(prepared));
-                    }
+                        .map(Sent::Socket)
+                        .map_err(|error| error_scrubber.scrub_error(error));
                 }
                 let named_output = named
                     .as_ref()
@@ -309,24 +333,57 @@ impl HttpExecutor {
                     }
                     None => send.await,
                 };
-                native_attempt = admission.attempt_id;
                 response.map(Sent::Response)
             }
             .await?;
-            let response = match response {
-                Sent::Response(response) => response,
+            // The status the provider reported. A WebSocket response has none.
+            let (response, reported) = match response {
+                Sent::Response(response) => {
+                    let status = response.status().as_u16();
+                    (response, Some(status))
+                }
                 Sent::Prepared(prepared) => return Ok(prepared),
+                Sent::Socket(Delivery::Response(response)) => {
+                    receipt::accepted(&mut tenant_attempt)?;
+                    (response, None)
+                }
+                Sent::Socket(Delivery::Rejected(rejection)) => {
+                    (rejection.response, rejection.status)
+                }
+                Sent::Socket(Delivery::Unaccepted { wait, rejection }) => {
+                    if super::tenancy::resends(ctx) {
+                        // Sending again is another attempt with its own permit.
+                        let status = rejection.and_then(|rejection| rejection.status);
+                        receipt::unaccepted(&mut tenant_attempt, status)?;
+                        crate::tenancy::routing::unaccepted(ctx, target);
+                        unaccepted = Some(wait);
+                        continue;
+                    }
+                    match rejection {
+                        Some(rejection) => (rejection.response, rejection.status),
+                        None => {
+                            receipt::unaccepted(&mut tenant_attempt, None)?;
+                            crate::tenancy::routing::unaccepted(ctx, target);
+                            return Err(super::responses_ws::disconnected());
+                        }
+                    }
+                }
             };
 
             let status = response.status();
             if let Some(out) = named.as_ref().and_then(|e| e.named_output()) {
                 out.status(status.as_u16());
             }
-            receipt::status(
-                &mut tenant_attempt,
-                status.as_u16(),
-                parse_retry_after(response.headers().get(reqwest::header::RETRY_AFTER)),
-            )?;
+            if let Some(reported) = reported {
+                receipt::status(
+                    &mut tenant_attempt,
+                    reported,
+                    parse_retry_after(response.headers().get(reqwest::header::RETRY_AFTER)),
+                )?;
+            } else if !status.is_success() {
+                receipt::unaccepted(&mut tenant_attempt, None)?;
+                crate::tenancy::routing::unaccepted(ctx, target);
+            }
             if !status.is_success() {
                 crate::tenancy::routing::response_failed(
                     ctx,

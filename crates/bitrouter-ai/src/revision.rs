@@ -1,7 +1,7 @@
 //! Wire revision admission shared by the independently installed readers.
 
 /// Configuration format implemented by the application and its schema.
-pub const CONFIGURATION: &str = "configuration/1.0.0-beta.9";
+pub const CONFIGURATION: &str = "configuration/1.0.0-beta.10";
 
 /// Qualified version of the published Registry format.
 pub const REGISTRY: &str = "registry/1.0.0-beta.7";

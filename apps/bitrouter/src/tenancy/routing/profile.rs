@@ -159,7 +159,7 @@ impl Profile {
             committed: false,
         })
     }
-    fn finish(&self, target: &RoutingTarget, outcome: Outcome) {
+    pub(super) fn finish(&self, target: &RoutingTarget, outcome: Outcome) {
         // The admitted attempt owns this observation. Caller revocation blocks
         // new sends in admit(), but cannot erase an existing provider outcome.
         // Receipt settlement and continuation publication retain their own gates.

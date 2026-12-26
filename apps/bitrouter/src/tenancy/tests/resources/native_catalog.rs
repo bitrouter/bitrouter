@@ -26,41 +26,7 @@ async fn file_catalog_grants_enable_native_models_and_inference() -> Result<()> 
         AbortOnDropHandle::new(tokio::spawn(
             async move { axum::serve(provider, router).await },
         ));
-    let config = crate::config::parse(&format!(
-        r#"
-inherit_defaults: false
-server:
-  skip_auth: false
-control:
-  enabled: true
-  credentials:
-    - id: test-operator
-      token_env: CATALOG_TEST_OPERATOR_TOKEN
-      scopes: [control:tenancy]
-providers:
-  mock:
-    api_base: {base}
-    api_key: file-secret
-    api_protocol: [{{"*": chat_completions}}]
-    models: [{{id: acme/shared, provider_model_id: native-shared}}]
-models:
-  acme/shared:
-    endpoints: [{{provider: mock, service_id: native-shared}}]
-tenancy:
-  enabled: true
-  wrapping_key_env: CATALOG_TEST_WRAPPING_KEY
-  catalog:
-    pool_id: platform
-    routes: {{chat: acme/shared, hidden: acme/shared}}
-    profiles:
-      mock/default/acme/shared:
-        schema_version: 1
-        rate: {{rate_group_id: upstream, member_rpm: 1000}}
-        health: null
-        health_group_id: null
-        fallback: ordered_terminal_rejections_v1
-"#
-    ))?;
+    let config = catalog(&base, "chat_completions", "", "")?;
     let home = tempfile::tempdir()?;
     let fixture = owned_fixture(home.path(), &config.tenancy).await?;
     fixture.service.configure_catalog(&config).await?;
@@ -108,75 +74,7 @@ tenancy:
     ensure!(chat(&ordinary).send().await?.status() == reqwest::StatusCode::FORBIDDEN);
     ensure!(calls.load(Ordering::SeqCst) == 0);
 
-    let pool_id = "platform".try_into()?;
-    let owner = ResourceOwner::Pool(&pool_id);
-    let mut keys = Vec::new();
-    for collection in [
-        ResourceCollection::Routes,
-        ResourceCollection::UpstreamCredentials,
-        ResourceCollection::AdmissionProfiles,
-    ] {
-        let mut query = ResourcePageQuery {
-            limit: 1,
-            authority_revision: None,
-            after: None,
-        };
-        loop {
-            let page = client
-                .managed_resource_page(&fixture.installation, owner, collection, &query)
-                .await?;
-            for entry in page.entries {
-                let r = entry.reference;
-                let head = client
-                    .managed_resource_head(&fixture.installation, owner, collection, &r.resource_id)
-                    .await?;
-                let exact = client
-                    .managed_resource_revision(
-                        &fixture.installation,
-                        owner,
-                        collection,
-                        &r.resource_id,
-                        &r.revision_id,
-                    )
-                    .await?;
-                ensure!(head.reference == r && exact.reference == r && !exact.revoked);
-                if r.resource_id.as_str() != "hidden" {
-                    keys.push(r.key());
-                }
-            }
-            let Some(after) = page.next_after else { break };
-            query.after = Some(after);
-            query.authority_revision = Some(page.authority_revision.get());
-        }
-    }
-    let scope = GrantScope::Resources { resources: keys };
-    let Caller::Installation(operator) = &fixture.operator else {
-        anyhow::bail!("installation operator")
-    };
-    client
-        .put_binding(
-            &fixture.tenant,
-            &fixture.binding,
-            &BindingPut {
-                operation_id: "allow-file-route".try_into()?,
-                expected_revision: fixture.binding_result.resource_revision.clone(),
-                principal_id: fixture.principal.clone(),
-                role: TenantRole::TenantAdmin,
-                scope: scope.clone(),
-                expires_at: expiry()?,
-                expected_management_owner: Some(operator.clone()),
-                installation_id: fixture.installation.clone(),
-            },
-        )
-        .await?;
-    let mut issue = fixture.issuance("file-credential").await?;
-    issue.scope = scope;
-    issue.permissions = vec![Permission::ExecutionSubmit, Permission::CredentialUse];
-    let token = client
-        .issue_credential(&fixture.tenant, &issue)
-        .await?
-        .secret
-        .context("scoped credential")?;
+    let token = grant_catalog(&fixture, &client).await?;
     let listed: Value = models(&token)
         .send()
         .await?
@@ -241,6 +139,213 @@ tenancy:
     );
     gateway.finish().await?;
     ensure!(calls.load(Ordering::SeqCst) == 5);
+    fixture.service.shutdown().await?;
+    Ok(())
+}
+
+/// A platform catalog that serves one provider as `chat` and `hidden`.
+fn catalog(
+    base: &str,
+    protocol: &str,
+    model: &str,
+    tenancy: &str,
+) -> Result<crate::config::Config> {
+    Ok(crate::config::parse(&format!(
+        r#"
+inherit_defaults: false
+server:
+  skip_auth: false
+control:
+  enabled: true
+  credentials:
+    - id: test-operator
+      token_env: CATALOG_TEST_OPERATOR_TOKEN
+      scopes: [control:tenancy]
+providers:
+  mock:
+    api_base: {base}
+    api_key: file-secret
+    api_protocol: [{{"*": {protocol}}}]
+    models: [{{id: acme/shared, provider_model_id: native-shared{model}}}]
+models:
+  acme/shared:
+    endpoints: [{{provider: mock, service_id: native-shared}}]
+tenancy:
+  enabled: true
+  {tenancy}
+  wrapping_key_env: CATALOG_TEST_WRAPPING_KEY
+  catalog:
+    pool_id: platform
+    routes: {{chat: acme/shared, hidden: acme/shared}}
+    profiles:
+      mock/default/acme/shared:
+        schema_version: 1
+        rate: {{rate_group_id: upstream, member_rpm: 1000}}
+        health: null
+        health_group_id: null
+        fallback: ordered_terminal_rejections_v1
+"#
+    ))?)
+}
+
+/// Issue a credential for every platform resource except the hidden route.
+async fn grant_catalog(fixture: &Fixture, client: &ControlClient) -> Result<String> {
+    let pool_id = "platform".try_into()?;
+    let owner = ResourceOwner::Pool(&pool_id);
+    let mut keys = Vec::new();
+    for collection in [
+        ResourceCollection::Routes,
+        ResourceCollection::UpstreamCredentials,
+        ResourceCollection::AdmissionProfiles,
+    ] {
+        let mut query = ResourcePageQuery {
+            limit: 1,
+            authority_revision: None,
+            after: None,
+        };
+        loop {
+            let page = client
+                .managed_resource_page(&fixture.installation, owner, collection, &query)
+                .await?;
+            for entry in page.entries {
+                let r = entry.reference;
+                let head = client
+                    .managed_resource_head(&fixture.installation, owner, collection, &r.resource_id)
+                    .await?;
+                let exact = client
+                    .managed_resource_revision(
+                        &fixture.installation,
+                        owner,
+                        collection,
+                        &r.resource_id,
+                        &r.revision_id,
+                    )
+                    .await?;
+                ensure!(head.reference == r && exact.reference == r && !exact.revoked);
+                if r.resource_id.as_str() != "hidden" {
+                    keys.push(r.key());
+                }
+            }
+            let Some(after) = page.next_after else { break };
+            query.after = Some(after);
+            query.authority_revision = Some(page.authority_revision.get());
+        }
+    }
+    let scope = GrantScope::Resources { resources: keys };
+    let Caller::Installation(operator) = &fixture.operator else {
+        anyhow::bail!("installation operator")
+    };
+    client
+        .put_binding(
+            &fixture.tenant,
+            &fixture.binding,
+            &BindingPut {
+                operation_id: "allow-file-route".try_into()?,
+                expected_revision: fixture.binding_result.resource_revision.clone(),
+                principal_id: fixture.principal.clone(),
+                role: TenantRole::TenantAdmin,
+                scope: scope.clone(),
+                expires_at: expiry()?,
+                expected_management_owner: Some(operator.clone()),
+                installation_id: fixture.installation.clone(),
+            },
+        )
+        .await?;
+    let mut issue = fixture.issuance("file-credential").await?;
+    issue.scope = scope;
+    issue.permissions = vec![Permission::ExecutionSubmit, Permission::CredentialUse];
+    client
+        .issue_credential(&fixture.tenant, &issue)
+        .await?
+        .secret
+        .context("scoped credential")
+}
+
+/// An ordered execution sends to each candidate once, so a continuation that
+/// the provider no longer knows is an error the client resolves by itself.
+#[tokio::test]
+async fn an_ordered_execution_never_sends_an_unaccepted_turn_again() -> Result<()> {
+    use axum::extract::ws::{Message, WebSocketUpgrade};
+    let provider = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+    let base = format!("http://{}/v1", provider.local_addr()?);
+    let [calls, handshakes] = [(); 2].map(|()| Arc::new(AtomicUsize::new(0)));
+    let (observed, opened) = (calls.clone(), handshakes.clone());
+    let router = axum::Router::new().route(
+        "/v1/responses",
+        axum::routing::get(async move |upgrade: WebSocketUpgrade| {
+            opened.fetch_add(1, Ordering::SeqCst);
+            upgrade.on_upgrade(async move |mut socket| {
+                while let Some(Ok(Message::Text(text))) = socket.recv().await {
+                    observed.fetch_add(1, Ordering::SeqCst);
+                    let request: Value = serde_json::from_str(&text).unwrap_or_default();
+                    let item = json!({"id":"msg","type":"message","role":"assistant",
+                        "status":"completed",
+                        "content":[{"type":"output_text","text":"yes","annotations":[]}]});
+                    let events = if request["previous_response_id"] == "resp" {
+                        vec![json!({"type":"error","status":400,"error":{
+                            "type":"invalid_request_error",
+                            "code":"previous_response_not_found","message":"gone"}})]
+                    } else {
+                        vec![
+                            json!({"type":"response.created",
+                                "response":{"id":"resp","status":"in_progress"}}),
+                            json!({"type":"response.output_text.delta","output_index":0,
+                                "item_id":"msg","delta":"yes"}),
+                            json!({"type":"response.completed","response":{"id":"resp",
+                                "status":"completed","model":"native-shared","output":[item],
+                                "usage":{"input_tokens":4,"output_tokens":1,"total_tokens":5}}}),
+                        ]
+                    };
+                    for event in events {
+                        if socket
+                            .send(Message::Text(event.to_string().into()))
+                            .await
+                            .is_err()
+                        {
+                            return;
+                        }
+                    }
+                }
+            })
+        }),
+    );
+    let _upstream =
+        AbortOnDropHandle::new(tokio::spawn(
+            async move { axum::serve(provider, router).await },
+        ));
+    let config = catalog(
+        &base,
+        "responses",
+        ", compatibility: {responses: {websocket: true}}",
+        "upstream_websocket: true",
+    )?;
+    let home = tempfile::tempdir()?;
+    let fixture = owned_fixture(home.path(), &config.tenancy).await?;
+    fixture.service.configure_catalog(&config).await?;
+    fixture
+        .service
+        .dispatch_test_ready
+        .store(true, Ordering::Release);
+    let admin = "a".repeat(32);
+    let control = control_server(home.path(), &fixture.service, &admin, &"r".repeat(32)).await?;
+    let client = ControlClient::new(&format!("http://{}", control.listen()), &admin)?;
+    let _control = AbortOnDropHandle::new(tokio::spawn(
+        control.serve_with_shutdown(std::future::pending()),
+    ));
+    let token = grant_catalog(&fixture, &client).await?;
+    let gateway = super::super::websocket::Gateway::start(&fixture.service).await?;
+    let mut headers = axum::http::HeaderMap::new();
+    headers.insert("authorization", format!("Bearer {token}").parse()?);
+    let mut client = gateway.connect(&headers).await?;
+    let create = |parent: Option<&str>| super::super::websocket::create("chat", parent, "hello");
+    let first = client.ask(&create(None)).await?;
+    let refused = client.refused(&create(Some(&first))).await?;
+    ensure!(refused["error"]["message"] == "gone", "{refused}");
+    // The turn ends with the rejection, without preparing another send.
+    ensure!(calls.load(Ordering::SeqCst) == 2 && handshakes.load(Ordering::SeqCst) == 1);
+    client.ask(&create(None)).await?;
+    ensure!(calls.load(Ordering::SeqCst) == 3);
+    gateway.finish().await?;
     fixture.service.shutdown().await?;
     Ok(())
 }

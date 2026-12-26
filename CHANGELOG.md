@@ -15,8 +15,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `openai-codex` also use WebSocket mode upstream and send only new input items.
   `compatibility.responses.websocket` overrides this for a model. Existing HTTP
   requests are unchanged. With tenancy enabled, every response authenticates
-  again, has its own receipt and uses HTTP upstream;
-  `tenancy.capacity.sessions` limits connections and retained history.
+  again and has its own receipt; `tenancy.capacity.sessions` limits connections
+  and retained history. Tenant turns use HTTP upstream unless
+  `tenancy.upstream_websocket` is `true` (default `false`). They then use
+  WebSocket mode for `openai` and for models that enable it.
 - **Emulated hosted sandbox tools.** With the new `server_tools.sandbox`
   section, the gateway runs Responses `shell` (container environment) and
   Messages `code_execution_20260120` or later in a sandbox the operator brings

@@ -189,6 +189,10 @@ pub struct Sessions {
     /// Queued events, running context and retained responses of all sessions.
     pub instance_bytes: usize,
     pub tenant_bytes: usize,
+    /// Upstream WebSocket connections opened for these sessions. At a limit,
+    /// the least recently used idle one closes; without one, turns use HTTP.
+    pub instance_upstream_connections: usize,
+    pub tenant_upstream_connections: usize,
 }
 
 impl Default for Sessions {
@@ -198,6 +202,8 @@ impl Default for Sessions {
             tenant_connections: 16,
             instance_bytes: 1024 * 1024 * 1024,
             tenant_bytes: 256 * 1024 * 1024,
+            instance_upstream_connections: 256,
+            tenant_upstream_connections: 32,
         }
     }
 }
@@ -261,6 +267,14 @@ impl CapacityConfig {
             ),
             ("sessions.instance_bytes", self.sessions.instance_bytes),
             ("sessions.tenant_bytes", self.sessions.tenant_bytes),
+            (
+                "sessions.instance_upstream_connections",
+                self.sessions.instance_upstream_connections,
+            ),
+            (
+                "sessions.tenant_upstream_connections",
+                self.sessions.tenant_upstream_connections,
+            ),
         ] {
             ensure!(
                 value > 0 && value <= isize::MAX as usize,
@@ -278,7 +292,9 @@ impl CapacityConfig {
         );
         ensure!(
             self.sessions.tenant_connections <= self.sessions.instance_connections
-                && self.sessions.tenant_bytes <= self.sessions.instance_bytes,
+                && self.sessions.tenant_bytes <= self.sessions.instance_bytes
+                && self.sessions.tenant_upstream_connections
+                    <= self.sessions.instance_upstream_connections,
             "tenancy.capacity.sessions tenant budgets exceed instance budgets"
         );
         ensure!(
