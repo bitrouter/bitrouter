@@ -3,7 +3,9 @@ use crate::{
     gateway::{
         error::{BitrouterError, Result},
         model::protocol::StreamEncoder,
-        pipeline::execution::{DeliveryPermit, Pipeline, PreparedPipelineStream},
+        pipeline::execution::{
+            DeliveryPermit, Pipeline, PreparedParts, PreparedPipelineStream, PreparedStreamPart,
+        },
     },
     tenancy::{
         execution::{TenantExecution, lifecycle::Registration},
@@ -18,7 +20,7 @@ use axum::{
 use bitrouter_ai::conversion::stream::SseFrame;
 use bitrouter_ai::types::ApiProtocol;
 use futures::StreamExt;
-use std::sync::Arc;
+use std::{sync::Arc, time::Duration};
 const CHUNK: usize = 64 * 1024;
 const BODY: usize = 16 * 1024 * 1024;
 /// Marks a stream whose reasoning items a Responses provider produced.
@@ -67,6 +69,73 @@ async fn frames(
                 .await?;
         }
     }
+    Ok(())
+}
+/// Output that did not reach the client, with the terminal's unused permit.
+struct Undelivered {
+    error: BitrouterError,
+    delivery: Option<DeliveryPermit>,
+}
+
+impl From<BitrouterError> for Undelivered {
+    fn from(error: BitrouterError) -> Self {
+        Self {
+            error,
+            delivery: None,
+        }
+    }
+}
+
+/// Encode and send every part. This consumes `parts`, so the provider stream and
+/// its attempt permit are released before the caller settles a failure. The
+/// receipt waits for that permit: holding it while waiting would end in a
+/// settlement timeout, which stops admission for every tenant.
+async fn deliver(
+    sender: &Sender<Wire>,
+    encoder: &mut dyn StreamEncoder,
+    mut parts: PreparedParts,
+    keepalive: Duration,
+) -> std::result::Result<(), Undelivered> {
+    loop {
+        let item = tokio::select! {
+            item = parts.next() => item,
+            () = tokio::time::sleep(keepalive) => {
+                let comment = SseFrame::Comment("keepalive".into());
+                if frames(sender, vec![comment], None).await.is_err() {
+                    return Ok(());
+                }
+                continue;
+            }
+        };
+        let Some(item) = item else { break };
+        let PreparedStreamPart { part, delivery } = item?;
+        let mut encoded = match encoder.encode(&part) {
+            Ok(frames) => frames,
+            Err(error) => {
+                return Err(Undelivered {
+                    error: error.into(),
+                    delivery,
+                });
+            }
+        };
+        if delivery.is_some() {
+            let finished = match parts.next().await {
+                None => encoder.finish().map_err(BitrouterError::from),
+                Some(Err(error)) => Err(error),
+                Some(Ok(_)) => Err(BitrouterError::internal(
+                    "prepared stream continued after terminal",
+                )),
+            };
+            match finished {
+                Ok(finish) => encoded.extend(finish),
+                Err(error) => return Err(Undelivered { error, delivery }),
+            }
+            return Ok(frames(sender, encoded, delivery).await?);
+        }
+        frames(sender, encoded, None).await?;
+    }
+    let finish = encoder.finish().map_err(BitrouterError::from)?;
+    let _ = frames(sender, finish, None).await;
     Ok(())
 }
 async fn failed(
@@ -123,7 +192,7 @@ pub(super) fn stream(
     let messages_dialect = prepared.messages_dialect;
     let responses_stateless = prepared.responses_stateless;
     let model_id = prepared.model_id;
-    let mut parts = prepared.parts;
+    let parts = prepared.parts;
     let receipt = execution.receipt_owner()?.clone();
     let (sender, mut receiver) = output::channel(&receipt)?;
     let tasks = pipeline
@@ -134,31 +203,9 @@ pub(super) fn stream(
     tasks.spawn_execution(async move {
         let _registration=registration;
         let work=async {
-            loop {
-                let item=tokio::select! {
-                    item=parts.next()=>item,
-                    ()=tokio::time::sleep(keepalive)=>{
-                        if frames(&sender,vec![SseFrame::Comment("keepalive".into())],None).await.is_err(){return;}
-                        continue;
-                    }
-                };
-                let Some(item)=item else{break};
-                let prepared=match item {Ok(part)=>part,Err(error)=>{failed(&sender,encoder.as_mut(),&execution,error,None).await;return;}};
-                let mut delivery=prepared.delivery;
-                let mut encoded=match encoder.encode(&prepared.part) {Ok(frames)=>frames,Err(error)=>{failed(&sender,encoder.as_mut(),&execution,error.into(),delivery).await;return;}};
-                if delivery.is_some() {
-                    match parts.next().await {
-                        None=>{},
-                        Some(Err(error))=>{failed(&sender,encoder.as_mut(),&execution,error,delivery).await;return;},
-                        Some(Ok(_))=>{failed(&sender,encoder.as_mut(),&execution,BitrouterError::internal("prepared stream continued after terminal"),delivery).await;return;},
-                    }
-                    match encoder.finish(){Ok(finish)=>encoded.extend(finish),Err(error)=>{failed(&sender,encoder.as_mut(),&execution,error.into(),delivery).await;return;}}
-                    if let Err(error)=frames(&sender,encoded,delivery.take()).await {failed(&sender,encoder.as_mut(),&execution,error,None).await;}
-                    return;
-                }
-                if let Err(error)=frames(&sender,encoded,None).await {failed(&sender,encoder.as_mut(),&execution,error,None).await;return;}
+            if let Err(Undelivered{error,delivery})=deliver(&sender,encoder.as_mut(),parts,keepalive).await {
+                failed(&sender,encoder.as_mut(),&execution,error,delivery).await;
             }
-            match encoder.finish(){Ok(finish)=>{let _=frames(&sender,finish,None).await;},Err(error)=>failed(&sender,encoder.as_mut(),&execution,error.into(),None).await}
         };
         tokio::select!{biased;()=receipt.cancelled.cancelled()=>{},()=sender.closed()=>{},()=work=>{}}
         // Dropping the encoder and upstream receiver releases all buffered output.

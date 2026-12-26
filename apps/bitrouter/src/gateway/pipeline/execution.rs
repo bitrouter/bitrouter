@@ -394,8 +394,10 @@ struct ControlledExecution {
     output_rejection: Option<BitrouterError>,
 }
 
+pub(crate) type PreparedParts = Pin<Box<dyn Stream<Item = Result<PreparedStreamPart>> + Send>>;
+
 pub(crate) struct PreparedPipelineStream {
-    pub(crate) parts: Pin<Box<dyn Stream<Item = Result<PreparedStreamPart>> + Send>>,
+    pub(crate) parts: PreparedParts,
 
     pub(crate) model_id: String,
     pub(crate) messages_dialect: MessagesDialect,

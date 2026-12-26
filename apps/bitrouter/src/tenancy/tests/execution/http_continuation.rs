@@ -51,6 +51,8 @@ struct Options {
     incomplete_reason: Option<&'static str>,
     extra_output: Option<Value>,
     native_output: Option<Vec<Value>>,
+    /// Send native items without their `response.output_item.added` event.
+    unannounced: bool,
     client_video: bool,
 }
 #[derive(Clone)]
@@ -118,10 +120,12 @@ async fn respond(
         if let Some(output) = &options.native_output {
             let mut events = format!("data: {created}\n\n");
             for (index, item) in output.iter().enumerate() {
-                events.push_str(&format!(
-                    "data: {}\n\n",
-                    json!({"type":"response.output_item.added","output_index":index,"item":item})
-                ));
+                if !options.unannounced {
+                    events.push_str(&format!(
+                        "data: {}\n\n",
+                        json!({"type":"response.output_item.added","output_index":index,"item":item})
+                    ));
+                }
                 if item["type"] == "message" {
                     for part in item["content"].as_array().into_iter().flatten() {
                         events.push_str(&format!(
@@ -406,6 +410,58 @@ async fn no_storage_evidence_and_trailing_sse_error_never_publish_mapping() -> R
         ensure!(!String::from_utf8_lossy(&bytes).contains("\"type\":\"response.completed\""));
         ensure!(row_count(&ready).await? == 0);
         ensure!(ready.fixture.service.current().is_ok());
+        Ok(())
+    }
+    .await;
+    ready.fixture.service.shutdown().await?;
+    server.close().await?;
+    result
+}
+/// The failed turn's receipt waits for its attempt, so the provider stream must
+/// be released first. Otherwise one bad stream closes the gateway to everyone.
+#[tokio::test]
+async fn an_unencodable_stream_settles_and_keeps_serving() -> Result<()> {
+    let server = Server::start().await?;
+    let ready = ready(&server).await?;
+    let result: Result<()> = async {
+        let options = |unannounced| Options {
+            native_output: Some(vec![
+                json!({"id":"rs","type":"reasoning","summary":[],"encrypted_content":"sealed"}),
+                json!({"id":"msg","type":"message","role":"assistant","status":"completed",
+                    "content":[{"type":"output_text","text":"answer","annotations":[]}]}),
+            ]),
+            unannounced,
+            ..Default::default()
+        };
+        for (unannounced, terminal) in [(true, "response.failed"), (false, "response.completed")] {
+            *server
+                .state
+                .options
+                .lock()
+                .map_err(|_| anyhow::anyhow!("options lock"))? = options(unannounced);
+            let (status, bytes) = send(&ready, ready.headers.clone(), body(true, None)).await?;
+            let text = String::from_utf8_lossy(&bytes);
+            ensure!(
+                status == StatusCode::OK && text.contains(&format!("\"type\":\"{terminal}\"")),
+                "{status} {text}"
+            );
+            let row = ready
+                .fixture
+                .db
+                .query_one(Statement::from_string(
+                    ready.fixture.db.get_database_backend(),
+                    "SELECT receipt_json FROM tenancy_execution_receipts ORDER BY rowid DESC",
+                ))
+                .await?
+                .context("receipt")?;
+            let receipt: Value = serde_json::from_str(&row.try_get::<String>("", "receipt_json")?)?;
+            // The bad stream may be dropped before or after its terminal is read,
+            // so its receipt is either unknown or failed, but never completed.
+            ensure!(
+                (receipt["outcome"] == "completed") != unannounced,
+                "{receipt}"
+            );
+        }
         Ok(())
     }
     .await;
