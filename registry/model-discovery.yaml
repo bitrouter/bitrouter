@@ -3,11 +3,11 @@
   "families": [
     {
       "key": "anthropic/claude/opus",
-      "pattern": "^anthropic/claude-opus-(?P<version>[0-9]+(?:\\.[0-9]+)*)(?P<variant>(?:-[a-z0-9]+(?:\\.[a-z0-9]+)*)*)$"
+      "pattern": "^anthropic/claude-opus-(?P<version>[0-9]+(?:[.-][0-9]{1,2})*)(?P<variant>(?:-[a-z0-9]+(?:\\.[a-z0-9]+)*)*)$"
     },
     {
       "key": "anthropic/claude/{series}",
-      "pattern": "^anthropic/claude-(?P<series>fable|haiku|sonnet)-(?P<version>[0-9]+(?:\\.[0-9]+)*)(?P<variant>(?:-[a-z0-9]+(?:\\.[a-z0-9]+)*)*)$"
+      "pattern": "^anthropic/claude-(?P<series>fable|haiku|sonnet)-(?P<version>[0-9]+(?:[.-][0-9]{1,2})*)(?P<variant>(?:-[a-z0-9]+(?:\\.[a-z0-9]+)*)*)$"
     },
     {
       "exclude_variants": [
@@ -26,7 +26,7 @@
     },
     {
       "key": "minimax/minimax-m",
-      "pattern": "^minimax/minimax-m(?P<version>[0-9]+(?:\\.[0-9]+)*)(?P<variant>(?:-[a-z0-9]+(?:\\.[a-z0-9]+)*)*)$"
+      "pattern": "^minimax/(?:minimax|MiniMax)-[mM](?P<version>[0-9]+(?:\\.[0-9]+)*)(?P<variant>(?:-[a-z0-9]+(?:\\.[a-z0-9]+)*)*)$"
     },
     {
       "key": "moonshotai/kimi-k",
@@ -41,16 +41,16 @@
         "(?:^|-)preview(?:-|$)"
       ],
       "key": "qwen/qwen",
-      "pattern": "^qwen/qwen(?P<version>[0-9]+(?:\\.[0-9]+)*)(?P<variant>(?:-[a-z0-9]+(?:\\.[a-z0-9]+)*)*)$"
+      "pattern": "^(?:qwen|alibaba)/qwen(?P<version>[0-9]+(?:\\.[0-9]+)*)(?P<variant>(?:-[a-z0-9]+(?:\\.[a-z0-9]+)*)*)$"
     },
     {
       "key": "x-ai/grok",
-      "pattern": "^x-ai/grok-(?P<version>[0-9]+(?:\\.[0-9]+)*)(?P<variant>(?:-[a-z0-9]+(?:\\.[a-z0-9]+)*)*)$",
+      "pattern": "^(?:x-ai|xai)/grok-(?P<version>[0-9]+(?:\\.[0-9]+)*)(?P<variant>(?:-[a-z0-9]+(?:\\.[a-z0-9]+)*)*)$",
       "retain_versions": 4
     },
     {
       "key": "x-ai/grok-build",
-      "pattern": "^x-ai/grok-build-(?P<version>[0-9]+(?:\\.[0-9]+)*)(?P<variant>(?:-[a-z0-9]+(?:\\.[a-z0-9]+)*)*)$"
+      "pattern": "^(?:x-ai|xai)/grok-build-(?P<version>[0-9]+(?:\\.[0-9]+)*)(?P<variant>(?:-[a-z0-9]+(?:\\.[a-z0-9]+)*)*)$"
     },
     {
       "key": "xiaomi/mimo-v",
@@ -58,7 +58,7 @@
     },
     {
       "key": "z-ai/glm",
-      "pattern": "^z-ai/glm-(?P<version>[0-9]+(?:\\.[0-9]+)*)(?P<variant>v?(?:-[a-z0-9]+(?:\\.[a-z0-9]+)*)*)$"
+      "pattern": "^(?:z-ai|zhipuai)/glm-(?P<version>[0-9]+(?:\\.[0-9]+)*)(?P<variant>v?(?:-[a-z0-9]+(?:\\.[a-z0-9]+)*)*)$"
     }
   ],
   "retain_versions": 2,
@@ -130,5 +130,5 @@
       "recorded_at": "2026-11-02T12:03:24.303Z"
     }
   ],
-  "source_url": "https://openrouter.ai/api/v1/models"
+  "source_url": "https://models.dev/experimental/v2.0/api.json"
 }

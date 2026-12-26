@@ -3,6 +3,7 @@ use crate::registry::curation::DiscoveryPolicy;
 
 mod feed_transport;
 mod models_dev;
+mod naming;
 mod openrouter;
 mod process_source;
 
@@ -14,7 +15,7 @@ fn fixture() -> Result<tempfile::TempDir> {
     let values = [
         (
             "registry/registry.yaml",
-            json!({"version":1,"spec_revision":SPEC_REVISION,"as_of":"2026-10-22T00:00:00Z","future":{"opaque":true},"identity_source":{"kind":"openrouter","request":{"url":"https://openrouter.ai/api/v1/models?output_modalities=all","auth":{"kind":"none"}}}}),
+            json!({"version":1,"spec_revision":SPEC_REVISION,"as_of":"2026-10-22T00:00:00Z","future":{"opaque":true},"identity_source":{"kind":"models_dev","providers":{"test":"test-host"},"request":{"url":identities::URL,"auth":{"kind":"none"}}}}),
         ),
         (
             "registry/models/org.yaml",
@@ -79,13 +80,7 @@ fn discovery_exclusions_remove_recommendations_without_changing_inventory() -> R
             ..Default::default()
         }),
     );
-    let snapshot = json!({"data": [{"id": "org/model"}]});
-    discovery::apply(
-        &mut sources,
-        &snapshot,
-        &identity_ids(&snapshot)?,
-        Utc::now(),
-    )?;
+    discovery::apply(&mut sources, None, Utc::now())?;
     let after = sources.document()?;
     assert!(after.models().is_empty());
     assert_eq!(after.providers(), before.providers());
@@ -93,194 +88,30 @@ fn discovery_exclusions_remove_recommendations_without_changing_inventory() -> R
 }
 
 #[test]
-fn global_identity_gate_scans_unchanged_inactive_and_noncurated_bindings() -> Result<()> {
+fn identity_check_covers_inactive_noncurated_and_curated_references() -> Result<()> {
     let root = fixture()?;
     let sources = Sources::load(root.path())?;
+    let ledger = &sources.files[&sources.identities];
     let document = sources.document()?;
-    let ids = identity_ids(&json!({"data":[{"id":"org/model"}]}))?;
-    validate_bindings(&document, &sources.files[&sources.identities], Some(&ids))?;
-    assert!(
-        validate_bindings(
-            &document,
-            &sources.files[&sources.identities],
-            Some(&BTreeSet::new())
-        )
-        .is_err()
-    );
+    validate_bindings(&document, ledger)?;
+    let mut other_name = ledger.clone();
+    other_name[0]["canonical_id"] = json!("org/other");
+    assert!(validate_bindings(&document, &other_name).is_err());
+    let mut unbound = ledger.clone();
+    unbound[0]["bindings"] = json!([]);
     let mut value = document.into_value();
     value["data"]["models"] = json!([]);
     value["data"]["providers"][0]["status"] = json!("withdrawn");
     let document = Document::from_value(value, &ReaderPolicy::default())?;
-    assert!(
-        validate_bindings(
-            &document,
-            &sources.files[&sources.identities],
-            Some(&BTreeSet::new())
-        )
-        .is_err()
-    );
-    assert!(identity_ids(&json!({"data":[{"id":"org/model"}],"total_count":2})).is_err());
-    assert!(
-        identity_ids(
-            &json!({"data":[{"id":"org/model"}],"links":{"next":"https://example.com/next"}})
-        )
-        .is_err()
-    );
-    Ok(())
-}
-
-#[test]
-fn identity_repair_candidate_is_explicit_preserves_native_data_and_passes_admission() -> Result<()>
-{
-    let root = fixture()?;
-    let original = Sources::load(root.path())?;
-    let before = original.digest()?;
-    let mut candidate = original.clone();
-    let provider_path = root.path().join("registry/providers/test.yaml");
-    let missing = "org/model:free";
-    candidate
-        .files
-        .get_mut(&provider_path)
-        .context("provider")?["models"][0]["canonical_id"] = json!(missing);
-    candidate
-        .files
-        .get_mut(&candidate.identities)
-        .context("ledger")?[0]["canonical_id"] = json!(missing);
-    candidate
-        .files
-        .get_mut(&root.path().join("registry/models/org.yaml"))
-        .context("models")?[0]["id"] = json!(missing);
-    let ledger = candidate.files[&candidate.identities].clone();
-    let provider = candidate.files[&provider_path].clone();
-    // A similar current ID is evidence of neither a rename nor a paid/free alias.
-    let snapshot = json!({"data":[{"id":"org/model"}],"total_count":1,"links":{"next":null}});
-    let ids = identity_ids(&snapshot)?;
-    let prior = candidate.document()?;
-    assert!(
-        validate_bindings(&prior, &ledger, Some(&ids)).is_err(),
-        "default admission must still reject missing references"
-    );
-    let repairs = identity_repairs::stage(&mut candidate, &snapshot)?;
+    let report = binding_report(&document, &unbound)?;
+    assert_eq!(report["outcome"], "invalid_ids");
     assert_eq!(
-        repairs,
-        vec![
-            json!({"kind":"remove_recommendation","canonical_id":missing,"reason":"canonical_id_not_found"}),
-            json!({"kind":"unbind_offer","provider":"test","provider_model_id":"Native/A","canonical_id":missing,"reason":"canonical_id_not_found"})
-        ]
-    );
-    let mut expected = provider;
-    expected["models"][0]
-        .as_object_mut()
-        .context("offer")?
-        .remove("canonical_id");
-    assert_eq!(candidate.files[&provider_path], expected);
-    assert_eq!(candidate.files[&candidate.identities], ledger);
-    assert_eq!(Sources::load(root.path())?.digest()?, before);
-    let document = candidate.document()?;
-    assert!(document.models().is_empty());
-    validate_bindings(&document, &ledger, Some(&ids))?;
-    assert!(identity_repairs::stage(&mut candidate, &snapshot)?.is_empty());
-    materialize_bindings(
-        candidate
-            .files
-            .get_mut(&provider_path)
-            .context("provider")?,
-        &ledger,
-        &ids,
-    )?;
-    assert_eq!(candidate.files[&provider_path], expected);
-    let outputs = build_outputs(root.path(), &candidate)?;
-    candidate.publish(&original, &outputs)?;
-    let reloaded = Sources::load(root.path())?;
-    assert_eq!(reloaded.digest()?, candidate.digest()?);
-    validate_bindings(&reloaded.document()?, &ledger, Some(&ids))?;
-    build(root.path(), true)?;
-
-    // A later return restores the exact reviewed binding, never a guessed ID.
-    materialize_bindings(
-        candidate
-            .files
-            .get_mut(&provider_path)
-            .context("provider")?,
-        &ledger,
-        &[missing.to_owned()].into(),
-    )?;
-    assert_eq!(
-        candidate.files[&provider_path]["models"][0]["canonical_id"],
-        missing
+        report["mismatches"][0]["code"],
+        "canonical_binding_conflict"
     );
     Ok(())
 }
 
-#[test]
-fn identity_repairs_require_complete_evidence_and_valid_existing_bindings() -> Result<()> {
-    let root = fixture()?;
-    let mut candidate = Sources::load(root.path())?;
-    let before = candidate.digest()?;
-    for snapshot in [
-        json!({"data":[]}),
-        json!({"data":[{"id":"org/model"}],"total_count":2}),
-        json!({"data":[{"id":"org/model"}],"links":{"next":"https://example.com/next"}}),
-        json!({"data":[{"id":"org/model"},{"id":"org/model"}]}),
-    ] {
-        assert!(identity_repairs::stage(&mut candidate, &snapshot).is_err());
-        assert_eq!(candidate.digest()?, before);
-    }
-    let snapshot = json!({"data":[{"id":"org/model"}]});
-    assert!(identity_repairs::stage(&mut candidate, &snapshot)?.is_empty());
-    assert_eq!(candidate.digest()?, before);
-    let provider_path = root.path().join("registry/providers/test.yaml");
-    candidate
-        .files
-        .get_mut(&provider_path)
-        .context("provider")?["models"][0]["canonical_id"] = json!("org/unverified");
-    let conflicting = candidate.digest()?;
-    assert!(identity_repairs::stage(&mut candidate, &snapshot).is_err());
-    assert_eq!(candidate.digest()?, conflicting);
-    Ok(())
-}
-
-#[test]
-fn identity_repairs_include_noncurated_inactive_offers_and_leave_current_bindings() -> Result<()> {
-    let root = fixture()?;
-    let mut candidate = Sources::load(root.path())?;
-    let provider_path = root.path().join("registry/providers/test.yaml");
-    let existing = candidate.files[&provider_path]["models"][0].clone();
-    let mut inactive = existing.clone();
-    inactive["provider_model_id"] = json!("Native/Inactive");
-    inactive["canonical_id"] = json!("org/inactive");
-    inactive["status"] = json!("withdrawn");
-    candidate
-        .files
-        .get_mut(&provider_path)
-        .context("provider")?["models"]
-        .as_array_mut()
-        .context("models")?
-        .push(inactive.clone());
-    let mut identity = candidate.files[&candidate.identities][0].clone();
-    identity["canonical_id"] = json!("org/inactive");
-    identity["bindings"][0]["provider_model_id"] = json!("Native/Inactive");
-    candidate
-        .files
-        .get_mut(&candidate.identities)
-        .context("ledger")?
-        .as_array_mut()
-        .context("entries")?
-        .push(identity);
-    let repairs = identity_repairs::stage(&mut candidate, &json!({"data":[{"id":"org/model"}]}))?;
-    assert_eq!(repairs.len(), 1);
-    assert_eq!(repairs[0]["provider_model_id"], "Native/Inactive");
-    inactive
-        .as_object_mut()
-        .context("inactive")?
-        .remove("canonical_id");
-    assert_eq!(
-        candidate.files[&provider_path]["models"],
-        json!([existing, inactive])
-    );
-    assert_eq!(candidate.document()?.models().len(), 1);
-    Ok(())
-}
 #[test]
 fn source_directory_swap_and_crash_recovery_keep_complete_transactions() -> Result<()> {
     let root = fixture()?;
@@ -377,16 +208,18 @@ fn numeric_retention_uses_eligible_versions_and_trailing_zero_equivalence() -> R
     let provider_path = root.path().join("registry/providers/test.yaml");
     let provider = sources.files.get_mut(&provider_path).context("provider")?;
     provider["models"] = json!([{"provider_model_id":"old","canonical_id":"org/model9","status":"active","interfaces":[{"protocol":"messages","operation":"generation"}]},{"provider_model_id":"new","canonical_id":"org/model10","status":"withdrawn","interfaces":[{"protocol":"messages","operation":"generation"}]}]);
-    let snapshot = json!({"data":[{"id":"org/model9"},{"id":"org/model10"}]});
-    let identities = identity_ids(&snapshot)?;
     sources.files.insert(
         sources.identities.clone(),
-        json!([{"canonical_id":"org/model9"}]),
+        json!([{"canonical_id":"org/model9"},{"canonical_id":"org/model10"}]),
     );
     sources
         .files
         .insert(root.path().join("registry/models/org.yaml"), json!([]));
-    discovery::apply(&mut sources, &snapshot, &identities, Utc::now())?;
+    let catalog = identities::parse(
+        br#"{"test-host":{"id":"test-host","models":{"old":{"id":"old"}}}}"#,
+        &sources.files[&sources.manifest],
+    )?;
+    discovery::apply(&mut sources, Some(&catalog), Utc::now())?;
     assert_eq!(
         sources.files[&root.path().join("registry/models/org.yaml")][0]["id"],
         "org/model9"
@@ -475,63 +308,77 @@ fn manifest_unknown_data_defaults_and_invalid_policy_are_handled_explicitly() ->
         discovery::validate(&sources.files[&root.path().join("registry/model-discovery.yaml")])
             .is_err()
     );
-    for value in [json!(true), json!(42), json!({})] {
-        assert!(identity_ids(&json!({"data":[{"id":"org/model"}],"has_more":value})).is_err());
-        assert!(
-            identity_ids(&json!({"data":[{"id":"org/model"}],"links":{"next":value}})).is_err()
-        );
-    }
     Ok(())
 }
 
 #[test]
-fn registered_adapter_discovers_verified_usable_and_curated_new_model() -> Result<()> {
+fn openrouter_inventory_is_named_by_models_dev_and_then_recommended() -> Result<()> {
     let root = fixture()?;
     let mut sources = Sources::load(root.path())?;
-    let feed = json!({"id":"catalog","kind":"openrouter_models","writes":["models","metadata"],"request":{"url":crate::registry::openrouter::URL,"auth":{"kind":"none"}},"pagination":{"kind":"none"},"inventory":{"mode":"merge","scope":"public","complete":true,"allow_empty":false}});
+    let feed = json!({"id":"catalog","kind":"openrouter_models","writes":["models","metadata"],"request":{"url":crate::registry::openrouter::URL,"auth":{"kind":"none"}},"pagination":{"kind":"none"},"inventory":{"mode":"snapshot","scope":"public","complete":true,"allow_empty":false}});
     let provider = json!({"name":"openrouter","status":"active","billing":"usage","api_base":"https://openrouter.ai/api/v1","auth":{"kind":"none"},"models":[],"auto_sync":{"feeds":[feed]}});
-    let snapshot = json!({"data":[{"id":"org/model11","name":"Model 11","architecture":{"input_modalities":["text","image"],"output_modalities":["text"]},"endpoints":["/api/v1/chat/completions"],"context_length":128000,"supported_parameters":["tools"]},{"id":"org/picture","architecture":{"input_modalities":["text"],"output_modalities":["image"]},"endpoints":["/api/v1/images"]},{"id":"org/model11:batch","architecture":{"input_modalities":["text"],"output_modalities":["text"]},"endpoints":[]}]});
-    let ids = identity_ids(&snapshot)?;
-    let observed = crate::registry::openrouter::observation(&feed, &snapshot)?;
-    assert_eq!(ids.len(), 3);
-    assert_eq!(observed.models.len(), 2);
-    let stamp = Utc::now();
-    let (mut next, _) = crate::registry::reconcile::apply(&provider, "catalog", &observed, &stamp)?;
-    let mut ledger = json!([]);
-    record_openrouter_bindings(&mut ledger, &provider, &observed, &stamp, &ids)?;
-    assert!(!serde_json::to_string(&ledger)?.contains(":batch"));
-    materialize_bindings(&mut next, &ledger, &ids)?;
-    assert_eq!(
-        next["models"][0]["interfaces"][0]["protocol"],
-        "chat_completions"
-    );
-    assert!(next["models"][0]["interfaces"][0].get("pricing").is_none());
-    assert_eq!(next["models"][1]["interfaces"], json!([]));
-    sources
-        .files
-        .remove(&root.path().join("registry/providers/test.yaml"));
-    sources
-        .files
-        .insert(root.path().join("registry/providers/openrouter.yaml"), next);
-    sources.files.insert(sources.identities.clone(), ledger);
-    sources
-        .files
-        .insert(root.path().join("registry/models/org.yaml"), json!([]));
-    sources.files.insert(root.path().join("registry/model-discovery.yaml"),json!(DiscoveryPolicy { families: vec![json!({"key":"org/model","pattern":"^org/model(?P<version>[0-9]+)$","retain_versions":1})], ..Default::default() }));
-    discovery::apply(&mut sources, &snapshot, &ids, Utc::now())?;
-    let doc = sources.document()?;
-    assert_eq!(doc.models()[0]["id"], "org/model11");
-    assert!(!serde_json::to_string(doc.value())?.contains(":batch"));
-    validate_bindings(&doc, &sources.files[&sources.identities], Some(&ids))?;
-    let mut generic = observed;
-    let pending = hold_unverified_bindings(
-        &json!({"name":"other","models":[]}),
-        &json!([]),
-        &ids,
-        &mut generic,
+    let row = |id: &str| json!({"id":id,"architecture":{"input_modalities":["text"],"output_modalities":["text"]},"endpoints":["/api/v1/chat/completions"]});
+    let observed = crate::registry::openrouter::observation(
+        &feed,
+        &json!({"data":[row("old-lab/model-1-1"),row("old-lab/model-1-1:batch")]}),
     )?;
-    assert_eq!(pending.len(), 2);
-    assert!(generic.models[0].value.get("canonical_id").is_none());
+    assert_eq!(observed.models.len(), 1);
+    let (next, _) =
+        crate::registry::reconcile::apply(&provider, "catalog", &observed, &Utc::now())?;
+    assert!(next["models"][0].get("canonical_id").is_none());
+    assert!(next["models"][0]["interfaces"][0].get("pricing").is_none());
+    let provider_path = root.path().join("registry/providers/openrouter.yaml");
+    sources.files.insert(provider_path.clone(), next.clone());
+    sources
+        .files
+        .get_mut(&sources.manifest)
+        .context("manifest")?["identity_source"]["providers"] = json!({"openrouter":"openrouter"});
+    sources.files.insert(root.path().join("registry/model-discovery.yaml"),json!(DiscoveryPolicy { families: vec![json!({"key":"lab/model","pattern":"^lab/model-(?P<version>[0-9]+(?:[.-][0-9]{1,2})*)$","retain_versions":1})], ..Default::default() }));
+    let catalog = identities::parse(
+        br#"{"openrouter":{"id":"openrouter","models":{"old-lab/model-1-1":{"id":"old-lab/model-1-1","canonical_id":"lab/model-1-1","name":"Model 1.1","limit":{"context":128000},"modalities":{"input":["text","image/png","application/pdf","future/type"],"output":["text"]}}}}}"#,
+        &sources.files[&sources.manifest],
+    )?;
+    let found = identities::discover(&mut sources, &catalog, Utc::now())?;
+    assert_eq!(found.added.len(), 1);
+    discovery::apply(&mut sources, Some(&catalog), Utc::now())?;
+    let curated = &sources.files[&root.path().join("registry/models/lab.yaml")][0];
+    assert_eq!(curated["id"], "lab/model-1-1");
+    assert_eq!(curated["name"], "Model 1.1");
+    assert_eq!(curated["context_window"], 128000);
+    assert_eq!(
+        curated["input_modalities"],
+        json!(["file", "image", "text"])
+    );
+    sources.document()?;
+
+    // One complete list without the model withdraws the offer, not its name.
+    let named = sources.files[&provider_path].clone();
+    let later =
+        crate::registry::openrouter::observation(&feed, &json!({"data":[row("old-lab/model-2")]}))?;
+    let (later, changes) =
+        crate::registry::reconcile::apply(&named, "catalog", &later, &Utc::now())?;
+    assert_eq!(changes.withdrawn, ["old-lab/model-1-1"]);
+    assert_eq!(later["models"][0]["canonical_id"], "lab/model-1-1");
+    Ok(())
+}
+
+#[test]
+fn restored_and_proposed_bindings_need_exact_ledger_evidence() -> Result<()> {
+    let ledger = json!([{"canonical_id":"org/model","bindings":[{"provider":"test","provider_model_id":"listed"},{"provider":"test","provider_model_id":"gone"},{"provider":"other","provider_model_id":"foreign"}]}]);
+    let feed = json!({"id":"list","kind":"v1_models","writes":["models","metadata"],"request":{"url":"https://example.com/models","auth":{"kind":"none"}},"pagination":{"kind":"none"},"inventory":{"mode":"merge","scope":"public","complete":true,"allow_empty":false},"response":{"items_path":"/data","mapping":{"/id":"/provider_model_id","/name":"/canonical_id"},"defaults":{"status":"active","interfaces":[]}}});
+    let mut observed = mapping::normalize(
+        &feed,
+        &[json!({"data":[{"id":"listed","name":"org/model"},{"id":"foreign","name":"org/model"}]})],
+    )?;
+    let mut provider = json!({"name":"test","models":[{"provider_model_id":"listed"},{"provider_model_id":"gone"},{"provider_model_id":"foreign"}]});
+    let pending = hold_unverified_bindings(&provider, &ledger, &mut observed)?;
+    assert_eq!(pending.len(), 1);
+    assert_eq!(pending[0]["provider_model_id"], "foreign");
+    restore_bindings(&mut provider, &ledger, &observed)?;
+    assert_eq!(
+        provider["models"],
+        json!([{"provider_model_id":"listed","canonical_id":"org/model"},{"provider_model_id":"gone"},{"provider_model_id":"foreign"}])
+    );
     Ok(())
 }
 

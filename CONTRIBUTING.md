@@ -98,7 +98,7 @@ For an already-supported public generation wire (Chat Completions, Responses or 
 
 1. Add a provider definition under [`registry/providers/`](registry/providers) as `<id>.yaml`, with `name` matching the stem.
 2. `bearer` / `header` auth needs no Rust. Registry URLs must be concrete and cannot contain environment templates. Put deployment-specific endpoint overrides in local `bitrouter.yaml` instead.
-3. Configure explicit `auto_sync.feeds` according to the registry contract. Prefer a verified provider model-list feed; the reviewed `models_dev` fallback imports staging offers with empty interfaces and cannot establish tariff authority. Run `cargo run -p dist-helper -- registry sync --write`, review the complete proposal, then build and check the artifacts.
+3. Configure explicit `auto_sync.feeds` according to the registry contract. Prefer a verified provider model-list feed; the reviewed `models_dev` fallback imports staging offers with empty interfaces and cannot establish tariff authority. If models.dev lists the provider, map its name in `identity_source.providers` in `registry/registry.yaml` so sync can name its models. Run `cargo run -p dist-helper -- registry sync --write`, review the complete proposal, then build and check the artifacts.
 4. For stateful auth (OAuth, token-exchange), implement an application `AuthApplier` under `apps/bitrouter/src/gateway/providers/` keyed by `auth.handler` and register it in `apps/bitrouter/src/assemble.rs::build_auth_appliers` (see `copilot`). This is an internal gateway change.
 5. Add or update tests, and update the relevant local specs and shipped `/bitrouter` skill when the provider list or env vars change.
 

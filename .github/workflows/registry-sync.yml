@@ -23,7 +23,7 @@ env:
 
 jobs:
   sync:
-    name: sync and audit Registry v1
+    name: sync and check Registry v1
     runs-on: ubuntu-latest
     steps:
       - name: Generate GitHub token
@@ -78,7 +78,7 @@ jobs:
 
       - uses: actions-rust-lang/setup-rust-toolchain@v1
 
-      - name: Stage feeds and audit the complete candidate
+      - name: Stage feeds and check the complete candidate
         id: sync
         continue-on-error: true
         env:
@@ -98,7 +98,7 @@ jobs:
           if [ -f "$REGISTRY_PREVIOUS/registry/registry.yaml" ]; then
             args=(--previous-source "$REGISTRY_PREVIOUS")
           fi
-          cargo run -p dist-helper -- registry sync --write --propose-identity-repairs --report target/registry-sync.json "${args[@]}"
+          cargo run -p dist-helper -- registry sync --write --report target/registry-sync.json "${args[@]}"
 
       - name: Preserve public evidence and sanitized diagnostics
         if: always()
@@ -120,24 +120,18 @@ jobs:
             echo "passed=false" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Summarize canonical identity repairs for review
+      - name: Summarize canonical names for review
         if: always()
         run: |
           if [ -f target/registry-sync.json ]; then
             jq -r '
-              (.identity_repairs // []) as $repairs
-              | [.audit.mismatches[]? | select(.code == "canonical_id_not_found")] as $missing
-              | select(($repairs | length) + ($missing | length) > 0)
-              | "### Canonical identity review\n",
-                "Review the missing references below against the attached public catalog.",
-                "Repair candidates require human review before merging. Verify any replacement identity separately.\n",
-                ($repairs[] | "- Proposed \(.kind | @json) for \(.canonical_id | @json)"
-                  + if has("provider") then " at provider \(.provider | @json), native ID \(.provider_model_id | @json)" else "" end),
-                ($missing[] | if has("provider") then
-                  "- Unresolved provider \(.provider | @json), native ID \(.provider_model_id | @json)"
-                else
-                  "- Unresolved curated ID \(.canonical_id | @json)"
-                end)
+              .identities as $names
+              | "### Canonical names: \($names.outcome)\n",
+                ($names.added[]? | "- Added \(.provider | @json) \(.provider_model_id | @json) as \(.canonical_id | @json)"
+                  + if .new_name then " (new name)" else "" end),
+                ($names.pending[]? | "- Pending \(.reason): \(.provider | @json) \(.provider_model_id | @json), models.dev \(.models_dev_id | @json), candidates \(.candidates | @json)"),
+                ($names.disagreements[]? | "- Disagreement: \(.canonical_id | @json) is \(.models_dev_ids | @json) in models.dev"),
+                (.audit.mismatches[]? | "- Mismatch \(.code) at \(.path | @json)")
             ' target/registry-sync.json >> "$GITHUB_STEP_SUMMARY"
           fi
 

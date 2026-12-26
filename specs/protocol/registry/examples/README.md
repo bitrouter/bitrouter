@@ -3,8 +3,7 @@
 These are informative synthetic examples for
 [`1.0.0-beta.7`](../README.md), not production records or claims about commercial
 model support, prices, or credentials. The provider URLs and model identities
-are fictional. The identity-source request uses the real documented API shape;
-its response fixture is synthetic and establishes no live OpenRouter validity.
+are fictional. The identity-source request uses the real documented URL.
 
 - [`registry.json`](registry.json) is the sole public document. `data.models`
   recommends `example/chat-2` and `example/judge-1`; `data.providers` additionally
@@ -15,16 +14,15 @@ its response fixture is synthetic and establishes no live OpenRouter validity.
   including non-curated identities and exact bindings for `example` and the
   separate `feed-example` importer. Actual bindings require actual evidence.
 - [`identity-source.json`](identity-source.json) is the source root's
-  `identity_source` configuration. It explicitly requests
-  `output_modalities=all`; omitting that query would default to text-only output.
-- [`openrouter-models.json`](openrouter-models.json) is the minimal full identity
-  response fixture, including text, decision, image output, and an excluded batch
-  variant. The full audit retains that variant, but no registry offer or new
-  ledger binding imports it. Explicit endpoint evidence enables the chat rows.
-  Every public
-  canonical ID appears in `data[].id`. One `canonical_slug` differs intentionally;
-  substituting it, narrowing by output modality, or relying on ledger history
-  fails the audit. `total_count` agrees with the complete list.
+  `identity_source` configuration, mapping registry provider names to
+  models.dev provider keys.
+- [`models-dev-catalog.json`](models-dev-catalog.json) is a minimal v2 catalog
+  response. Its claims agree with the ledger bindings above, and `chat-3` would
+  become the new name `example/chat-3` once a feed lists that offer.
+- [`openrouter-models.json`](openrouter-models.json) is a synthetic full
+  OpenRouter model list, including text, decision, image output, and an excluded
+  batch variant. Explicit endpoint evidence enables the chat rows. `total_count`
+  agrees with the complete list.
 - [`feed.json`](feed.json) is one source-only required feed. It uses JSON Pointer
   for every mapping/response path and an explicit header credential env binding.
   [`page-1.json`](page-1.json) and [`page-2.json`](page-2.json) are its responses.
@@ -83,15 +81,14 @@ keep native offers unbound and report unresolved identity. Input strings
 `"0.00000125"` and `"0.000001"` normalize to 1.25 and 1 USD per million tokens;
 missing output prices remain unknown.
 
-`EXAMPLE_REGISTRY_API_KEY` and `OPENROUTER_REGISTRY_API_KEY` name hypothetical
-environment variables, never secret values. Missing values make no authenticated
+`EXAMPLE_REGISTRY_API_KEY` names a hypothetical environment variable, never a
+secret value. Missing values make no authenticated
 request and fail the required stage. Inference credentials are independent.
 
 Unknown optional metadata round-trips through the entire document. Unsupported
 profiles disable their interface; unknown meters make prices unavailable.
 Malformed/incompatible refreshes preserve the last valid document and leave the
-host alive. Any missing referenced canonical ID, failed complete identity fetch,
-or post-audit candidate edit prevents publication without deleting native offers.
+host alive. Any canonical ID without ledger evidence or post-check candidate edit prevents publication without deleting native offers.
 See the [conformance requirements](../conformance.md#conformance-cases) for the
 corresponding observable behavior; these fixtures are not completed runtime tests.
 

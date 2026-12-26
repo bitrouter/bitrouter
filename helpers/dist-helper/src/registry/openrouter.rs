@@ -1,7 +1,6 @@
 //! Registered OpenRouter full-model-list adapter, separate from arbitrary maps.
 //!
-//! The provider's own native ID is the canonical vocabulary's exact ID by
-//! definition. No prefix/suffix, canonical_slug, or other provider is inferred.
+//! It establishes this provider's own membership, never a canonical name.
 //! <https://openrouter.ai/docs/api/api-reference/models/list-all-models-and-their-properties>
 //! <https://openrouter.ai/docs/api/reference/overview>
 
@@ -13,7 +12,7 @@ use std::collections::BTreeSet;
 
 /// Registered source adapter name; unknown adapters remain non-executable.
 pub const KIND: &str = "openrouter_models";
-/// Identity evidence and provider listing both require this complete URL.
+/// Complete public listing, including non-text models.
 pub const URL: &str = "https://openrouter.ai/api/v1/models?output_modalities=all";
 
 /// Identify the unsupported batch catalog variant without rewriting its ID.
@@ -29,7 +28,7 @@ pub fn is_batch_variant(id: &str) -> bool {
 ///
 /// # Errors
 /// Malformed known continuation fields never establish a complete snapshot.
-pub fn identities(snapshot: &Value) -> Result<BTreeSet<String>, RegistryError> {
+pub fn validate_list(snapshot: &Value) -> Result<(), RegistryError> {
     let rows = snapshot["data"]
         .as_array()
         .filter(|a| !a.is_empty())
@@ -38,12 +37,12 @@ pub fn identities(snapshot: &Value) -> Result<BTreeSet<String>, RegistryError> {
         .get("total_count")
         .is_some_and(|n| integer(n) != Some(rows.len() as u64))
     {
-        return Err(invalid("Identity count does not match full list"));
+        return Err(invalid("Model count does not match full list"));
     }
     if let Some(links) = snapshot.get("links") {
         let links = links
             .as_object()
-            .ok_or_else(|| invalid("Invalid identity continuation links"))?;
+            .ok_or_else(|| invalid("Invalid model-list continuation links"))?;
         if let Some(next) = links.get("next") {
             terminal(next)?;
         }
@@ -57,27 +56,25 @@ pub fn identities(snapshot: &Value) -> Result<BTreeSet<String>, RegistryError> {
         .get("has_more")
         .is_some_and(|v| v.as_bool() != Some(false))
     {
-        return Err(invalid(
-            "Identity list has more results or invalid has_more",
-        ));
+        return Err(invalid("Model list has more results or invalid has_more"));
     }
     let mut ids = BTreeSet::new();
     for row in rows {
         let id = row["id"]
             .as_str()
             .filter(|s| canonical_id(s))
-            .ok_or_else(|| invalid("Malformed identity ID"))?;
-        if !ids.insert(id.to_owned()) {
-            return Err(invalid("Duplicate identity ID"));
+            .ok_or_else(|| invalid("Malformed model ID"))?;
+        if !ids.insert(id) {
+            return Err(invalid("Duplicate model ID"));
         }
     }
-    Ok(ids)
+    Ok(())
 }
 fn terminal(value: &Value) -> Result<(), RegistryError> {
     if value.is_null() || value.as_str() == Some("") {
         Ok(())
     } else {
-        Err(invalid("Unexpected identity continuation"))
+        Err(invalid("Unexpected model-list continuation"))
     }
 }
 
@@ -115,7 +112,7 @@ pub fn validate(feed: &Value) -> Result<(), RegistryError> {
 fn generic_feed(feed: &Value) -> Value {
     let mut value = feed.clone();
     value["kind"] = json!("v1_models");
-    value["response"] = json!({"items_path":"/data","mapping":{"/provider_model_id":"/provider_model_id","/canonical_id":"/canonical_id","/name":"/name","/description":"/description","/model_types":"/model_types","/interfaces":"/interfaces"},"defaults":{"status":"active","interfaces":[]}});
+    value["response"] = json!({"items_path":"/data","mapping":{"/provider_model_id":"/provider_model_id","/name":"/name","/description":"/description","/model_types":"/model_types","/interfaces":"/interfaces"},"defaults":{"status":"active","interfaces":[]}});
     value
 }
 
@@ -126,7 +123,7 @@ fn generic_feed(feed: &Value) -> Value {
 /// Invalid full-list or known metadata rejects the complete observation.
 pub fn observation(feed: &Value, snapshot: &Value) -> Result<Observation, RegistryError> {
     validate(feed)?;
-    identities(snapshot)?;
+    validate_list(snapshot)?;
     let mut rows = Vec::new();
     let mut retract_interfaces = BTreeSet::new();
     for row in snapshot["data"]
@@ -136,13 +133,11 @@ pub fn observation(feed: &Value, snapshot: &Value) -> Result<Observation, Regist
         let id = row["id"]
             .as_str()
             .ok_or_else(|| invalid("Missing model ID"))?;
-        // The full identity response stays intact; this is an importer scope
-        // restriction, not an identity rewrite or an upstream withdrawal.
+        // This is an importer scope restriction, not an identity rewrite.
         if is_batch_variant(id) {
             continue;
         }
-        let mut model =
-            json!({"provider_model_id":row["id"],"canonical_id":row["id"],"interfaces":[]});
+        let mut model = json!({"provider_model_id":row["id"],"interfaces":[]});
         for key in ["name", "description"] {
             if let Some(value) = row.get(key).filter(|v| !v.is_null()) {
                 if !value.is_string() {

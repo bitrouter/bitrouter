@@ -18,7 +18,7 @@ mod content;
 mod curation;
 mod discovery;
 mod feed;
-mod identity_repairs;
+mod identities;
 mod mapping;
 mod models_dev;
 mod openrouter;
@@ -159,7 +159,7 @@ impl Sources {
                 bail!("curated model has no eligible offer: {}", model["id"]);
             }
         }
-        validate_bindings(&document, &self.files[&self.identities], None)?;
+        validate_bindings(&document, &self.files[&self.identities])?;
         Ok(document)
     }
     fn digest(&self) -> Result<String> {
@@ -452,6 +452,7 @@ pub fn validate(root: &Path) -> Result<()> {
     Ok(())
 }
 fn build_outputs(root: &Path, sources: &Sources) -> Result<Vec<(PathBuf, Vec<u8>)>> {
+    identities::validate(&sources.files[&sources.manifest])?;
     let document = sources.document()?;
     let bytes = rendered(&document)?;
     let mut outputs = output_paths(root)
@@ -555,12 +556,8 @@ fn https(value: &Value) -> bool {
                 && u.password().is_none()
         })
 }
-fn validate_bindings(
-    document: &Document,
-    ledger: &Value,
-    current: Option<&BTreeSet<String>>,
-) -> Result<Value> {
-    let report = binding_report(document, ledger, current)?;
+fn validate_bindings(document: &Document, ledger: &Value) -> Result<Value> {
+    let report = binding_report(document, ledger)?;
     if report["outcome"] != "passed" {
         bail!(
             "identity validation failed: {}",
@@ -569,11 +566,8 @@ fn validate_bindings(
     }
     Ok(report)
 }
-fn binding_report(
-    document: &Document,
-    ledger: &Value,
-    current: Option<&BTreeSet<String>>,
-) -> Result<Value> {
+/// Check every published name and binding against the reviewed ledger.
+fn binding_report(document: &Document, ledger: &Value) -> Result<Value> {
     let entries = ledger
         .as_array()
         .context("identity ledger must be a sequence")?;
@@ -621,7 +615,7 @@ fn binding_report(
         let id = model["id"].as_str().context("curated ID missing")?;
         references += 1;
         distinct.insert(id);
-        if !ids.contains(id) || current.is_some_and(|set| !set.contains(id)) {
+        if !ids.contains(id) {
             mismatches.push(json!({"code":"canonical_id_not_found","path":format!("/data/models/{i}/id"),"canonical_id":id}));
         }
     }
@@ -636,21 +630,14 @@ fn binding_report(
             let native = offer["provider_model_id"]
                 .as_str()
                 .context("native ID missing")?;
-            let known = bindings.get(&(name, native)).copied();
             if let Some(id) = offer.get("canonical_id").and_then(Value::as_str) {
                 references += 1;
                 distinct.insert(id);
-                if current.is_some_and(|set| !set.contains(id)) {
-                    mismatches.push(json!({"code":"canonical_id_not_found","path":format!("/data/providers/{i}/models/{j}/canonical_id"),"provider":name,"provider_model_id":native}));
-                }
-                if known != Some(id) {
+                if bindings.get(&(name, native)) != Some(&id) {
                     mismatches.push(json!({"code":"canonical_binding_conflict","path":format!("/data/providers/{i}/models/{j}/canonical_id"),"provider":name,"provider_model_id":native}));
                 }
             } else {
                 unbound += 1;
-                if known.is_some_and(|id| current.is_some_and(|set| set.contains(id))) {
-                    mismatches.push(json!({"code":"canonical_binding_conflict","path":format!("/data/providers/{i}/models/{j}/canonical_id"),"provider":name,"provider_model_id":native,"reason":"missing required current binding"}));
-                }
             }
         }
     }
@@ -664,42 +651,21 @@ fn binding_report(
         distinct_checked_ids: distinct.len(),
         unbound_offers: unbound,
         mismatches,
-        unobserved_ids: ids
-            .iter()
-            .copied()
-            .filter(|id| current.is_some_and(|set| !set.contains(*id)))
-            .collect(),
     }))
 }
-fn identity_ids(snapshot: &Value) -> Result<BTreeSet<String>> {
-    Ok(openrouter::identities(snapshot)?)
-}
-fn identity_request(manifest: &Value) -> Result<&Value> {
-    let source = &manifest["identity_source"];
-    if source["kind"] != "openrouter" {
-        bail!("unsupported identity source");
-    }
-    let request = &source["request"];
-    let mut url = reqwest::Url::parse(request["url"].as_str().context("identity URL missing")?)?;
-    if let Some(query) = request.get("query") {
-        for (k, v) in query.as_object().context("query must be object")? {
-            url.query_pairs_mut()
-                .append_pair(k, v.as_str().context("query string required")?);
-        }
-    }
-    if url.origin().ascii_serialization() != "https://openrouter.ai"
-        || url.path() != "/api/v1/models"
-        || url.query_pairs().collect::<Vec<_>>() != vec![("output_modalities".into(), "all".into())]
-    {
-        bail!("identity source must request the fixed full OpenRouter model list");
-    }
-    Ok(request)
+/// Names the repository has accepted, independently of current upstream lists.
+fn ledger_ids(ledger: &Value) -> Result<BTreeSet<String>> {
+    Ok(ledger
+        .as_array()
+        .context("identity ledger must be a sequence")?
+        .iter()
+        .filter_map(|entry| entry["canonical_id"].as_str().map(str::to_owned))
+        .collect())
 }
 
 pub async fn sync(
     root: &Path,
     write: bool,
-    propose_identity_repairs: bool,
     report_path: Option<&Path>,
     previous_source: Option<&Path>,
 ) -> Result<()> {
@@ -729,19 +695,10 @@ pub async fn sync(
     let transport = feed::Transport::new([])?;
     let now = Utc::now();
     let label = now.to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
-    let mut report = json!({"run":label,"mode":if write {"write"} else {"dry_run"},"feeds":[],"identity_repairs":[],"audit":{"outcome":"unavailable"}});
+    let mut report = json!({"run":label,"mode":if write {"write"} else {"dry_run"},"feeds":[],"identities":{"outcome":"unavailable"},"audit":{"outcome":"unavailable"}});
     let result=async {
         if original.files[&original.manifest]["as_of"].as_str().and_then(timestamp).is_none_or(|prior|now<prior) {bail!("publication as_of must not move backward");}
-        let request=identity_request(&candidate.files[&candidate.manifest])?;
-        let fetched=transport.identity(request,|env|std::env::var(env).ok()).await?;
-        let snapshot=fetched.value;
-        let ids=identity_ids(&snapshot)?;
-        fs::create_dir_all(root.join("target"))?;
-        atomic_write(&root.join("target/registry-identity-response.json"),&fetched.bytes)?;
-        report["audit"]=json!({"outcome":"staged","source_url":"https://openrouter.ai/api/v1/models?output_modalities=all","fetched_at":label,"response_sha256":hex::encode(Sha256::digest(&fetched.bytes)),"run":label});
-        if propose_identity_repairs {
-            report["identity_repairs"] = json!(identity_repairs::stage(&mut candidate, &snapshot)?);
-        }
+        identities::validate(&candidate.files[&candidate.manifest])?;
         let provider_paths=candidate.records("providers").map(|(p,_)|p.clone()).collect::<Vec<_>>();
         let mut failed=false;
         for path in provider_paths {
@@ -752,29 +709,33 @@ pub async fn sync(
                 let staged=async {
                     let mut observation=transport.observe(&feed,|env|std::env::var(env).ok()).await?;
                     let stamp=Utc::now();
-                    let pending=if feed["kind"]==openrouter::KIND {vec![]} else {hold_unverified_bindings(&provider,&candidate.files[&candidate.identities],&ids,&mut observation)?};
+                    let pending=hold_unverified_bindings(&provider,&candidate.files[&candidate.identities],&mut observation)?;
                     let mut expanded=provider.clone();
                     inherit_interfaces(&mut expanded)?;
                     let (mut next,changes)=reconcile::apply(&expanded,id,&observation,&stamp)?;
-                    let mut ledger=candidate.files[&candidate.identities].clone();
-                    if feed["kind"]==openrouter::KIND {record_openrouter_bindings(&mut ledger,&provider,&observation,&stamp,&ids)?;}
-                    materialize_bindings(&mut next,&ledger,&ids)?;
+                    restore_bindings(&mut next,&candidate.files[&candidate.identities],&observation)?;
                     // Validate private provider data before making it visible to the next feed.
                     Document::from_value(json!({"version":1,"spec_revision":SPEC_REVISION,"as_of":label,"data":{"models":[],"providers":[public_provider(&next)?]}}),&ReaderPolicy::default())?;
-                    Ok::<_,anyhow::Error>((next,ledger,changes,stamp,observation.models.len(),pending))
+                    Ok::<_,anyhow::Error>((next,changes,stamp,observation.models.len(),pending))
                 }.await;
                 let item=match staged {
-                    Ok((next,ledger,changes,stamp,count,pending))=>{candidate.files.insert(candidate.identities.clone(),ledger);provider=next;json!({"provider":provider["name"],"feed":id,"outcome":if changes.unchanged {"unchanged"} else {"updated"},"observed_at":stamp,"scope":feed["inventory"]["scope"],"complete":feed["inventory"]["complete"],"observed":count,"pending_bindings":pending,"changes":changes})},
+                    Ok((next,changes,stamp,count,pending))=>{provider=next;json!({"provider":provider["name"],"feed":id,"outcome":if changes.unchanged {"unchanged"} else {"updated"},"observed_at":stamp,"scope":feed["inventory"]["scope"],"complete":feed["inventory"]["complete"],"observed":count,"pending_bindings":pending,"changes":changes})},
                     Err(err)=>{failed=true; let diagnostic=err.downcast_ref::<bitrouter_registry::document::RegistryError>().map(|e|json!(e)).unwrap_or_else(||json!({"code":"registry.feed_failed","message":"Feed candidate failed validation; retain previous data"}));json!({"provider":provider["name"],"feed":id,"outcome":match diagnostic["code"].as_str() {Some("missing_secret")=>"missing_secret",Some("registry.sync_unsupported"|"registry.unsupported")=>"unsupported",Some("registry.incomplete"|"registry.sync_incomplete")=>"incomplete",_=>"failed"},"diagnostic":diagnostic})}
                 };
                 report["feeds"].as_array_mut().context("report feeds missing")?.push(item);
             }
             candidate.files.insert(path,provider);
         }
+        // Names already in the ledger stay valid without the catalog, so its
+        // failure must not block independent provider changes.
+        let catalog=match discover_identities(root,&mut candidate,&transport).await {
+            Ok((catalog,identities))=>{report["identities"]=identities;Some(catalog)},
+            Err(err)=>{failed=true;report["identities"]=json!({"outcome":"failed","message":format!("{err:#}")});None}
+        };
         let evaluation_time=Utc::now();
         candidate.files.get_mut(&candidate.manifest).context("manifest missing")?["as_of"]=json!(evaluation_time);
         let mut curated=candidate.clone();
-        let discovery_result=(|| {content::reuse_deadlines(&mut curated, &original, previous.as_ref())?;discovery::apply(&mut curated,&snapshot,&ids,evaluation_time)?;reconcile_curated_availability(&mut curated)?;curated.document()?;Ok::<_,anyhow::Error>(())})();
+        let discovery_result=(|| {content::reuse_deadlines(&mut curated, &original, previous.as_ref())?;discovery::apply(&mut curated,catalog.as_ref(),evaluation_time)?;reconcile_curated_availability(&mut curated)?;curated.document()?;Ok::<_,anyhow::Error>(())})();
         match discovery_result {
             Ok(())=>{candidate=curated;report["curation"]=json!({"outcome":"updated"});},
             Err(_)=>{failed=true;report["curation"]=json!({"outcome":"failed","code":"curation_discovery_failed","message":"Retained prior recommendation membership; independent feed proposals still require complete global admission"});}
@@ -782,8 +743,7 @@ pub async fn sync(
         reconcile_curated_availability(&mut candidate)?;
         content::finalize(&mut candidate, &original, previous.as_ref(), evaluation_time)?;
         let document=candidate.document()?;
-        let checked=binding_report(&document,&candidate.files[&candidate.identities],Some(&ids))?;
-        for (k,v) in checked.as_object().context("audit report object")? { report["audit"][k]=v.clone(); }
+        report["audit"]=binding_report(&document,&candidate.files[&candidate.identities])?;
         if report["audit"]["outcome"]!="passed" {bail!("canonical identity audit rejected candidate; inspect structured mismatches");}
         report["audit"]["candidate_digest"]=json!(candidate.digest()?);
         report["audit"]["output_sha256"]=json!(hex::encode(Sha256::digest(rendered(&document)?)));
@@ -806,6 +766,26 @@ pub async fn sync(
     }
     println!("{}", serde_json::to_string_pretty(&report)?);
     result
+}
+/// Fetch the catalog and stage the names it adds, or leave `sources` unchanged.
+async fn discover_identities(
+    root: &Path,
+    sources: &mut Sources,
+    transport: &feed::Transport,
+) -> Result<(identities::Catalog, Value)> {
+    let manifest = &sources.files[&sources.manifest];
+    let bytes = transport
+        .identity(&manifest["identity_source"]["request"], |_| None)
+        .await?;
+    let now = Utc::now();
+    let catalog = identities::parse(&bytes, manifest)?;
+    fs::create_dir_all(root.join("target"))?;
+    atomic_write(&root.join("target/registry-identity-response.json"), &bytes)?;
+    let mut staged = sources.clone();
+    let found = identities::discover(&mut staged, &catalog, now)?;
+    *sources = staged;
+    let report = json!({"outcome":"checked","source_url":identities::URL,"fetched_at":now,"response_sha256":hex::encode(Sha256::digest(&bytes)),"added":found.added,"pending":found.pending,"disagreements":found.disagreements});
+    Ok((catalog, report))
 }
 fn reconcile_curated_availability(sources: &mut Sources) -> Result<()> {
     let providers = sources
@@ -878,100 +858,44 @@ fn inherit_interfaces(provider: &mut Value) -> Result<()> {
     }
     Ok(())
 }
-fn record_openrouter_bindings(
-    ledger: &mut Value,
-    provider: &Value,
-    observation: &mapping::Observation,
-    stamp: &chrono::DateTime<Utc>,
-    ids: &BTreeSet<String>,
-) -> Result<()> {
-    if provider["name"] != "openrouter" || provider["api_base"] != "https://openrouter.ai/api/v1" {
-        bail!("OpenRouter adapter is restricted to its declared own-provider endpoint");
-    }
-    let entries = ledger.as_array_mut().context("identity ledger")?;
-    for observed in &observation.models {
-        let native = observed.value["provider_model_id"]
-            .as_str()
-            .context("native ID")?;
-        if observed.value["canonical_id"] != native || !ids.contains(native) {
-            bail!(
-                "canonical_binding_conflict: OpenRouter offer differs from independent full identity snapshot"
-            );
-        }
-        let index = match entries.iter().position(|e| e["canonical_id"] == native) {
-            Some(index) => index,
-            None => {
-                entries.push(
-                    json!({"canonical_id":native,"source_url":openrouter::URL,"observed_at":stamp}),
-                );
-                entries.len() - 1
-            }
-        };
-        let bindings = entries[index]
-            .as_object_mut()
-            .context("identity entry")?
-            .entry("bindings")
-            .or_insert(json!([]))
-            .as_array_mut()
-            .context("identity bindings")?;
-        if !bindings
-            .iter()
-            .any(|b| b["provider"] == "openrouter" && b["provider_model_id"] == native)
-        {
-            bindings.push(json!({"provider":"openrouter","provider_model_id":native,"source_url":openrouter::URL,"verified_at":stamp}));
-        }
-    }
-    entries.sort_by(|a, b| a["canonical_id"].as_str().cmp(&b["canonical_id"].as_str()));
-    Ok(())
-}
-fn materialize_bindings(
+/// Reapply reviewed bindings to the offers this observation still lists.
+fn restore_bindings(
     provider: &mut Value,
     ledger: &Value,
-    ids: &BTreeSet<String>,
+    observation: &mapping::Observation,
 ) -> Result<()> {
-    let name = provider["name"]
-        .as_str()
-        .context("provider name")?
-        .to_owned();
-    let mut bindings = BTreeMap::new();
-    for entry in ledger.as_array().context("ledger array")? {
-        if !entry["canonical_id"]
-            .as_str()
-            .is_some_and(|id| ids.contains(id))
-        {
-            continue;
-        }
+    let name = provider["name"].clone();
+    let listed = observation
+        .models
+        .iter()
+        .filter_map(|model| model.value["provider_model_id"].as_str())
+        .collect::<BTreeSet<_>>();
+    let mut names = BTreeMap::new();
+    for entry in ledger.as_array().context("identity ledger")? {
         for binding in entry["bindings"].as_array().into_iter().flatten() {
-            if binding["provider"] == name {
-                bindings.insert(
-                    binding["provider_model_id"].clone().to_string(),
-                    entry["canonical_id"].clone(),
-                );
+            if binding["provider"] == name
+                && let Some(native) = binding["provider_model_id"].as_str()
+            {
+                names.insert(native, &entry["canonical_id"]);
             }
         }
     }
-    for model in provider["models"].as_array_mut().context("model array")? {
-        if let Some(id) = bindings.get(&model["provider_model_id"].to_string()) {
-            if model.get("canonical_id").is_some_and(|old| old != id) {
-                bail!("canonical_binding_conflict");
-            }
-            model["canonical_id"] = id.clone();
-        } else if model.get("canonical_id").is_some() {
-            // A fresh guessed mapping is not sufficient same-model evidence.
-            // Existing source bindings fail the later global gate if delisted.
-            // Unknown mappings must stay unbound until explicitly reviewed.
-            bail!("canonical_binding_conflict: no reviewed current binding");
+    for offer in provider["models"].as_array_mut().context("models")? {
+        let native = offer["provider_model_id"].as_str().context("native ID")?;
+        if offer.get("canonical_id").is_none()
+            && listed.contains(native)
+            && let Some(canonical) = names.get(native)
+        {
+            offer["canonical_id"] = (*canonical).clone();
         }
     }
     Ok(())
 }
-
 // A generic list can propose an identity, but cannot establish same-model
 // evidence. Keep newly discovered native inventory while reporting that work.
 fn hold_unverified_bindings(
     provider: &Value,
     ledger: &Value,
-    ids: &BTreeSet<String>,
     observation: &mut mapping::Observation,
 ) -> Result<Vec<Value>> {
     let mut pending = Vec::new();
@@ -997,7 +921,6 @@ fn hold_unverified_bindings(
             .iter()
             .any(|entry| {
                 entry["canonical_id"] == canonical
-                    && canonical.as_str().is_some_and(|id| ids.contains(id))
                     && entry["bindings"].as_array().is_some_and(|bindings| {
                         bindings.iter().any(|b| {
                             b["provider"] == provider["name"] && b["provider_model_id"] == native
@@ -1017,10 +940,10 @@ fn hold_unverified_bindings(
     Ok(pending)
 }
 
-/// Audit final source/artifacts without running any provider feed or source edit.
-pub async fn audit(root: &Path, report_path: Option<&Path>, previous: &[PathBuf]) -> Result<()> {
-    let mut report = json!({"audit":{"outcome":"unavailable","mismatches":[],"code":"canonical_source_unavailable"}});
-    let result = async {
+/// Audit the final source and artifacts offline, without any source edit.
+pub fn audit(root: &Path, report_path: Option<&Path>, previous: &[PathBuf]) -> Result<()> {
+    let mut report = json!({"audit":{"outcome":"unavailable","mismatches":[]}});
+    let result = (|| {
         let sources = Sources::load(root)?;
         let document = sources.document()?;
         for path in previous {
@@ -1029,37 +952,14 @@ pub async fn audit(root: &Path, report_path: Option<&Path>, previous: &[PathBuf]
             }
         }
         build(root, true)?;
-        let transport = feed::Transport::new([])?;
-        let response = transport
-            .identity(
-                identity_request(&sources.files[&sources.manifest])?,
-                |env| std::env::var(env).ok(),
-            )
-            .await?;
-        let ids = identity_ids(&response.value)?;
-        atomic_write(
-            &root.join("target/registry-identity-response.json"),
-            &response.bytes,
-        )?;
-        let checked = binding_report(&document, &sources.files[&sources.identities], Some(&ids))?;
-        report["audit"] = checked;
-        report["audit"]["source_url"] = json!(openrouter::URL);
-        report["audit"]["fetched_at"] = json!(Utc::now());
-        report["audit"]["response_sha256"] = json!(hex::encode(Sha256::digest(&response.bytes)));
+        report["audit"] = binding_report(&document, &sources.files[&sources.identities])?;
         report["audit"]["candidate_digest"] = json!(sources.digest()?);
         report["audit"]["output_sha256"] = json!(hex::encode(Sha256::digest(rendered(&document)?)));
-        report["audit"]["observation_id"] =
-            json!(format!("audit-{}", Utc::now().timestamp_millis()));
         if Sources::load(root)?.tree_digest != sources.tree_digest {
             bail!("source changed during final audit");
         }
-        build(root, true)?;
-        if report["audit"]["outcome"] != "passed" {
-            bail!("canonical identity audit rejected final candidate");
-        }
         Ok::<_, anyhow::Error>(())
-    }
-    .await;
+    })();
     if let Err(error) = &result {
         report["error"] = json!(format!("{error:#}"));
         if report["audit"]["outcome"] == "passed" {

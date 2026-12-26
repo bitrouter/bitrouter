@@ -25,6 +25,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Registry canonical names now come from the models.dev v2 catalog instead of
+  OpenRouter. Existing names and bindings are unchanged. New models get the
+  catalog's name, and a model that OpenRouter delists keeps its name at other
+  providers.
 - Retire the built-in `bitrouter` upstream and its catalog feed. Switch pinned
   routes to a supported provider. Saved accounts and `BITROUTER_API_KEY` no
   longer enable this upstream. Native client authentication is unchanged.

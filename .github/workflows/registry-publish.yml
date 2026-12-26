@@ -62,7 +62,7 @@ jobs:
       - uses: actions-rust-lang/setup-rust-toolchain@v1
         if: steps.plan.outputs.changed == 'true'
 
-      - name: Audit the exact final candidate afresh
+      - name: Check the exact final candidate
         if: steps.plan.outputs.changed == 'true'
         env:
           REVISION: ${{ steps.plan.outputs.revision }}
@@ -80,14 +80,12 @@ jobs:
           test "$actual" = "$expected"
           test -z "$(git status --porcelain -- registry dist/registry apps/bitrouter/registry-dist)"
 
-      - name: Preserve exact public identity evidence
+      - name: Preserve the publication report
         if: always() && steps.plan.outputs.changed == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: registry-final-publication-audit
-          path: |
-            target/registry-publication.json
-            target/registry-identity-response.json
+          path: target/registry-publication.json
           if-no-files-found: warn
 
       - name: Promote admitted bytes while preserving older revisions

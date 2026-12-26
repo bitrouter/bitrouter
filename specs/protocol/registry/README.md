@@ -23,8 +23,8 @@ cross-run observation state with fresh snapshot reconciliation. The BitRouter
 first-party consumption profile is in section 11. It retains one public
 document, JSON Pointer mappings,
 explicit reconciliation, price arithmetic, and execution metadata. All published
-canonical IDs require a fresh complete OpenRouter audit; historical evidence
-cannot replace current validation.
+canonical IDs require reviewed evidence in the identity ledger. Upstream lists
+may add names; they never revoke one.
 
 Beta 7 publication requires the explicit source and reader migration in section
 3.4. A protocol revision alone does not establish conformance for every role.
@@ -58,7 +58,7 @@ The other decisions are:
 5. Readers accept additive data, preserve unfamiliar information when rewriting,
    and execute only semantics they understand.
 6. Verified provider-to-model bindings use explicit `canonical_id` values from
-   OpenRouter's model identity vocabulary, independently of curated membership.
+   the reviewed identity ledger, independently of curated membership.
    Registry input errors are recoverable errors, never reasons to crash a host.
 
 This specification covers model/provider YAML sources, deterministic JSON
@@ -78,7 +78,7 @@ version directory:
 | `registry/models/<vendor>.yaml` | Sequence of curated model records |
 | `registry/providers/<provider>.yaml` | One provider record, including source-only sync configuration |
 | `registry/model-discovery.yaml` | Curation policy; never provider inventory policy |
-| `registry/model-identities.yaml` | Source-only OpenRouter identity evidence and verified provider bindings; not a recommendation list |
+| `registry/model-identities.yaml` | Source-only canonical names, evidence and verified provider bindings; not a recommendation list |
 | `dist/registry/v1/registry.json` | One public document containing both lists |
 | `dist/registry/v1/<beta-revision>/registry.json` | Complete same-revision beta update stream; no companion file or cross-file join |
 
@@ -317,12 +317,12 @@ beta 7 stream publication; changing a revision label alone enables none of them.
 | `benchmarks` | Open object keyed by benchmark/version; results retain harness, configuration, measurer, date, and source provenance |
 | `curation` | Required object described below |
 
-For a model with an established OpenRouter correspondence, the canonical ID is
-the exact `data[].id` of its underlying model in OpenRouter's full model list.
-The [OpenRouter response](https://openrouter.ai/docs/api/api-reference/models/list-all-models-and-their-properties)
-also exposes `canonical_slug`; that is recorded as optional source evidence,
-not silently substituted for the chosen public `id` vocabulary. This is a
-BitRouter normalization decision, not a claim that OpenRouter IDs are immutable.
+The identity ledger, `registry/model-identities.yaml`, is the authority for
+canonical IDs. New names come from `canonical_id` in the
+[models.dev v2 catalog](https://github.com/anomalyco/models.dev#experimental-v2).
+Accepted names are frozen, including names that predate this source and differ
+from the catalog's spelling. A catalog rename, removal or changed claim is
+reported and never applied automatically.
 
 IDs are preserved exactly, with a nonempty namespace and model portion separated
 by `/`, no whitespace/control characters, and no reserved `~native/` namespace.
@@ -332,40 +332,26 @@ variants such as `:free` or `:nitro`, and moving `latest` aliases, cannot establ
 model equivalence merely by stripping their suffix; their underlying model
 requires a verified explicit binding. Incompatible model revisions stay distinct.
 
-`registry/model-identities.yaml` is a sequence of records with required
-`canonical_id`, `source_url` (the OpenRouter catalog), and `observed_at` (UTC
-timestamp), optional `canonical_slug`, and optional `bindings`. Each binding is
+The ledger is a sequence of records with required `canonical_id`, `source_url`
+(HTTPS evidence) and `observed_at` (UTC timestamp), optional `canonical_slug`,
+and optional `bindings`. Each binding is
 `{provider, provider_model_id, source_url, verified_at}`: an exact native offer
 and evidence that it is the same model. Canonical IDs and bound native pairs
-are unique in this ledger. Runtime providers need no live OpenRouter lookup to run.
-Identity discovery uses the full OpenRouter catalog independently of curated
-family/retention filters. Failed or partial discovery preserves previous evidence.
-New verified identities and bindings are staged with affected provider records;
-publication validates that complete source transaction before replacing the
-public document. An identity discovery failure does not prevent staging an unbound
-native offer from a successful provider feed, but the global identity audit in
-section 10.1 must pass before any sync candidate is published.
+are unique in this ledger. It includes identities outside `models` and retains
+bindings when an upstream delists a model or discovery fails. A changed binding
+requires an explicit reviewed migration that moves it atomically and leaves the
+previous mapping in Git history; never repoint an ID to a different model.
+Section 10.1 defines how sync adds names and bindings.
 
-This ledger includes identities outside `models` and retains historical verified
-bindings when OpenRouter delists a model or discovery fails. Its sync does not
-delete provider inventory. A changed upstream ID or conflicting binding requires
-an explicit reviewed migration; never silently repoint an old ID to a different
-model. A reviewed migration moves the current binding atomically and retains
-the previous mapping in Git history; it does not create two current ledger
-bindings for one native offer. Historical evidence alone does not validate a
-current published ID.
-Every canonical ID referenced by the candidate document must exist in the
-full OpenRouter response fetched for that publication run. A delisted ID blocks
-publication pending reviewed resolution; it does not delete provider inventory
-or invalidate a previously admitted runtime snapshot retroactively.
-The ledger is source-only; provider artifacts materialize the bindings needed
-for routing, so consumers do not need a third network artifact.
+Every canonical ID in the candidate document must exist in the ledger, and every
+offer's binding must match it exactly. The ledger is source-only; provider
+artifacts materialize the bindings needed for routing, so consumers do not need
+a third network artifact.
 
-If no reliable OpenRouter correspondence exists, omit `canonical_id` from the
-offer and keep its native identity. This revision does not invent a substitute
-OpenRouter ID. Such offers remain usable through explicit provider/native routes
-and user-defined candidate sets. They do not enter the default curated vocabulary
-until a canonical identity is established.
+If no reliable correspondence exists, omit `canonical_id` from the offer and
+keep its native identity. Such offers remain usable through explicit
+provider/native routes and user-defined candidate sets. They do not enter the
+default curated vocabulary until a canonical identity is established.
 
 `curation` contains required `reason` (nonempty string), `source_url` (HTTPS
 evidence), and `checked_at` (UTC timestamp), and optional `expires_at` (UTC
@@ -431,7 +417,7 @@ Each provider model contains:
 | Field | Contract |
 | --- | --- |
 | `provider_model_id` | Required nonempty upstream string, preserved exactly, including case and slashes |
-| `canonical_id` | Required whenever a verified current OpenRouter correspondence exists; otherwise absent; independent of `models` membership |
+| `canonical_id` | This offer's exact identity-ledger binding; absent when it has no verified name; independent of `models` membership |
 | `status` | Required; same known vocabulary as provider status; active means advertised as callable, not necessarily recommended |
 | `name`, `description`, `model_types` | Optional provider-local metadata |
 | `interfaces` | Required ordered array; may be empty when endpoint support is unknown |
@@ -455,19 +441,17 @@ Identity assignment precedence is an explicit maintainer binding, an explicit
 feed mapping to `canonical_id`, then no binding. A reviewed mapping may attach
 a fixed verified vendor prefix to a native ID, using the `prefix` transform in
 section 8; this makes first-party discovery work without joining the rolling
-curated list. The resulting candidate must match an independently observed
-OpenRouter identity and have verified same-model evidence before assignment;
-a matching string alone is insufficient. Record the binding in the ledger.
+curated list. The resulting candidate must match a ledger binding for that offer;
+a matching string alone is insufficient.
 If correspondence remains uncertain, retain the native offer unbound and report
 it; do not drop the offer or present a guessed canonical ID. Preserve any existing
 verified binding when a new candidate is unresolved. Feed imports MUST NOT infer
 identity from suffix matching, lowercasing native IDs, vendor ownership strings,
 or the rolling `models` list. A conflicting binding is reported for review;
 sync MUST NOT silently rename an existing offer. Maintainer bindings live on
-the ledger and survive curation changes. A known binding with an ID present in
-the current identity audit is materialized by sync/migration and rejected if
-still missing or different at publication validation. A historical binding whose
-ID is absent is reported, never silently cleared or reassigned to pass the audit.
+the ledger and survive curation changes. Sync materializes a ledger binding on
+an offer its feed lists. Publication rejects a different or unrecorded one; it is
+never silently cleared or reassigned.
 Provider-model `id` is removed in this beta;
 curated `models[].id` equals the corresponding `canonical_id`.
 
@@ -501,8 +485,8 @@ The acquisition and subscription opt-in requirements in section 4.2 apply to
 both paths.
 
 A user-defined router may explicitly enumerate canonical or provider/native
-targets outside `models`, including a native decision model not listed by
-OpenRouter. That configured candidate set replaces the default curation gate;
+targets outside `models`, including a native decision model without a
+canonical ID. That configured candidate set replaces the default curation gate;
 it does not relax interface, auth, status, or billing requirements. A missing
 benchmark or future capability-quality score does not prohibit manual routes
 and is not treated as zero. A scoring policy that requires unavailable scores
@@ -974,17 +958,17 @@ No feed kind guesses its source URL.
 authentication, `pagination: {kind: none}`, `writes: [models, metadata]`, and
 the complete public source listing. It forbids response mapping and request query
 overrides. The [official model-list contract](https://openrouter.ai/docs/api/api-reference/models/list-all-models-and-their-properties)
-defines native `id` as the exact canonical vocabulary. Each observed ID must
-also occur in the independent fresh identity audit before its same-model binding
-is recorded. This privilege never extends to another provider or generic feed.
+is authoritative for this provider's own membership, so its inventory uses
+`mode: snapshot`: an offer absent from one complete list is withdrawn. Native
+IDs are not canonical names. The adapter never proposes a `canonical_id`; offers
+receive one through section 10.1 like every other provider's.
 
 Batch execution is outside the current publication scope. OpenRouter catalog IDs
 with an exact colon-delimited `batch` variant MUST NOT enter curated models or
 provider inventory, whether imported or manually maintained; neither may another
 provider reference such a canonical ID. Do not strip the suffix or substitute the
-base model. The complete identity response MUST still include these IDs for its
-full-list validation and audit evidence. The adapter excludes them before feed
-reconciliation and ledger binding creation; publishers reject any remaining
+base model. The adapter still validates these rows as part of the full list, then
+excludes them before feed reconciliation; publishers reject any remaining
 batch catalog references. A different provider's unbound native ID is not
 classified by OpenRouter's naming convention. See the
 [upstream catalog-variant contract](https://openrouter.ai/docs/guides/routing/model-variants/overview).
@@ -1007,7 +991,7 @@ unbound and report the pending binding; they cannot manufacture ledger evidence.
 
 Every configured feed is required: failure, missing credentials, or unsupported
 semantics makes the final sync run unsuccessful. Valid independent feed changes
-may still be proposed when the global identity audit passes. Optional feeds are
+may still be proposed when the canonical identity check passes. Optional feeds are
 not defined in this revision; an unknown `optional` field cannot relax this rule.
 
 `models_dev` is a reviewed fallback when a provider's native machine listing is
@@ -1386,7 +1370,7 @@ availability refresh.
 Provider jobs are isolated: failure of provider A does not prevent a validated
 transaction for provider B from being proposed. Curation discovery and provider
 sync stages do not write each other's source trees. A final publication step
-reconciles curated availability, audits all canonical IDs against OpenRouter,
+reconciles curated availability, checks all canonical IDs against the ledger,
 and builds a complete registry document; it never deletes provider offers because
 of curation. Dry-run computes the same candidate
 and validation as write mode, without changing source/dist files.
@@ -1433,7 +1417,7 @@ actual responsible observation/verification time from this run. A different
 pricing authority or manual field edit MUST NOT renew membership evidence;
 an availability check MUST NOT renew editorial evidence. Pure timestamp edits
 MUST NOT create content revisions. Unchanged identities/bindings likewise MUST
-NOT receive new ledger timestamps merely because the audit ran again.
+NOT receive new ledger timestamps merely because sync ran again.
 
 Evaluate curation/expiry at fresh explicit UTC before comparison. A removal,
 withdrawal, reappearance or changed grace deadline is content. Retain an already
@@ -1480,111 +1464,68 @@ local cache `checked_at` on every successful download under section 11.
 
 ## 10. CI and release contract
 
-### 10.1 Mandatory OpenRouter canonical identity audit
+### 10.1 Canonical identity discovery and check
 
-Every scheduled/manual sync and every promotion that writes new artifact bytes
-MUST fetch OpenRouter's full model list from
-`https://openrouter.ai/api/v1/models?output_modalities=all`, using the
-[documented list API](https://openrouter.ai/docs/api/api-reference/models/list-all-models-and-their-properties).
-This includes sync runs whose content comparison ultimately finds no changes;
-the byte-identical promotion shortcut in section 10.2 is not a sync shortcut.
-Require `output_modalities=all`: the API otherwise defaults to text output.
-Omit `offset`, `limit`, and every narrowing filter to request the complete list.
-Do not substitute a user-filtered catalog, a curated family subset, a provider's
-own feed, or the previous run's cached response. Request execution remains
-bounded and uses the explicit authentication rules in section 8.2.
+The source root has this source-only configuration:
 
-The source root has `identity_source: {kind: openrouter, request: ...}`. Its
-`request` uses the same URL/header/auth shape as provider feeds, with the fixed
-full-list URL above and no narrowing filters. `output_modalities=all` may be in
-the URL or `request.query`, exactly once. Unknown identity-source kinds fail
-the audit. Authentication is explicit; the documented bearer configuration uses
-`auth: {kind: bearer, env: OPENROUTER_REGISTRY_API_KEY}`, bound to a repository
-secret by the trusted workflow. An explicitly configured `none` requires
-verified anonymous full-list support; a failed authenticated request never
-downgrades to anonymous. This source-only configuration is not published.
+- `identity_source.kind` is `models_dev`;
+- `identity_source.request` is the exact public URL
+  `https://models.dev/experimental/v2.0/api.json` with `auth: {kind: none}` and
+  no headers or query;
+- `identity_source.providers` is a nonempty map from registry provider name to
+  models.dev provider key. An unlisted provider receives no automatic binding.
 
-The workflow MUST perform these stages in order:
+Every scheduled or manual sync fetches the catalog once, after staging all
+provider feeds. Bounds follow section 8.2. The response must decode, and every
+mapped provider must be present with at least one model and with matching keys
+and IDs. A partial catalog could make a known model look new, so anything else
+fails discovery.
 
-1. Fetch and validate one complete identity snapshot for the run. Require a
-   successful response with a nonempty `data` array, well-formed unique IDs,
-   and understood full-list semantics. Missing/malformed IDs, duplicate IDs,
-   truncation, an unexpected continuation, or unsupported pagination make the
-   audit unavailable; a successful HTTP status alone is insufficient. Unknown
-   optional metadata remains acceptable. If the API changes its completeness
-   contract, update the adapter before using it as authority. If `total_count`
-   is present it must be a nonnegative integer equal to `data.length`; a nonempty
-   `links.next` means incomplete. This checks documented transport/list semantics,
-   not a claim to detect arbitrary omissions by the upstream service.
-2. Stage provider imports, identity bindings, curation, and any assisted enrichment
-   against that same snapshot. These stages may proceed for diagnostic purposes
-   when fetching fails, but cannot commit/publish a sync candidate in that run.
-3. After all mutations, scan the complete final candidate: every `data.models[].id`
-   and every present `data.providers[].models[].canonical_id`, including unchanged,
-   non-curated, manually maintained, suspended, and withdrawn records. Every
-   value MUST exactly match a `data[].id` in the run's OpenRouter snapshot.
-   `canonical_slug`, suffix stripping, case folding, and historical evidence
-   are not substitutes. Also validate each provider binding's same-model evidence;
-   merely finding a real but unrelated OpenRouter ID does not validate a mapping.
-4. Check the source ledger for missing required current bindings and conflicting
-   mappings. Report unreferenced historical IDs separately; they may remain in
-   the source ledger but cannot justify an absent ID in the public document.
-   Unbound native offers remain valid and are explicitly counted, not mislabeled
-   as verified canonical IDs. Ordinary sync MUST NOT clear existing IDs to make
-   the audit pass. The explicit review-proposal mode below can stage removals
-   before this gate. OpenRouter absence never establishes provider withdrawal.
-5. Only after a passing audit, run structural validation, deterministic build,
-   and stale-dist checks, then commit/propose the complete source transaction and public document.
-   Bind the audit to a digest of the complete candidate inputs and the final
-   output file SHA-256. Any later source change, including assisted edits or rebase
-   changes, invalidates the result and requires another audit. A later publication
-   run fetches fresh evidence rather than treating an old PR report as approval.
+Consider each `active` offer that has neither a `canonical_id` nor a ledger
+binding and whose exact native ID has a catalog `canonical_id` (its *claim*).
+A malformed or batch claim is ignored. The candidate names are:
 
-The machine-readable audit records `outcome` (`passed`, `invalid_ids`, or
-`unavailable`), source URL, fetch time, response SHA-256, run observation ID,
-candidate digest, final output file SHA-256 when built, counts of checked
-references/distinct IDs/unbound offers, and every mismatch with source field
-path, provider/native identity where relevant, and diagnostic code. Persist
-the public response as a workflow audit artifact for reproduction; never store
-request credentials. Reports distinguish `canonical_id_not_found`,
-`canonical_binding_conflict`, and `canonical_source_unavailable`.
+- names whose existing ledger bindings carry the same claim; and
+- names whose model portion is spelled like the claim or the native ID, ignoring
+  case and punctuation. Spelling only detects possible duplicates; it never
+  establishes a binding.
 
-An explicitly selected review-proposal mode may stage removal of references
-absent from that run's validated complete identity snapshot. Existing sources
-MUST first pass offline identity and structural validation. A proposal can
-unbind an offer or remove a curated recommendation, including before its
-rolling retention deadline. It MUST preserve native offers, lifecycle,
-interfaces, prices and historical ledger evidence. It MUST NOT guess a
-replacement ID or resolve conflicting bindings. Record every staged removal
-in `identity_repairs`, with `kind` (`unbind_offer` or
-`remove_recommendation`), `canonical_id`, and `reason`
-(`canonical_id_not_found`). Offer repairs also include `provider` and
-`provider_model_id`. The enclosing audit supplies the observation time, source
-URL and response digest. Apply the complete audit, deterministic build and
-transaction checks to the repaired candidate before proposing it.
+Then:
 
-Candidates containing identity repairs MUST be submitted as draft PRs for human
-review. Convert an existing ready sync PR to draft before pushing such changes.
-The run may stage source and generated artifacts on its proposal branch, but
-cannot update the consumer stream. Maintainers review each explicit removal or
-provide verified migration evidence before merging. Ordinary sync and final
-publication retain strict admission. An unavailable/incomplete snapshot or an
-unresolved conflict cannot authorize a repair proposal.
+1. With no candidate, create a ledger entry named exactly as the claim and bind it.
+2. With exactly one candidate that equals the claim or already carries it, bind it.
+3. Otherwise report the offer as pending with its candidates.
 
-Any invalid referenced ID or unavailable/incomplete identity snapshot fails the
-global publication gate and the final workflow status. Preserve the last valid
-published document, source bindings, and provider inventory; retain the failure
-report and staged proposals for review without updating the publishable sync PR.
-A missing ID requires reviewed correction, a verified migration to a current ID,
-or removal of the public binding while retaining the native offer and historical
-evidence. No provider inventory deletion, guessed remapping, or historical-ID exemption
-is allowed. An ordinary provider-feed failure may still permit unrelated valid
-updates; failure of this global audit permits no candidate publication.
+An offer is also pending when:
 
-Offline contributor checks and deterministic rebuilds may use a pinned synthetic
-or recorded snapshot. They MUST identify that evidence and cannot claim fresh
-OpenRouter validation or satisfy the trusted publication gate. Runtime readers
-continue to use admitted registry snapshots without live OpenRouter requests.
+- another unbound offer of the same provider has the same claim, or an active
+  offer of that provider already uses the selected name (`several_offers`);
+- the native ID is spelled like neither the claim nor the selected name, which
+  may be a free, faster or resized variant (`different_spelling`);
+- the bindings of the selected name carry different claims and its own spelling
+  differs from this claim (`disputed_name`).
+
+Pending offers stay usable through native selectors. A maintainer resolves one by
+adding a ledger binding. Discovery never changes or removes an existing name or
+binding. New evidence records the catalog URL and this run's fetch time.
+
+After every feed, sync also restores a ledger binding to an offer that the feed
+still lists and that has no `canonical_id`.
+
+The report's `identities` object contains `outcome` (`checked`, `failed` or
+`unavailable`), and for a checked catalog its source URL, fetch time and response
+digest, `added` bindings, `pending` offers, and `disagreements`: names whose
+bindings carry more than one claim. A failed discovery keeps all names and
+bindings, adds no recommendation, makes the run unsuccessful, and does not
+prevent proposing independent feed changes.
+
+After all mutations, check the complete final candidate offline: every
+`data.models[].id` and every present `data.providers[].models[].canonical_id`,
+including unchanged, non-curated, manual, suspended and withdrawn records, must
+match the ledger. Report counts and each mismatch with its JSON path. Any
+mismatch prevents proposal and publication. Record digests of the checked source
+and exact output, and reject the run if the source changed meanwhile.
+Runtime readers never contact the catalog.
 
 ### 10.2 Trusted workflow and publication
 
@@ -1595,8 +1536,7 @@ explicitly bound to feed environment names. For example:
 - name: Sync deterministic registry feeds
   env:
     EXAMPLE_REGISTRY_API_KEY: ${{ secrets.EXAMPLE_REGISTRY_API_KEY }}
-    OPENROUTER_REGISTRY_API_KEY: ${{ secrets.OPENROUTER_REGISTRY_API_KEY }}
-  run: cargo run -p dist-helper -- registry sync --write --propose-identity-repairs --report target/registry-sync.json
+  run: cargo run -p dist-helper -- registry sync --write --report target/registry-sync.json
 ```
 
 This is a configuration example, not a request to create a secret. Adding a
@@ -1612,7 +1552,7 @@ manual trusted sync uses the checked-in feed URL/auth configuration. An assisted
 enrichment step receives only its own credentials, not all provider feed keys,
 and cannot change feed URLs, auth, ownership, or CI policy as part of sync.
 
-Feed failures are collected, not swallowed. Subject to the global identity audit,
+Feed failures are collected, not swallowed. Subject to the canonical identity check,
 the scheduled workflow validates and proposes successful independent provider
 updates, includes the failure summary, and records an unsuccessful final run status when required feeds fail
 or lack secrets. A failure does not publish an invalid document or masquerade as
@@ -1620,21 +1560,21 @@ or lack secrets. A failure does not publish an invalid document or masquerade as
 and final failure step explicitly so an early nonzero exit does not discard
 successful independent results.
 
-Before publication, pass the canonical identity audit, source validation,
+Before publication, pass the canonical identity check, source validation,
 deterministic build, and stale-dist check; commit both source and generated
 artifacts together. Readers switch a whole validated document atomically.
 The first-party update streams are served from the dedicated `registry-v1`
 publication branch. The workflow first compares the candidate bytes with each
 target it would write under the revision and default-stream rules. When every
-target already holds those bytes, the workflow completes without publishing or
-fetching an identity snapshot. A missing or different target requires a fresh
-audit of the exact final main commit before promoting the admitted bytes. A
-sync-PR audit alone cannot authorize publication after further edits or rebasing.
+target already holds those bytes, the workflow completes without publishing. A
+missing or different target requires checking the exact final main commit under
+section 10.1 before promoting the admitted bytes; this needs no network. A
+sync-PR check alone cannot authorize publication after further edits or rebasing.
 Promotion preserves older revision paths, rejects an `as_of` rollback against the previous
 promoted revision, and cannot replace a stable unqualified v1 artifact with beta
 data. Normal source commits do not directly change consumer streams. Repository
 administration must restrict writes to that branch to this trusted publication
-path; branch policy does not substitute for the fresh audit.
+path; branch policy does not substitute for that check.
 Private cache layout/versioning must prevent an
 old unversioned cache from being mistaken for v1. Publish v1 through an explicit
 v1 artifact location/configuration; do not replace the legacy consumer's default
@@ -1648,7 +1588,7 @@ Other readers follow the document and compatibility rules but may choose their
 own source and refresh policy. The current gateway implements this profile in
 [registry loading](../../../apps/bitrouter/src/providers/registry) and
 [background refresh](../../../apps/bitrouter/src/gateway/catalog/refresh.rs). No discovery manifest,
-companion file, provider-feed access, or runtime OpenRouter audit is required.
+companion file, provider-feed access, or runtime identity lookup is required.
 
 ### 11.1 Configuration, default source, and version selection
 
