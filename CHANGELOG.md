@@ -38,6 +38,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Keep serving tenants after a provider stream event that cannot be encoded for
+  the caller, such as a completed Responses reasoning item that was never
+  opened. That request hung for 30 seconds without a receipt, and every later
+  tenant request was refused with `capability_mismatch` until a restart. It now
+  ends at once with the upstream error and a stored receipt.
 - Keep the latest usage of Chat streams that report it on more than 1,024
   chunks. Receipts kept the totals of the 1,024th report, and usage evidence
   was marked truncated after 128.

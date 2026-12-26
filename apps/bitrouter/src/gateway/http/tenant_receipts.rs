@@ -3,7 +3,9 @@ use crate::{
     gateway::{
         error::{BitrouterError, Result},
         model::protocol::StreamEncoder,
-        pipeline::execution::{DeliveryPermit, Pipeline, PreparedPipelineStream},
+        pipeline::execution::{
+            DeliveryPermit, Pipeline, PreparedPipelineStream, PreparedStreamPart,
+        },
     },
     tenancy::{
         execution::{TenantExecution, lifecycle::Registration},
@@ -17,13 +19,15 @@ use axum::{
 };
 use bitrouter_ai::conversion::stream::SseFrame;
 use bitrouter_ai::types::ApiProtocol;
-use futures::StreamExt;
-use std::sync::Arc;
+use futures::{Stream, StreamExt};
+use std::{pin::Pin, sync::Arc};
 const CHUNK: usize = 64 * 1024;
 const BODY: usize = 16 * 1024 * 1024;
 /// Marks a stream whose reasoning items a Responses provider produced.
 #[derive(Clone, Copy)]
 pub(super) struct ProviderReasoning;
+
+type Parts = Pin<Box<dyn Stream<Item = Result<PreparedStreamPart>> + Send>>;
 
 struct Wire {
     bytes: Bytes,
@@ -69,13 +73,19 @@ async fn frames(
     }
     Ok(())
 }
+/// Settle a stream that this side ends. The receipt waits for every live
+/// attempt, and a producer blocked on its handoff or on a silent provider only
+/// ends its attempt once its receiver is gone. So this takes `parts` and drops
+/// it first; otherwise settlement waits for itself until its budget expires.
 async fn failed(
     sender: &Sender<Wire>,
     encoder: &mut dyn StreamEncoder,
     execution: &TenantExecution,
+    parts: Parts,
     error: BitrouterError,
     delivery: Option<DeliveryPermit>,
 ) {
+    drop(parts);
     let error = if let Some(delivery) = delivery {
         match delivery.fail(error.clone()).await {
             Ok(()) => error,
@@ -143,22 +153,22 @@ pub(super) fn stream(
                     }
                 };
                 let Some(item)=item else{break};
-                let prepared=match item {Ok(part)=>part,Err(error)=>{failed(&sender,encoder.as_mut(),&execution,error,None).await;return;}};
+                let prepared=match item {Ok(part)=>part,Err(error)=>{failed(&sender,encoder.as_mut(),&execution,parts,error,None).await;return;}};
                 let mut delivery=prepared.delivery;
-                let mut encoded=match encoder.encode(&prepared.part) {Ok(frames)=>frames,Err(error)=>{failed(&sender,encoder.as_mut(),&execution,error.into(),delivery).await;return;}};
+                let mut encoded=match encoder.encode(&prepared.part) {Ok(frames)=>frames,Err(error)=>{failed(&sender,encoder.as_mut(),&execution,parts,error.into(),delivery).await;return;}};
                 if delivery.is_some() {
                     match parts.next().await {
                         None=>{},
-                        Some(Err(error))=>{failed(&sender,encoder.as_mut(),&execution,error,delivery).await;return;},
-                        Some(Ok(_))=>{failed(&sender,encoder.as_mut(),&execution,BitrouterError::internal("prepared stream continued after terminal"),delivery).await;return;},
+                        Some(Err(error))=>{failed(&sender,encoder.as_mut(),&execution,parts,error,delivery).await;return;},
+                        Some(Ok(_))=>{failed(&sender,encoder.as_mut(),&execution,parts,BitrouterError::internal("prepared stream continued after terminal"),delivery).await;return;},
                     }
-                    match encoder.finish(){Ok(finish)=>encoded.extend(finish),Err(error)=>{failed(&sender,encoder.as_mut(),&execution,error.into(),delivery).await;return;}}
-                    if let Err(error)=frames(&sender,encoded,delivery.take()).await {failed(&sender,encoder.as_mut(),&execution,error,None).await;}
+                    match encoder.finish(){Ok(finish)=>encoded.extend(finish),Err(error)=>{failed(&sender,encoder.as_mut(),&execution,parts,error.into(),delivery).await;return;}}
+                    if let Err(error)=frames(&sender,encoded,delivery.take()).await {failed(&sender,encoder.as_mut(),&execution,parts,error,None).await;}
                     return;
                 }
-                if let Err(error)=frames(&sender,encoded,None).await {failed(&sender,encoder.as_mut(),&execution,error,None).await;return;}
+                if let Err(error)=frames(&sender,encoded,None).await {failed(&sender,encoder.as_mut(),&execution,parts,error,None).await;return;}
             }
-            match encoder.finish(){Ok(finish)=>{let _=frames(&sender,finish,None).await;},Err(error)=>failed(&sender,encoder.as_mut(),&execution,error.into(),None).await}
+            match encoder.finish(){Ok(finish)=>{let _=frames(&sender,finish,None).await;},Err(error)=>failed(&sender,encoder.as_mut(),&execution,parts,error.into(),None).await}
         };
         tokio::select!{biased;()=receipt.cancelled.cancelled()=>{},()=sender.closed()=>{},()=work=>{}}
         // Dropping the encoder and upstream receiver releases all buffered output.
