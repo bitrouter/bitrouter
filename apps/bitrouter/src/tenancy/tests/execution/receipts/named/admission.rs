@@ -92,7 +92,7 @@ async fn stream_only_deployment_refuses_buffered_input_before_claiming_or_sendin
         calls.fetch_add(1, Ordering::SeqCst);
         async { StatusCode::INTERNAL_SERVER_ERROR }
     });
-    with_published_provider(Default::default(), provider, GenerationProtocol::Responses, false, "openai-codex", |_| {}, async |client, template, _| {
+    with_published_provider(Default::default(), provider, GenerationProtocol::Responses, false, ("openai-codex", json!({})), |_| {}, async |client, template, _| {
         let mut request = template.clone();
         for stream in [None, Some(false)] {
             let mut body = json!({"model":"pinned-route", "input":"hello"});

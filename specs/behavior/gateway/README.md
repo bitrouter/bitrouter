@@ -249,7 +249,9 @@ provider compatibility. Other inbound protocols have no Chat preference.
   usage even if the caller omitted the flag or sent `false`. `passthrough`
   preserves the original `true`, `false` or omission. Preserve unrelated
   options in both modes. A target declaring `supports_stream_options: false`
-  receives no `stream_options` in either mode.
+  receives no `stream_options` in either mode. A target declaring
+  [`continuous_usage_stats`](../../protocol/configuration/README.md#explicit-native-compatibility)
+  also receives that option whenever this policy requests usage.
 - **Exposure** applies to Chat Completions clients regardless of the chosen
   upstream protocol. `always` sends available usage, `respect_client` sends
   it only for an explicit `true`, and `suppress` omits it. Deliver at most one
@@ -294,7 +296,8 @@ are the SSE data objects, one per text message.
   empty response and zero usage.
 - **Errors.** A failure before the response starts is an `error` event with
   `status`, the HTTP `error` object and, when present, its response headers in
-  `error.headers`. A later failure is `response.failed`, as with SSE. Unsupported
+  `error.headers`. A later failure is `response.failed`, as with SSE; a provider
+  rate limit then has the code `upstream_rate_limited` and no retry time. Unsupported
   events, including `response.steer`, are errors. The connection stays open.
 - **Lifetime.** After 60 minutes, or when the server shuts down, active responses
   finish, queued and new ones fail with `websocket_connection_limit_reached`, and
@@ -310,11 +313,12 @@ above. HTTP/2 requests cannot open a session.
 
 ### Upstream WebSocket
 
-Within a session without tenancy, a turn also uses WebSocket mode upstream when the selected
-target is `openai` at `api.openai.com` or `openai-codex` at `chatgpt.com`.
+A session's turn also uses WebSocket mode upstream when the selected target is `openai` at `api.openai.com` or `openai-codex` at `chatgpt.com`.
 [`compatibility.responses.websocket`](../../protocol/configuration/README.md#explicit-native-compatibility)
-enables or disables it for a model. HTTP requests, tenant execution and
-Executions targets always use HTTP upstream.
+enables or disables it for a model. HTTP requests and Executions targets always
+use HTTP upstream. So do tenant sessions unless the operator
+[enables it for them](../tenancy/README.md#upstream-websocket-for-tenants), which
+adds rules for authority, receipts and limits.
 
 Each lane owns at most one upstream connection. Sessions never share one, and a
 changed URL, credential or static header opens another. The gateway sends only

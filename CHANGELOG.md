@@ -15,8 +15,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `openai-codex` also use WebSocket mode upstream and send only new input items.
   `compatibility.responses.websocket` overrides this for a model. Existing HTTP
   requests are unchanged. With tenancy enabled, every response authenticates
-  again, has its own receipt and uses HTTP upstream;
-  `tenancy.capacity.sessions` limits connections and retained history.
+  again and has its own receipt; `tenancy.capacity.sessions` limits connections
+  and retained history. Tenant turns use HTTP upstream unless
+  `tenancy.upstream_websocket` is `true` (default `false`). They then use
+  WebSocket mode for `openai` and for models that enable it.
+- `compatibility.chat_completions.continuous_usage_stats` asks vLLM and SGLang
+  targets for cumulative usage on every streamed chunk, so a cancelled execution
+  can report the usage reached so far. It is off by default.
 
 ### Changed
 
@@ -36,6 +41,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Registry sync shares one fresh models.dev directory across providers and
   retries interrupted downloads without retaining partial pages.
 
+- Keep serving tenants after a provider stream event that cannot be encoded for
+  the caller, such as a completed Responses reasoning item that was never
+  opened. That request hung for 30 seconds without a receipt, and every later
+  tenant request was refused with `capability_mismatch` until a restart. It now
+  ends at once with the upstream error and a stored receipt.
+- Keep the latest usage of Chat streams that report it on more than 1,024
+  chunks. Receipts kept the totals of the 1,024th report, and usage evidence
+  was marked truncated after 128.
+- Report an OpenAI rate limit that arrives after a response has started as
+  `upstream_rate_limited` instead of `upstream_bad_gateway`.
+- Accept replayed encrypted reasoning on tenant routes with an admission profile,
+  including every `tenancy.catalog` route. Continuing a WebSocket session after a
+  reasoning turn, or replaying it to an execution, failed with 403 before any send.
 - Wait for the daemon to publish its control endpoint before reporting a
   successful start. A second invocation can now reuse the running gateway
   even when the configuration file is removed immediately after startup.

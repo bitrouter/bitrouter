@@ -131,6 +131,14 @@ fn response_events(id: &str, request: &Value) -> Vec<Value> {
             json!({"type": "response.output_item.done", "output_index": index, "item": item}),
         );
     }
+    if instruction(request) == "rate limit later" {
+        events.push(
+            json!({"type": "error", "error": {"type": "tokens", "param": null,
+            "code": "rate_limit_exceeded", "message": "Rate limit reached for org-private",
+            "headers": {"retry-after": "1", "retry-after-ms": "67"}}}),
+        );
+        return events;
+    }
     events.push(json!({"type": "response.completed", "response": {
         "id": id, "object": "response", "status": "completed", "model": request["model"], "output": output,
         "usage": {"input_tokens": 11, "output_tokens": 7, "total_tokens": 18}}}));
@@ -226,8 +234,8 @@ async fn provider_session(
             "rate limit" => {
                 latest = None;
                 vec![
-                    json!({"type": "error", "status": 429, "error": {"type": "rate_limit_error",
-                    "code": "slow", "message": "slow", "headers": {"Retry-After": "7"}}}),
+                    json!({"type": "error", "error": {"type": "tokens", "code": "rate_limit_exceeded",
+                    "message": "slow", "headers": {"retry-after": "7"}}}),
                 ]
             }
             "hang up" => return Ok(()),
@@ -688,6 +696,26 @@ async fn errors_keep_status_and_retry_time_and_evict_the_parent() -> Result<()> 
         assert_eq!(event["error"]["param"], "previous_response_id");
         // The connection itself stays usable.
         client.ask(create(NATIVE, None, "three")).await?;
+    }
+    Ok(())
+}
+
+/// OpenAI can report its token limit after the response has started.
+#[tokio::test]
+async fn rate_limit_after_the_response_started_stays_a_rate_limit() -> Result<()> {
+    for websocket in [false, true] {
+        let gateway = Gateway::start(Handshake::Accept, websocket).await?;
+        let mut client = gateway.connect().await?;
+        client
+            .send(create(NATIVE, None, "rate limit later"))
+            .await?;
+        let event = client.terminal().await?;
+        assert_eq!(event["type"], "response.failed");
+        assert_eq!(
+            event["response"]["error"],
+            json!({"code": "upstream_rate_limited", "message": "upstream rate limited"})
+        );
+        client.ask(create(NATIVE, None, "again")).await?;
     }
     Ok(())
 }

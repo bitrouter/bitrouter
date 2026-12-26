@@ -3462,6 +3462,33 @@ fn responses_stream_top_level_error_retains_status_and_message()
 }
 
 #[test]
+fn responses_rate_limit_code_is_recognized_for_every_error_type()
+-> crate::gateway::model::error::Result<()> {
+    // OpenAI names the exhausted limit in `type`. `response.failed` has no type.
+    let limit = |kind: &str| serde_json::json!({"type": kind, "code": "rate_limit_exceeded", "message": "retry later"});
+    let adapter = adapter_for(ApiProtocol::Responses)?;
+    for event in [
+        serde_json::json!({"type": "error", "error": limit("tokens")}),
+        serde_json::json!({"type": "error", "error": limit("requests")}),
+        serde_json::json!({"type": "response.failed", "response": {"id": "resp_limit", "status": "failed",
+            "error": {"code": "rate_limit_exceeded", "message": "retry later"}}}),
+    ] {
+        let result = adapter.stream_decoder().decode(&SseEvent {
+            event: None,
+            data: event.to_string(),
+        });
+        assert!(
+            matches!(
+                &result,
+                Err(crate::gateway::model::error::ModelError::Provider { status: 429, .. })
+            ),
+            "{event}: {result:?}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
 fn responses_stream_content_policy_error_is_typed_and_publicly_sanitized()
 -> crate::gateway::model::error::Result<()> {
     let adapter = adapter_for(ApiProtocol::Responses)?;

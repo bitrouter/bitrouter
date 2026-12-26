@@ -108,7 +108,11 @@ pub(super) async fn upgrade(
         headers.remove(name);
     }
     let (backend, max_message) = match tenant {
-        Some(Extension(tenant)) => (Backend::Tenant(Box::new(tenant)), MAX_BODY_BYTES),
+        Some(Extension(tenant)) => {
+            let upstream = tenant.upstream().map(Upstream::for_tenant).map(Arc::new);
+            let tenant = Box::new(tenant);
+            (Backend::Tenant { tenant, upstream }, MAX_BODY_BYTES)
+        }
         None => (
             Backend::Local {
                 state,
@@ -166,7 +170,11 @@ enum Backend {
         state: AppState,
         upstream: Arc<Upstream>,
     },
-    Tenant(Box<Tenant>),
+    Tenant {
+        tenant: Box<Tenant>,
+        /// Present if WebSocket mode upstream is enabled.
+        upstream: Option<Arc<Upstream>>,
+    },
 }
 
 impl Backend {
@@ -174,7 +182,7 @@ impl Backend {
     fn reserve(&self, bytes: usize) -> Result<Option<Memory>> {
         match self {
             Self::Local { .. } => Ok(None),
-            Self::Tenant(tenant) => Ok(Some(tenant.reserve(bytes)?)),
+            Self::Tenant { tenant, .. } => Ok(Some(tenant.reserve(bytes)?)),
         }
     }
 }
@@ -615,8 +623,23 @@ async fn turn(
             )
             .await
         }
-        Backend::Tenant(tenant) => {
-            respond_tenant(tenant, headers, create, parent.as_deref(), &outlet).await
+        Backend::Tenant { tenant, upstream } => {
+            let result = respond_tenant(
+                tenant,
+                headers,
+                upstream.clone(),
+                create,
+                parent.as_deref(),
+                &outlet,
+            )
+            .await;
+            // Connections opened with authority the caller lost must not stay.
+            if let (Err(refusal), Some(upstream)) = (&result, upstream)
+                && matches!(refusal.status, 401 | 403)
+            {
+                upstream.close_idle();
+            }
+            result
         }
     };
     let (event, history) = match result {
@@ -731,6 +754,7 @@ async fn respond(
 async fn respond_tenant(
     tenant: Box<Tenant>,
     headers: HeaderMap,
+    upstream: Option<Arc<Upstream>>,
     create: Create,
     parent: Option<&History>,
     outlet: &Outlet<'_>,
@@ -770,6 +794,15 @@ async fn respond_tenant(
             .map(|(context, response)| context.complete(response, false));
         return Ok((event, history));
     }
+    let turn = upstream.map(|upstream| {
+        Arc::new(Turn {
+            upstream,
+            lane: outlet.lane.map(str::to_owned),
+            generate: true,
+            // Reasoning this input omits is also omitted over HTTP.
+            portable: true,
+        })
+    });
     let response = super::handle_tenant(
         tenant.service(),
         submission,
@@ -777,7 +810,7 @@ async fn respond_tenant(
         inbound,
         input,
         ingress,
-        super::Replay::Session,
+        super::Replay::Session(turn),
     )
     .await;
     if !response.status().is_success() {

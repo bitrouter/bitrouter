@@ -207,7 +207,7 @@ impl RegistryPhysicalAttempts {
             }
         }
     }
-    fn count(&self) -> u64 {
+    pub(crate) fn count(&self) -> u64 {
         self.count.load(Ordering::Relaxed)
     }
 }

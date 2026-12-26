@@ -476,3 +476,85 @@ fn native_generate_content_frames_preserve_exact_scalars_without_implicit_dimens
     ensure!(capture.frames[0].quantities[1].value == Some(0));
     Ok(())
 }
+
+#[test]
+fn cumulative_chat_snapshots_keep_the_latest_totals_without_truncation() -> Result<()> {
+    let mut snapshot = Snapshot::default();
+    let id = "attempt".try_into()?;
+    let mut chunk = |usage: serde_json::Value| {
+        snapshot.observe(&id, Protocol::ChatCompletions, Source::ChatChunk, &usage);
+    };
+    // vLLM names the cached prompt only on the first and final chunk.
+    chunk(
+        json!({"prompt_tokens":10,"completion_tokens":0,"total_tokens":10,
+        "prompt_tokens_details":{"cached_tokens":4}}),
+    );
+    for output in 1..=5_000 {
+        chunk(json!({"prompt_tokens":10,"completion_tokens":output,"total_tokens":10 + output}));
+    }
+    chunk(
+        json!({"prompt_tokens":10,"completion_tokens":5_000,"total_tokens":5_010,
+        "prompt_tokens_details":{"cached_tokens":4}}),
+    );
+    // The first reports stay one by one; only the last frame keeps moving.
+    ensure!(snapshot.frames.len() == MAX_ATTEMPT_FRAMES && snapshot.dropped == 0);
+    ensure!(snapshot.bytes == encoded(&snapshot.frames)?);
+    let output = |frame: &Frame| {
+        frame
+            .quantities
+            .iter()
+            .find(|quantity| quantity.dimension == Dimension::OutputTokens)
+            .and_then(|quantity| quantity.value)
+    };
+    let last = snapshot.frames.last().context("last frame")?;
+    ensure!(output(&snapshot.frames[0]) == Some(0) && output(&snapshot.frames[1]) == Some(1));
+    ensure!(output(last) == Some(5_000) && last.quantities.len() == 4);
+    ensure!(
+        snapshot
+            .frames
+            .iter()
+            .enumerate()
+            .all(|(index, frame)| frame.sequence == index as u64)
+    );
+    Ok(())
+}
+
+fn encoded(frames: &[Frame]) -> Result<usize> {
+    let mut total = 0;
+    for frame in frames {
+        total += serde_json::to_vec(frame)?.len();
+    }
+    Ok(total)
+}
+
+#[test]
+fn a_full_capture_drops_chat_snapshots_that_do_not_cover_the_last_one() -> Result<()> {
+    let full = json!({"prompt_tokens":10,"completion_tokens":5,
+        "completion_tokens_details":{"audio_tokens":2}});
+    for next in [
+        // A lower count, a missing count, a different media count, an invalid
+        // count and a new unknown field are separate facts.
+        json!({"prompt_tokens":10,"completion_tokens":4,
+            "completion_tokens_details":{"audio_tokens":2}}),
+        json!({"prompt_tokens":10,"completion_tokens":6}),
+        json!({"prompt_tokens":10,"completion_tokens":6,
+            "completion_tokens_details":{"audio_tokens":3}}),
+        json!({"prompt_tokens":10,"completion_tokens":-1,
+            "completion_tokens_details":{"audio_tokens":2}}),
+        json!({"prompt_tokens":10,"completion_tokens":6,"future_tokens":1,
+            "completion_tokens_details":{"audio_tokens":2}}),
+    ] {
+        let mut snapshot = Snapshot::default();
+        let id = "attempt".try_into()?;
+        for _ in 0..MAX_ATTEMPT_FRAMES {
+            snapshot.observe(&id, Protocol::ChatCompletions, Source::ChatChunk, &full);
+        }
+        ensure!(snapshot.dropped == 0);
+        snapshot.observe(&id, Protocol::ChatCompletions, Source::ChatChunk, &next);
+        ensure!(snapshot.dropped == 1, "{next}");
+        // Truncation stays sticky, even for a snapshot that would cover it.
+        snapshot.observe(&id, Protocol::ChatCompletions, Source::ChatChunk, &full);
+        ensure!(snapshot.frames.len() == MAX_ATTEMPT_FRAMES && snapshot.dropped == 2);
+    }
+    Ok(())
+}

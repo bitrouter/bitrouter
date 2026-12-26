@@ -82,6 +82,25 @@ pub(super) fn status(
     Ok(())
 }
 
+/// Record that a WebSocket response started, which has no HTTP status.
+pub(super) fn accepted(permit: &mut Option<AttemptPermit>) -> Result<()> {
+    if let Some(permit) = permit {
+        permit.accepted().map_err(|_| unavailable())?;
+    }
+    Ok(())
+}
+
+/// Close the attempt of a turn its provider provably did not accept.
+pub(super) fn unaccepted(permit: &mut Option<AttemptPermit>, status: Option<u16>) -> Result<()> {
+    if let Some(permit) = permit {
+        match status {
+            Some(status) => permit.http_status(status).map_err(|_| unavailable())?,
+            None => permit.interrupted(),
+        }
+    }
+    Ok(())
+}
+
 pub(super) fn json(
     permit: &mut Option<AttemptPermit>,
     wire: &ApiProtocol,

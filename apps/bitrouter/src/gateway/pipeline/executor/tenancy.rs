@@ -48,6 +48,14 @@ impl std::ops::Deref for AuthenticatedRequest {
     }
 }
 
+impl BoundAuthentication {
+    /// The retained target and credential revision a connection belongs to.
+    pub(super) fn connection_authority(&self) -> Result<Vec<u8>> {
+        serde_json::to_vec(&(&self.candidate, &self.credential))
+            .map_err(|_| self.execution.reject(ErrorCode::AuthorityUnavailable))
+    }
+}
+
 impl AuthenticatedRequest {
     pub(super) fn new_reserved(
         applied: AppliedAuth,
@@ -154,8 +162,10 @@ pub(super) fn model_target(
 
 /// Whether dispatch checks replayed reasoning against each target's origin.
 pub(crate) fn checks_reasoning_origin(ctx: &PipelineContext) -> bool {
-    execution(ctx).is_some_and(|execution| execution.reasoning_provenance().is_some())
-        || ctx.extension::<super::responses_ws::Turn>().is_some()
+    match execution(ctx) {
+        Some(execution) => execution.reasoning_provenance().is_some(),
+        None => ctx.extension::<super::responses_ws::Turn>().is_some(),
+    }
 }
 
 /// Keep inline Responses reasoning and encrypted reasoning produced by the
@@ -167,10 +177,12 @@ pub(super) fn reasoning_replay(
     ctx: &PipelineContext,
     prompt: &mut bitrouter_ai::types::Prompt,
 ) -> Result<bitrouter_ai::conversion::admission::ReasoningReplay> {
-    if let Some(turn) = ctx.extension::<super::responses_ws::Turn>() {
+    let execution = execution(ctx);
+    if execution.is_none()
+        && let Some(turn) = ctx.extension::<super::responses_ws::Turn>()
+    {
         return Ok(turn.reasoning_replay(target, prompt));
     }
-    let execution = execution(ctx);
     let Some((execution, index)) = execution
         .as_ref()
         .and_then(|execution| Some((execution, execution.reasoning_provenance()?)))
@@ -363,6 +375,44 @@ pub(in crate::gateway::pipeline::executor) async fn authenticate_static_exact(
     ))
 }
 
+/// Bound a request by what remains of its execution's lifetime.
+pub(super) fn limit_time(request: &mut reqwest::Request, ctx: &PipelineContext) {
+    if let Some(remaining) = execution(ctx).and_then(|execution| execution.remaining()) {
+        let timeout = request
+            .timeout()
+            .copied()
+            .map_or(remaining, |timeout| timeout.min(remaining));
+        *request.timeout_mut() = Some(timeout);
+    }
+}
+
+/// Whether a turn its provider did not accept may be sent again as another
+/// attempt. An ordered execution sends to each candidate at most once.
+pub(super) fn resends(ctx: &PipelineContext) -> bool {
+    execution(ctx).is_none_or(|execution| !execution.route().is_ordered())
+}
+
+/// Run one step of a WebSocket turn with the caller's cancellation, and record
+/// a transport failure like the HTTP client does.
+pub(super) async fn socket<T>(
+    ctx: &PipelineContext,
+    step: impl Future<Output = Result<T>>,
+) -> Result<T> {
+    use crate::gateway::error::BitrouterError;
+    let cancellation = cancellation(ctx)?;
+    tokio::select! {
+        biased;
+        () = cancellation.cancelled() => Err(BitrouterError::Cancelled),
+        result = step => result.inspect_err(|error| {
+            if let Some(execution) = execution(ctx) {
+                execution.operational_transport_failure(
+                    matches!(error, BitrouterError::UpstreamTimeout),
+                );
+            }
+        }),
+    }
+}
+
 pub(super) async fn admit_send(
     binding: Option<&BoundAuthentication>,
     permit: &mut Option<crate::tenancy::receipts::journal::AttemptPermit>,
@@ -389,13 +439,7 @@ pub(super) async fn admit_send(
             {
                 return Err(execution.reject(ErrorCode::Forbidden));
             }
-            if let Some(remaining) = execution.remaining() {
-                let timeout = request
-                    .timeout()
-                    .copied()
-                    .map_or(remaining, |timeout| timeout.min(remaining));
-                *request.timeout_mut() = Some(timeout);
-            }
+            limit_time(request, ctx);
             let permit = permit
                 .as_mut()
                 .ok_or_else(|| execution.reject(ErrorCode::Forbidden))?;

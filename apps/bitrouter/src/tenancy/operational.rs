@@ -166,6 +166,7 @@ impl Hop {
                     HealthOutcome::Transient { retry_after: 0 },
                 ),
                 BitrouterError::UpstreamInvalidResponse { .. }
+                | BitrouterError::UpstreamRateLimited { .. }
                 | BitrouterError::Upstream { .. } => (
                     Outcome::ProtocolInvalid,
                     HealthOutcome::Transient { retry_after: 0 },

@@ -50,6 +50,15 @@ impl Session {
         self.slot.reserve(bytes).map_err(Failure::from)
     }
 
+    /// The session's share of the upstream connections, if WebSocket mode
+    /// upstream is enabled.
+    pub(crate) fn upstream(&self) -> Option<Arc<Slot>> {
+        self.service
+            .execution_settings()
+            .upstream_websocket
+            .then(|| self.slot.clone())
+    }
+
     /// Reserve a turn's complete body like the upload of an HTTP request.
     pub(crate) fn ingress(&self, bytes: usize) -> Result<impl Send + use<>, Failure> {
         self.service.admission.ingress(bytes).map_err(Failure::from)

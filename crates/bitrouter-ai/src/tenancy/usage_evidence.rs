@@ -200,6 +200,7 @@ pub struct Quantity {
 }
 
 /// An original usage observation. No aggregation or contradiction repair occurs.
+/// At the frame bound, a later cumulative Chat chunk can replace the last one.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]

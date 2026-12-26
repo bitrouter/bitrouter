@@ -12,6 +12,7 @@ pub(crate) mod sessions;
 #[cfg(test)]
 mod tests;
 pub(in crate::tenancy) mod unknown;
+pub(crate) mod upstream;
 
 use std::{
     collections::{BTreeMap, BTreeSet, VecDeque},
@@ -46,6 +47,7 @@ pub(super) struct Admission {
     profile: Profile,
     ingress_limits: crate::config::tenancy::capacity::Ingress,
     session_limits: crate::config::tenancy::capacity::Sessions,
+    upstream: Arc<upstream::Connections>,
     queue_wait: Duration,
     receipt_fenced: AtomicBool,
     state: Mutex<State>,
@@ -418,6 +420,7 @@ impl Admission {
             profile,
             ingress_limits: config.ingress.clone(),
             session_limits: config.sessions.clone(),
+            upstream: upstream::Connections::new(&config.sessions),
             queue_wait: Duration::from_millis(config.execution.queue_wait_ms),
             receipt_fenced: AtomicBool::new(state.receipts.fenced),
             state: Mutex::new(state),

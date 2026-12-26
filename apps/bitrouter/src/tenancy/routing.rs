@@ -141,6 +141,17 @@ pub(crate) fn response_failed(
     }
 }
 
+/// Close the reservation of a WebSocket turn that its provider did not accept.
+/// The connection's end says nothing about the provider's health.
+pub(crate) fn unaccepted(
+    ctx: &crate::gateway::pipeline::context::PipelineContext,
+    target: &RoutingTarget,
+) {
+    if let Some(profile) = ctx.extension::<profile::Profile>() {
+        profile.finish(target, state::Outcome::Neutral);
+    }
+}
+
 /// Only the pipeline's provider tool turn can close this routing reservation
 /// at its HTTP EOF. Logical usage and receipt authority stay with their owners.
 #[cfg(feature = "server-tools")]

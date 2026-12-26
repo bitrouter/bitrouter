@@ -151,7 +151,8 @@ HTTP, or `true` for another provider that implements the protocol.
   full input without `previous_response_id`.
 - `response.steer` and background responses are not supported.
 - With tenancy enabled, connect with a tenant credential. Each response is a
-  separate execution and always uses HTTP upstream. A 429 handshake means that
+  separate execution. It uses HTTP upstream unless the operator sets
+  `tenancy.upstream_websocket: true`. A 429 handshake means that
   `tenancy.capacity.sessions` is exhausted.
 
 ### Native Responses audio

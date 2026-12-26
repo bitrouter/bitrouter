@@ -117,9 +117,6 @@ impl TargetStamp {
     pub(crate) fn credential(&self) -> &ResourceRef {
         &self.credential
     }
-    pub(crate) fn target(&self) -> &Target {
-        &self.target
-    }
     pub(crate) fn matches(&self, other: &Self) -> bool {
         self.owner == other.owner
             && self.route == other.route
@@ -217,6 +214,8 @@ struct Entry {
     order: u8,
     phase: Phase,
     status: Option<u16>,
+    /// A WebSocket response started. It carries no HTTP status.
+    accepted: bool,
     evidence: Evidence,
     terminal_observed: bool,
     /// Latest finish read from an original provider payload; committed only
@@ -409,6 +408,7 @@ impl Journal {
             order: 0,
             phase: Phase::Reserved,
             status: None,
+            accepted: false,
             evidence: Evidence::default(),
             terminal_observed: false,
             finish: None,
@@ -733,6 +733,18 @@ impl AttemptPermit {
         })
     }
 
+    /// Record that the provider started its response on a WebSocket. Nothing
+    /// reports a status there, so none is recorded.
+    pub(crate) fn accepted(&mut self) -> Result<(), Error> {
+        self.edit(|entry| {
+            if entry.phase != Phase::Armed || entry.status.is_some() {
+                return Err(Error::Conflict);
+            }
+            entry.accepted = true;
+            Ok(())
+        })
+    }
+
     pub(crate) fn observe_usage(
         &mut self,
         protocol: Protocol,
@@ -851,7 +863,8 @@ impl AttemptPermit {
                 entry.terminal_observed = true;
                 return Ok(());
             }
-            if entry.phase != Phase::Armed || !entry.status.is_some_and(|status| status < 300) {
+            let accepted = entry.accepted || entry.status.is_some_and(|status| status < 300);
+            if entry.phase != Phase::Armed || !accepted {
                 entry.phase = Phase::Unknown;
                 entry.evidence.mark_incomplete();
                 return Err(Error::Conflict);

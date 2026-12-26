@@ -224,8 +224,10 @@ not supported. The
 lists limits and errors.
 
 A gateway with tenancy enabled accepts the same connections with a tenant
-credential. It checks the credential again for every response, issues one receipt
-per response and always uses HTTP upstream. See
+credential. It checks the credential again for every response and issues one
+receipt per response. It uses HTTP upstream unless the operator sets
+`tenancy.upstream_websocket: true`, which lets `openai` turns and models with
+`compatibility.responses.websocket` keep a WebSocket upstream too. See
 [tenant sessions](../specs/behavior/tenancy/README.md#responses-websocket-sessions).
 
 ### Native audio understanding

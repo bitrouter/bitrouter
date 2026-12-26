@@ -1534,12 +1534,12 @@ fn pipeline_request(
 }
 
 /// Who assembled the conversation that a tenant request replays.
-#[derive(Clone, Copy, PartialEq)]
 pub(crate) enum Replay {
     Client,
     /// A WebSocket session. Its encrypted reasoning may come from another
-    /// credential than the one selected now, so its origin is checked.
-    Session,
+    /// credential than the one selected now, so its origin is checked. The turn
+    /// is present if the session may use WebSocket mode upstream.
+    Session(Option<Arc<crate::gateway::pipeline::executor::responses_ws::Turn>>),
 }
 
 /// The tenant ingress has already checked its literal route namespace. Keep it
@@ -1607,6 +1607,10 @@ pub(crate) async fn handle_tenant(
             &input,
         )));
     }
+    let session = matches!(replay, Replay::Session(_));
+    if let Replay::Session(Some(turn)) = replay {
+        req.extensions.insert(turn);
+    }
     if let Err(error) = execution.attach(pipeline.clone(), &mut req) {
         drop((req, input));
         return tenant_setup_failure(&execution, error).await;
@@ -1654,7 +1658,7 @@ pub(crate) async fn handle_tenant(
                 return;
             }
             prepared = async {
-                if replay == Replay::Session {
+                if session {
                     execution.track_reasoning(&service, &input).await;
                 }
                 prepare_http_response(pipeline.clone(), req, inbound, input, request_id).await

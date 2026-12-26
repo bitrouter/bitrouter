@@ -144,11 +144,15 @@ impl Evidence {
         {
             return;
         }
-        if self.observations >= MAX_OBSERVATIONS {
-            self.mark_incomplete();
-            return;
+        // A Chat stream may repeat its cumulative snapshot on every token. The
+        // counters are fixed-size, so stopping early would only keep old totals.
+        if !self.chat_snapshot {
+            if self.observations >= MAX_OBSERVATIONS {
+                self.mark_incomplete();
+                return;
+            }
+            self.observations += 1;
         }
-        self.observations += 1;
         self.source = match self.source {
             Source::None => Source::Provider(protocol),
             Source::Provider(previous) if previous == protocol => self.source,

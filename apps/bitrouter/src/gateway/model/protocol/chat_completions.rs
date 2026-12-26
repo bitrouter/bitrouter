@@ -8,6 +8,9 @@ use bitrouter_ai::conversion::admission::ReportAdmission;
 use bitrouter_ai::types::ApiProtocol;
 use bitrouter_ai::types::Prompt;
 
+/// vLLM and SGLang option for cumulative usage on every chunk.
+const CONTINUOUS_USAGE: &str = "continuous_usage_stats";
+
 /// Core adapter backed by the shared protocol library.
 pub struct ChatCompletionsAdapter;
 /// Provider HTTP transport, owned by Core.
@@ -19,6 +22,7 @@ pub struct ChatCompletionsTransport;
 pub(crate) struct StreamUsage {
     policy: crate::config::ChatStreamUsage,
     requested: Option<bool>,
+    continuous: Option<bool>,
     had_options: bool,
 }
 
@@ -33,6 +37,7 @@ impl StreamUsage {
         Self {
             policy,
             requested: options.and_then(|options| options.include_usage),
+            continuous: options.and_then(|options| options.extra.get(CONTINUOUS_USAGE)?.as_bool()),
             had_options: options.is_some(),
         }
     }
@@ -60,6 +65,13 @@ impl StreamUsage {
         else {
             return;
         };
+        // The target's setting extends a usage request, never creates one.
+        if self.requested != Some(true) {
+            match self.continuous {
+                Some(continuous) => options.insert(CONTINUOUS_USAGE.into(), continuous.into()),
+                None => options.remove(CONTINUOUS_USAGE),
+            };
+        }
         if let Some(requested) = self.requested {
             options.insert("include_usage".into(), requested.into());
         } else {
@@ -156,6 +168,13 @@ shared_adapter!(
                 == Some(false)
             {
                 object.remove("stream_options");
+            }
+            if target.compatibility.chat_completions.continuous_usage_stats
+                && let Some(options) = object
+                    .get_mut("stream_options")
+                    .and_then(serde_json::Value::as_object_mut)
+            {
+                options.insert(CONTINUOUS_USAGE.into(), true.into());
             }
         }
         Ok(rendered)

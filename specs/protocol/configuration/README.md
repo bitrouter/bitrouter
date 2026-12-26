@@ -1,6 +1,9 @@
 # BitRouter configuration formats
 
-Status: **accepted, `configuration/1.0.0-beta.9`**.
+Status: **accepted, `configuration/1.0.0-beta.10`**.
+
+Beta.10 adds optional limits and upstream settings for tenant Responses WebSocket
+sessions. A beta.10 reader accepts beta.9 documents.
 
 Beta.9 adds optional Chat streaming usage policies and one-hour cache-write
 rates. A beta.9 reader accepts beta.8 documents. Earlier readers may ignore
@@ -136,6 +139,16 @@ operator's URL because a request carries a prefix. Chat `file_format` defaults
 to `openai_nested`; `deepseek_flat` selects DeepSeek's flat file grammar without
 granting image or document processing.
 
+Chat `continuous_usage_stats` defaults to false. Set it only for a target that
+accepts the vLLM and SGLang extension of that name. The gateway then adds
+`stream_options.continuous_usage_stats: true` to streaming requests that ask for
+usage, and the target reports cumulative counts on every chunk. A cancelled
+execution can then carry the usage reached before the cancel. It has no effect
+with `supports_stream_options: false`, on other protocols or on buffered
+requests, and registry documents do not carry it. Writers omit it when false,
+which preserves existing serialized compatibility and retained target encodings.
+Remove it before downgrading to a reader that does not know it.
+
 Messages `unsigned_thinking` and `deferred_tool_loading`, and Responses
 `stateless`, `client_tool_search`, `hosted_video` and `client_video`, all default
 to false. These opt-ins preserve existing configured providers' behavior when
@@ -163,6 +176,8 @@ also use WebSocket mode upstream. Omit it for the default: only `openai` at
 `api.openai.com` and `openai-codex` at `chatgpt.com` do. Set `true` for another
 target that implements the protocol, or `false` to keep HTTP. It has no effect on
 HTTP requests or `stateless` targets, and registry documents do not carry it.
+With tenancy, it applies only if `tenancy.upstream_websocket` is `true`, and
+`openai-codex` then requires an explicit `true` as well.
 
 An explicitly annotated native target must also positively declare
 `capabilities: [image_input]` before receiving known image content, including
@@ -263,7 +278,7 @@ principals, bindings, credentials, resource revisions or retained history rows.
 | `routing` | `entries: 2048`, `bytes: 67108864` |
 | `receipts` | `high_water_bytes: 8589934592`, `admission_free_bytes: 805306368`, `maintenance_free_bytes: 268435456`, `unknown_instance: 1000`, `unknown_tenant: 100` |
 | `transport` | `connections: 256`, `header_timeout_ms: 30000` |
-| `sessions` | `instance_connections: 128`, `tenant_connections: 16`, `instance_bytes: 1073741824`, `tenant_bytes: 268435456` |
+| `sessions` | `instance_connections: 128`, `tenant_connections: 16`, `instance_bytes: 1073741824`, `tenant_bytes: 268435456`, `instance_upstream_connections: 256`, `tenant_upstream_connections: 32` |
 
 Only execution queue counts accept zero, meaning no waiting. Other resource
 counts, byte budgets and durations are positive. Tenant execution, unknown and
@@ -298,6 +313,12 @@ A [Responses WebSocket session](../../behavior/tenancy/README.md#responses-webso
 occupies one of `transport.connections` until it closes, but no `ingress.requests`
 slot between turns. Keep `sessions.instance_connections` below
 `transport.connections` to leave room for HTTP requests.
+
+`tenancy.upstream_websocket: true` lets turns of these sessions
+[use WebSocket mode upstream](../../behavior/tenancy/README.md#upstream-websocket-for-tenants).
+`sessions.instance_upstream_connections` and `sessions.tenant_upstream_connections`
+bound the connections this opens. Reaching them never fails a turn. Each open one
+is a socket of the process; leave room for them in its file descriptor limit.
 
 Tenant startup reads durable receipt policy quantities. Supported format upgrades
 backfill them once, and source transactions maintain subsequent changes.
@@ -452,6 +473,11 @@ Project ID: `configuration`
 Coverage: [Rust contract checks](../../../apps/bitrouter/src/config/schema.rs) and [stream usage configuration and restart checks](../../../apps/bitrouter/src/reload.rs).
 
 ## Version compatibility
+
+Beta.10 adds `tenancy.capacity.sessions` and `tenancy.upstream_websocket`.
+Omission keeps the default session budgets and HTTP upstream for every tenant
+turn. Remove both keys before starting a beta.9 binary, whose closed `tenancy`
+reader rejects them.
 
 Beta.9 adds `server.chat_stream_usage`. Existing documents retain forced
 provider capture and delivery of available usage. Beta.8 can silently ignore

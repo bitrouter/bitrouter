@@ -907,13 +907,22 @@ impl TenantExecution {
     }
 
     /// The upstream credential a send to `target` would use, as receipts name it.
+    /// Admission asks before the execution reaches `target`, so this grants no
+    /// send and does not depend on the current candidate.
     pub(crate) fn reasoning_origin(
         &self,
         target: &RoutingTarget,
     ) -> Result<super::executions::provenance::Origin, ErrorCode> {
-        let stamp = super::receipts::journal::TargetStamp::for_execution(self, target)
-            .map_err(super::receipts::journal_error)?;
-        Ok(super::executions::provenance::Origin::of(stamp.target()))
+        let target = super::receipts::journal::project_target(
+            self.installation_id(),
+            self.route.reference(),
+            &self.route.match_candidate(target)?,
+            &target.provider_name,
+            &target.service_id,
+            target.account_label.as_deref(),
+        )
+        .map_err(super::receipts::journal_error)?;
+        Ok(super::executions::provenance::Origin::of(&target))
     }
 
     /// Persist the actual armed attempts of a caller-addressed execution.

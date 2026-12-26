@@ -40,6 +40,7 @@ mod server;
 mod store;
 #[cfg(unix)]
 mod unknown;
+mod upstream_websocket;
 mod websocket;
 
 const WAIT: Duration = Duration::from_secs(10);
