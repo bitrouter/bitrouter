@@ -1,5 +1,5 @@
 {
-  "as_of": "2026-12-25T16:29:00.351Z",
+  "as_of": "2026-12-26T23:50:03.754Z",
   "version": 1,
   "spec_revision": "1.0.0-beta.8",
   "data": {
@@ -35528,7 +35528,6 @@
               "scope": "public",
               "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
             },
-            "canonical_id": "moonshotai/kimi-k3:tee",
             "description": "Kimi K3 is a 2.8T parameter open-weight multimodal reasoning model from Moonshot AI. It is suited for complex coding, knowledge work, and long-horizon agentic workflows, and is particularly strong at...",
             "interfaces": [
               {
@@ -36315,7 +36314,6 @@
               "scope": "public",
               "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
             },
-            "canonical_id": "nvidia/nemotron-3.5-decision-8b:free",
             "description": "Nemotron 3.5 Decision 8B is an 8B-parameter decision model from NVIDIA. Instead of generating text, it reads content passed as `state` and returns typed, probabilistic answers to one or more...",
             "interfaces": [],
             "model_types": [],
@@ -36343,7 +36341,6 @@
               "scope": "public",
               "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
             },
-            "canonical_id": "nvidia/nemotron-3.5-embed-1b:free",
             "description": "Nemotron 3.5 Embed 1B is a multimodal embedding model from NVIDIA for multilingual retrieval over text and document page images (tables, charts, infographics). Queries are text and documents can be...",
             "interfaces": [],
             "model_types": [],
@@ -36455,7 +36452,6 @@
               "scope": "public",
               "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
             },
-            "canonical_id": "nvidia/nemotron-3.5-rerank-8b:free",
             "description": "",
             "interfaces": [],
             "model_types": [],
@@ -48931,7 +48927,6 @@
               "scope": "public",
               "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
             },
-            "canonical_id": "~moonshotai/kimi-latest:tee",
             "description": "This model always redirects to the latest model in the Kimi family.",
             "interfaces": [
               {
