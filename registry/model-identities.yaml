@@ -6152,6 +6152,19 @@
     "bindings": [
       {
         "provider": "openrouter",
+        "provider_model_id": "moonshotai/kimi-k3.2-flash",
+        "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
+        "verified_at": "2026-12-26T02:09:15.371652920Z"
+      }
+    ],
+    "canonical_id": "moonshotai/kimi-k3.2-flash",
+    "observed_at": "2026-12-26T02:09:15.371652920Z",
+    "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
+  },
+  {
+    "bindings": [
+      {
+        "provider": "openrouter",
         "provider_model_id": "moonshotai/kimi-k3:tee",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
         "verified_at": "2026-12-19T01:07:56.346582523Z"

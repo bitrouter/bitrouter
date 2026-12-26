@@ -17147,6 +17147,68 @@
     },
     {
       "availability": {
+        "checked_at": "2026-12-26T02:09:15.371652920Z",
+        "scope": "public",
+        "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
+      },
+      "canonical_id": "moonshotai/kimi-k3.2-flash",
+      "description": "Kimi K3.2 Flash is a fast, cost-efficient multimodal reasoning model from Moonshot AI, and the first Flash tier in the Kimi family. It is suited for high-volume and latency-sensitive work...",
+      "interfaces": [
+        {
+          "capabilities": [
+            "tools",
+            "reasoning",
+            "structured_outputs",
+            "logprobs"
+          ],
+          "input_modalities": [
+            "text",
+            "image",
+            "video"
+          ],
+          "limits": {
+            "context_window": 1048576
+          },
+          "operation": "generation",
+          "output_modalities": [
+            "text"
+          ],
+          "protocol": "chat_completions"
+        }
+      ],
+      "model_types": [
+        "language"
+      ],
+      "name": "MoonshotAI: Kimi K3.2 Flash",
+      "provider_model_id": "moonshotai/kimi-k3.2-flash",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/description": "catalog",
+          "/model_types": "catalog",
+          "/name": "catalog",
+          "/status": "catalog"
+        },
+        "interface_owners": [
+          {
+            "field_owners": {
+              "/capabilities": "catalog",
+              "/input_modalities": "catalog",
+              "/limits": "catalog",
+              "/operation": "catalog",
+              "/output_modalities": "catalog",
+              "/protocol": "catalog"
+            },
+            "operation": "generation",
+            "protocol": "chat_completions",
+            "protocol_profile": "default"
+          }
+        ],
+        "owner": "catalog"
+      }
+    },
+    {
+      "availability": {
         "checked_at": "2026-12-19T01:07:56.346582523Z",
         "scope": "public",
         "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"

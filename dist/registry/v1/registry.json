@@ -1,5 +1,5 @@
 {
-  "as_of": "2026-12-25T09:38:56.605965145Z",
+  "as_of": "2026-12-26T02:09:28.199007342Z",
   "version": 1,
   "spec_revision": "1.0.0-beta.7",
   "data": {
@@ -437,7 +437,8 @@
       },
       {
         "curation": {
-          "checked_at": "2026-10-22T17:30:00Z",
+          "checked_at": "2026-12-26T02:09:28.199007342Z",
+          "expires_at": "2027-01-25T02:09:28.199007342Z",
           "reason": "Migrated reviewed recommendation; current identity and active offer verified",
           "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
         },
@@ -475,6 +476,25 @@
           "text"
         ],
         "release_date": "2026-10-23"
+      },
+      {
+        "context_window": 1048576,
+        "curation": {
+          "checked_at": "2026-12-26T02:09:28.199007342Z",
+          "reason": "Eligible release in approved family retention window",
+          "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
+        },
+        "description": "Kimi K3.2 Flash is a fast, cost-efficient multimodal reasoning model from Moonshot AI, and the first Flash tier in the Kimi family. It is suited for high-volume and latency-sensitive work...",
+        "id": "moonshotai/kimi-k3.2-flash",
+        "input_modalities": [
+          "text",
+          "image",
+          "video"
+        ],
+        "name": "MoonshotAI: Kimi K3.2 Flash",
+        "output_modalities": [
+          "text"
+        ]
       },
       {
         "curation": {
@@ -13551,6 +13571,16 @@
           },
           {
             "availability": {
+              "checked_at": "2026-12-26T02:09:07.588468210Z",
+              "scope": "public",
+              "source_url": "https://llm.chutes.ai/v1/models"
+            },
+            "interfaces": [],
+            "provider_model_id": "moonshotai/Kimi-K3.1-Pro-TEE",
+            "status": "active"
+          },
+          {
+            "availability": {
               "checked_at": "2026-11-30T03:16:39.178490238Z",
               "scope": "public",
               "source_url": "https://llm.chutes.ai/v1/models"
@@ -13577,6 +13607,16 @@
             },
             "interfaces": [],
             "provider_model_id": "tencent/Hy4",
+            "status": "active"
+          },
+          {
+            "availability": {
+              "checked_at": "2026-12-26T02:09:07.588468210Z",
+              "scope": "public",
+              "source_url": "https://llm.chutes.ai/v1/models"
+            },
+            "interfaces": [],
+            "provider_model_id": "tencent/Hy4.1-Flash-TEE",
             "status": "active"
           },
           {
@@ -35520,6 +35560,44 @@
             ],
             "name": "MoonshotAI: Kimi K3.1 Pro (TEE)",
             "provider_model_id": "moonshotai/kimi-k3.1-pro:tee",
+            "status": "active"
+          },
+          {
+            "availability": {
+              "checked_at": "2026-12-26T02:09:15.371652920Z",
+              "scope": "public",
+              "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
+            },
+            "canonical_id": "moonshotai/kimi-k3.2-flash",
+            "description": "Kimi K3.2 Flash is a fast, cost-efficient multimodal reasoning model from Moonshot AI, and the first Flash tier in the Kimi family. It is suited for high-volume and latency-sensitive work...",
+            "interfaces": [
+              {
+                "capabilities": [
+                  "tools",
+                  "reasoning",
+                  "structured_outputs",
+                  "logprobs"
+                ],
+                "input_modalities": [
+                  "text",
+                  "image",
+                  "video"
+                ],
+                "limits": {
+                  "context_window": 1048576
+                },
+                "operation": "generation",
+                "output_modalities": [
+                  "text"
+                ],
+                "protocol": "chat_completions"
+              }
+            ],
+            "model_types": [
+              "language"
+            ],
+            "name": "MoonshotAI: Kimi K3.2 Flash",
+            "provider_model_id": "moonshotai/kimi-k3.2-flash",
             "status": "active"
           },
           {
