@@ -1,5 +1,5 @@
 //! Real TLS HTTP exchanges; keys and certificates are fixture-only public data.
-use bitrouter_registry::feed::Transport;
+use crate::registry::feed::Transport;
 use registry_json as serde_json;
 use serde_json::{Value, json};
 use std::cell::Cell;

@@ -1,5 +1,5 @@
 //! Non-authoritative fallback admission without inferred execution semantics.
-use bitrouter_registry::{models_dev, reconcile};
+use crate::registry::{models_dev, reconcile};
 use registry_json::{Value, json};
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;

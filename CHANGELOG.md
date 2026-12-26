@@ -30,6 +30,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   longer enable this upstream. Native client authentication is unchanged.
   The bundled auto policy and template keep the strong tier as default and
   use OpenRouter for the optional balanced and economy tiers.
+- **Breaking (Rust API):** `bitrouter-registry` now only reads registry documents:
+  validation, model selectors and exact pricing. Remove uses of its `curation`,
+  `feed`, `mapping`, `models_dev`, `openrouter`, `reconcile` and `source`
+  modules. They moved to the repository's private `dist-helper` tool and have no
+  published replacement. The gateway and registry data are unchanged.
 
 ### Fixed
 
