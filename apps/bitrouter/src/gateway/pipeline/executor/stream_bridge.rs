@@ -154,6 +154,8 @@ enum Sent {
     Response(reqwest::Response),
     /// A WebSocket turn that needed no provider output.
     Prepared(StreamPartStream),
+    /// The provider accepted none of a WebSocket turn.
+    Unaccepted(super::responses_ws::Wait),
 }
 
 impl HttpExecutor {
@@ -216,6 +218,7 @@ impl HttpExecutor {
             None
         };
         let mut attempted_auth_refresh = false;
+        let mut unaccepted = None;
         let (response, mut tenant_attempt) = loop {
             let mut body =
                 self.render_execution_request(adapter.as_ref(), target, prompt, ctx, true)?;
@@ -265,7 +268,30 @@ impl HttpExecutor {
                 } else {
                     None
                 };
-                record_native_dispatch(prompt, target, ctx)?;
+                // An unaccepted turn was not billed, so it stays one dispatch.
+                let started = unaccepted.take();
+                if started.is_none() {
+                    record_native_dispatch(prompt, target, ctx)?;
+                }
+                // Nothing is sent before admission, also on a new connection.
+                let ready = match &websocket {
+                    Some((turn, upgrade)) => {
+                        use super::responses_ws::Opened;
+                        let opened = turn
+                            .open(upgrade, &timeouts, &request, &body, started)
+                            .await
+                            .map_err(|error| error_scrubber.scrub_error(error))?;
+                        match opened {
+                            Opened::Ready(ready) => Some((turn, ready)),
+                            Opened::Rejected(response) => return Ok(Sent::Response(response)),
+                            Opened::Declined => match turn.over_http()? {
+                                Some(prepared) => return Ok(Sent::Prepared(prepared)),
+                                None => None,
+                            },
+                        }
+                    }
+                    None => None,
+                };
                 let admission = super::tenancy::admit_send(
                     tenant_binding.as_ref(),
                     &mut tenant_attempt,
@@ -277,18 +303,16 @@ impl HttpExecutor {
                 if let Some(guard) = routing_guard {
                     guard.sent()?;
                 }
-                if let Some((turn, upgrade)) = &websocket {
+                if let Some((turn, ready)) = ready {
+                    use super::responses_ws::Delivery;
                     let sent = turn
-                        .send(upgrade, &timeouts, &request, &body)
+                        .send(*ready)
                         .await
                         .map_err(|error| error_scrubber.scrub_error(error))?;
-                    if let Some(response) = sent {
-                        return Ok(Sent::Response(response));
-                    }
-                    // Nothing was sent, so this attempt continues over HTTP.
-                    if let Some(prepared) = turn.over_http()? {
-                        return Ok(Sent::Prepared(prepared));
-                    }
+                    return Ok(match sent {
+                        Delivery::Response(response) => Sent::Response(response),
+                        Delivery::Unaccepted(wait) => Sent::Unaccepted(wait),
+                    });
                 }
                 let named_output = named
                     .as_ref()
@@ -316,6 +340,10 @@ impl HttpExecutor {
             let response = match response {
                 Sent::Response(response) => response,
                 Sent::Prepared(prepared) => return Ok(prepared),
+                Sent::Unaccepted(wait) => {
+                    unaccepted = Some(wait);
+                    continue;
+                }
             };
 
             let status = response.status();
