@@ -7,6 +7,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.0.0-beta.7](https://github.com/bitrouter/bitrouter/compare/v1.0.0-beta.6...v1.0.0-beta.7)
+
+
+### ⛰️ Features
+
+- *(gateway)* Report usage while Chat streams run ([#1172](https://github.com/bitrouter/bitrouter/pull/1172)) - ([5baeea2](https://github.com/bitrouter/bitrouter/commit/5baeea255ce83e246af9a4b3f40d1e63a99c45a2))
+- *(gateway)* Support Responses WebSocket mode ([#1164](https://github.com/bitrouter/bitrouter/pull/1164)) - ([4605c0b](https://github.com/bitrouter/bitrouter/commit/4605c0b66fd67cb869d7fb97bce5f881700f5de5))
+- *(tenancy)* Use WebSocket mode upstream for tenants ([#1173](https://github.com/bitrouter/bitrouter/pull/1173)) - ([2d96bea](https://github.com/bitrouter/bitrouter/commit/2d96beaace786e1072d780ba0a52987f5621b5bf))
+
+### 🐛 Bug Fixes
+
+- *(gateway)* Report late OpenAI rate limits as 429 ([#1170](https://github.com/bitrouter/bitrouter/pull/1170)) - ([a63f269](https://github.com/bitrouter/bitrouter/commit/a63f269255cfa18fad382b69663e2bff7965bb0e))
+- *(registry)* Retire hosted provider and refresh models ([#1125](https://github.com/bitrouter/bitrouter/pull/1125)) - ([2bf950a](https://github.com/bitrouter/bitrouter/commit/2bf950a45a5b56872aca1667c148d377758b8ab7))
+- *(tenancy)* Release refused streams before settling ([#1177](https://github.com/bitrouter/bitrouter/pull/1177)) - ([4af122a](https://github.com/bitrouter/bitrouter/commit/4af122a6ac4c40e98058f5bdfb6eb2d3f1044c8d))
+- *(tenancy)* Replay reasoning on profiled routes ([#1175](https://github.com/bitrouter/bitrouter/pull/1175)) - ([1a1dcd7](https://github.com/bitrouter/bitrouter/commit/1a1dcd7ade37c396712cd0a6a81f6d1e78000ac4))
+
+### 🚜 Refactor
+
+- *(gateway)* Open Responses sockets before sending ([#1171](https://github.com/bitrouter/bitrouter/pull/1171)) - ([1b096c9](https://github.com/bitrouter/bitrouter/commit/1b096c9a24dc4a89ec18b57f4cf6ceb4184edee3))
+
+
 ### Added
 
 - Responses WebSocket mode at `/v1/responses`:
