@@ -313,11 +313,12 @@ above. HTTP/2 requests cannot open a session.
 
 ### Upstream WebSocket
 
-Within a session without tenancy, a turn also uses WebSocket mode upstream when the selected
-target is `openai` at `api.openai.com` or `openai-codex` at `chatgpt.com`.
+A session's turn also uses WebSocket mode upstream when the selected target is `openai` at `api.openai.com` or `openai-codex` at `chatgpt.com`.
 [`compatibility.responses.websocket`](../../protocol/configuration/README.md#explicit-native-compatibility)
-enables or disables it for a model. HTTP requests, tenant execution and
-Executions targets always use HTTP upstream.
+enables or disables it for a model. HTTP requests and Executions targets always
+use HTTP upstream. So do tenant sessions unless the operator
+[enables it for them](../tenancy/README.md#upstream-websocket-for-tenants), which
+adds rules for authority, receipts and limits.
 
 Each lane owns at most one upstream connection. Sessions never share one, and a
 changed URL, credential or static header opens another. The gateway sends only

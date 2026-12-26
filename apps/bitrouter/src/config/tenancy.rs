@@ -69,6 +69,10 @@ pub struct TenancyConfig {
     /// that does not read is not counted. Omitted, no floor applies.
     #[schemars(range(min = 1, max = 31536000))]
     pub progress_floor_secs: Option<u64>,
+    /// Let turns of Responses WebSocket sessions also use WebSocket mode
+    /// upstream, for `openai` at `api.openai.com` and for models that enable
+    /// `compatibility.responses.websocket`. Off, every turn uses HTTP upstream.
+    pub upstream_websocket: bool,
 }
 
 /// Where the value of one operator environment variable may be sent.
@@ -129,6 +133,7 @@ impl Default for TenancyConfig {
             execution_timeout_secs: None,
             stream_idle_timeout_secs: default_stream_idle_timeout(),
             progress_floor_secs: None,
+            upstream_websocket: false,
         }
     }
 }

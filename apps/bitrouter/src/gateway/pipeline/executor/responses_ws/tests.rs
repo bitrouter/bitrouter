@@ -7,6 +7,7 @@ fn processed(input: &[Value], output: &[Value]) -> Processed {
         model: "model".into(),
         input: input.iter().map(digest).collect(),
         output: output.to_vec(),
+        _memory: None,
     }
 }
 
@@ -77,9 +78,10 @@ fn connection_belongs_to_one_credential() -> anyhow::Result<()> {
             .header("x-bitrouter-request-id", id)
             .build()
     };
-    let key = connection_key(&request("a", "one")?);
-    assert_eq!(key, connection_key(&request("b", "one")?));
-    assert_ne!(key, connection_key(&request("a", "two")?));
+    let key = connection_key(&request("a", "one")?, b"r1");
+    assert_eq!(key, connection_key(&request("b", "one")?, b"r1"));
+    assert_ne!(key, connection_key(&request("a", "two")?, b"r1"));
+    assert_ne!(key, connection_key(&request("a", "one")?, b"r2"));
     Ok(())
 }
 
@@ -148,10 +150,15 @@ async fn opening_a_turn_sends_none_of_it() -> anyhow::Result<()> {
     let turn = turn();
     let timeouts = HttpTimeouts::default();
     // A caller that is refused admission drops the opened turn.
-    let refused = turn.open(&client, &timeouts, &request, &body, None).await?;
+    let refused = turn
+        .open(&client, &timeouts, &request, &body, &[], None)
+        .await?;
     anyhow::ensure!(matches!(refused, Opened::Ready(_)));
     drop(refused);
-    let Opened::Ready(ready) = turn.open(&client, &timeouts, &request, &body, None).await? else {
+    let Opened::Ready(ready) = turn
+        .open(&client, &timeouts, &request, &body, &[], None)
+        .await?
+    else {
         anyhow::bail!("the handshake was not accepted");
     };
     let Delivery::Response(response) = turn.send(*ready).await? else {
@@ -274,7 +281,7 @@ async fn a_resent_turn_keeps_its_original_deadline() -> anyhow::Result<()> {
     for _ in 0..3 {
         let resumed = started.take();
         let opened = turn
-            .open(&client, &timeouts, &request, &body, resumed)
+            .open(&client, &timeouts, &request, &body, &[], resumed)
             .await?;
         let Opened::Ready(ready) = opened else {
             anyhow::bail!("the handshake was not accepted");
@@ -283,7 +290,8 @@ async fn a_resent_turn_keeps_its_original_deadline() -> anyhow::Result<()> {
         match turn.send(*ready).await? {
             // Reading the whole response returns its connection to the lane.
             Delivery::Response(response) => drop(response.bytes().await?),
-            Delivery::Unaccepted(wait) => started = Some(wait),
+            Delivery::Unaccepted { wait, .. } => started = Some(wait),
+            Delivery::Rejected(_) => anyhow::bail!("the turn was refused"),
         }
     }
     assert!(deadlines[1] > deadlines[0]);
