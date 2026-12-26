@@ -112,6 +112,9 @@ pub(crate) fn retain_registry_authority(
 fn apply_v1(config: &mut Config, data: &RegistryData, document: &registry_json::Value) {
     use bitrouter_registry::document::ReaderPolicy;
     config.registry_models = document["data"]["models"].as_array().cloned();
+    config.model_aliases = std::sync::Arc::new(
+        crate::config::aliases::ModelAliases::from_document(document),
+    );
     for raw in document["data"]["providers"]
         .as_array()
         .into_iter()
@@ -382,6 +385,94 @@ mod v1_tests {
     fn data(raw: &Value) -> anyhow::Result<RegistryData> {
         crate::gateway::catalog::decode::from_slice(&serde_json::to_vec(raw)?)
     }
+    /// A registry whose `org/model` is also called `lab/model`.
+    fn aliased() -> anyhow::Result<RegistryData> {
+        let mut raw = crate::gateway::catalog::tests::document("native");
+        raw["data"]["model_aliases"] = json!({"lab/model":"org/model"});
+        data(&raw)
+    }
+
+    #[test]
+    fn a_registry_alias_routes_like_the_canonical_name() -> anyhow::Result<()> {
+        let mut config: Config = serde_json::from_value(json!({
+            "providers":{"fixture":{}},
+            "models":{"team/model":{"endpoints":[{"provider":"fixture","service_id":"lab/model"}]}}
+        }))?;
+        assert!(resolve_route_chain(&config, "lab/model", &RoutingPrefs::default()).is_err());
+        apply_registry(&mut config, &aliased()?);
+        for selector in ["lab/model", "fixture:lab/model", "team/model"] {
+            let chain = resolve_route_chain(&config, selector, &RoutingPrefs::default())?;
+            assert_eq!(chain.len(), 1, "{selector}");
+            assert_eq!(chain[0].service_id, "native", "{selector}");
+            assert_eq!(
+                chain[0]
+                    .registry
+                    .as_ref()
+                    .and_then(|r| r.canonical_id.as_deref()),
+                Some("org/model"),
+                "{selector}"
+            );
+        }
+        // Listings keep one entry for the model.
+        config.models.clear();
+        let listed = crate::config::routing_table::list_models_for(&config);
+        assert_eq!(listed.len(), 1);
+        assert_eq!(listed[0].id, "org/model");
+        // A refresh without the alias withdraws it.
+        apply_registry(
+            &mut config,
+            &data(&crate::gateway::catalog::tests::document("native"))?,
+        );
+        assert!(resolve_route_chain(&config, "lab/model", &RoutingPrefs::default()).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn names_configured_exactly_win_over_an_alias() -> anyhow::Result<()> {
+        let route = |config: &Config, selector: &str| -> anyhow::Result<Vec<String>> {
+            Ok(
+                resolve_route_chain(config, selector, &RoutingPrefs::default())?
+                    .into_iter()
+                    .map(|target| format!("{}:{}", target.provider_name, target.service_id))
+                    .collect(),
+            )
+        };
+        let local = json!({"api_base":"https://local.example/v1","models":[{"id":"lab/model"}]});
+        let mut config: Config =
+            serde_json::from_value(json!({"providers":{"fixture":{},"local":local}}))?;
+        apply_registry(&mut config, &aliased()?);
+        assert_eq!(route(&config, "lab/model")?, ["local:lab/model"]);
+        assert_eq!(route(&config, "org/model")?, ["fixture:native"]);
+        // A virtual model for the alias, and then only for the canonical name.
+        for (name, expected) in [("lab/model", "local:a"), ("org/model", "local:b")] {
+            let mut config: Config = serde_json::from_value(json!({
+                "providers":{"fixture":{},"local":{"api_base":"https://local.example/v1","models":[{"id":"a"},{"id":"b"}]}},
+                "models":{"org/model":{"endpoints":[{"provider":"local","service_id":"b"}]}}
+            }))?;
+            if name == "lab/model" {
+                config.models.insert(
+                    name.into(),
+                    serde_json::from_value(
+                        json!({"endpoints":[{"provider":"local","service_id":"a"}]}),
+                    )?,
+                );
+            }
+            apply_registry(&mut config, &aliased()?);
+            assert_eq!(route(&config, "lab/model")?, [expected]);
+        }
+        // A local inventory still passes undeclared names upstream unchanged.
+        let mut manual: Config = serde_json::from_value(json!({"providers":{"local":{
+            "api_base":"https://local.example/v1","models":[{"id":"org/model","provider_model_id":"mine"}]
+        }}}))?;
+        apply_registry(&mut manual, &aliased()?);
+        assert_eq!(route(&manual, "local:lab/model")?, ["local:lab/model"]);
+        assert_eq!(
+            route(&manual, "lab/model")?,
+            ["fixture:native", "local:mine"]
+        );
+        Ok(())
+    }
+
     #[test]
     fn explicit_local_inventory_is_complete_and_preserves_constraints() -> anyhow::Result<()> {
         let raw = crate::gateway::catalog::tests::document("native");

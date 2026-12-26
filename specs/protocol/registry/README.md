@@ -78,7 +78,7 @@ version directory:
 | `registry/models/<vendor>.yaml` | Sequence of curated model records |
 | `registry/providers/<provider>.yaml` | One provider record, including source-only sync configuration |
 | `registry/model-discovery.yaml` | Curation policy; never provider inventory policy |
-| `registry/model-identities.yaml` | Source-only canonical names, evidence and verified provider bindings; not a recommendation list |
+| `registry/model-identities.yaml` | Source-only canonical names, aliases, evidence and verified provider bindings; not a recommendation list |
 | `dist/registry/v1/registry.json` | One public document containing both lists |
 | `dist/registry/v1/<beta-revision>/registry.json` | Complete same-revision beta update stream; no companion file or cross-file join |
 
@@ -225,7 +225,7 @@ SHOULD warn about unfamiliar spellings to catch typos without making the reader
 vocabulary a closed enum. Private descriptive extensions SHOULD live under
 `extensions`, keyed by a reverse-domain namespace.
 
-The identity ledger is source-only. The documented source-only containers
+The identity ledger is source-only; only its aliases are published. The documented source-only containers
 (`auto_sync`, `sync`, `defaults`) are excluded from public artifacts as a whole.
 Their unknown members remain intact
 in source rewrites; this exception does not permit dropping unfamiliar members
@@ -334,7 +334,7 @@ requires a verified explicit binding. Incompatible model revisions stay distinct
 
 The ledger is a sequence of records with required `canonical_id`, `source_url`
 (HTTPS evidence) and `observed_at` (UTC timestamp), optional `canonical_slug`,
-and optional `bindings`. Each binding is
+and optional `bindings` and `aliases`. Each binding is
 `{provider, provider_model_id, source_url, verified_at}`: an exact native offer
 and evidence that it is the same model. Canonical IDs and bound native pairs
 are unique in this ledger. It includes identities outside `models` and retains
@@ -342,6 +342,21 @@ bindings when an upstream delists a model or discovery fails. A changed binding
 requires an explicit reviewed migration that moves it atomically and leaves the
 previous mapping in Git history; never repoint an ID to a different model.
 Section 10.1 defines how sync adds names and bindings.
+
+Each alias is `{id, source_url, verified_at}`: another name for exactly the same
+model, and evidence for it. An alias follows the canonical ID grammar. It is
+unique in the ledger and is not also a canonical ID there. Add one only after
+review; sync never adds, changes or removes an alias. A variant or a dated
+snapshot is not an alias of its base model.
+
+`data.model_aliases` publishes every ledger alias as an object from alias to
+canonical ID. It is optional; an absent object means that there are no aliases.
+A published alias never equals a `models[].id` or an offer's `canonical_id`, and
+its value is not itself an alias, so one lookup is always enough. An alias may
+name a model that the document does not offer. A document that breaks these rules
+is invalid. Readers that predate the field ignore it and know only the canonical
+IDs. A canonical ID that is replaced in a new registry revision becomes an alias
+there, so its users keep working.
 
 Every canonical ID in the candidate document must exist in the ledger, and every
 offer's binding must match it exactly. The ledger is source-only; provider
@@ -459,6 +474,14 @@ Consumers derive canonical-to-offer matches by exact equality between a curated
 `id` and provider `canonical_id`. There is no published reverse index. Explicit
 canonical routing searches the full provider inventory, including non-curated
 IDs; a local index may accelerate this without adding protocol state.
+
+An alias only selects a model. A consumer resolves it to the canonical ID before
+matching offers, in bare and provider-qualified selectors. An exact match wins:
+a name declared by local configuration, or one of the pinned provider's own
+native IDs, is never treated as an alias. Model listings use the canonical ID, and
+a result or usage record is the same as for a request with that ID. Rules that permit or deny models by name MUST treat an
+alias and its canonical ID as the same model, whichever of them the rule or the
+request uses.
 
 ### 4.3 Automatic and explicit routing
 
@@ -1485,7 +1508,8 @@ Consider each `active` offer that has neither a `canonical_id` nor a ledger
 binding and whose exact native ID has a catalog `canonical_id` (its *claim*).
 A malformed or batch claim is ignored. The candidate names are:
 
-- names whose existing ledger bindings carry the same claim; and
+- names whose existing ledger bindings carry the same claim, or that have it as
+  an alias; and
 - names whose model portion is spelled like the claim or the native ID, ignoring
   case and punctuation. Spelling only detects possible duplicates; it never
   establishes a binding.
@@ -1493,7 +1517,8 @@ A malformed or batch claim is ignored. The candidate names are:
 Then:
 
 1. With no candidate, create a ledger entry named exactly as the claim and bind it.
-2. With exactly one candidate that equals the claim or already carries it, bind it.
+2. With exactly one candidate that equals the claim, already carries it or has it
+   as an alias, bind it.
 3. Otherwise report the offer as pending with its candidates.
 
 An offer is also pending when:

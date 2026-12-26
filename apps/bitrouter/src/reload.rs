@@ -3083,13 +3083,17 @@ policies:
                     "beta:m"
                 };
             let policy = fixture.policy_store.effective_for(&["operator"]);
-            assert!(policy.check_model(expected_access_model).is_ok());
+            assert!(
+                policy
+                    .check_model(expected_access_model, &Default::default())
+                    .is_ok()
+            );
             let other = if expected_access_model == "alpha:m" {
                 "beta:m"
             } else {
                 "alpha:m"
             };
-            assert!(policy.check_model(other).is_err());
+            assert!(policy.check_model(other, &Default::default()).is_err());
 
             let expected_policy_digest =
                 if failed_participant == ReloadParticipant::NamedPolicyRuntime {
@@ -3195,8 +3199,8 @@ policies:
             "https://beta.example.com/v1"
         );
         let policy = fixture.policy_store.effective_for(&["operator"]);
-        assert!(policy.check_model("beta:m").is_ok());
-        assert!(policy.check_model("alpha:m").is_err());
+        assert!(policy.check_model("beta:m", &Default::default()).is_ok());
+        assert!(policy.check_model("alpha:m", &Default::default()).is_err());
         assert_eq!(
             fixture
                 .policy_runtime

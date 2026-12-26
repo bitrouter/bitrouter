@@ -10,9 +10,10 @@ are fictional. The identity-source request uses the real documented URL.
   retains an older active chat model, an unbound native offer with unknown price,
   and a future image interface. Canonical joins are derived from provider rows;
   no reverse index, companion document, or embedded paired digest is needed.
+  `data.model_aliases` lets `example-lab/chat-2` also select `example/chat-2`.
 - [`identities.json`](identities.json) illustrates the source-only identity ledger,
   including non-curated identities and exact bindings for `example` and the
-  separate `feed-example` importer. Actual bindings require actual evidence.
+  separate `feed-example` importer, and the alias above. Actual bindings require actual evidence.
 - [`identity-source.json`](identity-source.json) is the source root's
   `identity_source` configuration, mapping registry provider names to
   models.dev provider keys.

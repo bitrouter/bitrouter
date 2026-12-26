@@ -522,13 +522,14 @@ fn validate_semantics(value: &Value) -> Result<(), RegistryError> {
                     "Invalid or duplicate native identity",
                 ));
             }
-            if let Some(id) = model.get("canonical_id").and_then(Value::as_str)
-                && !canonical_id(id)
-            {
-                return Err(RegistryError::invalid(
-                    format!("{base}/canonical_id"),
-                    "Invalid canonical identity",
-                ));
+            if let Some(id) = model.get("canonical_id").and_then(Value::as_str) {
+                if !canonical_id(id) {
+                    return Err(RegistryError::invalid(
+                        format!("{base}/canonical_id"),
+                        "Invalid canonical identity",
+                    ));
+                }
+                ids.insert(id);
             }
             let mut interfaces = BTreeSet::new();
             for (k, interface) in array(&model["interfaces"]).iter().enumerate() {
@@ -580,6 +581,21 @@ fn validate_semantics(value: &Value) -> Result<(), RegistryError> {
                     validate_price(price, &at)?;
                 }
             }
+        }
+    }
+    // One lookup must reach a current name, whatever that name was before.
+    let aliases = value["data"]["model_aliases"].as_object();
+    for (alias, name) in aliases.into_iter().flatten() {
+        let name = name.as_str().unwrap_or_default();
+        if !canonical_id(alias)
+            || !canonical_id(name)
+            || ids.contains(alias.as_str())
+            || aliases.is_some_and(|aliases| aliases.contains_key(name))
+        {
+            return Err(RegistryError::invalid(
+                "/data/model_aliases",
+                "An alias must differ from every canonical identity and name one directly",
+            ));
         }
     }
     Ok(())

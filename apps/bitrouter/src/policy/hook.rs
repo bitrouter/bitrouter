@@ -11,6 +11,7 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 
+use crate::config::routing_table::ConfigRoutingTable;
 use crate::gateway::error::Result;
 use crate::gateway::extensions::plugin::PluginId;
 use crate::gateway::pipeline::context::PipelineContext;
@@ -28,13 +29,25 @@ pub struct PolicyHook {
     /// be enforced (model allow/deny, expiry, and tool-access checks still
     /// are).
     metering: Option<MeteringStore>,
+    /// Live registry aliases. Without a routing table, names match exactly.
+    routing: Option<Arc<ConfigRoutingTable>>,
 }
 
 impl PolicyHook {
     /// Build a `PolicyHook` over a policy store, optionally with a metering
     /// store for spend + rate enforcement.
     pub fn new(store: Arc<PolicyStore>, metering: Option<MeteringStore>) -> Self {
-        Self { store, metering }
+        Self {
+            store,
+            metering,
+            routing: None,
+        }
+    }
+
+    /// Compare model names with the aliases that this table currently routes.
+    pub(crate) fn with_routing(mut self, routing: Arc<ConfigRoutingTable>) -> Self {
+        self.routing = Some(routing);
+        self
     }
 
     /// Read the caller's `policy_id` from the auth module's context metadata.
@@ -59,7 +72,12 @@ impl PolicyHook {
         let effective = self.store.effective_for(&ids);
 
         // 1. model allow / deny
-        if let Err(violation) = effective.check_model(model) {
+        let aliases = self
+            .routing
+            .as_ref()
+            .map(|table| table.model_aliases())
+            .unwrap_or_default();
+        if let Err(violation) = effective.check_model(model, &aliases) {
             return Ok(HookDecision::Deny(DenyReason::Forbidden(
                 violation.to_string(),
             )));

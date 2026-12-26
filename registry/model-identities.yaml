@@ -400,6 +400,13 @@
     "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
   },
   {
+    "aliases": [
+      {
+        "id": "anthropic/claude-fable-5-1",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-26T20:39:00Z"
+      }
+    ],
     "bindings": [
       {
         "provider": "github-copilot",
@@ -449,6 +456,13 @@
     "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
   },
   {
+    "aliases": [
+      {
+        "id": "anthropic/claude-fable-5-2",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-26T20:39:00Z"
+      }
+    ],
     "bindings": [
       {
         "provider": "openrouter",
@@ -462,6 +476,13 @@
     "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
   },
   {
+    "aliases": [
+      {
+        "id": "anthropic/claude-haiku-4-5",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-26T20:39:00Z"
+      }
+    ],
     "bindings": [
       {
         "provider": "github-copilot",
@@ -505,6 +526,13 @@
     "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
   },
   {
+    "aliases": [
+      {
+        "id": "anthropic/claude-haiku-5-5",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-26T20:39:00Z"
+      }
+    ],
     "bindings": [
       {
         "provider": "github-copilot",
@@ -599,6 +627,13 @@
     "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
   },
   {
+    "aliases": [
+      {
+        "id": "anthropic/claude-opus-4-1",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-26T20:39:00Z"
+      }
+    ],
     "bindings": [
       {
         "provider": "openrouter",
@@ -612,6 +647,13 @@
     "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
   },
   {
+    "aliases": [
+      {
+        "id": "anthropic/claude-opus-4-5",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-26T20:39:00Z"
+      }
+    ],
     "bindings": [
       {
         "provider": "openrouter",
@@ -625,6 +667,13 @@
     "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
   },
   {
+    "aliases": [
+      {
+        "id": "anthropic/claude-opus-4-6",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-26T20:39:00Z"
+      }
+    ],
     "bindings": [
       {
         "provider": "openrouter",
@@ -638,6 +687,13 @@
     "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
   },
   {
+    "aliases": [
+      {
+        "id": "anthropic/claude-opus-4-7",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-26T20:39:00Z"
+      }
+    ],
     "bindings": [
       {
         "provider": "openrouter",
@@ -651,6 +707,13 @@
     "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
   },
   {
+    "aliases": [
+      {
+        "id": "anthropic/claude-opus-4-8",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-26T20:39:00Z"
+      }
+    ],
     "bindings": [
       {
         "provider": "github-copilot",
@@ -761,6 +824,13 @@
     "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
   },
   {
+    "aliases": [
+      {
+        "id": "anthropic/claude-opus-5-5",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-26T20:39:00Z"
+      }
+    ],
     "bindings": [
       {
         "provider": "github-copilot",
@@ -810,6 +880,13 @@
     "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
   },
   {
+    "aliases": [
+      {
+        "id": "anthropic/claude-opus-5-6",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-26T20:39:00Z"
+      }
+    ],
     "bindings": [
       {
         "provider": "openrouter",
@@ -823,6 +900,13 @@
     "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
   },
   {
+    "aliases": [
+      {
+        "id": "anthropic/claude-sonnet-4-5",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-26T20:39:00Z"
+      }
+    ],
     "bindings": [
       {
         "provider": "github-copilot",
@@ -860,6 +944,13 @@
     "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
   },
   {
+    "aliases": [
+      {
+        "id": "anthropic/claude-sonnet-4-6",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-26T20:39:00Z"
+      }
+    ],
     "bindings": [
       {
         "provider": "github-copilot",
@@ -964,6 +1055,13 @@
     "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
   },
   {
+    "aliases": [
+      {
+        "id": "anthropic/claude-sonnet-5-5",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-26T20:39:00Z"
+      }
+    ],
     "bindings": [
       {
         "provider": "github-copilot",
@@ -1013,6 +1111,13 @@
     "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
   },
   {
+    "aliases": [
+      {
+        "id": "anthropic/claude-sonnet-5-6",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-26T20:39:00Z"
+      }
+    ],
     "bindings": [
       {
         "provider": "openrouter",
@@ -1221,6 +1326,13 @@
     "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
   },
   {
+    "aliases": [
+      {
+        "id": "black-forest-labs/flux-3.1-image",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-26T20:39:00Z"
+      }
+    ],
     "bindings": [
       {
         "provider": "openrouter",
@@ -1234,6 +1346,13 @@
     "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
   },
   {
+    "aliases": [
+      {
+        "id": "black-forest-labs/flux-3.1-video",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-26T20:39:00Z"
+      }
+    ],
     "bindings": [
       {
         "provider": "openrouter",
@@ -1312,6 +1431,13 @@
     "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
   },
   {
+    "aliases": [
+      {
+        "id": "black-forest-labs/flux-2-flex",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-26T20:39:00Z"
+      }
+    ],
     "bindings": [
       {
         "provider": "openrouter",
@@ -1325,6 +1451,13 @@
     "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
   },
   {
+    "aliases": [
+      {
+        "id": "black-forest-labs/flux-2-klein-4b",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-26T20:39:00Z"
+      }
+    ],
     "bindings": [
       {
         "provider": "openrouter",
@@ -1338,6 +1471,13 @@
     "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
   },
   {
+    "aliases": [
+      {
+        "id": "black-forest-labs/flux-2-max",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-26T20:39:00Z"
+      }
+    ],
     "bindings": [
       {
         "provider": "openrouter",
@@ -1351,6 +1491,13 @@
     "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
   },
   {
+    "aliases": [
+      {
+        "id": "black-forest-labs/flux-2-pro",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-26T20:39:00Z"
+      }
+    ],
     "bindings": [
       {
         "provider": "openrouter",
@@ -1390,6 +1537,13 @@
     "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
   },
   {
+    "aliases": [
+      {
+        "id": "bytedance-seed/seed-2.1-turbo",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-26T20:39:00Z"
+      }
+    ],
     "bindings": [
       {
         "provider": "openrouter",
@@ -1442,6 +1596,13 @@
     "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
   },
   {
+    "aliases": [
+      {
+        "id": "bytedance-seed/seed-audio-1.0",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-26T20:39:00Z"
+      }
+    ],
     "bindings": [
       {
         "provider": "openrouter",
@@ -1494,6 +1655,13 @@
     "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
   },
   {
+    "aliases": [
+      {
+        "id": "bytedance-seed/seedream-5.0-flash",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-26T20:39:00Z"
+      }
+    ],
     "bindings": [
       {
         "provider": "openrouter",
@@ -1507,6 +1675,13 @@
     "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
   },
   {
+    "aliases": [
+      {
+        "id": "bytedance-seed/seedream-5.0-lite",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-26T20:39:00Z"
+      }
+    ],
     "bindings": [
       {
         "provider": "openrouter",
@@ -1520,6 +1695,13 @@
     "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
   },
   {
+    "aliases": [
+      {
+        "id": "bytedance-seed/seedream-5.0-pro",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-26T20:39:00Z"
+      }
+    ],
     "bindings": [
       {
         "provider": "openrouter",
@@ -1533,6 +1715,13 @@
     "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
   },
   {
+    "aliases": [
+      {
+        "id": "bytedance-seed/seedream-5.5",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-26T20:39:00Z"
+      }
+    ],
     "bindings": [
       {
         "provider": "openrouter",
@@ -1559,6 +1748,13 @@
     "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
   },
   {
+    "aliases": [
+      {
+        "id": "bytedance-seed/seedance-2.0",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-26T20:39:00Z"
+      }
+    ],
     "bindings": [
       {
         "provider": "openrouter",
@@ -1572,6 +1768,13 @@
     "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
   },
   {
+    "aliases": [
+      {
+        "id": "bytedance-seed/seedance-2.0-fast",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-26T20:39:00Z"
+      }
+    ],
     "bindings": [
       {
         "provider": "openrouter",
@@ -1585,6 +1788,13 @@
     "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
   },
   {
+    "aliases": [
+      {
+        "id": "bytedance-seed/seedance-2.0-mini",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-26T20:39:00Z"
+      }
+    ],
     "bindings": [
       {
         "provider": "openrouter",
@@ -1598,6 +1808,13 @@
     "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
   },
   {
+    "aliases": [
+      {
+        "id": "bytedance-seed/seedance-2.5",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-26T20:39:00Z"
+      }
+    ],
     "bindings": [
       {
         "provider": "openrouter",
@@ -1611,6 +1828,13 @@
     "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
   },
   {
+    "aliases": [
+      {
+        "id": "bytedance-seed/seedance-2.5-flash",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-26T20:39:00Z"
+      }
+    ],
     "bindings": [
       {
         "provider": "openrouter",
@@ -1624,6 +1848,13 @@
     "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
   },
   {
+    "aliases": [
+      {
+        "id": "bytedance-seed/seedance-2.6",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-26T20:39:00Z"
+      }
+    ],
     "bindings": [
       {
         "provider": "openrouter",
@@ -1637,6 +1868,13 @@
     "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
   },
   {
+    "aliases": [
+      {
+        "id": "bytedance-seed/seedance-2.6-flash",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-26T20:39:00Z"
+      }
+    ],
     "bindings": [
       {
         "provider": "openrouter",
@@ -1650,6 +1888,13 @@
     "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
   },
   {
+    "aliases": [
+      {
+        "id": "bytedance-seed/ui-tars-1.5-7b",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-26T20:39:00Z"
+      }
+    ],
     "bindings": [
       {
         "provider": "openrouter",
@@ -2359,6 +2604,13 @@
     "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
   },
   {
+    "aliases": [
+      {
+        "id": "elevenlabs/eleven_flash_v2",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-26T20:39:00Z"
+      }
+    ],
     "bindings": [
       {
         "provider": "openrouter",
@@ -2372,6 +2624,13 @@
     "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
   },
   {
+    "aliases": [
+      {
+        "id": "elevenlabs/eleven_flash_v2_5",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-26T20:39:00Z"
+      }
+    ],
     "bindings": [
       {
         "provider": "openrouter",
@@ -2385,6 +2644,13 @@
     "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
   },
   {
+    "aliases": [
+      {
+        "id": "elevenlabs/eleven_multilingual_v2",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-26T20:39:00Z"
+      }
+    ],
     "bindings": [
       {
         "provider": "openrouter",
@@ -2398,6 +2664,13 @@
     "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
   },
   {
+    "aliases": [
+      {
+        "id": "elevenlabs/eleven_turbo_v2",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-26T20:39:00Z"
+      }
+    ],
     "bindings": [
       {
         "provider": "openrouter",
@@ -2411,6 +2684,13 @@
     "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
   },
   {
+    "aliases": [
+      {
+        "id": "elevenlabs/eleven_turbo_v2_5",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-26T20:39:00Z"
+      }
+    ],
     "bindings": [
       {
         "provider": "openrouter",
@@ -2424,6 +2704,13 @@
     "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
   },
   {
+    "aliases": [
+      {
+        "id": "elevenlabs/eleven_v3",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-26T20:39:00Z"
+      }
+    ],
     "bindings": [
       {
         "provider": "openrouter",
@@ -2437,6 +2724,13 @@
     "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
   },
   {
+    "aliases": [
+      {
+        "id": "elevenlabs/eleven_v3_conversational",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-26T20:39:00Z"
+      }
+    ],
     "bindings": [
       {
         "provider": "openrouter",
@@ -2450,6 +2744,13 @@
     "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
   },
   {
+    "aliases": [
+      {
+        "id": "elevenlabs/eleven_v4",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-26T20:39:00Z"
+      }
+    ],
     "bindings": [
       {
         "provider": "openrouter",
@@ -2463,6 +2764,13 @@
     "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
   },
   {
+    "aliases": [
+      {
+        "id": "elevenlabs/eleven_v4_turbo",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-26T20:39:00Z"
+      }
+    ],
     "bindings": [
       {
         "provider": "openrouter",
@@ -2476,6 +2784,13 @@
     "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
   },
   {
+    "aliases": [
+      {
+        "id": "elevenlabs/scribe_v2",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-26T20:39:00Z"
+      }
+    ],
     "bindings": [
       {
         "provider": "openrouter",
@@ -2489,6 +2804,13 @@
     "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
   },
   {
+    "aliases": [
+      {
+        "id": "elevenlabs/scribe_v2_medical",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-26T20:39:00Z"
+      }
+    ],
     "bindings": [
       {
         "provider": "openrouter",
@@ -2502,6 +2824,13 @@
     "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
   },
   {
+    "aliases": [
+      {
+        "id": "elevenlabs/scribe_v3",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-26T20:39:00Z"
+      }
+    ],
     "bindings": [
       {
         "provider": "openrouter",
@@ -3633,6 +3962,13 @@
     "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
   },
   {
+    "aliases": [
+      {
+        "id": "ibm/granite-4.2-8b",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-26T20:39:00Z"
+      }
+    ],
     "bindings": [
       {
         "provider": "openrouter",
@@ -3919,6 +4255,13 @@
     "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
   },
   {
+    "aliases": [
+      {
+        "id": "magicpath/juice-1",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-26T20:39:00Z"
+      }
+    ],
     "bindings": [
       {
         "provider": "openrouter",
@@ -4179,6 +4522,13 @@
     "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
   },
   {
+    "aliases": [
+      {
+        "id": "liquid/lfm2.5-24b-a2b",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-26T20:39:00Z"
+      }
+    ],
     "bindings": [
       {
         "provider": "openrouter",
@@ -4257,6 +4607,13 @@
     "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
   },
   {
+    "aliases": [
+      {
+        "id": "meta/llama-3.1-70b-instruct",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-26T20:39:00Z"
+      }
+    ],
     "bindings": [
       {
         "provider": "openrouter",
@@ -4270,6 +4627,13 @@
     "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
   },
   {
+    "aliases": [
+      {
+        "id": "meta/llama-3.1-8b-instruct",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-26T20:39:00Z"
+      }
+    ],
     "bindings": [
       {
         "provider": "openrouter",
@@ -4296,6 +4660,13 @@
     "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
   },
   {
+    "aliases": [
+      {
+        "id": "meta/llama-3.2-3b-instruct",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-26T20:39:00Z"
+      }
+    ],
     "bindings": [
       {
         "provider": "openrouter",
@@ -4309,6 +4680,13 @@
     "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
   },
   {
+    "aliases": [
+      {
+        "id": "meta/llama-3.3-70b-instruct",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-26T20:39:00Z"
+      }
+    ],
     "bindings": [
       {
         "provider": "openrouter",
@@ -4348,6 +4726,13 @@
     "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
   },
   {
+    "aliases": [
+      {
+        "id": "meta/llama-guard-4-12b",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-26T20:39:00Z"
+      }
+    ],
     "bindings": [
       {
         "provider": "openrouter",
@@ -4842,6 +5227,13 @@
     "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
   },
   {
+    "aliases": [
+      {
+        "id": "minimax/MiniMax-H3-Image",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-26T20:39:00Z"
+      }
+    ],
     "bindings": [
       {
         "provider": "openrouter",
@@ -4855,6 +5247,13 @@
     "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
   },
   {
+    "aliases": [
+      {
+        "id": "minimax/MiniMax-H3-Image-Highspeed",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-26T20:39:00Z"
+      }
+    ],
     "bindings": [
       {
         "provider": "openrouter",
@@ -4920,6 +5319,13 @@
     "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
   },
   {
+    "aliases": [
+      {
+        "id": "minimax/MiniMax-M2.5",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-26T20:39:00Z"
+      }
+    ],
     "bindings": [
       {
         "provider": "openrouter",
@@ -4939,6 +5345,13 @@
     "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
   },
   {
+    "aliases": [
+      {
+        "id": "minimax/MiniMax-M2.7",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-26T20:39:00Z"
+      }
+    ],
     "bindings": [
       {
         "provider": "tencent_cn",
@@ -5006,6 +5419,13 @@
     "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
   },
   {
+    "aliases": [
+      {
+        "id": "minimax/MiniMax-M3",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-26T20:39:00Z"
+      }
+    ],
     "bindings": [
       {
         "provider": "tencent_cn",
@@ -5079,6 +5499,13 @@
     "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
   },
   {
+    "aliases": [
+      {
+        "id": "minimax/MiniMax-M3.1-Flash",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-26T20:39:00Z"
+      }
+    ],
     "bindings": [
       {
         "provider": "minimax",
@@ -5117,6 +5544,13 @@
     "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
   },
   {
+    "aliases": [
+      {
+        "id": "minimax/MiniMax-M4",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-26T20:39:00Z"
+      }
+    ],
     "bindings": [
       {
         "provider": "openrouter",
@@ -5156,6 +5590,13 @@
     "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
   },
   {
+    "aliases": [
+      {
+        "id": "mistral/codestral-2508",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-26T20:39:00Z"
+      }
+    ],
     "bindings": [
       {
         "provider": "openrouter",
@@ -5169,6 +5610,13 @@
     "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
   },
   {
+    "aliases": [
+      {
+        "id": "mistral/codestral-embed-2505",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-26T20:39:00Z"
+      }
+    ],
     "bindings": [
       {
         "provider": "openrouter",
@@ -5252,6 +5700,13 @@
     "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
   },
   {
+    "aliases": [
+      {
+        "id": "mistral/mistral-5-flash",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-26T20:39:00Z"
+      }
+    ],
     "bindings": [
       {
         "provider": "openrouter",
@@ -5265,6 +5720,13 @@
     "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
   },
   {
+    "aliases": [
+      {
+        "id": "mistral/mistral-5-nano",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-26T20:39:00Z"
+      }
+    ],
     "bindings": [
       {
         "provider": "openrouter",
@@ -5317,6 +5779,13 @@
     "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
   },
   {
+    "aliases": [
+      {
+        "id": "mistral/mistral-large-2512",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-26T20:39:00Z"
+      }
+    ],
     "bindings": [
       {
         "provider": "openrouter",
@@ -5362,6 +5831,13 @@
     "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
   },
   {
+    "aliases": [
+      {
+        "id": "mistral/mistral-medium-3-5",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-26T20:39:00Z"
+      }
+    ],
     "bindings": [
       {
         "provider": "openrouter",
@@ -5388,6 +5864,13 @@
     "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
   },
   {
+    "aliases": [
+      {
+        "id": "mistral/mistral-nemo",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-26T20:39:00Z"
+      }
+    ],
     "bindings": [
       {
         "provider": "openrouter",
@@ -5414,6 +5897,13 @@
     "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
   },
   {
+    "aliases": [
+      {
+        "id": "mistral/mistral-small-24b-instruct-2501",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-26T20:39:00Z"
+      }
+    ],
     "bindings": [
       {
         "provider": "openrouter",
@@ -5427,6 +5917,13 @@
     "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
   },
   {
+    "aliases": [
+      {
+        "id": "mistral/mistral-small-2603",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-26T20:39:00Z"
+      }
+    ],
     "bindings": [
       {
         "provider": "openrouter",
@@ -5446,6 +5943,13 @@
     "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
   },
   {
+    "aliases": [
+      {
+        "id": "mistral/mistral-small-3.1-24b-instruct",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-26T20:39:00Z"
+      }
+    ],
     "bindings": [
       {
         "provider": "openrouter",
@@ -5459,6 +5963,13 @@
     "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
   },
   {
+    "aliases": [
+      {
+        "id": "mistral/mistral-small-3.2-24b-instruct",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-26T20:39:00Z"
+      }
+    ],
     "bindings": [
       {
         "provider": "openrouter",
@@ -5485,6 +5996,13 @@
     "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
   },
   {
+    "aliases": [
+      {
+        "id": "mistral/pixtral-large-2502",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-26T20:39:00Z"
+      }
+    ],
     "bindings": [
       {
         "provider": "openrouter",
@@ -5498,6 +6016,13 @@
     "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
   },
   {
+    "aliases": [
+      {
+        "id": "mistral/voxtral-mini-3b-2507",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-26T20:39:00Z"
+      }
+    ],
     "bindings": [
       {
         "provider": "openrouter",
@@ -5524,6 +6049,13 @@
     "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
   },
   {
+    "aliases": [
+      {
+        "id": "mistral/voxtral-mini-transcribe-3-0",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-26T20:39:00Z"
+      }
+    ],
     "bindings": [
       {
         "provider": "openrouter",
@@ -5537,6 +6069,13 @@
     "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
   },
   {
+    "aliases": [
+      {
+        "id": "mistral/voxtral-mini-transcribe-3-1",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-26T20:39:00Z"
+      }
+    ],
     "bindings": [
       {
         "provider": "openrouter",
@@ -5550,6 +6089,13 @@
     "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
   },
   {
+    "aliases": [
+      {
+        "id": "mistral/voxtral-mini-tts-2603",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-26T20:39:00Z"
+      }
+    ],
     "bindings": [
       {
         "provider": "openrouter",
@@ -5563,6 +6109,13 @@
     "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
   },
   {
+    "aliases": [
+      {
+        "id": "mistral/voxtral-mini-tts-3-0",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-26T20:39:00Z"
+      }
+    ],
     "bindings": [
       {
         "provider": "openrouter",
@@ -5576,6 +6129,13 @@
     "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
   },
   {
+    "aliases": [
+      {
+        "id": "mistral/voxtral-mini-tts-3-1",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-26T20:39:00Z"
+      }
+    ],
     "bindings": [
       {
         "provider": "openrouter",
@@ -5615,6 +6175,13 @@
     "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
   },
   {
+    "aliases": [
+      {
+        "id": "mistral/voxtral-small-transcribe-3-0",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-26T20:39:00Z"
+      }
+    ],
     "bindings": [
       {
         "provider": "openrouter",
@@ -5628,6 +6195,13 @@
     "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
   },
   {
+    "aliases": [
+      {
+        "id": "mistral/voxtral-small-transcribe-3-1",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-26T20:39:00Z"
+      }
+    ],
     "bindings": [
       {
         "provider": "openrouter",
@@ -5641,6 +6215,13 @@
     "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
   },
   {
+    "aliases": [
+      {
+        "id": "voyageai/rerank-2.5",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-26T20:39:00Z"
+      }
+    ],
     "bindings": [
       {
         "provider": "openrouter",
@@ -5660,6 +6241,13 @@
     "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
   },
   {
+    "aliases": [
+      {
+        "id": "voyageai/rerank-2.5-lite",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-26T20:39:00Z"
+      }
+    ],
     "bindings": [
       {
         "provider": "openrouter",
@@ -5679,6 +6267,13 @@
     "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
   },
   {
+    "aliases": [
+      {
+        "id": "voyageai/rerank-3",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-26T20:39:00Z"
+      }
+    ],
     "bindings": [
       {
         "provider": "openrouter",
@@ -5698,6 +6293,13 @@
     "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
   },
   {
+    "aliases": [
+      {
+        "id": "voyageai/rerank-3-lite",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-26T20:39:00Z"
+      }
+    ],
     "bindings": [
       {
         "provider": "openrouter",
@@ -5717,6 +6319,13 @@
     "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
   },
   {
+    "aliases": [
+      {
+        "id": "voyageai/voyage-4",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-26T20:39:00Z"
+      }
+    ],
     "bindings": [
       {
         "provider": "openrouter",
@@ -5736,6 +6345,13 @@
     "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
   },
   {
+    "aliases": [
+      {
+        "id": "voyageai/voyage-4-large",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-26T20:39:00Z"
+      }
+    ],
     "bindings": [
       {
         "provider": "openrouter",
@@ -5755,6 +6371,13 @@
     "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
   },
   {
+    "aliases": [
+      {
+        "id": "voyageai/voyage-4-lite",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-26T20:39:00Z"
+      }
+    ],
     "bindings": [
       {
         "provider": "openrouter",
@@ -5774,6 +6397,13 @@
     "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
   },
   {
+    "aliases": [
+      {
+        "id": "voyageai/voyage-code-4",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-26T20:39:00Z"
+      }
+    ],
     "bindings": [
       {
         "provider": "openrouter",
@@ -5793,6 +6423,13 @@
     "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
   },
   {
+    "aliases": [
+      {
+        "id": "voyageai/voyage-multimodal-3.5",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-26T20:39:00Z"
+      }
+    ],
     "bindings": [
       {
         "provider": "openrouter",
@@ -8490,6 +9127,13 @@
     "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
   },
   {
+    "aliases": [
+      {
+        "id": "alibaba/qwen2.5-72b-instruct",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-26T20:39:00Z"
+      }
+    ],
     "bindings": [
       {
         "provider": "openrouter",
@@ -8516,6 +9160,13 @@
     "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
   },
   {
+    "aliases": [
+      {
+        "id": "alibaba/qwen2.5-coder-32b-instruct",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-26T20:39:00Z"
+      }
+    ],
     "bindings": [
       {
         "provider": "openrouter",
@@ -8529,6 +9180,13 @@
     "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
   },
   {
+    "aliases": [
+      {
+        "id": "alibaba/qwen-audio-3.0-tts-flash",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-26T20:39:00Z"
+      }
+    ],
     "bindings": [
       {
         "provider": "openrouter",
@@ -8542,6 +9200,13 @@
     "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
   },
   {
+    "aliases": [
+      {
+        "id": "alibaba/qwen-audio-3.0-tts-plus",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-26T20:39:00Z"
+      }
+    ],
     "bindings": [
       {
         "provider": "openrouter",
@@ -8555,6 +9220,13 @@
     "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
   },
   {
+    "aliases": [
+      {
+        "id": "alibaba/qwen-audio-3.1-asr-flash",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-26T20:39:00Z"
+      }
+    ],
     "bindings": [
       {
         "provider": "openrouter",
@@ -8568,6 +9240,13 @@
     "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
   },
   {
+    "aliases": [
+      {
+        "id": "alibaba/qwen-audio-3.1-asr-flash-filetrans",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-26T20:39:00Z"
+      }
+    ],
     "bindings": [
       {
         "provider": "openrouter",
@@ -8581,6 +9260,13 @@
     "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
   },
   {
+    "aliases": [
+      {
+        "id": "alibaba/qwen-audio-3.1-tts-flash",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-26T20:39:00Z"
+      }
+    ],
     "bindings": [
       {
         "provider": "openrouter",
@@ -8594,6 +9280,13 @@
     "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
   },
   {
+    "aliases": [
+      {
+        "id": "alibaba/qwen-audio-3.1-tts-next",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-26T20:39:00Z"
+      }
+    ],
     "bindings": [
       {
         "provider": "openrouter",
@@ -8607,6 +9300,13 @@
     "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
   },
   {
+    "aliases": [
+      {
+        "id": "alibaba/qwen-audio-3.1-tts-plus",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-26T20:39:00Z"
+      }
+    ],
     "bindings": [
       {
         "provider": "openrouter",
@@ -8620,6 +9320,13 @@
     "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
   },
   {
+    "aliases": [
+      {
+        "id": "alibaba/qwen-image-2.1-pro",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-26T20:39:00Z"
+      }
+    ],
     "bindings": [
       {
         "provider": "openrouter",
@@ -8633,6 +9340,13 @@
     "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
   },
   {
+    "aliases": [
+      {
+        "id": "alibaba/qwen-image-2.1-turbo",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-26T20:39:00Z"
+      }
+    ],
     "bindings": [
       {
         "provider": "openrouter",
@@ -8672,6 +9386,13 @@
     "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
   },
   {
+    "aliases": [
+      {
+        "id": "alibaba/qwen-plus",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-26T20:39:00Z"
+      }
+    ],
     "bindings": [
       {
         "provider": "openrouter",
@@ -8685,6 +9406,13 @@
     "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
   },
   {
+    "aliases": [
+      {
+        "id": "alibaba/qwen2-5-vl-72b-instruct",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-26T20:39:00Z"
+      }
+    ],
     "bindings": [
       {
         "provider": "openrouter",
@@ -8698,6 +9426,13 @@
     "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
   },
   {
+    "aliases": [
+      {
+        "id": "alibaba/qwen3-14b",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-26T20:39:00Z"
+      }
+    ],
     "bindings": [
       {
         "provider": "openrouter",
@@ -8737,6 +9472,13 @@
     "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
   },
   {
+    "aliases": [
+      {
+        "id": "alibaba/qwen3-30b-a3b",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-26T20:39:00Z"
+      }
+    ],
     "bindings": [
       {
         "provider": "openrouter",
@@ -8750,6 +9492,13 @@
     "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
   },
   {
+    "aliases": [
+      {
+        "id": "alibaba/qwen3-30b-a3b-instruct-2507",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-26T20:39:00Z"
+      }
+    ],
     "bindings": [
       {
         "provider": "openrouter",
@@ -8763,6 +9512,13 @@
     "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
   },
   {
+    "aliases": [
+      {
+        "id": "alibaba/qwen3-32b",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-26T20:39:00Z"
+      }
+    ],
     "bindings": [
       {
         "provider": "openrouter",
@@ -8776,6 +9532,13 @@
     "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
   },
   {
+    "aliases": [
+      {
+        "id": "alibaba/qwen3-asr-0.6b",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-26T20:39:00Z"
+      }
+    ],
     "bindings": [
       {
         "provider": "openrouter",
@@ -8789,6 +9552,13 @@
     "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
   },
   {
+    "aliases": [
+      {
+        "id": "alibaba/qwen3-asr-1.7b",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-26T20:39:00Z"
+      }
+    ],
     "bindings": [
       {
         "provider": "openrouter",
@@ -8815,6 +9585,13 @@
     "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
   },
   {
+    "aliases": [
+      {
+        "id": "alibaba/qwen3-coder-30b-a3b-instruct",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-26T20:39:00Z"
+      }
+    ],
     "bindings": [
       {
         "provider": "openrouter",
@@ -8828,6 +9605,13 @@
     "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
   },
   {
+    "aliases": [
+      {
+        "id": "alibaba/qwen3-coder-flash",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-26T20:39:00Z"
+      }
+    ],
     "bindings": [
       {
         "provider": "openrouter",
@@ -8841,6 +9625,13 @@
     "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
   },
   {
+    "aliases": [
+      {
+        "id": "alibaba/qwen3-coder-next",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-26T20:39:00Z"
+      }
+    ],
     "bindings": [
       {
         "provider": "openrouter",
@@ -8854,6 +9645,13 @@
     "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
   },
   {
+    "aliases": [
+      {
+        "id": "alibaba/qwen3-embedding-4b",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-26T20:39:00Z"
+      }
+    ],
     "bindings": [
       {
         "provider": "openrouter",
@@ -8867,6 +9665,13 @@
     "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
   },
   {
+    "aliases": [
+      {
+        "id": "alibaba/qwen3-embedding-8b",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-26T20:39:00Z"
+      }
+    ],
     "bindings": [
       {
         "provider": "openrouter",
@@ -8880,6 +9685,13 @@
     "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
   },
   {
+    "aliases": [
+      {
+        "id": "alibaba/qwen3-next-80b-a3b-instruct",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-26T20:39:00Z"
+      }
+    ],
     "bindings": [
       {
         "provider": "openrouter",
@@ -8893,6 +9705,13 @@
     "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
   },
   {
+    "aliases": [
+      {
+        "id": "alibaba/qwen3-reranker-0.6b",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-26T20:39:00Z"
+      }
+    ],
     "bindings": [
       {
         "provider": "openrouter",
@@ -8906,6 +9725,13 @@
     "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
   },
   {
+    "aliases": [
+      {
+        "id": "alibaba/qwen3-reranker-8b",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-26T20:39:00Z"
+      }
+    ],
     "bindings": [
       {
         "provider": "openrouter",
@@ -8932,6 +9758,13 @@
     "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
   },
   {
+    "aliases": [
+      {
+        "id": "alibaba/qwen3-vl-235b-a22b-instruct",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-26T20:39:00Z"
+      }
+    ],
     "bindings": [
       {
         "provider": "openrouter",
@@ -8945,6 +9778,13 @@
     "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
   },
   {
+    "aliases": [
+      {
+        "id": "alibaba/qwen3-vl-30b-a3b-instruct",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-26T20:39:00Z"
+      }
+    ],
     "bindings": [
       {
         "provider": "openrouter",
@@ -8971,6 +9811,13 @@
     "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
   },
   {
+    "aliases": [
+      {
+        "id": "alibaba/qwen3-vl-8b-instruct",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-26T20:39:00Z"
+      }
+    ],
     "bindings": [
       {
         "provider": "openrouter",
@@ -8984,6 +9831,13 @@
     "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
   },
   {
+    "aliases": [
+      {
+        "id": "alibaba/qwen3.5-122b-a10b",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-26T20:39:00Z"
+      }
+    ],
     "bindings": [
       {
         "provider": "openrouter",
@@ -9023,6 +9877,13 @@
     "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
   },
   {
+    "aliases": [
+      {
+        "id": "alibaba/qwen3.5-35b-a3b",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-26T20:39:00Z"
+      }
+    ],
     "bindings": [
       {
         "provider": "openrouter",
@@ -9036,6 +9897,13 @@
     "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
   },
   {
+    "aliases": [
+      {
+        "id": "alibaba/qwen3.5-397b-a17b",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-26T20:39:00Z"
+      }
+    ],
     "bindings": [
       {
         "provider": "openrouter",
@@ -9049,6 +9917,13 @@
     "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
   },
   {
+    "aliases": [
+      {
+        "id": "alibaba/qwen3.5-9b",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-26T20:39:00Z"
+      }
+    ],
     "bindings": [
       {
         "provider": "openrouter",
@@ -9127,6 +10002,13 @@
     "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
   },
   {
+    "aliases": [
+      {
+        "id": "alibaba/qwen3.6-35b-a3b",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-26T20:39:00Z"
+      }
+    ],
     "bindings": [
       {
         "provider": "openrouter",
@@ -9140,6 +10022,13 @@
     "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
   },
   {
+    "aliases": [
+      {
+        "id": "alibaba/qwen3.6-flash",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-26T20:39:00Z"
+      }
+    ],
     "bindings": [
       {
         "provider": "openrouter",
@@ -9153,6 +10042,13 @@
     "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
   },
   {
+    "aliases": [
+      {
+        "id": "alibaba/qwen3.6-plus",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-26T20:39:00Z"
+      }
+    ],
     "bindings": [
       {
         "provider": "opencode-zen",
@@ -9196,6 +10092,13 @@
     "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
   },
   {
+    "aliases": [
+      {
+        "id": "alibaba/qwen3.7-flash",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-26T20:39:00Z"
+      }
+    ],
     "bindings": [
       {
         "provider": "alibaba",
@@ -9221,6 +10124,13 @@
     "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
   },
   {
+    "aliases": [
+      {
+        "id": "alibaba/qwen3.7-max",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-26T20:39:00Z"
+      }
+    ],
     "bindings": [
       {
         "provider": "alibaba",
@@ -9276,6 +10186,13 @@
     "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
   },
   {
+    "aliases": [
+      {
+        "id": "alibaba/qwen3.7-plus",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-26T20:39:00Z"
+      }
+    ],
     "bindings": [
       {
         "provider": "alibaba",
@@ -9319,6 +10236,13 @@
     "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
   },
   {
+    "aliases": [
+      {
+        "id": "alibaba/qwen3.8-2.4t-a95b",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-26T20:39:00Z"
+      }
+    ],
     "bindings": [
       {
         "provider": "alibaba",
@@ -9424,6 +10348,13 @@
     "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
   },
   {
+    "aliases": [
+      {
+        "id": "alibaba/qwen3.8-flash",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-26T20:39:00Z"
+      }
+    ],
     "bindings": [
       {
         "provider": "opencode-zen",
@@ -9473,6 +10404,13 @@
     "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
   },
   {
+    "aliases": [
+      {
+        "id": "alibaba/qwen3.8-max",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-26T20:39:00Z"
+      }
+    ],
     "bindings": [
       {
         "provider": "opencode-zen",
@@ -9522,6 +10460,13 @@
     "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
   },
   {
+    "aliases": [
+      {
+        "id": "alibaba/qwen3.8-max-0902",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-26T20:39:00Z"
+      }
+    ],
     "bindings": [
       {
         "provider": "openrouter",
@@ -9535,6 +10480,13 @@
     "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
   },
   {
+    "aliases": [
+      {
+        "id": "alibaba/qwen3.8-max-prime",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-26T20:39:00Z"
+      }
+    ],
     "bindings": [
       {
         "provider": "openrouter",
@@ -9548,6 +10500,13 @@
     "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
   },
   {
+    "aliases": [
+      {
+        "id": "alibaba/qwen3.8-omni-flash",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-26T20:39:00Z"
+      }
+    ],
     "bindings": [
       {
         "provider": "alibaba",
@@ -9599,6 +10558,13 @@
     "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
   },
   {
+    "aliases": [
+      {
+        "id": "alibaba/qwen4-max",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-26T20:39:00Z"
+      }
+    ],
     "bindings": [
       {
         "provider": "openrouter",
@@ -9976,6 +10942,13 @@
     "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
   },
   {
+    "aliases": [
+      {
+        "id": "resemble-ai/chatterbox-multilingual",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-26T20:39:00Z"
+      }
+    ],
     "bindings": [
       {
         "provider": "openrouter",
@@ -9989,6 +10962,13 @@
     "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
   },
   {
+    "aliases": [
+      {
+        "id": "resemble-ai/chatterbox-turbo",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-26T20:39:00Z"
+      }
+    ],
     "bindings": [
       {
         "provider": "openrouter",
@@ -11144,6 +12124,13 @@
     "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
   },
   {
+    "aliases": [
+      {
+        "id": "xai/grok-4.3",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-26T20:39:00Z"
+      }
+    ],
     "bindings": [
       {
         "provider": "xai",
@@ -11181,6 +12168,13 @@
     "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
   },
   {
+    "aliases": [
+      {
+        "id": "xai/grok-4.5",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-26T20:39:00Z"
+      }
+    ],
     "bindings": [
       {
         "provider": "github-copilot",
@@ -11224,6 +12218,13 @@
     "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
   },
   {
+    "aliases": [
+      {
+        "id": "xai/grok-4.6",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-26T20:39:00Z"
+      }
+    ],
     "bindings": [
       {
         "provider": "github-copilot",
@@ -11279,6 +12280,13 @@
     "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
   },
   {
+    "aliases": [
+      {
+        "id": "xai/grok-4.7",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-26T20:39:00Z"
+      }
+    ],
     "bindings": [
       {
         "provider": "github-copilot",
@@ -11322,6 +12330,13 @@
     "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
   },
   {
+    "aliases": [
+      {
+        "id": "xai/grok-build-0.1",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-26T20:39:00Z"
+      }
+    ],
     "bindings": [
       {
         "provider": "opencode-zen",
@@ -11353,6 +12368,13 @@
     "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
   },
   {
+    "aliases": [
+      {
+        "id": "xai/grok-imagine-image-2.0",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-26T20:39:00Z"
+      }
+    ],
     "bindings": [
       {
         "provider": "openrouter",
@@ -11379,6 +12401,13 @@
     "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
   },
   {
+    "aliases": [
+      {
+        "id": "xai/grok-imagine-video",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-26T20:39:00Z"
+      }
+    ],
     "bindings": [
       {
         "provider": "openrouter",
@@ -11392,6 +12421,13 @@
     "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
   },
   {
+    "aliases": [
+      {
+        "id": "xai/grok-imagine-video-1.5",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-26T20:39:00Z"
+      }
+    ],
     "bindings": [
       {
         "provider": "openrouter",
@@ -11405,6 +12441,13 @@
     "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
   },
   {
+    "aliases": [
+      {
+        "id": "xai/grok-imagine-video-1.5-lite",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-26T20:39:00Z"
+      }
+    ],
     "bindings": [
       {
         "provider": "openrouter",
@@ -11750,6 +12793,13 @@
     "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
   },
   {
+    "aliases": [
+      {
+        "id": "zhipuai/glm-4.5-air",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-26T20:39:00Z"
+      }
+    ],
     "bindings": [
       {
         "provider": "openrouter",
@@ -11776,6 +12826,13 @@
     "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
   },
   {
+    "aliases": [
+      {
+        "id": "zhipuai/glm-4.6",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-26T20:39:00Z"
+      }
+    ],
     "bindings": [
       {
         "provider": "openrouter",
@@ -11789,6 +12846,13 @@
     "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
   },
   {
+    "aliases": [
+      {
+        "id": "zhipuai/glm-4.6v",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-26T20:39:00Z"
+      }
+    ],
     "bindings": [
       {
         "provider": "openrouter",
@@ -11802,6 +12866,13 @@
     "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
   },
   {
+    "aliases": [
+      {
+        "id": "zhipuai/glm-4.7",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-26T20:39:00Z"
+      }
+    ],
     "bindings": [
       {
         "provider": "openrouter",
@@ -11815,6 +12886,13 @@
     "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
   },
   {
+    "aliases": [
+      {
+        "id": "zhipuai/glm-4.7-flash",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-26T20:39:00Z"
+      }
+    ],
     "bindings": [
       {
         "provider": "openrouter",
@@ -11828,6 +12906,13 @@
     "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
   },
   {
+    "aliases": [
+      {
+        "id": "zhipuai/glm-5",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-26T20:39:00Z"
+      }
+    ],
     "bindings": [
       {
         "provider": "openrouter",
@@ -11886,6 +12971,13 @@
     "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
   },
   {
+    "aliases": [
+      {
+        "id": "zhipuai/glm-5.2",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-26T20:39:00Z"
+      }
+    ],
     "bindings": [
       {
         "provider": "tencent_cn",
@@ -12142,6 +13234,13 @@
     "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
   },
   {
+    "aliases": [
+      {
+        "id": "zhipuai/glm-5.3-flashx",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-26T20:39:00Z"
+      }
+    ],
     "bindings": [
       {
         "provider": "openrouter",
@@ -12161,6 +13260,13 @@
     "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
   },
   {
+    "aliases": [
+      {
+        "id": "zhipuai/glm-5.3-flashx-legal",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-26T20:39:00Z"
+      }
+    ],
     "bindings": [
       {
         "provider": "openrouter",
@@ -12213,6 +13319,13 @@
     "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
   },
   {
+    "aliases": [
+      {
+        "id": "zhipuai/glm-5.4",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-26T20:39:00Z"
+      }
+    ],
     "bindings": [
       {
         "provider": "openrouter",
@@ -12226,6 +13339,13 @@
     "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
   },
   {
+    "aliases": [
+      {
+        "id": "zhipuai/glm-5v-turbo",
+        "source_url": "https://models.dev/experimental/v2.0/api.json",
+        "verified_at": "2026-12-26T20:39:00Z"
+      }
+    ],
     "bindings": [
       {
         "provider": "openrouter",

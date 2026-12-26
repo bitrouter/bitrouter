@@ -1036,9 +1036,11 @@ async fn assemble_app(
         routing_table.clone(),
         executor.clone(),
         AuthHook::new(db.clone()).with_tenancy(tenancy_enabled),
-        PolicyHook::new(policy_store.clone(), Some(metering_store.clone())),
+        PolicyHook::new(policy_store.clone(), Some(metering_store.clone()))
+            .with_routing(routing_table.clone()),
         config.server.skip_auth,
     );
+    let routing_table_for_policy = routing_table.clone();
     let app = App::builder()
         .skip_auth(config.server.skip_auth)
         .metrics_renderer(metrics_renderer)
@@ -1145,7 +1147,8 @@ async fn assemble_app(
                 lm.router_preparation_hook(capture);
             }
             lm.pre_request_hook_for(
-                PolicyHook::new(policy_store.clone(), Some(metering_store_for_policy)),
+                PolicyHook::new(policy_store.clone(), Some(metering_store_for_policy))
+                    .with_routing(routing_table_for_policy),
                 OperationScope::Both,
             );
             // OpenTelemetry exporter — register the *same* Arc as a hook

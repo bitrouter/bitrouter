@@ -84,7 +84,10 @@ The merge routes a model id
 to that provider's own upstream id. Providers may serve models beyond the
 curated `registry/models` catalog (BYOK / BYO-subscription extras); those route
 the same way — the curated catalog is the blessed default set, not a routing
-gate.
+gate. Where models.dev uses another name (e.g. `anthropic/claude-sonnet-4-6`,
+`zhipuai/glm-5.2`), the registry can publish it as an alias in
+`data.model_aliases`. An alias routes like the canonical name; an exactly
+configured name wins over it. `bitrouter models` lists only canonical names.
 
 Rules:
 

@@ -15,6 +15,8 @@
 use chrono::{DateTime, Utc};
 use serde::Deserialize;
 
+use crate::config::aliases::ModelAliases;
+
 /// One named policy, as loaded from a policy file.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
 #[serde(default)]
@@ -168,12 +170,22 @@ impl EffectivePolicy {
     }
 
     /// Check a model name against the combined allow/deny rules.
-    pub fn check_model(&self, model: &str) -> Result<(), PolicyViolation> {
-        if self.denied_models.iter().any(|m| m == model) {
+    ///
+    /// A registry alias and its canonical name are the same model in both lists.
+    pub(crate) fn check_model(
+        &self,
+        model: &str,
+        aliases: &ModelAliases,
+    ) -> Result<(), PolicyViolation> {
+        if self
+            .denied_models
+            .iter()
+            .any(|m| aliases.same_model(m, model))
+        {
             return Err(PolicyViolation::ModelNotAllowed(model.to_string()));
         }
         if let Some(allow) = &self.allowed_models
-            && !allow.iter().any(|m| m == model)
+            && !allow.iter().any(|m| aliases.same_model(m, model))
         {
             return Err(PolicyViolation::ModelNotAllowed(model.to_string()));
         }
@@ -247,9 +259,9 @@ mod tests {
             ..Default::default()
         };
         let eff = EffectivePolicy::combine([&a, &b]);
-        assert!(eff.check_model("gpt-5").is_ok());
+        assert!(eff.check_model("gpt-5", &Default::default()).is_ok());
         // claude is allowed by `a` but denied by `b` — deny wins
-        assert!(eff.check_model("claude").is_err());
+        assert!(eff.check_model("claude", &Default::default()).is_err());
     }
 
     #[test]
@@ -266,9 +278,9 @@ mod tests {
         };
         let eff = EffectivePolicy::combine([&a, &b]);
         // only `claude` is in both allowlists
-        assert!(eff.check_model("claude").is_ok());
-        assert!(eff.check_model("gpt-5").is_err());
-        assert!(eff.check_model("gemini").is_err());
+        assert!(eff.check_model("claude", &Default::default()).is_ok());
+        assert!(eff.check_model("gpt-5", &Default::default()).is_err());
+        assert!(eff.check_model("gemini", &Default::default()).is_err());
     }
 
     #[test]
@@ -292,7 +304,7 @@ mod tests {
     #[test]
     fn empty_policy_set_permits_everything() {
         let eff = EffectivePolicy::combine([]);
-        assert!(eff.check_model("anything").is_ok());
+        assert!(eff.check_model("anything", &Default::default()).is_ok());
         assert!(eff.check_spend(u64::MAX).is_ok());
         assert!(eff.check_expiry(Utc::now()).is_ok());
         assert!(eff.check_tools(["any-tool"]).is_ok());

@@ -33,6 +33,12 @@
           "items": {
             "$ref": "#/$defs/provider"
           }
+        },
+        "model_aliases": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
         }
       },
       "required": [
