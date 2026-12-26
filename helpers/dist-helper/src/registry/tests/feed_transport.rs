@@ -234,7 +234,7 @@ async fn identity_bearer_credentials_only_appear_in_the_header() -> TestResult {
             (name == "FIXTURE_KEY").then(|| "fixture-token".into())
         })
         .await?;
-    assert_eq!(fetched.value, json!({"data":[]}));
+    assert_eq!(fetched, json!({"data":[]}).to_string().as_bytes());
     fixture.job.await??;
     let requests = fixture.requests.lock().map_err(|_| "requests lock")?;
     assert_eq!(requests.len(), 1);

@@ -86,7 +86,7 @@ impl DiscoveryPolicy {
 
 /// Publication diagnostics for a candidate's canonical identity bindings.
 #[derive(Debug, Serialize)]
-pub struct IdentityAudit<'a> {
+pub struct IdentityAudit {
     /// Whether all candidate references have valid identity evidence.
     pub outcome: &'static str,
     /// Number of candidate references checked.
@@ -97,9 +97,6 @@ pub struct IdentityAudit<'a> {
     pub unbound_offers: usize,
     /// Invalid references, with their source paths and identities.
     pub mismatches: Vec<Value>,
-    /// Ledger identities absent from the current complete observation.
-    #[serde(rename = "historical_ids")]
-    pub unobserved_ids: Vec<&'a str>,
 }
 
 #[cfg(test)]
@@ -156,7 +153,6 @@ mod tests {
             distinct_checked_ids: 1,
             unbound_offers: 0,
             mismatches: vec![],
-            unobserved_ids: vec!["org/model"],
         };
         assert_eq!(
             registry_json::to_value(report)?,
@@ -165,8 +161,7 @@ mod tests {
                 "checked_references": 2,
                 "distinct_checked_ids": 1,
                 "unbound_offers": 0,
-                "mismatches": [],
-                "historical_ids": ["org/model"]
+                "mismatches": []
             })
         );
         Ok(())

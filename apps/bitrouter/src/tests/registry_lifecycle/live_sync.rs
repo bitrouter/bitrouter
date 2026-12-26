@@ -68,13 +68,13 @@ fn source_tree(root: &Path) -> Result<()> {
     for directory in ["registry/models", "registry/providers"] {
         fs::create_dir_all(root.join(directory))?;
     }
-    // Keep the production identity authority and full provider-list URL intact.
+    // Keep the production name source and full provider-list URL intact.
     // https://openrouter.ai/docs/api/api-reference/models/list-all-models-and-their-properties
     let url = "https://openrouter.ai/api/v1/models?output_modalities=all";
     for (path, value) in [
         (
             "registry/registry.yaml",
-            json!({"version":1,"spec_revision":SPEC_REVISION,"as_of":(chrono::Utc::now()-chrono::Duration::minutes(1)).to_rfc3339_opts(chrono::SecondsFormat::Secs,true),"future":{"closed_loop":"preserved"},"identity_source":{"kind":"openrouter","request":{"url":url,"auth":{"kind":"none"}}}}),
+            json!({"version":1,"spec_revision":SPEC_REVISION,"as_of":(chrono::Utc::now()-chrono::Duration::minutes(1)).to_rfc3339_opts(chrono::SecondsFormat::Secs,true),"future":{"closed_loop":"preserved"},"identity_source":{"kind":"models_dev","providers":{"openrouter":"openrouter"},"request":{"url":"https://models.dev/experimental/v2.0/api.json","auth":{"kind":"none"}}}}),
         ),
         (
             "registry/providers/openrouter.yaml",
@@ -150,7 +150,7 @@ async fn synchronize(root: &Path, output: Option<&Path>) -> Result<Value> {
 }
 
 #[tokio::test]
-#[ignore = "requires the public OpenRouter catalog and a prebuilt dist-helper binary"]
+#[ignore = "requires the public OpenRouter and models.dev catalogs and a prebuilt dist-helper binary"]
 async fn provider_sync_artifact_is_consumed_by_official_host_and_routes_requests() -> Result<()> {
     tokio::time::timeout(Duration::from_secs(180), async {
         let directory = tempfile::Builder::new().prefix("bro-sync-").tempdir_in("/tmp")?;
@@ -159,7 +159,7 @@ async fn provider_sync_artifact_is_consumed_by_official_host_and_routes_requests
         let output = std::env::var_os("BITROUTER_TEST_REGISTRY_EVIDENCE_DIR").map(PathBuf::from);
         let output = output.as_deref();
         let report = synchronize(&root, output).await?;
-        ensure!(report["candidate_ready"] == true && report["audit"]["outcome"] == "passed");
+        ensure!(report["candidate_ready"] == true && report["audit"]["outcome"] == "passed" && report["identities"]["outcome"] == "checked");
         ensure!(report["feeds"][0]["provider"] == "openrouter" && report["feeds"][0]["outcome"] == "updated");
         let path = root.join("dist/registry/v1/registry.json");
         let bytes = fs::read(&path)?;
@@ -179,7 +179,7 @@ async fn provider_sync_artifact_is_consumed_by_official_host_and_routes_requests
         let published_ids = models.iter().filter_map(|m| m["provider_model_id"].as_str()).collect::<BTreeSet<_>>();
         ensure!(source_models.len() == models.len() && source_ids.len() == models.len() && source_ids == published_ids, "sync did not publish the same inventory to source and artifact");
         evidence(output, "provider-source.yaml", &provider_source)?;
-        let model = models.iter().find(|m| m["status"] == "active" && m["interfaces"].as_array().is_some_and(|interfaces| interfaces.iter().any(|i| i["protocol"] == "chat_completions" && i["operation"] == "generation" && i["input_modalities"].as_array().is_some_and(|a|a.iter().any(|v|v=="text")) && i["output_modalities"].as_array().is_some_and(|a|a.iter().any(|v|v=="text"))))).context("live provider has no usable text interface")?;
+        let model = models.iter().find(|m| m["status"] == "active" && m["canonical_id"].is_string() && m["interfaces"].as_array().is_some_and(|interfaces| interfaces.iter().any(|i| i["protocol"] == "chat_completions" && i["operation"] == "generation" && i["input_modalities"].as_array().is_some_and(|a|a.iter().any(|v|v=="text")) && i["output_modalities"].as_array().is_some_and(|a|a.iter().any(|v|v=="text"))))).context("live provider has no usable text interface")?;
         let native = model["provider_model_id"].as_str().context("native ID")?.to_owned();
         let canonical = model["canonical_id"].as_str().context("canonical ID")?.to_owned();
         evidence(output, "registry.json", &bytes)?;

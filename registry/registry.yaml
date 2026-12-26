@@ -1,12 +1,56 @@
 {
   "as_of": "2026-12-25T09:38:56.605965145Z",
   "identity_source": {
-    "kind": "openrouter",
+    "kind": "models_dev",
+    "providers": {
+      "alibaba": "alibaba",
+      "alibaba_cn": "alibaba-cn",
+      "alibaba_coding_plan": "alibaba-coding-plan",
+      "ambient": "ambient",
+      "anthropic": "anthropic",
+      "aws-bedrock": "amazon-bedrock",
+      "azure": "azure",
+      "cerebras": "cerebras",
+      "chutes": "chutes",
+      "claude-code": "anthropic",
+      "deepseek": "deepseek",
+      "fireworks": "fireworks-ai",
+      "github-copilot": "github-copilot",
+      "google": "google",
+      "groq": "groq",
+      "huggingface": "huggingface",
+      "minimax": "minimax",
+      "minimax_cn": "minimax-cn",
+      "mistral": "mistral",
+      "moonshotai": "moonshotai",
+      "moonshotai_coding_plan": "kimi-code-plan-global",
+      "novita": "novita-ai",
+      "openai": "openai",
+      "openai-codex": "openai",
+      "opencode-go": "opencode-go",
+      "opencode-zen": "opencode",
+      "openrouter": "openrouter",
+      "phala": "phala",
+      "siliconflow": "siliconflow",
+      "siliconflow_cn": "siliconflow-cn",
+      "supergrok": "xai",
+      "tencent": "tencent-tokenhub",
+      "tencent_cn": "tencent-tokenhub",
+      "tinfoil": "tinfoil",
+      "together": "togetherai",
+      "xai": "xai",
+      "xiaomi": "xiaomi",
+      "xiaomi_token_plan": "xiaomi-token-plan-sgp",
+      "xiaomi_token_plan_cn": "xiaomi-token-plan-cn",
+      "xiaomi_token_plan_eu": "xiaomi-token-plan-ams",
+      "zai": "zai",
+      "zai_coding_plan": "zai-coding-plan"
+    },
     "request": {
       "auth": {
         "kind": "none"
       },
-      "url": "https://openrouter.ai/api/v1/models?output_modalities=all"
+      "url": "https://models.dev/experimental/v2.0/api.json"
     }
   },
   "spec_revision": "1.0.0-beta.7",
