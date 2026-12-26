@@ -8,8 +8,8 @@ use http::header::{HeaderMap, HeaderName, HeaderValue};
 use reqwest::{Client, Url};
 use serde_json::Value;
 
-use crate::document::{MAX_DOCUMENT_BYTES, RegistryError, integer, parse_json};
-use crate::mapping::{Observation, normalize, read};
+use super::mapping::{Observation, normalize, read};
+use bitrouter_registry::document::{MAX_DOCUMENT_BYTES, RegistryError, integer, parse_json};
 
 /// A client with mandatory redirect, connection, and request bounds.
 pub struct Transport(Client);
@@ -27,8 +27,8 @@ pub struct Fetched {
 /// # Errors
 /// Unknown semantics and malformed request/pagination settings are rejected.
 pub fn validate(feed: &Value) -> Result<(), RegistryError> {
-    crate::mapping::validate(feed)?;
-    crate::reconcile::validate_state(feed)?;
+    crate::registry::mapping::validate(feed)?;
+    crate::registry::reconcile::validate_state(feed)?;
     Request::parse(feed)?;
     headers(&feed["request"], |_| Some("validation-placeholder".into())).map(|_| ())
 }
@@ -76,15 +76,15 @@ impl Transport {
         feed: &Value,
         secret: impl Fn(&str) -> Option<String>,
     ) -> Result<Observation, RegistryError> {
-        crate::mapping::validate(feed)?;
-        crate::reconcile::validate_state(feed)?;
+        crate::registry::mapping::validate(feed)?;
+        crate::registry::reconcile::validate_state(feed)?;
         let request = Request::parse(feed)?;
         let headers = headers(&feed["request"], secret)?;
         let mut cursor: Option<String> = None;
         let mut seen = BTreeSet::new();
         let mut pages = Vec::new();
         let mut remaining = MAX_DOCUMENT_BYTES;
-        let mut remaining_nodes = crate::document::MAX_DOCUMENT_NODES;
+        let mut remaining_nodes = bitrouter_registry::document::MAX_DOCUMENT_NODES;
         loop {
             let mut url = request.url.clone();
             if let Some(value) = &cursor {
@@ -93,7 +93,7 @@ impl Transport {
             let fetched = self.get(url, &headers, &mut remaining).await?;
             let page = fetched.value;
             remaining_nodes = remaining_nodes
-                .checked_sub(crate::mapping::nodes(&page))
+                .checked_sub(crate::registry::mapping::nodes(&page))
                 .ok_or_else(|| invalid("Aggregate feed pages exceed value budget"))?;
             let next = request.next(&page)?;
             pages.push(page);
@@ -106,15 +106,15 @@ impl Transport {
             }
             cursor = Some(next);
         }
-        if feed["kind"] == crate::openrouter::KIND {
-            crate::openrouter::observation(
+        if feed["kind"] == crate::registry::openrouter::KIND {
+            crate::registry::openrouter::observation(
                 feed,
                 pages
                     .first()
                     .ok_or_else(|| invalid("Missing OpenRouter page"))?,
             )
-        } else if feed["kind"] == crate::models_dev::KIND {
-            crate::models_dev::observation(
+        } else if feed["kind"] == crate::registry::models_dev::KIND {
+            crate::registry::models_dev::observation(
                 feed,
                 pages
                     .first()
@@ -284,10 +284,10 @@ impl Request {
             "none" => (None, None, String::new(), 1),
             "cursor" => {
                 let path = text(&pagination["cursor_path"])?;
-                crate::mapping::tokens(path)?;
+                crate::registry::mapping::tokens(path)?;
                 let more = pagination.get("has_more_path").map(text).transpose()?;
                 if let Some(path) = more {
-                    crate::mapping::tokens(path)?;
+                    crate::registry::mapping::tokens(path)?;
                 }
                 let parameter = text(&pagination["parameter"])?;
                 if parameter.is_empty() || !names.insert(parameter.into()) {

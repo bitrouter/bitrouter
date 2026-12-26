@@ -328,7 +328,11 @@ impl std::io::Write for ByteBudget {
     }
 }
 
-pub(crate) fn validate_resources(value: &Value) -> Result<(), RegistryError> {
+/// Enforce the decoded depth, node, number and byte limits before processing.
+///
+/// # Errors
+/// Returns a data error when the value exceeds any limit.
+pub fn validate_resources(value: &Value) -> Result<(), RegistryError> {
     check_depth(value, 0, &mut 0)?;
     serde_json::to_writer(ByteBudget(MAX_DOCUMENT_BYTES), value)
         .map_err(|_| RegistryError::invalid("", "Document exceeds the decoded byte limit"))

@@ -2,10 +2,8 @@
 //! <https://github.com/anomalyco/models.dev#api>
 //! <https://github.com/anomalyco/models.dev/blob/dev/packages/core/src/schema-v2.ts>
 
-use crate::{
-    document::RegistryError,
-    mapping::{Observation, normalize},
-};
+use super::mapping::{Observation, normalize};
+use bitrouter_registry::document::RegistryError;
 use registry_json::{Value, json};
 
 /// Registered adapter for a reviewed models.dev provider key.
@@ -49,7 +47,7 @@ pub fn validate(feed: &Value) -> Result<(), RegistryError> {
             "models.dev supports only models and descriptive metadata",
         ));
     }
-    crate::mapping::validate(&generic_feed(feed))
+    crate::registry::mapping::validate(&generic_feed(feed))
 }
 
 fn generic_feed(feed: &Value) -> Value {

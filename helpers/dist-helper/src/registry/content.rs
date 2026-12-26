@@ -29,7 +29,7 @@ fn without_time(value: &Value, field: &str) -> Value {
 }
 
 fn equal(a: &Value, b: &Value) -> Result<bool> {
-    Ok(bitrouter_registry::reconcile::equivalent(a, b)?)
+    Ok(crate::registry::reconcile::equivalent(a, b)?)
 }
 
 fn sort_set(value: Option<&mut Value>) {
@@ -185,8 +185,8 @@ pub(super) fn finalize(
                 if old_provider["auto_sync"] == config
                     && old["sync"] == model["sync"]
                     && equal(
-                        &bitrouter_registry::reconcile::assertion(old, &owner)?,
-                        &bitrouter_registry::reconcile::assertion(model, &owner)?,
+                        &crate::registry::reconcile::assertion(old, &owner)?,
+                        &crate::registry::reconcile::assertion(model, &owner)?,
                     )?
                 {
                     if let Some(time) = old.pointer("/availability/checked_at") {

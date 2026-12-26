@@ -12,10 +12,10 @@ credential for local and hosted gateways.
 | `apps/bro` | `bro` executable, local harness, local Agent Skills, external ACP adapters and local data |
 | `crates/bitrouter-ai` | Shared model and native wire types, BitRouter service contracts, and optional protocol conversion |
 | `crates/bitrouter-sdk` | HTTP/SSE clients for inference, control, tenancy and Eval |
-| `crates/bitrouter-registry` | Registry types and source-bound catalog handling |
+| `crates/bitrouter-registry` | Registry reader: validation, model selectors and exact pricing |
 | `crates/bitrouter-update` | Product-owned release updates |
 | `helpers/behavior-upstream` | Scripted upstream for cross-client behavior tests |
-| `helpers/dist-helper` | Contributor registry, schema and distribution tools |
+| `helpers/dist-helper` | Contributor registry synchronization, schema and distribution tools |
 | `apps/bitrouter/tests/fixtures/sdk_consumer` | Independent SDK consumer for packaged gateway acceptance |
 | `docs/` | Plain Markdown user guides, read directly on GitHub |
 | `website/` | Static BitRouter Labs website; no commercial backend or hosted docs |

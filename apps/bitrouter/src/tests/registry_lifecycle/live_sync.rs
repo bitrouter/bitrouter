@@ -70,7 +70,7 @@ fn source_tree(root: &Path) -> Result<()> {
     }
     // Keep the production identity authority and full provider-list URL intact.
     // https://openrouter.ai/docs/api/api-reference/models/list-all-models-and-their-properties
-    let url = bitrouter_registry::openrouter::URL;
+    let url = "https://openrouter.ai/api/v1/models?output_modalities=all";
     for (path, value) in [
         (
             "registry/registry.yaml",
@@ -173,7 +173,7 @@ async fn provider_sync_artifact_is_consumed_by_official_host_and_routes_requests
         let models = provider["models"].as_array().context("synced inventory")?;
         ensure!(!models.is_empty(), "real provider sync produced no offers");
         let provider_source = fs::read(root.join("registry/providers/openrouter.yaml"))?;
-        let written = bitrouter_registry::source::parse(std::str::from_utf8(&provider_source)?)?;
+        let written: Value = serde_saphyr::from_str(std::str::from_utf8(&provider_source)?)?;
         let source_models = written["models"].as_array().context("written provider inventory")?;
         let source_ids = source_models.iter().filter_map(|m| m["provider_model_id"].as_str()).collect::<BTreeSet<_>>();
         let published_ids = models.iter().filter_map(|m| m["provider_model_id"].as_str()).collect::<BTreeSet<_>>();
