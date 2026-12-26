@@ -580,6 +580,16 @@ async fn login_entry(
         "  ✓ Saved {kind} credential for {provider_id} (label: {label}) at {}",
         store.path().display()
     );
+    if label == crate::gateway::providers::auth::store::DEFAULT_ACCOUNT {
+        eprintln!(
+            "    A running gateway uses it after `{} restart`.",
+            invocation::name()
+        );
+    } else {
+        eprintln!(
+            "    Select it with an entry `label: {label}` in providers.{provider_id}.accounts."
+        );
+    }
     eprintln!();
     Ok(LoginOutcome {
         provider: provider_id.to_string(),
@@ -979,7 +989,13 @@ pub async fn logout_provider(provider_id: &str) -> Result<usize> {
         .with_context(|| format!("removing stored credentials for {provider_id}"))?;
     match removed {
         0 => eprintln!("  No stored credentials for {provider_id}; nothing to remove."),
-        n => eprintln!("  ✓ Removed {n} stored credential(s) for {provider_id}."),
+        n => {
+            eprintln!("  ✓ Removed {n} stored credential(s) for {provider_id}.");
+            eprintln!(
+                "    A running gateway may keep using them until `{} restart`.",
+                invocation::name()
+            );
+        }
     }
     Ok(removed)
 }

@@ -1343,8 +1343,9 @@ fn build_fusion_alias(config: &Config) -> Result<Option<Arc<dyn PromptTransform>
         .map(|alias| Arc::new(alias) as Arc<dyn PromptTransform>))
 }
 
-/// Merge provider defaults into the configuration unless disabled
-/// (`registry.enabled = false` or `inherit_defaults = false`).
+/// Apply saved provider logins, then merge provider defaults into the
+/// configuration unless disabled (`registry.enabled = false` or
+/// `inherit_defaults = false`).
 ///
 /// The data is the **fetched** dist when reachable, else the most recent
 /// **disk cache** (stale-fallback on a network outage). On a never-fetched host
@@ -1359,16 +1360,24 @@ fn build_fusion_alias(config: &Config) -> Result<Option<Arc<dyn PromptTransform>
 /// layer because the SDK routing table receives a resolved configuration
 /// and does not own application catalog fetching or persistence.
 pub(crate) async fn merge_registry_into(config: &mut Config) {
-    if !config.inherit_defaults || !config.registry.enabled {
-        return;
-    }
-    crate::gateway::catalog::bundled::enable_logged_in(config);
     // Supplement the public registry with the model/provider baseline shipped in this
     // binary. Explicitly disabled/custom registries keep their own policy.
-    let Some(data) = crate::gateway::catalog::bundled::load(&config.registry).await else {
-        return;
+    let data = if config.inherit_defaults && config.registry.enabled {
+        crate::gateway::catalog::bundled::load(&config.registry).await
+    } else {
+        None
     };
-    crate::providers::registry::apply::apply_registry(config, &data);
+    // Before the registry merge, so a saved login takes precedence over an
+    // ambient credential variable.
+    if let Ok(store) = crate::provider_credentials::load_default() {
+        if let Some(data) = &data {
+            crate::providers::apply::enable_logged_in_providers(config, data, &store);
+        }
+        crate::providers::apply::use_stored_api_keys(config, &store);
+    }
+    if let Some(data) = data {
+        crate::providers::registry::apply::apply_registry(config, &data);
+    }
 }
 
 /// Build the server-side tool loop from `config.server_tools`. Returns `None`

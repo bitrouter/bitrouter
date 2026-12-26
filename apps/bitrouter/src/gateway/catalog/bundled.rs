@@ -7,31 +7,6 @@ use crate::config::RegistryConfig;
 use anyhow::Result;
 use registry_json as serde_json;
 
-/// OAuth providers have no credential env var, so the generic registry merge
-/// cannot auto-add them. A saved CLI login supplies the activation signal.
-pub(crate) fn enable_logged_in(config: &mut crate::config::Config) {
-    if let Ok(store) = crate::provider_credentials::load_default() {
-        enable_with_store(config, &store);
-    }
-}
-
-fn enable_with_store(
-    config: &mut crate::config::Config,
-    store: &crate::gateway::providers::auth::file::snapshot::CredentialStore,
-) {
-    if !config.inherit_defaults
-        || !config.registry.enabled
-        || config.registry.source() != RegistryConfig::default().source()
-    {
-        return;
-    }
-    for id in ["openai-codex", "claude-code"] {
-        if !store.labels(id).is_empty() {
-            config.providers.entry(id.to_string()).or_default();
-        }
-    }
-}
-
 fn bundled() -> Result<RegistryData> {
     super::decode::from_slice(include_bytes!(concat!(
         env!("OUT_DIR"),
