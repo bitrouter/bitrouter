@@ -45,6 +45,7 @@ pub(in crate::tenancy::tests::execution) mod latency;
 mod lifecycle;
 mod lifetime;
 mod named;
+mod refused_stream;
 mod soft_stop;
 mod terminal;
 mod text_tokens;
