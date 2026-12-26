@@ -85,6 +85,22 @@
       }
     },
     {
+      "availability": {
+        "checked_at": "2026-12-12T11:47:28.629623732Z",
+        "scope": "account",
+        "source_url": "https://api.cerebras.ai/v1/models"
+      },
+      "interfaces": [],
+      "provider_model_id": "inkling-2-small",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/status": "catalog"
+        },
+        "owner": "catalog"
+      }
+    },
+    {
       "canonical_id": "qwen/qwen3.8-27b",
       "interfaces": [
         {

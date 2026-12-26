@@ -136,14 +136,14 @@
     },
     {
       "canonical_id": "deepseek/deepseek-v4.1-flash",
-      "description": "October 17 update of DeepSeek V4.1 Flash with improved reasoning, coding, agentic tasks, and visual understanding",
+      "description": "December 14 update of DeepSeek V4.1 Flash with improved long-horizon agentic tasks, computer use, and project building",
       "interfaces": [
         {
           "operation": "generation",
           "protocol": "chat_completions"
         }
       ],
-      "name": "DeepSeek V4.1 Flash 1017",
+      "name": "DeepSeek V4.1 Flash 1214",
       "provider_model_id": "deepseek-v4.1-flash",
       "status": "active",
       "sync": {
@@ -151,6 +151,26 @@
           "/description": "catalog",
           "/name": "catalog"
         }
+      }
+    },
+    {
+      "availability": {
+        "checked_at": "2026-12-16T09:45:43.360206242Z",
+        "scope": "public",
+        "source_url": "https://opencode.ai/zen/go/v1/models"
+      },
+      "description": "December 14 update of DeepSeek V4.1 Flash with improved long-horizon agentic tasks, computer use, and project building",
+      "interfaces": [],
+      "name": "DeepSeek V4.1 Flash 1214 Fast",
+      "provider_model_id": "deepseek-v4.1-flash-fast",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/description": "catalog",
+          "/name": "catalog",
+          "/status": "catalog"
+        },
+        "owner": "catalog"
       }
     },
     {
@@ -182,6 +202,26 @@
       "interfaces": [],
       "name": "Gemini Decision 1",
       "provider_model_id": "gemini-decision-1",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/description": "catalog",
+          "/name": "catalog",
+          "/status": "catalog"
+        },
+        "owner": "catalog"
+      }
+    },
+    {
+      "availability": {
+        "checked_at": "2026-12-17T02:08:57.973353302Z",
+        "scope": "public",
+        "source_url": "https://opencode.ai/zen/go/v1/models"
+      },
+      "description": "Google's multimodal decision model that returns calibrated probabilities for up to 1,000 yes/no, choice and score questions over shared text, images, audio, video and PDFs",
+      "interfaces": [],
+      "name": "Gemini Decision 2",
+      "provider_model_id": "gemini-decision-2",
       "status": "active",
       "sync": {
         "field_owners": {
@@ -248,6 +288,26 @@
           "/description": "catalog",
           "/name": "catalog"
         }
+      }
+    },
+    {
+      "availability": {
+        "checked_at": "2026-12-21T01:03:07.228415309Z",
+        "scope": "public",
+        "source_url": "https://opencode.ai/zen/go/v1/models"
+      },
+      "description": "Flagship GLM model for long-horizon coding, agents, and complex project delivery",
+      "interfaces": [],
+      "name": "GLM-5.3 Fast",
+      "provider_model_id": "glm-5.3-fast",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/description": "catalog",
+          "/name": "catalog",
+          "/status": "catalog"
+        },
+        "owner": "catalog"
       }
     },
     {
@@ -430,13 +490,13 @@
     },
     {
       "availability": {
-        "checked_at": "2026-12-01T10:34:14.892517277Z",
+        "checked_at": "2026-12-25T09:38:40.792828868Z",
         "scope": "public",
         "source_url": "https://opencode.ai/zen/go/v1/models"
       },
       "description": "Tencent's lower-cost Hy4 tier for everyday agent and productivity tasks, with image understanding and a 1M-token context window.",
       "interfaces": [],
-      "name": "Hy4 flash",
+      "name": "Hy4.1 flash",
       "provider_model_id": "hy4-flash",
       "status": "active",
       "sync": {
@@ -509,6 +569,26 @@
       }
     },
     {
+      "availability": {
+        "checked_at": "2026-12-19T01:07:55.873372222Z",
+        "scope": "public",
+        "source_url": "https://opencode.ai/zen/go/v1/models"
+      },
+      "description": "System One model for fast, typed probabilistic decisions over text or structured state",
+      "interfaces": [],
+      "name": "Jev 1.16",
+      "provider_model_id": "jev-1.16",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/description": "catalog",
+          "/name": "catalog",
+          "/status": "catalog"
+        },
+        "owner": "catalog"
+      }
+    },
+    {
       "canonical_id": "moonshotai/kimi-k2.7-code",
       "description": "Coding-focused Kimi model, stronger on long-horizon repo work with less overthinking",
       "interfaces": [
@@ -563,6 +643,46 @@
           "/description": "catalog",
           "/name": "catalog"
         }
+      }
+    },
+    {
+      "availability": {
+        "checked_at": "2026-12-21T01:03:07.228415309Z",
+        "scope": "public",
+        "source_url": "https://opencode.ai/zen/go/v1/models"
+      },
+      "description": "Multimodal Kimi model with a 1M-token context window and always-on reasoning, for coding, 3D creation and financial research",
+      "interfaces": [],
+      "name": "Kimi K3.1 Pro Fast",
+      "provider_model_id": "kimi-k3.1-pro-fast",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/description": "catalog",
+          "/name": "catalog",
+          "/status": "catalog"
+        },
+        "owner": "catalog"
+      }
+    },
+    {
+      "availability": {
+        "checked_at": "2026-12-23T02:04:11.295316139Z",
+        "scope": "public",
+        "source_url": "https://opencode.ai/zen/go/v1/models"
+      },
+      "description": "Smaller, faster multimodal Kimi model with a 1M-token context window and always-on reasoning for everyday coding, research, and agentic tasks",
+      "interfaces": [],
+      "name": "Kimi K3.2 Flash",
+      "provider_model_id": "kimi-k3.2-flash",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/description": "catalog",
+          "/name": "catalog",
+          "/status": "catalog"
+        },
+        "owner": "catalog"
       }
     },
     {
@@ -762,6 +882,26 @@
       "interfaces": [],
       "name": "MiniMax M4",
       "provider_model_id": "minimax-m4",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/description": "catalog",
+          "/name": "catalog",
+          "/status": "catalog"
+        },
+        "owner": "catalog"
+      }
+    },
+    {
+      "availability": {
+        "checked_at": "2026-12-16T09:45:43.360206242Z",
+        "scope": "public",
+        "source_url": "https://opencode.ai/zen/go/v1/models"
+      },
+      "description": "Muse Ember 1.1 is Meta's efficient reasoning model for high-volume agent work: tool calls, coding subtasks, routing, extraction, and document and image understanding. It improves agentic task completion over Muse Ember 1.0.",
+      "interfaces": [],
+      "name": "Muse Ember 1.1",
+      "provider_model_id": "muse-ember-1.1",
       "status": "active",
       "sync": {
         "field_owners": {
@@ -992,6 +1132,26 @@
     },
     {
       "availability": {
+        "checked_at": "2026-12-25T09:38:40.792828868Z",
+        "scope": "public",
+        "source_url": "https://opencode.ai/zen/go/v1/models"
+      },
+      "description": "Subquadratic's long-context reasoning model that reads up to 4M tokens in one request, with tool calling, structured outputs, and image and PDF input",
+      "interfaces": [],
+      "name": "SubQ Savant 1.4",
+      "provider_model_id": "subq-savant-1.4",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/description": "catalog",
+          "/name": "catalog",
+          "/status": "catalog"
+        },
+        "owner": "catalog"
+      }
+    },
+    {
+      "availability": {
         "checked_at": "2026-12-06T03:07:19.162635166Z",
         "scope": "public",
         "source_url": "https://opencode.ai/zen/go/v1/models"
@@ -1000,6 +1160,26 @@
       "interfaces": [],
       "name": "SubQ Savant 1.4 Free",
       "provider_model_id": "subq-savant-1.4-free",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/description": "catalog",
+          "/name": "catalog",
+          "/status": "catalog"
+        },
+        "owner": "catalog"
+      }
+    },
+    {
+      "availability": {
+        "checked_at": "2026-12-25T09:38:40.792828868Z",
+        "scope": "public",
+        "source_url": "https://opencode.ai/zen/go/v1/models"
+      },
+      "description": "Subquadratic's long-context reasoning model that reads up to 4M tokens in one request, with tool calling, structured outputs, and image and PDF input",
+      "interfaces": [],
+      "name": "SubQ Savant 1.5",
+      "provider_model_id": "subq-savant-1.5",
       "status": "active",
       "sync": {
         "field_owners": {

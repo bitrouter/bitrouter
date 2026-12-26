@@ -46,6 +46,26 @@
   },
   "models": [
     {
+      "availability": {
+        "checked_at": "2026-12-15T15:59:26.849105680Z",
+        "scope": "public",
+        "source_url": "https://models.dev/api.json?type=all"
+      },
+      "description": "December 14 update of DeepSeek V4.1 Flash with improved long-horizon agentic tasks, computer use, and project building",
+      "interfaces": [],
+      "name": "DeepSeek V4.1 Flash 1214",
+      "provider_model_id": "DeepSeek-Flash",
+      "status": "staging",
+      "sync": {
+        "field_owners": {
+          "/description": "directory",
+          "/name": "directory",
+          "/status": "directory"
+        },
+        "owner": "directory"
+      }
+    },
+    {
       "canonical_id": "minimax/minimax-m2.7",
       "interfaces": [
         {
@@ -213,6 +233,26 @@
       "interfaces": [],
       "name": "MiniMax-M4",
       "provider_model_id": "MiniMax-M4",
+      "status": "staging",
+      "sync": {
+        "field_owners": {
+          "/description": "directory",
+          "/name": "directory",
+          "/status": "directory"
+        },
+        "owner": "directory"
+      }
+    },
+    {
+      "availability": {
+        "checked_at": "2026-12-15T15:59:26.849105680Z",
+        "scope": "public",
+        "source_url": "https://models.dev/api.json?type=all"
+      },
+      "description": "High-speed MiniMax-M4 with the same performance and about 2-3x output speed",
+      "interfaces": [],
+      "name": "MiniMax-M4-Highspeed",
+      "provider_model_id": "MiniMax-M4-Highspeed",
       "status": "staging",
       "sync": {
         "field_owners": {

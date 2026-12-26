@@ -755,7 +755,8 @@ output item, are not counted. A count is presence evidence for the provider's
 own report, not proof that no such work happened when it is null.
 
 Primary Chat streaming token counters may grow monotonically, independently of
-the media-count agreement rule above. Final normalized usage requires qualified
+the media-count agreement rule above. Cumulative reports on every chunk have no
+count limit, so a long stream keeps its latest totals. Final normalized usage requires qualified
 terminal evidence: an incomplete or invalid final usage report cannot reuse
 earlier successful totals. Original observations remain in bounded technical
 evidence.

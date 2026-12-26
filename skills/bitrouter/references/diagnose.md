@@ -209,19 +209,10 @@ the fallback is `$HOME/.local/share/bitrouter/`. On macOS the fallback is also
 `~/.local/share/bitrouter/`, not `~/Library/Application Support/bitrouter/`.
 These files are separate from `~/.bitrouter/` runtime/configuration state.
 
-If a saved hosted OAuth credential cannot refresh, inspect connectivity and
-origin mismatch errors without exposing tokens. Acquire a new Console API key
-outside the OSS executable and supply `BITROUTER_API_KEY` or env-interpolated
-`providers.bitrouter.api_key`. Do not suggest Cloud login/whoami or
-`providers login/logout bitrouter`: those commands are not shipped.
-
-If hosted provider inference attempts OAuth refresh even though
-`BITROUTER_API_KEY` is set, first verify the daemon process inherited the variable
-and the selected provider target actually has that key. A nonempty explicit
-target key bypasses the saved account file and refresh for inference. Saved
-account credentials can still be used separately for telemetry attribution;
-telemetry refresh alone is not evidence that inference ignored the key.
-See [hosted setup](cloud-setup.md).
+If the retired `bitrouter` upstream is missing, remove any old provider pin.
+Configure another upstream and check `bitrouter providers list`. A client key
+or existing account file cannot activate the retired provider. Keep the
+account file intact if you use account-attributed telemetry.
 
 Direct `responses create`, `messages create` and `chat completions create`
 commands do not read either credential file. Diagnose them with their

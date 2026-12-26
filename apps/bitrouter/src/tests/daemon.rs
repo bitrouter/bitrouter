@@ -444,25 +444,15 @@ providers:
     Ok(())
 }
 
-/// Regression: the production `AppReloader` must re-apply the built-in
-/// provider catalog on a file reload. The `bitrouter` cloud gateway here is
-/// declared with no `api_base` — it is the one compiled-in built-in, filled
-/// from the catalog at assembly time. (The other known providers come from the
-/// fetched registry, not a compiled-in snapshot.) If the reload path swapped in
-/// a bare file re-read (skipping `apply_builtin_defaults`), the provider would
-/// come back with an empty `api_base`. The reloader prepares provider
-/// discovery before publishing the replacement configuration.
+/// A manually named gateway keeps its explicit endpoint across a reload.
 #[tokio::test]
-async fn reload_re_applies_builtin_provider_catalog() -> anyhow::Result<()> {
+async fn reload_preserves_explicit_gateway_without_hosted_defaults() -> anyhow::Result<()> {
     use crate::daemon::DaemonReloader;
     use crate::reload::{AppReloader, ReloadSource};
 
-    let dir = tempdir("reload-builtin");
+    let dir = tempdir("reload-explicit");
     tokio::fs::create_dir_all(&dir).await?;
     let cfg_path = dir.join("bitrouter.yaml");
-    // `bitrouter` is the compiled-in cloud gateway: `api_base` is omitted and
-    // must be filled from the catalog. Explicit `models` keep the canonical
-    // backfill (and any discovery) off the network.
     let yaml = r#"
 server:
   listen: "127.0.0.1:0"
@@ -470,8 +460,11 @@ server:
 database:
   url: "sqlite::memory:"
 inherit_defaults: true
+registry: { enabled: false }
 providers:
   bitrouter:
+    api_base: https://gateway.example/v1
+    api_protocol: [{"*": messages}]
     api_key: k1
     models: [{ id: gpt-5 }]
 "#;
@@ -482,12 +475,11 @@ providers:
     crate::assemble::merge_registry_into(&mut cfg).await;
     let assembled = build_app_with_path(&cfg, Some(&cfg_path)).await?;
 
-    // Sanity: assembly already filled the catalog `api_base`.
     assert_eq!(
         assembled.routing_table.snapshot_config().providers["bitrouter"]
             .api_base
             .as_str(),
-        "https://api.bitrouter.ai/v1",
+        "https://gateway.example/v1",
     );
 
     let reloader = AppReloader::new(
@@ -498,22 +490,15 @@ providers:
     );
     reloader.reload().await?;
 
-    // The reloaded config must STILL carry the catalog `api_base` and
-    // `api_protocol` — the reload re-applies `apply_builtin_defaults`,
-    // not just a bare file re-read.
     let after = assembled.routing_table.snapshot_config();
     let gateway = after
         .providers
         .get("bitrouter")
         .ok_or_else(|| anyhow::anyhow!("bitrouter provider disappeared after reload"))?;
+    assert_eq!(gateway.api_base.as_str(), "https://gateway.example/v1");
     assert_eq!(
-        gateway.api_base.as_str(),
-        "https://api.bitrouter.ai/v1",
-        "built-in `api_base` must survive a file reload",
-    );
-    assert!(
-        !gateway.api_protocol.is_empty(),
-        "built-in `api_protocol` must survive a file reload",
+        gateway.protocol_for("gpt-5"),
+        bitrouter_ai::types::ApiProtocol::Messages
     );
 
     let _ = tokio::fs::remove_dir_all(&dir).await;

@@ -2,9 +2,9 @@
   {
     "curation": {
       "checked_at": "2026-10-22T17:30:00Z",
+      "expires_at": "2026-12-14T05:57:35.294067680Z",
       "reason": "Migrated reviewed recommendation; current identity and active offer verified",
-      "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
-      "expires_at": "2026-12-14T05:57:35.294067680Z"
+      "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
     },
     "family": "claude-fable",
     "id": "anthropic/claude-fable-5",
@@ -46,7 +46,8 @@
   },
   {
     "curation": {
-      "checked_at": "2026-10-22T17:30:00Z",
+      "checked_at": "2026-12-22T03:12:31.744410191Z",
+      "expires_at": "2027-01-21T03:12:31.744410191Z",
       "reason": "Migrated reviewed recommendation; current identity and active offer verified",
       "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
     },
@@ -69,7 +70,8 @@
   },
   {
     "curation": {
-      "checked_at": "2026-10-22T17:30:00Z",
+      "checked_at": "2026-12-22T03:12:31.744410191Z",
+      "expires_at": "2027-01-21T03:12:31.744410191Z",
       "reason": "Migrated reviewed recommendation; current identity and active offer verified",
       "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
     },
@@ -195,22 +197,60 @@
     "release_date": "2026-10-07"
   },
   {
-    "id": "anthropic/claude-fable-5.2",
+    "context_window": 1000000,
     "curation": {
+      "checked_at": "2026-11-14T05:57:35.294067680Z",
       "reason": "Eligible release in approved family retention window",
-      "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all",
-      "checked_at": "2026-11-14T05:57:35.294067680Z"
+      "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
     },
-    "name": "Anthropic: Claude Fable 5.2",
     "description": "Claude Fable 5.2 is Anthropic's most capable model for the most demanding technical work, with gains over Fable 5.1 in coding, reasoning, and vision. In prerelease testing it completed otherwise-infeasible...",
+    "id": "anthropic/claude-fable-5.2",
     "input_modalities": [
       "text",
       "image",
       "file"
     ],
+    "name": "Anthropic: Claude Fable 5.2",
     "output_modalities": [
       "text"
+    ]
+  },
+  {
+    "context_window": 1000000,
+    "curation": {
+      "checked_at": "2026-12-22T03:12:31.744410191Z",
+      "reason": "Eligible release in approved family retention window",
+      "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
+    },
+    "description": "Claude Opus 5.6 is Anthropic's flagship model for demanding reasoning, coding, and long-horizon agentic work, succeeding Claude Opus 5.5 at the same price. Anthropic reports a large jump in coding,...",
+    "id": "anthropic/claude-opus-5.6",
+    "input_modalities": [
+      "text",
+      "image",
+      "file"
     ],
-    "context_window": 1000000
+    "name": "Anthropic: Claude Opus 5.6",
+    "output_modalities": [
+      "text"
+    ]
+  },
+  {
+    "context_window": 1000000,
+    "curation": {
+      "checked_at": "2026-12-22T03:12:31.744410191Z",
+      "reason": "Eligible release in approved family retention window",
+      "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
+    },
+    "description": "Claude Sonnet 5.6 is Anthropic's Sonnet-class model for high-volume coding, agentic, and everyday knowledge work, succeeding Claude Sonnet 5.5 at the same per-token price. Anthropic reports it is more intelligent...",
+    "id": "anthropic/claude-sonnet-5.6",
+    "input_modalities": [
+      "text",
+      "image",
+      "file"
+    ],
+    "name": "Anthropic: Claude Sonnet 5.6",
+    "output_modalities": [
+      "text"
+    ]
   }
 ]

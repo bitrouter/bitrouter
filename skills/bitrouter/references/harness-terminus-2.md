@@ -35,7 +35,7 @@ agent_config = AgentConfig(
 
 For the local `server.skip_auth: true` default, set `OPENAI_API_KEY=unused` in
 the Harbor process. For an authenticated local daemon, set it to the BitRouter
-virtual key. For Cloud, use `https://api.bitrouter.ai/v1` and a `brk_*` key.
+virtual key.
 
 The model name has a LiteLLM provider prefix. `openai/bitrouter/coding` sends the
 BitRouter router `bitrouter/coding`; replace it with the router or model exposed by your

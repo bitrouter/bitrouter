@@ -1395,6 +1395,11 @@ pub struct ChatCompletionsCompatibility {
     /// Setting this to `false` also disables the router's usage-chunk request,
     /// so it is appropriate only when the target rejects the entire object.
     pub supports_stream_options: Option<bool>,
+    /// Ask the target for cumulative usage on every streamed chunk by adding
+    /// `stream_options.continuous_usage_stats`, a vLLM and SGLang extension.
+    /// A cancelled stream can then report the usage reached so far.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub continuous_usage_stats: bool,
 }
 
 /// Chat Completions streaming request options.

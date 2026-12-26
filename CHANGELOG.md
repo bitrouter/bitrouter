@@ -75,9 +75,41 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   after a release that reads them has shipped. Configured providers can opt in
   now. The flags grant no tool capability and change no admission or
   passthrough; writers omit them when false.
+- `compatibility.chat_completions.continuous_usage_stats` asks vLLM and SGLang
+  targets for cumulative usage on every streamed chunk, so a cancelled execution
+  can report the usage reached so far. It is off by default.
+
+### Changed
+
+- Retire the built-in `bitrouter` upstream and its catalog feed. Switch pinned
+  routes to a supported provider. Saved accounts and `BITROUTER_API_KEY` no
+  longer enable this upstream. Native client authentication is unchanged.
+  The bundled auto policy and template keep the strong tier as default and
+  use OpenRouter for the optional balanced and economy tiers.
+- **Release archives ship a `NOTICE`.** It carries the attribution of
+  OpenAI Codex (Apache-2.0), from which the hosted sandbox's `apply_patch`
+  code derives. The cargo-dist archives and the manual gateway archives both
+  include it beside `LICENSE`.
+- **Gateway stores gain the sandbox container registry.** The new
+  `sandbox_containers` table records each hosted sandbox container's owner,
+  protocol, driver handle, lifecycle state, expiry and accumulated seconds per
+  state for the [hosted sandbox tools](specs/behavior/gateway/hosted-sandbox-tools.md#container-registry).
+  The SQLite and PostgreSQL store formats move to
+  `m20261224_000019_gateway_sqlite_sandbox` and
+  `m20261224_000020_gateway_postgres_sandbox`, after the managed Files
+  formats; the previous formats upgrade in place, and an older binary cannot
+  open an upgraded store.
 
 ### Fixed
 
+- Keep the latest usage of Chat streams that report it on more than 1,024
+  chunks. Receipts kept the totals of the 1,024th report, and usage evidence
+  was marked truncated after 128.
+- Report an OpenAI rate limit that arrives after a response has started as
+  `upstream_rate_limited` instead of `upstream_bad_gateway`.
+- Wait for the daemon to publish its control endpoint before reporting a
+  successful start. A second invocation can now reuse the running gateway
+  even when the configuration file is removed immediately after startup.
 - **Streaming router tool loops number Responses output once.** A streaming
   Responses client of a router tool loop (such as hosted sandbox tools) whose
   Responses upstream assigns item ids got `response.failed`
@@ -108,22 +140,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   or `computer_call` was receipted with `finish_reason: stop`, unlike the
   codec's own finish; it now records `tool_calls`. `bitrouter-ai` gains
   `conversion::protocol::responses::has_client_call`.
-
-### Changed
-
-- **Release archives ship a `NOTICE`.** It carries the attribution of
-  OpenAI Codex (Apache-2.0), from which the hosted sandbox's `apply_patch`
-  code derives. The cargo-dist archives and the manual gateway archives both
-  include it beside `LICENSE`.
-- **Gateway stores gain the sandbox container registry.** The new
-  `sandbox_containers` table records each hosted sandbox container's owner,
-  protocol, driver handle, lifecycle state, expiry and accumulated seconds per
-  state for the [hosted sandbox tools](specs/behavior/gateway/hosted-sandbox-tools.md#container-registry).
-  The SQLite and PostgreSQL store formats move to
-  `m20261224_000019_gateway_sqlite_sandbox` and
-  `m20261224_000020_gateway_postgres_sandbox`, after the managed Files
-  formats; the previous formats upgrade in place, and an older binary cannot
-  open an upgraded store.
 
 ## [1.0.0-beta.6](https://github.com/bitrouter/bitrouter/compare/v1.0.0-beta.4...v1.0.0-beta.6)
 

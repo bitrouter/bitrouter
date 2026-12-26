@@ -149,6 +149,26 @@
     },
     {
       "availability": {
+        "checked_at": "2026-12-16T09:45:51.237669145Z",
+        "scope": "public",
+        "source_url": "https://inference.tinfoil.sh/v1/models"
+      },
+      "description": "DeepSeek V4.1 Flash (1214), an efficient MoE model with a 1M-token context window, image input, Engram memory, built-in speculative decoding, and tool calling",
+      "interfaces": [],
+      "name": "DeepSeek V4.1 Flash 1214",
+      "provider_model_id": "deepseek-v4-1-flash-1214",
+      "status": "active",
+      "sync": {
+        "field_owners": {
+          "/description": "catalog",
+          "/name": "catalog",
+          "/status": "catalog"
+        },
+        "owner": "catalog"
+      }
+    },
+    {
+      "availability": {
         "checked_at": "2026-11-14T05:57:28.378138374Z",
         "scope": "public",
         "source_url": "https://inference.tinfoil.sh/v1/models"

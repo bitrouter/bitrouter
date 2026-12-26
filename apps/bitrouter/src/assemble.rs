@@ -641,20 +641,11 @@ async fn assemble_app(
     // Best-effort model discovery for providers with `auto_discover: true`
     // and no declared models — failures WARN, never abort.
     let mut resolved = config.clone();
-    // Fill empty fields on built-in providers from the compiled-in catalog
-    // (api_base / api_protocol / api_key-from-env). No-op when
-    // `inherit_defaults: false`, and never overrides user-set fields.
-    {
-        crate::providers::apply::apply_builtin_defaults(&mut resolved);
-        // Subscription / "use your Claude Code session" logins persist their
-        // credential in the store (not the config), so apply_builtin_defaults would
-        // mark a keyless provider like `anthropic` inactive. Re-activate any
-        // provider that has a stored credential so it stays routable.
-        if let Ok(store) = crate::provider_credentials::load_default() {
-            crate::providers::apply::activate_stored_credential_providers(&mut resolved, &store);
-        }
-        crate::config::discover_models(&mut resolved).await;
+    // A locally stored credential can activate a keyless registry provider.
+    if let Ok(store) = crate::provider_credentials::load_default() {
+        crate::providers::apply::activate_stored_credential_providers(&mut resolved, &store);
     }
+    crate::config::discover_models(&mut resolved).await;
     let routing_table = Arc::new(ConfigRoutingTable::from_config(resolved));
     // Hand-off clone — the builder closure below moves `routing_table`
     // into the App pipeline, but the daemon's reloader needs the
@@ -1424,9 +1415,7 @@ fn build_fusion_alias(config: &Config) -> Result<Option<Arc<dyn PromptTransform>
         .map(|alias| Arc::new(alias) as Arc<dyn PromptTransform>))
 }
 
-/// Merge the provider registry into `config`, then re-apply built-in defaults
-/// so any provider the merge newly inserted gets its `api_base` /
-/// `api_protocol` / auth shape filled. No-op when the registry is disabled
+/// Merge provider defaults into the configuration unless disabled
 /// (`registry.enabled = false` or `inherit_defaults = false`).
 ///
 /// The data is the **fetched** dist when reachable, else the most recent
@@ -1449,11 +1438,9 @@ pub(crate) async fn merge_registry_into(config: &mut Config) {
     // Supplement the public registry with the model/provider baseline shipped in this
     // binary. Explicitly disabled/custom registries keep their own policy.
     let Some(data) = crate::gateway::catalog::bundled::load(&config.registry).await else {
-        crate::providers::apply::apply_builtin_defaults(config);
         return;
     };
     crate::providers::registry::apply::apply_registry(config, &data);
-    crate::providers::apply::apply_builtin_defaults(config);
 }
 
 /// Build the server-side tool loop from `config.server_tools`. Returns `None`
@@ -1715,9 +1702,8 @@ fn resolve_byok_key(explicit: &Option<String>, env_var: &str, backend: &str) -> 
 
 /// Build the per-provider `AuthAppliers` registry. Each entry covers a
 /// provider whose credential flow needs more than the per-protocol
-/// `Transport::authorise` default — today: `bitrouter` (the official
-/// hosted gateway; saved OAuth credentials with a
-/// `BITROUTER_API_KEY` fallback), GitHub Copilot (device-code OAuth +
+/// `Transport::authorise` default. This includes explicitly configured
+/// account credentials, GitHub Copilot (device-code OAuth +
 /// token exchange), Anthropic Platform API (`x-api-key`), the Claude
 /// Pro/Max subscription (`claude-code`, OAuth / live `~/.claude` session),
 /// OpenAI Codex (ChatGPT-subscription OAuth).

@@ -127,13 +127,53 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-25T04:51:20.407133439Z",
+        "checked_at": "2026-12-16T09:45:50.776923632Z",
         "scope": "public",
         "source_url": "https://models.dev/api.json?type=all"
       },
-      "description": "October 17 update of DeepSeek V4.1 Flash with improved reasoning, coding, agentic tasks, and visual understanding",
+      "description": "December 14 update of DeepSeek V4.1 Flash with improved long-horizon agentic tasks, computer use, and project building",
       "interfaces": [],
-      "name": "DeepSeek V4.1 Flash 1017",
+      "name": "DeepSeek V4.1 Flash 1214",
+      "provider_model_id": "deepseek-v4.1-flash-1214",
+      "status": "staging",
+      "sync": {
+        "field_owners": {
+          "/description": "directory",
+          "/name": "directory",
+          "/status": "directory"
+        },
+        "owner": "directory"
+      }
+    },
+    {
+      "availability": {
+        "checked_at": "2026-12-11T11:29:20.486932906Z",
+        "scope": "public",
+        "source_url": "https://models.dev/api.json?type=all"
+      },
+      "description": "DeepSeek V4.1 Flash model for reasoning and agentic coding",
+      "interfaces": [],
+      "name": "DeepSeek V4.1 Flash Economy",
+      "provider_model_id": "deepseek-v4.1-flash-economy",
+      "status": "staging",
+      "sync": {
+        "field_owners": {
+          "/description": "directory",
+          "/name": "directory",
+          "/status": "directory"
+        },
+        "owner": "directory"
+      }
+    },
+    {
+      "availability": {
+        "checked_at": "2026-12-15T15:59:40.550574560Z",
+        "scope": "public",
+        "source_url": "https://models.dev/api.json?type=all"
+      },
+      "description": "December 14 update of DeepSeek V4.1 Flash with improved long-horizon agentic tasks, computer use, and project building",
+      "interfaces": [],
+      "name": "DeepSeek V4.1 Flash 1214",
       "provider_model_id": "deepseek/deepseek-flash",
       "status": "staging",
       "sync": {
@@ -426,13 +466,13 @@
     },
     {
       "availability": {
-        "checked_at": "2026-11-25T04:51:20.407133439Z",
+        "checked_at": "2026-12-25T09:38:49.448452696Z",
         "scope": "public",
         "source_url": "https://models.dev/api.json?type=all"
       },
-      "description": "Tencent's lower-cost Hy4 tier for everyday agent and productivity tasks, with image understanding and a 1M-token context window.",
+      "description": "Tencent's updated 220B-parameter (12B active) multimodal MoE model in the Hy flash line, with scaled-up post-training for knowledge work, frontend development, and computer use, image understanding, and a 1M-token context window.",
       "interfaces": [],
-      "name": "Hy4 flash",
+      "name": "Hy4.1 flash",
       "provider_model_id": "hy4-flash",
       "status": "staging",
       "sync": {
@@ -862,6 +902,26 @@
       "interfaces": [],
       "name": "MiniMax-M4",
       "provider_model_id": "minimax-m4",
+      "status": "staging",
+      "sync": {
+        "field_owners": {
+          "/description": "directory",
+          "/name": "directory",
+          "/status": "directory"
+        },
+        "owner": "directory"
+      }
+    },
+    {
+      "availability": {
+        "checked_at": "2026-12-15T15:59:40.550574560Z",
+        "scope": "public",
+        "source_url": "https://models.dev/api.json?type=all"
+      },
+      "description": "High-speed MiniMax-M4 with the same performance and about 2-3x output speed",
+      "interfaces": [],
+      "name": "MiniMax-M4-Highspeed",
+      "provider_model_id": "minimax-m4-highspeed",
       "status": "staging",
       "sync": {
         "field_owners": {

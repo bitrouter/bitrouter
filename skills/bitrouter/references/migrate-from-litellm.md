@@ -2,8 +2,6 @@
 
 LiteLLM's `model_list` maps cleanly to BitRouter's `providers:` (credentials + base URLs) plus `models:` (your aliases). Your client code mostly only needs the base URL flipped.
 
-> **Cloud alternative:** if the user is open to managed routing instead of self-hosting, the equivalent of "stop running LiteLLM" is "point your SDK at `https://api.bitrouter.ai/v1` with a `brk_*` key" — no daemon, no YAML, no provider keys. See `references/cloud-setup.md`. The rest of this file covers the self-hosted (local daemon) migration.
-
 ## The shape of the move
 
 | LiteLLM | BitRouter |

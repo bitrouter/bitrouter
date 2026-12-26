@@ -711,7 +711,6 @@ pub async fn validate_routable_model(source: &crate::config::Config, route: &str
     }
     let mut resolved = source.clone();
     crate::assemble::merge_registry_into(&mut resolved).await;
-    crate::providers::apply::apply_builtin_defaults(&mut resolved);
     let provider_config = resolved.providers.get(provider).ok_or_else(|| {
         anyhow::anyhow!(
             "policy provider '{provider}' is not available from the config or provider registry"
@@ -741,7 +740,6 @@ pub async fn validate_routable_effort(
     };
     let mut resolved = source.clone();
     crate::assemble::merge_registry_into(&mut resolved).await;
-    crate::providers::apply::apply_builtin_defaults(&mut resolved);
     let chain = crate::config::routing_table::resolve_route_chain(
         &resolved,
         route,
@@ -1083,7 +1081,6 @@ where
     );
     let mut capabilities = config.clone();
     crate::assemble::merge_registry_into(&mut capabilities).await;
-    crate::providers::apply::apply_builtin_defaults(&mut capabilities);
     let mut tool_safe_tiers = vec!["strong".to_string()];
     if route_supports_capability(
         &capabilities,

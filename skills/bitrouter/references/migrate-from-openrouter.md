@@ -2,8 +2,6 @@
 
 OpenRouter is a cloud aggregator; BitRouter is a local proxy. You don't have to choose — BitRouter has a registry-backed `openrouter` provider, so the cleanest migration runs both side-by-side and lets you decide later whether to keep OpenRouter for the long tail or rip it out.
 
-> **Cloud-for-cloud alternative:** if the user wants to swap one managed service for another (skip local hosting entirely), point them at `https://api.bitrouter.ai/v1` with a `brk_*` key — see `references/cloud-setup.md`. The rest of this file covers self-hosted (local daemon) migration.
-
 ## Path A: keep OpenRouter as a fallback (recommended)
 
 Direct providers in front (faster, cheaper, no markup); OpenRouter behind for models you don't have direct access to.

@@ -2853,12 +2853,17 @@ fn parse_input(value: &serde_json::Value) -> Result<Vec<Message>> {
     }
 }
 
-/// Map OpenAI's `error.type` (from the Responses error envelope) to a HTTP
-/// status code so 4xx upstream errors are not silently 502'd. Spec:
+/// Map an OpenAI error object (from the Responses error envelope) to a HTTP
+/// status code so 4xx upstream errors are not silently 502'd. A rate limit is
+/// identified by its code: `type` names the exhausted limit, such as `tokens`,
+/// and `response.failed` carries no type. Spec:
 /// <https://platform.openai.com/docs/guides/error-codes> +
 /// <https://platform.openai.com/docs/api-reference/responses-streaming/response/failed>.
-fn openai_error_status(err_type: &str) -> u16 {
-    match err_type {
+fn openai_error_status(error: &serde_json::Value) -> u16 {
+    if error.get("code").and_then(serde_json::Value::as_str) == Some("rate_limit_exceeded") {
+        return 429;
+    }
+    match openai_error_kind(error) {
         "invalid_request_error" | "audio_too_large" => 400,
         "authentication_error" => 401,
         "permission_error" => 403,
@@ -2904,18 +2909,18 @@ pub fn failed_terminal(body: &serde_json::Value) -> Option<(ModelError, Option<U
     }
     let error = body.get("error")?;
     let message = error.get("message")?.as_str()?;
-    let error_type = openai_error_kind(error);
+    let status = openai_error_status(error);
     let failure = if openai_policy_violation(Some(error), message) {
         ModelError::PolicyViolation {
             message: message.to_owned(),
         }
-    } else if openai_error_status(error_type) == 400 {
+    } else if status == 400 {
         ModelError::ProviderBadRequest {
             error: error.clone(),
         }
     } else {
         ModelError::Provider {
-            status: openai_error_status(error_type),
+            status,
             message: message.to_owned(),
         }
     };
@@ -6079,7 +6084,7 @@ impl StreamDecoder for ResponsesStreamDecoder {
                     .and_then(|r| r.get("error"))
                     .or_else(|| json.get("error"))
                     .or(Some(&json));
-                let err_type = error_obj.map(openai_error_kind).unwrap_or("");
+                let status = error_obj.map_or(502, openai_error_status);
                 let msg = error_obj
                     .and_then(|e| e.get("message"))
                     .or_else(|| json.get("message"))
@@ -6090,7 +6095,7 @@ impl StreamDecoder for ResponsesStreamDecoder {
                         message: msg.to_string(),
                     });
                 }
-                if openai_error_status(err_type) == 400
+                if status == 400
                     && let Some(error) = error_obj.filter(|error| {
                         error
                             .get("message")
@@ -6102,7 +6107,7 @@ impl StreamDecoder for ResponsesStreamDecoder {
                     });
                 }
                 return Err(ModelError::Provider {
-                    status: openai_error_status(err_type),
+                    status,
                     message: msg.to_string(),
                 });
             }

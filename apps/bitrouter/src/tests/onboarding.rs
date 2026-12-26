@@ -408,10 +408,7 @@ fn init_yes_reset_removes_providers_but_preserves_cloud_account() -> anyhow::Res
         String::from_utf8_lossy(&out.stderr)
     );
     let report = stdout_json(&out);
-    assert_eq!(
-        report["providers_configured"],
-        serde_json::json!(["bitrouter"])
-    );
+    assert_eq!(report["providers_configured"], serde_json::json!([]));
     for (path, bytes) in saved {
         if path == cloud_path {
             assert_eq!(std::fs::read(path)?, bytes);

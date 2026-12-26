@@ -172,6 +172,26 @@
       }
     },
     {
+      "availability": {
+        "checked_at": "2026-12-20T00:38:34.942238968Z",
+        "scope": "public",
+        "source_url": "https://models.dev/api.json?type=all"
+      },
+      "description": "Claude model for demanding reasoning and long-horizon agentic work",
+      "interfaces": [],
+      "name": "Claude Fable 5.2 Fast",
+      "provider_model_id": "claude-fable-5-2-fast",
+      "status": "staging",
+      "sync": {
+        "field_owners": {
+          "/description": "directory",
+          "/name": "directory",
+          "/status": "directory"
+        },
+        "owner": "directory"
+      }
+    },
+    {
       "canonical_id": "anthropic/claude-haiku-4.5",
       "description": "Fast Claude model for responsive assistance, classification, and lightweight agents",
       "interfaces": [
@@ -517,6 +537,46 @@
       }
     },
     {
+      "availability": {
+        "checked_at": "2026-12-20T00:38:34.942238968Z",
+        "scope": "public",
+        "source_url": "https://models.dev/api.json?type=all"
+      },
+      "description": "Claude model for long-running agentic coding and knowledge work",
+      "interfaces": [],
+      "name": "Claude Opus 5.5 Fast",
+      "provider_model_id": "claude-opus-5-5-fast",
+      "status": "staging",
+      "sync": {
+        "field_owners": {
+          "/description": "directory",
+          "/name": "directory",
+          "/status": "directory"
+        },
+        "owner": "directory"
+      }
+    },
+    {
+      "availability": {
+        "checked_at": "2026-12-22T03:12:02.829694724Z",
+        "scope": "public",
+        "source_url": "https://models.dev/api.json?type=all"
+      },
+      "description": "Claude model for long-running agentic coding and knowledge work",
+      "interfaces": [],
+      "name": "Claude Opus 5.6",
+      "provider_model_id": "claude-opus-5-6",
+      "status": "staging",
+      "sync": {
+        "field_owners": {
+          "/description": "directory",
+          "/name": "directory",
+          "/status": "directory"
+        },
+        "owner": "directory"
+      }
+    },
+    {
       "canonical_id": "anthropic/claude-sonnet-4.5",
       "description": "Balanced Claude model for coding, analysis, agent workflows, and cost control",
       "interfaces": [
@@ -730,6 +790,26 @@
     },
     {
       "availability": {
+        "checked_at": "2026-12-22T03:12:02.829694724Z",
+        "scope": "public",
+        "source_url": "https://models.dev/api.json?type=all"
+      },
+      "description": "Fast Claude model for well-scoped coding, agent, and enterprise workloads",
+      "interfaces": [],
+      "name": "Claude Sonnet 5.6",
+      "provider_model_id": "claude-sonnet-5-6",
+      "status": "staging",
+      "sync": {
+        "field_owners": {
+          "/description": "directory",
+          "/name": "directory",
+          "/status": "directory"
+        },
+        "owner": "directory"
+      }
+    },
+    {
+      "availability": {
         "checked_at": "2026-11-14T05:57:09.926609639Z",
         "scope": "public",
         "source_url": "https://models.dev/api.json?type=all"
@@ -890,6 +970,26 @@
     },
     {
       "availability": {
+        "checked_at": "2026-12-16T09:45:35.381600160Z",
+        "scope": "public",
+        "source_url": "https://models.dev/api.json?type=all"
+      },
+      "description": "Official DeepSeek V4 Flash release with enhanced agentic capabilities and integrated DSpark speculative decoding",
+      "interfaces": [],
+      "name": "DeepSeek-V4-Flash-0731",
+      "provider_model_id": "deepseek-v4-flash-0731",
+      "status": "staging",
+      "sync": {
+        "field_owners": {
+          "/description": "directory",
+          "/name": "directory",
+          "/status": "directory"
+        },
+        "owner": "directory"
+      }
+    },
+    {
+      "availability": {
         "checked_at": "2026-11-14T05:57:09.926609639Z",
         "scope": "public",
         "source_url": "https://models.dev/api.json?type=all"
@@ -951,6 +1051,26 @@
           "/description": "directory",
           "/name": "directory"
         }
+      }
+    },
+    {
+      "availability": {
+        "checked_at": "2026-12-16T09:45:35.381600160Z",
+        "scope": "public",
+        "source_url": "https://models.dev/api.json?type=all"
+      },
+      "description": "October 17 update of DeepSeek V4.1 Flash with improved reasoning, coding, agentic tasks, and visual understanding",
+      "interfaces": [],
+      "name": "DeepSeek-V4.1-Flash-1017",
+      "provider_model_id": "deepseek-v4.1-flash-1017",
+      "status": "staging",
+      "sync": {
+        "field_owners": {
+          "/description": "directory",
+          "/name": "directory",
+          "/status": "directory"
+        },
+        "owner": "directory"
       }
     },
     {
@@ -1863,6 +1983,26 @@
     },
     {
       "availability": {
+        "checked_at": "2026-12-17T02:08:50.316061219Z",
+        "scope": "public",
+        "source_url": "https://models.dev/api.json?type=all"
+      },
+      "description": "OpenAI's flagship reasoning model for complex coding, visual design, research and professional work.",
+      "interfaces": [],
+      "name": "GPT-6.3 Astra",
+      "provider_model_id": "gpt-6.3-astra",
+      "status": "staging",
+      "sync": {
+        "field_owners": {
+          "/description": "directory",
+          "/name": "directory",
+          "/status": "directory"
+        },
+        "owner": "directory"
+      }
+    },
+    {
+      "availability": {
         "checked_at": "2026-11-14T05:57:09.926609639Z",
         "scope": "public",
         "source_url": "https://models.dev/api.json?type=all"
@@ -2091,6 +2231,26 @@
       "interfaces": [],
       "name": "Grok 4.20 (Reasoning)",
       "provider_model_id": "grok-4-20-reasoning",
+      "status": "staging",
+      "sync": {
+        "field_owners": {
+          "/description": "directory",
+          "/name": "directory",
+          "/status": "directory"
+        },
+        "owner": "directory"
+      }
+    },
+    {
+      "availability": {
+        "checked_at": "2026-12-19T01:07:46.956559100Z",
+        "scope": "public",
+        "source_url": "https://models.dev/api.json?type=all"
+      },
+      "description": "xAI's Grok for chat, coding, agentic tools, and lower hallucination risk",
+      "interfaces": [],
+      "name": "Grok 4.3",
+      "provider_model_id": "grok-4.3",
       "status": "staging",
       "sync": {
         "field_owners": {
@@ -2365,6 +2525,46 @@
     },
     {
       "availability": {
+        "checked_at": "2026-12-16T09:45:35.381600160Z",
+        "scope": "public",
+        "source_url": "https://models.dev/api.json?type=all"
+      },
+      "description": "Mistral's largest general model for enterprise agents, coding, and multilingual reasoning",
+      "interfaces": [],
+      "name": "Mistral Large 3",
+      "provider_model_id": "mistral-large-3",
+      "status": "staging",
+      "sync": {
+        "field_owners": {
+          "/description": "directory",
+          "/name": "directory",
+          "/status": "directory"
+        },
+        "owner": "directory"
+      }
+    },
+    {
+      "availability": {
+        "checked_at": "2026-12-16T09:45:35.381600160Z",
+        "scope": "public",
+        "source_url": "https://models.dev/api.json?type=all"
+      },
+      "description": "Mistral's 1T-parameter multimodal MoE for reasoning, coding, and agentic work",
+      "interfaces": [],
+      "name": "Mistral Large 4 (latest)",
+      "provider_model_id": "mistral-large-4-latest",
+      "status": "staging",
+      "sync": {
+        "field_owners": {
+          "/description": "directory",
+          "/name": "directory",
+          "/status": "directory"
+        },
+        "owner": "directory"
+      }
+    },
+    {
+      "availability": {
         "checked_at": "2026-11-14T05:57:09.926609639Z",
         "scope": "public",
         "source_url": "https://models.dev/api.json?type=all"
@@ -2373,6 +2573,26 @@
       "interfaces": [],
       "name": "Mistral Medium 3",
       "provider_model_id": "mistral-medium-2505",
+      "status": "staging",
+      "sync": {
+        "field_owners": {
+          "/description": "directory",
+          "/name": "directory",
+          "/status": "directory"
+        },
+        "owner": "directory"
+      }
+    },
+    {
+      "availability": {
+        "checked_at": "2026-12-16T09:45:35.381600160Z",
+        "scope": "public",
+        "source_url": "https://models.dev/api.json?type=all"
+      },
+      "description": "Mistral model for multilingual chat, reasoning, and tool-assisted workflows",
+      "interfaces": [],
+      "name": "Mistral Medium 3.5",
+      "provider_model_id": "mistral-medium-3-5",
       "status": "staging",
       "sync": {
         "field_owners": {
@@ -2413,6 +2633,66 @@
       "interfaces": [],
       "name": "Model Router",
       "provider_model_id": "model-router",
+      "status": "staging",
+      "sync": {
+        "field_owners": {
+          "/description": "directory",
+          "/name": "directory",
+          "/status": "directory"
+        },
+        "owner": "directory"
+      }
+    },
+    {
+      "availability": {
+        "checked_at": "2026-12-20T00:38:34.942238968Z",
+        "scope": "public",
+        "source_url": "https://models.dev/api.json?type=all"
+      },
+      "description": "Muse Ember 1.1 is Meta's efficient reasoning model for high-volume agent work: tool calls, coding subtasks, routing, extraction, and document and image understanding. It improves agentic task completion over Muse Ember 1.0.",
+      "interfaces": [],
+      "name": "Muse Ember 1.1",
+      "provider_model_id": "muse-ember-1.1",
+      "status": "staging",
+      "sync": {
+        "field_owners": {
+          "/description": "directory",
+          "/name": "directory",
+          "/status": "directory"
+        },
+        "owner": "directory"
+      }
+    },
+    {
+      "availability": {
+        "checked_at": "2026-12-20T00:38:34.942238968Z",
+        "scope": "public",
+        "source_url": "https://models.dev/api.json?type=all"
+      },
+      "description": "Muse Spark 1.3 is a multimodal reasoning model from Meta for long-running agentic, multi-agent, and coding workflows. It improves long-horizon agent collaboration, instruction following, and coding efficiency relative to Muse Spark 1.2.",
+      "interfaces": [],
+      "name": "Muse Spark 1.3",
+      "provider_model_id": "muse-spark-1.3",
+      "status": "staging",
+      "sync": {
+        "field_owners": {
+          "/description": "directory",
+          "/name": "directory",
+          "/status": "directory"
+        },
+        "owner": "directory"
+      }
+    },
+    {
+      "availability": {
+        "checked_at": "2026-12-20T00:38:34.942238968Z",
+        "scope": "public",
+        "source_url": "https://models.dev/api.json?type=all"
+      },
+      "description": "Muse Wonder is a frontier multimodal reasoning model from Meta for personal and professional agents, long-horizon coding, and computer use. It combines Active Memory, which carries relevant context across conversations, with Active Focus, which keeps it working through blockers toward a goal.",
+      "interfaces": [],
+      "name": "Muse Wonder",
+      "provider_model_id": "muse-wonder-1.0",
       "status": "staging",
       "sync": {
         "field_owners": {

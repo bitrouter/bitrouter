@@ -10,7 +10,7 @@
 //!   (`claude-code:<model>`).
 //! - [`enable_if_logged_in`] — auto-add the `claude-code` provider to the
 //!   in-memory `providers:` map when the OAuth credential store holds a
-//!   `claude-code` credential (mirrors [`crate::cloud::enable_in_zero_config`]).
+//!   `claude-code` credential.
 //!
 //! These live in the app layer because the routing
 //! decision needs the ingress request (the parsed [`Prompt`] plus the inbound
@@ -101,8 +101,7 @@ fn headers_indicate_claude_code(headers: &HeaderMap) -> bool {
 /// declares no canonical models.
 ///
 /// Best-effort: a missing or unreadable store is a no-op — the user simply
-/// hasn't signed in to their Claude subscription yet. Mirrors
-/// [`crate::cloud::enable_in_zero_config`].
+/// hasn't signed in to their Claude subscription yet.
 pub fn enable_if_logged_in(config: &mut Config) {
     // Adopt any legacy #590 subscription marker (stored under `anthropic`)
     // before reading the store, so a running daemon picks up the move to

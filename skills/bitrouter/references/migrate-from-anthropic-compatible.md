@@ -4,8 +4,6 @@ Use this when your current setup speaks **Anthropic Messages** on the wire — d
 
 Generic move: point the client at `http://localhost:4356` (no `/v1`) instead of the upstream, let BitRouter hold the credential, and the SDK keeps working unchanged.
 
-> **Cloud alternative:** same move, different host — point the client at `https://api.bitrouter.ai` (no `/v1`) with a `brk_*` key. No daemon, no Anthropic key to manage. See `references/cloud-setup.md`. The rest of this file is the self-hosted path.
-
 ## A) Direct Anthropic (raw API key, no proxy)
 
 If `ANTHROPIC_API_KEY` is in your environment, no config file needed.
