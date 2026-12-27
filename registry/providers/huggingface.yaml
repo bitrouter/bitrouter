@@ -125,7 +125,7 @@
       }
     },
     {
-      "canonical_id": "minimax/minimax-m2.5",
+      "canonical_id": "minimax/MiniMax-M2.5",
       "interfaces": [
         {
           "operation": "generation",
@@ -139,7 +139,7 @@
       }
     },
     {
-      "canonical_id": "minimax/minimax-m2.7",
+      "canonical_id": "minimax/MiniMax-M2.7",
       "interfaces": [
         {
           "operation": "generation",
@@ -153,7 +153,7 @@
       }
     },
     {
-      "canonical_id": "qwen/qwen3.8-27b",
+      "canonical_id": "alibaba/qwen3.8-27b",
       "interfaces": [
         {
           "operation": "generation",
@@ -167,7 +167,7 @@
       }
     },
     {
-      "canonical_id": "z-ai/glm-5",
+      "canonical_id": "zhipuai/glm-5",
       "interfaces": [
         {
           "operation": "generation",
@@ -181,7 +181,7 @@
       }
     },
     {
-      "canonical_id": "z-ai/glm-5.2",
+      "canonical_id": "zhipuai/glm-5.2",
       "interfaces": [
         {
           "operation": "generation",
@@ -195,7 +195,7 @@
       }
     },
     {
-      "canonical_id": "z-ai/glm-5.3",
+      "canonical_id": "zhipuai/glm-5.3",
       "interfaces": [
         {
           "operation": "generation",

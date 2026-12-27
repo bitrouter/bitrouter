@@ -114,7 +114,7 @@ fn spelling(id: &str) -> String {
         .collect()
 }
 
-/// Existing names, indexed by catalog claim and by spelling.
+/// Existing names, indexed by catalog claim and by spelling, aliases included.
 #[derive(Default)]
 struct Names {
     /// Names whose bindings carry different claims, so no claim proves them.
@@ -124,11 +124,15 @@ struct Names {
 }
 
 impl Names {
-    fn add(&mut self, name: &str, claim: Option<&str>) {
+    fn spell(&mut self, id: &str, name: &str) {
         self.spelled
-            .entry(spelling(name))
+            .entry(spelling(id))
             .or_default()
             .insert(name.to_owned());
+    }
+
+    fn add(&mut self, name: &str, claim: Option<&str>) {
+        self.spell(name, name);
         if let Some(claim) = claim {
             self.claimed
                 .entry(claim.to_owned())
@@ -165,7 +169,8 @@ impl Names {
             return Err(("disputed_name", candidates));
         }
         let native = spelling(native);
-        if native != spelling(claim) && native != spelling(name) {
+        let known = self.spelled.get(&native);
+        if native != spelling(claim) && !known.is_some_and(|names| names.contains(name)) {
             return Err(("different_spelling", [name.to_owned()].into()));
         }
         Ok(name.to_owned())
@@ -213,9 +218,10 @@ pub(super) fn discover(
                 .push(json!({"canonical_id":name,"models_dev_ids":claims}));
         }
     }
-    // A reviewed alias stays a claim for its name if the catalog drops its offers.
+    // A reviewed alias stays a claim and a spelling of its name.
     for (alias, name) in ledger_aliases(&ledger)? {
         names.add(&name, Some(&alias));
+        names.spell(&alias, &name);
     }
     let stamp = now.to_rfc3339_opts(chrono::SecondsFormat::AutoSi, true);
     let paths = sources

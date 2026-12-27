@@ -159,7 +159,7 @@
       }
     },
     {
-      "canonical_id": "minimax/minimax-m2.7",
+      "canonical_id": "minimax/MiniMax-M2.7",
       "interfaces": [
         {
           "capabilities": [
@@ -232,7 +232,7 @@
       }
     },
     {
-      "canonical_id": "minimax/minimax-m3",
+      "canonical_id": "minimax/MiniMax-M3",
       "interfaces": [
         {
           "operation": "generation",
@@ -279,7 +279,7 @@
       }
     },
     {
-      "canonical_id": "minimax/minimax-m3.1-flash",
+      "canonical_id": "minimax/MiniMax-M3.1-Flash",
       "interfaces": [
         {
           "operation": "generation",

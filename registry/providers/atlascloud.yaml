@@ -1938,7 +1938,7 @@
       }
     },
     {
-      "canonical_id": "minimax/minimax-m3",
+      "canonical_id": "minimax/MiniMax-M3",
       "description": "MiniMax M3",
       "interfaces": [
         {
@@ -2890,7 +2890,7 @@
       }
     },
     {
-      "canonical_id": "qwen/qwen3.7-max",
+      "canonical_id": "alibaba/qwen3.7-max",
       "description": "Flagship model for advanced reasoning, coding, and complex tasks.",
       "interfaces": [
         {
@@ -2920,7 +2920,7 @@
       }
     },
     {
-      "canonical_id": "qwen/qwen3.7-plus",
+      "canonical_id": "alibaba/qwen3.7-plus",
       "description": "Balanced model combining strong capability, speed, and efficiency.",
       "interfaces": [
         {
@@ -3062,7 +3062,7 @@
       }
     },
     {
-      "canonical_id": "x-ai/grok-4.3",
+      "canonical_id": "xai/grok-4.3",
       "description": "Advanced conversational AI model optimized for natural dialogue, knowledge exploration, reasoning, and interactive chat experiences.",
       "interfaces": [
         {
@@ -3324,7 +3324,7 @@
       }
     },
     {
-      "canonical_id": "z-ai/glm-5.2",
+      "canonical_id": "zhipuai/glm-5.2",
       "description": "Agent-oriented model built for complex reasoning, tool use, and autonomous task execution.",
       "interfaces": [
         {

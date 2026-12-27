@@ -29,7 +29,7 @@
       "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
     },
     "family": "claude-haiku",
-    "id": "anthropic/claude-haiku-4.5",
+    "id": "anthropic/claude-haiku-4-5",
     "input_modalities": [
       "text",
       "image"
@@ -101,7 +101,7 @@
     },
     "description": "Anthropic's Claude Sonnet 4.6.",
     "family": "claude-sonnet",
-    "id": "anthropic/claude-sonnet-4.6",
+    "id": "anthropic/claude-sonnet-4-6",
     "input_modalities": [
       "text",
       "image"
@@ -122,7 +122,7 @@
       "reason": "Migrated reviewed recommendation; current identity and active offer verified",
       "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
     },
-    "id": "anthropic/claude-fable-5.1",
+    "id": "anthropic/claude-fable-5-1",
     "input_modalities": [
       "file",
       "image",
@@ -142,7 +142,7 @@
       "reason": "Migrated reviewed recommendation; current identity and active offer verified",
       "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
     },
-    "id": "anthropic/claude-opus-5.5",
+    "id": "anthropic/claude-opus-5-5",
     "input_modalities": [
       "file",
       "image",
@@ -162,7 +162,7 @@
       "reason": "Migrated reviewed recommendation; current identity and active offer verified",
       "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
     },
-    "id": "anthropic/claude-sonnet-5.5",
+    "id": "anthropic/claude-sonnet-5-5",
     "input_modalities": [
       "file",
       "image",
@@ -182,7 +182,7 @@
       "reason": "Migrated reviewed recommendation; current identity and active offer verified",
       "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
     },
-    "id": "anthropic/claude-haiku-5.5",
+    "id": "anthropic/claude-haiku-5-5",
     "input_modalities": [
       "file",
       "image",
@@ -204,7 +204,7 @@
       "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
     },
     "description": "Claude Fable 5.2 is Anthropic's most capable model for the most demanding technical work, with gains over Fable 5.1 in coding, reasoning, and vision. In prerelease testing it completed otherwise-infeasible...",
-    "id": "anthropic/claude-fable-5.2",
+    "id": "anthropic/claude-fable-5-2",
     "input_modalities": [
       "text",
       "image",
@@ -223,7 +223,7 @@
       "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
     },
     "description": "Claude Opus 5.6 is Anthropic's flagship model for demanding reasoning, coding, and long-horizon agentic work, succeeding Claude Opus 5.5 at the same price. Anthropic reports a large jump in coding,...",
-    "id": "anthropic/claude-opus-5.6",
+    "id": "anthropic/claude-opus-5-6",
     "input_modalities": [
       "text",
       "image",
@@ -242,7 +242,7 @@
       "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
     },
     "description": "Claude Sonnet 5.6 is Anthropic's Sonnet-class model for high-volume coding, agentic, and everyday knowledge work, succeeding Claude Sonnet 5.5 at the same per-token price. Anthropic reports it is more intelligent...",
-    "id": "anthropic/claude-sonnet-5.6",
+    "id": "anthropic/claude-sonnet-5-6",
     "input_modalities": [
       "text",
       "image",

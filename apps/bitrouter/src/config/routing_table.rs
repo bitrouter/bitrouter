@@ -210,7 +210,7 @@ fn build_targets(
     let protocol_base = provider.endpoint_for(&protocol);
     // Canonical → upstream id translation: when `model_id` matches a declared
     // model carrying a distinct `provider_model_id` (the registry case, e.g.
-    // canonical `anthropic/claude-sonnet-4.6` → upstream `claude-sonnet-4-6`),
+    // canonical `zhipuai/glm-5.3` → upstream `glm-5.3`),
     // dispatch against the upstream id. Hand-written configs leave
     // `provider_model_id` unset, so `model_id` is used verbatim — and a direct
     // `provider:upstream-id` route that matches no declared model also passes

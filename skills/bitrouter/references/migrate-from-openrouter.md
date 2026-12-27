@@ -45,7 +45,7 @@ model="anthropic/claude-3.5-sonnet"
 
 # new: same form, but routed locally and only billed once
 model="openai/gpt-4o"
-model="anthropic/claude-sonnet-4.5"
+model="anthropic/claude-sonnet-4-5"
 ```
 
 ## Client switch

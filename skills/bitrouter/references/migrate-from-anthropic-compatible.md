@@ -21,7 +21,7 @@ client = Anthropic()
 # new — same SDK, different base
 client = Anthropic(base_url="http://localhost:4356", api_key="unused")
 client.messages.create(
-    model="anthropic/claude-sonnet-4.5",
+    model="anthropic/claude-sonnet-4-5",
     max_tokens=256,
     messages=[{"role": "user", "content": "hi"}],
 )
@@ -45,7 +45,7 @@ The catalog uses a concrete `us-east-1` endpoint. To use another endpoint,
 set `providers.aws-bedrock.api_base` in `bitrouter.yaml` to that endpoint's
 complete OpenAI-compatible base URL. `AWS_REGION` alone does not change it.
 
-Claude models on Bedrock route as e.g. `anthropic/claude-opus-4.8`
+Claude models on Bedrock route as e.g. `anthropic/claude-opus-4-8`
 (`bitrouter models --provider aws-bedrock` is authoritative). Native-Converse-only
 features (cross-region inference profiles, Bedrock Guardrails, structured outputs)
 are not served through this surface.
@@ -91,19 +91,19 @@ client = Anthropic(base_url="http://localhost:4356", api_key="unused")
 
 ## Cross-protocol bonus
 
-Once you're proxying through BitRouter, the same daemon can serve the **OpenAI** SDK against the **Anthropic** provider (and vice versa) — BitRouter cross-protocol-routes. So you can keep the Anthropic SDK in code that already uses it, and use the OpenAI SDK against `model="anthropic/claude-sonnet-4.5"` in code that wants one client.
+Once you're proxying through BitRouter, the same daemon can serve the **OpenAI** SDK against the **Anthropic** provider (and vice versa) — BitRouter cross-protocol-routes. So you can keep the Anthropic SDK in code that already uses it, and use the OpenAI SDK against `model="anthropic/claude-sonnet-4-5"` in code that wants one client.
 
 ## Verify
 
 ```bash
 bitrouter start
 bitrouter providers list                  # anthropic active: yes
-bitrouter route anthropic/claude-sonnet-4.5
+bitrouter route anthropic/claude-sonnet-4-5
 
 curl http://localhost:4356/v1/messages \
   -H "Content-Type: application/json" \
   -d '{
-    "model":"anthropic/claude-sonnet-4.5",
+    "model":"anthropic/claude-sonnet-4-5",
     "max_tokens":5,
     "messages":[{"role":"user","content":"ping"}]
   }'

@@ -912,7 +912,7 @@
       }
     },
     {
-      "canonical_id": "z-ai/glm-5.2",
+      "canonical_id": "zhipuai/glm-5.2",
       "description": "Open flagship GLM for long-horizon coding agents and million-token context work",
       "interfaces": [
         {

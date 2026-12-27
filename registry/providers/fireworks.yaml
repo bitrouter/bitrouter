@@ -179,7 +179,7 @@
       }
     },
     {
-      "canonical_id": "minimax/minimax-m3",
+      "canonical_id": "minimax/MiniMax-M3",
       "interfaces": [
         {
           "capabilities": [
@@ -252,7 +252,7 @@
       }
     },
     {
-      "canonical_id": "z-ai/glm-5.3",
+      "canonical_id": "zhipuai/glm-5.3",
       "interfaces": [
         {
           "capabilities": [

@@ -247,7 +247,7 @@
       }
     },
     {
-      "canonical_id": "z-ai/glm-5.2",
+      "canonical_id": "zhipuai/glm-5.2",
       "interfaces": [
         {
           "operation": "generation",
@@ -1660,7 +1660,7 @@
       }
     },
     {
-      "canonical_id": "qwen/qwen3.6-plus",
+      "canonical_id": "alibaba/qwen3.6-plus",
       "interfaces": [
         {
           "operation": "generation",
@@ -1777,7 +1777,7 @@
       }
     },
     {
-      "canonical_id": "qwen/qwen3.7-flash",
+      "canonical_id": "alibaba/qwen3.7-flash",
       "interfaces": [
         {
           "operation": "generation",
@@ -1861,7 +1861,7 @@
       }
     },
     {
-      "canonical_id": "qwen/qwen3.7-max",
+      "canonical_id": "alibaba/qwen3.7-max",
       "interfaces": [
         {
           "operation": "generation",
@@ -1993,7 +1993,7 @@
       }
     },
     {
-      "canonical_id": "qwen/qwen3.7-plus",
+      "canonical_id": "alibaba/qwen3.7-plus",
       "interfaces": [
         {
           "operation": "generation",
@@ -2126,7 +2126,7 @@
       }
     },
     {
-      "canonical_id": "qwen/qwen3.8-2.4t-a95b",
+      "canonical_id": "alibaba/qwen3.8-2.4t-a95b",
       "interfaces": [
         {
           "capabilities": [
@@ -2230,7 +2230,7 @@
       }
     },
     {
-      "canonical_id": "qwen/qwen3.8-27b",
+      "canonical_id": "alibaba/qwen3.8-27b",
       "interfaces": [
         {
           "capabilities": [
@@ -2334,7 +2334,7 @@
       }
     },
     {
-      "canonical_id": "qwen/qwen3.8-flash",
+      "canonical_id": "alibaba/qwen3.8-flash",
       "interfaces": [
         {
           "operation": "generation",
@@ -2510,7 +2510,7 @@
       }
     },
     {
-      "canonical_id": "qwen/qwen3.8-omni-flash",
+      "canonical_id": "alibaba/qwen3.8-omni-flash",
       "interfaces": [
         {
           "operation": "generation",

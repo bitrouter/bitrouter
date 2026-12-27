@@ -1369,7 +1369,7 @@ pub struct ProviderModel {
     /// `None`, [`id`](Self::id) is used for both matching and dispatch (the
     /// hand-written-config case, where the two coincide). The registry merge
     /// sets this so a canonical [`id`](Self::id) routes to the provider's
-    /// upstream name (e.g. `anthropic/claude-sonnet-4.6` → `claude-sonnet-4-6`).
+    /// upstream name (e.g. `zhipuai/glm-5.3` → `glm-5.3`).
     #[serde(default)]
     pub provider_model_id: Option<String>,
     /// Per-model protocol override (highest precedence) — an ordered set of

@@ -103,7 +103,7 @@
       }
     },
     {
-      "canonical_id": "anthropic/claude-haiku-5.5",
+      "canonical_id": "anthropic/claude-haiku-5-5",
       "description": "Fast Claude model for responsive assistance, classification, and lightweight agents",
       "interfaces": [
         {
@@ -260,7 +260,7 @@
       }
     },
     {
-      "canonical_id": "z-ai/glm-5.2",
+      "canonical_id": "zhipuai/glm-5.2",
       "description": "Open flagship GLM for long-horizon coding agents and million-token context work",
       "interfaces": [
         {
@@ -279,7 +279,7 @@
       }
     },
     {
-      "canonical_id": "z-ai/glm-5.3",
+      "canonical_id": "zhipuai/glm-5.3",
       "description": "Flagship GLM model for long-horizon coding, agents, and complex project delivery",
       "interfaces": [
         {
@@ -318,7 +318,7 @@
       }
     },
     {
-      "canonical_id": "z-ai/glm-5.3-flash",
+      "canonical_id": "zhipuai/glm-5.3-flash",
       "description": "Native multimodal GLM model for efficient coding and long-horizon agent tasks",
       "interfaces": [
         {
@@ -415,7 +415,7 @@
       }
     },
     {
-      "canonical_id": "x-ai/grok-4.5",
+      "canonical_id": "xai/grok-4.5",
       "interfaces": [
         {
           "operation": "generation",
@@ -426,7 +426,7 @@
       "status": "active"
     },
     {
-      "canonical_id": "x-ai/grok-4.6",
+      "canonical_id": "xai/grok-4.6",
       "interfaces": [
         {
           "operation": "generation",
@@ -437,7 +437,7 @@
       "status": "active"
     },
     {
-      "canonical_id": "x-ai/grok-4.7",
+      "canonical_id": "xai/grok-4.7",
       "description": "xAI's frontier model for long-running agents, coding, knowledge work, and visual projects",
       "interfaces": [
         {
@@ -831,7 +831,7 @@
       }
     },
     {
-      "canonical_id": "minimax/minimax-m2.7",
+      "canonical_id": "minimax/MiniMax-M2.7",
       "interfaces": [
         {
           "operation": "generation",
@@ -842,7 +842,7 @@
       "status": "active"
     },
     {
-      "canonical_id": "minimax/minimax-m3",
+      "canonical_id": "minimax/MiniMax-M3",
       "description": "MiniMax multimodal coding model for long-context reasoning and agent tasks",
       "interfaces": [
         {
@@ -861,7 +861,7 @@
       }
     },
     {
-      "canonical_id": "minimax/minimax-m3.1-flash",
+      "canonical_id": "minimax/MiniMax-M3.1-Flash",
       "description": "Frontier multimodal coding model with 1M context window and tunable thinking depth",
       "interfaces": [
         {
@@ -1000,7 +1000,7 @@
       }
     },
     {
-      "canonical_id": "qwen/qwen3.6-plus",
+      "canonical_id": "alibaba/qwen3.6-plus",
       "interfaces": [
         {
           "operation": "generation",
@@ -1011,7 +1011,7 @@
       "status": "active"
     },
     {
-      "canonical_id": "qwen/qwen3.7-max",
+      "canonical_id": "alibaba/qwen3.7-max",
       "interfaces": [
         {
           "operation": "generation",
@@ -1022,7 +1022,7 @@
       "status": "active"
     },
     {
-      "canonical_id": "qwen/qwen3.7-plus",
+      "canonical_id": "alibaba/qwen3.7-plus",
       "description": "Multimodal reasoning model for visual analysis, planning, and tool use",
       "interfaces": [
         {
@@ -1041,7 +1041,7 @@
       }
     },
     {
-      "canonical_id": "qwen/qwen3.8-flash",
+      "canonical_id": "alibaba/qwen3.8-flash",
       "description": "Qwen vision-language model for visual reasoning, documents, and agent tasks",
       "interfaces": [
         {

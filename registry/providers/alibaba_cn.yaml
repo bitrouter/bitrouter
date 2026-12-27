@@ -94,7 +94,7 @@
       }
     },
     {
-      "canonical_id": "minimax/minimax-m2.7",
+      "canonical_id": "minimax/MiniMax-M2.7",
       "description": "Open MiniMax flagship for coding agents, office automation, and complex environments",
       "interfaces": [
         {
@@ -557,7 +557,7 @@
       }
     },
     {
-      "canonical_id": "z-ai/glm-5.2",
+      "canonical_id": "zhipuai/glm-5.2",
       "description": "Open flagship GLM for long-horizon coding agents and million-token context work",
       "interfaces": [
         {
@@ -650,7 +650,7 @@
       }
     },
     {
-      "canonical_id": "z-ai/glm-5.3",
+      "canonical_id": "zhipuai/glm-5.3",
       "description": "Flagship GLM model for long-horizon coding, agents, and complex project delivery",
       "interfaces": [
         {
@@ -1473,7 +1473,7 @@
       }
     },
     {
-      "canonical_id": "qwen/qwen3.6-plus",
+      "canonical_id": "alibaba/qwen3.6-plus",
       "description": "Earlier Qwen multimodal workhorse for million-token agent and document tasks",
       "interfaces": [
         {
@@ -1579,7 +1579,7 @@
       }
     },
     {
-      "canonical_id": "qwen/qwen3.7-flash",
+      "canonical_id": "alibaba/qwen3.7-flash",
       "description": "Lightweight multimodal Qwen model for high-throughput text, image, and video tasks",
       "interfaces": [
         {
@@ -1652,7 +1652,7 @@
       }
     },
     {
-      "canonical_id": "qwen/qwen3.7-max",
+      "canonical_id": "alibaba/qwen3.7-max",
       "description": "Qwen frontier model tuned for agent frameworks, coding assistants, and long tasks",
       "interfaces": [
         {
@@ -1725,7 +1725,7 @@
       }
     },
     {
-      "canonical_id": "qwen/qwen3.7-plus",
+      "canonical_id": "alibaba/qwen3.7-plus",
       "description": "Multimodal Qwen workhorse for long-context agents, visual inputs, and coding",
       "interfaces": [
         {
@@ -1831,7 +1831,7 @@
       }
     },
     {
-      "canonical_id": "qwen/qwen3.8-2.4t-a95b",
+      "canonical_id": "alibaba/qwen3.8-2.4t-a95b",
       "interfaces": [
         {
           "capabilities": [
@@ -1932,7 +1932,7 @@
       "status": "active"
     },
     {
-      "canonical_id": "qwen/qwen3.8-27b",
+      "canonical_id": "alibaba/qwen3.8-27b",
       "interfaces": [
         {
           "capabilities": [
@@ -2033,7 +2033,7 @@
       "status": "active"
     },
     {
-      "canonical_id": "qwen/qwen3.8-flash",
+      "canonical_id": "alibaba/qwen3.8-flash",
       "description": "Qwen vision-language model for visual reasoning, documents, and agent tasks",
       "interfaces": [
         {
@@ -2187,7 +2187,7 @@
       }
     },
     {
-      "canonical_id": "qwen/qwen3.8-omni-flash",
+      "canonical_id": "alibaba/qwen3.8-omni-flash",
       "description": "Qwen omni model for text, vision, audio, and multimodal agent tasks",
       "interfaces": [
         {
