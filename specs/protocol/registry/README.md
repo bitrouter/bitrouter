@@ -328,9 +328,15 @@ times. A revision label alone never enables a new behavior.
 The identity ledger, `registry/model-identities.yaml`, is the authority for
 canonical IDs. New names come from `canonical_id` in the
 [models.dev v2 catalog](https://github.com/anomalyco/models.dev#experimental-v2).
-Accepted names are frozen, including names that predate this source and differ
-from the catalog's spelling. A catalog rename, removal or changed claim is
-reported and never applied automatically.
+Accepted names are frozen for sync. A catalog rename, removal or changed claim
+is reported and never applied automatically.
+
+A reviewed rename may adopt the catalog's name for an existing model. It
+replaces the ledger ID and every reference to it in one change, keeps the
+bindings, and turns the old ID into an alias with its original evidence. For a
+model that the catalog does not list, the rename may only follow the catalog's
+new name for its lab, or for the base model of a variant such as `:free`. A
+rename never merges two ledger records or reuses an ID or alias of another model.
 
 IDs are preserved exactly, with a nonempty namespace and model portion separated
 by `/`, no whitespace/control characters, and no reserved `~native/` namespace.

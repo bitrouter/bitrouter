@@ -961,7 +961,7 @@
       }
     },
     {
-      "canonical_id": "minimax/minimax-m2.7",
+      "canonical_id": "minimax/MiniMax-M2.7",
       "description": "MiniMax M2.7 is an all-around evolved, versatile open-source large language model that seamlessly blends hardcore engineering productivity with high-EQ, human-like interaction capabilities.\nIn real-world software engineering, M2.7 excels by independently driving end-to-end project delivery while efficiently handling advanced tasks such as log analysis, bug troubleshooting, code security, and machine learning. In the professional workspace, it boasts the highest open-source GDPval-AA score (1495 ELO). It delivers high-fidelity, complex editing and multi-turn revisions across the Office suite (Excel, PPT, Word), elevating task execution to industry-leading standards.\nBuilt for complex environment interactions, M2.7 maintains an impressive 97% skill-following rate even with complex, long-context tool calls (>2000 tokens).  Beyond its robust productivity, M2.7 breaks the \"cold tool\" stereotype of traditional models. With exceptional identity retention and high emotional intelligence (EQ), it not only empowers ent",
       "interfaces": [
         {
@@ -1011,7 +1011,7 @@
       }
     },
     {
-      "canonical_id": "minimax/minimax-m3",
+      "canonical_id": "minimax/MiniMax-M3",
       "description": "",
       "interfaces": [
         {
@@ -1041,7 +1041,7 @@
       }
     },
     {
-      "canonical_id": "minimax/minimax-m3.1-flash",
+      "canonical_id": "minimax/MiniMax-M3.1-Flash",
       "description": "MiniMax M3.1 Flash is positioned as a lightweight model optimized for Coding/Agent scenarios, boasting a 1 million-token context window. It supports both text and image inputs, and delivers enhanced performance in agentic tasks, programming, computer use, and cybersecurity capabilities.",
       "interfaces": [
         {
@@ -1651,7 +1651,7 @@
       }
     },
     {
-      "canonical_id": "qwen/qwen3.7-max",
+      "canonical_id": "alibaba/qwen3.7-max",
       "description": "The Qwen3.7 Max model—the largest and most powerful in the series—is currently available for users to try out its text-only features. Built as a next-generation flagship model for the era of AI agents, Qwen3.7 stands out for the exceptional breadth and depth of its agent capabilities, seamlessly handling various tasks in programming, office productivity, and long-term autonomous execution.",
       "interfaces": [
         {
@@ -1682,7 +1682,7 @@
       }
     },
     {
-      "canonical_id": "qwen/qwen3.8-2.4t-a95b",
+      "canonical_id": "alibaba/qwen3.8-2.4t-a95b",
       "description": "Qwen3.8 2.4T A95B is an open-weight sparse mixture-of-experts model from Qwen and the open-weight variant of Qwen3.8 Max, with 95 billion active parameters out of 2.4 trillion total. It is suited for coding, research, complex reasoning, and agentic workflows.Text-only.",
       "interfaces": [
         {
@@ -1712,7 +1712,7 @@
       }
     },
     {
-      "canonical_id": "qwen/qwen3.8-27b",
+      "canonical_id": "alibaba/qwen3.8-27b",
       "description": "",
       "interfaces": [
         {
@@ -1742,7 +1742,7 @@
       }
     },
     {
-      "canonical_id": "qwen/qwen3.8-flash",
+      "canonical_id": "alibaba/qwen3.8-flash",
       "description": "Qwen3.8-Flash is Alibaba's multimodal MoE model and an early preview of the Qwen4 architecture: 125B total parameters with only 6B activated per token, plus a 51B N-gram embedding, built on GDN + QSA hybrid attention. It accepts text, image and video input across a 1M-token context and emits up to 131K tokens, with thinking mode on by default and switchable off. Built for coding, agentic workflows, visual\nand long-document understanding, and long-video analysis at a fraction of the cost of comparable frontier models.",
       "interfaces": [
         {
@@ -2241,7 +2241,7 @@
       }
     },
     {
-      "canonical_id": "z-ai/glm-5.2",
+      "canonical_id": "zhipuai/glm-5.2",
       "description": "GLM-5.2 is Z.AI's latest flagship model, meticulously engineered for long-horizon autonomous tasks. Capable of working continuously on a single assignment for up to 8 hours, it autonomously manages the entire workflow—from initial planning and execution to iterative optimization and the delivery of production-grade results. With coding and agentic capabilities that rival leading proprietary frontier models, it excels particularly in sustained execution, complex engineering optimization, and real-world development scenarios. Its context window has been expanded from 200K to 1M tokens, making it an ideal foundational model for powering advanced autonomous agents and long-horizon coding assistants.",
       "interfaces": [
         {

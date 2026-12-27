@@ -6,7 +6,7 @@
       "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
     },
     "family": "grok",
-    "id": "x-ai/grok-4.5",
+    "id": "xai/grok-4.5",
     "input_modalities": [
       "text",
       "image"
@@ -27,7 +27,7 @@
     },
     "description": "xAI flagship for coding, reasoning, knowledge work, and agentic tool use.",
     "family": "grok",
-    "id": "x-ai/grok-4.6",
+    "id": "xai/grok-4.6",
     "input_modalities": [
       "text",
       "image"
@@ -48,7 +48,7 @@
       "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
     },
     "family": "grok",
-    "id": "x-ai/grok-4.3",
+    "id": "xai/grok-4.3",
     "input_modalities": [
       "text",
       "image"
@@ -68,7 +68,7 @@
       "reason": "Migrated reviewed recommendation; current identity and active offer verified",
       "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
     },
-    "id": "x-ai/grok-4.7",
+    "id": "xai/grok-4.7",
     "input_modalities": [
       "file",
       "image",

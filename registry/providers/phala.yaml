@@ -860,7 +860,7 @@
       }
     },
     {
-      "canonical_id": "z-ai/glm-5.2",
+      "canonical_id": "zhipuai/glm-5.2",
       "description": "GLM-5.2 is a text model from Z.ai designed for software engineering and long-running agent tasks. Its 1M-token context window accommodates large codebases, documents and extended conversations.",
       "interfaces": [
         {

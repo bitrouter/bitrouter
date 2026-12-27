@@ -82,14 +82,16 @@ retains the old file while the newly admitted in-memory view stays active.
 Custom sources never borrow the packaged default or another source's cache.
 Unsupported registry data produces ordinary errors with upgrade guidance.
 The merge routes a model id
-(e.g. `anthropic/claude-sonnet-4.6`) to a provider that serves it, translating
+(e.g. `anthropic/claude-sonnet-4-6`) to a provider that serves it, translating
 to that provider's own upstream id. Providers may serve models beyond the
 curated `registry/models` catalog (BYOK / BYO-subscription extras); those route
 the same way — the curated catalog is the blessed default set, not a routing
-gate. Where models.dev uses another name (e.g. `anthropic/claude-sonnet-4-6`,
-`zhipuai/glm-5.2`), the registry can publish it as an alias in
+gate. Canonical names follow models.dev. Earlier names (e.g.
+`anthropic/claude-sonnet-4.6`, `z-ai/glm-5.2`) remain aliases in
 `data.model_aliases`. An alias routes like the canonical name; an exactly
-configured name wins over it. `bitrouter models` lists only canonical names.
+configured name wins over it, so a provider that you declare with an old name
+serves that name alone. Use the canonical name to join the other providers.
+`bitrouter models` lists only canonical names.
 
 Rules:
 
@@ -398,8 +400,8 @@ server_tools:
   advisor: true               # bitrouter:advisor — consult a stronger model mid-task
   subagent: true              # bitrouter:subagent — delegate a task to a worker model
   fusion:                     # bitrouter:fusion — multi-model panel + judge deliberation
-    panel: [anthropic/claude-opus-4.8, openai/gpt-latest, google/gemini-pro]
-    judge: anthropic/claude-opus-4.8
+    panel: [anthropic/claude-opus-4-8, openai/gpt-latest, google/gemini-pro]
+    judge: anthropic/claude-opus-4-8
     # optional: outer_model, alias (default bitrouter/fusion), synthesizer, web_tools
 ```
 
@@ -425,7 +427,7 @@ server_tools:
       - kind: tavily           # HTTP, key from api_key or TAVILY_API_KEY
       - kind: native           # reuse a provider's NATIVE search for every model
         name: native           # backend id a caller pins (default "native")
-        model: anthropic/claude-opus-4.8
+        model: anthropic/claude-opus-4-8
         tool: { type: "anthropic:web_search_20250305" }
 ```
 

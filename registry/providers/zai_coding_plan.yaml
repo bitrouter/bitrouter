@@ -49,7 +49,7 @@
   },
   "models": [
     {
-      "canonical_id": "z-ai/glm-5.2",
+      "canonical_id": "zhipuai/glm-5.2",
       "interfaces": [
         {
           "capabilities": [
@@ -78,7 +78,7 @@
       "status": "active"
     },
     {
-      "canonical_id": "z-ai/glm-5.3",
+      "canonical_id": "zhipuai/glm-5.3",
       "description": "Flagship GLM model for long-horizon coding, agents, and complex project delivery",
       "interfaces": [
         {
@@ -107,7 +107,7 @@
       }
     },
     {
-      "canonical_id": "z-ai/glm-5.3-flash",
+      "canonical_id": "zhipuai/glm-5.3-flash",
       "description": "Native multimodal GLM model for efficient coding and long-horizon agent tasks",
       "interfaces": [
         {

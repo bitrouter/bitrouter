@@ -127,7 +127,7 @@
       }
     },
     {
-      "canonical_id": "qwen/qwen3.6-plus",
+      "canonical_id": "alibaba/qwen3.6-plus",
       "interfaces": [
         {
           "operation": "generation",
@@ -144,7 +144,7 @@
       }
     },
     {
-      "canonical_id": "qwen/qwen3.7-max",
+      "canonical_id": "alibaba/qwen3.7-max",
       "interfaces": [
         {
           "operation": "generation",
@@ -158,7 +158,7 @@
       "status": "active"
     },
     {
-      "canonical_id": "qwen/qwen3.7-plus",
+      "canonical_id": "alibaba/qwen3.7-plus",
       "interfaces": [
         {
           "operation": "generation",

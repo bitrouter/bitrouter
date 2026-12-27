@@ -322,7 +322,7 @@
       }
     },
     {
-      "canonical_id": "z-ai/glm-5.2",
+      "canonical_id": "zhipuai/glm-5.2",
       "description": "GLM-5.2 is a flagship model engineered for the era of long-horizon tasks. Supporting a 1M context window, it delivers unparalleled stability in long-horizon task execution and more reliable adherence to engineering standards, further boosting success rates across complex development scenarios. In a single, seamless workflow, GLM-5.2 orchestrates the entire development lifecycle—from requirements gathering to multi-platform, deployment-ready outputs.",
       "interfaces": [
         {

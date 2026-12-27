@@ -31,6 +31,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Canonical model names now follow models.dev: 255 models are renamed, such as
+  `anthropic/claude-sonnet-4.5` to `anthropic/claude-sonnet-4-5`,
+  `z-ai/glm-5.3` to `zhipuai/glm-5.3` and `qwen/qwen4-max` to
+  `alibaba/qwen4-max`. Each old name remains an alias, so requests, virtual
+  model endpoints and key policies that use it keep working. Model listings and
+  new usage records show the new name. This is registry data, so 1.0.0-beta.7
+  and later gateways receive it without an upgrade. If you declare a renamed
+  model under `providers.<name>.models`, change its `id` to the new name;
+  otherwise requests for the old name reach only that provider.
 - Registry canonical names now come from the models.dev v2 catalog instead of
   OpenRouter. Existing names and bindings are unchanged. New models get the
   catalog's name, and a model that OpenRouter delists keeps its name at other

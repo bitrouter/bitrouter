@@ -7,11 +7,16 @@ Canonical model IDs use a slash form such as `lab/model`; an explicit
 `provider:lab/model` selector pins a provider. Subscription-backed providers are
 explicit-route-only and appear with provider-pinned selectors.
 
-Some models also have an alias: their [models.dev](https://models.dev) name, such
-as `anthropic/claude-sonnet-4-5` for `anthropic/claude-sonnet-4.5`. An alias
-selects the same providers, alone or after `provider:`. A name that you configure
-yourself wins over an alias. Listings show only the canonical ID, and usage is
-recorded as for that ID.
+Canonical IDs follow [models.dev](https://models.dev). A model that had another
+ID keeps it as an alias, such as `anthropic/claude-sonnet-4.5` for
+`anthropic/claude-sonnet-4-5` or `z-ai/glm-5.3` for `zhipuai/glm-5.3`. An alias
+selects the same providers, alone or after `provider:`. Listings show only the
+canonical ID, and usage is recorded as for that ID.
+
+A name that you configure yourself wins over an alias. If you declare an old ID
+under `providers.<name>.models`, requests for it reach only that provider. Use
+the canonical ID there to share the model with your other providers. Under
+`models`, an old ID still overrides requests for that ID only.
 In a key policy, `allowed_models` and `denied_models` treat both names as the
 same model.
 

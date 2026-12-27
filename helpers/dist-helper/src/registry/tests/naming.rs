@@ -131,6 +131,30 @@ fn a_reviewed_alias_is_published_and_never_becomes_a_second_name() -> Result<()>
 }
 
 #[test]
+fn a_renamed_model_is_still_recognized_by_its_old_spelling() -> Result<()> {
+    let mut renamed = entry("lab/jev-1.14.0", &[]);
+    renamed["aliases"] = json!([alias("lab/jev-1.14")]);
+    for (claim, bound) in [("lab/jev-1.14.0", true), ("other/jev-1.14", false)] {
+        let root = fixture()?;
+        let mut sources = sources(root.path(), &["jev-1.14"], json!([renamed]))?;
+        let catalog = identities::parse(
+            &response(&[("jev-1.14", claim)])?,
+            &sources.files[&sources.manifest],
+        )?;
+        let found = identities::discover(&mut sources, &catalog, Utc::now())?;
+        if bound {
+            assert_eq!(found.added[0]["canonical_id"], "lab/jev-1.14.0");
+            assert_eq!(found.added[0]["new_name"], false);
+        } else {
+            assert!(found.added.is_empty());
+            assert_eq!(found.pending[0]["reason"], "ambiguous_name");
+            assert_eq!(found.pending[0]["candidates"], json!(["lab/jev-1.14.0"]));
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn conflicting_or_unproven_aliases_are_rejected() -> Result<()> {
     let mut unproven = alias("new/a");
     unproven["source_url"] = json!("http://example.com");

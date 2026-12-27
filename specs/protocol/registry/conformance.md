@@ -159,3 +159,4 @@ the [token pricing contract](README.md#6-billing-and-pricing).
 | C81 | Alias that is malformed, duplicated, also a canonical ID or leads to another alias | Reject the ledger or document as a whole |
 | C82 | Permit and deny lists written with either name, and requests with either name | Same decision for both names; a provider-qualified rule still applies only to that provider |
 | C83 | Catalog claim equal to an existing alias | Bind the offer to the existing name; never create a second name |
+| C84 | Offer or claim spelled like the old name of a renamed model | Recognize the current name; bind a matching claim to it and send any other claim to review |
