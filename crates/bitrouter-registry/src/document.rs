@@ -14,8 +14,8 @@ use serde_json::Value;
 
 /// Wire revision implemented by this reader.
 pub const SPEC_REVISION: &str = bitrouter_ai::revision::REGISTRY_SPEC_REVISION;
-/// Promoted same-revision stream. Ordinary source PRs do not publish this branch.
-pub const DEFAULT_SOURCE_URL: &str = "https://raw.githubusercontent.com/bitrouter/bitrouter/registry-v1/dist/registry/v1/1.0.0-beta.7/registry.json";
+/// Promoted major-version stream. Ordinary source PRs do not publish this branch.
+pub const DEFAULT_SOURCE_URL: &str = "https://raw.githubusercontent.com/bitrouter/bitrouter/registry-v1/dist/registry/v1/registry.json";
 /// Bound applies to decoded JSON bytes, including caches and packaged data.
 pub const MAX_DOCUMENT_BYTES: usize = 32 * 1024 * 1024;
 /// Nested JSON depth allowed before constructing a full value tree.
@@ -146,7 +146,10 @@ impl Document {
             .ok_or_else(|| {
                 RegistryError::invalid("/spec_revision", "Expected a revision string")
             })?;
-        if !bitrouter_ai::revision::accepts(installed, revision) {
+        if !bitrouter_ai::revision::accepts(
+            &format!("registry/{installed}"),
+            &format!("registry/{revision}"),
+        ) {
             return Err(RegistryError::unsupported(
                 "registry.unsupported_revision",
                 "/spec_revision",

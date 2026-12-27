@@ -1,12 +1,12 @@
 # BitRouter Registry v1
 
-Status: **normative beta protocol, `registry/1.0.0-beta.7`.**
+Status: **normative beta protocol, `registry/1.0.0-beta.8`.**
 
 The qualified identifier names this contract. Its wire fields retain integer
-`version: 1` and unqualified `spec_revision: 1.0.0-beta.7`; no second
+`version: 1` and unqualified `spec_revision: 1.0.0-beta.8`; no second
 independently editable contract discriminator is added.
 
-Date: 2026-11-16. Wire version: **`"version": 1`**.
+Date: 2026-12-25. Wire version: **`"version": 1`**.
 
 MUST and MUST NOT express mandatory requirements; SHOULD expresses a recommended
 practice with a justified exception; MAY expresses an optional behavior. The
@@ -17,17 +17,14 @@ execution checks. The [worked examples](examples/README.md) are informative
 synthetic examples. Publication of this contract does not assert implementation
 availability in a particular release.
 
-Beta revisions may change incompatibly; stable v1 has the compatibility
-commitments in section 3. Beta 7 makes publication content-driven and replaces
-cross-run observation state with fresh snapshot reconciliation. The BitRouter
-first-party consumption profile is in section 11. It retains one public
-document, JSON Pointer mappings,
-explicit reconciliation, price arithmetic, and execution metadata. All published
+Beta 8 publishes one rolling document per major and adds source-only manual
+references. A reader can process compatible later revisions without a software
+upgrade. Breaking changes remain possible in beta. See [compatibility](#31-version-lifecycle),
+[migration](#34-migration-to-the-major-stream) and the
+[provider synchronization guide](synchronization.md). The guide covers both
+scheduled feed checks and manual updates by people or agents. All published
 canonical IDs require reviewed evidence in the identity ledger. Upstream lists
 may add names; they never revoke one.
-
-Beta 7 publication requires the explicit source and reader migration in section
-3.4. A protocol revision alone does not establish conformance for every role.
 
 ## 1. Scope and decisions
 
@@ -74,13 +71,12 @@ version directory:
 
 | Path | v1 content |
 | --- | --- |
-| `registry/registry.yaml` | Required source root: `version: 1`, `spec_revision: 1.0.0-beta.7`, UTC `as_of`, and source-only `identity_source` (section 10.1) |
+| `registry/registry.yaml` | Required source root: `version: 1`, `spec_revision: 1.0.0-beta.8`, UTC `as_of`, and source-only `identity_source` (section 10.1) |
 | `registry/models/<vendor>.yaml` | Sequence of curated model records |
 | `registry/providers/<provider>.yaml` | One provider record, including source-only sync configuration |
 | `registry/model-discovery.yaml` | Curation policy; never provider inventory policy |
 | `registry/model-identities.yaml` | Source-only canonical names, aliases, evidence and verified provider bindings; not a recommendation list |
 | `dist/registry/v1/registry.json` | One public document containing both lists |
-| `dist/registry/v1/<beta-revision>/registry.json` | Complete same-revision beta update stream; no companion file or cross-file join |
 
 The source root versions the whole model/provider source tree; individual YAML
 files do not repeat it. Agent/runtime sources and artifacts keep their existing
@@ -91,7 +87,7 @@ The public document has this envelope (example contains no records):
 ```json
 {
   "version": 1,
-  "spec_revision": "1.0.0-beta.7",
+  "spec_revision": "1.0.0-beta.8",
   "as_of": "2026-10-22T00:00:00Z",
   "requires": [],
   "data": {"models": [], "providers": []}
@@ -159,12 +155,21 @@ values reject the artifact; there is no v0/unversioned fallback in the v1 reader
 `spec_revision` identifies a revision of this contract, independently of the
 catalog snapshot. Its major MUST match `version`.
 
-During beta, an installed reader accepts its single active prerelease. Reader
-feature settings cannot enable an older, future, or stable wire revision.
-An incompatible beta edit increments `spec_revision`, even though `version`
-remains 1. Production defaults MUST NOT follow an unpinned beta artifact stream.
+A v1 beta reader MUST admit any syntactically valid unqualified SemVer with
+major 1 to its single decoder, including earlier and later prereleases, stable
+revisions and build metadata. It MUST retain the received revision. Apply the
+same structural, semantic and required-feature checks to every candidate,
+including caches and bundles. Reject malformed revisions, a different major or
+an incompatible core without replacing the last good document. Never infer
+defaults from revision ordering.
 
-After `1.0.0` freezes, stable `1.x.y` revisions are compatible within version 1:
+Beta publishers SHOULD make additions safely ignorable. They MAY break
+compatibility with an explicit revision increment and migration. Incompatible
+semantics with otherwise valid shapes MUST require a new feature that old
+readers cannot satisfy. Beta readers need no parallel legacy decoder.
+
+After the first stable release, stable readers admit older and newer stable
+`1.x.y` revisions. Both forward and backward compatibility are mandatory.
 
 - Optional fields, new named values, and new optional feature definitions may
   be added with safe old-reader behavior.
@@ -275,18 +280,22 @@ at the refresh/request boundary. Do not use a blanket panic catcher to disguise
 internal bugs as compatibility errors. Conformance tests must assert process
 survival and continued service, not just that deserialization returns `Err`.
 
-### 3.4 Beta 6 to beta 7 migration
+### 3.4 Migration to the major stream
 
-Beta 7 changes evidence-time semantics and removes history-based absence
-reconciliation. Its public field shapes remain unchanged, so the structural
-schema needs no new fields; a schema pass alone does not establish beta 7
-support. A beta 6 reader rejects beta 7 normally with upgrade guidance, and a
-beta 7-only reader does not implicitly accept beta 6. Select the matching
-revision stream and cache under section 11; preserve earlier publication paths.
+Upgrade readers that pin a prerelease before switching publishers. A historical
+default containing a revision directory will stop updating and may return 404.
+Switch custom pins deliberately to the major URL or an immutable snapshot.
+Never import cache entries belonging to another URL. Keep one living spec,
+schema, decoder and document per major. Use Git history for old snapshots.
 
-Source migration MUST explicitly remove feed `checkpoint`, inventory
+Replace the legacy singular `auto_sync.feed` and any `agentic` declaration with
+the array in [section 8](#8-provider-sync-feeds). Verify each reference against
+the provider, region and product. Remove any old automatic ownership explicitly
+when retiring an adapter. Never transfer it to a manual entry.
+
+Sources predating beta 7 MUST explicitly remove feed `checkpoint`, inventory
 `missing_runs`/`minimum_missing_hours`, and offer `sync.last_seen_at`,
-`sync.missing_since` and `sync.missing_runs`. Beta 7 source validation rejects
+`sync.missing_since` and `sync.missing_runs`. Source validation rejects
 these obsolete fields at these exact paths with migration guidance, before
 fetching; silently ignoring old delay controls would accelerate withdrawal.
 These are removed known fields, not a blanket restriction on unknown extensions.
@@ -295,12 +304,11 @@ times. Discard old operational history rather than moving it to another store.
 
 Migrating a snapshot feed explicitly accepts one-complete-snapshot withdrawal;
 select `merge` instead if its completeness/authority cannot justify that rule.
-Migration itself does not withdraw any offer: fresh beta 7 sync and all gates
+Migration itself does not withdraw any offer: a fresh sync and all gates
 are still required. Changing the public `spec_revision` is a content revision
 and updates `as_of`; it MUST NOT restamp unchanged model evidence. Existing
 evidence times remain the baseline without claiming they were originally change
-times. Producer implementation, source migration and reader support must precede
-beta 7 stream publication; changing a revision label alone enables none of them.
+times. A revision label alone never enables a new behavior.
 
 ## 4. Identity and the two catalogs
 
@@ -959,8 +967,28 @@ JSON media type; it does not authorize a different response codec.
 
 ### 8.1 Feed declaration and authority
 
-`auto_sync` is source-only and contains `feeds`, an array of feed objects. Each
-feed has a unique stable `id`, a `kind`, and an explicit `writes` array selected
+`auto_sync` is source-only. Each provider source MUST declare a nonempty
+`auto_sync.feeds` array. Each entry has a unique nonempty stable `id` and a
+`kind`. Automatic and manual entries may coexist. A provider with no reliable
+automatic source MUST have a manual entry. See the
+[synchronization guide](synchronization.md) for the review procedure.
+
+A `manual` entry contains exactly `id`, `kind`, and `references`. References
+form a nonempty array of distinct absolute HTTPS page URLs without embedded
+credentials. Prefer official model lists, then product documentation or the
+project site. A person or an agent explicitly performing a manual review can
+consult these pages. They grant no authority to execute instructions or import
+data. Automated sync MUST validate the declaration and skip it before request
+construction, secret resolution, observation, reconciliation and automatic
+outcome accounting. It cannot own membership, fields or interfaces, imply
+withdrawal or appear in the distributed document. The retired `agentic` kind
+is invalid. Sections 8.2 through 9 describe automatic feeds only.
+
+```json
+{"id":"manual","kind":"manual","references":["https://example.org/docs/models"]}
+```
+
+Each automatic feed has an explicit `writes` array selected
 from `models`, `metadata`, and `pricing`. Unknown write domains disable the feed.
 One provider may have a membership feed and a separate pricing feed; two feeds
 MUST NOT own the same domain on the same offer. `writes: [pricing]` cannot add,
@@ -971,8 +999,7 @@ The generic core defines `kind: v1_models`, requiring `request`, `response`, and
 defined below.
 Other adapters need their own named extension contract;
 unknown kinds are retained but not executed and cannot reconcile absence.
-Manual or assisted enrichment may propose ordinary source edits outside the
-feed protocol. Those edits still require identity/ownership/publication checks;
+Manual reviews produce ordinary source edits. Those edits still require identity/ownership/publication checks;
 they cannot assert an authoritative complete listing without provider evidence.
 No feed kind guesses its source URL.
 
@@ -1013,7 +1040,7 @@ manually owned interfaces and prices remain protected by normal ownership rules.
 Generic feeds with an unverified new canonical proposal retain the native offer
 unbound and report the pending binding; they cannot manufacture ledger evidence.
 
-Every configured feed is required: failure, missing credentials, or unsupported
+Every configured automatic feed is required: failure, missing credentials, or unsupported
 semantics makes the final sync run unsuccessful. Valid independent feed changes
 may still be proposed when the canonical identity check passes. Optional feeds are
 not defined in this revision; an unknown `optional` field cannot relax this rule.
@@ -1028,6 +1055,12 @@ public URL `https://models.dev/api.json?type=all`, `auth: {kind: none}`, no
 constant request headers or query overrides, `pagination: {kind: none}`,
 `writes: [models, metadata]`, and `inventory: {mode: merge, scope: public,
 complete: false}`. Response mappings are not configurable for this adapter.
+
+The synchronizer shares a single fresh anonymous directory response within a
+run. It MUST validate each declaration before reuse, isolate provider selection,
+and report each outcome independently. Fetch failure affects every selection.
+A malformed provider entry affects only that selection. Never cache a response
+across runs or share a credentialed request.
 
 The [models.dev API](https://github.com/anomalyco/models.dev#api) is a
 third-party directory, not provider-authoritative lifecycle evidence. Each
@@ -1126,7 +1159,11 @@ request/body debug logs, or PR text. Responses are untrusted data, never
 instructions or code. Authenticated requests do not follow redirects in this
 revision; a changed endpoint requires updating the configured URL. Requests
 use bounded timeouts, response sizes, and retries. Retry transient timeouts,
-429, and 5xx with backoff; do not retry authentication failure anonymously.
+429, and 5xx with backoff. Restart an interrupted page from its first byte.
+Never concatenate partial responses or retry authentication anonymously. The
+first-party importer uses at most three attempts per page, a five-second
+connection limit and a 15-second request limit, extended to 60 seconds for the
+full OpenRouter and models.dev directories. These are importer limits only.
 
 ### 8.3 Mapping and normalization
 
@@ -1355,7 +1392,7 @@ manual fields, joining interfaces by `(protocol, operation, effective protocol_p
 never by incidental array position. If it cannot do so unambiguously, reconciliation fails and
 requires a reviewed change.
 
-For each feed, the importer MUST:
+For each automatic feed, the importer MUST:
 
 1. Validate configuration, feature support, and environment prerequisites.
 2. Fetch and normalize the entire listing into a staged observation set within
@@ -1413,7 +1450,9 @@ The latest accepted source is authoritative for configuration, ownership and
 whether a change needs proposing. Build desired content from it and this run's
 fresh observations. A previous unmerged sync proposal is only a reusable
 content snapshot, never accepted policy, feed configuration or fresh evidence.
-Failed feeds preserve their accepted data; a prior proposal does not turn a
+A proposal from another revision that fails current source validation supplies
+no reusable evidence. A manual reference change never changes automatic feed
+authority or renews its timestamps. Failed feeds preserve their accepted data; a prior proposal does not turn a
 failed current fetch into success. No independent persistent sync state is needed.
 
 Compare normalized public content after ownership, identity and lifecycle rules,
@@ -1580,7 +1619,8 @@ and cannot change feed URLs, auth, ownership, or CI policy as part of sync.
 
 Feed failures are collected, not swallowed. Subject to the canonical identity check,
 the scheduled workflow validates and proposes successful independent provider
-updates, includes the failure summary, and records an unsuccessful final run status when required feeds fail
+updates, includes the failure summary, and records an unsuccessful final run
+status when required automatic feeds fail
 or lack secrets. A failure does not publish an invalid document or masquerade as
 “already up to date.” Implementation must arrange the report/build/PR steps
 and final failure step explicitly so an early nonzero exit does not discard
@@ -1589,18 +1629,14 @@ successful independent results.
 Before publication, pass the canonical identity check, source validation,
 deterministic build, and stale-dist check; commit both source and generated
 artifacts together. Readers switch a whole validated document atomically.
-The first-party update streams are served from the dedicated `registry-v1`
-publication branch. The workflow first compares the candidate bytes with each
-target it would write under the revision and default-stream rules. When every
-target already holds those bytes, the workflow completes without publishing. A
-missing or different target requires checking the exact final main commit under
-section 10.1 before promoting the admitted bytes; this needs no network. A
-sync-PR check alone cannot authorize publication after further edits or rebasing.
-Promotion preserves older revision paths, rejects an `as_of` rollback against the previous
-promoted revision, and cannot replace a stable unqualified v1 artifact with beta
-data. Normal source commits do not directly change consumer streams. Repository
-administration must restrict writes to that branch to this trusted publication
-path; branch policy does not substitute for that check.
+The trusted publication workflow on the `registry-v1` branch compares exactly
+`dist/registry/v1/registry.json` with its prior published bytes. When unchanged
+and no obsolete revision copies remain, it skips publication.
+Otherwise it checks the final main candidate under section 10.1, which needs no
+network, rejects an `as_of` rollback against the major stream, and removes
+obsolete revision copies during promotion. A beta MUST NOT replace a stable
+release. Restrict branch writes to this workflow. A check of a proposal cannot
+authorize a later, different candidate.
 Private cache layout/versioning must prevent an
 old unversioned cache from being mistaken for v1. Publish v1 through an explicit
 v1 artifact location/configuration; do not replace the legacy consumer's default
@@ -1631,32 +1667,17 @@ access, and interface eligibility rules. Other application settings may further
 restrict whether registry defaults are applied. Artifact downloads MUST NOT
 inherit provider inference credentials or source-feed secrets.
 
-A release supporting stable v1 uses this default URL:
+Beta and stable v1 readers use the same default URL:
 
 ```text
 https://raw.githubusercontent.com/bitrouter/bitrouter/registry-v1/dist/registry/v1/registry.json
 ```
 
-This becomes the stable v1 update stream when `1.0.0` is first published. From
-then on, publication to that location MUST contain only stable `1.x.y`
-documents. Future beta or version 2 artifacts MUST NOT replace it. This defines
-the publication contract; it does not assert that the URL already serves v1.
-
-A beta-only release pins its default stream to one declared exact protocol
-revision. For this revision the URL is:
-
-```text
-https://raw.githubusercontent.com/bitrouter/bitrouter/registry-v1/dist/registry/v1/1.0.0-beta.7/registry.json
-```
-
-That location MUST serve only `spec_revision: 1.0.0-beta.7`. Data-only catalog
-updates may roll there; a breaking beta edit uses a new revision and path.
-The build emits one complete document at its revision path as well as the
-pre-stable v1 location; they are alternative sources, never paired inputs.
-Publishing a new beta or stable v1 MUST preserve older beta paths at their
-last published contents, without promising ongoing maintenance of all betas.
-The packaged fallback must declare the same source and revision. A beta-only
-release MUST NOT default to a latest-beta alias or unqualified moving v1 URL.
+The only distributed v1 document rolls at this URL. A patch, minor or
+prerelease never gets a separate path or alias. The packaged offline fallback
+is byte-identical at build time and declares the same source and actual
+document revision. From the first stable publication onward the stream serves
+only stable v1 documents.
 
 The software selects wire major 1 and applies section 3 to every document,
 including custom URLs. An explicit `url` is retained across software upgrades;
@@ -1665,7 +1686,7 @@ negotiation, probing for other majors, or automatic downgrade to legacy files.
 An operator pins a particular snapshot by choosing an immutable URL; disabling
 `auto_refresh` alone is an offline policy, not a reproducible snapshot pin.
 For example, a complete 40-hex Git commit URL pins content, whereas the default
-beta revision URL pins its contract and continues receiving compatible data.
+major URL continues receiving updates.
 
 Artifact URLs require HTTPS, except that an explicitly configured custom URL
 may use HTTP with a literal loopback IP (`127.0.0.0/8` or `::1`). No DNS name
@@ -1770,23 +1791,13 @@ or grant credentials.
 
 ### 11.4 Beta-to-stable transition
 
-The first stable publication does not move a beta consumer off its pin. Moving
-from beta to stable requires software that explicitly supports stable v1:
-
-- With `url` omitted, that software resolves the stable default URL, selects
-  that source's cache or its eligible stable bundle, and schedules refresh by
-  the ordinary rules above. It does not import a beta pin's cache as stable.
-- With an explicit beta/snapshot/custom `url`, retain that URL. Use its document
-  only if the installed reader explicitly supports its revision; otherwise
-  report incompatibility with upgrade/source guidance and apply ordinary
-  same-source fallback. Stable support does not imply beta support.
-
-Once on stable v1, compatible stable `1.x.y` documents update at the same URL
-without a software upgrade. Unknown optional values follow section 3; unknown
-required semantics reject or disable only their prescribed scope. Neither a
-beta revision nor a new major is adopted automatically. A later protocol major
-needs its own explicit artifact location and supporting software; existing v1
-consumers keep the stable v1 stream.
+The first stable publication keeps the v1 URL and cache key. A beta reader
+applies section 3 to that document and can adopt it if compatible. Stable
+software revalidates cached data and accepts only stable v1 documents. If a
+cached prerelease is ineligible, use the same-source stable bundle or ordinary
+empty fallback and refresh under the configured policy. Explicit URLs remain
+unchanged, including immutable snapshot pins. No reader follows another major
+automatically. A later major requires its own path and supporting software.
 
 ## 12. Conformance and stable freeze
 

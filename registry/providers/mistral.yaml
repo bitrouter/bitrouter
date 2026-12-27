@@ -4,6 +4,17 @@
     "env": "MISTRAL_API_KEY",
     "kind": "bearer"
   },
+  "auto_sync": {
+    "feeds": [
+      {
+        "id": "manual",
+        "kind": "manual",
+        "references": [
+          "https://docs.mistral.ai/models"
+        ]
+      }
+    ]
+  },
   "billing": "usage",
   "display_name": "Mistral AI",
   "metadata": {

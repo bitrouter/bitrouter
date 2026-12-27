@@ -4,6 +4,17 @@
     "env": "FIREWORKS_API_KEY",
     "kind": "bearer"
   },
+  "auto_sync": {
+    "feeds": [
+      {
+        "id": "manual",
+        "kind": "manual",
+        "references": [
+          "https://fireworks.ai/models?modelTypes=Serverless&serverless=true"
+        ]
+      }
+    ]
+  },
   "billing": "usage",
   "display_name": "Fireworks AI",
   "metadata": {

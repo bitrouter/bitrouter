@@ -78,7 +78,9 @@ We prefer contributions that are:
 See the [registry specification](specs/protocol/registry/README.md) for feeds, identity reconciliation and publication.
 
 Public providers are defined under [`registry/providers`](registry/providers)
-and published as Registry v1 artifacts under `dist/registry/v1/`. BitRouter loads
+and published at `dist/registry/v1/registry.json`. See the
+[provider synchronization guide](specs/protocol/registry/synchronization.md)
+for automatic feed checks and manual catalog updates. BitRouter loads
 the source-bound registry with a cache and bundled offline baseline. Provider
 records declare concrete endpoints, authentication, native offers and verified
 interfaces. Follow the [Registry v1 contract](specs/protocol/registry/README.md).
@@ -98,7 +100,7 @@ For an already-supported public generation wire (Chat Completions, Responses or 
 
 1. Add a provider definition under [`registry/providers/`](registry/providers) as `<id>.yaml`, with `name` matching the stem.
 2. `bearer` / `header` auth needs no Rust. Registry URLs must be concrete and cannot contain environment templates. Put deployment-specific endpoint overrides in local `bitrouter.yaml` instead.
-3. Configure explicit `auto_sync.feeds` according to the registry contract. Prefer a verified provider model-list feed; the reviewed `models_dev` fallback imports staging offers with empty interfaces and cannot establish tariff authority. If models.dev lists the provider, map its name in `identity_source.providers` in `registry/registry.yaml` so sync can name its models. Run `cargo run -p dist-helper -- registry sync --write`, review the complete proposal, then build and check the artifacts.
+3. Configure explicit `auto_sync.feeds` according to the registry contract. Prefer a verified provider model-list feed; the reviewed `models_dev` fallback imports staging offers with empty interfaces and cannot establish tariff authority. If models.dev lists the provider, map its name in `identity_source.providers` in `registry/registry.yaml` so sync can name its models. Supply `manual` references for gaps or manual-only providers. Follow the [sync procedure](specs/protocol/registry/synchronization.md) to validate any automatic imports and review manual changes.
 4. For stateful auth (OAuth, token-exchange), implement an application `AuthApplier` under `apps/bitrouter/src/gateway/providers/` keyed by `auth.handler` and register it in `apps/bitrouter/src/assemble.rs::build_auth_appliers` (see `copilot`). This is an internal gateway change.
 5. Add or update tests, and update the relevant local specs and shipped `/bitrouter` skill when the provider list or env vars change.
 

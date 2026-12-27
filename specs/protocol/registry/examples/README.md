@@ -1,7 +1,7 @@
 # Registry v1 worked examples
 
 These are informative synthetic examples for
-[`1.0.0-beta.7`](../README.md), not production records or claims about commercial
+[`1.0.0-beta.8`](../README.md), not production records or claims about commercial
 model support, prices, or credentials. The provider URLs and model identities
 are fictional. The identity-source request uses the real documented URL.
 
@@ -53,9 +53,8 @@ unchanged checks, isolated content changes, immediate snapshot withdrawal,
 reappearance and curation expiry. A separate pending-proposal case retains its
 first evidence time, `as_of` and editorial deadline across identical checks
 before merge. These abbreviated projections are not additional public documents
-or an operational state-store format. The retained beta 6 test fixture exercises
-explicit revision support independently of these beta 7 examples. The public
-schema is structurally unchanged.
+or an operational state-store format. One structural schema applies throughout v1.
+The revision gate and required features are checked separately.
 The pending-reversion case shows that restoring accepted active content must
 also retire the old withdrawal proposal, while preserving accepted timestamps.
 The changed-authority case requires new evidence when fresh values match an old
@@ -101,10 +100,7 @@ schedules the next check 24 hours later. Disabling automatic refresh cancels
 that timer without removing the admitted document. Document/evidence timestamps
 are never renewed by these events.
 
-An implicit source in a beta-only release resolves to that release's exact
-protocol-revision stream, which may receive compatible data updates. An explicit
-commit URL instead freezes a snapshot. A stable-supporting upgrade changes the implicit default
-to the stable v1 stream and uses that source's local data; an explicit URL
-remains fixed. A custom URL never borrows the official bundle on failure. See
+The implicit v1 source rolls across prereleases and stable updates. An explicit
+commit URL freezes a snapshot. A custom URL never borrows the official bundle on failure. See
 the [first-party consumption profile](../README.md#11-bitrouter-first-party-consumption-profile)
 for the default URL and complete selection rules.

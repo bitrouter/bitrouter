@@ -38,6 +38,14 @@
           "models",
           "metadata"
         ]
+      },
+      {
+        "id": "manual",
+        "kind": "manual",
+        "references": [
+          "https://chutes.ai/models/",
+          "https://chutes.ai/docs/getting-started/first-api-request/"
+        ]
       }
     ]
   },

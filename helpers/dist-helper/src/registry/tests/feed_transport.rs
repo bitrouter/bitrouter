@@ -78,9 +78,13 @@ async fn fixture(
                 .lock()
                 .map_err(|_| "poisoned fixture requests")?
                 .push(String::from_utf8(request)?);
+            // A partial body still has a 200 status and advertises the full length.
+            let (body, truncated) = body
+                .strip_prefix("TRUNCATE:")
+                .map_or((body.as_str(), false), |s| (s, true));
             let response = format!(
                 "HTTP/1.1 {status} Fixture\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\nLocation: https://example.com/forbidden\r\n\r\n{body}",
-                body.len()
+                body.len() + usize::from(truncated)
             );
             stream.write_all(response.as_bytes()).await?;
             stream.shutdown().await?;
@@ -99,6 +103,25 @@ fn transport(root: &[u8]) -> Result<Transport, Box<dyn std::error::Error + Send 
 }
 fn feed(url: &str) -> Value {
     json!({"id":"list","kind":"v1_models","writes":["models"],"request":{"url":url,"auth":{"kind":"header","env":"FIXTURE_KEY","header":"x-api-key"}},"pagination":{"kind":"cursor","cursor_path":"/next","has_more_path":"/more","parameter":"after"},"inventory":{"mode":"snapshot","scope":"public","complete":true},"response":{"items_path":"/data","mapping":{"/id":"/provider_model_id"},"defaults":{"status":"active","interfaces":[]}}})
+}
+
+#[tokio::test]
+async fn interrupted_body_restarts_the_page_without_appending_partial_bytes() -> TestResult {
+    let fixture = fixture(vec![
+        (200, "TRUNCATE:{\"data\":[".into()),
+        (200, r#"{"data":[{"id":"complete"}],"more":false}"#.into()),
+    ])
+    .await?;
+    let observation = transport(&fixture.root)?
+        .observe(&feed(&fixture.url), |_| Some("fixture-token".into()))
+        .await?;
+    fixture.job.await??;
+    assert_eq!(observation.models.len(), 1);
+    assert_eq!(observation.models[0].value["provider_model_id"], "complete");
+    let requests = fixture.requests.lock().map_err(|_| "requests lock")?;
+    assert_eq!(requests.len(), 2);
+    assert_eq!(requests[0], requests[1]);
+    Ok(())
 }
 
 #[tokio::test]
