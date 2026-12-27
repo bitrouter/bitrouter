@@ -1,6 +1,7 @@
 # Providers and configuration
 
-Keep provider credentials in the service environment. `bitrouter models` is
+Keep provider credentials in the service environment, or save them with
+`bitrouter providers login`. `bitrouter models` is
 authoritative for selectors available to the running instance.
 
 ## Catalog providers
@@ -14,6 +15,15 @@ Common provider IDs and credential variables include:
 | `google` | `GEMINI_API_KEY` |
 | `openrouter` | `OPENROUTER_API_KEY` |
 | `opencode-zen`, `opencode-go` | `OPENCODE_ZEN_API_KEY` |
+
+To save a key instead, pass it on standard input and restart a running gateway:
+
+```sh
+printf %s "$KEY" | bitrouter providers login openai --key-stdin
+```
+
+The provider is enabled without editing the configuration. A saved key takes
+precedence over the environment variable; `providers logout` removes it.
 
 These are examples, not a frozen full catalog. An environment credential only
 enables an API-key provider when its endpoint is usable. Subscriptions use
