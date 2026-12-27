@@ -72,7 +72,11 @@ fs.writeFileSync(
   path.join(repo, "target/registry-sync.json"),
   JSON.stringify({
     audit: { outcome: "passed" },
-    identity_repairs: [],
+    identities: {
+      outcome: "checked",
+      added: [{ canonical_id: "org/new", new_name: true }],
+      pending: [{}, {}],
+    },
     feeds: [],
   }),
 );
@@ -81,9 +85,12 @@ assert.match(run(), /chore: sync registry catalog/);
 const proposal = git(["rev-parse", "HEAD"]);
 assert.notEqual(proposal, base);
 assert.match(fs.readFileSync(calls, "utf8"), /pr create/);
+const body = fs.readFileSync(path.join(root, "registry-sync-pr.md"), "utf8");
+assert.match(body, /- "org\/new"/);
+assert.match(body, /bound to a name: 1\. Pending human review: 2\./);
 fs.writeFileSync(
   state,
-  JSON.stringify({ number: 1, isDraft: false, headRefOid: proposal }),
+  JSON.stringify({ number: 1, headRefOid: proposal }),
 );
 env.REGISTRY_PROPOSAL_SHA = proposal;
 git(["reset", "--hard", base]);
@@ -108,7 +115,7 @@ git(["checkout", "--detach", base]);
 env.REGISTRY_PROPOSAL_SHA = human;
 fs.writeFileSync(
   state,
-  JSON.stringify({ number: 1, isDraft: false, headRefOid: human }),
+  JSON.stringify({ number: 1, headRefOid: human }),
 );
 const result = cp.spawnSync("bash", [script], {
   cwd: repo,

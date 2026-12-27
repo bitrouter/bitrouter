@@ -71,12 +71,13 @@ to read a manual page.
    cargo run -p dist-helper -- registry sync --report target/registry-sync.json
    jq -r '.feeds[] | [.provider,.feed,.outcome,.observed,.scope,.complete,
      .diagnostic.code] | @tsv' target/registry-sync.json
-   jq '{audit,curation,identity_repairs}' target/registry-sync.json
+   jq '{audit,curation,identities}' target/registry-sync.json
    ```
 
 4. Account for each automatic feed once. Manual entries generate no requests
    or outcomes. Check counts before and after filters, duplicates, malformed
-   rows, new and lost IDs, manual conflicts and pending bindings. Compare
+   rows, new and lost IDs, manual conflicts and pending names under
+   `identities`. Compare
    exact IDs on the official pages with the same product and scope. Sample
    at least one ordinary row and each special case (prefix removal, pagination,
    filtering, missing or null fields). Check limits, interface evidence and
@@ -112,12 +113,11 @@ to read a manual page.
    override remove only the affected ownership path. Match interfaces by
    protocol, operation and effective profile. Never assign ownership to a
    manual feed. Preserve unobserved fields and withdrawal history.
-4. Verify canonical bindings independently against the complete current
-   OpenRouter response and record source evidence in
-   `registry/model-identities.yaml`. Keep an uncertain native offer unbound.
-   Review recommendations in `registry/models/` separately. A new offer does
-   not imply a recommendation. Review any proposed identity repairs before
-   accepting them.
+4. Bind an offer to a canonical name only with evidence that both are the same
+   model. Record it in `registry/model-identities.yaml` under
+   [section 10.1](README.md#101-canonical-identity-discovery-and-check). Keep an
+   uncertain native offer unbound. Review recommendations in `registry/models/`
+   separately. A new offer does not imply a recommendation.
 5. Advance evidence timestamps only for changed assertions. Advance
    `registry/registry.yaml`'s UTC `as_of` for public content changes, including
    a revision change. A reference-only edit or an unchanged check does not
@@ -135,7 +135,8 @@ git diff --check
 git diff --stat
 ```
 
-The last audit needs a fresh public identity response. Inspect the exact diff,
+The audit checks canonical names against the ledger without network access.
+Inspect the exact diff,
 including generated files. Verify that `dist/registry/v1/registry.json` is the
 only v1 public document, the bundled copy matches and no feed configuration
 leaked. Repeat the build to check determinism. Repeat the audit after any

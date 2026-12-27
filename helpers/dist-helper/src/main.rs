@@ -57,7 +57,7 @@ enum RegistryCommand {
         #[arg(long)]
         check: bool,
     },
-    /// Audit the exact committed candidate against a fresh complete identity list.
+    /// Audit the exact committed candidate against the reviewed name ledger.
     Audit {
         /// Write the machine-readable publication admission report.
         #[arg(long)]
@@ -71,9 +71,6 @@ enum RegistryCommand {
         /// Write canonical and provider YAML updates. Otherwise, print a dry-run report.
         #[arg(long)]
         write: bool,
-        /// Stage missing canonical references as explicit repair proposals for review.
-        #[arg(long)]
-        propose_identity_repairs: bool,
         /// Previous managed proposal snapshot, used only for content evidence reuse.
         #[arg(long)]
         previous_source: Option<PathBuf>,
@@ -109,23 +106,13 @@ async fn run(cli: Cli) -> Result<()> {
             RegistryCommand::Validate => registry::validate(&root),
             RegistryCommand::Build { check } => registry::build(&root, check),
             RegistryCommand::Audit { report, previous } => {
-                registry::audit(&root, report.as_deref(), &previous).await
+                registry::audit(&root, report.as_deref(), &previous)
             }
             RegistryCommand::Sync {
                 write,
-                propose_identity_repairs,
                 previous_source,
                 report,
-            } => {
-                registry::sync(
-                    &root,
-                    write,
-                    propose_identity_repairs,
-                    report.as_deref(),
-                    previous_source.as_deref(),
-                )
-                .await
-            }
+            } => registry::sync(&root, write, report.as_deref(), previous_source.as_deref()).await,
         },
         Command::Chart { out } => chart::generate(&root, &root.join(out)),
         Command::Check => {

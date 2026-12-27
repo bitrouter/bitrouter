@@ -14,14 +14,6 @@ use bitrouter_registry::document::{MAX_DOCUMENT_BYTES, RegistryError, integer, p
 /// A client with mandatory redirect, connection, and request bounds.
 pub struct Transport(Client);
 
-/// Exact response bytes and their admitted JSON, for reproducible identity audits.
-pub struct Fetched {
-    /// Parsed response, with exact numbers and unknown metadata retained.
-    pub value: Value,
-    /// Original decoded UTF-8 body used for the response digest/audit artifact.
-    pub bytes: Vec<u8>,
-}
-
 /// Validate a declaration without accessing credentials or the network.
 ///
 /// # Errors
@@ -93,8 +85,7 @@ impl Transport {
             if let Some(value) = &cursor {
                 url.query_pairs_mut().append_pair(&request.parameter, value);
             }
-            let fetched = self.get(url, &headers, &mut remaining).await?;
-            let page = fetched.value;
+            let page = parse_json(&self.get(url, &headers, &mut remaining).await?)?;
             remaining_nodes = remaining_nodes
                 .checked_sub(crate::registry::mapping::nodes(&page))
                 .ok_or_else(|| invalid("Aggregate feed pages exceed value budget"))?;
@@ -128,7 +119,7 @@ impl Transport {
         }
     }
 
-    /// Fetch one public JSON identity source, with the same strict request rules.
+    /// Fetch one public identity source body, with the same strict request rules.
     ///
     /// # Errors
     /// Rejects invalid request declarations and failed or oversized responses.
@@ -136,7 +127,7 @@ impl Transport {
         &self,
         request: &Value,
         secret: impl Fn(&str) -> Option<String>,
-    ) -> Result<Fetched, RegistryError> {
+    ) -> Result<Vec<u8>, RegistryError> {
         let parsed = Request::parse(&serde_json::json!({
             "request": request, "pagination": {"kind":"none"}
         }))?;
@@ -150,11 +141,13 @@ impl Transport {
         url: Url,
         headers: &HeaderMap,
         remaining: &mut usize,
-    ) -> Result<Fetched, RegistryError> {
-        // The two full public directories are multi-megabyte snapshots.
+    ) -> Result<Vec<u8>, RegistryError> {
+        // The full public directories are multi-megabyte snapshots.
         let large = matches!(
             url.as_str(),
-            crate::registry::models_dev::URL | crate::registry::openrouter::URL
+            crate::registry::models_dev::URL
+                | crate::registry::openrouter::URL
+                | crate::registry::identities::URL
         );
         'retry: for attempt in 0..3 {
             if attempt > 0 {
@@ -220,10 +213,7 @@ impl Transport {
                 bytes.extend_from_slice(&chunk);
             }
             *remaining -= bytes.len();
-            return Ok(Fetched {
-                value: parse_json(&bytes)?,
-                bytes,
-            });
+            return Ok(bytes);
         }
         Err(error("registry.network", "Feed retries exhausted"))
     }

@@ -12,7 +12,7 @@
         "inventory": {
           "allow_empty": false,
           "complete": true,
-          "mode": "merge",
+          "mode": "snapshot",
           "scope": "public"
         },
         "kind": "openrouter_models",

@@ -25,6 +25,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Registry canonical names now come from the models.dev v2 catalog instead of
+  OpenRouter. Existing names and bindings are unchanged. New models get the
+  catalog's name, and a model that OpenRouter delists keeps its name at other
+  providers.
 - Registry v1 now publishes one document per major. Compatible prerelease and
   stable revisions share the v1 URL. Migrate any explicit beta URL before its
   revision directory is retired. Provider sources now include manual reference
