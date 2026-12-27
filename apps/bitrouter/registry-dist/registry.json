@@ -1,7 +1,7 @@
 {
-  "as_of": "2026-12-25T09:38:56.605965145Z",
+  "as_of": "2026-12-26T23:50:03.754Z",
   "version": 1,
-  "spec_revision": "1.0.0-beta.7",
+  "spec_revision": "1.0.0-beta.8",
   "data": {
     "models": [
       {
@@ -13079,6 +13079,7 @@
           "env": "BYTEPLUS_API_KEY",
           "kind": "bearer"
         },
+        "weight": 1,
         "billing": "usage",
         "display_name": "BytePlus ModelArk",
         "doc_url": "https://docs.byteplus.com/en/docs/ModelArk",
@@ -13115,8 +13116,7 @@
         ],
         "name": "byteplus",
         "status": "staging",
-        "submitted_at": "2026-07-07T00:00:00Z",
-        "weight": 1
+        "submitted_at": "2026-07-07T00:00:00Z"
       },
       {
         "api_base": "https://api.cerebras.ai/v1",
@@ -13661,6 +13661,7 @@
           "kind": "oauth",
           "params": {}
         },
+        "weight": 1,
         "billing": "subscription",
         "community": false,
         "display_name": "Claude Code (subscription)",
@@ -13863,8 +13864,7 @@
           }
         ],
         "name": "claude-code",
-        "status": "active",
-        "weight": 1
+        "status": "active"
       },
       {
         "api_base": "https://api.deepseek.com",
@@ -14163,6 +14163,7 @@
           "env": "FIREWORKS_API_KEY",
           "kind": "bearer"
         },
+        "weight": 1,
         "billing": "usage",
         "display_name": "Fireworks AI",
         "metadata": {
@@ -14463,8 +14464,7 @@
         ],
         "name": "fireworks",
         "status": "active",
-        "submitted_at": "2026-12-01T00:00:00Z",
-        "weight": 1
+        "submitted_at": "2026-12-01T00:00:00Z"
       },
       {
         "access": "local_oauth",
@@ -17374,6 +17374,7 @@
           "env": "GROQ_API_KEY",
           "kind": "bearer"
         },
+        "weight": 1,
         "billing": "usage",
         "display_name": "Groq",
         "metadata": {
@@ -17508,8 +17509,7 @@
         ],
         "name": "groq",
         "status": "active",
-        "submitted_at": "2026-12-01T00:00:00Z",
-        "weight": 1
+        "submitted_at": "2026-12-01T00:00:00Z"
       },
       {
         "api_base": "https://router.huggingface.co/v1",
@@ -17517,6 +17517,7 @@
           "env": "HF_TOKEN",
           "kind": "bearer"
         },
+        "weight": 1,
         "billing": "usage",
         "display_name": "Hugging Face Inference Providers",
         "metadata": {
@@ -17674,8 +17675,7 @@
         ],
         "name": "huggingface",
         "status": "active",
-        "submitted_at": "2026-12-01T00:00:00Z",
-        "weight": 1
+        "submitted_at": "2026-12-01T00:00:00Z"
       },
       {
         "api_base": "https://api.minimax.io/anthropic/v1",
@@ -18147,6 +18147,7 @@
           "env": "MISTRAL_API_KEY",
           "kind": "bearer"
         },
+        "weight": 1,
         "billing": "usage",
         "display_name": "Mistral AI",
         "metadata": {
@@ -18291,8 +18292,7 @@
         ],
         "name": "mistral",
         "status": "active",
-        "submitted_at": "2026-12-01T00:00:00Z",
-        "weight": 1
+        "submitted_at": "2026-12-01T00:00:00Z"
       },
       {
         "api_base": "https://api.moonshot.ai/v1",
@@ -21383,6 +21383,7 @@
             "token_endpoint": "https://auth.openai.com/oauth/token"
           }
         },
+        "status": "active",
         "billing": "subscription",
         "display_name": "OpenAI Codex",
         "doc_url": "https://developers.openai.com/codex/auth",
@@ -21572,8 +21573,7 @@
             "status": "active"
           }
         ],
-        "name": "openai-codex",
-        "status": "active"
+        "name": "openai-codex"
       },
       {
         "api_base": "https://opencode.ai/zen/go/v1",
@@ -35528,7 +35528,6 @@
               "scope": "public",
               "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
             },
-            "canonical_id": "moonshotai/kimi-k3:tee",
             "description": "Kimi K3 is a 2.8T parameter open-weight multimodal reasoning model from Moonshot AI. It is suited for complex coding, knowledge work, and long-horizon agentic workflows, and is particularly strong at...",
             "interfaces": [
               {
@@ -36315,7 +36314,6 @@
               "scope": "public",
               "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
             },
-            "canonical_id": "nvidia/nemotron-3.5-decision-8b:free",
             "description": "Nemotron 3.5 Decision 8B is an 8B-parameter decision model from NVIDIA. Instead of generating text, it reads content passed as `state` and returns typed, probabilistic answers to one or more...",
             "interfaces": [],
             "model_types": [],
@@ -36343,7 +36341,6 @@
               "scope": "public",
               "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
             },
-            "canonical_id": "nvidia/nemotron-3.5-embed-1b:free",
             "description": "Nemotron 3.5 Embed 1B is a multimodal embedding model from NVIDIA for multilingual retrieval over text and document page images (tables, charts, infographics). Queries are text and documents can be...",
             "interfaces": [],
             "model_types": [],
@@ -36455,7 +36452,6 @@
               "scope": "public",
               "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
             },
-            "canonical_id": "nvidia/nemotron-3.5-rerank-8b:free",
             "description": "",
             "interfaces": [],
             "model_types": [],
@@ -48931,7 +48927,6 @@
               "scope": "public",
               "source_url": "https://openrouter.ai/api/v1/models?output_modalities=all"
             },
-            "canonical_id": "~moonshotai/kimi-latest:tee",
             "description": "This model always redirects to the latest model in the Kimi family.",
             "interfaces": [
               {
@@ -50518,6 +50513,7 @@
           "env": "QIANFAN_CN_API_KEY",
           "kind": "bearer"
         },
+        "weight": 1,
         "billing": "usage",
         "display_name": "Baidu Qianfan (China)",
         "kind": "aggregator",
@@ -50535,8 +50531,7 @@
         "models": [],
         "name": "qianfan_cn",
         "status": "suspended",
-        "submitted_at": "2026-07-07T00:00:00Z",
-        "weight": 1
+        "submitted_at": "2026-07-07T00:00:00Z"
       },
       {
         "api_base": "https://api.redpill.ai/v1",
@@ -52980,6 +52975,7 @@
             "token_endpoint": "https://auth.x.ai/oauth2/token"
           }
         },
+        "status": "active",
         "billing": "subscription",
         "display_name": "SuperGrok (subscription)",
         "kind": "first_party",
@@ -53135,8 +53131,7 @@
             "status": "active"
           }
         ],
-        "name": "supergrok",
-        "status": "active"
+        "name": "supergrok"
       },
       {
         "api_base": "https://tokenhub-intl.tencentcloudmaas.com/v1",
@@ -56065,6 +56060,7 @@
           "env": "TIYUVTA_API_KEY",
           "kind": "bearer"
         },
+        "weight": 1,
         "billing": "usage",
         "community": true,
         "display_name": "tiyuvta",
@@ -56083,8 +56079,7 @@
         "models": [],
         "name": "tiyuvta",
         "status": "suspended",
-        "submitted_at": "2026-08-12T00:00:00Z",
-        "weight": 1
+        "submitted_at": "2026-08-12T00:00:00Z"
       },
       {
         "api_base": "https://api.together.ai/v1",
@@ -56092,6 +56087,7 @@
           "env": "TOGETHER_API_KEY",
           "kind": "bearer"
         },
+        "weight": 1,
         "billing": "usage",
         "display_name": "Together AI",
         "metadata": {
@@ -56315,8 +56311,7 @@
         ],
         "name": "together",
         "status": "active",
-        "submitted_at": "2026-12-01T00:00:00Z",
-        "weight": 1
+        "submitted_at": "2026-12-01T00:00:00Z"
       },
       {
         "api_base": "https://api.x.ai/v1",

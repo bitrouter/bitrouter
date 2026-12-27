@@ -40,6 +40,14 @@
           "models",
           "metadata"
         ]
+      },
+      {
+        "id": "manual",
+        "kind": "manual",
+        "references": [
+          "https://docs.gmicloud.ai/inference-engine/playground",
+          "https://docs.gmicloud.ai/inference-engine/api-reference/llm-api-reference"
+        ]
       }
     ]
   },

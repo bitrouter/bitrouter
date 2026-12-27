@@ -40,6 +40,14 @@
           "models",
           "metadata"
         ]
+      },
+      {
+        "id": "manual",
+        "kind": "manual",
+        "references": [
+          "https://www.tencentcloud.com/document/product/1300/80632",
+          "https://www.tencentcloud.com/act/pro/tokenhub"
+        ]
       }
     ]
   },

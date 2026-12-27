@@ -40,6 +40,14 @@
           "models",
           "metadata"
         ]
+      },
+      {
+        "id": "manual",
+        "kind": "manual",
+        "references": [
+          "https://phala.com/models",
+          "https://docs.phala.com/phala-cloud/confidential-ai/confidential-model/api-reference/overview"
+        ]
       }
     ]
   },

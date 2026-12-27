@@ -22,7 +22,7 @@ fn fixture() -> Result<tempfile::TempDir> {
         ),
         (
             "registry/providers/test.yaml",
-            json!({"name":"test","status":"active","billing":"usage","api_base":"https://example.com/v1","auth":{"kind":"none"},"models":[{"provider_model_id":"Native/A","canonical_id":"org/model","status":"active","interfaces":[{"protocol":"messages","operation":"generation"}],"future":{"private":{"$serde_json::private::Number":"opaque","other":true}}}]}),
+            json!({"name":"test","auto_sync":{"feeds":[{"id":"guide","kind":"manual","references":["https://example.com/models"]}]},"status":"active","billing":"usage","api_base":"https://example.com/v1","auth":{"kind":"none"},"models":[{"provider_model_id":"Native/A","canonical_id":"org/model","status":"active","interfaces":[{"protocol":"messages","operation":"generation"}],"future":{"private":{"$serde_json::private::Number":"opaque","other":true}}}]}),
         ),
         (
             "registry/model-identities.yaml",
@@ -38,6 +38,106 @@ fn fixture() -> Result<tempfile::TempDir> {
     }
     Ok(root)
 }
+#[tokio::test]
+async fn shared_directory_validates_each_selection_and_never_fetches_manual_pages() -> Result<()> {
+    let transport = feed::Transport::new([])?;
+    let mut directory = Some(Ok(json!({
+        "a":{"id":"a","models":{"A":{"id":"A"}}},
+        "b":{"id":"b","models":{"B":{"id":"B"}}}
+    })));
+    let mut entry = json!({
+        "id":"directory","kind":"models_dev","provider_id":"a",
+        "writes":["models","metadata"],"request":{"url":super::models_dev::URL,"auth":{"kind":"none"}},
+        "pagination":{"kind":"none"},"inventory":{"mode":"merge","scope":"public","complete":false,"allow_empty":false}
+    });
+    for (key, expected) in [("a", "A"), ("b", "B")] {
+        entry["provider_id"] = json!(key);
+        let received = observe_feed(&transport, &entry, &mut directory).await?;
+        assert_eq!(received.models[0].value["provider_model_id"], expected);
+    }
+    entry["provider_id"] = json!("unknown");
+    assert!(
+        observe_feed(&transport, &entry, &mut directory)
+            .await
+            .is_err()
+    );
+    entry["provider_id"] = json!("a");
+    entry["request"]["auth"] = json!({"kind":"bearer","env":"EXAMPLE"});
+    assert!(
+        observe_feed(&transport, &entry, &mut directory)
+            .await
+            .is_err()
+    );
+    let manual = json!({"id":"reference","kind":"manual","references":["https://example.org"]});
+    assert!(
+        observe_feed(&transport, &manual, &mut directory)
+            .await
+            .is_err()
+    );
+    Ok(())
+}
+
+#[test]
+fn proposal_evidence_requires_compatible_source_even_in_the_same_major() -> Result<()> {
+    let root = fixture()?;
+    let original = Sources::load(root.path())?;
+    let provider = root.path().join("registry/providers/test.yaml");
+    let mut record = original.files[&provider].clone();
+    record
+        .as_object_mut()
+        .context("provider")?
+        .remove("auto_sync");
+    atomic_write(&provider, source::render(&record)?.as_bytes())?;
+    assert!(previous_proposal(root.path(), &original).is_err());
+    let mut manifest = original.files[&original.manifest].clone();
+    manifest["spec_revision"] = json!("1.0.0-beta.1");
+    atomic_write(&original.manifest, source::render(&manifest)?.as_bytes())?;
+    assert!(previous_proposal(root.path(), &original)?.is_none());
+    atomic_write(
+        &provider,
+        source::render(&original.files[&provider])?.as_bytes(),
+    )?;
+    assert!(previous_proposal(root.path(), &original)?.is_some());
+    Ok(())
+}
+
+#[test]
+fn one_stream_per_major_and_source_only_manual_guidance() -> Result<()> {
+    let root = fixture()?;
+    let mut sources = Sources::load(root.path())?;
+    let future = "1.4.0-beta.2";
+    let manifest = &sources.files[&sources.manifest];
+    let mut updated = manifest.clone();
+    updated["spec_revision"] = json!(future);
+    atomic_write(&sources.manifest, source::render(&updated)?.as_bytes())?;
+    build(root.path(), false)?;
+    build(root.path(), true)?;
+    let dist = root.path().join("dist/registry/v1");
+    assert_eq!(fs::read_dir(&dist)?.count(), 1);
+    let bytes = fs::read(dist.join("registry.json"))?;
+    let document = Document::parse(&bytes, &ReaderPolicy::default())?;
+    assert_eq!(document.value()["spec_revision"], future);
+    assert!(document.providers()[0].get("auto_sync").is_none());
+    let bundled = fs::read(root.path().join("apps/bitrouter/registry-dist/source.json"))?;
+    let source: Value = serde_json::from_slice(&bundled)?;
+    assert_eq!(source["spec_revision"], future);
+    assert!(
+        source["source"]
+            .as_str()
+            .is_some_and(|url| url.ends_with("/registry-v1/dist/registry/v1/registry.json"))
+    );
+    fs::create_dir(dist.join(future))?;
+    fs::write(dist.join(future).join("registry.json"), bytes)?;
+    assert!(build(root.path(), true).is_err());
+    let provider = sources
+        .files
+        .get_mut(&root.path().join("registry/providers/test.yaml"))
+        .context("fixture provider")?;
+    provider["auto_sync"]["feeds"] = json!([]);
+    assert!(validate_feeds(provider).is_err());
+    Ok(())
+}
+
 #[test]
 fn deterministic_build_preserves_raw_data_and_recommendation_removal_never_deletes_inventory()
 -> Result<()> {
@@ -601,7 +701,7 @@ fn batch_references_cannot_be_published_through_manual_sources() -> Result<()> {
                 sources
                     .files
                     .remove(&root.path().join("registry/providers/test.yaml"));
-                sources.files.insert(root.path().join("registry/providers/openrouter.yaml"), json!({"name":"openrouter","status":"active","billing":"usage","api_base":"https://openrouter.ai/api/v1","auth":{"kind":"none"},"models":[{"provider_model_id":"org/model:batch","status":"active","interfaces":[]}]}));
+                sources.files.insert(root.path().join("registry/providers/openrouter.yaml"), json!({"name":"openrouter","status":"active","billing":"usage","api_base":"https://openrouter.ai/api/v1","auth":{"kind":"none"},"auto_sync":{"feeds":[{"id":"guide","kind":"manual","references":["https://example.org/catalog"]}]},"models":[{"provider_model_id":"org/model:batch","status":"active","interfaces":[]}]}));
             }
             _ => bail!("unexpected fixture target"),
         }
@@ -834,6 +934,18 @@ fn pending_provider_set_representation_and_policy_scope_are_respected() -> Resul
         .context("manifest")?["as_of"] = json!(later);
     content::finalize(&mut candidate, &current_base, Some(&pending), later)?;
     assert_eq!(candidate.digest()?, pending.digest()?);
+    // A new reference page cannot restamp an unchanged pending observation.
+    candidate.files.get_mut(&path).context("provider")?["auto_sync"]["feeds"]
+        .as_array_mut()
+        .context("feeds")?
+        .push(json!({"id":"docs","kind":"manual","references":["https://example.com/docs"]}));
+    candidate.files.get_mut(&path).context("provider")?["models"][1]["availability"]["checked_at"] =
+        json!(later);
+    content::finalize(&mut candidate, &current_base, Some(&pending), later)?;
+    assert_eq!(
+        candidate.files[&path]["models"][1]["availability"]["checked_at"],
+        json!(first)
+    );
     pending.files.get_mut(&model_path).context("models")?[0]["context_window"] = json!(8192);
     pending.files.get_mut(&model_path).context("models")?[0]["curation"]["checked_at"] =
         json!(first);

@@ -121,7 +121,7 @@ impl Sources {
             if record["name"].as_str() != path.file_stem().and_then(|s| s.to_str()) {
                 bail!("provider name must match filename: {}", path.display());
             }
-            validate_feeds(record)?;
+            validate_feeds(record).with_context(|| format!("validating {}", path.display()))?;
             let value = public_provider(record)?;
             providers.push(value);
         }
@@ -436,7 +436,6 @@ fn rendered(document: &Document) -> Result<Vec<u8>> {
 fn output_paths(root: &Path) -> Vec<PathBuf> {
     vec![
         root.join("dist/registry/v1/registry.json"),
-        root.join(format!("dist/registry/v1/{SPEC_REVISION}/registry.json")),
         root.join("apps/bitrouter/registry-dist/registry.json"),
     ]
 }
@@ -470,7 +469,7 @@ fn build_outputs(root: &Path, sources: &Sources) -> Result<Vec<(PathBuf, Vec<u8>
             runtimes.as_bytes().to_vec(),
         ));
     }
-    outputs.push((root.join("apps/bitrouter/registry-dist/source.json"),serde_json::to_vec_pretty(&json!({"source":bitrouter_registry::document::DEFAULT_SOURCE_URL,"version":1,"spec_revision":SPEC_REVISION}))?));
+    outputs.push((root.join("apps/bitrouter/registry-dist/source.json"),serde_json::to_vec_pretty(&json!({"source":bitrouter_registry::document::DEFAULT_SOURCE_URL,"version":1,"spec_revision":sources.files[&sources.manifest]["spec_revision"]}))?));
     outputs.push((
         root.join("specs/protocol/registry/registry.schema.json"),
         SCHEMA.as_bytes().to_vec(),
@@ -482,6 +481,17 @@ pub fn build(root: &Path, check: bool) -> Result<()> {
     let document = sources.document()?;
     let bytes = rendered(&document)?;
     let outputs = build_outputs(root, &sources)?;
+    if check {
+        for entry in fs::read_dir(root.join("dist/registry/v1"))? {
+            let path = entry?.path().join("registry.json");
+            if path.is_file() {
+                bail!(
+                    "unexpected per-revision registry artifact {}",
+                    path.display()
+                );
+            }
+        }
+    }
     for (path, bytes) in outputs {
         if check {
             if fs::read(&path).with_context(|| format!("reading {}", path.display()))? != bytes {
@@ -506,25 +516,16 @@ pub fn build(root: &Path, check: bool) -> Result<()> {
 
 fn validate_feeds(provider: &Value) -> Result<()> {
     reconcile::validate_provider(provider)?;
-    let Some(sync) = provider.get("auto_sync") else {
-        return Ok(());
-    };
-    let feeds = sync["feeds"]
-        .as_array()
-        .context("auto_sync.feeds must be an array")?;
-    let mut ids = BTreeSet::new();
+    let feeds = provider
+        .pointer("/auto_sync/feeds")
+        .and_then(Value::as_array)
+        .filter(|feeds| !feeds.is_empty())
+        .context("provider needs at least one automatic or manual feed")?;
     for feed in feeds {
         feed["kind"]
             .as_str()
             .filter(|s| !s.is_empty())
             .context("feed kind must be a nonempty string")?;
-        let id = feed["id"]
-            .as_str()
-            .filter(|s| !s.is_empty())
-            .context("feed ID missing")?;
-        if !ids.insert(id) {
-            bail!("duplicate feed ID");
-        }
         // Unknown adapters remain source-preserved but fail a scheduled run.
         if matches!(
             feed["kind"].as_str(),
@@ -696,6 +697,52 @@ fn identity_request(manifest: &Value) -> Result<&Value> {
     Ok(request)
 }
 
+// A pre-migration proposal can lack mandatory sources. Never execute it
+// or reuse its timestamps when it cannot pass the current source checks.
+fn previous_proposal(path: &Path, accepted: &Sources) -> Result<Option<Sources>> {
+    let prior = Sources::load(path)?;
+    match prior.document() {
+        Ok(_) => Ok(Some(prior)),
+        Err(_)
+            if prior.files[&prior.manifest]["spec_revision"]
+                != accepted.files[&accepted.manifest]["spec_revision"] =>
+        {
+            eprintln!("Ignoring incompatible proposal from another registry revision");
+            Ok(None)
+        }
+        Err(error) => Err(error),
+    }
+}
+
+// Only the fixed, anonymous directory can share a response. Scope the result
+// (including a fetch failure) to one run and validate every selection separately.
+async fn observe_feed(
+    transport: &feed::Transport,
+    feed: &Value,
+    directory: &mut Option<Result<Value, bitrouter_registry::document::RegistryError>>,
+) -> Result<mapping::Observation> {
+    if feed["kind"] != models_dev::KIND {
+        return Ok(transport
+            .observe(feed, |env| std::env::var(env).ok())
+            .await?);
+    }
+    feed::validate(feed)?;
+    if directory.is_none() {
+        *directory = Some(
+            transport
+                .identity(&feed["request"], |_| None)
+                .await
+                .map(|response| response.value),
+        );
+    }
+    let snapshot = directory
+        .as_ref()
+        .context("directory fetch missing")?
+        .as_ref()
+        .map_err(Clone::clone)?;
+    Ok(models_dev::observation(feed, snapshot)?)
+}
+
 pub async fn sync(
     root: &Path,
     write: bool,
@@ -720,10 +767,10 @@ pub async fn sync(
     }
     let original = Sources::load(root)?;
     original.document()?;
-    let previous = previous_source.map(Sources::load).transpose()?;
-    if let Some(previous) = &previous {
-        previous.document()?;
-    }
+    let previous = previous_source
+        .map(|path| previous_proposal(path, &original))
+        .transpose()?
+        .flatten();
     let before = original.digest()?;
     let mut candidate = Sources::load(root)?;
     let transport = feed::Transport::new([])?;
@@ -744,13 +791,14 @@ pub async fn sync(
         }
         let provider_paths=candidate.records("providers").map(|(p,_)|p.clone()).collect::<Vec<_>>();
         let mut failed=false;
+        let mut directory = None;
         for path in provider_paths {
             let mut provider=candidate.files[&path].clone();
             let feeds=provider.pointer("/auto_sync/feeds").and_then(Value::as_array).cloned().unwrap_or_default();
-            for feed in feeds {
+            for feed in feeds.into_iter().filter(|feed| feed["kind"] != "manual") {
                 let id=feed["id"].as_str().context("feed ID missing")?;
                 let staged=async {
-                    let mut observation=transport.observe(&feed,|env|std::env::var(env).ok()).await?;
+                    let mut observation=observe_feed(&transport,&feed,&mut directory).await?;
                     let stamp=Utc::now();
                     let pending=if feed["kind"]==openrouter::KIND {vec![]} else {hold_unverified_bindings(&provider,&candidate.files[&candidate.identities],&ids,&mut observation)?};
                     let mut expanded=provider.clone();
@@ -1080,7 +1128,8 @@ fn promoted_as_of(bytes: &[u8]) -> Result<chrono::DateTime<Utc>> {
     if integer(&value["version"]) != Some(1)
         || value["spec_revision"]
             .as_str()
-            .is_none_or(|s| semver::Version::parse(s).is_err())
+            .and_then(|s| semver::Version::parse(s).ok())
+            .is_none_or(|v| v.major != 1)
     {
         bail!("invalid promoted ordering witness");
     }
