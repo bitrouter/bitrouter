@@ -39,6 +39,13 @@
           "models",
           "metadata"
         ]
+      },
+      {
+        "id": "manual",
+        "kind": "manual",
+        "references": [
+          "https://inference-docs.cerebras.ai/models/overview"
+        ]
       }
     ]
   },

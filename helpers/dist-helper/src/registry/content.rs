@@ -38,6 +38,15 @@ fn sort_set(value: Option<&mut Value>) {
     }
 }
 
+// Reference pages never grant authority over automatic observations.
+fn automatic_config(provider: &Value) -> Value {
+    let mut config = provider["auto_sync"].clone();
+    if let Some(entries) = config.get_mut("feeds").and_then(Value::as_array_mut) {
+        entries.retain(|entry| entry["kind"] != "manual");
+    }
+    config
+}
+
 fn model_content(value: &Value) -> Value {
     let mut value = value.clone();
     for key in ["model_types", "requires"] {
@@ -165,7 +174,12 @@ pub(super) fn finalize(
             .flatten()
             .cloned();
         let provider = candidate.files.get_mut(&path).context("provider")?;
-        let config = provider["auto_sync"].clone();
+        let config = automatic_config(provider);
+        let compatible = [base.as_ref(), previous.as_ref()]
+            .into_iter()
+            .flatten()
+            .filter(|prior| automatic_config(prior) == config)
+            .collect::<Vec<_>>();
         for model in provider["models"].as_array_mut().context("models")? {
             let Some(owner) = model
                 .pointer("/sync/owner")
@@ -174,7 +188,7 @@ pub(super) fn finalize(
             else {
                 continue;
             };
-            for old_provider in [base.as_ref(), previous.as_ref()].into_iter().flatten() {
+            for old_provider in &compatible {
                 let Some(old) = row(
                     old_provider.get("models"),
                     "provider_model_id",
@@ -182,8 +196,7 @@ pub(super) fn finalize(
                 ) else {
                     continue;
                 };
-                if old_provider["auto_sync"] == config
-                    && old["sync"] == model["sync"]
+                if old["sync"] == model["sync"]
                     && equal(
                         &bitrouter_registry::reconcile::assertion(old, &owner)?,
                         &bitrouter_registry::reconcile::assertion(model, &owner)?,

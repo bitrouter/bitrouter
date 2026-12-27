@@ -36,6 +36,13 @@
           "models",
           "metadata"
         ]
+      },
+      {
+        "id": "manual",
+        "kind": "manual",
+        "references": [
+          "https://docs.github.com/en/copilot/reference/ai-models/supported-models"
+        ]
       }
     ]
   },

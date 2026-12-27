@@ -29,6 +29,13 @@
           "models",
           "metadata"
         ]
+      },
+      {
+        "id": "manual",
+        "kind": "manual",
+        "references": [
+          "https://help.aliyun.com/zh/model-studio/models"
+        ]
       }
     ]
   },

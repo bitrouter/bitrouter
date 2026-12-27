@@ -52,6 +52,13 @@ providers:
 The empty provider entries inherit endpoint and protocol metadata from the
 registry. They do not supply credentials or guarantee model access.
 
+BitRouter follows the [Registry v1 catalog](https://raw.githubusercontent.com/bitrouter/bitrouter/registry-v1/dist/registry/v1/registry.json).
+Beta and stable updates share this URL. If you set a custom URL containing a
+beta revision, switch it to the major URL to keep receiving updates or use an
+immutable Git commit URL to pin content. A compatible update preserves unknown
+optional data. When a required feature or version is unsupported, BitRouter
+keeps its last valid same-source document and reports the problem.
+
 Run an explicitly selected configuration with:
 
 ```sh

@@ -29,6 +29,13 @@
           "models",
           "metadata"
         ]
+      },
+      {
+        "id": "manual",
+        "kind": "manual",
+        "references": [
+          "https://platform.minimax.cn/docs/pricing/overview"
+        ]
       }
     ]
   },

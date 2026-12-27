@@ -4,6 +4,17 @@
     "env": "GROQ_API_KEY",
     "kind": "bearer"
   },
+  "auto_sync": {
+    "feeds": [
+      {
+        "id": "manual",
+        "kind": "manual",
+        "references": [
+          "https://console.groq.com/docs/models"
+        ]
+      }
+    ]
+  },
   "billing": "usage",
   "display_name": "Groq",
   "metadata": {

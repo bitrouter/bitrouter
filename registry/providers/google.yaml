@@ -57,6 +57,14 @@
           "models",
           "metadata"
         ]
+      },
+      {
+        "id": "manual",
+        "kind": "manual",
+        "references": [
+          "https://ai.google.dev/gemini-api/docs/models",
+          "https://ai.google.dev/api/models"
+        ]
       }
     ]
   },

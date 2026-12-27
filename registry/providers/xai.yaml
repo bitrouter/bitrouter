@@ -39,6 +39,13 @@
           "models",
           "metadata"
         ]
+      },
+      {
+        "id": "manual",
+        "kind": "manual",
+        "references": [
+          "https://docs.x.ai/developers/models"
+        ]
       }
     ]
   },

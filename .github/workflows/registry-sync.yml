@@ -45,7 +45,7 @@ jobs:
         run: |
           if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ] && [ "$E2E" = true ]; then
             base="$GITHUB_REF_NAME"
-            branch=automation/registry-beta7-e2e
+            branch=automation/registry-v1-e2e
           elif [ "$GITHUB_REF" = refs/heads/main ]; then
             base=main
             branch=automation/registry-sync
@@ -62,7 +62,7 @@ jobs:
           if [ -n "$proposal_sha" ]; then
             git fetch origin "$proposal_sha"
             # Read data only; never run code/configuration from a proposal.
-            if [ "$(git show "$proposal_sha:registry/registry.yaml" | jq -r .spec_revision)" = 1.0.0-beta.7 ]; then
+            if git show "$proposal_sha:registry/registry.yaml" | jq -e '.version == 1 and (.spec_revision | startswith("1."))' >/dev/null; then
               git archive "$proposal_sha" registry | tar -x -C "$previous"
             fi
           fi

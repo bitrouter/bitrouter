@@ -40,6 +40,14 @@
           "models",
           "metadata"
         ]
+      },
+      {
+        "id": "manual",
+        "kind": "manual",
+        "references": [
+          "https://redpill.ai/models",
+          "https://docs.redpill.ai/api-reference/models/list-models"
+        ]
       }
     ]
   },
