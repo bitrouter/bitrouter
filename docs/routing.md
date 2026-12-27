@@ -7,6 +7,14 @@ Canonical model IDs use a slash form such as `lab/model`; an explicit
 `provider:lab/model` selector pins a provider. Subscription-backed providers are
 explicit-route-only and appear with provider-pinned selectors.
 
+Some models also have an alias: their [models.dev](https://models.dev) name, such
+as `anthropic/claude-sonnet-4-5` for `anthropic/claude-sonnet-4.5`. An alias
+selects the same providers, alone or after `provider:`. A name that you configure
+yourself wins over an alias. Listings show only the canonical ID, and usage is
+recorded as for that ID.
+In a key policy, `allowed_models` and `denied_models` treat both names as the
+same model.
+
 For a canonical model in file-configured provider cascades, BitRouter orders
 eligible providers by configured priority and may fall back on retryable failures.
 The catalog is not a guarantee of credentials, capacity or access. These cascades'

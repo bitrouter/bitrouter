@@ -103,6 +103,53 @@ fn an_established_claim_binds_another_provider_to_the_existing_name() -> Result<
     Ok(())
 }
 
+fn alias(id: &str) -> Value {
+    json!({"id":id,"source_url":"https://example.com/evidence","verified_at":"2026-10-22T00:00:00Z"})
+}
+
+#[test]
+fn a_reviewed_alias_is_published_and_never_becomes_a_second_name() -> Result<()> {
+    let root = fixture()?;
+    let mut old = entry("z-ai/glm-5.4", &[]);
+    old["aliases"] = json!([alias("zhipuai/glm-5.4")]);
+    let mut sources = sources(root.path(), &["glm-5.4"], json!([old]))?;
+    let catalog = identities::parse(
+        &response(&[("glm-5.4", "zhipuai/glm-5.4")])?,
+        &sources.files[&sources.manifest],
+    )?;
+    let found = identities::discover(&mut sources, &catalog, Utc::now())?;
+    assert_eq!(found.added[0]["canonical_id"], "z-ai/glm-5.4");
+    assert_eq!(found.added[0]["new_name"], false);
+    sources
+        .files
+        .insert(root.path().join("registry/models/org.yaml"), json!([]));
+    assert_eq!(
+        sources.document()?.value()["data"]["model_aliases"],
+        json!({"zhipuai/glm-5.4":"z-ai/glm-5.4"})
+    );
+    Ok(())
+}
+
+#[test]
+fn conflicting_or_unproven_aliases_are_rejected() -> Result<()> {
+    let mut unproven = alias("new/a");
+    unproven["source_url"] = json!("http://example.com");
+    for (first, second) in [
+        (json!([alias("org/b")]), json!([])),
+        (json!([alias("org/a")]), json!([])),
+        (json!([alias("new/a")]), json!([alias("new/a")])),
+        (json!([alias("no-namespace")]), json!([])),
+        (json!([unproven]), json!([])),
+        (json!("new/a"), json!([])),
+    ] {
+        let mut ledger = json!([entry("org/a", &[]), entry("org/b", &[])]);
+        ledger[0]["aliases"] = first.clone();
+        ledger[1]["aliases"] = second;
+        assert!(ledger_aliases(&ledger).is_err(), "{first}");
+    }
+    Ok(())
+}
+
 #[test]
 fn uncertain_claims_are_reported_without_any_change() -> Result<()> {
     // (ledger, unbound offers, claims, reason)

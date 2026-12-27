@@ -115,6 +115,12 @@ impl ConfigRoutingTable {
             .clone()
     }
 
+    /// Registry aliases in force, for comparing names outside route resolution.
+    pub(crate) fn model_aliases(&self) -> std::sync::Arc<crate::config::aliases::ModelAliases> {
+        let config = self.config.read().unwrap_or_else(|p| p.into_inner());
+        config.model_aliases.clone()
+    }
+
     /// Read the generation at the same synchronization boundary as routing.
     /// A matching value only fences work through this check; the caller must
     /// dispatch an already resolved chain after checking it.
@@ -379,7 +385,48 @@ fn refuse_rotating_accounts(
     Ok(())
 }
 
+/// Whether an admitted registry provider record lists `model` by either ID.
+fn offers(record: &registry_json::Value, model: &str) -> bool {
+    record["models"].as_array().is_some_and(|offers| {
+        offers
+            .iter()
+            .any(|offer| offer["provider_model_id"] == model || offer["canonical_id"] == model)
+    })
+}
+
+/// Name to look up at one registry provider. Its own IDs win over an alias.
+///
+/// A local inventory passes undeclared names upstream, so it gets no alias.
+fn offered_name<'a>(
+    config: &'a Config,
+    provider: &crate::config::ProviderConfig,
+    model: &'a str,
+) -> &'a str {
+    match (config.model_aliases.canonical(model), &provider.registry) {
+        (Some(name), Some(record)) if !offers(record, model) => name,
+        _ => model,
+    }
+}
+
+/// Name to look up without a provider. A name that a virtual model or an active
+/// provider declares wins over an alias.
+fn declared_name<'a>(config: &'a Config, model: &'a str) -> &'a str {
+    match config.model_aliases.canonical(model) {
+        Some(name)
+            if !config.models.contains_key(model)
+                && !config
+                    .providers
+                    .values()
+                    .any(|p| p.active && p.models.iter().any(|m| m.id == model)) =>
+        {
+            name
+        }
+        _ => model,
+    }
+}
+
 fn build_targets_for_prefs(
+    config: &Config,
     provider_id: &str,
     provider: &crate::config::ProviderConfig,
     model_id: &str,
@@ -387,6 +434,7 @@ fn build_targets_for_prefs(
     eligible: fn(&ApiProtocol) -> bool,
 ) -> Result<Vec<RoutingTarget>> {
     if provider.registry.is_some() {
+        let model_id = offered_name(config, provider, model_id);
         build_registry_targets(provider_id, provider, model_id, false, prefs, eligible)
     } else {
         refuse_rotating_accounts(provider_id, provider, prefs)?;
@@ -505,6 +553,7 @@ fn resolve_virtual_model(
         endpoints.push((
             endpoint.provider.clone(),
             build_targets_for_prefs(
+                config,
                 &endpoint.provider,
                 provider,
                 &endpoint.service_id,
@@ -611,13 +660,15 @@ pub(crate) fn resolve_clean_route_chain_allowed(
         && let Some(provider) = config.providers.get(provider_id)
         && provider.active
     {
-        return build_targets_for_prefs(provider_id, provider, model_id, prefs, eligible)
+        return build_targets_for_prefs(config, provider_id, provider, model_id, prefs, eligible)
             .and_then(|chain| require_compatible_chain(chain, prefs.operation));
     }
 
+    let name = declared_name(config, clean);
+
     // ---- Strategy 2: explicit virtual model ----
-    if let Some(virtual_model) = config.models.get(clean) {
-        return resolve_virtual_model(clean, virtual_model, config, prefs, eligible);
+    if let Some(virtual_model) = config.models.get(name) {
+        return resolve_virtual_model(name, virtual_model, config, prefs, eligible);
     }
 
     // ---- Strategy 3: auto-cascade across every provider declaring it ----
@@ -651,11 +702,11 @@ pub(crate) fn resolve_clean_route_chain_allowed(
         if provider_requires_pin(provider) && !prefs.only.contains(provider_id) {
             continue;
         }
-        if provider.models.iter().any(|m| m.id == clean) {
+        if provider.models.iter().any(|m| m.id == name) {
             chain.push((
                 provider_rank(provider, order),
                 provider_id.clone(),
-                build_targets_for_prefs(provider_id, provider, clean, prefs, eligible)?,
+                build_targets_for_prefs(config, provider_id, provider, name, prefs, eligible)?,
             ));
         }
     }
@@ -947,12 +998,15 @@ fn registry_route_result(
         };
         filter.is_none_or(|filter| filter == id)
             && provider.registry.as_ref().is_some_and(|raw| {
-                raw["models"].as_array().is_some_and(|offers| {
-                    offers.iter().any(|offer| {
-                        offer["provider_model_id"] == wanted
-                            || (!native_only && offer["canonical_id"] == wanted)
+                if native_only {
+                    raw["models"].as_array().is_some_and(|offers| {
+                        offers
+                            .iter()
+                            .any(|offer| offer["provider_model_id"] == wanted)
                     })
-                })
+                } else {
+                    offers(raw, offered_name(config, provider, wanted))
+                }
             })
     });
     if known {

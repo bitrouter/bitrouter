@@ -22,6 +22,13 @@
     "canonical_id": "example/chat-2",
     "source_url": "https://example.com/synthetic-catalog",
     "observed_at": "2026-10-22T00:00:00Z",
+    "aliases": [
+      {
+        "id": "example-lab/chat-2",
+        "source_url": "https://example.com/evidence/chat-2-name",
+        "verified_at": "2026-10-22T00:00:00Z"
+      }
+    ],
     "bindings": [
       {
         "provider": "example",

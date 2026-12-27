@@ -156,6 +156,49 @@ async fn denied_model_is_forbidden() {
 }
 
 #[tokio::test]
+async fn model_lists_treat_a_registry_alias_as_the_same_model() -> anyhow::Result<()> {
+    let store = Arc::new(PolicyStore::from_policies([
+        Policy {
+            id: "deny".into(),
+            denied_models: vec!["org/a".into(), "lab/b".into(), "vendor:org/c".into()],
+            ..Default::default()
+        },
+        Policy {
+            id: "allow".into(),
+            allowed_models: Some(vec!["org/a".into(), "lab/b".into(), "vendor:org/c".into()]),
+            ..Default::default()
+        },
+    ]));
+    let config = crate::config::Config {
+        model_aliases: Arc::new(crate::config::aliases::ModelAliases::from_document(
+            &registry_json::json!({"data":{"model_aliases":{
+                "lab/a":"org/a","lab/b":"org/b","lab/c":"org/c"
+            }}}),
+        )),
+        ..Default::default()
+    };
+    let hook = PolicyHook::new(store, None).with_routing(Arc::new(
+        crate::config::routing_table::ConfigRoutingTable::from_config(config),
+    ));
+    for (model, listed) in [
+        ("org/a", true),
+        ("lab/a", true),
+        ("org/b", true),
+        ("lab/b", true),
+        ("vendor:lab/c", true),
+        ("other:lab/c", false),
+        ("lab/c", false),
+        ("vendor:lab/a", false),
+    ] {
+        let denied = hook.check(&mut ctx(model, Some("deny"))).await?;
+        assert_eq!(matches!(denied, HookDecision::Deny(_)), listed, "{model}");
+        let allowed = hook.check(&mut ctx(model, Some("allow"))).await?;
+        assert_eq!(matches!(allowed, HookDecision::Allow), listed, "{model}");
+    }
+    Ok(())
+}
+
+#[tokio::test]
 async fn allowlist_restricts_models() {
     let store = Arc::new(PolicyStore::from_policies([Policy {
         id: "p1".into(),
@@ -207,9 +250,9 @@ async fn store_loads_from_yaml_dir() {
         Some(5000)
     );
     let policy = store.effective_for(&["team"]);
-    assert!(policy.check_model("gpt-5").is_ok());
-    assert!(policy.check_model("claude").is_ok());
-    assert!(policy.check_model("other").is_err());
+    assert!(policy.check_model("gpt-5", &Default::default()).is_ok());
+    assert!(policy.check_model("claude", &Default::default()).is_ok());
+    assert!(policy.check_model("other", &Default::default()).is_err());
     let _ = tokio::fs::remove_dir_all(&dir).await;
 }
 
