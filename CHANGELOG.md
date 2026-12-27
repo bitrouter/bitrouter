@@ -29,6 +29,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   OpenRouter. Existing names and bindings are unchanged. New models get the
   catalog's name, and a model that OpenRouter delists keeps its name at other
   providers.
+- Registry v1 now publishes one document per major. Compatible prerelease and
+  stable revisions share the v1 URL. Migrate any explicit beta URL before its
+  revision directory is retired. Provider sources now include manual reference
+  pages for people and agents, separate from scheduled imports.
+
 - Retire the built-in `bitrouter` upstream and its catalog feed. Switch pinned
   routes to a supported provider. Saved accounts and `BITROUTER_API_KEY` no
   longer enable this upstream. Native client authentication is unchanged.
@@ -41,6 +46,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   published replacement. The gateway and registry data are unchanged.
 
 ### Fixed
+
+- Registry sync shares one fresh models.dev directory across providers and
+  retries interrupted downloads without retaining partial pages.
 
 - Keep serving tenants after a provider stream event that cannot be encoded for
   the caller, such as a completed Responses reasoning item that was never

@@ -6,6 +6,17 @@
     "env": "TIYUVTA_API_KEY",
     "kind": "bearer"
   },
+  "auto_sync": {
+    "feeds": [
+      {
+        "id": "manual",
+        "kind": "manual",
+        "references": [
+          "https://tiyuvta.ai/"
+        ]
+      }
+    ]
+  },
   "billing": "usage",
   "community": true,
   "display_name": "tiyuvta",

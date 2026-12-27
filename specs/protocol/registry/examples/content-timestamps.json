@@ -1,5 +1,5 @@
 {
-  "spec_revision": "1.0.0-beta.7",
+  "spec_revision": "1.0.0-beta.8",
   "description": "Synthetic partial assertions, not a public document or implemented behavior. Each changed candidate in runs is accepted before the next run; pending_proposal_case is independent.",
   "authority": {
     "provider": "example",

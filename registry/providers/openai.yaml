@@ -29,6 +29,13 @@
           "models",
           "metadata"
         ]
+      },
+      {
+        "id": "manual",
+        "kind": "manual",
+        "references": [
+          "https://developers.openai.com/api/docs/models/all"
+        ]
       }
     ]
   },

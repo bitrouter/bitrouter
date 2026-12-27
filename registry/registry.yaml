@@ -1,5 +1,5 @@
 {
-  "as_of": "2026-12-25T09:38:56.605965145Z",
+  "as_of": "2026-12-26T23:50:03.754Z",
   "identity_source": {
     "kind": "models_dev",
     "providers": {
@@ -53,6 +53,6 @@
       "url": "https://models.dev/experimental/v2.0/api.json"
     }
   },
-  "spec_revision": "1.0.0-beta.7",
+  "spec_revision": "1.0.0-beta.8",
   "version": 1
 }

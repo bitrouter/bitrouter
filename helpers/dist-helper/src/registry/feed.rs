@@ -19,6 +19,9 @@ pub struct Transport(Client);
 /// # Errors
 /// Unknown semantics and malformed request/pagination settings are rejected.
 pub fn validate(feed: &Value) -> Result<(), RegistryError> {
+    if feed["kind"] == "manual" {
+        return crate::registry::reconcile::validate_state(feed);
+    }
     crate::registry::mapping::validate(feed)?;
     crate::registry::reconcile::validate_state(feed)?;
     Request::parse(feed)?;
@@ -139,18 +142,26 @@ impl Transport {
         headers: &HeaderMap,
         remaining: &mut usize,
     ) -> Result<Vec<u8>, RegistryError> {
-        for attempt in 0..3 {
-            let response = self
-                .0
-                .get(url.clone())
-                .headers(headers.clone())
-                .send()
-                .await;
+        // The full public directories are multi-megabyte snapshots.
+        let large = matches!(
+            url.as_str(),
+            crate::registry::models_dev::URL
+                | crate::registry::openrouter::URL
+                | crate::registry::identities::URL
+        );
+        'retry: for attempt in 0..3 {
+            if attempt > 0 {
+                tokio::time::sleep(Duration::from_millis(250 << (attempt - 1))).await;
+            }
+            let mut request = self.0.get(url.clone()).headers(headers.clone());
+            if large {
+                request = request.timeout(Duration::from_secs(60));
+            }
+            let response = request.send().await;
             let mut response = match response {
                 Ok(response) => response,
                 Err(err) => {
                     if attempt < 2 && (err.is_timeout() || err.is_connect()) {
-                        tokio::time::sleep(Duration::from_millis(250 * (1 << attempt))).await;
                         continue;
                     }
                     return Err(error(
@@ -161,7 +172,6 @@ impl Transport {
             };
             let status = response.status();
             if attempt < 2 && (status.as_u16() == 429 || status.is_server_error()) {
-                tokio::time::sleep(Duration::from_millis(250 * (1 << attempt))).await;
                 continue;
             }
             if status.as_u16() != 200 {
@@ -185,20 +195,24 @@ impl Transport {
                 ));
             }
             let mut bytes = Vec::new();
-            while let Some(chunk) = response
-                .chunk()
-                .await
-                .map_err(|_| error("registry.network", "Feed response body failed"))?
-            {
-                if chunk.len() > *remaining {
+            loop {
+                let chunk = match response.chunk().await {
+                    Ok(Some(chunk)) => chunk,
+                    Ok(None) => break,
+                    // Discard partial bytes and retry the entire page with the
+                    // original request. Never append to a truncated response.
+                    Err(_) if attempt < 2 => continue 'retry,
+                    Err(_) => return Err(error("registry.network", "Feed response body failed")),
+                };
+                if chunk.len() > *remaining - bytes.len() {
                     return Err(error(
                         "registry.resource_limit",
                         "Aggregate feed responses exceed 32 MiB",
                     ));
                 }
-                *remaining -= chunk.len();
                 bytes.extend_from_slice(&chunk);
             }
+            *remaining -= bytes.len();
             return Ok(bytes);
         }
         Err(error("registry.network", "Feed retries exhausted"))

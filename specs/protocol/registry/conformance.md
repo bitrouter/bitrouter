@@ -1,6 +1,6 @@
 # Registry v1 conformance
 
-Status: **normative beta, `1.0.0-beta.7`; wire version `1`.**
+Status: **normative beta, `1.0.0-beta.8`; wire version `1`.**
 
 These observable requirements accompany the [Registry v1 protocol](README.md).
 Each case applies to the producer, reader, synchronizer, or publication role
@@ -22,7 +22,7 @@ of unintended catalog/routing/credential effects.
 | ID | Scenario | Required observable result |
 | --- | --- | --- |
 | C01 | Missing/wrong/nonintegral version; unsupported major | Reject new artifact; retain previous document |
-| C02 | Unsupported beta; newer stable v1 optional data | Reject unknown beta; accept compatible stable data |
+| C02 | Beta reader with older or newer v1 prerelease, stable peer, build metadata, bad SemVer or different major | Preserve compatible v1 revisions verbatim. Reject malformed or cross-major revisions and incompatible required features. Stable readers admit only stable same-major data. |
 | C03 | Unknown field at every nested level through sync/build/cache | Retained unchanged; known routes continue working |
 | C04 | Unknown type/modality/capability/protocol/operation mixed with known entries | Load catalog; no invented support; known interfaces remain usable |
 | C05 | Unknown provider auth/status, unknown price kind, scoped `requires` | Disable only prescribed scope; no auth/price fallback |
@@ -64,13 +64,17 @@ of unintended catalog/routing/credential effects.
 | C41 | One or multiple canonical IDs or bindings without ledger evidence while other provider updates succeed | Report all offending paths/IDs; the check fails; no source/artifact publication or sync PR update; existing inventory/published document preserved |
 | C42 | models.dev v2 timeout, malformed response, or a mapped provider that is absent, empty or has mismatched keys | Discovery fails without partial changes and the final run fails; existing names, bindings and recommendations stay; independent feed changes may still be proposed |
 | C43 | Historical ID no longer listed, with and without public references | Referenced ID blocks publication; unreferenced ledger history is reported and retained; reviewed native-only resolution does not withdraw provider offer |
-| C44 | Agentic edit, manual edit, rebase, or later publication after a passing check | Changed candidate requires a new check; recorded digest and output-file SHA-256 identify the exact validated output; publication needs no upstream response |
+| C44 | Manual edit by a person or agent, rebase, or later publication after a passing check | Changed candidate requires a new check; recorded digest and output-file SHA-256 identify the exact validated output; publication needs no upstream response |
 | C45 | Catalog claims: new name, one existing name, several existing names, a respelled existing name, several offers per provider, `-free`/resized native IDs, disputed names | Create or bind only the two unambiguous cases; report every other offer as pending with its reason and candidates; a repeated run adds nothing |
 | C46 | Concurrent syncs; changed accepted source or proposal head; interruption and retry; failed canonical identity check | Serialize fetch-through-write; changed heads discard candidate and require fresh fetch/recompute; retry has no checkpoint to resume; conditional atomic content write only after validation/audit |
 | C47 | 3 decisions at USD 0.20/1000; token subsets; multiple meters/attempts; unknown usage | Exact USD 0.0006 decision charge; disjoint token counters and all applicable charges summed without per-item rounding; unknown total unavailable |
 | C48 | Known/unknown access policies, missing HTTP base, reasoning levels/default, endpoint profile and cached/reasoning subsets | Resolve explicit contracts without legacy implementation knowledge; unknown execution prerequisites disable affected scope; no guessed credential, counter, or multiplier |
 | C49 | Withdrawn offer returns with ID-only listing; explicit mapped status; manual status override | Feed-owned status resolves from mapping then status default on every presence; reactivates deterministically; manual status and other missing metadata preserved |
-| C50 | Any configured feed is failed, unsupported, or missing a secret | Final run fails for each; successful independent updates may be proposed only after the canonical identity check; an unknown optional flag cannot downgrade requiredness |
+| C50 | Any configured automatic feed is failed, unsupported, or missing a secret | Final run fails for each; successful independent updates may be proposed only after the canonical identity check; an unknown optional flag cannot downgrade requiredness |
+| M01 | Missing or empty provider feeds, legacy agentic entry, manual entry without distinct nonempty HTTPS references, embedded credentials or request/write settings | Reject before network access. |
+| M02 | Manual-only and mixed providers, manual membership or field owner | Keep pages in source only. No observation, secret access, automatic outcome or implicit withdrawal. Reject manual owner IDs. |
+| M03 | Multiple models.dev selections and interrupted page transfers | Share one fresh anonymous fetch per run. Retry a truncated page from scratch. Validate each source before reuse. Invalid selections cannot contaminate peers. |
+| M04 | Reference changes with an otherwise unchanged automatic assertion | Preserve its evidence time. Ignore an incompatible earlier proposal during source migration. |
 
 ## BitRouter first-party consumption cases
 
@@ -81,14 +85,14 @@ requirements, not evidence that the current CLI implements the profile.
 
 | ID | Scenario | Required observable result |
 | --- | --- | --- |
-| C51 | Stable build, beta-only build, data update on pinned revision, explicit snapshot/custom URL | Exact stable v1 URL or declared revision-specific beta URL; beta stream accepts only the pinned revision while data rolls; new beta/stable publication preserves old paths; explicit URL always wins and a commit URL freezes content |
+| C51 | Default beta and stable builds, revision change, custom or immutable URL | One v1 URL and file. Remove revision copies even when major bytes match. Keep explicit URLs and isolate caches by source. |
 | C52 | Fresh/stale/invalid cache; eligible/incompatible bundle; no local data | Validate and use selected-source cache before bundle; stale cache still serves within execution/expiry gates; network never delays readiness; no usable local data means empty registry and working local/control surfaces |
 | C53 | First launch, 24-hour boundary, long-running idle host, failed check, identical successful body | Background first check when due; periodic refresh without restart/request; failure retries after 1 hour without changing `checked_at`; success, including unchanged bytes, schedules 24 hours from the successful check |
 | C54 | `enabled: false`, `auto_refresh: false`, re-enable, pending response after configuration change | Disabled registry loads/fetches nothing and contributes no routes; disabled automatic refresh uses eligible local data only; re-enable reapplies selection/schedule; late responses cannot restore obsolete configuration |
 | C55 | URL/ref/query change, legacy or unbound cache, custom-source failure | Cache is bound to exact source and major; never borrow another source's cache, bundle, validators, or routing data; local routes continue working |
 | C56 | Interrupted cache write, unknown metadata, future/missing `checked_at`, lower `as_of`, expired evidence | Atomic complete cache retains unknowns; failed persistence keeps old disk data and reports memory-only success; invalid check time makes refresh due; same-source rollback rejected; expiry enforced without timestamp renewal |
 | C57 | Redirect, non-200, timeout, malformed/unsupported/oversized response; explicit loopback HTTP mirror and HTTP non-loopback URL | Bounded normal failure and same-source fallback; only literal loopback custom HTTP is allowed, without proxies; no alternate URL, credential inheritance, partial view, or host termination; valid updates affect subsequent routing and preserve local overrides |
-| C58 | First stable publication; software upgrade with implicit versus explicit source; future beta/major at stable URL | Beta pin does not move; stable-supporting software changes only implicit default and uses stable-source cache/bundle; explicit URL remains; unsupported revisions fail recoverably; compatible stable 1.x updates normally and v1 stream is not replaced by prerelease/v2 |
+| C58 | First stable publication and later attempted prerelease | Keep the same URL, revalidate caches, refuse promotion back to beta or to another major. |
 
 ## Shared input resource and preservation case
 
@@ -109,10 +113,10 @@ This case applies to all readers under the public-document profile in section 2.
 | C64 | Missing terminal cursor with/without explicit end policy, wrong cursor types, unknown policy or conflicting pagination options | Strict by default; only the explicit cursor-only policy accepts omission; unknown policies fail before requests; has-more evidence cannot be weakened |
 | C65 | A ledger-bound offer without `canonical_id` that a feed lists again, or that no feed lists; an OpenRouter offer missing from one complete list | Restore only the listed offer's exact ledger binding; withdraw the missing OpenRouter offer while retaining its row, name and ledger entry |
 
-## Content-driven publication and beta 7 migration
+## Content-driven publication and migration
 
 These requirements accompany [section 9.3](README.md#93-content-comparison-and-timestamps)
-and [migration](README.md#34-beta-6-to-beta-7-migration). They define expected
+and [migration](README.md#34-migration-to-the-major-stream). They define expected
 behavior, not completed implementation or acceptance evidence.
 
 | ID | Scenario | Required observable result |
@@ -124,7 +128,7 @@ behavior, not completed implementation or acceptance evidence.
 | C70 | Curation expiry with identical feeds; repeated grace checks before/after merge; source-only or encoding-only edit; identical client download | Fresh sync evaluation applies deadlines without sliding; deterministic stored-as_of build; no evidence renewal from passage of time or source-only edits; client advances only local cache check time |
 | C71 | Failed candidate/audit, failed independent feed, dry-run, interrupted write, clock rollback | No invalid source/artifact mutation; independent changes may proceed only under existing gates; no stale proposal used as successful feed evidence; dry-run writes nothing; backward time fails normally |
 | C72 | Beta 6 source has checkpoint, counters/delay controls or last-seen fields under their original paths; unknown same-named extension elsewhere | Reject obsolete exact source paths before fetch with migration guidance; preserve unrelated unknowns; explicit migration retains ownership/content/evidence and discards operational history |
-| C73 | Beta 6 reader/new beta 7 data; beta 7-only reader/old beta 6 data; migration and stream publication | Unsupported revisions fail normally; no silent reader opt-in or path replacement; revision change advances document as_of without mass evidence restamp; schema shape alone grants no revision support |
+| C73 | Migrate a revision-specific reader and publisher | Revalidate using the single v1 decoder. Advance document `as_of` for a revision change without restamping unchanged model evidence. |
 | C74 | Snapshot excludes a still-active model through editorial filter versus documented unavailable lifecycle; manual status conflict | Editorial filtering cannot prove withdrawal; lifecycle filtering requires authoritative evidence; manual status is never overwritten, conflicts fail normally |
 | C75 | Accepted offer is active, pending proposal withdraws it, fresh complete feed again yields accepted active content | Retain accepted bytes/timestamps and retire the obsolete proposal or block its stale head; do not leave it mergeable; preserve unrelated human edits and conditional-write/audit gates |
 | C76 | Pending assertion B was observed under configuration F0; accepted feed changes to F1 while accepted assertion A stays unchanged; fresh F1 produces B | Reverify under F1 and use current evidence for B; timestamp-excluding equality to old B cannot restore its ineligible evidence or whole proposal bytes |

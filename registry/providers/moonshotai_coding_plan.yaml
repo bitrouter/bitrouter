@@ -29,6 +29,13 @@
           "models",
           "metadata"
         ]
+      },
+      {
+        "id": "manual",
+        "kind": "manual",
+        "references": [
+          "https://www.kimi.com/code/docs/en/kimi-code/models.html"
+        ]
       }
     ]
   },

@@ -40,6 +40,13 @@
           "models",
           "metadata"
         ]
+      },
+      {
+        "id": "manual",
+        "kind": "manual",
+        "references": [
+          "https://api-docs.deepseek.com/quick_start/pricing"
+        ]
       }
     ]
   },
