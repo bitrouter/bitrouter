@@ -7,11 +7,11 @@ use num_rational::BigRational;
 use num_traits::Zero;
 use serde_json::{Value, json};
 
-use crate::document::{
+use bitrouter_registry::document::{
     Document, MAX_DOCUMENT_BYTES, MAX_DOCUMENT_NODES, ReaderPolicy, RegistryError, SPEC_REVISION,
     native_id,
 };
-use crate::pricing::decimal;
+use bitrouter_registry::pricing::decimal;
 
 /// One normalized row plus the fields actually observed (not absent defaults).
 #[derive(Debug, Clone)]
@@ -83,7 +83,9 @@ fn interface_authority(
 /// # Errors
 /// Invalid pointer syntax is a configuration error, not a missing observation.
 pub fn tokens(pointer: &str) -> Result<Vec<String>, RegistryError> {
-    if pointer.bytes().filter(|b| *b == b'/').count() > crate::document::MAX_DOCUMENT_DEPTH {
+    if pointer.bytes().filter(|b| *b == b'/').count()
+        > bitrouter_registry::document::MAX_DOCUMENT_DEPTH
+    {
         return Err(invalid("JSON Pointer exceeds the supported nesting depth"));
     }
     if pointer.is_empty() {
@@ -399,11 +401,11 @@ fn writes(feed: &Value) -> Result<BTreeSet<&str>, RegistryError> {
 /// # Errors
 /// Returns malformed/unsupported configuration with no feed side effects.
 pub fn validate(feed: &Value) -> Result<(), RegistryError> {
-    if feed["kind"] == crate::models_dev::KIND {
-        return crate::models_dev::validate(feed);
+    if feed["kind"] == crate::registry::models_dev::KIND {
+        return crate::registry::models_dev::validate(feed);
     }
-    if feed["kind"] == crate::openrouter::KIND {
-        return crate::openrouter::validate(feed);
+    if feed["kind"] == crate::registry::openrouter::KIND {
+        return crate::registry::openrouter::validate(feed);
     }
     if feed["kind"] != "v1_models" || !ReaderPolicy::default().supports(feed) {
         return Err(unsupported("Unknown feed kind or required feature"));
@@ -943,7 +945,7 @@ mod tests {
             .map(|i| json!({"id":format!("A{i}")}))
             .collect::<Vec<_>>();
         assert!(normalize(&feed, &[json!({"data":rows})]).is_err());
-        let one = crate::document::parse_json(b"1.0")?;
+        let one = bitrouter_registry::document::parse_json(b"1.0")?;
         assert!(typed_equal(&one, &json!(1)));
         assert!(!typed_equal(&one, &json!("1")));
         Ok(())

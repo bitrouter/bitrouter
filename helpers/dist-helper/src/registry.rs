@@ -9,15 +9,21 @@ use anyhow::{Context, Result, bail};
 use bitrouter_registry::document::{
     Document, ReaderPolicy, SCHEMA, SPEC_REVISION, canonical_id, integer, timestamp,
 };
-use bitrouter_registry::{feed, models_dev, source};
 use chrono::Utc;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
 mod agents;
 mod content;
+mod curation;
 mod discovery;
+mod feed;
 mod identity_repairs;
+mod mapping;
+mod models_dev;
+mod openrouter;
+mod reconcile;
+mod source;
 
 fn ordered_source(value: &Value) -> Value {
     let mut value = value.clone();
@@ -248,7 +254,7 @@ impl Sources {
 }
 
 fn reject_batch_id(id: Option<&str>) -> Result<()> {
-    if let Some(id) = id.filter(|id| bitrouter_registry::openrouter::is_batch_variant(id)) {
+    if let Some(id) = id.filter(|id| openrouter::is_batch_variant(id)) {
         bail!(
             "batch catalog ID {id} is outside the supported registry scope; remove it before publication"
         );
@@ -509,7 +515,7 @@ pub fn build(root: &Path, check: bool) -> Result<()> {
 }
 
 fn validate_feeds(provider: &Value) -> Result<()> {
-    bitrouter_registry::reconcile::validate_provider(provider)?;
+    reconcile::validate_provider(provider)?;
     let feeds = provider
         .pointer("/auto_sync/feeds")
         .and_then(Value::as_array)
@@ -525,10 +531,7 @@ fn validate_feeds(provider: &Value) -> Result<()> {
             feed["kind"].as_str(),
             Some("v1_models" | "openrouter_models" | "models_dev")
         ) {
-            for result in [
-                bitrouter_registry::mapping::validate(feed),
-                feed::validate(feed),
-            ] {
+            for result in [mapping::validate(feed), feed::validate(feed)] {
                 if let Err(error) = result
                     && !matches!(
                         error.code,
@@ -652,7 +655,7 @@ fn binding_report(
             }
         }
     }
-    Ok(json!(bitrouter_registry::curation::IdentityAudit {
+    Ok(json!(curation::IdentityAudit {
         outcome: if mismatches.is_empty() {
             "passed"
         } else {
@@ -670,7 +673,7 @@ fn binding_report(
     }))
 }
 fn identity_ids(snapshot: &Value) -> Result<BTreeSet<String>> {
-    Ok(bitrouter_registry::openrouter::identities(snapshot)?)
+    Ok(openrouter::identities(snapshot)?)
 }
 fn identity_request(manifest: &Value) -> Result<&Value> {
     let source = &manifest["identity_source"];
@@ -717,7 +720,7 @@ async fn observe_feed(
     transport: &feed::Transport,
     feed: &Value,
     directory: &mut Option<Result<Value, bitrouter_registry::document::RegistryError>>,
-) -> Result<bitrouter_registry::mapping::Observation> {
+) -> Result<mapping::Observation> {
     if feed["kind"] != models_dev::KIND {
         return Ok(transport
             .observe(feed, |env| std::env::var(env).ok())
@@ -797,12 +800,12 @@ pub async fn sync(
                 let staged=async {
                     let mut observation=observe_feed(&transport,&feed,&mut directory).await?;
                     let stamp=Utc::now();
-                    let pending=if feed["kind"]==bitrouter_registry::openrouter::KIND {vec![]} else {hold_unverified_bindings(&provider,&candidate.files[&candidate.identities],&ids,&mut observation)?};
+                    let pending=if feed["kind"]==openrouter::KIND {vec![]} else {hold_unverified_bindings(&provider,&candidate.files[&candidate.identities],&ids,&mut observation)?};
                     let mut expanded=provider.clone();
                     inherit_interfaces(&mut expanded)?;
-                    let (mut next,changes)=bitrouter_registry::reconcile::apply(&expanded,id,&observation,&stamp)?;
+                    let (mut next,changes)=reconcile::apply(&expanded,id,&observation,&stamp)?;
                     let mut ledger=candidate.files[&candidate.identities].clone();
-                    if feed["kind"]==bitrouter_registry::openrouter::KIND {record_openrouter_bindings(&mut ledger,&provider,&observation,&stamp,&ids)?;}
+                    if feed["kind"]==openrouter::KIND {record_openrouter_bindings(&mut ledger,&provider,&observation,&stamp,&ids)?;}
                     materialize_bindings(&mut next,&ledger,&ids)?;
                     // Validate private provider data before making it visible to the next feed.
                     Document::from_value(json!({"version":1,"spec_revision":SPEC_REVISION,"as_of":label,"data":{"models":[],"providers":[public_provider(&next)?]}}),&ReaderPolicy::default())?;
@@ -926,7 +929,7 @@ fn inherit_interfaces(provider: &mut Value) -> Result<()> {
 fn record_openrouter_bindings(
     ledger: &mut Value,
     provider: &Value,
-    observation: &bitrouter_registry::mapping::Observation,
+    observation: &mapping::Observation,
     stamp: &chrono::DateTime<Utc>,
     ids: &BTreeSet<String>,
 ) -> Result<()> {
@@ -946,7 +949,9 @@ fn record_openrouter_bindings(
         let index = match entries.iter().position(|e| e["canonical_id"] == native) {
             Some(index) => index,
             None => {
-                entries.push(json!({"canonical_id":native,"source_url":bitrouter_registry::openrouter::URL,"observed_at":stamp}));
+                entries.push(
+                    json!({"canonical_id":native,"source_url":openrouter::URL,"observed_at":stamp}),
+                );
                 entries.len() - 1
             }
         };
@@ -961,7 +966,7 @@ fn record_openrouter_bindings(
             .iter()
             .any(|b| b["provider"] == "openrouter" && b["provider_model_id"] == native)
         {
-            bindings.push(json!({"provider":"openrouter","provider_model_id":native,"source_url":bitrouter_registry::openrouter::URL,"verified_at":stamp}));
+            bindings.push(json!({"provider":"openrouter","provider_model_id":native,"source_url":openrouter::URL,"verified_at":stamp}));
         }
     }
     entries.sort_by(|a, b| a["canonical_id"].as_str().cmp(&b["canonical_id"].as_str()));
@@ -1015,7 +1020,7 @@ fn hold_unverified_bindings(
     provider: &Value,
     ledger: &Value,
     ids: &BTreeSet<String>,
-    observation: &mut bitrouter_registry::mapping::Observation,
+    observation: &mut mapping::Observation,
 ) -> Result<Vec<Value>> {
     let mut pending = Vec::new();
     for model in &mut observation.models {
@@ -1086,7 +1091,7 @@ pub async fn audit(root: &Path, report_path: Option<&Path>, previous: &[PathBuf]
         )?;
         let checked = binding_report(&document, &sources.files[&sources.identities], Some(&ids))?;
         report["audit"] = checked;
-        report["audit"]["source_url"] = json!(bitrouter_registry::openrouter::URL);
+        report["audit"]["source_url"] = json!(openrouter::URL);
         report["audit"]["fetched_at"] = json!(Utc::now());
         report["audit"]["response_sha256"] = json!(hex::encode(Sha256::digest(&response.bytes)));
         report["audit"]["candidate_digest"] = json!(sources.digest()?);

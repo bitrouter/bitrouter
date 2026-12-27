@@ -1,6 +1,6 @@
 //! Curated selection only; never writes provider inventory or bindings.
 use super::*;
-use bitrouter_registry::curation::DiscoveryPolicy;
+use crate::registry::curation::DiscoveryPolicy;
 use regex::Regex;
 
 struct Rule {

@@ -7,11 +7,11 @@ use chrono::{DateTime, Utc};
 use serde::Serialize;
 use serde_json::{Value, json};
 
-use crate::document::{RegistryError, interface_key};
-use crate::mapping::{Observation, ObservedModel, domain, read, tokens, write};
+use super::mapping::{Observation, ObservedModel, domain, read, tokens, write};
+use bitrouter_registry::document::{RegistryError, interface_key};
 
 fn signed_number(value: &str) -> Result<num_rational::BigRational, RegistryError> {
-    let unsigned = crate::pricing::decimal(value.strip_prefix('-').unwrap_or(value))?;
+    let unsigned = bitrouter_registry::pricing::decimal(value.strip_prefix('-').unwrap_or(value))?;
     Ok(if value.starts_with('-') {
         -unsigned
     } else {
@@ -94,7 +94,7 @@ pub fn apply(
         .position(|f| f["id"] == feed_id)
         .ok_or_else(|| invalid("Unknown feed ID"))?;
     let feed = &feeds[index];
-    crate::mapping::validate(feed)?;
+    crate::registry::mapping::validate(feed)?;
     let membership = feed["writes"]
         .as_array()
         .is_some_and(|w| w.iter().any(|v| v == "models"));
@@ -644,7 +644,8 @@ fn merge_interfaces(
         let mut removed = BTreeSet::new();
         for interface in &existing {
             if !keys.contains(&interface_key(interface)) {
-                if crate::mapping::known_value("/interfaces/0", interface, true).is_err() {
+                if crate::registry::mapping::known_value("/interfaces/0", interface, true).is_err()
+                {
                     return Err(invalid("Removing this interface would erase unknown data"));
                 }
                 let owners = interface_owners(model, interface)?;
@@ -933,7 +934,7 @@ fn update_at(
         } else {
             path.into()
         };
-        if crate::mapping::known_value(&pointer, previous, true).is_err() {
+        if crate::registry::mapping::known_value(&pointer, previous, true).is_err() {
             return Err(invalid(
                 "Replacing this container would erase unknown data; review the source change",
             ));
@@ -990,7 +991,7 @@ fn invalid(message: &str) -> RegistryError {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::mapping::normalize;
+    use crate::registry::mapping::normalize;
     fn fixture() -> Value {
         json!({"name":"test","status":"active","models":[],"auto_sync":{"feeds":[{"id":"list","kind":"v1_models","writes":["models","metadata"],"request":{"url":"https://example.com/models","auth":{"kind":"none"}},"pagination":{"kind":"none"},"inventory":{"mode":"snapshot","scope":"public","complete":true,"allow_empty":true},"response":{"items_path":"/data","mapping":{"/id":"/provider_model_id","/name":"/name"},"defaults":{"status":"active","interfaces":[]}}}]}})
     }
@@ -1001,8 +1002,8 @@ mod tests {
         let catalog = provider["auto_sync"]["feeds"][0].clone();
         provider["auto_sync"]["feeds"] = json!([catalog, manual]);
         validate_provider(&provider)?;
-        crate::feed::validate(&manual)?;
-        assert!(crate::mapping::validate(&manual).is_err());
+        crate::registry::feed::validate(&manual)?;
+        assert!(crate::registry::mapping::validate(&manual).is_err());
         provider["models"] = json!([{"sync":{"field_owners":{"/future":"guide"}}}]);
         assert!(validate_provider(&provider).is_err());
         provider["models"] = json!([{"sync":{"owner":"guide"}}]);
@@ -1049,7 +1050,7 @@ mod tests {
         assert_ne!(before, assertion(&model, "list")?);
         assert!(equivalent(
             &json!(-1),
-            &crate::document::parse_json(b"-1.00")?
+            &bitrouter_registry::document::parse_json(b"-1.00")?
         )?);
         assert!(!equivalent(&json!(1), &json!({"number":"1"}))?);
         Ok(())

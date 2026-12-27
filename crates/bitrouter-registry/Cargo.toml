@@ -1,6 +1,6 @@
 [package]
 name = "bitrouter-registry"
-description = "Registry v1 validation, synchronization, and exact pricing contracts"
+description = "Registry v1 validation and exact pricing contracts"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -21,13 +21,3 @@ num-bigint = "0.4"
 num-rational = "0.4"
 num-traits = "0.2"
 bitrouter-ai.workspace = true
-granit-parser = "0.0.7"
-reqwest.workspace = true
-tokio = { workspace = true, features = ["time"] }
-
-[dev-dependencies]
-tempfile.workspace = true
-tokio = { workspace = true, features = ["macros", "rt-multi-thread", "net", "io-util"] }
-tokio-rustls = { version = "0.26", features = ["ring"] }
-rcgen = "0.14"
-time = "0.3"

@@ -1,16 +1,10 @@
-//! Registry v1 admission and synchronization contracts.
+//! Registry v1 reader: admission, model selectors and exact pricing.
 //!
 //! The complete public document is retained independently of execution support.
-//! No registry contents execute code or resolve ambient credentials here.
+//! No registry contents execute code or resolve ambient credentials here, and
+//! the reader performs no I/O. Catalog synchronization belongs to `dist-helper`.
 
-pub mod curation;
 pub mod document;
-pub mod feed;
 pub mod json;
-pub mod mapping;
-pub mod models_dev;
-pub mod openrouter;
 pub mod pricing;
-pub mod reconcile;
 pub mod selector;
-pub mod source;
