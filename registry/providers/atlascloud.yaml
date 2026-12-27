@@ -50,6 +50,14 @@
           "models",
           "metadata"
         ]
+      },
+      {
+        "id": "manual",
+        "kind": "manual",
+        "references": [
+          "https://www.atlascloud.ai/pricing/models",
+          "https://www.atlascloud.ai/docs/en/models/llm"
+        ]
       }
     ]
   },

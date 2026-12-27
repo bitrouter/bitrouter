@@ -8,7 +8,9 @@ use std::sync::Arc;
 use granit_parser::{Event, Parser, ScalarStyle, ScanError, Span};
 use serde_json::Value;
 
-use crate::document::{MAX_DOCUMENT_BYTES, MAX_DOCUMENT_DEPTH, MAX_DOCUMENT_NODES, RegistryError};
+use bitrouter_registry::document::{
+    MAX_DOCUMENT_BYTES, MAX_DOCUMENT_DEPTH, MAX_DOCUMENT_NODES, RegistryError,
+};
 
 struct Node {
     value: NodeValue,
@@ -151,7 +153,7 @@ fn scalar(text: &str) -> Result<Value, RegistryError> {
                         .is_some_and(|byte| byte.is_ascii_digit() || *byte == b'-')
                 })
             {
-                crate::document::parse_json(text.as_bytes())
+                bitrouter_registry::document::parse_json(text.as_bytes())
             } else {
                 Ok(Value::String(text.into()))
             }
@@ -261,7 +263,7 @@ pub fn parse(input: &str) -> Result<Value, RegistryError> {
         },
         0,
     )?;
-    crate::document::validate_resources(&value)?;
+    bitrouter_registry::document::validate_resources(&value)?;
     Ok(value)
 }
 
@@ -271,7 +273,7 @@ pub fn parse(input: &str) -> Result<Value, RegistryError> {
 /// # Errors
 /// Returns a normal error if rendering would exceed the source byte budget.
 pub fn render(value: &Value) -> Result<String, RegistryError> {
-    crate::document::validate_resources(value)?;
+    bitrouter_registry::document::validate_resources(value)?;
     struct Output(Vec<u8>);
     impl Write for Output {
         fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {

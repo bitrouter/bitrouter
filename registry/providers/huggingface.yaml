@@ -4,6 +4,17 @@
     "env": "HF_TOKEN",
     "kind": "bearer"
   },
+  "auto_sync": {
+    "feeds": [
+      {
+        "id": "manual",
+        "kind": "manual",
+        "references": [
+          "https://huggingface.co/inference/models"
+        ]
+      }
+    ]
+  },
   "billing": "usage",
   "display_name": "Hugging Face Inference Providers",
   "metadata": {

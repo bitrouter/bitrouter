@@ -83,6 +83,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Registry v1 now publishes one document per major. Compatible prerelease and
+  stable revisions share the v1 URL. Migrate any explicit beta URL before its
+  revision directory is retired. Provider sources now include manual reference
+  pages for people and agents, separate from scheduled imports.
+
 - Retire the built-in `bitrouter` upstream and its catalog feed. Switch pinned
   routes to a supported provider. Saved accounts and `BITROUTER_API_KEY` no
   longer enable this upstream. Native client authentication is unchanged.
@@ -101,14 +106,37 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `m20261224_000020_gateway_postgres_sandbox`, after the managed Files
   formats; the previous formats upgrade in place, and an older binary cannot
   open an upgraded store.
+- **Breaking (Rust API):** `bitrouter-registry` now only reads registry documents:
+  validation, model selectors and exact pricing. Remove uses of its `curation`,
+  `feed`, `mapping`, `models_dev`, `openrouter`, `reconcile` and `source`
+  modules. They moved to the repository's private `dist-helper` tool and have no
+  published replacement. The gateway and registry data are unchanged.
 
 ### Fixed
 
+- `providers login` now enables the provider without a configuration entry, and
+  requests use the saved API key. Previously the key was stored but only
+  `anthropic` read it, so other providers were missing or failed with HTTP 500.
+  A saved key takes precedence over the provider's environment variable, and
+  keys saved by earlier logins take effect on upgrade; run
+  `bitrouter providers logout <provider>` to remove one.
+- Keep a provider with a key and `active: false` disabled after a login.
+- Registry sync shares one fresh models.dev directory across providers and
+  retries interrupted downloads without retaining partial pages.
+
+- Keep serving tenants after a provider stream event that cannot be encoded for
+  the caller, such as a completed Responses reasoning item that was never
+  opened. That request hung for 30 seconds without a receipt, and every later
+  tenant request was refused with `capability_mismatch` until a restart. It now
+  ends at once with the upstream error and a stored receipt.
 - Keep the latest usage of Chat streams that report it on more than 1,024
   chunks. Receipts kept the totals of the 1,024th report, and usage evidence
   was marked truncated after 128.
 - Report an OpenAI rate limit that arrives after a response has started as
   `upstream_rate_limited` instead of `upstream_bad_gateway`.
+- Accept replayed encrypted reasoning on tenant routes with an admission profile,
+  including every `tenancy.catalog` route. Continuing a WebSocket session after a
+  reasoning turn, or replaying it to an execution, failed with 403 before any send.
 - Wait for the daemon to publish its control endpoint before reporting a
   successful start. A second invocation can now reuse the running gateway
   even when the configuration file is removed immediately after startup.

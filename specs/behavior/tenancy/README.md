@@ -349,6 +349,11 @@ These are startup-only host settings, not tenant-controlled public contracts.
 All configured durations must be positive integer seconds, at most 31,536,000
 (one year); zero, overflow and values outside that bound are rejected.
 
+When the gateway itself ends a native stream, for example because a provider
+event cannot be encoded for the caller, it stops reading the provider before it
+settles the receipt. The caller promptly gets the upstream error, the
+unfinished attempt is recorded as unknown, and other executions are unaffected.
+
 Terminal receipt settlement has a fixed 30-second budget. Cancellation and
 shutdown stop new sends, revoke output slots and start a separate, single
 30-second producer-join budget, capped by the configured total plus its cleanup
@@ -542,4 +547,4 @@ original records; they do not enable a retired per-call defaults object.
 
 Project ID: `tenancy`
 
-Coverage: [tenant Responses WebSocket sessions](../../../apps/bitrouter/src/tenancy/tests/execution/http_continuation/websocket.rs) and [their upstream WebSocket connections](../../../apps/bitrouter/src/tenancy/tests/execution/http_continuation/upstream_websocket.rs). TODO recover a receipt after disconnect and verify ownership of the original execution.
+Coverage: [tenant Responses WebSocket sessions](../../../apps/bitrouter/src/tenancy/tests/execution/http_continuation/websocket.rs), [their upstream WebSocket connections](../../../apps/bitrouter/src/tenancy/tests/execution/http_continuation/upstream_websocket.rs), and [streams the gateway refuses to deliver](../../../apps/bitrouter/src/tenancy/tests/execution/receipts/refused_stream.rs). TODO recover a receipt after disconnect and verify ownership of the original execution.

@@ -1,5 +1,16 @@
 {
   "api_base": "https://qianfan.baidubce.com/v2",
+  "auto_sync": {
+    "feeds": [
+      {
+        "id": "manual",
+        "kind": "manual",
+        "references": [
+          "https://cloud.baidu.com/doc/qianfan/s/Bmh4sv2ze"
+        ]
+      }
+    ]
+  },
   "billing": "usage",
   "weight": 1,
   "display_name": "Baidu Qianfan (China)",

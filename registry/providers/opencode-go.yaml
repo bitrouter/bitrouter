@@ -40,6 +40,13 @@
           "models",
           "metadata"
         ]
+      },
+      {
+        "id": "manual",
+        "kind": "manual",
+        "references": [
+          "https://opencode.ai/docs/go/"
+        ]
       }
     ]
   },

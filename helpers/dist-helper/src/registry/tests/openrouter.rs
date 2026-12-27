@@ -1,5 +1,5 @@
 //! Registered catalog scope and executable endpoint evidence.
-use bitrouter_registry::openrouter;
+use crate::registry::openrouter;
 use registry_json::{Value, json};
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;

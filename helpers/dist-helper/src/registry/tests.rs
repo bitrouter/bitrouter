@@ -1,5 +1,11 @@
 use super::*;
-use bitrouter_registry::curation::DiscoveryPolicy;
+use crate::registry::curation::DiscoveryPolicy;
+
+mod feed_transport;
+mod models_dev;
+mod openrouter;
+mod process_source;
+
 fn fixture() -> Result<tempfile::TempDir> {
     let root = tempfile::tempdir()?;
     for dir in ["registry/models", "registry/providers"] {
@@ -16,7 +22,7 @@ fn fixture() -> Result<tempfile::TempDir> {
         ),
         (
             "registry/providers/test.yaml",
-            json!({"name":"test","status":"active","billing":"usage","api_base":"https://example.com/v1","auth":{"kind":"none"},"models":[{"provider_model_id":"Native/A","canonical_id":"org/model","status":"active","interfaces":[{"protocol":"messages","operation":"generation"}],"future":{"private":{"$serde_json::private::Number":"opaque","other":true}}}]}),
+            json!({"name":"test","auto_sync":{"feeds":[{"id":"guide","kind":"manual","references":["https://example.com/models"]}]},"status":"active","billing":"usage","api_base":"https://example.com/v1","auth":{"kind":"none"},"models":[{"provider_model_id":"Native/A","canonical_id":"org/model","status":"active","interfaces":[{"protocol":"messages","operation":"generation"}],"future":{"private":{"$serde_json::private::Number":"opaque","other":true}}}]}),
         ),
         (
             "registry/model-identities.yaml",
@@ -32,6 +38,106 @@ fn fixture() -> Result<tempfile::TempDir> {
     }
     Ok(root)
 }
+#[tokio::test]
+async fn shared_directory_validates_each_selection_and_never_fetches_manual_pages() -> Result<()> {
+    let transport = feed::Transport::new([])?;
+    let mut directory = Some(Ok(json!({
+        "a":{"id":"a","models":{"A":{"id":"A"}}},
+        "b":{"id":"b","models":{"B":{"id":"B"}}}
+    })));
+    let mut entry = json!({
+        "id":"directory","kind":"models_dev","provider_id":"a",
+        "writes":["models","metadata"],"request":{"url":super::models_dev::URL,"auth":{"kind":"none"}},
+        "pagination":{"kind":"none"},"inventory":{"mode":"merge","scope":"public","complete":false,"allow_empty":false}
+    });
+    for (key, expected) in [("a", "A"), ("b", "B")] {
+        entry["provider_id"] = json!(key);
+        let received = observe_feed(&transport, &entry, &mut directory).await?;
+        assert_eq!(received.models[0].value["provider_model_id"], expected);
+    }
+    entry["provider_id"] = json!("unknown");
+    assert!(
+        observe_feed(&transport, &entry, &mut directory)
+            .await
+            .is_err()
+    );
+    entry["provider_id"] = json!("a");
+    entry["request"]["auth"] = json!({"kind":"bearer","env":"EXAMPLE"});
+    assert!(
+        observe_feed(&transport, &entry, &mut directory)
+            .await
+            .is_err()
+    );
+    let manual = json!({"id":"reference","kind":"manual","references":["https://example.org"]});
+    assert!(
+        observe_feed(&transport, &manual, &mut directory)
+            .await
+            .is_err()
+    );
+    Ok(())
+}
+
+#[test]
+fn proposal_evidence_requires_compatible_source_even_in_the_same_major() -> Result<()> {
+    let root = fixture()?;
+    let original = Sources::load(root.path())?;
+    let provider = root.path().join("registry/providers/test.yaml");
+    let mut record = original.files[&provider].clone();
+    record
+        .as_object_mut()
+        .context("provider")?
+        .remove("auto_sync");
+    atomic_write(&provider, source::render(&record)?.as_bytes())?;
+    assert!(previous_proposal(root.path(), &original).is_err());
+    let mut manifest = original.files[&original.manifest].clone();
+    manifest["spec_revision"] = json!("1.0.0-beta.1");
+    atomic_write(&original.manifest, source::render(&manifest)?.as_bytes())?;
+    assert!(previous_proposal(root.path(), &original)?.is_none());
+    atomic_write(
+        &provider,
+        source::render(&original.files[&provider])?.as_bytes(),
+    )?;
+    assert!(previous_proposal(root.path(), &original)?.is_some());
+    Ok(())
+}
+
+#[test]
+fn one_stream_per_major_and_source_only_manual_guidance() -> Result<()> {
+    let root = fixture()?;
+    let mut sources = Sources::load(root.path())?;
+    let future = "1.4.0-beta.2";
+    let manifest = &sources.files[&sources.manifest];
+    let mut updated = manifest.clone();
+    updated["spec_revision"] = json!(future);
+    atomic_write(&sources.manifest, source::render(&updated)?.as_bytes())?;
+    build(root.path(), false)?;
+    build(root.path(), true)?;
+    let dist = root.path().join("dist/registry/v1");
+    assert_eq!(fs::read_dir(&dist)?.count(), 1);
+    let bytes = fs::read(dist.join("registry.json"))?;
+    let document = Document::parse(&bytes, &ReaderPolicy::default())?;
+    assert_eq!(document.value()["spec_revision"], future);
+    assert!(document.providers()[0].get("auto_sync").is_none());
+    let bundled = fs::read(root.path().join("apps/bitrouter/registry-dist/source.json"))?;
+    let source: Value = serde_json::from_slice(&bundled)?;
+    assert_eq!(source["spec_revision"], future);
+    assert!(
+        source["source"]
+            .as_str()
+            .is_some_and(|url| url.ends_with("/registry-v1/dist/registry/v1/registry.json"))
+    );
+    fs::create_dir(dist.join(future))?;
+    fs::write(dist.join(future).join("registry.json"), bytes)?;
+    assert!(build(root.path(), true).is_err());
+    let provider = sources
+        .files
+        .get_mut(&root.path().join("registry/providers/test.yaml"))
+        .context("fixture provider")?;
+    provider["auto_sync"]["feeds"] = json!([]);
+    assert!(validate_feeds(provider).is_err());
+    Ok(())
+}
+
 #[test]
 fn deterministic_build_preserves_raw_data_and_recommendation_removal_never_deletes_inventory()
 -> Result<()> {
@@ -482,16 +588,15 @@ fn manifest_unknown_data_defaults_and_invalid_policy_are_handled_explicitly() ->
 fn registered_adapter_discovers_verified_usable_and_curated_new_model() -> Result<()> {
     let root = fixture()?;
     let mut sources = Sources::load(root.path())?;
-    let feed = json!({"id":"catalog","kind":"openrouter_models","writes":["models","metadata"],"request":{"url":bitrouter_registry::openrouter::URL,"auth":{"kind":"none"}},"pagination":{"kind":"none"},"inventory":{"mode":"merge","scope":"public","complete":true,"allow_empty":false}});
+    let feed = json!({"id":"catalog","kind":"openrouter_models","writes":["models","metadata"],"request":{"url":crate::registry::openrouter::URL,"auth":{"kind":"none"}},"pagination":{"kind":"none"},"inventory":{"mode":"merge","scope":"public","complete":true,"allow_empty":false}});
     let provider = json!({"name":"openrouter","status":"active","billing":"usage","api_base":"https://openrouter.ai/api/v1","auth":{"kind":"none"},"models":[],"auto_sync":{"feeds":[feed]}});
     let snapshot = json!({"data":[{"id":"org/model11","name":"Model 11","architecture":{"input_modalities":["text","image"],"output_modalities":["text"]},"endpoints":["/api/v1/chat/completions"],"context_length":128000,"supported_parameters":["tools"]},{"id":"org/picture","architecture":{"input_modalities":["text"],"output_modalities":["image"]},"endpoints":["/api/v1/images"]},{"id":"org/model11:batch","architecture":{"input_modalities":["text"],"output_modalities":["text"]},"endpoints":[]}]});
     let ids = identity_ids(&snapshot)?;
-    let observed = bitrouter_registry::openrouter::observation(&feed, &snapshot)?;
+    let observed = crate::registry::openrouter::observation(&feed, &snapshot)?;
     assert_eq!(ids.len(), 3);
     assert_eq!(observed.models.len(), 2);
     let stamp = Utc::now();
-    let (mut next, _) =
-        bitrouter_registry::reconcile::apply(&provider, "catalog", &observed, &stamp)?;
+    let (mut next, _) = crate::registry::reconcile::apply(&provider, "catalog", &observed, &stamp)?;
     let mut ledger = json!([]);
     record_openrouter_bindings(&mut ledger, &provider, &observed, &stamp, &ids)?;
     assert!(!serde_json::to_string(&ledger)?.contains(":batch"));
@@ -537,10 +642,9 @@ fn inherited_interface_supports_scoped_pricing_update_without_mutating_defaults(
     let defaults = provider["defaults"].clone();
     inherit_interfaces(&mut provider)?;
     let observation =
-        bitrouter_registry::mapping::normalize(&price, &[json!({"data":[{"id":"A","cost":2}]})])?;
+        crate::registry::mapping::normalize(&price, &[json!({"data":[{"id":"A","cost":2}]})])?;
     let stamp = Utc::now();
-    let (next, _) =
-        bitrouter_registry::reconcile::apply(&provider, "prices", &observation, &stamp)?;
+    let (next, _) = crate::registry::reconcile::apply(&provider, "prices", &observation, &stamp)?;
     assert_eq!(
         next["models"][0]["interfaces"][0]["pricing"]["input_tokens"]["no_cache"],
         2
@@ -551,22 +655,21 @@ fn inherited_interface_supports_scoped_pricing_update_without_mutating_defaults(
 
 #[test]
 fn explicit_unsupported_output_retracts_owned_text_interface() -> Result<()> {
-    let feed = json!({"id":"catalog","kind":"openrouter_models","writes":["models","metadata"],"request":{"url":bitrouter_registry::openrouter::URL,"auth":{"kind":"none"}},"pagination":{"kind":"none"},"inventory":{"mode":"merge","scope":"public","complete":true,"allow_empty":false}});
+    let feed = json!({"id":"catalog","kind":"openrouter_models","writes":["models","metadata"],"request":{"url":crate::registry::openrouter::URL,"auth":{"kind":"none"}},"pagination":{"kind":"none"},"inventory":{"mode":"merge","scope":"public","complete":true,"allow_empty":false}});
     let provider =
         json!({"name":"openrouter","status":"active","models":[],"auto_sync":{"feeds":[feed]}});
     let initial = json!({"data":[{"id":"org/model","architecture":{"input_modalities":["text"],"output_modalities":["text"]},"endpoints":["/api/v1/chat/completions"]}]});
-    let observation = bitrouter_registry::openrouter::observation(&feed, &initial)?;
+    let observation = crate::registry::openrouter::observation(&feed, &initial)?;
     let stamp = Utc::now();
-    let (one, _) =
-        bitrouter_registry::reconcile::apply(&provider, "catalog", &observation, &stamp)?;
+    let (one, _) = crate::registry::reconcile::apply(&provider, "catalog", &observation, &stamp)?;
     assert_eq!(
         one["models"][0]["interfaces"][0]["protocol"],
         "chat_completions"
     );
     let next = json!({"data":[{"id":"org/model","architecture":{"input_modalities":["text"],"output_modalities":["image"]}}]});
-    let observation = bitrouter_registry::openrouter::observation(&feed, &next)?;
+    let observation = crate::registry::openrouter::observation(&feed, &next)?;
     let stamp = Utc::now();
-    let (two, _) = bitrouter_registry::reconcile::apply(&one, "catalog", &observation, &stamp)?;
+    let (two, _) = crate::registry::reconcile::apply(&one, "catalog", &observation, &stamp)?;
     assert_eq!(two["models"][0]["interfaces"], json!([]));
     assert_eq!(two["models"][0]["model_types"], json!([]));
     Ok(())
@@ -598,7 +701,7 @@ fn batch_references_cannot_be_published_through_manual_sources() -> Result<()> {
                 sources
                     .files
                     .remove(&root.path().join("registry/providers/test.yaml"));
-                sources.files.insert(root.path().join("registry/providers/openrouter.yaml"), json!({"name":"openrouter","status":"active","billing":"usage","api_base":"https://openrouter.ai/api/v1","auth":{"kind":"none"},"models":[{"provider_model_id":"org/model:batch","status":"active","interfaces":[]}]}));
+                sources.files.insert(root.path().join("registry/providers/openrouter.yaml"), json!({"name":"openrouter","status":"active","billing":"usage","api_base":"https://openrouter.ai/api/v1","auth":{"kind":"none"},"auto_sync":{"feeds":[{"id":"guide","kind":"manual","references":["https://example.org/catalog"]}]},"models":[{"provider_model_id":"org/model:batch","status":"active","interfaces":[]}]}));
             }
             _ => bail!("unexpected fixture target"),
         }
@@ -616,14 +719,13 @@ fn batch_references_cannot_be_published_through_manual_sources() -> Result<()> {
 
 #[test]
 fn endpoint_removal_retracts_owned_chat_but_missing_evidence_preserves_it() -> Result<()> {
-    let feed = json!({"id":"catalog","kind":"openrouter_models","writes":["models","metadata"],"request":{"url":bitrouter_registry::openrouter::URL,"auth":{"kind":"none"}},"pagination":{"kind":"none"},"inventory":{"mode":"merge","scope":"public","complete":true,"allow_empty":false}});
+    let feed = json!({"id":"catalog","kind":"openrouter_models","writes":["models","metadata"],"request":{"url":crate::registry::openrouter::URL,"auth":{"kind":"none"}},"pagination":{"kind":"none"},"inventory":{"mode":"merge","scope":"public","complete":true,"allow_empty":false}});
     let provider =
         json!({"name":"openrouter","status":"active","models":[],"auto_sync":{"feeds":[feed]}});
     let row = json!({"id":"org/model","architecture":{"input_modalities":["text"],"output_modalities":["text"]},"endpoints":["/api/v1/chat/completions"]});
-    let observation = bitrouter_registry::openrouter::observation(&feed, &json!({"data":[row]}))?;
+    let observation = crate::registry::openrouter::observation(&feed, &json!({"data":[row]}))?;
     let stamp = Utc::now();
-    let (one, _) =
-        bitrouter_registry::reconcile::apply(&provider, "catalog", &observation, &stamp)?;
+    let (one, _) = crate::registry::reconcile::apply(&provider, "catalog", &observation, &stamp)?;
     let mut cases = Vec::new();
     for endpoints in [None, Some(json!([])), Some(json!(["/api/v1/responses"]))] {
         let mut next = row.clone();
@@ -648,10 +750,9 @@ fn endpoint_removal_retracts_owned_chat_but_missing_evidence_preserves_it() -> R
     no_endpoints["architecture"]["output_modalities"] = json!(["image"]);
     cases.push((no_endpoints, false));
     for (next, preserve) in cases {
-        let observation =
-            bitrouter_registry::openrouter::observation(&feed, &json!({"data":[next]}))?;
+        let observation = crate::registry::openrouter::observation(&feed, &json!({"data":[next]}))?;
         let stamp = Utc::now();
-        let (two, _) = bitrouter_registry::reconcile::apply(&one, "catalog", &observation, &stamp)?;
+        let (two, _) = crate::registry::reconcile::apply(&one, "catalog", &observation, &stamp)?;
         if preserve {
             assert_eq!(
                 two["models"][0]["interfaces"],
@@ -833,6 +934,18 @@ fn pending_provider_set_representation_and_policy_scope_are_respected() -> Resul
         .context("manifest")?["as_of"] = json!(later);
     content::finalize(&mut candidate, &current_base, Some(&pending), later)?;
     assert_eq!(candidate.digest()?, pending.digest()?);
+    // A new reference page cannot restamp an unchanged pending observation.
+    candidate.files.get_mut(&path).context("provider")?["auto_sync"]["feeds"]
+        .as_array_mut()
+        .context("feeds")?
+        .push(json!({"id":"docs","kind":"manual","references":["https://example.com/docs"]}));
+    candidate.files.get_mut(&path).context("provider")?["models"][1]["availability"]["checked_at"] =
+        json!(later);
+    content::finalize(&mut candidate, &current_base, Some(&pending), later)?;
+    assert_eq!(
+        candidate.files[&path]["models"][1]["availability"]["checked_at"],
+        json!(first)
+    );
     pending.files.get_mut(&model_path).context("models")?[0]["context_window"] = json!(8192);
     pending.files.get_mut(&model_path).context("models")?[0]["curation"]["checked_at"] =
         json!(first);

@@ -201,12 +201,24 @@ fn version_revision_and_envelope_features_fail_with_upgrade_guidance() -> Result
     }
     value = minimal();
     let policy = ReaderPolicy::default();
+    value["future_optional"] = json!({"retained":true});
     for revision in [
         "1.0.0-beta.6",
-        "1.0.0-beta.8",
+        "1.0.0-beta.99",
         "1.0.0",
-        "2.0.0",
         "1.4.0-rc.1",
+        "1.99.0+build.2",
+    ] {
+        value["spec_revision"] = json!(revision);
+        let bytes =
+            serde_json::to_vec(&value).map_err(|_| RegistryError::invalid("", "test encoding"))?;
+        assert_eq!(Document::parse(&bytes, &policy)?.value(), &value);
+    }
+    for revision in [
+        "2.0.0",
+        "0.9.0",
+        "1.4.0-rc.01",
+        "registry/1.0.0",
         "1.0",
         "policy/1.0.0",
     ] {
@@ -218,7 +230,7 @@ fn version_revision_and_envelope_features_fail_with_upgrade_guidance() -> Result
             .ok_or_else(|| RegistryError::invalid("", "Incompatible revision was admitted"))?;
         assert_eq!(error.code, "registry.unsupported_revision", "{revision}");
     }
-    value["spec_revision"] = json!(SPEC_REVISION);
+    value["spec_revision"] = json!("1.99.0");
     value["requires"] = json!(["future.required.v1"]);
     let error = Document::from_value(value, &policy)
         .err()

@@ -5,10 +5,8 @@
 //! <https://openrouter.ai/docs/api/api-reference/models/list-all-models-and-their-properties>
 //! <https://openrouter.ai/docs/api/reference/overview>
 
-use crate::{
-    document::{RegistryError, canonical_id, integer},
-    mapping::{Observation, normalize},
-};
+use super::mapping::{Observation, normalize};
+use bitrouter_registry::document::{RegistryError, canonical_id, integer};
 use registry_json as serde_json;
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
@@ -112,7 +110,7 @@ pub fn validate(feed: &Value) -> Result<(), RegistryError> {
     }
     let mut generic = generic_feed(feed);
     generic["kind"] = json!("v1_models");
-    crate::mapping::validate(&generic)
+    crate::registry::mapping::validate(&generic)
 }
 fn generic_feed(feed: &Value) -> Value {
     let mut value = feed.clone();

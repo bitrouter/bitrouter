@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use registry_json::Value;
 use serde::Serialize;
 
-use crate::document::{RegistryError, canonical_id, timestamp};
+use bitrouter_registry::document::{RegistryError, canonical_id, timestamp};
 
 /// Source policy for recommendation selection, separate from provider inventory.
 #[derive(Debug, Default, Serialize)]
@@ -122,7 +122,7 @@ mod tests {
     #[test]
     fn source_codec_preserves_exclusion_evidence_and_options()
     -> Result<(), Box<dyn std::error::Error>> {
-        let input = crate::document::parse_json(
+        let input = bitrouter_registry::document::parse_json(
             br#"{
             "families": [],
             "retired_models": [{

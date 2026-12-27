@@ -70,7 +70,7 @@ fn source_tree(root: &Path) -> Result<()> {
     }
     // Keep the production identity authority and full provider-list URL intact.
     // https://openrouter.ai/docs/api/api-reference/models/list-all-models-and-their-properties
-    let url = bitrouter_registry::openrouter::URL;
+    let url = "https://openrouter.ai/api/v1/models?output_modalities=all";
     for (path, value) in [
         (
             "registry/registry.yaml",
@@ -78,7 +78,7 @@ fn source_tree(root: &Path) -> Result<()> {
         ),
         (
             "registry/providers/openrouter.yaml",
-            json!({"name":"openrouter","status":"active","billing":"usage","api_base":"https://openrouter.ai/api/v1","auth":{"kind":"bearer","env":"OPENROUTER_API_KEY"},"models":[],"auto_sync":{"feeds":[{"id":"catalog","kind":"openrouter_models","writes":["models","metadata"],"request":{"url":url,"auth":{"kind":"none"}},"pagination":{"kind":"none"},"inventory":{"mode":"snapshot","scope":"public","complete":true,"allow_empty":false}}]}}),
+            json!({"name":"openrouter","status":"active","billing":"usage","api_base":"https://openrouter.ai/api/v1","auth":{"kind":"bearer","env":"OPENROUTER_API_KEY"},"models":[],"auto_sync":{"feeds":[{"id":"docs","kind":"manual","references":["https://docs.example.com/models"]},{"id":"catalog","kind":"openrouter_models","writes":["models","metadata"],"request":{"url":url,"auth":{"kind":"none"}},"pagination":{"kind":"none"},"inventory":{"mode":"snapshot","scope":"public","complete":true,"allow_empty":false}}]}}),
         ),
         ("registry/model-identities.yaml", json!([])),
         (
@@ -166,14 +166,14 @@ async fn provider_sync_artifact_is_consumed_by_official_host_and_routes_requests
         let hash = hex::encode(Sha256::digest(&bytes));
         ensure!(report["audit"]["output_sha256"] == hash);
         ensure!(fs::read(root.join("apps/bitrouter/registry-dist/registry.json"))? == bytes);
-        ensure!(fs::read(root.join(format!("dist/registry/v1/{SPEC_REVISION}/registry.json")))? == bytes);
+        ensure!(fs::read_dir(root.join("dist/registry/v1"))?.count() == 1);
         let document = Document::parse(&bytes, &ReaderPolicy::default())?;
         ensure!(document.models().is_empty(), "provider inventory unexpectedly became recommendations");
         let provider = document.providers().iter().find(|p| p["name"] == "openrouter").context("synced provider missing")?;
         let models = provider["models"].as_array().context("synced inventory")?;
         ensure!(!models.is_empty(), "real provider sync produced no offers");
         let provider_source = fs::read(root.join("registry/providers/openrouter.yaml"))?;
-        let written = bitrouter_registry::source::parse(std::str::from_utf8(&provider_source)?)?;
+        let written: Value = serde_saphyr::from_str(std::str::from_utf8(&provider_source)?)?;
         let source_models = written["models"].as_array().context("written provider inventory")?;
         let source_ids = source_models.iter().filter_map(|m| m["provider_model_id"].as_str()).collect::<BTreeSet<_>>();
         let published_ids = models.iter().filter_map(|m| m["provider_model_id"].as_str()).collect::<BTreeSet<_>>();

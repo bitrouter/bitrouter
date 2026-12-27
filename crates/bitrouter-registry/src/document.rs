@@ -14,8 +14,8 @@ use serde_json::Value;
 
 /// Wire revision implemented by this reader.
 pub const SPEC_REVISION: &str = bitrouter_ai::revision::REGISTRY_SPEC_REVISION;
-/// Promoted same-revision stream. Ordinary source PRs do not publish this branch.
-pub const DEFAULT_SOURCE_URL: &str = "https://raw.githubusercontent.com/bitrouter/bitrouter/registry-v1/dist/registry/v1/1.0.0-beta.7/registry.json";
+/// Promoted major-version stream. Ordinary source PRs do not publish this branch.
+pub const DEFAULT_SOURCE_URL: &str = "https://raw.githubusercontent.com/bitrouter/bitrouter/registry-v1/dist/registry/v1/registry.json";
 /// Bound applies to decoded JSON bytes, including caches and packaged data.
 pub const MAX_DOCUMENT_BYTES: usize = 32 * 1024 * 1024;
 /// Nested JSON depth allowed before constructing a full value tree.
@@ -148,7 +148,10 @@ impl Document {
             .ok_or_else(|| {
                 RegistryError::invalid("/spec_revision", "Expected a revision string")
             })?;
-        if !bitrouter_ai::revision::accepts(installed, revision) {
+        if !bitrouter_ai::revision::accepts(
+            &format!("registry/{installed}"),
+            &format!("registry/{revision}"),
+        ) {
             return Err(RegistryError::unsupported(
                 "registry.unsupported_revision",
                 "/spec_revision",
@@ -330,7 +333,11 @@ impl std::io::Write for ByteBudget {
     }
 }
 
-pub(crate) fn validate_resources(value: &Value) -> Result<(), RegistryError> {
+/// Enforce the decoded depth, node, number and byte limits before processing.
+///
+/// # Errors
+/// Returns a data error when the value exceeds any limit.
+pub fn validate_resources(value: &Value) -> Result<(), RegistryError> {
     check_depth(value, 0, &mut 0)?;
     serde_json::to_writer(ByteBudget(MAX_DOCUMENT_BYTES), value)
         .map_err(|_| RegistryError::invalid("", "Document exceeds the decoded byte limit"))
