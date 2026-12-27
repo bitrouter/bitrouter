@@ -12,6 +12,18 @@
       "token_endpoint": "https://auth.x.ai/oauth2/token"
     }
   },
+  "auto_sync": {
+    "feeds": [
+      {
+        "id": "manual",
+        "kind": "manual",
+        "references": [
+          "https://docs.grok.com/x-subscription/pricing",
+          "https://docs.x.ai/developers/models"
+        ]
+      }
+    ]
+  },
   "billing": "subscription",
   "display_name": "SuperGrok (subscription)",
   "kind": "first_party",

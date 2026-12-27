@@ -17,11 +17,11 @@ compatibility consequences. Admission and review follow the
 ## Contract identifiers and revision dimensions
 
 A normative contract is identified as `<namespace>/<SemVer>`, for example
-`policy/1.0.0-beta.1` or `registry/1.0.0-beta.7`. The complete string is a
+`policy/1.0.0-beta.1` or `registry/1.0.0-beta.8`. The complete string is a
 qualified contract identifier; only its suffix is a SemVer version. Namespaces
 are lowercase and exact. Each linked specification declares its current revision. Versions from different
 namespaces are unrelated. Build metadata MUST NOT select different semantics.
-Beta support is explicit: accepting beta.1 does not imply beta.2 or stable 1.0.0.
+Beta support is explicit. Registry opts into same-major admission during beta.
 An incompatible beta change increments `beta.N`; published semantics are not
 replaced under an existing identifier. Stable contracts state their compatible
 extension rules and follow SemVer. Editorial clarification does not change the
@@ -30,8 +30,8 @@ contract's accepted data or behavior.
 New independently consumed artifacts carry a required `spec_version` with that
 qualified identifier. Missing, wrong-namespace and unsupported versions fail
 visibly. This convention does not silently change existing wire fields:
-Registry beta.7 still carries integer `version` and unqualified `spec_revision`;
-`registry/1.0.0-beta.7` is its qualified reference in prose. Changing its envelope
+Registry beta.8 carries integer `version` and unqualified `spec_revision`;
+`registry/1.0.0-beta.8` is its qualified reference in prose. Changing its envelope
 requires its own reviewed beta revision, publisher, reader and cache tests.
 
 Keep these dimensions separate:
@@ -98,7 +98,9 @@ per family and supported stable major. Mark new features with the minor that
 introduced them. Tags preserve older text. Maintain parallel major adapters
 only while both majors have an explicit support commitment.
 
-A live beta reader accepts its single active prerelease. Its installed contract
+[Registry](registry/README.md#31-version-lifecycle) checks compatible same-major
+beta and stable data with one decoder. Other live beta readers accept only the
+active prerelease. Each installed contract
 determines admission. Callers cannot enable retired revisions. Advance the
 beta number when changing a closed grammar, defaults, authorization, or
 observable semantics. Coordinate producers and consumers at cutover. Retiring a

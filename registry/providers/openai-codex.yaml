@@ -14,6 +14,17 @@
     }
   },
   "name": "openai-codex",
+  "auto_sync": {
+    "feeds": [
+      {
+        "id": "manual",
+        "kind": "manual",
+        "references": [
+          "https://developers.openai.com/codex/models/"
+        ]
+      }
+    ]
+  },
   "billing": "subscription",
   "display_name": "OpenAI Codex",
   "doc_url": "https://developers.openai.com/codex/auth",

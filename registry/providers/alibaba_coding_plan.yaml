@@ -38,6 +38,13 @@
           "models",
           "metadata"
         ]
+      },
+      {
+        "id": "manual",
+        "kind": "manual",
+        "references": [
+          "https://www.alibabacloud.com/help/en/model-studio/coding-plan"
+        ]
       }
     ]
   },

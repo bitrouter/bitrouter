@@ -419,9 +419,8 @@ pub struct PolicyConfig {
     pub path: Option<PathBuf>,
 }
 
-/// Default complete Registry v1 document, pinned to this beta contract on the
-/// dedicated publication branch. The
-/// application catalog integration reads it through [`RegistryConfig`].
+/// Rolling Registry v1 document on the dedicated publication branch.
+/// The application reads it through [`RegistryConfig`].
 pub const DEFAULT_REGISTRY_URL: &str = bitrouter_registry::document::DEFAULT_SOURCE_URL;
 
 /// Runtime public registry integration settings — the top-level `registry:`

@@ -4,6 +4,17 @@
     "env": "TOGETHER_API_KEY",
     "kind": "bearer"
   },
+  "auto_sync": {
+    "feeds": [
+      {
+        "id": "manual",
+        "kind": "manual",
+        "references": [
+          "https://docs.together.ai/docs/serverless/models"
+        ]
+      }
+    ]
+  },
   "billing": "usage",
   "display_name": "Together AI",
   "metadata": {

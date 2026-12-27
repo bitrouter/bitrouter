@@ -40,6 +40,14 @@
           "models",
           "metadata"
         ]
+      },
+      {
+        "id": "manual",
+        "kind": "manual",
+        "references": [
+          "https://novita.ai/models",
+          "https://docs.novita.ai/api-reference/model-apis-llm-list-models"
+        ]
       }
     ]
   },

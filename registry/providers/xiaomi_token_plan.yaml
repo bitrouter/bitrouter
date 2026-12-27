@@ -29,6 +29,13 @@
           "models",
           "metadata"
         ]
+      },
+      {
+        "id": "manual",
+        "kind": "manual",
+        "references": [
+          "https://mimo.mi.com/docs/en-US/price/token-plan"
+        ]
       }
     ]
   },

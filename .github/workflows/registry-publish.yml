@@ -28,33 +28,35 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Compare candidate with its publication targets
+      - name: Compare candidate with the v1 stream
         id: plan
         run: |
           candidate=dist/registry/v1/registry.json
-          revision="$(jq -er '.spec_revision | strings' "$candidate")"
-          [[ "$revision" =~ ^1\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$ ]]
+          revision="$(jq -er 'select(.version == 1) | .spec_revision | strings' "$candidate")"
+          if ! [[ "$revision" =~ ^1\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$ ]]; then
+            echo '::error::Expected a Registry v1 revision.'
+            exit 1
+          fi
           previous="$RUNNER_TEMP/registry-previous.json"
-          previous_default="$RUNNER_TEMP/registry-previous-default.json"
-          publish_default=true
           published=refs/remotes/origin/registry-v1
+          obsolete="$RUNNER_TEMP/registry-obsolete"
+          : > "$obsolete"
           if git show-ref --verify --quiet "$published"; then
-            if git cat-file -e "$published:dist/registry/v1/$revision/registry.json" 2>/dev/null; then
-              git show "$published:dist/registry/v1/$revision/registry.json" > "$previous"
-            fi
+            git ls-tree -r --name-only "$published" -- dist/registry/v1 |
+              awk '/^dist\/registry\/v1\/1\.[0-9]+\.[0-9]+([-+][0-9A-Za-z.+-]+)?\/registry\.json$/' > "$obsolete"
             if git cat-file -e "$published:$candidate" 2>/dev/null; then
-              git show "$published:$candidate" > "$previous_default"
-              prior="$(jq -er '.spec_revision | strings' "$previous_default")"
+              git show "$published:$candidate" > "$previous"
+              prior="$(jq -er '.spec_revision | strings' "$previous")"
               if [[ "${prior%%+*}" != *-* && "${revision%%+*}" == *-* ]]; then
-                publish_default=false
+                echo '::error::A prerelease cannot replace stable Registry v1.'
+                exit 1
               fi
             fi
           fi
-          printf 'revision=%s\npublish_default=%s\n' "$revision" "$publish_default" >> "$GITHUB_OUTPUT"
-          if cmp -s "$candidate" "$previous" &&
-             { [[ "$publish_default" == false ]] || cmp -s "$candidate" "$previous_default"; }; then
+          echo "revision=$revision" >> "$GITHUB_OUTPUT"
+          if cmp -s "$candidate" "$previous" && [ ! -s "$obsolete" ]; then
             echo "changed=false" >> "$GITHUB_OUTPUT"
-            echo "Registry artifact already matches every publication target."
+            echo "Registry v1 is current."
           else
             echo "changed=true" >> "$GITHUB_OUTPUT"
           fi
@@ -64,15 +66,10 @@ jobs:
 
       - name: Audit the exact final candidate afresh
         if: steps.plan.outputs.changed == 'true'
-        env:
-          REVISION: ${{ steps.plan.outputs.revision }}
         run: |
           args=()
           if [ -f "$RUNNER_TEMP/registry-previous.json" ]; then
             args+=(--previous "$RUNNER_TEMP/registry-previous.json")
-          fi
-          if [[ "${REVISION%%+*}" != *-* ]] && [ -f "$RUNNER_TEMP/registry-previous-default.json" ]; then
-            args+=(--previous "$RUNNER_TEMP/registry-previous-default.json")
           fi
           cargo run -p dist-helper -- registry audit --report target/registry-publication.json "${args[@]}"
           expected="$(jq -er '.audit.output_sha256' target/registry-publication.json)"
@@ -90,11 +87,10 @@ jobs:
             target/registry-identity-response.json
           if-no-files-found: warn
 
-      - name: Promote admitted bytes while preserving older revisions
+      - name: Promote the single v1 document and retire revision copies
         if: steps.plan.outputs.changed == 'true'
         env:
           REVISION: ${{ steps.plan.outputs.revision }}
-          PUBLISH_DEFAULT: ${{ steps.plan.outputs.publish_default }}
         run: |
           tree="$RUNNER_TEMP/registry-promoted"
           if git show-ref --verify --quiet refs/remotes/origin/registry-v1; then
@@ -103,12 +99,12 @@ jobs:
             git worktree add --detach "$tree" HEAD
             git -C "$tree" switch --orphan registry-v1
           fi
-          mkdir -p "$tree/dist/registry/v1/$REVISION"
-          cp dist/registry/v1/registry.json "$tree/dist/registry/v1/$REVISION/registry.json"
-          if [ "$PUBLISH_DEFAULT" = true ]; then
-            cp dist/registry/v1/registry.json "$tree/dist/registry/v1/registry.json"
-          fi
-          git -C "$tree" add dist/registry/v1
+          while IFS= read -r path; do
+            git -C "$tree" rm -- "$path"
+          done < "$RUNNER_TEMP/registry-obsolete"
+          mkdir -p "$tree/dist/registry/v1"
+          cp dist/registry/v1/registry.json "$tree/dist/registry/v1/registry.json"
+          git -C "$tree" add -- dist/registry/v1/registry.json
           if git -C "$tree" diff --cached --quiet; then
             exit 0
           fi
