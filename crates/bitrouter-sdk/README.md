@@ -4,8 +4,8 @@ The HTTP service SDK follows the shared BitRouter beta release line. To adopt
 it, update both Cargo dependencies together.
 
 ```toml
-bitrouter-ai = "1.0.0-beta.4"
-bitrouter-sdk = "1.0.0-beta.4"
+bitrouter-ai = "1.0.0-beta.7"
+bitrouter-sdk = "1.0.0-beta.7"
 ```
 
 The SDK in this workspace enables `bitrouter-ai/contracts` for its typed
@@ -36,7 +36,8 @@ async fn call_gateway() -> Result<(), Box<dyn std::error::Error>> {
 ```
 
 `GatewayClient` supports Chat Completions, Messages, Responses, native Decisions,
-model discovery, health and metrics. The three generation protocols also have
+native input counting, [managed Files](../../docs/files.md), model discovery,
+health and metrics. The three generation protocols also have
 `stream_*` methods. Set the request's `stream` field to match the selected method;
 the client rejects mismatches before dispatch. Stream items retain their event
 name, ID and typed data, including usage-only chunks and native extension data.

@@ -152,9 +152,11 @@ Remove it before downgrading to a reader that does not know it.
 Messages `unsigned_thinking` and `deferred_tool_loading`, and Responses
 `stateless`, `client_tool_search`, `hosted_video` and `client_video`, all default
 to false. These opt-ins preserve existing configured providers' behavior when
-omitted. A stateless Responses target accepts full-history input only: ID-based
-continuation is rejected, not implemented by storing or reconstructing
-conversations in the gateway.
+omitted. A stateless Responses target accepts full-history input only. HTTP
+requests with ID-based continuation are rejected. The gateway's
+[WebSocket sessions](../../behavior/gateway/README.md#responses-websocket-mode)
+can expand a same-connection public `previous_response_id` into full history
+before dispatch; this does not enable provider-side conversation storage.
 Deferred tool loading and client tool search must be enabled only where the
 selected model supports them, not merely where the service accepts and ignores
 their fields.
