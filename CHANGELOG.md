@@ -7,6 +7,44 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Canonical model names now follow models.dev: 255 models are renamed, such as
+  `anthropic/claude-sonnet-4.5` to `anthropic/claude-sonnet-4-5`,
+  `z-ai/glm-5.3` to `zhipuai/glm-5.3` and `qwen/qwen4-max` to
+  `alibaba/qwen4-max`. Each old name remains an alias, so requests, virtual
+  model endpoints and key policies that use it keep working. Model listings and
+  new usage records show the new name. This is registry data, so 1.0.0-beta.7
+  and later gateways receive it without an upgrade. If you declare a renamed
+  model under `providers.<name>.models`, change its `id` to the new name;
+  otherwise requests for the old name reach only that provider.
+
+## [1.0.0-beta.7](https://github.com/bitrouter/bitrouter/compare/v1.0.0-beta.6...v1.0.0-beta.7)
+
+
+### ⛰️ Features
+
+- *(gateway)* Report usage while Chat streams run ([#1172](https://github.com/bitrouter/bitrouter/pull/1172)) - ([5baeea2](https://github.com/bitrouter/bitrouter/commit/5baeea255ce83e246af9a4b3f40d1e63a99c45a2))
+- *(gateway)* Support Responses WebSocket mode ([#1164](https://github.com/bitrouter/bitrouter/pull/1164)) - ([4605c0b](https://github.com/bitrouter/bitrouter/commit/4605c0b66fd67cb869d7fb97bce5f881700f5de5))
+- *(registry)* Accept models.dev names as aliases ([#1181](https://github.com/bitrouter/bitrouter/pull/1181)) - ([c4c1af0](https://github.com/bitrouter/bitrouter/commit/c4c1af096aef3792d4673446e7c1b84fa9ca4d3a))
+- *(registry)* Name models from models.dev v2 ([#1180](https://github.com/bitrouter/bitrouter/pull/1180)) - ([7281280](https://github.com/bitrouter/bitrouter/commit/7281280aff5162fb167cea7bd33725eb5cf7ba53))
+- *(registry)* Publish by major and add manual feeds ([#1182](https://github.com/bitrouter/bitrouter/pull/1182)) - ([d2e1909](https://github.com/bitrouter/bitrouter/commit/d2e1909ddf991e8954f1d2fc92e7858261941f1b))
+- *(tenancy)* Use WebSocket mode upstream for tenants ([#1173](https://github.com/bitrouter/bitrouter/pull/1173)) - ([2d96bea](https://github.com/bitrouter/bitrouter/commit/2d96beaace786e1072d780ba0a52987f5621b5bf))
+
+### 🐛 Bug Fixes
+
+- *(gateway)* Report late OpenAI rate limits as 429 ([#1170](https://github.com/bitrouter/bitrouter/pull/1170)) - ([a63f269](https://github.com/bitrouter/bitrouter/commit/a63f269255cfa18fad382b69663e2bff7965bb0e))
+- *(providers)* Enable and use saved provider logins ([#1176](https://github.com/bitrouter/bitrouter/pull/1176)) - ([bb88be7](https://github.com/bitrouter/bitrouter/commit/bb88be77685437ac8a0421d2c56f21242812e562))
+- *(registry)* Retire hosted provider and refresh models ([#1125](https://github.com/bitrouter/bitrouter/pull/1125)) - ([2bf950a](https://github.com/bitrouter/bitrouter/commit/2bf950a45a5b56872aca1667c148d377758b8ab7))
+- *(tenancy)* Release refused streams before settling ([#1177](https://github.com/bitrouter/bitrouter/pull/1177)) - ([4af122a](https://github.com/bitrouter/bitrouter/commit/4af122a6ac4c40e98058f5bdfb6eb2d3f1044c8d))
+- *(tenancy)* Replay reasoning on profiled routes ([#1175](https://github.com/bitrouter/bitrouter/pull/1175)) - ([1a1dcd7](https://github.com/bitrouter/bitrouter/commit/1a1dcd7ade37c396712cd0a6a81f6d1e78000ac4))
+
+### 🚜 Refactor
+
+- *(gateway)* Open Responses sockets before sending ([#1171](https://github.com/bitrouter/bitrouter/pull/1171)) - ([1b096c9](https://github.com/bitrouter/bitrouter/commit/1b096c9a24dc4a89ec18b57f4cf6ceb4184edee3))
+- *(registry)* [**breaking**] Move catalog sync into dist-helper ([#1179](https://github.com/bitrouter/bitrouter/pull/1179)) - ([9b05432](https://github.com/bitrouter/bitrouter/commit/9b05432723d732c9f063a5ac443897b6508fdc61))
+
+
 ### Added
 
 - Responses WebSocket mode at `/v1/responses`:
@@ -31,15 +69,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- Canonical model names now follow models.dev: 255 models are renamed, such as
-  `anthropic/claude-sonnet-4.5` to `anthropic/claude-sonnet-4-5`,
-  `z-ai/glm-5.3` to `zhipuai/glm-5.3` and `qwen/qwen4-max` to
-  `alibaba/qwen4-max`. Each old name remains an alias, so requests, virtual
-  model endpoints and key policies that use it keep working. Model listings and
-  new usage records show the new name. This is registry data, so 1.0.0-beta.7
-  and later gateways receive it without an upgrade. If you declare a renamed
-  model under `providers.<name>.models`, change its `id` to the new name;
-  otherwise requests for the old name reach only that provider.
 - Registry canonical names now come from the models.dev v2 catalog instead of
   OpenRouter. Existing names and bindings are unchanged. New models get the
   catalog's name, and a model that OpenRouter delists keeps its name at other
