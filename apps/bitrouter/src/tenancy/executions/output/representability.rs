@@ -1,15 +1,18 @@
 //! Executions must not turn provider-owned state or actions into client work.
 //! Check native items before a general-purpose codec can omit or flatten them.
+//! Reasoning passes: the codecs show its visible text where the caller's
+//! protocol has a place for it and never show its signature or encrypted form.
 use bitrouter_ai::executions::Protocol;
 use serde_json::Value;
 
 pub(super) fn supported(protocol: Protocol, body: &Value) -> bool {
     match protocol {
         Protocol::Messages => {
-            let supported_block = |block: &Value| match block["type"].as_str() {
-                Some("text" | "tool_use") => true,
-                Some("thinking") => block["signature"].as_str().is_none_or(str::is_empty),
-                _ => false,
+            let supported_block = |block: &Value| {
+                matches!(
+                    block["type"].as_str(),
+                    Some("text" | "tool_use" | "thinking" | "redacted_thinking")
+                )
             };
             let event_supported = match body["type"].as_str() {
                 Some(
@@ -23,7 +26,7 @@ pub(super) fn supported(protocol: Protocol, body: &Value) -> bool {
                 ) => true,
                 Some("content_block_delta") => matches!(
                     body["delta"]["type"].as_str(),
-                    Some("text_delta" | "thinking_delta" | "input_json_delta")
+                    Some("text_delta" | "thinking_delta" | "signature_delta" | "input_json_delta")
                 ),
                 _ => false,
             };
@@ -50,7 +53,10 @@ pub(super) fn supported(protocol: Protocol, body: &Value) -> bool {
                         | "response.content_part.added"
                         | "response.content_part.done"
                         | "response.output_text.done"
+                        | "response.reasoning_summary_part.added"
+                        | "response.reasoning_summary_part.done"
                         | "response.reasoning_summary_text.done"
+                        | "response.reasoning_text.done"
                         | "response.output_item.added"
                         | "response.output_text.delta"
                         | "response.output_text.annotation.added"

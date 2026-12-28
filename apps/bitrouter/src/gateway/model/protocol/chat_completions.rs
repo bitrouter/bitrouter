@@ -142,6 +142,14 @@ shared_adapter!(
             .and_then(|value| value.as_array_mut())
         {
             for message in messages {
+                if target.compatibility.chat_completions.reasoning_placeholder
+                    && message.get("tool_calls").is_some()
+                    && let Some(message) = message.as_object_mut()
+                {
+                    message
+                        .entry("reasoning_content")
+                        .or_insert_with(|| "".into());
+                }
                 if let Some(calls) = message
                     .get_mut("tool_calls")
                     .and_then(|value| value.as_array_mut())

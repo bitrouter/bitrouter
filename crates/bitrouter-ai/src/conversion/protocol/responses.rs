@@ -38,8 +38,8 @@ use sha2::{Digest, Sha256};
 
 use crate::conversion::error::{ModelError, Result};
 use crate::conversion::protocol::{
-    InboundAdapter, OutboundAdapter, PROVIDER_ID_OPENAI, SseEvent, StreamDecoder, StreamEncoder,
-    describe_deser_error, provider_defined_native,
+    InboundAdapter, NO_ARGUMENTS, OutboundAdapter, PROVIDER_ID_OPENAI, SseEvent, StreamDecoder,
+    StreamEncoder, call_arguments, describe_deser_error, provider_defined_native,
 };
 use crate::conversion::stream::{SseFrame, StreamError};
 use crate::types::{
@@ -478,7 +478,7 @@ pub fn terminal_assistant_turn_commitment(
                     &mut turn,
                     item.get("call_id")?.as_str()?,
                     item.get("name")?.as_str()?,
-                    item.get("arguments")?.as_str()?,
+                    function_arguments(item, response).ok()?,
                     false,
                     false,
                 )
@@ -3651,19 +3651,12 @@ impl OutboundAdapter for ResponsesAdapter {
                                 .and_then(|n| n.as_str())
                                 .unwrap_or_default()
                                 .to_string(),
-                            arguments: item
-                                .get(
-                                    if item.get("type").and_then(serde_json::Value::as_str)
-                                        == Some("custom_tool_call")
-                                    {
-                                        "input"
-                                    } else {
-                                        "arguments"
-                                    },
-                                )
-                                .and_then(|a| a.as_str())
-                                .unwrap_or_default()
-                                .to_string(),
+                            arguments: if item["type"] == "custom_tool_call" {
+                                call_arguments(item.get("input"))?
+                            } else {
+                                function_arguments(item, &body)?
+                            }
+                            .to_string(),
                             // A `function_call` output item is a client tool call.
                             provider_executed: false,
                             dynamic: false,
@@ -4702,10 +4695,10 @@ fn render_output_items(result: &GenerateResult) -> Result<Vec<serde_json::Value>
             Content::Reasoning {
                 text: reasoning,
                 native,
-                ..
+                provider_metadata,
             } => {
                 flush_output_text(&mut items, &mut text, &mut annotations);
-                if let Some(native) = native {
+                if let Some(native @ NativeReasoning::Responses(_)) = native {
                     if native.visible_text() != *reasoning {
                         return Err(ModelError::InvalidResponse {
                             message: "native reasoning text differs from the current result block"
@@ -4714,7 +4707,7 @@ fn render_output_items(result: &GenerateResult) -> Result<Vec<serde_json::Value>
                         });
                     }
                     items.push(native_reasoning_item(native)?.clone());
-                } else if !reasoning.is_empty() {
+                } else if !reasoning.is_empty() && !super::messages::redacted(provider_metadata) {
                     items.push(serde_json::json!({"type":"reasoning","summary":[{"type":"summary_text","text":reasoning}]}));
                 }
             }
@@ -5009,8 +5002,25 @@ struct NativeToolItem {
     metadata: ProviderMetadata,
     index: Option<u64>,
     arguments: Sha256,
+    /// A function call that has received no argument text so far.
+    no_arguments: bool,
     arguments_done: bool,
     item_done: Option<Option<String>>,
+}
+
+/// The arguments of a `function_call` item in `response`. A finished call
+/// without any takes none.
+fn function_arguments<'a>(
+    item: &'a serde_json::Value,
+    response: &serde_json::Value,
+) -> Result<&'a str> {
+    let arguments = call_arguments(item.get("arguments"))?;
+    let cut_off = item["status"] == "incomplete" || response["status"] == "incomplete";
+    Ok(if arguments.is_empty() && !cut_off {
+        NO_ARGUMENTS
+    } else {
+        arguments
+    })
 }
 
 fn invalid_responses_tool(message: &str) -> ModelError {
@@ -5127,6 +5137,17 @@ impl NativeToolItem {
                 _ => Err(invalid_responses_tool("invalid Responses tool item status")),
             },
         }
+    }
+
+    /// The text a finished call still lacks: a function call that received no
+    /// arguments takes none. Its native snapshots keep the empty text.
+    fn missing_arguments(&self) -> Option<StreamPart> {
+        self.no_arguments.then(|| StreamPart::ToolCallDelta {
+            id: self.call_id.clone(),
+            name: None,
+            arguments: NO_ARGUMENTS.into(),
+            provider_metadata: Default::default(),
+        })
     }
 
     fn item_end(&self, status: Option<String>, terminal_only: bool) -> StreamPart {
@@ -5322,6 +5343,9 @@ impl ResponsesStreamDecoder {
                 return Err(invalid_responses_tool(
                     "Responses terminal contradicts tool item completion",
                 ));
+            }
+            if status.as_deref() == Some("completed") {
+                parts.extend(tool.missing_arguments());
             }
             parts.push(tool.item_end(status, true));
         }
@@ -5616,6 +5640,8 @@ impl StreamDecoder for ResponsesStreamDecoder {
                                     metadata: metadata.clone(),
                                     index,
                                     arguments: digest,
+                                    no_arguments: item_type == "function_call"
+                                        && arguments.is_empty(),
                                     arguments_done: false,
                                     item_done: None,
                                 },
@@ -5736,6 +5762,8 @@ impl StreamDecoder for ResponsesStreamDecoder {
                 if event_type.ends_with(".done") {
                     tool.check_arguments(&json)?;
                     tool.arguments_done = true;
+                    parts.extend(tool.missing_arguments());
+                    tool.no_arguments = false;
                     parts.push(StreamPart::ToolCallEnd {
                         id: tool.call_id.clone(),
                         boundary: ToolCallBoundary::Arguments,
@@ -5745,6 +5773,7 @@ impl StreamDecoder for ResponsesStreamDecoder {
                         invalid_responses_tool("missing Responses tool argument delta")
                     })?;
                     tool.arguments.update(delta.as_bytes());
+                    tool.no_arguments &= delta.is_empty();
                     parts.push(StreamPart::ToolCallDelta {
                         id: tool.call_id.clone(),
                         name: None,
@@ -5837,6 +5866,10 @@ impl StreamDecoder for ResponsesStreamDecoder {
                                 return Err(invalid_responses_tool(
                                     "invalid Responses tool item completion",
                                 ));
+                            }
+                            if status.as_deref() != Some("incomplete") {
+                                parts.extend(tool.missing_arguments());
+                                tool.no_arguments = false;
                             }
                             parts.push(tool.item_end(status.clone(), false));
                             tool.item_done = Some(status);
@@ -6992,7 +7025,7 @@ impl StreamEncoder for ResponsesStreamEncoder {
             }
             StreamPart::ReasoningEnd { id, native, .. } => {
                 self.video_items.clear_pending(id);
-                if let Some(native) = native {
+                if let Some(native @ NativeReasoning::Responses(_)) = native {
                     let item = native_reasoning_item(native)?;
                     let Some(state) = &self.reasoning_item else {
                         return Err(ModelError::InvalidResponse {

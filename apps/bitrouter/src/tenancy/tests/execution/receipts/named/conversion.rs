@@ -166,6 +166,220 @@ async fn published_bindings_convert_all_pairs_and_recover_the_original_attempt()
     Ok(())
 }
 
+/// A provider's answer that reasons, keeps opaque state for the next turn and
+/// calls `lookup` without argument text. The stream names every reasoning
+/// event DeepSeek sends.
+fn reasoned_call(native: &str, streamed: bool) -> Result<String> {
+    let usage = full_usage(native);
+    let thinking = json!({"type":"thinking","thinking":"weigh it","signature":"opaque-state"});
+    let call = json!({"type":"tool_use","id":"toolu_1","name":"lookup","input":{}});
+    let reasoning = json!({"type":"reasoning","id":"rs_1","status":"completed","summary":[],
+        "content":[{"type":"reasoning_text","text":"weigh it"}],"encrypted_content":"opaque-state"});
+    let function = json!({"id":"fc_1","type":"function_call","status":"completed",
+        "call_id":"call_1","name":"lookup","arguments":""});
+    let events = match (native, streamed) {
+        ("messages", false) => {
+            return Ok(
+                json!({"id":"msg_1","type":"message","role":"assistant","model":"model-a",
+                "content":[thinking,call],"stop_reason":"tool_use","stop_sequence":null,
+                "usage":usage})
+                .to_string(),
+            );
+        }
+        ("messages", true) => vec![
+            json!({"type":"message_start","message":{"id":"msg_1","type":"message","role":"assistant","model":"model-a","content":[],"stop_reason":null,"stop_sequence":null,"usage":usage}}),
+            json!({"type":"content_block_start","index":0,"content_block":{"type":"thinking","thinking":"","signature":""}}),
+            json!({"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"weigh it"}}),
+            json!({"type":"content_block_delta","index":0,"delta":{"type":"signature_delta","signature":"opaque-state"}}),
+            json!({"type":"content_block_stop","index":0}),
+            json!({"type":"content_block_start","index":1,"content_block":call}),
+            json!({"type":"content_block_stop","index":1}),
+            json!({"type":"message_delta","delta":{"stop_reason":"tool_use","stop_sequence":null},"usage":{"output_tokens":7}}),
+            json!({"type":"message_stop"}),
+        ],
+        ("responses", streamed) => {
+            let response = json!({"id":"resp_1","object":"response","created_at":0,
+                "status":"completed","model":"model-a","output":[reasoning,function],"usage":usage});
+            if !streamed {
+                return Ok(response.to_string());
+            }
+            vec![
+                json!({"type":"response.created","response":{"id":"resp_1","status":"in_progress"}}),
+                json!({"type":"response.output_item.added","output_index":0,"item":{"type":"reasoning","id":"rs_1","status":"in_progress","content":[],"summary":[],"encrypted_content":"opaque-state"}}),
+                json!({"type":"response.content_part.added","item_id":"rs_1","output_index":0,"content_index":0,"part":{"type":"reasoning_text","text":""}}),
+                json!({"type":"response.reasoning_text.delta","item_id":"rs_1","output_index":0,"content_index":0,"delta":"weigh it"}),
+                json!({"type":"response.reasoning_text.done","item_id":"rs_1","output_index":0,"content_index":0,"text":"weigh it"}),
+                json!({"type":"response.content_part.done","item_id":"rs_1","output_index":0,"content_index":0,"part":{"type":"reasoning_text","text":"weigh it"}}),
+                json!({"type":"response.output_item.done","output_index":0,"item":reasoning}),
+                json!({"type":"response.output_item.added","output_index":1,"item":{"id":"fc_1","type":"function_call","status":"in_progress","call_id":"call_1","name":"lookup","arguments":""}}),
+                json!({"type":"response.function_call_arguments.done","item_id":"fc_1","output_index":1,"arguments":""}),
+                json!({"type":"response.output_item.done","output_index":1,"item":function}),
+                json!({"type":"response.completed","response":response}),
+            ]
+        }
+        (_, false) => {
+            return Ok(
+                json!({"id":"chatcmpl-1","object":"chat.completion","created":0,"model":"model-a",
+                    "choices":[{"index":0,"message":{"role":"assistant","content":null,
+                        "reasoning_content":"weigh it","tool_calls":[{"id":"call_1","type":"function",
+                            "function":{"name":"lookup","arguments":""}}]},
+                        "finish_reason":"tool_calls"}],
+                    "usage":usage})
+                .to_string(),
+            );
+        }
+        (_, true) => {
+            let chunk = |choices: Value, usage: Value| {
+                json!({"id":"chatcmpl-1","object":"chat.completion.chunk","created":0,
+                    "model":"model-a","choices":choices,"usage":usage})
+            };
+            vec![
+                chunk(
+                    json!([{"index":0,"delta":{"role":"assistant","content":null,"reasoning_content":"weigh it"},"finish_reason":null}]),
+                    Value::Null,
+                ),
+                chunk(
+                    json!([{"index":0,"delta":{"tool_calls":[{"index":0,"id":"call_1","type":"function","function":{"name":"lookup","arguments":""}}]},"finish_reason":null}]),
+                    Value::Null,
+                ),
+                chunk(
+                    json!([{"index":0,"delta":{},"finish_reason":"tool_calls"}]),
+                    Value::Null,
+                ),
+                chunk(json!([]), usage),
+            ]
+        }
+    };
+    let mut body = tools::sse(&events, native != "chat_completions")?;
+    if native == "chat_completions" {
+        body.push_str("data: [DONE]\n\n");
+    }
+    Ok(body)
+}
+
+/// The arguments of the one tool call a caller read, in its own protocol.
+fn call_arguments(input: Protocol, streaming: bool, output: &[Value]) -> Result<String> {
+    let last = output.last().context("no output")?;
+    Ok(match (input, streaming) {
+        (Protocol::ChatCompletions, false) => {
+            last["choices"][0]["message"]["tool_calls"][0]["function"]["arguments"]
+                .as_str()
+                .context("Chat arguments")?
+                .into()
+        }
+        (Protocol::ChatCompletions, true) => output
+            .iter()
+            .filter_map(|v| {
+                v["choices"][0]["delta"]["tool_calls"][0]["function"]["arguments"].as_str()
+            })
+            .collect(),
+        (Protocol::Messages, false) => last["content"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .find(|block| block["type"] == "tool_use")
+            .context("Messages tool call")?["input"]
+            .to_string(),
+        (Protocol::Messages, true) => output
+            .iter()
+            .filter_map(|v| v["delta"]["partial_json"].as_str())
+            .collect(),
+        (Protocol::Responses, _) => {
+            let response = last.get("response").unwrap_or(last);
+            response["output"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .find(|item| item["type"] == "function_call")
+                .context("Responses tool call")?["arguments"]
+                .as_str()
+                .context("Responses arguments")?
+                .into()
+        }
+    })
+}
+
+/// Every caller gets the call, finished and with an input object. A caller of
+/// another protocol gets the visible reasoning its protocol has a place for
+/// and never the provider's opaque state.
+#[tokio::test]
+async fn a_reasoned_call_without_arguments_reaches_every_caller_protocol() -> Result<()> {
+    for (target, generation, native, path) in WIRES {
+        let complete = reasoned_call(native, false)?;
+        let streamed = reasoned_call(native, true)?;
+        let router = Router::new().route(
+            path,
+            post(move |Json(request): Json<Value>| {
+                let (kind, reply) = if request["stream"] == true {
+                    ("text/event-stream", streamed.clone())
+                } else {
+                    ("application/json", complete.clone())
+                };
+                async move { ([("content-type", kind)], reply) }
+            }),
+        );
+        with_published_target(
+            Default::default(),
+            router,
+            generation,
+            false,
+            |_| {},
+            async |client, template, _| {
+                for (input, _, wire, _) in WIRES {
+                    for streaming in [false, true] {
+                        let pair = format!("{input:?} from {target:?}, streaming={streaming}");
+                        let mut native_body = body(input, streaming);
+                        native_body["tools"] = tools::tools(wire).0;
+                        let mut request = template.clone();
+                        request.input.protocol = input;
+                        request.input.body = serde_json::from_value(native_body)?;
+                        let id = format!("reasoned-{input:?}-{streaming}");
+                        let Submitted::Opened(mut events) =
+                            client.put_execution(&id, &request, None).await?
+                        else {
+                            anyhow::bail!("expected {pair} to open");
+                        };
+                        let mut output: Vec<Value> = Vec::new();
+                        let mut receipt = None;
+                        while let Some(event) = tokio::time::timeout(TIMEOUT, events.next()).await?
+                        {
+                            match event? {
+                                Event::Output(frame) => {
+                                    if let OutputData::Json(data) = frame.data {
+                                        output.push(serde_json::from_str(data.as_json())?);
+                                    }
+                                }
+                                Event::Receipt(facts) => receipt = Some(facts),
+                                other => anyhow::bail!("{pair}: unexpected event {other:?}"),
+                            }
+                        }
+                        let facts = receipt.with_context(|| format!("{pair}: no receipt"))?;
+                        ensure!(facts.state == Outcome::Succeeded, "{pair}: {facts:?}");
+                        ensure!(
+                            facts.attempts[0].finish_reason
+                                == Some(bitrouter_ai::executions::FinishReason::ToolCalls),
+                            "{pair}"
+                        );
+                        if input == target {
+                            continue;
+                        }
+                        ensure!(call_arguments(input, streaming, &output)? == "{}", "{pair}");
+                        let text = serde_json::to_string(&output)?;
+                        ensure!(!text.contains("opaque-state"), "{pair}: {text}");
+                        ensure!(
+                            text.contains("weigh it") == (input != Protocol::Messages),
+                            "{pair}: {text}"
+                        );
+                    }
+                }
+                Ok(())
+            },
+        )
+        .await?;
+    }
+    Ok(())
+}
+
 #[tokio::test]
 async fn discovered_and_policy_routes_preserve_published_deployment_identity() -> Result<()> {
     for (target, generation, native, path) in WIRES {

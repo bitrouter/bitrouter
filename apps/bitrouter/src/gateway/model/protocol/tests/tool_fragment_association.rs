@@ -276,7 +276,7 @@ fn sequential_tool_fragments_keep_their_call_association() -> Result<()> {
         [(json!("call-a"), json!(A)), (json!("call-b"), json!(B))]
     );
     assert_eq!(
-        messages_arguments(&round_trip(MessagesAdapter, &messages_input(false), "")?)?,
+        messages_arguments(&round_trip(MessagesAdapter, &messages_input(false), "{}")?)?,
         [
             (json!("call-a"), json!({"prompt":"alpha"})),
             (json!("call-b"), json!({}))
@@ -297,7 +297,7 @@ fn responses_interleaved_tool_fragments_keep_their_call_association() -> Result<
 #[test]
 fn messages_interleaved_tool_fragments_keep_their_call_association() -> Result<()> {
     assert_eq!(
-        messages_arguments(&round_trip(MessagesAdapter, &messages_input(true), "")?)?,
+        messages_arguments(&round_trip(MessagesAdapter, &messages_input(true), "{}")?)?,
         [
             (json!("call-a"), json!({"prompt":"alpha"})),
             (json!("call-b"), json!({}))

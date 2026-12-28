@@ -149,6 +149,16 @@ requests, and registry documents do not carry it. Writers omit it when false,
 which preserves existing serialized compatibility and retained target encodings.
 Remove it before downgrading to a reader that does not know it.
 
+`reasoning_placeholder` exists for all three protocols and defaults to false.
+Set it only for a target that refuses replayed tool calls without the reasoning
+that led to them, as DeepSeek does for calls it did not issue itself. The gateway
+then adds blank reasoning to each assistant turn that calls tools and carries
+none: an empty Chat `reasoning_content`, an empty Messages `thinking` block, or a
+Responses `reasoning` item whose text is one space, ahead of the turn. Reasoning
+the caller sent is kept. The setting adds nothing to other turns and proves
+nothing about origin. Registry documents do not carry it, and writers omit it
+when false. Remove it before downgrading to a reader that does not know it.
+
 Messages `unsigned_thinking` and `deferred_tool_loading`, and Responses
 `stateless`, `client_tool_search`, `hosted_video` and `client_video`, all default
 to false. These opt-ins preserve existing configured providers' behavior when
